@@ -159,7 +159,7 @@ public sealed class LiveQ149Fixture : IDisposable
         // The sweep itself is the count tripwire's, at the end of the collection (stream K2, question 9 (a)): the tested
         // folders' sweep over every watched store, then every item this run recorded looked up by its EntryID and removed
         // - the run's own items and every draft the hunt's loop made are in the ledger - and, when an OUTLOOK.EXE ended
-        // other than through the suite's stop, Outlook restarted and both swept again (LiveArtifactSweep.AtCollectionEnd).
+        // unexpectedly, Outlook restarted and both swept again (LiveArtifactSweep.AtCollectionEnd).
         // Its lines are what the guest runner reads to call zero artifacts PROVEN for this narrowed run. It runs once this
         // fixture has let go of the product's session.
     }

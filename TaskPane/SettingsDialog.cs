@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Text;
 using System.Windows.Forms;
 using OutlookAI.Services;
@@ -148,6 +149,7 @@ namespace OutlookAI.TaskPane
         private readonly GroupBox grpVersion;
         private readonly Label lblVersion;
         private readonly Label lblUpdateError;
+        private readonly Label lblOpenChats;
         private readonly Button btnCheckUpdates;
 
         /// <summary>
@@ -251,6 +253,8 @@ namespace OutlookAI.TaskPane
 
             Name = "OutlookAISettingsForm";
             Text = "OutlookAI Settings";
+            using (Stream icon = typeof(SettingsDialog).Assembly.GetManifestResourceStream("OutlookAI.ico"))
+                Icon = new Icon(icon);
             Font = new Font("Segoe UI", 9F);
             // Every size in this file is a 96-DPI design value put through Scaled(), which reads
             // the font the form actually has. Letting WinForms scale on top of that would apply
@@ -465,9 +469,11 @@ namespace OutlookAI.TaskPane
             lblUpdateError = NewLabel("", LabelRole.Warning, wrap: true);
             lblUpdateError.Name = "lblUpdateError";
             lblUpdateError.Visible = false;
+            lblOpenChats = NewLabel(UpdateService.OpenChats, LabelRole.Secondary, wrap: true);
+            lblOpenChats.Name = "lblOpenChats";
             btnCheckUpdates = NewButton("Check for updates", "btnCheckUpdates");
             grpVersion = NewGroup("grpVersion", "Version and updates",
-                                  lblVersion, lblUpdateError,
+                                  lblVersion, lblUpdateError, lblOpenChats,
                                   NewButtonRow("updateButtons", btnCheckUpdates));
 
             // --- Prompts and Buttons tabs (SettingsDialog.Prompts.cs) ---
@@ -794,7 +800,7 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private static Panel NewScroller(string name, Control content)
         {
-            var page = new Panel
+            var page = new Scroller
             {
                 Name = name,
                 Dock = DockStyle.Fill,
@@ -803,6 +809,15 @@ namespace OutlookAI.TaskPane
             };
             page.Controls.Add(content);
             return page;
+        }
+
+        private sealed class Scroller : Panel
+        {
+            /// <summary>It stays as it is while a button of the mouse is down, as the AI pane does and for the same reason.</summary>
+            protected override Point ScrollToControl(Control activeControl)
+            {
+                return MouseButtons == MouseButtons.None ? base.ScrollToControl(activeControl) : DisplayRectangle.Location;
+            }
         }
 
         /// <summary>
@@ -969,6 +984,7 @@ namespace OutlookAI.TaskPane
                 lblCachedModeStatus.Margin = new Padding(0, gap, 0, 0);
 
                 lblUpdateError.Margin = new Padding(0, gap, 0, 0);
+                lblOpenChats.Margin = new Padding(0, gap, 0, 0);
 
                 SizeButton(btnAddProject, Scaled(176), rowHeight);
                 SizeButton(btnCopyCommand, Scaled(176), rowHeight);

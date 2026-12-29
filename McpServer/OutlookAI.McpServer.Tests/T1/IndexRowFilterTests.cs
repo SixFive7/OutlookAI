@@ -42,10 +42,9 @@ public sealed class IndexRowFilterTests
     [InlineData("document")]
     public void AttachmentRows_AreKeptWhateverTheirKind(string kind)
     {
-        // THE DEFECT: (Kind='email' OR Kind='document') kept only 'document', so 710 of
+        // THE DEFECT: (Kind='email' OR Kind='document') kept only 'document', so some 710 of
         // 3,100 measured attachment rows (22.6%) could never find their parent mail.
         Assert.True(IndexRowFilter.Keep(Hit(AttachmentUrl, kind), KindFilter.MessagesAndAttachments));
-        Assert.True(IndexRowFilter.Keep(Hit(AttachmentUrl, kind), KindFilter.AttachmentsOnly));
     }
 
     /// <summary>
@@ -99,13 +98,6 @@ public sealed class IndexRowFilterTests
         Assert.True(IndexRowFilter.Keep(Hit(MessageUrl, "email"), KindFilter.MailKindOnly));
         Assert.False(IndexRowFilter.Keep(Hit(AttachmentUrl, "email"), KindFilter.MailKindOnly));
         Assert.False(IndexRowFilter.Keep(Hit(MessageUrl, "calendar"), KindFilter.MailKindOnly));
-    }
-
-    [Fact]
-    public void AttachmentsOnly_KeepsOnlyAttachmentRows()
-    {
-        Assert.False(IndexRowFilter.Keep(Hit(MessageUrl, "email"), KindFilter.AttachmentsOnly));
-        Assert.True(IndexRowFilter.Keep(Hit(AttachmentUrl, "picture"), KindFilter.AttachmentsOnly));
     }
 
     /// <summary>
@@ -166,7 +158,6 @@ public sealed class IndexRowFilterTests
         Assert.False(IndexRowFilter.Keep(folder, KindFilter.MessagesOnly));
         Assert.False(IndexRowFilter.Keep(folder, KindFilter.MessagesAndAttachments));
         Assert.False(IndexRowFilter.Keep(folder, KindFilter.MailKindOnly));
-        Assert.False(IndexRowFilter.Keep(folder, KindFilter.AttachmentsOnly));
     }
 
     [Fact]
@@ -183,7 +174,6 @@ public sealed class IndexRowFilterTests
         IndexHit zipped = Hit(itemUrl + "/at=1:archive.zip", "folder");
         Assert.False(IndexRowFilter.IsFolderRow(zipped));
         Assert.True(IndexRowFilter.Keep(zipped, KindFilter.MessagesAndAttachments));
-        Assert.True(IndexRowFilter.Keep(zipped, KindFilter.AttachmentsOnly));
 
         // And a row with no kind at all is not a folder for want of one (gap B3 above).
         Assert.False(IndexRowFilter.IsFolderRow(Hit(HubRoot + "/0/Inbox")));

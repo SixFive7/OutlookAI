@@ -9,7 +9,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// By what a search hit is known again in Outlook (<see cref="SameMail"/>): of real mails the index and the list of their folder say the same
-/// time, size and sender, so that a hit whose id Outlook does not take, as on Exchange, still finds its own mail and no other. Nothing is written, and only
+/// second, size and sender, so that a hit whose id Outlook does not take, as on Exchange, still finds its own mail and no other. Nothing is written, and only
 /// numbers are printed.
 /// </summary>
 [Collection(LiveCollections.Phase1)]
@@ -49,13 +49,16 @@ public sealed class LiveSameMailTests
                     string.Join(",", hit.Kinds) + " " + hit.DateReceivedUtc!.Value.ToString("ss.fff", CultureInfo.InvariantCulture),
                     itself == null ? "id refused: " + refusedId : "opens by its id",
                     there.Count + " in its folder in " + took + " ms, " + (found == null ? "none is certain" : "one is certain") + " " + error,
-                    string.Join("; ", there.Select(m => "apart " + SameMail.SecondsApart(hit.DateReceivedUtc, m.Marks.TimeUtc)?.ToString("F7", CultureInfo.InvariantCulture)
+                    string.Join("; ", there.Select(m => "apart " + SecondsApart(hit.DateReceivedUtc, m.Marks.TimeUtc)?.ToString("F7", CultureInfo.InvariantCulture)
                         + " s, size " + hit.SizeBytes + "/" + m.Marks.SizeBytes
                         + ", name " + (hit.FromName == null ? "-" : m.Marks.SenderNames.Contains(hit.FromName, StringComparer.OrdinalIgnoreCase))
                         + ", address " + (hit.FromAddress == null ? "-" : m.Marks.SenderAddresses.Contains(hit.FromAddress, StringComparer.OrdinalIgnoreCase)))));
                 _output.WriteLine(says);
                 compared++;
-                if (beside || (itself != null && !string.Equals(itself.EntryId, found?.EntryId, StringComparison.OrdinalIgnoreCase)) || (itself == null && found == null))
+
+                // Of two made in one second, with one title and one size, none is taken.
+                bool right = found == null ? there.Count > 1 : itself == null || string.Equals(itself.EntryId, found.EntryId, StringComparison.OrdinalIgnoreCase);
+                if (beside || !right)
                 {
                     wrong.Add(says);
                 }
@@ -84,7 +87,7 @@ public sealed class LiveSameMailTests
         var took = new List<long>();
         foreach (string store in _fixture.Settings.RequireIndexedStores())
         {
-            foreach (IndexHit attachment in Rows(store, KindFilter.AttachmentsOnly, 20).Where(h => h.IsAttachmentHit))
+            foreach (IndexHit attachment in Rows(store, KindFilter.MessagesAndAttachments, 20, h => h.IsAttachmentHit))
             {
                 var watch = Stopwatch.StartNew();
                 IndexHit? mail = _fixture.Service.FindItem(attachment.StorePrefix!, attachment.ParentItemUrl!);
@@ -92,7 +95,7 @@ public sealed class LiveSameMailTests
                 Assert.NotNull(mail);
                 Assert.False(mail!.IsAttachmentHit);
                 Assert.Equal((attachment.ParentItemUrl, attachment.EntryIdHex), (mail.ItemUrl, mail.EntryIdHex));
-                _output.WriteLine("attachment to its mail: " + SameMail.SecondsApart(attachment.DateReceivedUtc, mail.DateReceivedUtc)?.ToString("F7", CultureInfo.InvariantCulture)
+                _output.WriteLine("attachment to its mail: " + SecondsApart(attachment.DateReceivedUtc, mail.DateReceivedUtc)?.ToString("F7", CultureInfo.InvariantCulture)
                     + " s apart, " + took[^1] + " ms");
             }
         }
@@ -101,8 +104,11 @@ public sealed class LiveSameMailTests
         _output.WriteLine($"{took.Count} looked up, {took.Average():F0} ms on average, {took.Max()} ms at most");
     }
 
-    private IReadOnlyList<IndexHit> Rows(string store, KindFilter kinds, int top) =>
-        _fixture.Service.Search(new IndexQuery { Scope = _fixture.GetScope(store).StorePrefix, Kinds = kinds, Top = top }).Hits
+    /// <summary>How long after the index's time of a mail Outlook's own is.</summary>
+    private static double? SecondsApart(DateTime? indexUtc, DateTime? outlookUtc) => (outlookUtc - indexUtc)?.TotalSeconds;
+
+    private IReadOnlyList<IndexHit> Rows(string store, KindFilter kinds, int top, Func<IndexHit, bool>? admits = null) =>
+        _fixture.Service.Search(new IndexQuery { Scope = _fixture.GetScope(store).StorePrefix, Kinds = kinds, Admits = admits, Top = top }).Hits
             .Where(h => h.EntryIdHex != null && h.StoreType != 1 && h.DateReceivedUtc != null && !LiveOutlookTestMailer.CarriesSubjectTag(h.Subject)).ToList();
 
     /// <summary>The mails in a hit's folder that can be its mail, or could if it had come in so many hours later.</summary>

@@ -101,7 +101,8 @@ public sealed class KeepAllMailTests
 
         Assert.StartsWith("The account of 'alice@example.com' would be set to keep all its mail on this PC", would, StringComparison.Ordinal);
         Assert.Contains("The user then has to restart Outlook. Until Outlook has been restarted, every search that covers this mailbox still refuses.", would, StringComparison.Ordinal);
-        Assert.Contains(KeepAllMail.NotMeasured, would, StringComparison.Ordinal);
+        Assert.Contains("but it does not always start on it by itself.", would, StringComparison.Ordinal);
+        Assert.Contains("Outlook fetches them when that folder is shown in it.", would, StringComparison.Ordinal);
         Assert.Contains("Where the server cannot be asked, every answer says for three days after the restart that older mail can still be missing from it.", would, StringComparison.Ordinal);
         Assert.Equal(TimeSpan.FromDays(3), OfflinePeriodHistory.OlderMailComesFor);
         scene.NothingHappened();
@@ -205,7 +206,7 @@ public sealed class KeepAllMailTests
         Assert.Equal(("notAllHereYet", null, null), (held.Refusal.Reason, held.Refusal.Repair, held.Refusal.LeaveOut));
         Assert.StartsWith(
             "Held back once, and the call is valid: Mail that is on the server and not on this PC yet is not searched: 1,254 mails of 'alice@example.com', most of them in 'Inbox'. "
-            + "Outlook fetches it by itself while it is open and connected",
+            + "Outlook should fetch it by itself while it is open and connected",
             held.Message, StringComparison.Ordinal);
 
         // Some of it came in between the two calls: it is the same search all the same.

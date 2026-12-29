@@ -145,7 +145,7 @@ public static class LiveArtifactSweep
             output));
     }
 
-    /// <summary>The words a line starts with when an OUTLOOK.EXE ended other than through the suite's stop; the guest runner reads them.</summary>
+    /// <summary>The words a line starts with when an OUTLOOK.EXE ended unexpectedly; the guest runner reads them.</summary>
     public const string OutlookEndedUnexpectedly = "OUTLOOK ENDED UNEXPECTEDLY";
 
     /// <summary>The words a line starts with when Outlook could not be restarted for the second sweep; the guest runner fails the run on them.</summary>
@@ -227,7 +227,7 @@ public static class LiveArtifactSweep
 
     /// <summary>
     /// THE END OF A COLLECTION (stream K2, question 9 (a)), from <see cref="LiveStoreCountTripwire.CollectionFinished"/>,
-    /// after the fixture let go of what it held. When an OUTLOOK.EXE ended other than through the suite's stop
+    /// after the fixture let go of what it held. When an OUTLOOK.EXE ended unexpectedly
     /// (<see cref="LiveOutlookCrashWatch"/>) - in any collection, the last or not - the run's items are swept in whatever
     /// Outlook answers now, Outlook is restarted through the tested helper (<see cref="LiveOutlookRestart.Restart"/>:
     /// AGENTS.md's rule 7, nothing killed) and swept again: after the crashes of 2026-12-16 only a new Outlook listed
@@ -284,6 +284,13 @@ public static class LiveArtifactSweep
             }
             else
             {
+                // One that ended on the way: the sweep below runs in the Outlook started after it.
+                ends = LiveOutlookCrashWatch.TakeUnexpectedEnds();
+                if (ends.Count > 0)
+                {
+                    output(EndedLine(collectionName, ends));
+                }
+
                 Collect(refusals, () => ProveNoTaggedArtifactRemains(settings, output, LedgerSweepTally.AfterRestart));
                 IReadOnlyList<OutlookEnd> again = LiveOutlookCrashWatch.TakeUnexpectedEnds();
                 if (again.Count > 0)

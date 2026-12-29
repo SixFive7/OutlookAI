@@ -14,7 +14,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <c>(System.Kind='email' OR System.Kind='document')</c> predicate kept only the
 /// <c>document</c> slice of attachment-content rows, so a term living solely inside an
 /// image, an embedded message or an <c>.ics</c> invite could never find its parent mail -
-/// 710 of 3,100 attachment rows (22.6%) measured across this profile.
+/// some 710 of 3,100 attachment rows (22.6%) measured across this profile.
 /// <para>
 /// READ-ONLY against the real corpus (counts, kinds and timings only - never a subject,
 /// sender or body, S4); the seeded end-to-end proof writes to the designated test mailbox
@@ -25,9 +25,6 @@ namespace OutlookAI.McpServer.Tests.T2;
 [Trait("Category", "Live")]
 public sealed class LiveAttachmentKindRecallTests
 {
-    /// <summary>TOP for the attachment-hit probe search, shared so a re-run is the SAME search.</summary>
-    private const int AttachmentProbeTop = 50;
-
     private readonly LivePhase1Fixture _fixture;
     private readonly ITestOutputHelper _output;
 
@@ -168,15 +165,16 @@ public sealed class LiveAttachmentKindRecallTests
     }
 
     /// <summary>
-    /// A search with <c>unread_only</c> or <c>has_attachments</c> asks both of the entries of attachments too. One that does not say what its mail says
-    /// would be left out of the answer, and nothing would show it. How far the times of the two lie apart is written down: an entry leads to
-    /// its mail by the time as well (<see cref="Core.Com.HitLocator"/>).
+    /// The entry of an attachment says nothing of whether its mail is read or has attachments (11 of 11 on the indexed guest, 2026-12-29), so a search
+    /// with <c>unread_only</c> or <c>has_attachments</c> gets none of them and finds the mail by its own entry:
+    /// <see cref="AMail_IsFoundByTheWordsInItsAttachments_AlsoWithAFilterTheirOwnEntriesDoNotAnswer"/>. An entry has the time of its mail to the second,
+    /// and leads to its mail by that as well (<see cref="Core.Com.HitLocator"/>).
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Writes", "Nothing")]
     [Trait("Requires", "GeneratedPopulation")]
-    public void TheEntryOfAnAttachment_SaysWhetherItsMailIsRead_AndThatItHasAttachments()
+    public void TheEntryOfAnAttachment_HasTheTimeOfItsMail_AndSaysNotWhetherThatIsRead()
     {
         static string Says(IndexHit? entry) => entry == null ? "not listed" : $"read {entry.IsRead?.ToString() ?? "nothing"}, attachments {entry.HasAttachments?.ToString() ?? "nothing"}";
         List<IndexHit> entries = Client.ExecuteRows(
@@ -192,14 +190,126 @@ public sealed class LiveAttachmentKindRecallTests
             _output.WriteLine($"{alike.Count()} attachments: {alike.Key.Attachment}; their mail: {alike.Key.Mail}.");
         }
 
-        foreach (IGrouping<string, IndexHit> alike in entries.Where(e => e.ParentItemUrl != null)
-            .GroupBy(e => (mails.GetValueOrDefault(e.ParentItemUrl!)?.DateReceivedUtc - e.DateReceivedUtc)?.TotalSeconds.ToString("F0", CultureInfo.InvariantCulture) ?? "one of the two has none"))
+        List<string> apart = entries.Where(e => e.ParentItemUrl != null)
+            .Select(e => (mails.GetValueOrDefault(e.ParentItemUrl!)?.DateReceivedUtc - e.DateReceivedUtc)?.TotalSeconds.ToString("F0", CultureInfo.InvariantCulture) ?? "one of the two has none")
+            .ToList();
+        foreach (IGrouping<string, string> alike in apart.GroupBy(a => a))
         {
             _output.WriteLine($"{alike.Count()} attachments: their mail came in this many seconds later: {alike.Key}.");
         }
 
         Assert.NotEmpty(pairs);
-        Assert.All(pairs, p => Assert.Equal(p.Mail, p.Attachment));
+        Assert.All(pairs, p => Assert.Equal("read nothing, attachments nothing", p.Attachment));
+        Assert.All(apart, a => Assert.Equal("0", a));
+    }
+
+    /// <summary>
+    /// Whatever kind of attachment a word stands in, the mail's own entry holds it too, so a filter that only that entry answers
+    /// leaves no mail out. A mail attached to a mail is written down and not asserted where neither entry holds its words: then Outlook's own box
+    /// cannot find it either.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "Transport")]
+    public void AMail_IsFoundByTheWordsInItsAttachments_AlsoWithAFilterTheirOwnEntriesDoNotAnswer()
+    {
+        string hub = _fixture.Settings.TestHubStoreDisplayName;
+        string marker = "atw" + LiveRunMarker.Current + Guid.NewGuid().ToString("N")[..6];
+        string word = "zqword" + Guid.NewGuid().ToString("N")[..10];
+        string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + marker);
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string attachedMail = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(
+                hub, LiveOutlookTestMailer.TaggedSubject(marker, "the mail that is attached"), word + "mail", Array.Empty<string>());
+            List<NamedAttachment> attachments = MixedFiles(directory, marker, word + "ics", word + "eml", word + "txt").Select(f => new NamedAttachment(f)).ToList();
+            attachments.Add(new NamedAttachment(null, EmbeddedEntryId: attachedMail));
+            string id = LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments(
+                hub, LiveOutlookTestMailer.TaggedSubject(marker, "the mail with attachments"), "Its words stand in its attachments.", attachments, marker).EntryId;
+
+            IndexSearchService index = new(Client);
+            string scope = _fixture.GetScope(hub).StorePrefix;
+            IReadOnlyList<IndexHit> Holding(string text, bool attachments, IndexHit? own) => index.Search(
+                new IndexQuery
+                {
+                    Scope = scope, Words = SearchWords.Parse(text, "query"), Admits = h => h.IsAttachmentHit == attachments,
+                    IsRead = own?.IsRead, HasAttachments = own?.HasAttachments, Top = 50,
+                },
+                SeededCrawlPoll.StatementTimeoutSeconds).Hits;
+            IndexHit? Own() => Holding(marker, attachments: false, null).FirstOrDefault(h => string.Equals(h.EntryIdHex, id, StringComparison.OrdinalIgnoreCase));
+
+            string[] kinds = { "ics", "eml", "txt", "mail" };
+            Dictionary<string, (bool InItsOwn, bool InTheMails)> found = new();
+            IndexHit? mail = null;
+            Stopwatch waited = Stopwatch.StartNew();
+            do
+            {
+                Thread.Sleep(TimeSpan.FromSeconds(SeededCrawlPoll.PollSeconds));
+                mail = Own();
+                foreach (string kind in kinds.Where(_ => mail != null))
+                {
+                    found[kind] = (
+                        Holding(word + kind, attachments: true, null).Any(h => string.Equals(h.EntryIdHex, id, StringComparison.OrdinalIgnoreCase)),
+                        Holding(word + kind, attachments: false, mail).Any(h => string.Equals(h.EntryIdHex, id, StringComparison.OrdinalIgnoreCase)));
+                }
+            }
+            while (waited.Elapsed < TimeSpan.FromSeconds(SeededCrawlPoll.WaitSeconds) && !(found.Count > 0 && found.Values.All(f => f.InItsOwn && f.InTheMails)));
+
+            Assert.True(mail != null, "the index did not take the mail in within the time given, so this says nothing about its attachments");
+            _output.WriteLine($"after {waited.Elapsed.TotalSeconds:F0} s; the mail's own entry: read {mail.IsRead}, attachments {mail.HasAttachments}");
+            foreach (string kind in kinds)
+            {
+                _output.WriteLine($"the word in the {kind}: the attachment's entry holds it: {found[kind].InItsOwn}; the mail's own holds it, asked with both filters: {found[kind].InTheMails}");
+            }
+
+            Assert.True(mail.HasAttachments, "the entry of a mail with four attachments does not say that it has any");
+            Assert.All(kinds.Except(new[] { "mail" }), kind => Assert.True(found[kind].InTheMails, "a search with a filter does not find the mail by the word in its " + kind));
+            Assert.True(found["mail"].InTheMails || !found["mail"].InItsOwn, "a search with a filter does not find the mail by the word in the mail attached to it");
+        }
+        finally
+        {
+            CleanUp(hub, marker, directory);
+        }
+    }
+
+    /// <summary>An invitation, a mail and a text as files, each with its word and none of them in its name.</summary>
+    private static string[] MixedFiles(string directory, string marker, string inTheInvitation, string inTheMail, string inTheText)
+    {
+        string ics = Path.Combine(directory, "invite-" + marker + ".ics");
+        File.WriteAllText(
+            ics,
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//OutlookAI//test//EN\r\nBEGIN:VEVENT\r\n"
+            + "UID:" + marker + "@outlookai.test\r\nDTSTAMP:20260101T090000Z\r\nDTSTART:20260101T090000Z\r\n"
+            + "DTEND:20260101T093000Z\r\nSUMMARY:" + inTheInvitation + "\r\nDESCRIPTION:" + inTheInvitation
+            + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+
+        string eml = Path.Combine(directory, "embedded-" + marker + ".eml");
+        File.WriteAllText(
+            eml,
+            "From: nobody@example.invalid\r\nTo: nobody@example.invalid\r\nSubject: " + inTheMail
+            + "\r\nDate: Thu, 1 Jan 2026 09:00:00 +0000\r\nMIME-Version: 1.0\r\n"
+            + "Content-Type: text/plain; charset=utf-8\r\n\r\n" + inTheMail + "\r\n");
+
+        string txt = Path.Combine(directory, "note-" + marker + ".txt");
+        File.WriteAllText(txt, inTheText + Environment.NewLine);
+        return new[] { ics, eml, txt };
+    }
+
+    private static void CleanUp(string hub, string marker, string directory)
+    {
+        LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(
+            hub, marker, window: TimeSpan.FromSeconds(120), stableFor: TimeSpan.FromSeconds(10),
+            folderIds: LiveOutlookTestMailer.HubSweepFolderIdsWithArchive);
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(
+            hub, marker, LiveOutlookTestMailer.HubSweepFolderIdsWithArchive));
+
+        try
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
     }
 
     [Fact]
@@ -251,8 +361,9 @@ public sealed class LiveAttachmentKindRecallTests
     public void PreviouslyDroppedAttachmentKinds_SurfaceThroughSearch_AndReadOpensTheParent()
     {
         // Deterministic end-to-end proof through the PRODUCT, read-only on the real
-        // corpus: attachment hits whose file type the old kind filter dropped now come
-        // back from search, and reading one opens the PARENT mail. The recall half is
+        // corpus: an attachment whose file type the old kind filter dropped is found by
+        // its name, and reading the hit opens the PARENT mail. The name is that of the
+        // newest one the index lists, so that a search for it has it among its first. The recall half is
         // unconditional; the open half depends on that one real mail still being where the
         // index left it, which is the mailbox's business - see the block above the read.
         using MailService service = MailService.CreateDefault();
@@ -267,42 +378,33 @@ public sealed class LiveAttachmentKindRecallTests
         string? probeStore = null;
         foreach (string store in Indexed)
         {
-            SearchOutcome outcome = service.SearchWhenReady(new SearchRequest
+            IndexHit? newest = _fixture.Service.Search(new IndexQuery
             {
-                StoreId = LiveIds.StoreId(service, store),
-                AttachmentHitsOnly = true,
-                Top = AttachmentProbeTop,
-                SnippetChars = 0,
-            });
+                Scope = _fixture.GetScope(store).StorePrefix,
+                Admits = h => h.IsAttachmentHit && HasExtension(h.AttachmentFileName, previouslyDropped),
+                Top = 1,
+            }).Hits.FirstOrDefault();
+            if (newest == null)
+            {
+                _output.WriteLine($"store#{Indexed.IndexOf(store)}: no attachment of a type the old kind filter dropped among its newest entries.");
+                continue;
+            }
 
-            int droppedKindHits = outcome.Hits.Count(h => HasExtension(h.AttachmentFileName, previouslyDropped));
+            SearchOutcome outcome = service.SearchWhenReady(ForAttachment(service, store, newest.AttachmentFileName!));
+            HitSummary? hit = outcome.Hits.FirstOrDefault(h =>
+                h.IsAttachmentHit && h.AttachmentFileName == newest.AttachmentFileName && h.ReceivedUtc == newest.DateReceivedUtc);
             _output.WriteLine(
-                $"store#{Indexed.IndexOf(store)}: {outcome.Hits.Count} attachment "
-                + $"hit(s), {droppedKindHits} of a type the old kind filter dropped.");
+                $"store#{Indexed.IndexOf(store)}: asked for the newest {Path.GetExtension(newest.AttachmentFileName)} by its name; "
+                + $"{outcome.Hits.Count} hit(s), {outcome.Hits.Count(h => h.IsAttachmentHit)} of them attachments.");
+            Assert.True(hit != null, $"a search for the name of the newest attachment of a type the old kind filter dropped does not find it in store#{Indexed.IndexOf(store)}");
 
             if (probe == null)
             {
                 // Remember WHICH store it came from: re-running this search is the documented
                 // way to get fresh ids, and search is store-scoped.
-                probe = outcome.Hits.FirstOrDefault(h => HasExtension(h.AttachmentFileName, previouslyDropped));
-                probeStore = probe == null ? null : store;
+                probe = hit;
+                probeStore = store;
             }
-
-            // D47 - THE FILTER IS NOW EXACT, AND THIS IS WHERE IT USED TO LEAK. The
-            // freshness sweep reads Subject/Body through COM and never opens an
-            // attachment, so a sweep row can never be an attachment-content match; it was
-            // nevertheless merged in, and this assertion used to have to exempt every
-            // non-index row to pass. It no longer does: EVERY row must be an attachment
-            // hit, and no row may come from the sweep at all.
-            Assert.All(outcome.Hits, h => Assert.True(
-                h.IsAttachmentHit, $"attachment-only search returned a message row (source={h.Source})"));
-            Assert.DoesNotContain(outcome.Hits, h => h.Source == "live");
-
-            // ...and the skip is REPORTED rather than silently narrowing freshness.
-            Assert.False(outcome.Sweep?.Performed ?? false);
-            Assert.Contains(
-                outcome.Advice ?? Array.Empty<string>(),
-                a => a.Contains("attachment content is matched by the index only", StringComparison.OrdinalIgnoreCase));
         }
 
         Assert.NotNull(probe);
@@ -388,26 +490,8 @@ public sealed class LiveAttachmentKindRecallTests
 
         try
         {
-            string ics = Path.Combine(directory, "invite-" + marker + ".ics");
-            File.WriteAllText(
-                ics,
-                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//OutlookAI//test//EN\r\nBEGIN:VEVENT\r\n"
-                + "UID:" + marker + "@outlookai.test\r\nDTSTAMP:20260101T090000Z\r\nDTSTART:20260101T090000Z\r\n"
-                + "DTEND:20260101T093000Z\r\nSUMMARY:" + token + "\r\nDESCRIPTION:" + token
-                + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
-
-            string eml = Path.Combine(directory, "embedded-" + marker + ".eml");
-            File.WriteAllText(
-                eml,
-                "From: nobody@example.invalid\r\nTo: nobody@example.invalid\r\nSubject: " + token
-                + "\r\nDate: Thu, 1 Jan 2026 09:00:00 +0000\r\nMIME-Version: 1.0\r\n"
-                + "Content-Type: text/plain; charset=utf-8\r\n\r\n" + token + "\r\n");
-
-            string txt = Path.Combine(directory, "note-" + marker + ".txt");
-            File.WriteAllText(txt, token + Environment.NewLine);
-
             string entryId = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(
-                hub, subject, "Attachment-kind recall probe (agent-authored). " + marker, new[] { ics, eml, txt });
+                hub, subject, "Attachment-kind recall probe (agent-authored). " + marker, MixedFiles(directory, marker, token, token, token));
             Assert.False(string.IsNullOrEmpty(entryId));
 
             IIndexClient client = Client;
@@ -488,19 +572,7 @@ public sealed class LiveAttachmentKindRecallTests
         }
         finally
         {
-            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(
-                hub, marker, window: TimeSpan.FromSeconds(120), stableFor: TimeSpan.FromSeconds(10),
-                folderIds: LiveOutlookTestMailer.HubSweepFolderIdsWithArchive);
-            Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(
-                hub, marker, LiveOutlookTestMailer.HubSweepFolderIdsWithArchive));
-
-            try
-            {
-                Directory.Delete(directory, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
+            CleanUp(hub, marker, directory);
         }
     }
 
@@ -545,8 +617,14 @@ public sealed class LiveAttachmentKindRecallTests
             LocateFailureAdvice.Remedy("NoSubjectTimeMatch"), StringComparison.Ordinal);
     }
 
+    /// <summary>What an agent asks for a file: the words of its name, in one mailbox.</summary>
+    private static SearchRequest ForAttachment(MailService service, string store, string fileName)
+    {
+        return new SearchRequest { StoreId = LiveIds.StoreId(service, store), Query = fileName, Top = MailService.SearchTopCap, SnippetChars = 0 };
+    }
+
     /// <summary>
-    /// Re-runs the SAME attachment-only search and returns the hit equivalent to
+    /// Re-runs the SAME search and returns the hit equivalent to
     /// <paramref name="original"/>, or null when it is no longer there. Equivalence is the
     /// attachment file name plus the parent's subject and received time, because the ids are
     /// exactly what went stale: the hit id is minted per search and the EntryID behind it
@@ -554,13 +632,7 @@ public sealed class LiveAttachmentKindRecallTests
     /// </summary>
     private static HitSummary? FindEquivalentHit(MailService service, string store, HitSummary original)
     {
-        SearchOutcome outcome = service.SearchWhenReady(new SearchRequest
-        {
-            StoreId = LiveIds.StoreId(service, store),
-            AttachmentHitsOnly = true,
-            Top = AttachmentProbeTop,
-            SnippetChars = 0,
-        });
+        SearchOutcome outcome = service.SearchWhenReady(ForAttachment(service, store, original.AttachmentFileName!));
 
         return outcome.Hits.FirstOrDefault(h =>
             string.Equals(h.AttachmentFileName, original.AttachmentFileName, StringComparison.OrdinalIgnoreCase)

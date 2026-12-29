@@ -223,8 +223,8 @@ namespace OutlookAI.Core.AddIn
             }
 
             // Above a table stands a paragraph, and the last break before its token is that one's mark. A table right below
-            // another has none.
-            bool betweenTables = placed && before?.Kind == DraftObjectKind.Table;
+            // another has none, and gets none for a text that says nothing of the two.
+            bool betweenTables = after.Kind == DraftObjectKind.Table && before?.Kind == DraftObjectKind.Table;
             if (placed && text.EndsWith('\n') && (betweenTables || text.Trim('\n').Length > 0))
             {
                 return text.Substring(0, text.Length - 1).Replace('\n', lineBreak) + text.Substring(text.Length - 1).Replace('\n', '\r');

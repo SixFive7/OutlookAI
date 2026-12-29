@@ -50,6 +50,22 @@ public sealed class DraftHandoverTests
         Assert.True(parcel.Next.HasAny);
     }
 
+    /// <summary>A newsletter has dozens of pictures that Outlook did not fetch, and the pane has one line.</summary>
+    [Fact]
+    public void WhatStandsInTheText_AndGoesByNameForOneReason_IsCounted()
+    {
+        static DraftFile Web(int i) => DraftFile.ByName("quoted picture " + i, true, 0, "web" + i, "picture", DraftFileReader.OnTheWeb);
+
+        DraftParcel parcel = Pack(DraftHandover.Nothing, Picture(1, 1), Web(1), Web(2), Web(3), Name("a.zip", "a"), Name("b.zip", "b"));
+        Assert.Equal(
+            "1 picture goes to Claude. Only by name: 3 pictures (on the web, not fetched by Outlook), "
+                + "a.zip (2.0 KB, not a kind of file that Claude takes), b.zip (2.0 KB, not a kind of file that Claude takes).",
+            parcel.Sentence());
+        Assert.Contains("\n- quoted picture 2: on the web, not fetched by Outlook\n", Said(parcel), StringComparison.Ordinal);
+        Assert.Equal(
+            "Claude got only the name of quoted picture 1 (on the web, not fetched by Outlook).", Pack(DraftHandover.Nothing, Web(1)).Notice());
+    }
+
     [Fact]
     public void ADraftWithoutAny_SaysNothing()
     {

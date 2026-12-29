@@ -191,7 +191,7 @@ public static class LiveStoreCountTripwire
             LiveMailSink.EnsureReachable(settings);
 
             // Stream K2, question 9 (a): the settings the end of each collection sweeps with, and every OUTLOOK.EXE running
-            // now watched, so that one which ends other than through the suite's stop is seen at the collection's end.
+            // now watched, so that one which ends unexpectedly is seen at the collection's end.
             _settings ??= settings;
             LiveOutlookCrashWatch.Observe();
 
@@ -292,7 +292,7 @@ public static class LiveStoreCountTripwire
     /// </para>
     /// <para>
     /// <b>The sweep first</b> (stream K2, question 9 (a), decided by the coordinator on 2026-12-16): at every collection's
-    /// end, after an OUTLOOK.EXE ended other than through the suite's stop, the run's items are swept, Outlook is restarted
+    /// end, after an OUTLOOK.EXE ended unexpectedly, the run's items are swept, Outlook is restarted
     /// and they are swept again; and at the run's last collection they are swept whatever happened
     /// (<see cref="LiveArtifactSweep.AtCollectionEnd"/>). The census still runs when the sweep refused, and both refusals
     /// are thrown together.

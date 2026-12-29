@@ -132,9 +132,6 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         MessagesOnly = 1,
 
-        /// <summary>Attachment-content entries only, any kind (probe R1 shape / attachment_hits_only).</summary>
-        AttachmentsOnly = 2,
-
         /// <summary>
         /// <c>System.Kind='email'</c>: the one narrow shape left, and no search uses it.
         /// It exists for store-scope DISCOVERY
@@ -144,7 +141,7 @@ namespace OutlookAI.Core.IndexSearch
         /// for the completeness oracle's parity mode. Narrowing a user-facing search with
         /// it is what gap B3 was.
         /// </summary>
-        MailKindOnly = 3,
+        MailKindOnly = 2,
     }
 
     /// <summary>Result ordering for an index query.</summary>
@@ -223,7 +220,7 @@ namespace OutlookAI.Core.IndexSearch
         /// Sender filter: the words of a name or an address, over the four sender properties
         /// (<see cref="WsSqlBuilder.SenderColumns"/>) as Outlook's own <c>from:</c> asks them. Names and addresses
         /// both, because half the senders in a mailbox have a name that is nowhere in their address (measured
-        /// 2026-08-18: 220 of 420).
+        /// 2026-08-18: about 220 of 420).
         /// </summary>
         public SearchWords? Sender { get; set; }
 

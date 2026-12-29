@@ -58,6 +58,20 @@ public sealed class FolderIdSearchRouteTests
     }
 
     [Fact]
+    public void AnOutlookThatNamesItsMailboxesAndThenNotTheFolder_DoesNotAnswer_AndTheFolderIdIsNotAtFault()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
+        world.NoWordOnAFolder = new TimeoutException("Outlook did not answer within the time given.");
+        using MailService service = world.Service();
+
+        SearchRefusal refusal = Refused(service, Request(folderId: inbox.Id)).Refusal;
+
+        Assert.Equal("outlookDoesNotAnswer", refusal.Reason);
+        Assert.Empty(world.Searched);
+    }
+
+    [Fact]
     public void AFolderIdAndAStoreIdOfAnotherStore_AreRefusedBeforeAnythingIsSearched()
     {
         SearchWorld world = OneDataFile(out Folder inbox);

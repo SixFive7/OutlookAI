@@ -10,8 +10,8 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// One Outlook process as the registry knows it: who started it, whether OutlookAI has promoted a compose
-    /// window in it, and the hidden lifetime pin that keeps it up while it has no window of its own.
+    /// One Outlook process as the registry knows it: whether OutlookAI has had Word loaded in it, and the hidden
+    /// lifetime pin that keeps it up while it has no window of its own.
     /// </summary>
     public sealed class RegisteredOutlook
     {

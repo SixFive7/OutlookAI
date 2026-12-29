@@ -52,6 +52,9 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private Control _pressed;
 
+        /// <summary>When the press came that began that action: <see cref="PressedAt"/>.</summary>
+        private TimeSpan _beganAt;
+
         /// <summary>Whether the last request ended because the person pressed Stop.</summary>
         private bool _stoppedByPerson;
 
@@ -72,6 +75,13 @@ namespace OutlookAI.TaskPane
         private readonly DraftReplacement _draftReplacement =
             new DraftReplacement(TimeSpan.FromMilliseconds(SystemInformation.DoubleClickTime));
         private readonly Stopwatch _draftClock = Stopwatch.StartNew();
+
+        /// <summary>
+        /// When the press came that is being handled, by <see cref="_draftClock"/>. The second click of a double click waits
+        /// until the first is handled, and reading a long draft can take longer than a double click.
+        /// </summary>
+        private TimeSpan PressedAt =>
+            _draftClock.Elapsed - TimeSpan.FromMilliseconds(unchecked(Environment.TickCount - NativeWindows.GetMessageTime()));
 
         /// <summary>"Select the best signature" on a signature with something of the person's own: asked in the status line, as long as it says so.</summary>
         private readonly DraftReplacement _signatureReplacement =
@@ -268,6 +278,7 @@ namespace OutlookAI.TaskPane
                 _debugLog.Clear();
                 _versionTimer.Stop();
                 lblVersion.Text = "Debug enabled (click to copy)";
+                _toolTip.SetToolTip(lblVersion, null);
                 lblVersion.Click -= lblVersion_Click;
                 lblVersion.Click += (s, ev) =>
                 {
@@ -541,7 +552,6 @@ namespace OutlookAI.TaskPane
         {
             return _placedWidth == ClientSize.Width
                 && _placedScale.Equals(UiScale)
-                && lblTitle.Width == _placed.Width
                 && grpQuickActions.Width == _placed.Width
                 && grpInstruction.Width == _placed.Width
                 && lblStatus.Width == _placed.Width
@@ -561,10 +571,7 @@ namespace OutlookAI.TaskPane
             _placedWidth = width;
             _placedScale = UiScale;
 
-            lblTitle.SetBounds(layout.Left, 0, layout.Width, lblTitle.PreferredHeight, BoundsSpecified.X | BoundsSpecified.Size);
-
-            // The group's top is never set: UiScale reads the scale off it. A pane that is scrolled shows everything higher by
-            // as much as that top is.
+            // The group's top is never set. A pane that is scrolled shows everything higher by as much as that top is.
             int scrolled = grpQuickActions.Top - layout.QuickActions.Top;
             // Windows Forms wraps a caption that does not fit, and its second line would lie under the first row of buttons.
             // TextRenderer is right here: a group's caption is painted with it, unlike a label's text or a button's.
@@ -617,24 +624,16 @@ namespace OutlookAI.TaskPane
         ///
         /// It is read back rather than recomputed because it cannot be recomputed afterwards:
         /// ContainerControl sets AutoScaleDimensions to the dimensions it just scaled TO, so the
-        /// ratio it reports once the scaling has happened is always 1. The probe is
-        /// grpQuickActions.Top because that is a Designer literal nothing else ever assigns -
-        /// LayoutPane moves everything BELOW that group and never this group up or down.
-        ///
-        /// AutoScrollPosition has to come back out of it. This pane scrolls, and a scrolled
-        /// ScrollableControl reports its children's positions relative to the scrolled viewport, so
-        /// a pane the user had scrolled down would otherwise report a smaller scale than the one
-        /// actually in force - which is exactly what it did: 20 long-named buttons scrolled the pane
-        /// far enough to make a 150% display measure as 100% and lay itself out with 96 DPI gaps.
+        /// ratio it reports once the scaling has happened is always 1. The probe is the height of the
+        /// instruction's group: a Designer value that LayoutPane hands back as it is, high enough
+        /// to be exact, and the same wherever the pane is scrolled to.
         /// Floored at 1; shrinking below the shipped geometry is not a case worth having.
         /// </summary>
         private float UiScale
         {
             get
             {
-                float top = grpQuickActions.Top - AutoScrollPosition.Y;
-                float scale = top / PaneLayout.QuickActionsTop;
-                return scale < 1f ? 1f : scale;
+                return Math.Max(1f, (float)grpInstruction.Height / PaneLayout.InstructionHeight);
             }
         }
 
@@ -861,7 +860,7 @@ namespace OutlookAI.TaskPane
             if (!lblStatus.Visible || lblStatus.Text != DraftReplacement.SignatureQuestion)
                 _signatureReplacement.Reset();
             bool nothingElse = SignatureAutoChoice.IsNothingButASignature(region, _signatureRegionWhenPut, _signatureNamePut, signatures);
-            if (_signatureReplacement.Press(_draftClock.Elapsed, new DraftContent(nothingElse ? null : region, 0, 0)))
+            if (_signatureReplacement.Press(PressedAt, new DraftContent(nothingElse ? null : region, 0, 0)))
                 return true;
 
             ShowStatus(DraftReplacement.SignatureQuestion, true);
@@ -1373,6 +1372,7 @@ namespace OutlookAI.TaskPane
             object preAsyncDoc = null;
             bool applied = false;
             _pressed = ContainsFocus ? ActiveControl : null;
+            _beganAt = PressedAt;
             try
             {
                 SetUIEnabled(false);
@@ -1427,6 +1427,7 @@ namespace OutlookAI.TaskPane
                 {
                     SetUIEnabled(true);
                     _pressed?.Focus();
+                    ScrollControlIntoView(lblStatus);
                 }
                 _pressed = null;
             }
@@ -1534,6 +1535,10 @@ namespace OutlookAI.TaskPane
 
         private void btnStop_Click(object sender, EventArgs e)
         {
+            // The second click of a double click on the button that began it: in a low window the pane scrolls to Stop, which
+            // can come to stand under the pointer.
+            if (PressedAt - _beganAt <= TimeSpan.FromMilliseconds(SystemInformation.DoubleClickTime))
+                return;
             btnStop.Enabled = false;
             _stoppedByPerson = true;
             _requestTimer.Stop();
@@ -1551,7 +1556,7 @@ namespace OutlookAI.TaskPane
             {
                 doc = GetWordDocument();
                 // No document: the action itself says so.
-                if (doc == null || _draftReplacement.Press(_draftClock.Elapsed, ComposeDocument.ReadDraftContent(doc)))
+                if (doc == null || _draftReplacement.Press(PressedAt, ComposeDocument.ReadDraftContent(doc)))
                 {
                     ResetDraftQuestion();
                     return true;
@@ -1561,7 +1566,7 @@ namespace OutlookAI.TaskPane
             {
                 // Not readable is not empty: the text alone decides nothing, so it is asked about.
                 Debug.WriteLine("Draft content: " + ex.Message);
-                if (_draftReplacement.Press(_draftClock.Elapsed, new DraftContent("?", 0, 0)))
+                if (_draftReplacement.Press(PressedAt, new DraftContent("?", 0, 0)))
                 {
                     ResetDraftQuestion();
                     return true;
@@ -1720,6 +1725,7 @@ namespace OutlookAI.TaskPane
                 "Look for a newer version now, instead of waiting for the next\nautomatic check. "
                 + "OutlookAI checks every " + UpdateService.PollIntervalDescription + " on its own,\n"
                 + "and less often while checks keep failing.");
+            _toolTip.SetToolTip(lblVersion, UpdateService.OpenChats);
         }
 
         private void InvokeOnUI(Action action)
@@ -1748,11 +1754,10 @@ namespace OutlookAI.TaskPane
         private void ApplyTheme()
         {
             // Two-way: apply the current ThemeService palette (dark or light) so the pane
-            // tracks a runtime theme switch. The Designer binds BackColor/lblTitle/lblVersion
+            // tracks a runtime theme switch. The Designer binds BackColor/lblVersion
             // to ThemeService once at construction, so they must be re-applied here too.
             this.BackColor = ThemeService.Background;
             this.ForeColor = ThemeService.Text;
-            lblTitle.ForeColor = ThemeService.Accent;
             lblVersion.ForeColor = ThemeService.SecondaryText;
             lnkUpdateError.LinkColor = ThemeService.LinkError;
             lnkCheckUpdates.LinkColor = ThemeService.Accent;
@@ -1778,6 +1783,7 @@ namespace OutlookAI.TaskPane
                 LayoutPane();
             if (spoken && lblStatus.IsHandleCreated)
             {
+                ScrollControlIntoView(lblStatus);
                 lblStatus.LiveSetting = AutomationLiveSetting.Polite;
                 lblStatus.AccessibilityObject.RaiseLiveRegionChanged();
             }
@@ -1797,6 +1803,32 @@ namespace OutlookAI.TaskPane
             btnSelectSignature.Enabled = enabled && _signaturesAvailable;
             // The one button that is for while a request runs.
             btnStop.Enabled = _stop != null && !_stop.IsCancellationRequested;
+        }
+
+        private const int WM_MOUSEACTIVATE = 0x0021;
+        private static readonly IntPtr MA_ACTIVATE = (IntPtr)1;
+        private static readonly IntPtr MA_ACTIVATEANDEAT = (IntPtr)2;
+
+        /// <summary>
+        /// Lets the click through with which a person comes to the pane from another program. Office answers for the pane that
+        /// such a click only brings the window to the front, so the button that was clicked did nothing (measured
+        /// 2026-12-29). Every control in the pane is asked through this one.
+        /// </summary>
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == WM_MOUSEACTIVATE && m.Result == MA_ACTIVATEANDEAT)
+                m.Result = MA_ACTIVATE;
+        }
+
+        /// <summary>
+        /// The pane stays as it is while a button of the mouse is down. Windows Forms scrolls to what gets the keyboard, with
+        /// room to spare around it, so in a low window the press took the button from under the pointer, and the click with it
+        /// (measured 2026-12-29).
+        /// </summary>
+        protected override Point ScrollToControl(Control activeControl)
+        {
+            return MouseButtons == MouseButtons.None ? base.ScrollToControl(activeControl) : DisplayRectangle.Location;
         }
 
         private void SetInputEnabled(Control parent, bool enabled)

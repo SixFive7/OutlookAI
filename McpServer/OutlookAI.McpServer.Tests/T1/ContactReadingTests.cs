@@ -116,14 +116,17 @@ public sealed class ContactReadingTests : IDisposable
         Assert.Contains("missing", list.Advice, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void ALongList_ComesInPagesThatHoldEveryContactOnce_WithTheSameIds()
+    /// <summary>The size is counted in bytes: a character outside plain English is more of a token than a plain letter is.</summary>
+    [Theory]
+    [InlineData("Ana Example ")]
+    [InlineData("Zo\u00EB \"\u03A9\" O'Example & \u5C71\u7530\u82B1\u5B50 \U0001F600 ")]
+    public void ALongList_ComesInPagesThatHoldEveryContactOnce_WithTheSameIds(string name)
     {
         ComContactFolder work = _contacts.AddFolder();
         ComContactFolder home = _contacts.AddFolder("Home");
         for (int i = 0; i < 700; i++)
         {
-            _contacts.Add(i < 500 ? work : home, "FullName", "Ana Example " + i.ToString("D3", System.Globalization.CultureInfo.InvariantCulture),
+            _contacts.Add(i < 500 ? work : home, "FullName", name + i.ToString("D3", System.Globalization.CultureInfo.InvariantCulture),
                 "Email1Address", "ana." + i + "@example.com", "MobileTelephoneNumber", "+44 20 7946 0018");
         }
 
@@ -135,8 +138,8 @@ public sealed class ContactReadingTests : IDisposable
         while (offset != null)
         {
             ContactListOutcome page = _service.ListContacts(offset: offset.Value);
-            string json = JsonSerializer.Serialize(page, OutlookTools.Json);
-            Assert.InRange(json.Length, 1, MailService.ContactAnswerChars * 11 / 10);
+            int bytes = JsonSerializer.SerializeToUtf8Bytes(page, OutlookTools.Json).Length;
+            Assert.InRange(bytes, page.NextOffset == null ? 1 : MailService.ContactAnswerChars / 2, MailService.ContactAnswerChars * 11 / 10);
             Assert.Equal(700, page.Matched);
             Assert.Equal(new[] { 500, 200 }, page.Folders.Select(f => f.Matched));
             Assert.Equal(offset == 0 ? null : offset, page.Offset);
@@ -147,7 +150,7 @@ public sealed class ContactReadingTests : IDisposable
         }
 
         Assert.InRange(pages, 2, 10);
-        Assert.Equal(Enumerable.Range(0, 700).Select(i => "Ana Example " + i.ToString("D3", System.Globalization.CultureInfo.InvariantCulture)), names);
+        Assert.Equal(Enumerable.Range(0, 700).Select(i => name + i.ToString("D3", System.Globalization.CultureInfo.InvariantCulture)), names);
         Assert.Equal(700, ids.Distinct().Count());
         Assert.Equal(ids[0], _service.ListContacts().Folders[0].Contacts[0].Id);
         Assert.Empty(_service.ListContacts(offset: 5000).Folders[0].Contacts);

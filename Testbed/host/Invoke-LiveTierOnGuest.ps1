@@ -51,7 +51,10 @@
       5. RUN     - the suite through Register-InteractiveTask.ps1 -RunLevel Limited, with
                    OUTLOOKAI_LIVE_OPT_IN set to the guest's computer name INSIDE the task's script,
                    for this run only, and the guest's derived filter (T2/LiveRunFilters.cs). It runs what
-                   STAGE built and does not build again (--no-build).
+                   STAGE built and does not build again (--no-build). A suite that has not ended within
+                   -RunTimeoutMinutes is ended (2026-12-29): a picture of the screen, not on the Exchange VM,
+                   then the test host and the OutlookAI helpers, never Outlook. The run is then not tested, or
+                   failed when a test had, and its summary names the test that hung.
       6. FETCH   - the TRX file, the console capture and VSTest's logs, the guest's Application log
                    entries for an OUTLOOK.EXE crash during the run, and every crash dump Windows Error
                    Reporting wrote (dumps\<guest>\) - armed in STAGE by guest\Set-OutlookCrashDumps.ps1,
@@ -59,7 +62,8 @@
                    WER's own report of each such crash: its event 1001 and the files of its report
                    folder (wer\<guest>\), which say which way a crash went that left no dump. A fetch
                    that fails is tried again over a new connection while the run's lease lasts, half an
-                   hour (2026-12-28): a finished run is not lost to one connection.
+                   hour (2026-12-28): a finished run is not lost to one connection. A file still in use is
+                   fetched as it stands, or left out, and run.log says so.
       7. REST    - optionally a checkpoint of a GREEN run (-GreenCheckpoint), then the resting
                    checkpoint restored, the settings staged on it, the guest SAVED and the lease
                    released - on every path, failures included, once the guest was touched.
@@ -384,7 +388,8 @@
     profile when the VM does not stand on it: a graceful restart, the empty profile, the data files set aside and the
     search index rebuilt, Outlook's own account setup answered for the real mailbox (Invoke-ExchangeSignIn.ps1 -Mode
     NewProfile), a second restart, and that account's two default signatures, both test signatures
-    (Set-SignatureSettings.ps1 -Scenario NoSetting). The run is read-only in every mailbox (machineProfile ExchangeGuest)
+    (Set-SignatureSettings.ps1 -Scenario NoSetting), and OutlookAI's setting "Keep shared mailboxes fully cached", without
+    which a search of that mailbox refuses. The run is read-only in every mailbox (machineProfile ExchangeGuest)
     and takes the delegate-store tests and the measurement of what Outlook itself does in such a mailbox. It rests as it
     stands, on the second profile; a run without this switch is refused there until one names -Checkpoint, which brings
     the first profile back.
@@ -582,6 +587,11 @@ $FilterSharedMailbox = 'Category=Live&(Requires=DelegateStore|Requires=SharedMai
 $ExchangeProfileName = 'Outlook'
 $SharedProfileName = 'OutlookAI-Shared'
 $SharedMailboxMails = 8
+# "Keep shared mailboxes fully cached" as OutlookAI Settings writes it (CachedModeSettings), on that second profile alone.
+# Without it Outlook keeps a shared mailbox as many months as the account that opened it, 12 in a new profile, and a search
+# of a mailbox that is not kept whole refuses. The checkpoint that brings the first profile back takes it away again.
+$SharedCacheKey = 'HKCU:\Software\Microsoft\Office\16.0\Outlook\Cached Mode'
+$SharedCacheValue = 'DisableSyncSliderForSharedMailbox'
 # The host's record of the Exchange VM's run markers: beside the leases, machine state, not the repository.
 $ExchangeLedgerRelative = 'exchange-runs\ledger.jsonl'
 $LeaseReasonPrefix = 'Invoke-LiveTierOnGuest'
@@ -757,6 +767,55 @@ function Get-ClrTraceStartScript {
 function Get-ClrTraceStopScript {
     param([string] $GuestRunDir, [string] $Session)
     return "& logman start ${Session}Rundown -p 'Microsoft-Windows-DotNETRuntimeRundown' 0x118 0x5 -o '$GuestRunDir\clr-rundown.etl' -ets; Start-Sleep -Seconds 10; & logman stop ${Session}Rundown -ets; & logman stop $Session -ets; & tracerpt '$GuestRunDir\clr.etl' '$GuestRunDir\clr-rundown.etl' -o '$GuestRunDir\clr-events.xml' -of XML -y *> `$null; `$x = `$LASTEXITCODE; `"CLR-TRACE-STOP `$x `$((Get-Item -LiteralPath '$GuestRunDir\clr-events.xml' -ErrorAction SilentlyContinue).Length)`""
+}
+
+# A SUITE THAT DOES NOT END (2026-12-29). Register-InteractiveTask.ps1 stops waiting at the run's limit and leaves the
+# work running. That day a test hung, its test host held VSTest's log open, and its guest stood another half hour
+# while the results were fetched in vain. So the suite's own processes are ended first: the test host and the OutlookAI
+# helpers, by name - never Outlook. dotnet test then sees its host gone, writes the TRX file of the tests that ended,
+# and ends with its task; when it does not within -Seconds, as in a hunting run, which starts its next round, the task
+# is stopped and dotnet with it. Before that a picture of the screen (-Picture), and what stood there.
+# Session 0 text for the guest: only the picture needs session 1, through a task of its own. Pure.
+function Get-SuiteStopScript {
+    param([string] $GuestRunDir, [bool] $Picture, [string] $TaskName = 'OutlookAI-Interactive', [string[]] $Names = @('testhost*', 'OutlookAI.*'), [int] $Seconds = 60)
+    $take = ''
+    if ($Picture) {
+        $take = @"
+`$take = @'
+function Save-ScreenPicture { ${function:Save-ScreenPicture} }
+Save-ScreenPicture '$GuestRunDir\suite-stopped.png'
+'@
+& '$GuestRoot\Register-InteractiveTask.ps1' -TaskName 'OutlookAI-Picture' -RunLevel Limited -TimeoutSeconds 60 -Script `$take
+
+"@
+    }
+    return $take + @"
+`$own = @('$($Names -join "', '")')
+Get-Process -Name (`$own + 'dotnet', 'OUTLOOK', 'WINWORD') -ErrorAction SilentlyContinue | Sort-Object Id | ForEach-Object { "STOOD `$(`$_.ProcessName) `$(`$_.Id), `$([math]::Round(`$_.CPU, 1)) s of processor" }
+foreach (`$round in 1, 2) {
+    # The test host first: a helper that ends under it would fail the test it was in.
+    foreach (`$name in `$own) { Get-Process -Name `$name -ErrorAction SilentlyContinue | ForEach-Object { "ENDED `$(`$_.ProcessName) `$(`$_.Id)"; Stop-Process -Id `$_.Id -Force } }
+    `$waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ((`$runs = [string](Get-ScheduledTask -TaskName '$TaskName' -ErrorAction SilentlyContinue).State -eq 'Running') -and `$waited.Elapsed.TotalSeconds -lt $Seconds) { Start-Sleep -Milliseconds 500 }
+    if (-not `$runs) { break }
+    "ENDED the task, which still ran after $Seconds s"
+    Stop-ScheduledTask -TaskName '$TaskName'
+    `$own += 'dotnet'
+}
+"SUITE-STOPPED, still there: `$(@(Get-Process -Name `$own -ErrorAction SilentlyContinue).Count)"
+"@
+}
+
+# The test a suite ended at its limit was in, and since when, from the log of VSTest's test host, which notes every start
+# and end; '' when the last test it started has ended, or there is no log. Pure.
+function Get-HungTest {
+    param([string] $HostLog)
+    # Found by a plain search from the end: a run's log can hold 13 MB, over which an expression took a minute.
+    $at = $HostLog.LastIndexOf('TestExecutionRecorder.RecordStart: ', [System.StringComparison]::Ordinal)
+    if ($at -lt 0 -or $HostLog.IndexOf('TestExecutionRecorder.RecordEnd: ', $at, [System.StringComparison]::Ordinal) -ge 0) { return '' }
+    $from = $HostLog.LastIndexOf([char]10, $at) + 1
+    $line = [regex]::Match($HostLog.Substring($from, [Math]::Min(2000, $HostLog.Length - $from)), '(\d\d:\d\d:\d\d)\.\d+, [^\r\n]*Starting test: ([^\r\n]+)\.')
+    return " - it was in $($line.Groups[2].Value), since $($line.Groups[1].Value) by the guest's clock"
 }
 
 # The legs of each round of a hunting run, by -HuntVariant: Legs, the tests the crashes struck in ($HuntLegs); any other
@@ -999,6 +1058,52 @@ function Get-SharedMailboxRefusal {
     return ''
 }
 
+# The guest's half of "Keep shared mailboxes fully cached". With $Write it is set, and only while no Outlook runs; either way
+# one line says what stands there, when that was read, and since when Outlook runs.
+function Get-SharedCacheScript {
+    param([bool] $Write)
+    $set = ''
+    if ($Write) {
+        $set = "if (`$null -eq `$outlook) {`r`n" `
+            + "    if (-not (Test-Path -LiteralPath '$SharedCacheKey')) { [void](New-Item -Path '$SharedCacheKey' -Force) }`r`n" `
+            + "    [void](New-ItemProperty -LiteralPath '$SharedCacheKey' -Name '$SharedCacheValue' -Value 1 -PropertyType DWord -Force)`r`n}`r`n"
+    }
+    return "`$outlook = Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1`r`n" `
+        + $set `
+        + "`$stands = (Get-ItemProperty -LiteralPath '$SharedCacheKey' -Name '$SharedCacheValue' -ErrorAction SilentlyContinue).$SharedCacheValue`r`n" `
+        + "`$since = 'none'`r`n" `
+        + "if (`$null -ne `$outlook) { `$since = `$outlook.StartTime.ToUniversalTime().ToString('o') }`r`n" `
+        + "'SHARED-CACHE value={0} at={1:o} outlook={2}' -f `$stands, [DateTime]::UtcNow, `$since"
+}
+
+# That line, read; $null when there was none.
+function Read-SharedCache {
+    param([string] $Output)
+    $m = [regex]::Match([string]$Output, 'SHARED-CACHE value=(\d*) at=(\S+) outlook=(\S+)')
+    if (-not $m.Success) { return $null }
+    $times = @($m.Groups[2].Value, $m.Groups[3].Value | ForEach-Object {
+        if ($_ -eq 'none') { $null } else { [DateTime]::Parse($_, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) }
+    })
+    return [pscustomobject]@{ On = ($m.Groups[1].Value -eq '1'); AtUtc = $times[0]; OutlookUtc = $times[1] }
+}
+
+# Whether the setting stood before the Outlook the tests use started, so that a search that refuses all the same is a finding
+# about the setting and not about this run's preparation. $Set is what was read when it was set, $null on a second profile an
+# earlier run made; $Now what was read once Outlook ran. Refusal is '' when it did.
+function Get-SharedCacheFacts {
+    param([object] $Set, [object] $Now)
+    $name = "'Keep shared mailboxes fully cached' ($SharedCacheValue 1)"
+    $refusal = ''
+    $line = ''
+    if ($null -eq $Now -or -not $Now.On) { $refusal = "$name is not on in the second Outlook profile: a run that names -Checkpoint makes that profile anew (guest\shared-cache.log)" }
+    elseif ($null -eq $Now.OutlookUtc) { $refusal = "Outlook does not run, so nothing says that $name stood when it started" }
+    elseif ($null -eq $Set) { $line = "$name is on, set by the run that made this profile; Outlook runs since $($Now.OutlookUtc.ToString('HH:mm:ss')) UTC" }
+    elseif (-not $Set.On -or $null -ne $Set.OutlookUtc) { $refusal = "$name was not set while Outlook was closed (guest\shared-cache.log)" }
+    elseif ($Now.OutlookUtc -lt $Set.AtUtc) { $refusal = "Outlook runs since before $name was set, and it reads that when it starts" }
+    else { $line = "$name is on: set at $($Set.AtUtc.ToString('HH:mm:ss')) UTC with Outlook closed, still on after Outlook started at $($Now.OutlookUtc.ToString('HH:mm:ss')) UTC" }
+    return [pscustomobject]@{ Refusal = $refusal; Line = $line }
+}
+
 # The profile Outlook opens on the Exchange VM, from what Set-DefaultOutlookProfile.ps1 -ListOnly printed; '' when it named none.
 function Get-DefaultProfileRead {
     param([string] $Output)
@@ -1118,7 +1223,7 @@ function Get-ExchangeStartPlan {
     if ($MakeSharedProfile) {
         $first = 'resume as the last run left it'
         if ($CheckpointNamed) { $first = 'restore the named checkpoint' }
-        return @($first, 'restart', "make the empty profile $SharedProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the real mailbox in', 'restart', 'its two default signatures', 'Outlook NOT elevated', 'wait for one index root per indexed store and the seeded mails', 'preflight')
+        return @($first, 'restart', "make the empty profile $SharedProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the real mailbox in', 'restart', 'its two default signatures', 'shared mailboxes kept whole', 'Outlook NOT elevated', 'wait for one index root per indexed store and the seeded mails', 'preflight')
     }
     if ($CheckpointNamed) { return @('restore the named checkpoint', 'restart', 'set the .ost files aside', 'rebuild the search index', 'Outlook NOT elevated', 'wait for one index root per indexed store', 'preflight') }
     return @('resume as the last run left it', 'Outlook NOT elevated if it is not running', 'preflight')
@@ -1895,6 +2000,34 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'any other profile, or none read, stops every run' @($true, $true) @(((Get-StandingProfileRefusal 'Other' 'Test Mailbox') -ne ''), ((Get-StandingProfileRefusal '' '') -ne ''))
     $sharedPlan = @(Get-ExchangeStartPlan $false $true)
     Assert-SelfTestEqual 'the second profile is made before Outlook starts on it, and the signatures after the sign-in' $true ([array]::IndexOf($sharedPlan, "make the empty profile $SharedProfileName") -lt [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -and [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -lt [array]::IndexOf($sharedPlan, 'its two default signatures') -and [array]::IndexOf($sharedPlan, 'its two default signatures') -lt [array]::IndexOf($sharedPlan, 'Outlook NOT elevated'))
+    Assert-SelfTestEqual 'and shared mailboxes are set to be kept whole before that start, in that profile alone' @('its two default signatures|shared mailboxes kept whole|Outlook NOT elevated', 'False', 'False') @((@($sharedPlan | Select-Object -Skip 7 -First 3) -join '|'), (@(Get-ExchangeStartPlan $true) -contains 'shared mailboxes kept whole'), (@(Get-ExchangeStartPlan $false) -contains 'shared mailboxes kept whole'))
+    $cachedMode = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.Core\AddIn\CachedModeSettings.cs'))
+    Assert-SelfTestEqual 'that is the value OutlookAI Settings writes, under its key' $true ($cachedMode.Contains("public const string DisableSyncSliderForSharedMailbox = `"$SharedCacheValue`";") -and $cachedMode.Contains("public const string SubKeyName = `"$(Split-Path -Leaf $SharedCacheKey)`";"))
+    foreach ($write in $true, $false) {
+        $parseErrors = $null
+        [void][System.Management.Automation.Language.Parser]::ParseInput((Get-SharedCacheScript $write), [ref] $null, [ref] $parseErrors)
+        Assert-SelfTestEqual "the guest's half parses, and writes only when told to: $write" @('0', "$write") @("$(@($parseErrors).Count)", "$((Get-SharedCacheScript $write).Contains('New-ItemProperty'))")
+    }
+    Assert-SelfTestEqual 'and it writes only while no Outlook runs' $true ((Get-SharedCacheScript $true) -replace '\s+', ' ').Contains('if ($null -eq $outlook) { if (-not (Test-Path')
+    $cacheLine = [regex]::Match((Get-SharedCacheScript $true), "'SHARED-CACHE [^']*'").Value.Trim("'")
+    $cacheAt = [DateTime]::new(2026, 12, 29, 17, 0, 0, [DateTimeKind]::Utc)
+    $cacheSet = Read-SharedCache ($cacheLine -f 1, $cacheAt, 'none')
+    $cacheNow = Read-SharedCache ($cacheLine -f 1, $cacheAt.AddMinutes(9), $cacheAt.AddMinutes(5).ToString('o'))
+    Assert-SelfTestEqual 'its line reads back as written, in any time zone' @('True', '17:00:00', '', '17:05:00') @("$($cacheSet.On)", $cacheSet.AtUtc.ToString('HH:mm:ss'), "$($cacheSet.OutlookUtc)", $cacheNow.OutlookUtc.ToString('HH:mm:ss'))
+    $cacheFacts = Get-SharedCacheFacts $cacheSet $cacheNow
+    Assert-SelfTestEqual 'set with Outlook closed and still on after its start: the run goes on and says both times' @('', 'True') @($cacheFacts.Refusal, "$($cacheFacts.Line.Contains('set at 17:00:00 UTC with Outlook closed') -and $cacheFacts.Line.Contains('Outlook started at 17:05:00 UTC'))")
+    Assert-SelfTestEqual 'a second profile an earlier run made keeps it' @('', 'True') @((Get-SharedCacheFacts $null $cacheNow).Refusal, "$((Get-SharedCacheFacts $null $cacheNow).Line.Contains('set by the run that made this profile'))")
+    $cacheRefusals = @(
+        (Get-SharedCacheFacts $cacheSet $null).Refusal,
+        (Get-SharedCacheFacts $cacheSet (Read-SharedCache ($cacheLine -f '', $cacheAt, 'none'))).Refusal,
+        (Get-SharedCacheFacts $cacheSet (Read-SharedCache ($cacheLine -f 1, $cacheAt, 'none'))).Refusal,
+        (Get-SharedCacheFacts (Read-SharedCache ($cacheLine -f 1, $cacheAt, $cacheAt.AddMinutes(-9).ToString('o'))) $cacheNow).Refusal,
+        (Get-SharedCacheFacts $cacheSet (Read-SharedCache ($cacheLine -f 1, $cacheAt, $cacheAt.AddMinutes(-9).ToString('o')))).Refusal)
+    Assert-SelfTestEqual 'not on, no Outlook, set under a running Outlook, or an Outlook older than the setting: each stops the run' 'is not on|is not on|does not run|was not set while|since before' (@($cacheRefusals | ForEach-Object { [regex]::Match($_, 'is not on|does not run|was not set while|since before').Value }) -join '|')
+    $cacheSetAt = $runner.LastIndexOf("Invoke-Guest 'shared-cache' (Get-SharedCacheScript `$true)")
+    $cacheStartAt = $runner.LastIndexOf("-Profile '`$outlookProfile' -MinUptimeSeconds 240")
+    $cacheReadAt = $runner.LastIndexOf("Invoke-Guest 'shared-cache-read' (Get-SharedCacheScript `$false)")
+    Assert-SelfTestEqual 'the run sets it before it starts Outlook and reads it again after' $true ($cacheSetAt -gt 0 -and $cacheStartAt -gt $cacheSetAt -and $cacheReadAt -gt $cacheStartAt)
     $signatureStep = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$SignatureSettingsScript"))
     Assert-SelfTestEqual 'the signature script opens for the profile this makes' $true $signatureStep.Contains("`$SharedProfileName = '$SharedProfileName'")
     $os = Get-OutlookStartFacts "  ACTIVATION-WIZARD-DISMISSED 8 s: class NUIDialog, by its Close button`r`nOK: OUTLOOK.EXE pid 9548`r`nACTIVATION-WIZARD-DISMISSALS 1`r`nSTART-OUTLOOK-EXIT 0" 'Outlook'
@@ -2054,7 +2187,63 @@ function Invoke-SelfTest {
         Remove-Item -LiteralPath $fetchScratch -Recurse -Force -ErrorAction SilentlyContinue
     }
     $fetchPart = $runCode.Substring($runCode.IndexOf('# ---- FETCH: results, console, logs, crash events'), $runCode.IndexOf('$trxFile = Get-ChildItem') - $runCode.IndexOf('# ---- FETCH: results, console, logs, crash events'))
-    Assert-SelfTestTrue 'the results and VSTest''s logs come back that way, on a lease of half an hour, and so do the crash events' ($fetchPart.IndexOf('Use-Lease 30') -gt 0 -and $fetchPart.IndexOf('Invoke-WhileLeased -VMName') -gt $fetchPart.IndexOf('Use-Lease 30') -and $fetchPart.IndexOf("'Copy-FromGuest.ps1'") -gt $fetchPart.IndexOf('Invoke-WhileLeased -VMName') -and $runCode.Contains("-Work { Invoke-Guest 'crash-events' `$crashEvents 300 -Session0 }"))
+    Assert-SelfTestTrue 'the results come back that way, on a lease of half an hour, and so do the crash events' ($fetchPart.IndexOf('Use-Lease 30') -gt 0 -and $fetchPart.IndexOf('Invoke-WhileLeased -VMName') -gt $fetchPart.IndexOf('Use-Lease 30') -and $fetchPart.IndexOf("'Copy-FromGuest.ps1'") -gt $fetchPart.IndexOf('Invoke-WhileLeased -VMName') -and $runCode.Contains("-Work { Invoke-Guest 'crash-events' `$crashEvents 300 -Session0 }"))
+    $retriedPart = $fetchPart.Substring($fetchPart.IndexOf('Invoke-WhileLeased -VMName'), $fetchPart.IndexOf('# VSTest''s logs decide nothing') - $fetchPart.IndexOf('Invoke-WhileLeased -VMName'))
+    Assert-SelfTestTrue 'VSTest''s logs get one try outside of it, whose failure is said and ends nothing' (-not $retriedPart.Contains('$guestRunDir\diag') -and $fetchPart.Contains('-GuestPath "$guestRunDir\diag"') -and $fetchPart.Contains('catch { Say "VSTest''s logs did not all come back'))
+    # A suite that does not end: its own processes are ended before the fetch, and a file still in use stops no fetch (2026-12-29).
+    $mark = 'oai' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+    $stopScratch = Join-Path ([System.IO.Path]::GetTempPath()) "$mark-stop-selftest"
+    New-Item -ItemType Directory -Force -Path $stopScratch | Out-Null
+    $standIns = @()
+    $open = @()
+    try {
+        # Copies of cmd.exe under names of their own, never the real names: this machine's suite runs beside this self-test.
+        foreach ($name in "$mark-host", "$mark.Helper", "$mark-outlook") {
+            Copy-Item -LiteralPath $env:ComSpec -Destination (Join-Path $stopScratch "$name.exe")
+            $standIns += Start-Process -FilePath (Join-Path $stopScratch "$name.exe") -ArgumentList '/c', 'pause' -WindowStyle Hidden -PassThru
+        }
+        # ps51-native-stderr-ok: a script block, which starts no program
+        $stopSaid = & ([scriptblock]::Create((Get-SuiteStopScript -GuestRunDir $stopScratch -Picture $false -TaskName $mark -Names "$mark-host*", "$mark.*"))) *>&1 | Out-String -Width 400
+        Assert-SelfTestEqual 'a hung suite''s test host and helpers are ended, and nothing beside them' 'True True False' ((@($standIns[0].WaitForExit(5000), $standIns[1].WaitForExit(5000), $standIns[2].HasExited)) -join ' ')
+        Assert-SelfTestTrue 'the test host first, each said, and what is left' ($stopSaid -match "(?s)ENDED $mark-host \d+.*ENDED $mark\.Helper \d+.*SUITE-STOPPED, still there: 0")
+        $stopText = Get-SuiteStopScript -GuestRunDir 'C:\run' -Picture $true
+        $parseErrors = $null
+        $stopAst = [System.Management.Automation.Language.Parser]::ParseInput($stopText, [ref] $null, [ref] $parseErrors)
+        $pictureErrors = $null
+        $pictureAst = [System.Management.Automation.Language.Parser]::ParseInput($stopAst.Find({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.StringConstantType -eq 'SingleQuotedHereString' }, $true).Value, [ref] $null, [ref] $pictureErrors)
+        Assert-SelfTestEqual 'what the guest runs and the picture it takes first both parse, and the picture brings its own function along' '0 0 True' "$(@($parseErrors).Count) $(@($pictureErrors).Count) $($pictureAst.Extent.Text.Contains('CopyFromScreen') -and $pictureAst.Extent.Text.Contains("Save-ScreenPicture 'C:\run\suite-stopped.png'"))"
+        Assert-SelfTestTrue 'it ends the test host and the OutlookAI helpers, and by those names never Outlook' ($stopText.Contains("`$own = @('testhost*', 'OutlookAI.*')") -and 'OUTLOOK' -notlike 'OutlookAI.*' -and [regex]::Matches($stopText, 'OUTLOOK''').Count -eq 1)
+        $stopAt = $runCode.IndexOf('(Get-SuiteStopScript $guestRunDir (-not $facts.Exchange))')
+        Assert-SelfTestTrue 'the run does so once the limit has passed, after the suite''s call and before the fetch, with no picture on the Exchange VM' ($stopAt -gt $runCode.IndexOf('Invoke-Guest ''live'' $liveScript') -and $stopAt -lt $runCode.IndexOf('# ---- FETCH: results, console, logs, crash events'))
+        $hung = "TpTrace Verbose: 0 : 3592, 11, 2026/10/03, 19:51:54.033, 57598, testhost.exe, TestExecutionRecorder.RecordStart: Starting test: T2.A.Ends.`r`nTpTrace Verbose: 0 : 3592, 11, 2026/10/03, 19:55:10.536, 77248, testhost.exe, TestExecutionRecorder.RecordEnd: test: T2.A.Ends execution completed.`r`nTpTrace Verbose: 0 : 3592, 11, 2026/10/03, 19:55:10.546, 77249, testhost.exe, TestExecutionRecorder.RecordStart: Starting test: T2.A.Hangs.`r`n"
+        $ended = $hung + 'TpTrace Verbose: 0 : 3592, 11, 2026/10/03, 19:58:10.546, 77249, testhost.exe, TestExecutionRecorder.RecordEnd: test: T2.A.Hangs execution completed.'
+        Assert-SelfTestEqual 'the verdict names the test it was in' " - it was in T2.A.Hangs, since 19:55:10 by the guest's clock" (Get-HungTest $hung)
+        Assert-SelfTestEqual 'and none when the last one has ended, or no log came back' '|' "$(Get-HungTest $ended)|$(Get-HungTest '')"
+
+        # Copy-FromGuest.ps1's listing, run here on files held open: as VSTest holds its log, closed to every reader, and a manifest.
+        . (Join-Path $PSScriptRoot 'OwnEditionModules.ps1')
+        $copyAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'Copy-FromGuest.ps1'), [ref] $null, [ref] $null)
+        $listText = $copyAst.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$ListGuestFiles' }, $false).Extent.Text
+        # ps51-native-stderr-ok: a script block, which starts no program
+        $listFiles = & ([scriptblock]::Create("$listText; `$ListGuestFiles"))
+        [System.IO.File]::WriteAllText((Join-Path $stopScratch "$mark-1done.log"), 'done')
+        foreach ($h in @("$mark-2held.log", 'Read'), @("$mark-3shut.log", 'None'), @("corpus-$mark.jsonl", 'Read')) {
+            $stream = [System.IO.File]::Open((Join-Path $stopScratch $h[0]), 'Create', 'Write', $h[1])
+            $open += $stream
+            $stream.Write([System.Text.Encoding]::ASCII.GetBytes('so far'), 0, 6)
+            $stream.Flush()
+        }
+        # ps51-native-stderr-ok: a script block, which starts no program
+        $listed = @(& $listFiles $stopScratch @('*.log', 'corpus-*.jsonl') 'corpus-*.jsonl' | Sort-Object Name)
+        Assert-SelfTestEqual 'a manifest in use, a finished file, one held open for writing, and one nobody may read' "corpus-$mark.jsonl hash:False inuse:False out:False, $mark-1done.log hash:True inuse:False out:False, $mark-2held.log hash:False inuse:True out:False, $mark-3shut.log hash:False inuse:False out:True" (@($listed | ForEach-Object { "$($_.Name) hash:$([bool]$_.Sha256) inuse:$($_.InUse) out:$([bool]$_.LeftOut)" }) -join ', ')
+        Assert-SelfTestEqual 'the one held open is fetched as it stands, from a copy beside it; the others from where they are' "so far|6|True|True" "$([System.IO.File]::ReadAllText($listed[2].FullName))|$($listed[2].Length)|$($listed[2].FullName -ne (Join-Path $stopScratch $listed[2].Name))|$($listed[0].FullName -eq (Join-Path $stopScratch $listed[0].Name))"
+    }
+    finally {
+        foreach ($stream in $open) { $stream.Dispose() }
+        foreach ($p in $standIns) { if (-not $p.HasExited) { $p.Kill() } }
+        Start-Sleep -Milliseconds 200
+        Remove-Item -LiteralPath $stopScratch -Recurse -Force -ErrorAction SilentlyContinue
+    }
     # TestbedPool.ps1's functions, which the run asks Hyper-V through, by name.
     $poolAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'TestbedPool.ps1'), [ref] $null, [ref] $null)
     $poolBody = @{}
@@ -2830,6 +3019,7 @@ if ($SignatureSettings) { $signatureSettingsState = [ordered]@{ scenario = $Sign
 # Set when this run starts Outlook itself: what the start met, Office's activation wizard included.
 $outlookStart = $null
 $indexRoots = $null
+$sharedCache = $null
 # The Exchange VM's Office licence, read before the suite (decision 220 (a)), and whether it narrowed the run.
 $officeLicence = $null
 $licenceNarrowed = $false
@@ -3339,6 +3529,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
             # stands on the one its last run used (Docs/live-tier-on-the-vm.md section 4.21).
             $outlookProfile = $ExchangeProfileName
             $makeShared = $false
+            $sharedCacheSet = $null
             $preflightAccount = @{}
             if ($SharedMailboxName) { $outlookProfile = $SharedProfileName; $makeShared = $true; $preflightAccount = @{ Account = 'bystander' } }
             if ($exchangeCarry) {
@@ -3383,6 +3574,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 $o = Invoke-Guest 'signature-settings' "& '$GuestRoot\$SignatureSettingsScript' -Scenario NoSetting -OutlookProfile '$SharedProfileName' -Execute; `"SIGNATURE-SETTINGS-EXIT `$LASTEXITCODE`"" 900 -Session0
                 if ($o -notmatch 'VERDICT: SET' -or $o -notmatch 'SIGNATURE-SETTINGS-EXIT 0') { throw 'the account''s two default signatures were not made before Outlook started - guest\signature-settings.log' }
                 Say 'signature  the account''s own defaults for new mail and for replies, two test signatures (guest\signature-settings.log)'
+                $sharedCacheSet = Read-SharedCache (Invoke-Guest 'shared-cache' (Get-SharedCacheScript $true) 120 -Session0)
             }
             $o = Invoke-Guest 'outlook-running' "if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0) { 'OUTLOOK-RUNNING yes' } else { 'OUTLOOK-RUNNING no' }" 120 -Session0
             if ($o -match 'OUTLOOK-RUNNING no') {
@@ -3394,6 +3586,12 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 if ($o -notmatch 'START-OUTLOOK-EXIT 0') { throw "Start-OutlookUnelevated.ps1 did not start Outlook NOT elevated on the profile $outlookProfile - guest\start-outlook.log" }
                 $outlookStart = Get-OutlookStartFacts $o $outlookProfile
                 Say ((Format-OutlookStartLine $outlookStart) -replace '^outlook\s+', 'Outlook ')
+            }
+            if ($SharedMailboxName) {
+                $sharedCacheFacts = Get-SharedCacheFacts $sharedCacheSet (Read-SharedCache (Invoke-Guest 'shared-cache-read' (Get-SharedCacheScript $false) 120 -Session0))
+                if ($sharedCacheFacts.Refusal) { throw $sharedCacheFacts.Refusal }
+                $sharedCache = $sharedCacheFacts.Line
+                Say "shared     $sharedCache"
             }
             if (-not $exchangeCarry -or $SharedMailboxName) {
                 # Every indexed store needs exactly one root, with something below it, before an index test
@@ -3555,7 +3753,17 @@ exit `$LASTEXITCODE
     $suiteExit = Get-TaskExit $o
     $suiteSeconds = ((Get-Date) - $t0).TotalSeconds
     $timings['suite'] = Format-Seconds $suiteSeconds
-    Say "suite finished, exit $suiteExit ($($timings['suite']))"
+    $pastLimit = ($o -match 'No exit\.txt after \d+ s')
+    if ($pastLimit) {
+        Say "the suite did not end within $RunTimeoutMinutes minutes: ending its own processes on the guest, so that its results can be fetched"
+        # No picture on the Exchange VM: its screen may show the real mailbox (AGENTS.md, Mailbox Safety, 9).
+        try {
+            $o = Invoke-Guest 'suite-stop' (Get-SuiteStopScript $guestRunDir (-not $facts.Exchange)) 240 -Session0
+            Say "  $(@([regex]::Matches($o, '(?m)^(?:ENDED|SUITE-STOPPED)[^\r\n]*') | ForEach-Object { $_.Value }) -join '; ') - guest\suite-stop.log"
+        }
+        catch { Say "  that failed, and what is still in use is fetched as it stands: $($_.Exception.Message)" }
+    }
+    else { Say "suite finished, exit $suiteExit ($($timings['suite']))" }
     if ($HuntFirstChance -and $HuntTraceClr -and $huntClrTrace -eq 'traced') {
         $o = Invoke-Guest 'clr-trace-stop' (Get-ClrTraceStopScript $guestRunDir $ClrTraceSession) 900 -Session0
         $cm = [regex]::Match($o, 'CLR-TRACE-STOP (-?\d+) (\d*)')
@@ -3563,16 +3771,21 @@ exit `$LASTEXITCODE
         Say "hunt: the .NET runtime's exception events $huntClrTrace"
     }
 
-    # ---- FETCH: results, console, logs, crash events - each again over a new connection when one fails, while
+    # ---- FETCH: results, console, logs, crash events - all but the logs again over a new connection when one fails, while
     # the lease lasts (TestbedPool.ps1's Invoke-WhileLeased): the tests are done, and only this brings them back.
     $resultsDir = Join-Path $runDir 'results'
     Use-Lease 30
     Invoke-WhileLeased -VMName $facts.Name -Reason "$LeaseReasonPrefix $runId" -What 'fetching the results' -Say { param($line) Say $line } -Work {
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-        & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $guestRunDir -Include '*.trx', 'console.txt', 'signature-dialog.*', 'first-chance.log', 'clr-events.xml' -Destination $resultsDir -Force *>> (Join-Path $runDir 'fetch.log')
+        & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $guestRunDir -Include '*.trx', 'console.txt', 'signature-dialog.*', 'suite-stopped.png', 'first-chance.log', 'clr-events.xml' -Destination $resultsDir -Force *>> (Join-Path $runDir 'fetch.log')
+    }
+    # VSTest's logs decide nothing, so they get one try of their own: on 2026-12-29 one of them held up all the rest.
+    try {
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath "$guestRunDir\diag" -Include '*.log' -Destination (Join-Path $resultsDir 'diag') -Force *>> (Join-Path $runDir 'fetch.log')
     }
+    catch { Say "VSTest's logs did not all come back: $($_.Exception.Message)" }
+    Select-String -LiteralPath (Join-Path $runDir 'fetch.log') -Pattern '^  (IN USE|LEFT OUT): ' -ErrorAction SilentlyContinue | ForEach-Object { Say "fetched:$($_.Line)" }
     $trxFile = Get-ChildItem -LiteralPath $resultsDir -Filter '*.trx' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($HuntFirstChance) {
         $trxFiles = @(Get-ChildItem -LiteralPath $resultsDir -Filter '*.trx' -Recurse -ErrorAction SilentlyContinue | Sort-Object Name)
@@ -3611,7 +3824,12 @@ exit `$LASTEXITCODE
         Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'finished' $ledgerOutcome ([DateTime]::UtcNow)) -Encoding UTF8
         Say "ledger: $runMarker finished, clean=$ledgerOutcome"
     }
-    if ($suiteSeconds -ge ($RunTimeoutMinutes * 60 - 60)) { $stage = 'INFRA'; $stageWhy = "the suite did not finish within $RunTimeoutMinutes minutes" }
+    if ($pastLimit) {
+        $stage = 'INFRA'
+        $stageWhy = "the suite did not finish within $RunTimeoutMinutes minutes"
+        $hostLog = Get-ChildItem -LiteralPath $resultsDir -Filter 'vstest.host*.log' -Recurse -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+        if ($hostLog) { $stageWhy += Get-HungTest ([System.IO.File]::ReadAllText($hostLog.FullName)) }
+    }
 
     # ---- GREEN CHECKPOINT, when asked and earned.
     if ($GreenCheckpoint -and (Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger).Verdict -eq 'PASS') {
@@ -3695,6 +3913,7 @@ $summary['addIn'] = $huntAddIn
 $summary['signatureSettings'] = $signatureSettingsState
 $summary['releasedServer'] = $(if ($ReleasedServer) { [ordered]@{ ref = $ReleasedServer; sha = $releasedSha } } else { $null })
 $summary['indexRoots'] = $indexRoots
+$summary['sharedCache'] = $sharedCache
 if ($facts.Exchange) { $summary['officeLicence'] = New-OfficeLicenceJson $officeLicence $licenceNarrowed }
 $summary['clockHold'] = $null
 if ($null -ne $clockHold) { $summary['clockHold'] = [ordered]@{ held = [bool]$clockHold.Held; state = $clockHold.Text } }
@@ -3752,6 +3971,7 @@ if ($HuntFirstChance) {
 $lines.Add((Format-OutlookStartLine $outlookStart))
 if ($WithoutAddIn -and -not $HuntFirstChance) { $lines.Add("add-in     OutlookAI's own $huntAddIn") }
 if ($null -ne $signatureSettingsState) { $lines.Add("signature  $($signatureSettingsState['scenario']), values $($signatureSettingsState['valueKind']), made before Outlook started: $(if ($signatureSettingsState['set']) { 'SET' } else { 'NOT SET' }) ($($signatureSettingsState['log']))") }
+if ($sharedCache) { $lines.Add("shared     $sharedCache") }
 if ($indexRoots) { $lines.Add("index      $indexRoots") }
 $lines.Add((Format-GuestClockSummary $guestClockRecords.ToArray()))
 $endLine = "guest end  rested on $($checkpointActions['restedOn']); settings staged=$($checkpointActions['settingsStaged']); saved=$($checkpointActions['saved'])"

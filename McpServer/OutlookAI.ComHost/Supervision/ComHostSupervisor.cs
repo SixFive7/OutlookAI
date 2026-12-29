@@ -675,7 +675,7 @@ namespace OutlookAI.ComHost.Supervision
 
                 Volatile.Write(ref _childHasServed, true);
 
-                // Any answer at all means Outlook is talking again.
+                // A call that succeeded means Outlook is talking again. One that failed says nothing about that.
                 Volatile.Write(ref _consecutiveTimeouts, 0);
                 return new ComHostInvocationResult(response.Result, response.Outputs);
             }

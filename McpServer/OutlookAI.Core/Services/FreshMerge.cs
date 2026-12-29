@@ -16,34 +16,6 @@ namespace OutlookAI.Core.Services
     /// </summary>
     public static class FreshMerge
     {
-        /// <summary>Sweep refusal: attachment CONTENT is matched by the index tier alone (D47).</summary>
-        public const string AttachmentContentNotSweepable = "AttachmentContentNotSweepable";
-
-        /// <summary>
-        /// Why the freshness sweep cannot answer this request at all, or null when it can
-        /// (D47 - the rule stated in ONE place, and pinned in T1).
-        /// <para>
-        /// The sweep reads the fields of the mail itself through COM. It
-        /// never opens an attachment, so every row it can produce is a MESSAGE row. That
-        /// makes the two attachment flags asymmetric on purpose, and the asymmetry is the
-        /// whole rule:
-        /// </para>
-        /// <list type="bullet">
-        /// <item><description><b>attachment hits ONLY</b> - the caller asked for rows the
-        /// sweep can never produce, so merging its message rows would return exactly what
-        /// the filter excludes. The sweep is refused (and reported).</description></item>
-        /// <item><description><b>attachment hits EXCLUDED</b> - the caller asked for
-        /// message rows, which is all the sweep produces. It runs normally; nothing to
-        /// filter.</description></item>
-        /// <item><description><b>attachment hits INCLUDED</b> (the default) - the sweep
-        /// contributes its message rows and simply adds no attachment ones.</description></item>
-        /// </list>
-        /// </summary>
-        public static string? SweepRefusalReason(bool attachmentHitsOnly)
-        {
-            return attachmentHitsOnly ? AttachmentContentNotSweepable : null;
-        }
-
         /// <summary>
         /// Whether a mail read through Outlook holds the words searched for, by the same rule and in the same fields
         /// as the index (<see cref="SearchWords"/>, <see cref="WsSqlBuilder.SearchedColumns"/>) - so a hit does not vanish once the
@@ -202,8 +174,7 @@ namespace OutlookAI.Core.Services
         /// Filters swept items down to the ones NOT already present among the index
         /// hits. <paramref name="duplicateCount"/> reports how many were dropped. A mail in the index stands for one mail
         /// and no more: a program that sends the same mail twice in a few seconds makes two, and when the index has one of
-        /// them the other is new. The two of one size belong together, and of those alike in that the two closest in time: that comes last, because a
-        /// time can be cut off at its second (<see cref="SameMail.AtOneTime"/>).
+        /// them the other is new. The two of one size belong together.
         /// <paramref name="alsoRead"/> is mail that was read beside them and is not known to be a hit: the index can have found one of it, by the text
         /// of an attachment for one, and that hit then stands for no mail of <paramref name="sweptItems"/>. Where nothing tells the two apart the hit is
         /// taken for that one, because a mail that is shown twice is better than one that is not shown.
@@ -235,13 +206,11 @@ namespace OutlookAI.Core.Services
                     .Select(hit => (
                         Item: item,
                         Mail: hit.ParentItemUrl ?? hit.ItemUrl,
-                        Apart: SameMail.SecondsApart(item.ReceivedTime, hit.DateReceivedUtc) ?? 0,
                         OfOneSize: hit.ParentItemUrl == null && item.SizeBytes != null && item.SizeBytes == hit.SizeBytes)))
-                .OrderBy(pair => pair.OfOneSize ? 0 : 1)
-                .ThenBy(pair => pair.Apart);
+                .OrderBy(pair => pair.OfOneSize ? 0 : 1);
             HashSet<ComMailBrief> indexed = new HashSet<ComMailBrief>();
             HashSet<string> taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach ((ComMailBrief item, string mail, _, _) in pairs)
+            foreach ((ComMailBrief item, string mail, _) in pairs)
             {
                 if (!indexed.Contains(item) && taken.Add(mail))
                 {

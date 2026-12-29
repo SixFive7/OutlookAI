@@ -417,10 +417,8 @@ namespace OutlookAI.Core.Services
                 return StoreIdOf(byId);
             }
 
-            List<ComStoreDetail> byName = stores
-                .Where(d => string.Equals(d.DisplayName, account.DeliveryStoreDisplayName, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            return byName.Count == 1 ? StoreIdOf(byName[0]) : null;
+            int byName = StoreTwins.OnlyOneNamed(stores, account.DeliveryStoreDisplayName, out _);
+            return byName < 0 ? null : StoreIdOf(stores[byName]);
         }
 
         // ------------------------------------------------------------------ folder IDs
@@ -484,14 +482,15 @@ namespace OutlookAI.Core.Services
         /// into the scope every tier uses, and records what the rest of the search reads
         /// (<see cref="SearchRequest.ScopeStoreName"/>, <see cref="SearchRequest.ScopeFolderPath"/>,
         /// <see cref="SearchRequest.ScopeFolderEntryId"/>). Null when the search names neither.
+        /// <paramref name="stores"/> is the profile's list as Outlook gave it for this search, which is refused when it does not come.
         /// <paramref name="folderFoundVia"/> says how a folder was found in the index.
         /// </summary>
-        private FolderScopeResolution? ResolveSearchScope(SearchRequest request, out string? folderFoundVia)
+        private FolderScopeResolution? ResolveSearchScope(SearchRequest request, IReadOnlyList<ComStoreDetail> stores, out string? folderFoundVia)
         {
             folderFoundVia = null;
             if (request.FolderId != null)
             {
-                return ResolveSearchFolder(request, out folderFoundVia);
+                return ResolveSearchFolder(request, stores, out folderFoundVia);
             }
 
             if (request.StoreId == null)
@@ -504,19 +503,10 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException(problem, "store_id");
             }
 
-            IReadOnlyList<ComStoreDetail>? stores = TryGetStoreDetailsForIds(out string? whyNone);
-            if (stores != null)
-            {
-                ComStoreDetail detail = PickStore(stores, parts, "store_id");
-                request.ScopeStoreName = detail.DisplayName;
-                request.ScopeStoreEntryId = detail.StoreId;
-                return ResolveFolderScope(detail, null, request.IncludeSubfolders);
-            }
-
-            // Outlook has never answered: the index alone, by the provider UID the store's items carry.
-            StoreScopeInfo root = FindIndexRootOrThrow(parts.ProviderUidHex, parts.Id, "store_id", whyNone);
-            request.ScopeStoreName = root.StoreDisplayName;
-            return FolderScopeResolver.ForPrimaryStore(root.StorePrefix, null, request.IncludeSubfolders);
+            ComStoreDetail detail = PickStore(stores, parts, "store_id");
+            request.ScopeStoreName = detail.DisplayName;
+            request.ScopeStoreEntryId = detail.StoreId;
+            return ResolveFolderScope(detail, null, request.IncludeSubfolders, stores);
         }
 
         /// <summary>
@@ -525,25 +515,23 @@ namespace OutlookAI.Core.Services
         /// the node id the ID carries (Q132 (i)), with no Outlook call - so it is searched where the index
         /// files its mail now, a rename or move the index has not re-filed yet included. Any other
         /// folder, and a local one the index has no row for, is opened in Outlook, and its names make the
-        /// scope. An Exchange folder while Outlook is not running is REFUSED (Q132 (i)): measured on the
+        /// scope. Only Outlook can say where an Exchange folder is: measured on the
         /// Exchange guest, its index row's <c>System.ProviderItemID</c> is the .ost's own node id, which the
         /// folder's 46-byte id does not carry and which changes when the .ost is rebuilt.
         /// </summary>
-        private FolderScopeResolution ResolveSearchFolder(SearchRequest request, out string? folderFoundVia)
+        private FolderScopeResolution ResolveSearchFolder(SearchRequest request, IReadOnlyList<ComStoreDetail> stores, out string? folderFoundVia)
         {
             folderFoundVia = null;
             string folderId = request.FolderId!;
             string entryIdHex = DecodeFolderIdOrThrow(folderId, "folder_id");
             Hex.TryDecode(entryIdHex, out byte[] bytes);
-            FolderIdLayout layout = OutlookIds.Classify(bytes);
             string? folderUid = OutlookIds.ProviderUidHexOf(entryIdHex);
             CheckFolderInRequestedStore(request.StoreId, folderUid, folderId);
 
             request.ScopeFolderEntryId = entryIdHex;
-            string? indexMiss = null;
-            if (layout == FolderIdLayout.Pst && folderUid != null)
+            if (OutlookIds.Classify(bytes) == FolderIdLayout.Pst && folderUid != null)
             {
-                FolderScopeResolution? byRow = TryResolveFolderByIndexRow(request, bytes, folderUid, out indexMiss);
+                FolderScopeResolution? byRow = TryResolveFolderByIndexRow(request, stores, bytes, folderUid);
                 if (byRow != null)
                 {
                     folderFoundVia = FolderFoundViaIndex;
@@ -551,33 +539,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            ComFolderDetail? detail = null;
-            string? comError = null;
-            bool outlookAnswered;
-            try
-            {
-                (detail, comError) = _gateway.Run(s =>
-                {
-                    ComFolderDetail? d = s.TryDescribeFolder(entryIdHex, out string? e);
-                    return (d, e);
-                });
-                outlookAnswered = true;
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException && ex is not ArgumentException)
-            {
-                outlookAnswered = false;
-            }
-
-            if (detail == null)
-            {
-                if (outlookAnswered)
-                {
-                    throw new ArgumentException(DescribeFolderNotOpened("folder_id", folderId, comError), "folder_id");
-                }
-
-                throw new ArgumentException(DescribeFolderUnreachable(folderId, layout, indexMiss), "folder_id");
-            }
-
+            ComFolderDetail detail = OrRefuse("Outlook's word on the folder", () => DescribeFolderOrThrow(folderId, entryIdHex, "folder_id"));
             request.ScopeFolderEntryId = detail.EntryId;
             request.ScopeStoreName = detail.StoreDisplayName;
             request.ScopeStoreEntryId = detail.StoreEntryId;
@@ -585,8 +547,8 @@ namespace OutlookAI.Core.Services
             request.ScopeFolderPathShared = detail.PathShared;
             folderFoundVia = FolderFoundViaOutlook;
             return ResolveFolderScope(
-                StoreWithEntryId(TryGetStoreDetailsForIds(), detail.StoreEntryId), detail.IsStoreRoot ? null : detail.PathSegments,
-                request.IncludeSubfolders);
+                StoreWithEntryId(stores, detail.StoreEntryId), detail.IsStoreRoot ? null : detail.PathSegments,
+                request.IncludeSubfolders, stores);
         }
 
         /// <summary>
@@ -625,43 +587,35 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Q132 (i): a PST-format folder ID's scope from the index alone. Null - with
-        /// <paramref name="miss"/> saying why - when no single index store carries the ID's store UID, or
-        /// no single row under it carries its node id (a folder that has never held indexed mail, a store
-        /// the index does not cover). Never a guess: two roots or two rows are a miss, not a pick.
+        /// Q132 (i): a PST-format folder ID's scope from the index alone. Null when the index does not answer, when no single index
+        /// store carries the ID's store UID, or when no single row under it carries its node id (a folder that has never held indexed
+        /// mail, a store the index does not cover): Outlook is asked then. Never a guess: two roots or two rows are a miss, not a pick.
         /// </summary>
-        private FolderScopeResolution? TryResolveFolderByIndexRow(SearchRequest request, byte[] entryId, string folderUid, out string? miss)
+        private FolderScopeResolution? TryResolveFolderByIndexRow(
+            SearchRequest request, IReadOnlyList<ComStoreDetail> stores, byte[] entryId, string folderUid)
         {
-            miss = null;
             string? providerItemId = OutlookIds.PstProviderItemId(entryId);
             if (providerItemId == null)
             {
-                miss = "the ID is not a local mail file's";
                 return null;
             }
 
             try
             {
-                IReadOnlyList<StoreScopeInfo> roots = _index.Value.FindStoreRootsByProviderUid(folderUid, SearchIndexTimeoutSeconds);
+                IReadOnlyList<StoreScopeInfo> roots = _index.FindStoreRootsByProviderUid(folderUid, SearchIndexTimeoutSeconds);
                 if (roots.Count != 1)
                 {
-                    miss = roots.Count == 0
-                        ? "no store in the search index carries the folder's store"
-                        : roots.Count.ToString(CultureInfo.InvariantCulture) + " stores in the search index carry the folder's store";
                     return null;
                 }
 
-                IReadOnlyList<string> rows = _index.Value.FindRowUrlsByProviderItemId(roots[0].StorePrefix, providerItemId, SearchIndexTimeoutSeconds);
+                IReadOnlyList<string> rows = _index.FindRowUrlsByProviderItemId(roots[0].StorePrefix, providerItemId, SearchIndexTimeoutSeconds);
                 if (rows.Count != 1)
                 {
-                    miss = rows.Count == 0
-                        ? "the search index does not hold the folder itself"
-                        : rows.Count.ToString(CultureInfo.InvariantCulture) + " entries in the search index have the folder's number";
                     return null;
                 }
 
                 FolderScopeResolution scope = FolderScopeResolver.ForIndexedFolder(roots[0].StorePrefix, rows[0], request.IncludeSubfolders);
-                ComStoreDetail? store = StoreForUid(folderUid);
+                ComStoreDetail? store = StoreForUid(stores, folderUid);
                 request.ScopeStoreName = store?.DisplayName ?? roots[0].StoreDisplayName;
                 request.ScopeStoreEntryId = store?.StoreId;
                 request.ScopeFolderPath = scope.RequestedFolder;
@@ -670,7 +624,6 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                miss = "the search index did not answer (" + ex.GetType().Name + ")";
                 return null;
             }
         }
@@ -698,49 +651,12 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>The store whose items carry <paramref name="providerUidHex"/>, when Outlook's list has exactly one.</summary>
-        private ComStoreDetail? StoreForUid(string providerUidHex)
+        private static ComStoreDetail? StoreForUid(IReadOnlyList<ComStoreDetail> stores, string providerUidHex)
         {
-            List<ComStoreDetail> named = (TryGetStoreDetailsForIds() ?? Array.Empty<ComStoreDetail>())
+            List<ComStoreDetail> named = stores
                 .Where(d => string.Equals(OutlookIds.ProviderUidHexOf(d.RootFolderEntryId), providerUidHex, StringComparison.OrdinalIgnoreCase))
                 .ToList();
             return named.Count == 1 ? named[0] : null;
-        }
-
-        /// <summary>
-        /// The one index store whose items carry <paramref name="providerUidHex"/> - the route a store ID
-        /// takes while Outlook has never answered - or a refusal.
-        /// </summary>
-        private StoreScopeInfo FindIndexRootOrThrow(string? providerUidHex, string storeId, string parameterName, string? whyNoStoreList)
-        {
-            IReadOnlyList<StoreScopeInfo> roots = providerUidHex == null
-                ? Array.Empty<StoreScopeInfo>()
-                : _index.Value.FindStoreRootsByProviderUid(providerUidHex, SearchIndexTimeoutSeconds);
-            if (roots.Count == 1)
-            {
-                return roots[0];
-            }
-
-            throw new ArgumentException(
-                "store_id '" + storeId + "' cannot be searched right now: " + (whyNoStoreList ?? "Outlook's store list could not be read")
-                + ", no list of its stores was read since this server started, and " + (roots.Count == 0
-                    ? "the search index holds no store whose mail carries this ID"
-                    : roots.Count.ToString(CultureInfo.InvariantCulture) + " stores in the search index carry it, so it "
-                        + "cannot say which (after an .ost rebuild the index keeps the old copy beside the new)")
-                + ". " + OutlookHasToAnswer,
-                parameterName);
-        }
-
-        /// <summary>Why a folder ID could be resolved neither through the index nor through Outlook. Pure.</summary>
-        public static string DescribeFolderUnreachable(string folderId, FolderIdLayout layout, string? indexMiss)
-        {
-            if (layout == FolderIdLayout.Pst)
-            {
-                return "folder_id '" + folderId + "' could not be found in the search index (" + (indexMiss ?? "no row")
-                    + "), and Outlook did not answer when it was asked for it. " + OutlookHasToAnswer;
-            }
-
-            return "folder_id '" + folderId + "' is a folder of an Exchange mailbox, or of another mailbox that is not a local data "
-                + "file. Only Outlook can say which folder of the search index that is, and Outlook did not answer. " + OutlookHasToAnswer;
         }
 
         /// <summary>
@@ -755,11 +671,12 @@ namespace OutlookAI.Core.Services
         /// intermediate folders are dropped from both the mapi URL and System.ItemFolderPathDisplay - so
         /// that URL addressed a folder that does not exist and every delegate SUBFOLDER search returned 0
         /// rows, silently (measured: 8/8 probed subfolders, ~3,900 items across 15 subfolders unreachable
-        /// on this profile). Delegate scopes go through <see cref="FolderScopeResolver.ForDelegateStore"/>:
+        /// on this profile). Delegate scopes go through <see cref="FolderScopeResolver.ForDelegateStoreSegments"/>:
         /// delegate STORE ROOT scope + folder-NAME equality, verified exact against COM ground truth.
         /// </para>
         /// </summary>
-        private FolderScopeResolution ResolveFolderScope(ComStoreDetail? store, IReadOnlyList<string>? folderSegments, bool includeSubfolders)
+        private FolderScopeResolution ResolveFolderScope(
+            ComStoreDetail? store, IReadOnlyList<string>? folderSegments, bool includeSubfolders, IReadOnlyList<ComStoreDetail> open)
         {
             string? folder = folderSegments == null || folderSegments.Count == 0 ? null : FolderScopeResolver.JoinNames(folderSegments);
             StoreIndexMap? map = store == null ? null : ReadStoreIndexMap(SearchIndexTimeoutSeconds, null);
@@ -777,8 +694,8 @@ namespace OutlookAI.Core.Services
             foreach (string sharedName in match.Store.SharedNames)
             {
                 // The place of one account, never the first of several.
-                IReadOnlyList<string> places = SharedPlacesOf(sharedName, map, SearchIndexTimeoutSeconds);
-                if (places.Count != 1)
+                IReadOnlyList<string>? places = SharedPlacesOf(match, sharedName, map, open, SearchIndexTimeoutSeconds);
+                if (places?.Count != 1)
                 {
                     continue;
                 }
@@ -789,7 +706,7 @@ namespace OutlookAI.Core.Services
                 // delegate folder whose name holds '/', or begins or ends with a space, is filed
                 // flat under that whole name, which a joined path split again cannot say. A tree
                 // from a producer that gave only joined paths is read the old way.
-                ComFolderPathList? tree = folder == null ? null : TryGetFolderPaths(sharedName);
+                ComFolderPathList? tree = folder == null ? null : TryGetFolderPaths(sharedName, match.Store.StoreEntryId);
                 IReadOnlyList<IReadOnlyList<string>>? treeNames = tree == null
                     ? null
                     : tree.Segments ?? tree.Paths.Select(p => (IReadOnlyList<string>)(p ?? string.Empty).Split('/')).ToList();
@@ -883,9 +800,11 @@ namespace OutlookAI.Core.Services
             List<string> advice = new List<string>();
             if (matched.Count == 0)
             {
+                // The way to make it only when every folder was read: one that was not can be the folder asked for.
+                bool allRead = !tree.WalkCapReached && tree.NotRead.Count == 0 && tree.StoresUnopened.Count == 0;
                 advice.Add("No folder's name matches '" + wanted + "'. Names are matched case-insensitively, as a whole name, "
-                    + "as the end of a folder's path, or as part of a name. list_folders shows the whole tree with every "
-                    + "folderId; create_folder makes a folder that is not there yet.");
+                    + "as the end of a folder's path, or as part of a name. list_folders shows the tree with every folderId"
+                    + (allRead ? "; create_folder makes a folder that is not there yet." : "."));
             }
             else if (matched.Count > 1 && matched.Count(m => m.Rank == 0) != 1)
             {
@@ -1025,10 +944,49 @@ namespace OutlookAI.Core.Services
 
             if (created == null)
             {
-                throw DescribeCreateFolderFailure(error, parentId!, name!);
+                throw CreateFolderFailure(error, parentId!, name!);
             }
 
             return RecordCreatedFolder(created, parentId!);
+        }
+
+        /// <summary>
+        /// The failure of a create_folder. A folder that was made all the same and did not read back gets its audit line first, with
+        /// its id and the name that was asked for in the place of its path.
+        /// </summary>
+        private OperationOutcomeException CreateFolderFailure(string? error, string parentId, string name)
+        {
+            OperationOutcomeException failure = DescribeCreateFolderFailure(error, parentId, name);
+            string? madeEntryId = MadeButUnreadEntryIdOf(error);
+            if (madeEntryId == null)
+            {
+                return failure;
+            }
+
+            try
+            {
+                AuditCreatedFolder(null, StoreIdForEntries(null, madeEntryId), null, parentId, name, madeEntryId);
+                return failure;
+            }
+            catch (InvalidOperationException ex)
+            {
+                return new OperationOutcomeException(
+                    failure.Outcome, failure.Message + " Its audit line could not be written either: " + ex.Message);
+            }
+        }
+
+        /// <summary>The audit line of a folder that was made; what Outlook did not give stays out of it. Throws when it cannot be written.</summary>
+        private static void AuditCreatedFolder(string? store, string? storeId, string? parentFolder, string? parentId, string? folder, string? folderEntryId)
+        {
+            Audit.AuditLog.Append(
+                "create_folder",
+                ("store", store),
+                ("storeId", storeId),
+                ("parentFolder", parentFolder),
+                ("parentFolderId", OutlookIds.Canonical(parentId) ?? parentId),
+                ("folder", folder),
+                ("folderId", OutlookIds.FolderIdFromEntryId(folderEntryId)),
+                ("folderEntryId", folderEntryId));
         }
 
         /// <summary>The audit line of a folder that was made, and what the caller is told of it.</summary>
@@ -1042,15 +1000,7 @@ namespace OutlookAI.Core.Services
             string? storeId = StoreIdForEntries(created.StoreEntryId, created.EntryId);
             try
             {
-                Audit.AuditLog.Append(
-                    "create_folder",
-                    ("store", created.StoreDisplayName),
-                    ("storeId", storeId),
-                    ("parentFolder", parentPath),
-                    ("parentFolderId", OutlookIds.Canonical(parentId) ?? parentId),
-                    ("folder", path),
-                    ("folderId", folderId),
-                    ("folderEntryId", created.EntryId));
+                AuditCreatedFolder(created.StoreDisplayName, storeId, parentPath, parentId, path, created.EntryId);
             }
             catch (InvalidOperationException ex)
             {
@@ -1108,6 +1058,15 @@ namespace OutlookAI.Core.Services
                 : null;
         }
 
+        /// <summary>What Outlook's side answers when the folder was made and did not read back, before that folder's entry id.</summary>
+        private const string CreatedUnreadable = "CreatedUnreadable:";
+
+        /// <summary>The entry id of a folder that was made and did not read back, by that answer; null for any other answer. Pure.</summary>
+        private static string? MadeButUnreadEntryIdOf(string? error)
+        {
+            return error != null && error.StartsWith(CreatedUnreadable, StringComparison.Ordinal) ? error.Substring(CreatedUnreadable.Length) : null;
+        }
+
         /// <summary>What a refused or failed create_folder tells the caller - the outcome decided by where it stopped. Pure.</summary>
         public static OperationOutcomeException DescribeCreateFolderFailure(string? error, string parentId, string name)
         {
@@ -1159,9 +1118,10 @@ namespace OutlookAI.Core.Services
                     + "CREATED IS UNKNOWN - look with find_folder before trying again.");
             }
 
-            if (error != null && error.StartsWith("CreatedUnreadable:", StringComparison.Ordinal))
+            string? madeEntryId = MadeButUnreadEntryIdOf(error);
+            if (madeEntryId != null)
             {
-                string made = OutlookIds.FolderIdFromEntryId(error.Substring("CreatedUnreadable:".Length)) ?? "unknown";
+                string made = OutlookIds.FolderIdFromEntryId(madeEntryId) ?? "unknown";
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Applied,
                     "The folder WAS created (folderId " + made + ") but could not be read back. Do not create it again; "
@@ -1275,11 +1235,18 @@ namespace OutlookAI.Core.Services
 
         private MoveItemView MoveOne(string id, string targetEntryId, string targetEcho, bool anyClass, int itemBudgetMs, out bool auditFailed)
         {
+            Stopwatch itemClock = Stopwatch.StartNew();
             auditFailed = false;
-            MoveItemView? unresolved = ResolveMoveId(id, out string entryId, out string? storeId, out string? hitId);
+            MoveItemView? unresolved = ResolveMoveId(id, itemBudgetMs, out string entryId, out string? storeId, out string? hitId);
             if (unresolved != null)
             {
                 return unresolved;
+            }
+
+            int timeLeft = (int)Math.Max(0, itemBudgetMs - itemClock.ElapsedMilliseconds);
+            if (timeLeft < MinimumItemBudgetMs)
+            {
+                return FailedItem(id, BatchBudgetExhaustedMessage);
             }
 
             try
@@ -1302,7 +1269,7 @@ namespace OutlookAI.Core.Services
 
                     return (r, e);
                 },
-                    itemBudgetMs,
+                    timeLeft,
                     allowConnectFloor: true);
 
                 if (moved == null)

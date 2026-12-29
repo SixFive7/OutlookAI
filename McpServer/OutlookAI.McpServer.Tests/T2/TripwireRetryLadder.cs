@@ -538,8 +538,8 @@ public static class TripwireRunVerdict
 /// loss into a pass. The ladder is therefore a ceiling rather than a budget to be spent: it
 /// stops the moment two censuses agree, it says out loud that it retried and what changed, and
 /// reaching a bound is an escalation with its own message rather than a quiet give-up. What
-/// makes it affordable is measured - a whole-profile census is 16.9 s for 5 stores / 160
-/// folders / 2,000 items, so two of them are ~34 s of work (plus two
+/// makes it affordable is measured - a whole-profile census is 16.9 s for 5 stores / about 160
+/// folders / about 2,000 items, so two of them are ~34 s of work (plus two
 /// <see cref="ReCensusGapSeconds"/>-second gaps) against a tier run of about 27 minutes.
 /// </para>
 /// <para>

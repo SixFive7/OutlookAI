@@ -35,8 +35,9 @@ namespace OutlookAI.Core.AddIn
                 case "sharesItsIndexStore":
                     return "the index cannot tell its mail from another mailbox's";
                 case "sharedNotInTheIndex":
-                case "notInTheIndex":
                     return "the index holds nothing of it";
+                case "notInTheIndex":
+                    return "the index lacks most or all of its mail";
                 case "indexedAtAnotherPlace":
                     return "the index holds it at another place";
                 case "unreadableMails":

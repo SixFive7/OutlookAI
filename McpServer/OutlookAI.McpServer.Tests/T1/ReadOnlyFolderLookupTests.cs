@@ -822,6 +822,35 @@ public sealed class ReadOnlyFolderLookupTests
     }
 
     [Fact]
+    public void AnArchiveFolderThatArchiveMailMakes_HasItsLineInTheAuditLog_AndNoMailMovesWithoutIt()
+    {
+        // The first is made and used; the second is made and is then not the folder it should be. Each has one line, for two mails.
+        foreach (string? refused in new string?[] { null, "ArchiveFolderVerificationFailed:itemType" })
+        {
+            string made = "Archive " + Guid.NewGuid().ToString("N");
+            using MailService service = new MailService(new DirectGateway(
+                new ArchiveSession { CreatedFolderPath = made, ResolveError = refused, MoveRefusal = "TargetFolderNotFound" }.AsSession));
+            _ = service.ArchiveMail(new[] { ItemId, SecondItemId });
+
+            string line = Assert.Single(AuditLines.Of(made));
+            Assert.Contains(" op=create_folder store=\"" + TierStore + "\"", line, StringComparison.Ordinal);
+            Assert.Equal(refused == null, line.Contains("folderEntryId=\"folder-archive\"", StringComparison.Ordinal));
+        }
+
+        ArchiveSession session = new ArchiveSession { CreatedFolderPath = "Archive" };
+        using MailService unaudited = new MailService(new DirectGateway(session.AsSession));
+        using (AuditLines.Lock())
+        {
+            ArchiveMailOutcome outcome = unaudited.ArchiveMail(new[] { ItemId, SecondItemId });
+
+            Assert.All(outcome.Items, item => Assert.Equal((false, MutationOutcome.Unchanged), (item.Ok, item.Outcome)));
+            Assert.Contains("CREATED before this failed", outcome.Items[0].Error!, StringComparison.Ordinal);
+            Assert.StartsWith("Not attempted", outcome.Items[1].Error, StringComparison.Ordinal);
+            Assert.DoesNotContain(nameof(IOutlookSession.TryMoveItemToFolderId), session.Calls);
+        }
+    }
+
+    [Fact]
     public void ArchiveMail_RefusedAfterCreating_NamesTheFolderInTheItemError_AndTheOutcome()
     {
         ArchiveSession session = new ArchiveSession
@@ -2222,7 +2251,7 @@ public sealed class ReadOnlyFolderLookupTests
 
     /// <summary>
     /// The archive_mail side of the contract: one item in the tier store, a resolution that
-    /// reports what it created, and a move that is refused - so no audit line is ever written.
+    /// reports what it created, and a move that is refused - so the only audit line is that of the folder.
     /// </summary>
     private sealed class ArchiveSession
     {

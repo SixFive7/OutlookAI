@@ -362,9 +362,12 @@ public sealed partial class LivePaneTests
             Select(draft, "two");
             _output.WriteLine("before:    " + before);
 
+            // In a window as low as a test machine's, the pane once moved the button from under the pointer at the press.
             PaneControls.SetText(prompt, "Say how many. " + Marker);
-            PaneControls.Click(selection);
+            PaneControls.ClickWithTheMouse(selection);
+            PaneControls.ParkPointer();
             WaitForThePanesWord(opened.Window, standIn, "Done!");
+            Assert.True(PaneControls.IsOnTop(PaneControls.Find(opened.Window, "WindowsForms10.STATIC", "Done!")), "what the pane says must be in view");
             string after = string.Empty;
             InTheDraft(draft, document => after = OpenDraftDocument.Whole(document));
             _output.WriteLine("selection: " + after);
@@ -702,11 +705,12 @@ public sealed partial class LivePaneTests
             IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
             PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
 
-            // 1. A request that takes its time: the pane counts, Stop has the keyboard, and Stop ends it and what it started.
+            // 1. A request that takes its time, begun with a double click, whose second click must not land on Stop: the pane
+            // counts, Stop has the keyboard, and Stop ends it: Claude Code does not listen here, so it goes, with what it started.
             // A screen reader hears what the pane says, and not every second how long it has been.
             using ScreenReaderEar ear = new(PaneControls.PaneOf(edit));
             standIn.Behave(StandInBehaviour.Silent);
-            string counted = WaitForAWorkingRequest(standIn, opened.Window, edit, PaneControls.ClickWithTheMouse);
+            string counted = WaitForAWorkingRequest(standIn, opened.Window, edit, PaneControls.DoubleClickWithTheMouse);
             IntPtr stop = WaitForWindow("the pane's Stop button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Stop"));
             WaitForTheKeyboardOn(stop);
             PaneControls.ParkPointer();
@@ -752,7 +756,7 @@ public sealed partial class LivePaneTests
             _ = WaitForWindow("the question taken back", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Draft new email"));
             Assert.Equal(before, standIn.Prompts().Count);
 
-            MeasureAClickOnAWindowBehind(opened.Window, fresh);
+            ClickFromAnotherProgram(opened.Window, fresh, prompt);
 
             // And two presses replace it.
             PressDraftNewEmailTwice(standIn, opened.Window, fresh);
@@ -782,25 +786,30 @@ public sealed partial class LivePaneTests
     }
 
     /// <summary>
-    /// Whether the pane takes the click with which a person comes back from another program, on "Draft new email", which
-    /// asks and does nothing else. It only says it: on 2026-12-29 such a click started no request.
+    /// The click with which a person comes back from another program counts: on "Draft new email", which asks and does
+    /// nothing else, and in the instruction box, which has the keyboard after it. Office dropped it until 2026-12-29.
     /// </summary>
-    private void MeasureAClickOnAWindowBehind(IntPtr window, IntPtr fresh)
+    private void ClickFromAnotherProgram(IntPtr window, IntPtr fresh, IntPtr prompt)
     {
         using Q149ForegroundHolder other = new();
-        bool behind = other.TakeForeground();
-        string took = "not measured: another window lies over the button";
-        if (PaneControls.IsOnTop(fresh))
+        void Click(IntPtr control)
         {
-            PaneControls.PressTheMouse(fresh);
-            took = SpinWait.SpinUntil(() => PaneControls.Find(window, "WindowsForms10.BUTTON", DraftReplacement.Question) != IntPtr.Zero, 4000)
-                ? "taken" : "LOST";
+            Assert.True(other.TakeForeground(), "the other program did not come to the front");
+            Thread.Sleep(500);
+            Assert.True(PaneControls.IsOnTop(control), "another window lies over the pane");
+            PaneControls.PressTheMouse(control);
+            PaneControls.ParkPointer();
         }
 
-        PaneControls.ParkPointer();
-        _output.WriteLine($"MEASURED a click on the pane while another program is in front ({behind}): {took}; the draft's window in front after: "
-            + (TestWin32.GetForegroundWindow() == window));
+        Click(fresh);
+        _ = WaitForWindow("the question on the button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", DraftReplacement.Question));
+        WaitForTheKeyboardOn(fresh);
         _ = WaitForWindow("the question taken back", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Draft new email"));
+        Click(prompt);
+        WaitForTheKeyboardOn(prompt);
+        Thread.Sleep(1000);
+        Assert.Equal(prompt, Q149ForegroundHolder.KeyboardIsAt()); // Outlook does not give it back to the mail
+        _output.WriteLine("a click from another program: taken by the button and by the instruction box");
     }
 
     private void DriveAWindowOpenBeforeTheAddIn()
@@ -1432,6 +1441,9 @@ public sealed partial class LivePaneTests
     /// <summary>The last read of the open draft that failed while the pane wrote it, for a timeout to name.</summary>
     private string? _lastOpenDraftReadError;
 
+    /// <summary>How often the open draft is read for two readings that are the same.</summary>
+    private const int MostReadings = 5;
+
     /// <summary>
     /// The open draft, read while the pane may be writing it. A read that fails on a COM error is "not yet",
     /// not a failure: the pane's signature write takes the signature's bookmark away for a moment, and "The
@@ -1443,7 +1455,22 @@ public sealed partial class LivePaneTests
     {
         try
         {
-            return LiveOutlookTestMailer.ReadOpenDraft(Hub, entryId, Marker);
+            // Each reading asks Outlook several things, and the pane can write between two of them: the pictures of before
+            // then stand beside the text of after (2026-12-29). Two readings that are the same are one moment's.
+            OpenDraftReading? last = null;
+            for (int i = 0; i < MostReadings; i++)
+            {
+                OpenDraftReading? now = LiveOutlookTestMailer.ReadOpenDraft(Hub, entryId, Marker);
+                if (now == null || now == last)
+                {
+                    return now;
+                }
+
+                last = now;
+            }
+
+            _lastOpenDraftReadError = "the draft was another one at each of " + MostReadings + " readings";
+            return null;
         }
         catch (InvalidOperationException ex) when (ex.InnerException is COMException com)
         {
@@ -1558,6 +1585,14 @@ public sealed partial class LivePaneTests
             Thread.Sleep(500);
             Assert.True(IsOnTop(button), "another window lies over the button");
             PressTheMouse(button);
+        }
+
+        /// <summary>Two such clicks on one place, whatever stands there at the second.</summary>
+        public static void DoubleClickWithTheMouse(IntPtr button)
+        {
+            NativeWindows.POINT middle = MiddleOf(button);
+            ClickWithTheMouse(button);
+            Assert.True(TestInput.Click(middle.X, middle.Y), "Windows did not take the second click");
         }
 
         /// <summary>The click alone, wherever the button's window stands.</summary>

@@ -5065,30 +5065,48 @@ public static partial class LiveOutlookTestMailer
         }) ?? false);
     }
 
+    /// <summary>What a test says that needs a reply in the reading pane, where Outlook opens it in a window; what was tried follows.</summary>
+    internal const string NoReplyInReadingPane =
+        "NOT RUN: this Outlook opens a reply in a window of its own and not in the reading pane, so a person has to try this "
+        + "(Docs/release-manual-checks.md, check 3). ";
+
     /// <summary>
     /// Begins a reply to a tagged mail in the reading pane, as a person does who clicks Reply there: a main window that is on the
     /// screen shows the mail's folder with its reading pane, the mail is selected, and Outlook's own Reply is run
     /// (<see cref="BeginInReadingPane"/>). Nothing is saved or sent; <see cref="LeaveReadingPane"/> takes the reply away again
-    /// and gives the window back what it showed.
+    /// and gives the window back what it showed. Null where Outlook opens a reply in a window of its own instead, with what was
+    /// tried in <paramref name="tried"/>: every test guest does, whatever its screen, its add-ins and its settings (runbook 4.22).
     /// </summary>
-    internal static ReadingPaneReply ReplyInReadingPane(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    internal static ReadingPaneReply? ReplyInReadingPane(string storeDisplayName, string entryIdHex, string uniqueMarker, out string tried)
     {
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(ReplyInReadingPane));
         RequireStrongMarker(uniqueMarker);
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReplyInReadingPane));
+        ReadingPaneReply reply;
         try
         {
-            return BeginReplyInReadingPane(storeDisplayName, entryIdHex, uniqueMarker);
+            (reply, tried) = BeginReplyInReadingPane(storeDisplayName, entryIdHex, uniqueMarker);
         }
         catch (InvalidOperationException)
         {
-            // It may have come up in a window of its own.
-            _ = WorkInTaggedWindows(storeDisplayName, uniqueMarker, (inspector, _, _) => ((dynamic)inspector).Close(1)); // olDiscard
+            _ = CloseTheRepliesInWindows();
             throw;
         }
+
+        if (reply.Begun.Length > 0)
+        {
+            return reply;
+        }
+
+        int windows = CloseTheRepliesInWindows();
+        LeaveReadingPane(storeDisplayName, uniqueMarker, reply);
+        return windows > 0 ? null : throw new TimeoutException("No reply came up, in the reading pane or in a window. " + tried);
+
+        int CloseTheRepliesInWindows() =>
+            WorkInTaggedWindows(storeDisplayName, uniqueMarker, (inspector, _, _) => ((dynamic)inspector).Close(1)); // olDiscard
     }
 
-    private static ReadingPaneReply BeginReplyInReadingPane(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    private static (ReadingPaneReply Reply, string Tried) BeginReplyInReadingPane(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
         return RunSta(() => WithOpenStore(storeDisplayName, "the mail to reply to", (app, ns, store) =>
         {
@@ -5124,7 +5142,8 @@ public static partial class LiveOutlookTestMailer
                 window.ClearSelection();
                 window.AddToSelection(listed);
                 Thread.Sleep(2000); // the pane loads the mail, and Reply is for what it shows
-                return reply with { Begun = BeginInReadingPane((object)app, explorer, reply.Window) };
+                string begun = BeginInReadingPane((object)app, explorer, reply.Window, out string tried);
+                return (reply with { Begun = begun }, tried);
             }
             finally
             {
@@ -5139,9 +5158,10 @@ public static partial class LiveOutlookTestMailer
 
     /// <summary>
     /// Runs Reply for the selected mail and says by which of a person's ways the reply came up in the reading pane: the ribbon's
-    /// button, or Ctrl+R in the window that has the keyboard. When neither brings one, the failure says what each left behind.
+    /// button, or Ctrl+R in the window that has the keyboard. Empty when neither brings one, with what each left behind in
+    /// <paramref name="said"/>.
     /// </summary>
-    private static string BeginInReadingPane(object app, object explorer, IntPtr window)
+    private static string BeginInReadingPane(object app, object explorer, IntPtr window, out string said)
     {
         const ushort ControlKey = 0x11;
         const ushort RKey = 0x52;
@@ -5162,6 +5182,7 @@ public static partial class LiveOutlookTestMailer
             {
                 if (Said(() => HoldsAReply(explorer)) == bool.TrueString)
                 {
+                    said = string.Join(". ", tried);
                     return way;
                 }
 
@@ -5171,7 +5192,8 @@ public static partial class LiveOutlookTestMailer
             tried.Add(way + (ran ? " ran" : " could not be run") + ", and then " + StateForAReply(app, explorer, window));
         }
 
-        throw new TimeoutException("No reply came up in the reading pane. " + string.Join(". ", tried));
+        said = string.Join(". ", tried);
+        return string.Empty;
     }
 
     /// <summary>What decides where a reply comes up, in one line: the window, its reading pane, what is selected and what is open.</summary>
@@ -5659,11 +5681,18 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
+    /// <summary>
+    /// Runs <paramref name="work"/> on an STA thread of its own and waits for it. A caller that is an STA thread itself waits for
+    /// an event: under .NET 11 such a thread serves no calls to its own COM objects while it is in <see cref="Thread.Join(TimeSpan)"/>,
+    /// and under .NET 10 it did (measured 2026-12-29). When a garbage collection fell in the wait, the objects the caller had left
+    /// could not be let go of, no other thread could end, and the caller waited out its whole budget for work that was done.
+    /// </summary>
     internal static T RunSta<T>(Func<T> work, TimeSpan? budget = null)
     {
         TimeSpan join = budget ?? DefaultStaBudget;
         T result = default!;
         Exception? failure = null;
+        ManualResetEvent done = new(false); // not disposed: work that comes after its budget still sets it
         var thread = new Thread(() =>
         {
             try
@@ -5674,6 +5703,8 @@ public static partial class LiveOutlookTestMailer
             {
                 failure = ex;
             }
+
+            done.Set();
         })
         {
             IsBackground = true,
@@ -5681,7 +5712,7 @@ public static partial class LiveOutlookTestMailer
         };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        if (!thread.Join(join))
+        if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA ? !done.WaitOne(join) : !thread.Join(join))
         {
             throw new TimeoutException(
                 "Test mailer STA operation timed out after "
@@ -5845,6 +5876,6 @@ public sealed record OpenDraftReading(
 
 /// <summary>
 /// Outlook's main window with a reply in its reading pane, and what it showed before
-/// (<see cref="LiveOutlookTestMailer.ReplyInReadingPane"/>).
+/// (<see cref="LiveOutlookTestMailer.ReplyInReadingPane"/>). <c>Begun</c> is the way that brought the reply there.
 /// </summary>
 internal sealed record ReadingPaneReply(IntPtr Window, string FolderId, string FolderStoreId, bool HadReadingPane, string Begun);

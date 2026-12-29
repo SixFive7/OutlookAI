@@ -9,7 +9,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// Outlook's contacts, folders and mailboxes as <c>OutlookComSession.ContactWork</c> asks for them, without Outlook. Only what
 /// that code calls is here, under Outlook's own names, and every type is public, because the calls bind late.
 /// </summary>
-public static class StandInContacts
+public static partial class StandInContacts
 {
     private const string Tag = "http://schemas.microsoft.com/mapi/proptag/0x";
 
@@ -30,6 +30,9 @@ public static class StandInContacts
 
     /// <summary>What Outlook answers when it fails.</summary>
     public static COMException Failed() => new("failed", unchecked((int)0x80004005));
+
+    /// <summary>What a call gives when Outlook is no longer there.</summary>
+    public static COMException NoOutlook() => new("gone", unchecked((int)0x800706BA));
 
     /// <summary>Outlook's lists, counted from 1; a null in one does not open.</summary>
     public sealed class ListOf<T>
@@ -319,10 +322,10 @@ public static class StandInContacts
     }
 
     /// <summary>
-    /// A contact, and a group when <see cref="Class"/> says so. It has a few fields of every kind; asking for another of the
-    /// properties fails, as Outlook can. <see cref="Written"/> is what was done to it, in order.
+    /// A contact, and a group when <see cref="Class"/> says so. It has a few fields of every kind; asking for another of a contact's
+    /// properties fails, as Outlook can (<c>StandInContactFields.cs</c>). <see cref="Written"/> is what was done to it, in order.
     /// </summary>
-    public sealed class Contact : IContactNotes
+    public sealed partial class Contact : IContactNotes
     {
         private readonly Dictionary<string, object?> _fields = new();
         private string? _savedAddress;
@@ -343,6 +346,9 @@ public static class StandInContacts
 
         /// <summary>Whether saving fails.</summary>
         public bool SaveFails { get; init; }
+
+        /// <summary>Whether Outlook has gone when its fields are read.</summary>
+        public bool Gone { get; init; }
 
         /// <summary>What it is: 40 is a contact, 69 a group.</summary>
         public int Class { get; set; } = 40;
@@ -513,7 +519,7 @@ public static class StandInContacts
             where T : class
             => (T?)Value(name);
 
-        private object? Value([CallerMemberName] string name = "") => _fields.TryGetValue(name, out object? value) ? value : null;
+        private object? Value([CallerMemberName] string name = "") => Gone ? throw NoOutlook() : _fields.GetValueOrDefault(name);
 
         private void Set(object? value, [CallerMemberName] string name = "")
         {

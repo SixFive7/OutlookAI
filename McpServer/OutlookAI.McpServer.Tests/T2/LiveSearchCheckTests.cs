@@ -133,6 +133,41 @@ public sealed class LiveSearchCheckTests
         Assert.Equal(0, found.Leftovers);
     }
 
+    /// <summary>
+    /// Every search counts the folders first, and one count that fails refuses the search. This service asks the index
+    /// through a client of the test's own, as <see cref="LiveLifecycleFixture"/>'s does, where every count failed.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "PstStore")]
+    [Trait("Requires", "GeneratedPopulation")]
+    [Trait("Writes", "Nothing")]
+    public void ManySearchesInARow_AreAllAnswered_ThroughAClientOfTheTestsOwn()
+    {
+        const int Searches = 30;
+        string store = _fixture.Settings.RequireIndexedStores()
+            .First(name => !string.Equals(name, _fixture.Settings.TestHubStoreDisplayName, StringComparison.OrdinalIgnoreCase));
+        TimedIndexClient index = new();
+        using MailService service = LiveMailServices.CreateDefault(index);
+        SearchRequest newest = new() { StoreId = LiveIds.StoreId(service, store), Top = 3, SnippetChars = 0 };
+
+        List<string> refusals = new();
+        for (int i = 0; i < Searches; i++)
+        {
+            try
+            {
+                Assert.NotEmpty(service.Search(newest).Hits);
+            }
+            catch (SearchRefusedException refused)
+            {
+                refusals.Add(refused.Refusal.Reason);
+            }
+        }
+
+        _output.WriteLine($"{Searches} searches, {refusals.Count} refused; {index.TakeReport()}");
+        Assert.True(refusals.Count == 0, "refused: " + string.Join(", ", refusals));
+    }
+
     /// <summary>The check once Windows Search has caught up with what earlier tests of the run did, or the last look at it.</summary>
     private SearchCheckView Settled()
     {

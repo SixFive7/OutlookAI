@@ -5,6 +5,7 @@ using System.Linq;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.SearchCheck
@@ -185,7 +186,7 @@ namespace OutlookAI.Core.SearchCheck
             return tooMany
                 ? Refuse(
                     new SearchRefusal { Reason = TooManyToSiftReason },
-                    "the index gave more entries that match the words than one search goes through, and too many of them are not hits.",
+                    "the index gave more entries than one search goes through, and too many of them are not hits.",
                     "Ask for less: name a folder (folder_id) or a mailbox (store_id), a period (after, before), or more words.",
                     null)
                 : Refuse(
@@ -226,12 +227,15 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// What an answer says of mails with attachments that were read from Outlook and that the index does not hold as they are, and of
-        /// <paramref name="passedOver"/> of them, which Windows Search was asked to read again.
+        /// <paramref name="passedOver"/> of them, which Windows Search was asked to read again. <paramref name="soon"/>: nothing keeps it from taking
+        /// them in as soon as it takes any mail.
         /// </summary>
-        internal static string AttachmentTextNotSearched(int mails, int passedOver = 0)
+        internal static string AttachmentTextNotSearched(int mails, int passedOver = 0, bool soon = true)
         {
             string next = passedOver == 0
-                ? "has " + Them(mails) + " in about " + Count((long)DifferenceWatch.LongestAnnouncementSeen.TotalSeconds, "second")
+                ? (soon
+                    ? "has " + Them(mails) + " in about " + Count((long)DifferenceWatch.LongestAnnouncementSeen.TotalSeconds, "second")
+                    : "has not taken " + Them(mails) + " in yet, and does not say when it will")
                 : "passed over " + (passedOver == mails ? Them(mails) : passedOver.ToString(CultureInfo.InvariantCulture) + " of them") + " and was asked to read "
                     + Them(passedOver) + " again";
             return "The text inside the attachments of " + Count(mails, "mail") + " that came in or changed just now was not searched. Windows Search " + next + ".";
@@ -432,7 +436,7 @@ namespace OutlookAI.Core.SearchCheck
             return Join(Why(failure), PassesByItself(failure) && !(failure is OutlookUnavailableException) ? "That has to be over first." : null);
         }
 
-        private static string Why(Exception failure) => Sentence(failure.Message.Length == 0 ? failure.GetType().Name : failure.Message);
+        private static string Why(Exception failure) => Sentence(failure.Message.Length == 0 ? failure.GetType().Name : IndexFailures.ReasonOf(failure));
 
         private static SearchRefusedException OfFailure(SearchJudgement judged)
         {
@@ -570,7 +574,7 @@ namespace OutlookAI.Core.SearchCheck
                             : "The index holds as many mails of " + Quote(mailbox.Name) + " as Outlook does, or more. That proves nothing now: an entry of a mail that went "
                                 + "can stand in for a mail that came.");
                 default:
-                    MailboxObstacle? obstacle = mailbox.Obstacles.Count == 0 ? (MailboxObstacle?)null : mailbox.Obstacles[0];
+                    MailboxObstacle? obstacle = worst.Obstacle;
                     bool working = judged.Windows == WindowsSearchCondition.Working;
                     bool notTakenIn = obstacle is MailboxObstacle.NotInTheIndex or MailboxObstacle.IndexedAtAnotherPlace;
                     if (notTakenIn && !working && judged.Windows != WindowsSearchCondition.Done)
@@ -580,13 +584,16 @@ namespace OutlookAI.Core.SearchCheck
 
                     // Outlook gave its number, and the index has more folders than one count goes through.
                     bool tooManyFolders = obstacle == null && folder?.InOutlook != null;
-                    refusal.TimeHelps = !tooManyFolders && TimeHelpsWith(obstacle, working);
+                    refusal.TimeHelps = !tooManyFolders && TimeHelpsWith(obstacle, working, mailbox.FiledAs != null);
                     refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix, mailbox.StoreId);
                     what = obstacle == null
                         ? (tooManyFolders
                             ? "the index has more folders than one search can count, so nothing shows that it holds every mail of " + Quote(mailbox.Name) + "."
                             : "Outlook did not give its number of mails for every folder of " + Quote(mailbox.Name) + ".")
-                        : MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.BecauseOf(obstacle.Value));
+                        : worst.MailsMissing > 0
+                            ? "Most mail of " + Quote(mailbox.Name) + " is missing from the index. It lacks " + Count(worst.MailsMissing, "mail") + ", and holds "
+                                + (mailbox.HeldInAll == 0 ? "none." : Number(mailbox.HeldInAll) + ".")
+                            : MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.BecauseOf(obstacle.Value));
                     help = Join(
                         notTakenIn
                             ? (working ? "Windows Search is working and has not come to it: " + Waiting(judged.Reading) + "." : "Windows Search has nothing more to do, so that does not change by itself.")
@@ -605,7 +612,7 @@ namespace OutlookAI.Core.SearchCheck
             return unreadable <= MailsNamed
                 ? null
                 : "So many at once can also mean that the index has lost a part of this folder. Moving them is then the wrong repair, because the user may want to find them: "
-                    + "a rebuild of the index can help instead (Indexing Options, Advanced), which takes hours.";
+                    + "a rebuild of the index can help instead: " + RebuildSteps;
         }
 
         /// <summary>How the user does by hand what <c>move_unreadable_mail</c> does.</summary>
@@ -613,6 +620,12 @@ namespace OutlookAI.Core.SearchCheck
         {
             return "The user can also do it in Outlook: drag " + Them(mails) + " to " + Quote(NotSearchableFolder.Name) + ", and make that folder first when it is not there.";
         }
+
+        /// <summary>
+        /// Outlook tells Windows Search of a mail once. What the index lost after that, as with a mailbox that was left out and taken in again, came back
+        /// neither by itself nor when Outlook was started anew (measured 2026-12-29); an index that is built again is told of everything.
+        /// </summary>
+        internal const string RebuildSteps = "Indexing Options, Advanced, Rebuild. That can take hours, and searches refuse in the meantime.";
 
         /// <summary>
         /// What a person can do about an obstacle, by hand where nothing here does it. <paramref name="noAccountOfItsOwn"/>: the
@@ -631,7 +644,7 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.KeptOnlyPartly when noAccountOfItsOwn:
                     return "It is a shared mailbox, which has no setting of its own: how much of it Outlook keeps goes by the account that opened it. In OutlookAI Settings "
                         + "the user can set " + Quote(CachedModeSettings.Setting(CachedModeSettings.DisableSyncSliderForSharedMailbox).Caption)
-                        + " to On, and then restart Outlook, which downloads the rest. That can take hours.";
+                        + " to On, and then restart Outlook, which should download the rest. That can take hours.";
                 case MailboxObstacle.SyncedWithItsServer:
                     return "Of an IMAP or Outlook.com mailbox Outlook keeps as much here as the account's setting \"Mail to keep offline\" says, and OutlookAI cannot "
                         + "read that setting.";
@@ -639,28 +652,32 @@ namespace OutlookAI.Core.SearchCheck
                     return "The mail of an account that was just added comes in over minutes to hours. A search answers from the first of it on, and says that older mail can still "
                         + "be missing.";
                 case MailboxObstacle.NotAllHereYet:
-                    return "Outlook fetches it by itself while it is open and connected, which can take hours. When the number does not go down, the user can select that "
-                        + "folder in Outlook and choose Send/Receive > Update Folder.";
+                    return "Outlook should fetch it by itself while it is open and connected, which can take hours, but it does not always start on it. When the number does not go down, the user can select that "
+                        + "folder in Outlook, or let goto_folder show it: Outlook then fetches the mail of that folder.";
                 case MailboxObstacle.KeptOnlyPartly when byPolicy:
                     return "A policy on this PC sets how much mail Outlook keeps, for every account, so the account's own setting does nothing. An organization sets such a "
                         + "policy, and an earlier version of OutlookAI did. Whoever manages this PC can change it.";
                 case MailboxObstacle.KeptOnlyPartly:
-                    return "After the change and a restart Outlook downloads the rest, which can take hours. By hand: " + CachedModeSettings.KeepAllMailSteps;
+                    return "After the change and a restart Outlook should download the rest, which can take hours. By hand: " + CachedModeSettings.KeepAllMailSteps;
                 case MailboxObstacle.OutlookNotRestarted:
-                    return "The user has to restart Outlook. " + CanRunUnseen + " It then downloads the rest, which can take hours, and it does not say when it is done.";
+                    return "The user has to restart Outlook. " + CanRunUnseen + " It should then download the rest, which can take hours, and it does not say when it is done.";
                 case MailboxObstacle.HeadersOnly:
                     return "In Outlook, Send/Receive > Download Preferences > Download Full Items changes that.";
                 case MailboxObstacle.LeftOutOfWindowsSearch:
-                    return "Indexing Options, in the Windows Control Panel, shows what Windows Search takes in: Microsoft Outlook has to be ticked there. After "
-                        + "that Outlook has to be restarted, because it tells Windows Search of its mail when it starts.";
+                    return "Indexing Options, in the Windows Control Panel, shows what Windows Search takes in: Microsoft Outlook has to be ticked there. When the "
+                        + "mail does not come in after that, a rebuild of the index brings it: " + RebuildSteps;
+                case MailboxObstacle.SharesItsIndexStore when noAccountOfItsOwn:
+                    return "Two shared mailboxes of one name do that, and so does one that two accounts in Outlook have open. "
+                        + (working ? "Two of one name can be told apart by their numbers of mails, once Windows Search is done with them. If it stays like this, it" : "It")
+                        + " should end when one of the two is removed from Outlook, or gets another name from its organization.";
                 case MailboxObstacle.SharesItsIndexStore:
                     return "Two data files of one name do that, and so does the old copy that stays in the index when Outlook makes a data file anew. Another name "
-                        + "in Outlook for one of the two helps in the first case. In the second a rebuild of the index does (Indexing Options, Advanced), which takes hours.";
+                        + "in Outlook for one of the two helps in the first case. In the second a rebuild of the index does: " + RebuildSteps;
                 case MailboxObstacle.SharedNotInTheIndex:
                     return "For a shared mailbox, \"Download shared folders\" in the account's settings in Outlook keeps it on this PC. An Online Archive always stays on the server.";
                 case MailboxObstacle.NotInTheIndex:
                 case MailboxObstacle.IndexedAtAnotherPlace:
-                    return working ? "The first hours after an account or a data file was added are like that." : null;
+                    return working ? "The first hours after an account or a data file was added are like that." : "A rebuild of the index brings it in: " + RebuildSteps;
                 case MailboxObstacle.PublicFolders:
                     return SearchPublicFolders;
                 case MailboxObstacle.NotConnected:
@@ -670,7 +687,7 @@ namespace OutlookAI.Core.SearchCheck
             }
         }
 
-        private static bool TimeHelpsWith(MailboxObstacle? obstacle, bool working)
+        private static bool TimeHelpsWith(MailboxObstacle? obstacle, bool working, bool isShared)
         {
             switch (obstacle)
             {
@@ -683,6 +700,8 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.NotInTheIndex:
                 case MailboxObstacle.IndexedAtAnotherPlace:
                     return working;
+                case MailboxObstacle.SharesItsIndexStore:
+                    return working && isShared;
                 default:
                     return false;
             }

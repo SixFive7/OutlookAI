@@ -77,6 +77,10 @@ public sealed class LiveSaveAttachmentFolderTests
             Assert.Equal(payload, File.ReadAllText(first.SavedPath));
             Assert.Equal(new FileInfo(first.SavedPath).Length, first.SizeBytes);
 
+            // Outlook marks what it saves as a file from the internet, so that Office opens it protected.
+            Assert.False(File.Exists(source + ":Zone.Identifier"), "the file that was attached has a mark of its own");
+            Assert.Contains("ZoneId=3", File.ReadAllText(first.SavedPath + ":Zone.Identifier"), StringComparison.Ordinal);
+
             // The same attachment again: a new name, and the first file as it was.
             SaveAttachmentOutcome second = Service.SaveAttachment(entryId, 1);
             saved.Add(second.SavedPath);

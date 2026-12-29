@@ -10,7 +10,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// each one up by that EntryID after the folders' sweep, because after the crash of 2026-12-16 an item opened by its
 /// EntryID while no folder's table listed it. These pin the pure parts - the ledger, the purge's decision, the lines the
 /// guest runner reads, the watch on OUTLOOK.EXE - and, by reading the sources, that every helper records after its guard,
-/// that the end of every collection sweeps, and that the suite's own stops are the only ends it does not report.
+/// and that the end of every collection sweeps.
 /// </summary>
 public sealed class LiveArtifactLedgerTests
 {
@@ -194,24 +194,11 @@ public sealed class LiveArtifactLedgerTests
     // ------------------------------------------------------------------ the watch on OUTLOOK.EXE
 
     [Fact]
-    public void AnEndThroughTheSuitesStop_IsNotReported()
-    {
-        // An exit code other than 0, so that the mark alone keeps the end out.
-        OutlookEndWatch watch = new();
-        FakeProcess outlook = new();
-        Assert.True(watch.Watch(4242, outlook.Probe));
-
-        outlook.End(1);
-        watch.EndedOnPurpose(new[] { 4242 });
-
-        Assert.Empty(watch.TakeUnexpectedEnds());
-    }
-
-    [Fact]
     public void ACleanExit_IsNotReported_AndAnUnreadCodeIs()
     {
         // 2026-12-16: an Outlook started through COM that closed when its last client let go, and a second OUTLOOK.EXE
-        // that handed its command to the running one, each with exit code 0, failed a clean tier and the reproducer.
+        // that handed its command to the running one, each with exit code 0, failed a clean tier and the reproducer. An
+        // Outlook the suite stops ends with 0 too: 103 of 103 under a debugger on 2026-12-21.
         OutlookEndWatch watch = new();
         FakeProcess clean = new();
         FakeProcess cleanUnderAReusedId = new();
@@ -226,38 +213,24 @@ public sealed class LiveArtifactLedgerTests
         unread.EndUnread();
 
         Assert.Equal(new[] { new OutlookEnd(12, null) }, watch.TakeUnexpectedEnds());
-        Assert.False(OutlookEndWatch.IsUnexpected(0));
-        Assert.True(OutlookEndWatch.IsUnexpected(0xFF));
-        Assert.True(OutlookEndWatch.IsUnexpected(unchecked((int)0xC0000005)));
-        Assert.True(OutlookEndWatch.IsUnexpected(null));
     }
 
-    [Fact]
-    public void AnyOtherEnd_IsReportedOnce_WithItsExitCode()
+    [Theory]
+    [InlineData(1)] // the crashes of 2026-12-21
+    [InlineData(0xFF)] // the hunt's debugger
+    [InlineData(unchecked((int)0xE0000002))] // the crashes of 2026-12-28
+    [InlineData(unchecked((int)0xC0000005))]
+    public void AnyOtherEnd_IsReportedOnce_WithItsExitCode(int code)
     {
         OutlookEndWatch watch = new();
         FakeProcess outlook = new();
         watch.Watch(4242, outlook.Probe);
         Assert.Empty(watch.TakeUnexpectedEnds());
 
-        outlook.End(unchecked((int)0xC000041D));
+        outlook.End(code);
 
-        OutlookEnd end = Assert.Single(watch.TakeUnexpectedEnds());
-        Assert.Equal(new OutlookEnd(4242, unchecked((int)0xC000041D)), end);
+        Assert.Equal(new[] { new OutlookEnd(4242, code) }, watch.TakeUnexpectedEnds());
         Assert.Empty(watch.TakeUnexpectedEnds());
-    }
-
-    [Fact]
-    public void AMarkForAnIdNotWatched_IsNotKept_SoItCannotHideALaterCrash()
-    {
-        OutlookEndWatch watch = new();
-        watch.EndedOnPurpose(new[] { 5150 });
-        FakeProcess later = new();
-        watch.Watch(5150, later.Probe);
-
-        later.End(unchecked((int)0xC0000005));
-
-        Assert.Single(watch.TakeUnexpectedEnds());
     }
 
     [Fact]
@@ -503,17 +476,9 @@ public sealed class LiveArtifactLedgerTests
     }
 
     [Fact]
-    public void TheRestartHelper_NotesOnlyTheEndsItsRungsCaused_AndWatchesWhatItStarts()
+    public void TheRestartHelper_WatchesWhatItStarts()
     {
         string[] lines = SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart.cs"));
-        string stop = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static bool Stop(", "    ", "LiveOutlookRestart.cs"));
-
-        Assert.Contains("LiveOutlookCrashWatch.EndedOnPurpose(running.Except(OutlookProcessIds()));", stop, StringComparison.Ordinal);
-        Assert.Equal(4, Regex.Matches(stop, @"return Stopped\(\);").Count);
-
-        // The two "ended by itself" paths, and the local function's own, are the only plain returns of true.
-        Assert.Equal(3, Regex.Matches(stop, @"return true;").Count);
-
         string start = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static void StartWindowed(", "    ", "LiveOutlookRestart.cs"));
         Assert.Contains("LiveOutlookCrashWatch.Observe();", start, StringComparison.Ordinal);
     }
@@ -533,21 +498,6 @@ public sealed class LiveArtifactLedgerTests
         Assert.True(
             dispose.IndexOf("ReleaseService();", StringComparison.Ordinal) < dispose.IndexOf("LiveStoreCountTripwire.CollectionFinished(LiveCollections.ComposeSurface);", StringComparison.Ordinal),
             "the compose collection hands itself to the sweep before it let go of the product's session");
-    }
-
-    [Fact]
-    public void TheDisconnectTests_NoteTheirOwnClosesOfOutlook_OnceOutlookHasEnded()
-    {
-        string source = SourceText.LiveSource("LiveDisconnectRecoveryTests.cs");
-
-        Assert.True(
-            source.IndexOf("IReadOnlyList<int> parkedOutlook = LiveOutlookRestart.OutlookProcessIds();", StringComparison.Ordinal)
-                < source.IndexOf("LiveOutlookCrashWatch.EndedOnPurpose(parkedOutlook);", StringComparison.Ordinal),
-            "the close of the parked windows is no longer noted");
-        Assert.True(
-            source.IndexOf("IReadOnlyList<int> closingOutlook = LiveOutlookRestart.OutlookProcessIds();", StringComparison.Ordinal)
-                < source.IndexOf("LiveOutlookCrashWatch.EndedOnPurpose(closingOutlook);", StringComparison.Ordinal),
-            "the close of the test's own window is no longer noted");
     }
 
     /// <summary>The body of the mailer's member <paramref name="name"/>, whose declaration names it with an opening parenthesis.</summary>

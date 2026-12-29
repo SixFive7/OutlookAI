@@ -9,8 +9,8 @@ It also installs a [mail server](#mcp-server-mail-search-reading-and-drafting-fo
 **To start:** check the [Requirements](#requirements), then follow [Getting Started](#getting-started).
 
 <p align="center">
-  <img src="Docs/screenshot-light.png" alt="OutlookAI light mode" width="48%" />
-  <img src="Docs/screenshot-dark.png" alt="OutlookAI dark mode" width="48%" />
+  <img src="Docs/screenshot-light.png" alt="The AI pane in Outlook's light theme while Claude works, with the time it has taken and the Stop button" width="48%" />
+  <img src="Docs/screenshot-dark.png" alt="The AI pane in Outlook's dark theme, when Claude is done" width="48%" />
 </p>
 
 ---
@@ -104,7 +104,7 @@ With **Edit current draft**, **Edit selection only** and the quick buttons, Clau
 - **Pictures, charts, drawings and Office objects**, in your draft and in the quoted mail, the way they look in the mail. The same picture in a long thread goes once.
 - **Attachments**, also those of a mail you forward: pictures; PDFs as they are; the text of text files and of Word, Excel and PowerPoint files (the kinds of 2007 and later), without their layout and pictures. Of any other file, of an attached mail and of a file with a password on it, Claude gets the name and the size.
 
-Not sent: the pictures of your own signature, invisible tracking pictures, and what you cannot see of a picture. Each picture is drawn anew on your PC first, at most 1,568 pixels wide or high, so the part you cropped away, the place where a photo was taken and the data of the camera stay behind.
+Not sent: the pictures of your own signature, invisible tracking pictures, and what you cannot see of a picture. A picture on the web that Outlook did not download goes by name, and OutlookAI does not download it either. Each picture is drawn anew on your PC first, at most 1,568 pixels wide or high, so the part you cropped away, the place where a photo was taken and the data of the camera stay behind.
 
 The sidebar says what goes along - "3 pictures and quote.pdf go to Claude" - and names what went by its name only, with the reason. OutlookAI sets no limit of its own. Claude Code sends no more than about 18 MB of pictures and PDFs together; when a draft has more, the largest stay out and the sidebar names them.
 
@@ -206,10 +206,11 @@ The add-in checks for updates automatically:
 - Uses ETags for conditional requests to minimize API rate limiting
 - When a new version is found, downloads the installer to a temp directory
 - Installs by itself once Outlook is closed — no manual download or re-installation needed. It asks nothing, shows only a progress window and keeps all your settings. Measured on a clean test machine that ran 3.1.0.325: it started 6 to 8 seconds after Outlook had closed and took about 30 seconds
-- Retries on the next check and on each Outlook restart if an update doesn't complete (no retry limit; only one installer is launched at a time). An update that a program keeps from installing changes nothing; the second time it says which program is in the way
-- An update that a power cut stops in the second or two in which it copies its files leaves Outlook without OutlookAI, and nothing says why: run the installer again (see [Troubleshooting](#troubleshooting))
+- Retries on the next check and on each Outlook restart if an update doesn't complete (no retry limit; only one installer is launched at a time). An update that a program keeps from installing changes nothing; the second time it says what to close
+- An update that a power cut stops in the second or two in which it copies its files leaves Outlook without OutlookAI, and nothing says why: run the installer again (see [Troubleshooting](#troubleshooting)). An Outlook that you open in the few seconds in which an update does that starts without OutlookAI, and has it again the next time
 - The version label at the bottom of the sidebar, and the **Updates** tab of OutlookAI Settings, show the version and the update state: "v3.1.0.325 - checked 4m ago", "downloading v3.2.0.2100…", or "close Outlook to install v3.2.0.2100"
 - **check for updates** in the sidebar, or **Check for updates** on the **Updates** tab, checks at once
+- If an AI chat is open during an update: Claude Code in VS Code goes on by itself. With Claude Code in a terminal, type `/mcp reconnect outlookai`; in Codex, start a new chat (more under [Setup and Registration](#setup-and-registration))
 - Click the "update error" link (if visible) to see error details
 
 The add-in and the [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) ship in the same installer and carry the same version number, so one update covers both. A silent auto-update deliberately does **not** install a missing VSTO runtime — it runs unattended after Outlook closes, and the elevation prompt would sit there unanswered. Without that runtime Outlook does not load the add-in; running the installer yourself puts it in place. The mail server's own .NET runtime is different: it lives in your profile and needs no elevation, so every install and every silent update puts it in place.
@@ -282,7 +283,7 @@ Developer documentation (architecture, test tiers, contributor facts): [`McpServ
 - the **AI apps** tab of [OutlookAI Settings](#outlook-tuning-and-settings), in plain language: a line per app with what it holds, whether it asks before OutlookAI's tools, what went wrong or is left for you to do, and its last check, with **Apply now** and **Check again** to check now
 - the `registration` block of the `outlook_health` tool, for an agent: `runningFrom`, the server that answers, and `registerAi`: what RegisterAI reads each app to hold, with its own error and advice, the apps you switched off, and each app's last check. Its reading is at most ten minutes old and taken in the background, so the tool never waits for it; `outlook_health` only ever reports.
 
-**Updates and running server processes.** Every AI app starts server processes of its own, Claude Code one per session, so several are typically running when an update lands. The installer stops the instances running from the install directory before it replaces any file — matched by executable path, so a build running from a source tree is left alone. A Claude Code session that was open does not get its mail tools back by itself: pick **Reconnect** for `outlookai` in `/mcp`, or start a new session. No mail is lost by it. What the stopped server held in memory is gone: the ids of earlier search results, the list of drafts that session may discard, and the result of a slow call that was not fetched yet. If that call was a draft, a move or a send, `audit_log` says what became of it.
+**Updates and running server processes.** Every AI app starts server processes of its own, Claude Code one per session, so several are typically running when an update lands. The installer stops the instances running from the install directory before it replaces any file — matched by executable path, so a build running from a source tree is left alone. What an open chat does then is up to its app. Claude Code in VS Code starts the new server at its next question. A chat that asks in the one or two seconds in which setup replaces the files can go on saying that OutlookAI is not connected: start a new one. Claude Code in a terminal says that the server has disconnected, until you type `/mcp reconnect outlookai` or start a new session. A chat that is open in Codex gets "Transport closed" at every question, until you start a new chat (`/new` in a terminal); Codex itself can stay open. No mail is lost by it. What the stopped server held in memory is gone: the ids of earlier search results, the list of drafts that session may discard, and the result of a slow call that was not fetched yet. If that call was a draft, a move or a send, `audit_log` says what became of it.
 
 **Developer setup (secondary path)** — building the server from source and pointing Claude Code at the build output still works and is what contributors do. It needs the .NET 11 SDK:
 
@@ -686,7 +687,7 @@ You've hit Claude's rate limit for your subscription tier. Wait a moment and try
 <details>
 <summary><strong>Upgrade fails or add-in doesn't update</strong></summary>
 
-The installer replaces the whole install directory and re-registers the add-in on every run. It stops the mail servers that run from there first, so an active agent session does not block an upgrade. It cannot stop the mail server of an AI app that runs as administrator, and it changes nothing while Outlook, such a server, or a window that shows one of its folders keeps the directory in use. It does not start either while your drive has less than 64 MB free, and says so. An automatic update that found the directory in use tries again after the next Outlook, and says what is in the way when that is refused too: close that program and click **Retry**. Without an answer that message closes by itself after five minutes, and the update after it asks again. If an upgrade still seems stuck:
+The installer replaces the whole install directory and re-registers the add-in on every run. It stops the mail servers that run from there first, so an active agent session does not block an upgrade. It cannot stop the mail server of an AI app that runs as administrator, and it changes nothing while such a server, or a window that shows a folder in the install directory, keeps that directory in use. Outlook does not have to be closed for it, but goes on with the version it had until you close it and open it again. It does not start either while your drive has less than 64 MB free, and says so. An automatic update that found the directory in use tries again after the next Outlook, and says what is in the way when that is refused too: close that and click **Retry**. Without an answer that message closes by itself after five minutes, and the update after it asks again. If an upgrade still seems stuck:
 
 1. Close Outlook
 2. Delete the install directory: `%LOCALAPPDATA%\OutlookAI\Setup`

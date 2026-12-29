@@ -239,17 +239,34 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: a store by its entry id, or by its name where no id is known: two stores can have one name. Null when it is not open.
-        /// CALLER releases.
+        /// STA-side: a store by its entry id, and by its name only where no id is known: two stores can have one name, and then none is
+        /// taken (<see cref="StoreTwins.OnlyOneNamed"/>). Null with a content-free error. CALLER releases.
         /// </summary>
-        private object? FindStore(string displayName, string? storeEntryId)
+        private object? FindStore(string displayName, string? storeEntryId, out string? error)
         {
-            if (storeEntryId == null)
+            object? store = null;
+            error = null;
+            if (!string.IsNullOrEmpty(storeEntryId))
             {
-                return FindStoreByDisplayName(displayName);
+                ComObjects.TryRead(() => (object?)((dynamic)_namespace!).GetStoreFromID(storeEntryId), out store);
+            }
+            else
+            {
+                object stores = ((dynamic)_namespace!).Stores;
+                try
+                {
+                    using HeldStores held = HoldStoreEntries(stores);
+                    int at = StoreTwins.OnlyOneNamed(held.Entries, displayName, out error);
+                    store = at < 0 ? null : held.Take(at);
+                }
+                finally
+                {
+                    Release(stores);
+                }
             }
 
-            return ComObjects.TryRead(() => (object?)((dynamic)_namespace!).GetStoreFromID(storeEntryId), out object? store) ? store : null;
+            error = store == null ? error ?? "StoreNotFound" : null;
+            return store;
         }
     }
 }

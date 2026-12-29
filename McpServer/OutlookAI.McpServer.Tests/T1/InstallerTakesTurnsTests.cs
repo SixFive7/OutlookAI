@@ -28,30 +28,43 @@ public sealed class InstallerTakesTurnsTests
         string uninstall = InstallerScript.Routine(iss, "function", "InitializeUninstall");
         string name = Regex.Escape("('{#SetupSetting(\"SetupMutex\")}')");
 
-        // Inno Setup's own directive: it looks for the name, asks for the other to be closed, and makes it.
+        // Inno Setup's own directive makes the name. It looks for it too, but its box waits for an answer in an update by itself
+        // as well, so setup looks first: such an update ends, and a person is told what is going on.
+        Assert.Matches(@"(?s)while Result and CheckForMutexes" + name + @" do\s+if WizardSilent then\s+begin\s+Log\([^)]*\);\s+Result := False;\s+end\s+else\s+Result := MsgBox\(.*MB_RETRYCANCEL\) = IDRETRY;", InstallerScript.Routine(iss, "function", "InitializeSetup"));
         Assert.Contains("SetupMutex=" + InstallerRunning.MutexName, InstallerScript.Section(iss, "Setup"));
         Assert.Matches(@"Result := not CheckForMutexes" + name + @";\s+if Result then\s+CreateMutex" + name, uninstall);
         Assert.Matches(@"if not UninstallSilent then\s+MsgBox\(", uninstall);
     }
 
     /// <summary>
-    /// Windows does not delete what Outlook has loaded, so an uninstall with Outlook open left files behind and said only that
-    /// "some elements could not be removed". Inno Setup's step before the first change, after its own question, is where it
-    /// asks; a silent uninstall has nobody to ask.
+    /// With an AI chat open, a setup started by hand stopped at a page of Inno Setup's that named OutlookAI.McpServer and
+    /// OutlookAI.ComHost and asked whether to close them (seen in the practice of 2026-12-29). Setup ends those two by itself,
+    /// and no other program has its files open.
     /// </summary>
     [Fact]
-    public void AnUninstallHasOutlookClosedBeforeItsFirstChange()
+    public void InnoSetupClosesNoProgramOfItsOwnAccord()
     {
-        string iss = InstallerScript.Text();
-        string wait = InstallerScript.Routine(iss, "procedure", "WaitForOutlookToClose");
-
-        Assert.Equal(new[] { "WaitForOutlookToClose" }, InstallerScript.StepsAt(InstallerScript.Routine(iss, "procedure", "CurUninstallStepChanged"), "usAppMutexCheck"));
-        Assert.Contains(@"AddIn := ExpandConstant('{app}\OutlookAI.dll');", wait, StringComparison.Ordinal);
-        Assert.Matches(@"(?s)while IsHeld\(AddIn\) do\s+begin\s+if UninstallSilent then\s+begin\s+Log\([^)]*\);\s+exit;\s+end;\s+if MsgBox\(.*MB_RETRYCANCEL\) <> IDRETRY then\s+Abort;", wait);
+        Assert.Contains("CloseApplications=no", InstallerScript.Section(InstallerScript.Text(), "Setup"));
     }
 
     /// <summary>
-    /// What was in use all the same goes at the next sign-in, which needs no administrator. OutlookAI can be installed again
+    /// Outlook runs the add-in from copies elsewhere, so setup and the uninstaller do their work beside an open one, which goes
+    /// on with the version it has loaded. Nobody said so: an update by hand looked as if it had done nothing (found in the
+    /// practice of 2026-12-29). Setup's page grows with what is said there; its last lines fell off before.
+    /// </summary>
+    [Fact]
+    public void WithOutlookOpenBothSayThatItGoesOnAsItWas()
+    {
+        string iss = InstallerScript.Text();
+
+        Assert.Matches(
+            @"(?s)if FindWindowByClassName\('rctrl_renwnd32'\) <> 0 then\s+First := First \+ 'Outlook is open\. Close it and open it again afterwards: .*WizardForm\.ReadyLabel\.Caption := First \+ WizardForm\.ReadyLabel\.Caption;\s+WizardForm\.AdjustLabelHeight\(WizardForm\.ReadyLabel\);",
+            InstallerScript.Routine(iss, "procedure", "CurPageChanged"));
+        Assert.Contains("UninstalledAll=%1 was successfully removed from your computer.%n%nAn Outlook that is open keeps it until you close that Outlook.", InstallerScript.Section(iss, "Messages"));
+    }
+
+    /// <summary>
+    /// What was in use goes at the next sign-in, which needs no administrator. OutlookAI can be installed again
     /// before that, so the command never names its own folder.
     /// </summary>
     [Fact]
@@ -64,14 +77,19 @@ public sealed class InstallerTakesTurnsTests
 
         Assert.Contains(@"AtNextSignIn = 'Software\Microsoft\Windows\CurrentVersion\RunOnce';", iss, StringComparison.Ordinal);
         Assert.Contains("RegWriteStringValue(HKCU, AtNextSignIn, AtNextSignInName, ExpandConstant('{sys}\\rundll32.exe') + ' advpack.dll,DelNodeRunDLL32 \"' + UnwantedFolder + '\"')", later, StringComparison.Ordinal);
-        // Of {app} only folders that are empty: the person's own files stay.
-        Assert.Matches(@"MoveHeldFiles\(App\);\s+(//[^\r\n]*\s+)*DelTree\(App, True, False, True\);", clear);
+        // Of {app} only folders that are empty, each on the way back out of it: the person's own files stay. Inno Setup's
+        // DelTree looks into no folder when it may not delete files, so it left the empty ones in {app}, and {app} itself.
+        Assert.Contains("MoveHeldFiles(ExpandConstant('{app}'));", clear, StringComparison.Ordinal);
+        Assert.Matches(@"finally\s+FindClose\(Found\);\s+end;\s+RemoveDir\(Folder\);\s+end;", held);
+        Assert.DoesNotMatch(@"DelTree\([^)]*, True, False, True\)", iss);
         // A mail server that an app started which runs as administrator holds its runtime too.
         Assert.Matches(@"(?s)Runtime := ExpandConstant\('\{localappdata\}\\OutlookAI\\dotnet'\);.*MoveHeldFiles\(Runtime\);\s+DelTree\(Runtime, True, True, True\);\s+DeleteUnwantedAtNextSignIn;", clear);
         // A document that is open there is somebody's own, whatever its folder.
         Assert.Contains("if IsProgram(Found.Name) and IsHeld(Path) and RenameFile(Path, UnwantedPlace) then", held, StringComparison.Ordinal);
         Assert.Contains("Result := (CompareText(ExtractFileExt(FileName), '.dll') = 0) or (CompareText(ExtractFileExt(FileName), '.exe') = 0);", InstallerScript.Routine(iss, "function", "IsProgram"), StringComparison.Ordinal);
         Assert.Matches(@"FILE_ATTRIBUTE_DIRECTORY <> 0 then\s+begin\s+if \(Found\.Name <> '\.'\) and \(Found\.Name <> '\.\.'\) then\s+MoveHeldFiles\(Path\);", held);
+        // What the uninstaller says then, by hand: Inno Setup's own words tell the person to delete the rest.
+        Assert.Contains("UninstalledMost=%1 was removed from your computer.%n%nA program still uses some of its files. Windows deletes those the next time you sign in.%n%nAn Outlook that is open keeps %1 until you close that Outlook.", InstallerScript.Section(iss, "Messages"));
         // A setup that clears the folder itself takes the command back.
         Assert.Matches(@"if DelTree\(UnwantedFolder, True, True, True\) then\s+RegDeleteValue\(HKCU, AtNextSignIn, AtNextSignInName\)", InstallerScript.Routine(iss, "procedure", "DeleteUnwanted"));
     }
@@ -120,7 +138,7 @@ public sealed class InstallerTakesTurnsTests
     /// a write in an AI app's configuration (measured 2026-12-21).
     /// </summary>
     [Fact]
-    public void ARegisterAIThatStillRunsIsWaitedFor_BeforeWindowsEndsItOrItsFileIsLeft()
+    public void ARegisterAIThatStillRunsIsWaitedFor()
     {
         string iss = InstallerScript.Text();
         string wait = InstallerScript.Routine(iss, "procedure", "WaitForRegisterAi");
@@ -129,7 +147,7 @@ public sealed class InstallerTakesTurnsTests
         Assert.Contains(@"ExpandConstant('{app}\" + RegisterAiTool.FolderName + @"\" + RegisterAiTool.FileName + "')", wait, StringComparison.Ordinal);
         int seconds = int.Parse(Regex.Match(wait, @"for Second := 1 to (\d+) do").Groups[1].Value, CultureInfo.InvariantCulture);
         Assert.True(TimeSpan.FromSeconds(seconds) > McpClientRegistrar.RunWait, "OutlookAI's own programs give it as long");
-        // PrepareToInstall is what Inno Setup runs before it asks Windows which programs hold the files.
+        // Inno Setup's step before the first change.
         Assert.Contains("WaitForRegisterAi;", InstallerScript.Routine(iss, "function", "PrepareToInstall"), StringComparison.Ordinal);
         Assert.True(unregister.IndexOf("WaitForRegisterAi;", StringComparison.Ordinal) > unregister.IndexOf("RunClientsPass(", StringComparison.Ordinal));
     }
@@ -151,14 +169,11 @@ public sealed class InstallerTakesTurnsTests
     [Fact]
     public void AnInstallByHandSaysWhatItDoesInTheAiApps_AndWhatOutlookWillAsk_OnThePageBeforeInstall()
     {
-        string label = Assert.Single(InstallerScript.Section(InstallerScript.Text(), "Messages"));
-
-        Assert.StartsWith(
+        Assert.Contains(InstallerScript.Section(InstallerScript.Text(), "Messages"), label => label.StartsWith(
             "ReadyLabel2b=OutlookAI registers its mail server in the AI apps on this PC and lets them use its tools, sending mail included, without asking each time. "
             + "You change both in OutlookAI Settings, under AI apps.%n%n"
             + "When Outlook starts with OutlookAI for the first time, it asks whether to install it, because its publisher cannot be verified. Choose Install.%n%n",
-            label,
-            StringComparison.Ordinal);
+            StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -169,7 +184,7 @@ public sealed class InstallerTakesTurnsTests
     public void ThatPageSaysForWhichWindowsUserSetupInstalls()
     {
         Assert.Matches(
-            @"if CurPageID = wpReady then\s+WizardForm\.ReadyLabel\.Caption := 'OutlookAI is installed for the Windows user ' \+ GetUserNameString \+ '\.'",
+            @"if CurPageID <> wpReady then\s+exit;\s+First := 'OutlookAI is installed for the Windows user ' \+ GetUserNameString \+ '\.'",
             InstallerScript.Routine(InstallerScript.Text(), "procedure", "CurPageChanged"));
     }
 

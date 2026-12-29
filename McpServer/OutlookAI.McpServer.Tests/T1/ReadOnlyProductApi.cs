@@ -77,6 +77,7 @@ internal static class ReadOnlyProductApi
         // The Windows Search tier: SELECT statements against the system index, and the shapes around them.
         ["OutlookAI.Core.IndexSearch.IndexSearchService"] = "queries the Windows Search index with SELECT statements; it cannot write anything",
         ["OutlookAI.Core.IndexSearch.IndexClientFactory"] = "opens an index connection (OLE DB or ADO) for SELECT statements",
+        ["OutlookAI.Core.IndexSearch.WorkingIndexClient"] = "asks the index with SELECT statements over the way in that answers, OLE DB or ADO",
         ["OutlookAI.Core.IndexSearch.IIndexClient"] = "runs a SELECT statement against the index",
         ["OutlookAI.Core.IndexSearch.IndexHit"] = Data,
         ["OutlookAI.Core.IndexSearch.IndexQuery"] = Data,

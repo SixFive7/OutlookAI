@@ -67,7 +67,8 @@ public sealed partial class LivePaneTests
             Assert.Equal(before, Whole(id));
 
             // Once Outlook has saved what a person changed in its window, the HTML is Word's: of the three marks it keeps the
-            // Outlook apps' alone (measured on LTSC 2021 and 2024, runbook 4.22), and a reply of the other two is not known then.
+            // Outlook apps' alone (measured on LTSC 2021 and 2024, runbook 4.22). A reply of the other two is known by its
+            // blockquote then, where it has one, and by its title.
             LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Draft, nameof(DriveAReplyBegunElsewhere));
             Assert.True(
                 LiveOutlookTestMailer.WorkOnOpenDraftItem(Hub, id, Marker, (item, document) =>
@@ -78,7 +79,9 @@ public sealed partial class LivePaneTests
                 }),
                 "no open window shows the draft");
             string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id);
-            Assert.Contains("Typed.", html, StringComparison.Ordinal);
+
+            // Without its full stop: Word can put a spelling mark between the two (<span class=SpellE>Typed</span>.).
+            Assert.Contains("Typed", html, StringComparison.Ordinal);
             Assert.Equal(wordKeepsIt, Regex.IsMatch(html, "divRplyFwdMsg|gmail_quote|type=\"?cite"));
             Assert.Equal(wordKeepsIt, StoredBody.OfHtml(html).QuotedByAnotherProgram);
         }

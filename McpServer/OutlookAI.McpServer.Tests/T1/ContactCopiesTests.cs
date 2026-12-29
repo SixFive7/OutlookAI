@@ -1,6 +1,9 @@
+using System.ComponentModel;
+using System.Reflection;
 using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Contacts;
+using OutlookAI.McpServer.Tools;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -47,6 +50,15 @@ public sealed class ContactCopiesTests
         // Whatever is not called like a run is not the clean-up's.
         Assert.All(others, other => Assert.True(Directory.Exists(Path.Combine(ContactCopyFolder.Root, other)), other));
         Assert.All(others, other => Assert.Null(ContactCopies.StartOf(other)));
+    }
+
+    [Fact]
+    public void TheTool_SaysHowLongAChangeCanBeUndone()
+    {
+        string description = typeof(OutlookTools).GetMethod(nameof(OutlookTools.ChangeContacts))!
+            .GetCustomAttribute<DescriptionAttribute>()!.Description;
+
+        Assert.Contains("for " + ContactCopies.KeptDays + " days", description, StringComparison.Ordinal);
     }
 
     [Fact]

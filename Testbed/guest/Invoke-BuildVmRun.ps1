@@ -239,6 +239,15 @@ function Get-TestArguments {
 }
 
 # The line dotnet test ends a run with - "Passed!  - Failed: 0, Passed: 3346, ..." - or ''.
+# A step's log, also while a process still holds it open to write: what a step started can outlive it by a
+# moment and keep the output it was handed. ReadAllText refuses such a file; on 2026-12-29 that cost a run whose
+# 237 tests had all passed its verdict (INFRA, no run.json).
+function Read-LogFile([string] $Path) {
+    $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+    try { return (New-Object System.IO.StreamReader($stream)).ReadToEnd() }
+    finally { $stream.Dispose() }
+}
+
 function Get-TestSummaryLine {
     param([string] $Text)
     $summaryLine = ''
@@ -572,6 +581,26 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and never through Add-Content, whose handle shuts every reader out (2026-10-03)' 0 $sayAddContent
 
     Write-Host ''
+    Write-Host '== a step''s log is read while another process still holds it =='
+    $held = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-held-' + [Guid]::NewGuid().ToString('N') + '.txt')
+    $writer = [System.IO.File]::Open($held, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes('Passed!  - Failed:     0')
+        $writer.Write($bytes, 0, $bytes.Length)
+        $writer.Flush()
+        $refused = $false
+        try { [void][System.IO.File]::ReadAllText($held) } catch { $refused = $true }
+        Assert-SelfTestEqual 'ReadAllText refuses a file that is still open to write' $true $refused
+        Assert-SelfTestEqual 'Read-LogFile reads it' 'Passed!  - Failed:     0' (Read-LogFile $held)
+    }
+    finally {
+        $writer.Dispose()
+        Remove-Item -LiteralPath $held -Force
+    }
+    $logText = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-LogText' }, $true))
+    Assert-SelfTestEqual 'and every step''s log is read with it' $true ($logText.Count -eq 1 -and $logText[0].Body.Extent.Text.Contains('Read-LogFile $f') -and -not $logText[0].Body.Extent.Text.Contains('ReadAllText'))
+
+    Write-Host ''
     Write-Host '== a zip that fails part-way is not left for the host to take for the whole result =='
     $complete = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Complete-Run' }, $true))
     Assert-SelfTestEqual 'Complete-Run is defined once' 1 $complete.Count
@@ -780,7 +809,7 @@ function Get-LogText($result) {
     $text = ''
     foreach ($f in @($result.Out, $result.Err)) {
         if (Test-Path -LiteralPath $f) {
-            $chunk = [System.IO.File]::ReadAllText($f)
+            $chunk = Read-LogFile $f
             if ($chunk) { $text += $chunk + "`n" }
         }
     }
@@ -1170,7 +1199,7 @@ if (Test-Path -LiteralPath (Split-Path -Parent $PlacedPrivateList)) {
 function Get-ZoneOfANewProcess([string] $LogName) {
     $probe = Invoke-LoggedStep -FilePath (Join-Path $PSHOME 'powershell.exe') -Arguments @('-NoProfile', '-NonInteractive', '-Command', '[System.TimeZoneInfo]::Local.Id') -LogName $LogName -TimeoutSeconds 60
     if ($probe.TimedOut -or $probe.ExitCode -ne 0) { throw "a new process could not say its zone (exit $($probe.ExitCode), timed out: $($probe.TimedOut))" }
-    return ([System.IO.File]::ReadAllText($probe.Out)).Trim()
+    return (Read-LogFile $probe.Out).Trim()
 }
 
 $zonePassState = 'skipped'

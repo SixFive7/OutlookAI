@@ -221,6 +221,9 @@ internal sealed class LiveContacts
     private const int Discard = 1;
     private const int UnicodeMessageFile = 9;
 
+    /// <summary>What the clean-up is doing, for the message when Outlook does not come back from it.</summary>
+    private static volatile string _doing = string.Empty;
+
     private readonly LiveTestSettings _settings;
     private string? _defaultStore;
 
@@ -254,15 +257,24 @@ internal sealed class LiveContacts
             throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(marker));
         }
 
-        return LiveOutlookTestMailer.RunSta(
-            () =>
-            {
-                using ComScope com = new();
-                dynamic app = com.Keep(LiveOutlookTestMailer.CreateOutlookApplication());
-                dynamic session = com.Keep(app.GetNamespace("MAPI"));
-                return work(new LiveContacts(settings, marker, (object)app, (object)session));
-            },
-            budget);
+        _doing = "work of the test";
+        try
+        {
+            return LiveOutlookTestMailer.RunSta(
+                () =>
+                {
+                    using ComScope com = new();
+                    dynamic app = com.Keep(LiveOutlookTestMailer.CreateOutlookApplication());
+                    dynamic session = com.Keep(app.GetNamespace("MAPI"));
+                    return work(new LiveContacts(settings, marker, (object)app, (object)session));
+                },
+                budget);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException(
+                ex.Message + " It was at: " + _doing + "." + UserVisibleWindows.List("then", UserVisibleWindows.Take(), ComposeSurface.CountUserVisibleWindows()), ex);
+        }
     }
 
     // ------------------------------------------------------------------ stores and folders
@@ -793,17 +805,20 @@ internal sealed class LiveContacts
     /// <summary>What <see cref="RemoveAll"/> does with the items; the folders stay.</summary>
     internal int RemoveItems()
     {
+        _doing = "looking for what this run made";
         List<TestContactItem> left = OwnItems();
         for (int pass = 0; pass < 4 && left.Count > 0; pass++)
         {
             foreach (TestContactItem item in left.Where(i => LiveStoreWriteGuard.Allowlist.IsAllowed(i.Store, StoreWriteKind.Contact)))
             {
+                _doing = "pass " + (pass + 1) + ", deleting an " + item.MessageClass + " from '" + item.Folder + "'";
                 string entryId = item.Folder.Contains(LiveOutlookTestMailer.TestFolderNamePrefix, StringComparison.Ordinal)
                     ? Move(item.Store, item.EntryId, item.Store, DefaultFolderId(item.Store, ContactsFolder)!)
                     : item.EntryId;
                 _ = LiveOutlookTestMailer.DeleteItemByEntryId(item.Store, entryId, Marker);
             }
 
+            _doing = "looking again after pass " + (pass + 1);
             left = OwnItems();
         }
 

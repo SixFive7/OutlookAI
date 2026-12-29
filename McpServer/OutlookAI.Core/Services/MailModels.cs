@@ -96,12 +96,6 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public bool IncludeAttachmentHits { get; set; } = true;
 
-        /// <summary>
-        /// ONLY attachment-content entries, any type. Overrides <see cref="IncludeAttachmentHits"/>. Only the index knows the
-        /// text of an attachment, so this is refused while the index does not hold every mail by itself.
-        /// </summary>
-        public bool AttachmentHitsOnly { get; set; }
-
         /// <summary>Order results by size instead of date (big-mail discovery; index path only).</summary>
         public bool OrderBySizeDescending { get; set; }
 
@@ -513,7 +507,7 @@ namespace OutlookAI.Core.Services
         /// Stored HTML body (Outlook's own HTMLBody), only when include_html=true - the
         /// only way to see formatting, signature placement and quote boundaries, which the
         /// plain-text body collapses. Windowed from its start with the same max_body_chars
-        /// budget as the text body (batch B, B2).
+        /// budget as the text body (batch B, B2). Left out where Outlook gave none (<see cref="Advice"/>).
         /// </summary>
         public string? BodyHtml { get; set; }
 
@@ -554,7 +548,7 @@ namespace OutlookAI.Core.Services
         /// <summary>Real attachment count before capping (present only when capped).</summary>
         public int? AttachmentsTotal { get; set; }
 
-        /// <summary>What to do instead, when this is no mail but a contact.</summary>
+        /// <summary>What to do instead, when this is no mail but a contact, or which text of it Outlook did not give.</summary>
         public string? Advice { get; set; }
 
         /// <summary>How the hit was located ("cached", "entryId", "urlSegments", "delegateLeafName", "itemPathDisplay", "directEntryId").</summary>
@@ -2244,8 +2238,8 @@ namespace OutlookAI.Core.Services
         public IndexHealthView Index { get; set; } = new IndexHealthView();
 
         /// <summary>
-        /// Whether a search can find every mail (question 260), per mailbox. It only reports: neither
-        /// <see cref="Status"/> nor any search follows it yet. Null while Outlook does not run or does not answer.
+        /// Whether a search can find every mail (question 260), per mailbox. It only reports:
+        /// <see cref="Status"/> does not follow it, and a search makes a check of its own. Null while Outlook does not run or does not answer.
         /// </summary>
         public OutlookAI.Core.SearchCheck.SearchCheckView? SearchCheck { get; set; }
 

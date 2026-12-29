@@ -4,9 +4,7 @@
   The searches, the refusals and `fix_search` are built. Left: (1) a test machine whose index is stopped, stuck, half
   built, missing a mail or missing a mailbox has to get a refusal each time, and a healthy one answers. (2) The
   restart of Windows Search has to be seen on a test machine: a service that is off, one that is stuck, the question
-  for administrator rights, a service that depends on it. (3) Whether Outlook fetches the older mail after
-  `keep_all_mail` is not measured; the server's own number of mails per folder shows it. Done when (1) to (3) have been
-  seen on a machine.
+  for administrator rights, a service that depends on it. Done when both have been seen on a machine.
 
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
@@ -38,16 +36,8 @@
   calls it (`EarlierPolicyRemoval`, `OutlookTuningService.RemoveEarlierPolicyValues`). It first gives
   every account in every profile the offline period All and the box "Download shared folders" as its own, or Outlook
   would drop that mail from the PC when the policy goes, and removes nothing when one account cannot be set. It waits
-  for his word on how it runs: a button in OutlookAI Settings beside those rows, or a step at Outlook's start. That the
-  box works has to be measured first (the item "Measure on the Exchange VM what OutlookAI Settings writes", below).
-
-- [ ] **Measure on the Exchange VM what OutlookAI Settings writes into an account that exists (Q145 (a)).** Built: the
-  window sets the offline period and the box "Download shared folders" of every Exchange account of the running
-  profile. Outlook goes by the period after a restart (measured 2026-11-17); the box, bit 0x800 of the config flags,
-  was only read so far. `T2/LiveAccountCachedModeTests` writes both on the test account alone, restarts Outlook, compares
-  its own Account Settings and puts both back: `-VMName OutlookAI-Exchange -FilterSuffix
-  '&FullyQualifiedName~LiveAccountCachedModeTests'`. Done when it passes, and the changelog's sentence that the box is
-  still to be measured is gone.
+  for his word on how it runs: a button in OutlookAI Settings beside those rows, or a step at Outlook's start. That
+  Outlook goes by both was measured on the Exchange VM on 2026-12-29 (runbook section 4.4a, Q145).
 
 - [ ] **Reset Office's grace on the Exchange VM for the last time between 2027-01-10 and 2027-01-13, and ask the
   maintainer then for the volume key (Q220).** Its Office is not activated, and once the grace ends, about 13:37 on
@@ -65,22 +55,3 @@
   `LICENSE` (Q186 (a)). It touches all 727 .cs, .ps1, .iss and .vbs files, so a script makes it at the quiet point of
   the history's rewrite, right after it, when no branch is open. Done when a T1 test fails for a source file without
   the line.
-
-- [ ] **OutlookAI reads, makes, changes, moves and deletes contacts (questions 271 to 274, decided by the maintainer
-  2026-12-28).** Plain tools and nothing clever: a list with a filter, one contact in full, create, change, move, and delete to
-  Deleted Items, many at once, in every mailbox he may write in - a shared one only when the call names it - with a copy kept
-  for 90 days and an undo. Finding doubles, merging and every other judgement is the calling AI's, with what it reads. What the
-  asking chat needed is in `Docs/research/contacts.md`. Built in one go on `stream/c-contacts`.
-
-- [ ] **The practice run of an update has not covered these.** The runtime over a real or a slow network (one that
-  refuses it and one that goes quiet were practised on 2026-12-28, by a stand-in for Microsoft); a Claude Code or
-  Codex chat that is open across the update, and its next mail call; a server or chat that starts while setup copies;
-  setup by double-click over an Outlook with a dialog, several windows or administrator rights; a full disk, two
-  setups at once, a real power cut (a setup that was killed and then run again was practised on 2026-12-29);
-  the next update, from 3.2 on, also made from the installer that a refused one left, with the runtime already there or
-  an older one being replaced; a PC with .NET 11 for the whole machine, an ARM64 PC, a user folder with an apostrophe.
-
-- [ ] **Texts that a reading against the code before this release found short or stale, and that could wait.** Nothing here
-  changes the product. Done when each line below is repaired, or left on purpose with the reason in the commit.
-  - **`Docs/screenshot-light.png` and `Docs/screenshot-dark.png`** are from 2026-03-24 and show the old pane, without Stop, the
-    running time, "Select the best signature" and the version line.

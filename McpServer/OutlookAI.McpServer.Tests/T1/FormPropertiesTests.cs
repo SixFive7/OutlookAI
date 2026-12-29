@@ -52,6 +52,24 @@ public sealed class FormPropertiesTests
         Assert.Equal("it has PidLidCustomFlag", reading.ToString());
     }
 
+    /// <summary>What Outlook answers of a draft without a form: the flag, and "not supported" for the streams.</summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(null, true)]
+    [InlineData(0x01000000, false)]
+    public void TheFlagSettlesIt_WhenOutlookWillNotGiveTheStreams(int? flag, bool noneThere)
+    {
+        const int notSupported = unchecked((int)0x80040102);
+        FormPropertyReading reading = FormProperties.Read(tag =>
+            !tag.EndsWith("85420003", StringComparison.Ordinal) ? throw new COMException("no", notSupported)
+            : flag == null ? throw new COMException("no", NotFound)
+            : flag.Value);
+
+        Assert.Equal(noneThere, reading.NoneThere);
+        Assert.Equal(FormProperties.All.Count - 1, reading.Unreadable.Count);
+        Assert.Contains("PidLidFormStorage (COMException 0x80040102", reading.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AFlagOfZero_IsNoForm()
     {

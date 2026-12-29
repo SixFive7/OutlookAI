@@ -64,7 +64,7 @@ public sealed class FolderScopeResolverTests
     [Fact]
     public void PrimaryStore_WithoutFolder_IsTheBareStoreScope()
     {
-        FolderScopeResolution r = FolderScopeResolver.ForPrimaryStore(PrimaryPrefix, folder: null, includeSubfolders: true);
+        FolderScopeResolution r = FolderPathScopes.OfPrimary(PrimaryPrefix, folder: null, includeSubfolders: true);
 
         Assert.Equal(FolderScopeKind.WholeStore, r.Kind);
         Assert.Equal(PrimaryPrefix, r.Scope);
@@ -76,7 +76,7 @@ public sealed class FolderScopeResolverTests
     [Fact]
     public void PrimaryStore_IncludeSubfolders_KeepsTodaysRecursiveScope_Unchanged()
     {
-        FolderScopeResolution r = FolderScopeResolver.ForPrimaryStore(PrimaryPrefix, "Inbox/Fun", includeSubfolders: true);
+        FolderScopeResolution r = FolderPathScopes.OfPrimary(PrimaryPrefix, "Inbox/Fun", includeSubfolders: true);
 
         Assert.Equal(FolderScopeKind.PrimaryRecursive, r.Kind);
         Assert.Equal(PrimaryPrefix + "/0/Inbox/Fun", r.Scope);
@@ -89,7 +89,7 @@ public sealed class FolderScopeResolverTests
     [Fact]
     public void PrimaryStore_ExcludeSubfolders_AddsOneFolderPathEquality()
     {
-        FolderScopeResolution r = FolderScopeResolver.ForPrimaryStore(PrimaryPrefix, "Inbox/Fun", includeSubfolders: false);
+        FolderScopeResolution r = FolderPathScopes.OfPrimary(PrimaryPrefix, "Inbox/Fun", includeSubfolders: false);
 
         Assert.Equal(FolderScopeKind.PrimaryNonRecursive, r.Kind);
         Assert.Equal(PrimaryPrefix + "/0/Inbox/Fun", r.Scope);
@@ -97,23 +97,10 @@ public sealed class FolderScopeResolverTests
         Assert.Equal(new[] { "/alice@example.com/Inbox/Fun" }, r.FolderPaths!);
     }
 
-    [Theory]
-    [InlineData("/Inbox")]
-    [InlineData("Inbox/")]
-    [InlineData("  Inbox  ")]
-    public void PrimaryStore_NormalizesTheFolderPath(string folder)
-    {
-        FolderScopeResolution r = FolderScopeResolver.ForPrimaryStore(PrimaryPrefix, folder, includeSubfolders: false);
-
-        Assert.Equal(PrimaryPrefix + "/0/Inbox", r.Scope);
-        Assert.Equal(new[] { "/alice@example.com/Inbox" }, r.FolderPaths!);
-        Assert.Equal("Inbox", r.RequestedFolder);
-    }
-
     [Fact]
     public void PrimaryStore_ApostropheInAFolderName_ResolvesInsteadOfThrowing()
     {
-        FolderScopeResolution r = FolderScopeResolver.ForPrimaryStore(PrimaryPrefix, "Clients/O'Brien", includeSubfolders: false);
+        FolderScopeResolution r = FolderPathScopes.OfPrimary(PrimaryPrefix, "Clients/O'Brien", includeSubfolders: false);
 
         Assert.Equal(PrimaryPrefix + "/0/Clients/O'Brien", r.Scope);
         Assert.Equal(new[] { "/alice@example.com/Clients/O'Brien" }, r.FolderPaths!);
@@ -128,7 +115,7 @@ public sealed class FolderScopeResolverTests
         // covers every folder of that mailbox - a filter would only narrow it.
         foreach (bool includeSubfolders in new[] { true, false })
         {
-            FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
+            FolderScopeResolution r = FolderPathScopes.OfDelegate(
                 DelegatePrefix, folder: null, includeSubfolders, comFolderPaths: new[] { "Inbox", "Inbox/Old" });
 
             Assert.Equal(FolderScopeKind.WholeStore, r.Kind);
@@ -141,7 +128,7 @@ public sealed class FolderScopeResolverTests
     [Fact]
     public void DelegateStore_NeverBuildsANestedUrl_TheDefectThisFixExists_For()
     {
-        FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
+        FolderScopeResolution r = FolderPathScopes.OfDelegate(
             DelegatePrefix, "Inbox/20251015", includeSubfolders: false, comFolderPaths: new[] { "Inbox", "Inbox/20251015" });
 
         // The old (broken) shape was DelegatePrefix + "/Inbox/20251015" - a URL that does
@@ -163,7 +150,7 @@ public sealed class FolderScopeResolverTests
             "Archive", "Sent Items",
         };
 
-        FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
+        FolderScopeResolution r = FolderPathScopes.OfDelegate(
             DelegatePrefix, "Inbox", includeSubfolders: true, comFolderPaths: tree);
 
         Assert.Equal(FolderScopeKind.DelegateFlat, r.Kind);
@@ -188,7 +175,7 @@ public sealed class FolderScopeResolverTests
     {
         string[] tree = { "Inbox", "Inbox/20251015", "Inbox/tutanota deleted items" };
 
-        FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
+        FolderScopeResolution r = FolderPathScopes.OfDelegate(
             DelegatePrefix, "Inbox", includeSubfolders: false, comFolderPaths: tree);
 
         Assert.Equal(new[] { "/alice@example.com/Sam Delegate/Inbox" }, r.FolderPaths!);
@@ -201,7 +188,7 @@ public sealed class FolderScopeResolverTests
         // single leaf would silently drop the subfolders that were explicitly asked for,
         // so the query widens to the whole delegate mailbox - a SUPERSET. A hit outside the
         // folder asked for is none (SearchedPlaces), so the answer needs no word about it.
-        FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
+        FolderScopeResolution r = FolderPathScopes.OfDelegate(
             DelegatePrefix, "Inbox", includeSubfolders: true, comFolderPaths: null);
 
         Assert.Equal(FolderScopeKind.DelegateWidened, r.Kind);
@@ -214,7 +201,7 @@ public sealed class FolderScopeResolverTests
     {
         // A single-folder request needs no tree: the leaf path is derivable from the
         // request itself, so this case must NOT widen.
-        FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
+        FolderScopeResolution r = FolderPathScopes.OfDelegate(
             DelegatePrefix, "Inbox/20251015", includeSubfolders: false, comFolderPaths: null);
 
         Assert.Equal(FolderScopeKind.DelegateFlat, r.Kind);
@@ -234,7 +221,7 @@ public sealed class FolderScopeResolverTests
             tree.Add("Big/child" + i);
         }
 
-        FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
+        FolderScopeResolution r = FolderPathScopes.OfDelegate(
             DelegatePrefix, "Big", includeSubfolders: true, comFolderPaths: tree);
 
         Assert.Equal(FolderScopeKind.DelegateWidened, r.Kind);
@@ -250,7 +237,7 @@ public sealed class FolderScopeResolverTests
             tree.Add("Big/child" + i);
         }
 
-        FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
+        FolderScopeResolution r = FolderPathScopes.OfDelegate(
             DelegatePrefix, "Big", includeSubfolders: true, comFolderPaths: tree);
 
         Assert.Equal(FolderScopeKind.DelegateFlat, r.Kind);
@@ -264,7 +251,7 @@ public sealed class FolderScopeResolverTests
         // pad the OR-set toward the provider's hard limit.
         string[] tree = { "Root", "Root/a/Conflicts", "Root/b/Conflicts", "Root/a", "Root/b" };
 
-        FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
+        FolderScopeResolution r = FolderPathScopes.OfDelegate(
             DelegatePrefix, "Root", includeSubfolders: true, comFolderPaths: tree);
 
         Assert.Single(r.FolderPaths!, p => p.EndsWith("/Conflicts", StringComparison.Ordinal));

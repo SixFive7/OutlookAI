@@ -38,7 +38,7 @@ public sealed class FolderNameEncodingTests
     {
         foreach (bool includeSubfolders in new[] { true, false })
         {
-            FolderScopeResolution r = FolderScopeResolver.ForPrimaryStore(Prefix, folder, includeSubfolders);
+            FolderScopeResolution r = FolderPathScopes.OfPrimary(Prefix, folder, includeSubfolders);
 
             Assert.Equal(Prefix + "/0/" + folder, r.Scope);
             Assert.Equal(folder, r.RequestedFolder);
@@ -58,7 +58,7 @@ public sealed class FolderNameEncodingTests
     [InlineData("%2A not a star", "%252A not a star")]
     public void AFolderNameHoldingOneOfTheFive_IsScopedAsTheIndexSpellsIt(string name, string spelled)
     {
-        FolderScopeResolution recursive = FolderScopeResolver.ForPrimaryStore(Prefix, "Clients/" + name, true);
+        FolderScopeResolution recursive = FolderPathScopes.OfPrimary(Prefix, "Clients/" + name, true);
         Assert.Equal(FolderScopeKind.PrimaryRecursive, recursive.Kind);
         Assert.Equal(Prefix + "/0/Clients/" + spelled, recursive.Scope);
         Assert.Null(recursive.FolderPaths);
@@ -66,7 +66,7 @@ public sealed class FolderNameEncodingTests
         // The sweep looks the folder up in Outlook by this, so it stays raw.
         Assert.Equal("Clients/" + name, recursive.RequestedFolder);
 
-        FolderScopeResolution own = FolderScopeResolver.ForPrimaryStore(Prefix, "Clients/" + name, false);
+        FolderScopeResolution own = FolderPathScopes.OfPrimary(Prefix, "Clients/" + name, false);
         Assert.Equal(FolderScopeKind.PrimaryNonRecursive, own.Kind);
         Assert.Equal(Prefix + "/0/Clients/" + spelled, own.Scope);
 
@@ -77,7 +77,7 @@ public sealed class FolderNameEncodingTests
     [Fact]
     public void ANestedPath_EncodesEverySegment_AndOnlyWhatNeedsIt()
     {
-        FolderScopeResolution r = FolderScopeResolver.ForPrimaryStore(Prefix, "/Inbox/50% off/Q1*?\\x/plain/", false);
+        FolderScopeResolution r = FolderPathScopes.OfPrimary(Prefix, "Inbox/50% off/Q1*?\\x/plain", false);
 
         Assert.Equal(Prefix + "/0/Inbox/50%25 off/Q1%2A%3F%5Cx/plain", r.Scope);
         Assert.Equal("Inbox/50% off/Q1*?\\x/plain", r.RequestedFolder);
@@ -90,7 +90,7 @@ public sealed class FolderNameEncodingTests
         // The store prefix comes from the index's root listing, already spelled; the display path
         // derived from it carries the store's NAME.
         const string specialStore = "mapi16://" + Sid + "/q99 50%25 off%2A%3Fx($5159380d)";
-        FolderScopeResolution r = FolderScopeResolver.ForPrimaryStore(specialStore, "Inbox/a*b", false);
+        FolderScopeResolution r = FolderPathScopes.OfPrimary(specialStore, "Inbox/a*b", false);
 
         Assert.Equal(specialStore + "/0/Inbox/a%2Ab", r.Scope);
         Assert.Equal(specialStore, r.StoreScope);
@@ -123,7 +123,7 @@ public sealed class FolderNameEncodingTests
     [Fact]
     public void ADelegateFolderPath_UsesTheDelegatesName_NotItsUrlSpelling()
     {
-        FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
+        FolderScopeResolution r = FolderPathScopes.OfDelegate(
             Prefix + "/1/Sam 50%25", "Inbox/Q1*?", includeSubfolders: false, comFolderPaths: null);
 
         Assert.Equal(Prefix + "/1/Sam 50%25", r.Scope);

@@ -49,19 +49,23 @@
       FreshInstall the candidate on a PC that never had OutlookAI and has no AI app, and its uninstall.
       HeldUpdate   after FirstStart, a program has a file of OutlookAI's open when the update starts: the update
                    gives way without a question, and the next start of Outlook fetches it again. That one meets a
-                   mail server that runs as administrator, and says so. Then the candidate by hand with Outlook
-                   open: it asks to close Outlook. Each time Cancel leaves everything as it was.
+                   mail server that runs as administrator, and says so. Then the candidate by hand, with Outlook
+                   open and such a file in use: it names its folder. Each time Cancel leaves everything as it was.
       AbortedSetup the candidate over itself, cancelled while it writes its files: the version that was there stays
                    whole. Then the same ended by force: what Outlook shows then, and the setup that a person runs
-                   again makes OutlookAI whole.
+                   again makes OutlookAI whole. Until then Outlook starts without it and asks nothing.
       LeftAlone    the candidate over itself as the updater runs it, twice, with a mail server that runs as
                    administrator in the way, and nobody at the PC: the message ends by itself, and mail works again.
-      EmptyMoment  the candidate over itself, and Outlook opened in the moment OutlookAI's folder is empty: Outlook
-                   switches the add-in off, and setup switches it on again.
-      OpenUninstall  the uninstaller while Outlook is open: by hand it asks to close Outlook before its first change;
-                   silent, what Outlook holds goes at the next sign-in.
+                   While it stands, another update by itself ends quietly, and a setup by hand says why it waits.
+      EmptyMoment  the candidate over itself, and Outlook opened in the moment OutlookAI's folder is empty: it starts
+                   without OutlookAI and asks nothing, and the next one has it. Also how long Outlook takes from the
+                   moment it loads an add-in until OutlookAI has started, for which setup leaves it three seconds.
+      OpenUninstall  the uninstaller while Outlook is open: OutlookAI goes, and that Outlook keeps it until it closes.
+                   Then beside a mail server that runs as administrator: what that one runs goes at the next sign-in.
       RuntimeLater Outlook, Settings and the mail server without the runtime; then it can be had, and the next
                    start of Outlook has to bring it.
+      PracticeGround, ChatUpdate and the rest of the practice cases' phases are RehearsalPractice.ps1's, which says
+      what each does.
 
     THE STAND-IN FOR CLAUDE CODE is the live pane tests' own (T2 ClaudeCliStandIn): the host takes its source
     out of that class, and the guest compiles it to where the pane starts Claude Code. No login, no model.
@@ -93,7 +97,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('', 'Prepare', 'Serve', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain', 'BrokenUninstall', 'FreshInstall', 'UpdateStalls', 'RuntimeLater', 'InstallCandidate', 'NoCertificate', 'HeldUpdate', 'AbortedSetup', 'LeftAlone', 'EmptyMoment', 'OpenUninstall')] [string] $Phase = '',
+    [ValidateSet('', 'Prepare', 'Serve', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain', 'BrokenUninstall', 'FreshInstall', 'UpdateStalls', 'RuntimeLater', 'InstallCandidate', 'NoCertificate', 'HeldUpdate', 'AbortedSetup', 'LeftAlone', 'EmptyMoment', 'OpenUninstall', 'PracticeGround', 'ChatUpdate', 'NextReady', 'KeptInstaller', 'Meanwhile', 'FullDiskUpdate', 'BusyOutlook', 'FullDisk', 'MachineRuntime', 'OtherUser', 'OtherUserRun')] [string] $Phase = '',
     [string]   $Dir = 'C:\OutlookAI-Q5\release-rehearsal',
     [switch]   $Execute,
     [string[]] $ExpectedUser = @('vmadmin'),
@@ -102,6 +106,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+. (Join-Path $PSScriptRoot 'RehearsalPractice.ps1')
 
 $OutlookExe = 'C:\Program Files\Microsoft Office\root\Office16\OUTLOOK.EXE'
 $SetupDir = Join-Path $env:LOCALAPPDATA 'OutlookAI\Setup'
@@ -270,6 +275,7 @@ function Invoke-SelfTest {
     $e = Get-CodexEntry "[mcp_servers.other]`ncommand = 'C:\Tools\other-server.exe'`n[mcp_servers.outlookai]`ncommand = `"C:\\x\\s.exe`"`ndefault_tools_approval_mode = `"approve`"`n[mcp_servers.outlookai.tools.send]`ncommand = `"no`"`n"
     Assert-SelfTestTrue 'Codex''s too' ($e.command -eq 'C:\x\s.exe' -and $e.approval -eq 'approve' -and $e.otherServer)
     Assert-SelfTestEqual 'and that there is none' '' (Get-CodexEntry "model = `"x`"`n").command
+    Test-Practice
     exit (Complete-SelfTest)
 }
 if ($SelfTest) { Invoke-SelfTest }
@@ -366,12 +372,7 @@ function Add-Check([string] $What, [bool] $Ok, [string] $Seen) {
 }
 function Note([string] $Text) { Write-Host ("  {0}      {1}" -f (Get-Date -Format 'HH:mm:ss'), $Text) }
 
-function Read-ServerLog {
-    if (-not (Test-Path -LiteralPath $serverLog)) { return @() }
-    $fs = New-Object System.IO.FileStream($serverLog, 'Open', 'Read', 'ReadWrite')
-    try { $text = (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
-    return @($text -split "`r`n" | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
-}
+function Read-ServerLog { return Read-JsonLines $serverLog }
 
 # Every value under a key as 'path\name = value', its subkeys' too.
 function Get-SettingLines([string] $Path) {
@@ -486,8 +487,9 @@ if ($Phase -eq 'Prepare') {
         Add-Check 'Claude Code and Codex are here, with a server of somebody else''s' ($e.Others -and $e.Claude.command -eq $wanted -and $e.Codex.command -eq '') "$($e.Text); $($said -join ' ')"
     }
 
+    # No window at all, not a hidden one: with a window of an administrator's in front, Windows drops this script's clicks.
     $line = "`$s = New-Object System.Diagnostics.ProcessStartInfo '$ServerExe'; `$s.UseShellExecute = `$false; `$s.CreateNoWindow = `$true; `$s.RedirectStandardInput = `$true; `$s.RedirectStandardOutput = `$true; `$p = [System.Diagnostics.Process]::Start(`$s); while ((Test-Path -LiteralPath '$AdminServerFlag') -and -not `$p.HasExited) { Start-Sleep -Milliseconds 250 }; if (-not `$p.HasExited) { `$p.Kill() }"
-    Register-ScheduledTask -TaskName $AdminServerTask -Force -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $([Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($line)))") `
+    Register-ScheduledTask -TaskName $AdminServerTask -Force -Action (New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -EncodedCommand $([Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($line)))") `
         -Principal (New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest) `
         -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) | Out-Null
 
@@ -531,6 +533,10 @@ if ($Phase -eq 'Prepare') {
     $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $Dir $config.candidateFile)
     $script:facts.candidateSignature = [ordered]@{ status = [string]$sig.Status; signer = $sig.SignerCertificate.Thumbprint; timestamper = [string]$sig.TimeStamperCertificate.Subject; timestamperFrom = [string]$sig.TimeStamperCertificate.NotBefore; clock = [string](Get-Date) }
     Note "the candidate's signature by this machine's clock and roots: $($sig.Status)"
+    Complete-Phase
+}
+if ($Phase -eq 'PracticeGround') {
+    try { Invoke-PracticeGround } catch { Add-Check 'the ground is prepared to its end' $false "$($_.Exception.Message) at $(Split-Path -Leaf ([string]$_.InvocationInfo.ScriptName)) line $($_.InvocationInfo.ScriptLineNumber)" }
     Complete-Phase
 }
 
@@ -596,6 +602,8 @@ public static class OaiRehearsalDesk {
         SetCursorPos(x, y); System.Threading.Thread.Sleep(150);
         Press();
     }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    public static IntPtr Front() { return GetForegroundWindow(); }
     // Holds a program still, and lets it go on.
     [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);
     [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr process);
@@ -626,7 +634,20 @@ public static class OaiRehearsalDesk {
         OutlookAI.Core.AddIn.NativeWindows.RECT r;
         if (OutlookAI.Core.AddIn.NativeWindows.GetWindowRect(h, out r)) { Move((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2); System.Threading.Thread.Sleep(150); }
     }
-    public static void ClickOn(IntPtr h) { PointAt(h); Press(); }
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out OutlookAI.Core.AddIn.NativeWindows.POINT p);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(OutlookAI.Core.AddIn.NativeWindows.POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint which);
+    // Another program's window can lie over this one, and the click would answer that: seen on 2026-12-29 with two setups that
+    // asked at once. So the window comes to the top first, for which a script needs the always-on-top of a moment.
+    public static void ClickOn(IntPtr h) {
+        PointAt(h);
+        OutlookAI.Core.AddIn.NativeWindows.POINT p; IntPtr window = GetAncestor(h, 2);
+        if (GetCursorPos(out p) && GetAncestor(WindowFromPoint(p), 2) != window) {
+            foreach (int place in new int[] { -1, -2 }) { OutlookAI.Core.AddIn.NativeWindows.SetWindowPos(window, (IntPtr)place, 0, 0, 0, 0, 0x13); }
+            System.Threading.Thread.Sleep(300);
+        }
+        Press();
+    }
     [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO { public int Size, Flags; public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret; public OutlookAI.Core.AddIn.NativeWindows.RECT Rect; }
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
     // The control the next key goes to.
@@ -691,12 +712,7 @@ $Kind = [System.Windows.Automation.ControlType]
 function Save-Picture([string] $Name) {
     $n = @(Get-ChildItem -LiteralPath $results -Filter '*.png' -ErrorAction SilentlyContinue).Count + 1
     $file = Join-Path $results ('{0:00}-{1}.png' -f $n, $Name)
-    $b = New-Object System.Drawing.Rectangle([System.Drawing.Point]::Empty, [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize)
-    $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    try { $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png) }
-    catch { Note "no picture '$Name': $($_.Exception.Message)" }
-    finally { $g.Dispose(); $bmp.Dispose() }
+    try { Save-ScreenPicture $file } catch { Note "no picture '$Name': $($_.Exception.Message)" }
     Note "picture $(Split-Path -Leaf $file)"
 }
 
@@ -869,7 +885,9 @@ function Wait-Until([int] $Seconds, [scriptblock] $Test) {
 # Outlook as a person starts it: a shortcut handed to the running shell, so its parent and its token are Explorer's.
 # Windows that come up are named, the VSTO question is answered with Install where -AnswerTrust says so.
 # Returns the seconds to Outlook's window and every window that asked something.
-function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $Seconds = 420) {
+# -TimeLoad: when Outlook had Office's loader for add-ins like this one, just after it read whether to load it: to a quarter
+# of a second or so. Get-AddInStart then says when OutlookAI had started in it.
+function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $Seconds = 420, [switch] $TimeLoad) {
     $lnk = Join-Path $state 'Outlook.lnk'
     $shell = New-Object -ComObject WScript.Shell
     $s = $shell.CreateShortcut($lnk); $s.TargetPath = $OutlookExe; $s.Arguments = "/profile `"$($config.profile)`""; $s.Save()
@@ -878,8 +896,12 @@ function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $S
     $asked = @()
     $window = $null
     $quietSince = $null
+    $script:loadBegun = $null
     $script:flashes = @()
     while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
+        if ($TimeLoad -and $null -eq $script:loadBegun) {
+            if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | ForEach-Object { $_.Modules } | Where-Object { $_.FileName -like '*\VSTOLoader.dll' }).Count -gt 0) { $script:loadBegun = [datetime]::UtcNow }
+        }
         $all = @(Get-Windows)
         # A window of a program the add-in starts beside Outlook: a person should never see one.
         foreach ($w in @($all | Where-Object { $_.Process -match '^(OutlookAI\.|RegisterAI|claude|codex|node|cmd|conhost|reg|certutil)' })) { $t = "$($w.Process) '$($w.Title)'"; if ($script:flashes -notcontains $t) { $script:flashes += $t; Save-Picture 'another-window' } }
@@ -908,6 +930,24 @@ function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $S
     }
     foreach ($w in @(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Class -ne 'rctrl_renwnd32' -and $_.Title })) { $asked += "$($w.Class) '$($w.Title)'" }
     return [pscustomobject]@{ Window = $window; Asked = @($asked); Seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1) }
+}
+
+# When OutlookAI had started in the Outlook that runs now, by its own stamp; $null when it is not in there. Its files say
+# nothing: Outlook runs copies of them, which Office's runtime makes elsewhere, and Windows does not list those among the
+# modules of the process.
+function Get-AddInStart {
+    $p = Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Select-Object -First 1
+    $s = Get-ItemProperty -LiteralPath "$AppKey\AddIn" -ErrorAction SilentlyContinue
+    if (-not $p -or -not $s -or $s.StartupProcessId -ne $p.Id) { return $null }
+    $at = [datetime]::Parse($s.StartupCompleteUtc, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
+    if ($at -lt $p.StartTime.ToUniversalTime()) { return $null }
+    return $at
+}
+# How long the start before this one, with -TimeLoad, took from Office's loader to that stamp; $null when either is not there.
+function Get-LoadSeconds {
+    $done = Get-AddInStart
+    if (-not $done -or -not $script:loadBegun) { return $null }
+    return [math]::Round(($done - $script:loadBegun).TotalSeconds, 2)
 }
 
 # The X of Outlook's window, and how long its process then lives.
@@ -1046,16 +1086,24 @@ function Add-UntouchedCheck([string] $What, [string[]] $Before, [string] $Versio
 }
 
 # A question of a program's: waits for a window of its that has a button -Having, takes a picture and what it says, and
-# clicks -Click there. $null when none comes.
-function Invoke-Answer([string] $Of, [string] $Having, [string] $Click, [string] $Picture, [int] $Seconds = 60) {
-    $w = Wait-Until $Seconds { @(Get-Windows | Where-Object { $_.Process -match $Of } | Where-Object { Find-Control $_ $Having }) | Select-Object -First 1 }
+# clicks -Click there. $null when none comes, and when a message box is still there ten seconds after the click. -Saying:
+# only a window with these words in it.
+function Invoke-Answer([string] $Of, [string] $Having, [string] $Click, [string] $Picture, [int] $Seconds = 60, [string] $Saying = '') {
+    $w = Wait-Until $Seconds { @(Get-Windows | Where-Object { $_.Process -match $Of } | Where-Object { (Find-Control $_ $Having) -and ((Get-Texts $_) -join ' ') -match $Saying }) | Select-Object -First 1 }
     if (-not $w) { Save-Picture "no-$Picture"; return $null }
     Start-Sleep -Milliseconds 500
     Save-Picture $Picture
     $said = (@(Get-Texts $w) -join ' | ') -replace '\s+', ' '
-    [OaiRehearsalDesk]::ClickOn((Find-Control $w $Click))
+    $b = Find-Control $w $Click
+    [OaiRehearsalDesk]::ClickOn($b)
     Move-PointerAway
     Start-Sleep -Seconds 1
+    if ($w.Class -eq '#32770' -and -not (Wait-Until 10 { -not [OutlookAI.Core.AddIn.NativeWindows]::IsWindowVisible($b) })) {
+        $front = [OaiRehearsalDesk]::Front()
+        Save-Picture "a-click-that-did-nothing"
+        Note "the click on '$Click' did nothing: '$said' is still there; in front: $([OutlookAI.Core.AddIn.NativeWindows]::ClassNameOf($front)) '$([OaiRehearsalDesk]::TextOf($front))' of $((Get-Process -Id ([OaiRehearsalDesk]::ProcessOf($front)) -ErrorAction SilentlyContinue).ProcessName)"
+        return $null
+    }
     return $said
 }
 
@@ -1095,9 +1143,10 @@ function Watch-Update {
 # The uninstaller's own processes: it copies itself to the temp folder and goes on from there, so its entry in Windows'
 # list is gone before it is done.
 function Get-UninstallProcesses { return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(_unins|_iu|unins0)' }) }
-function Start-Uninstall([string] $Label) {
-    $log = Join-Path $results "uninstall-$Label.log"
-    return Start-Process -FilePath (Join-Path $SetupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES', "/LOG=`"$log`"" -PassThru
+function Start-Uninstall([string] $Label, [switch] $ByHand) {
+    $said = @("/LOG=`"$(Join-Path $results "uninstall-$Label.log")`"")
+    if (-not $ByHand) { $said += '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES' }
+    return Start-Process -FilePath (Join-Path $SetupDir 'unins000.exe') -ArgumentList $said -PassThru
 }
 # What of the settings a run took or changed, without what setup and the AI apps' passes keep for themselves.
 function Get-SettingsLost([string[]] $Before, [string[]] $After) { return @((Compare-Lines $Before $After).Lost | Where-Object { $_ -notmatch '^\S+\\OutlookAI\\(InstallDir|Mcp\\Clients\\)' }) }
@@ -1329,8 +1378,7 @@ try {
     }
 
     if ($Phase -eq 'HeldUpdate') {
-        # A program that Windows does not close for setup has a file open. This script holds it, and no .dll: Windows would
-        # end the script for setup, as it closes Outlook.
+        # A program has a file of OutlookAI's open: this script.
         $before = @(Get-ProgramLines)
         function Get-Downloads { return @(Read-ServerLog | Where-Object { $_.host -eq 'release-assets.githubusercontent.com' -and "$($_.status)" -eq '200' }).Count }
         $fetched = Get-Downloads
@@ -1362,20 +1410,23 @@ try {
         Add-Check 'setup let that mail server run' ($still -gt 0) "$still running after Cancel"
         $o = Start-OutlookAsAPerson
         Add-Check 'Outlook opens with that version again' ($null -ne $o.Window -and @($o.Asked).Count -eq 0) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
-        [void](Wait-Until 180 { (Get-Downloads) -gt $fetched + 1 })
+        $again = Wait-Until 180 { (Get-Downloads) -gt $fetched + 1 }
         Start-Sleep -Seconds 20
+        Add-Check 'and fetches the update once more' ([bool]$again -and (Get-Downloads) -eq $fetched + 2) "downloads now $(Get-Downloads)"
 
-        # By hand, with Outlook open, by a person who does not let setup close it.
+        # By hand, with Outlook open and a file of OutlookAI's in use by something else.
         $before = @(Get-ProgramLines)
-        $p = Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -PassThru
-        [void](Invoke-Answer $SetupProgram 'Install' 'Install' 'candidate-setup' 120)
-        $names = Invoke-Answer $SetupProgram 'Do not close the applications' 'Do not close the applications' 'setup-names-outlook' 120
-        $w = @(Get-Windows | Where-Object { $_.Process -match $SetupProgram } | Where-Object { Find-Control $_ 'Do not close the applications' }) | Select-Object -First 1
-        foreach ($t in @('Install', 'Next >')) { $b = $null; if ($w) { $b = Find-Control $w $t }; if ($b) { [OaiRehearsalDesk]::ClickOn($b); break } }
-        $first = Invoke-Answer $SetupProgram 'Retry' 'Retry' 'setup-asks-to-close-outlook' 90
-        $second = Invoke-Answer $SetupProgram 'Retry' 'Cancel' 'setup-asks-again' 90
-        $ended = $p.WaitForExit(60000)
-        Add-Check 'by hand, setup names Outlook and asks to close it, and asks again while it is open' ($first -match 'Please close Outlook, then click Retry' -and $second -eq $first) "it named: $names; it asked: $first"
+        $held = [System.IO.File]::Open((Join-Path $SetupDir 'OutlookAI.vsto'), 'Open', 'Read', 'Read')
+        try {
+            $p = Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -PassThru
+            $page = Invoke-Answer $SetupProgram 'Install' 'Install' 'candidate-setup' 120
+            $first = Invoke-Answer $SetupProgram 'Retry' 'Retry' 'setup-names-the-folder' 90
+            $second = Invoke-Answer $SetupProgram 'Retry' 'Cancel' 'setup-asks-again' 90
+            $ended = $p.WaitForExit(60000)
+        }
+        finally { $held.Dispose() }
+        Add-Check 'setup''s page says that Outlook is open, and what to do' ($page -match 'Outlook is open\. Close it and open it again afterwards') $page
+        Add-Check 'by hand, setup says which folder is in use, and asks again while it is' ($first -match 'A program uses its folder, ' -and $first.Contains($SetupDir) -and $first -match 'Please close it, then click Retry' -and $second -eq $first) "it asked: $first; and after Retry: $second"
         Add-UntouchedCheck 'and Cancel leaves the version that was there as it was' $before $config.releasedVersion -Refused
         Add-Check 'Outlook stays open, and setup has ended' ($ended -and $null -ne (Get-ExplorerWindow)) "ended $ended, exit $(if ($ended) { $p.ExitCode })"
         [System.IO.File]::WriteAllLines((Join-Path $state 'settings-before.txt'), @(Get-SettingLines $AppKey))
@@ -1409,7 +1460,7 @@ try {
         $o = Start-OutlookAsAPerson
         Save-Picture 'outlook-after-a-setup-ended-by-force'
         $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook works without OutlookAI then' ($null -ne $o.Window -and $c.Closed) "after $($o.Seconds) s; it showed: $($o.Asked -join ', '); LoadBehavior $((Get-ItemProperty -LiteralPath $AddInKey).LoadBehavior); closed $($c.Closed) $($c.Left)"
+        Add-Check 'Outlook opens without OutlookAI then, asks nothing, and ends' ($null -ne $o.Window -and @($o.Asked).Count -eq 0 -and $c.Closed) "after $($o.Seconds) s; it showed: $($o.Asked -join ', '); LoadBehavior $((Get-ItemProperty -LiteralPath $AddInKey).LoadBehavior); closed $($c.Closed) $($c.Left)"
         $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'setup-again-after-force'
         Add-Check 'the installer, run again by hand, ends by itself' $ran.Ok $ran.Text
         $now = Get-InstalledState
@@ -1432,7 +1483,6 @@ try {
             try { return ([string]@((Invoke-McpToolCall -Session $s -Tool 'list_accounts').result.content)[0].text) -replace '\s+', ' ' }
             finally { [void](Stop-McpStdioServer -Session $s -WaitMilliseconds 5000 -KillIfStillRunning) }
         }
-        function Start-SilentUpdate { return Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -ArgumentList '/SILENT', '/SP-', '/NOCANCEL', '/NORESTART', '/NORESTARTAPPLICATIONS' -PassThru }
         $before = @(Get-ProgramLines)
         $server = Start-AdminServer
         $p = Start-SilentUpdate
@@ -1444,8 +1494,14 @@ try {
         $said = ''
         if ($w) { $said = (@(Get-Texts $w) -join ' | ') -replace '\s+', ' ' }
         $refused = Get-MailAnswer
+        $third = Start-SilentUpdate
+        $quiet = $third.WaitForExit(60000)
+        $byHand = Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -PassThru
+        $why = Invoke-Answer $SetupProgram 'Retry' 'Cancel' 'a-setup-beside-another' 60 -Saying 'already'
+        $gone = $byHand.WaitForExit(60000)
         $ended = $p.WaitForExit(420000)
         $seconds = [int]$clock.Elapsed.TotalSeconds
+        Add-Check 'beside it another update by itself ends quietly, and a setup by hand says why it waits' ($quiet -and $third.ExitCode -eq 1 -and $why -match 'OutlookAI is being installed, updated or uninstalled already' -and $gone) "the update: ended $quiet, exit $(if ($quiet) { $third.ExitCode }); by hand: $why; ended $gone"
         Add-Check 'the message of an update that nobody answers ends by itself after five minutes' ([bool]$server -and $first -and [bool]$w -and $said -match 'ends by itself after five minutes' -and $ended -and $seconds -ge 285 -and $seconds -le 330) "the server: $($server.Id), $script:adminTask; it said: $said; ended $ended after $seconds s"
         [void](Stop-AdminServer)
         Add-UntouchedCheck 'and leaves the version that was there as it was, and the installer beside it' $before $config.candidateVersion -Refused
@@ -1463,23 +1519,22 @@ try {
         foreach ($p in $setups) { [void][OaiRehearsalDesk]::NtSuspendProcess($p.Handle) }
         $there = Test-Path -LiteralPath $ServerExe
         $o = $null
-        $off = $false
-        try {
-            $o = Start-OutlookAsAPerson -Quick -Seconds 120
-            $off = Wait-Until 60 { (Get-InstalledState).loadBehavior -ne 3 }
-        }
+        try { $o = Start-OutlookAsAPerson -Seconds 120 }
         finally { foreach ($p in $setups) { [void][OaiRehearsalDesk]::NtResumeProcess($p.Handle) } }
         Save-Picture 'outlook-in-the-empty-moment'
-        Add-Check 'an Outlook that opens while OutlookAI''s folder is empty switches the add-in off' ($s.Writes -and -not $there -and $null -ne $o.Window -and [bool]$off) "Outlook after $($o.Seconds) s, it showed: $($o.Asked -join ', '); LoadBehavior then: $((Get-ItemProperty -LiteralPath $AddInKey).LoadBehavior)"
+        Add-Check 'an Outlook that opens while OutlookAI''s folder is empty starts without it and asks nothing' ($s.Writes -and -not $there -and $null -ne $o.Window -and @($o.Asked).Count -eq 0) "after $($o.Seconds) s; it showed: $($o.Asked -join ', ')"
         $ended = $s.Process.WaitForExit(180000)
         $now = Get-InstalledState
-        Add-Check 'and setup switches it on again' ($ended -and $s.Process.ExitCode -eq 0 -and $now.loadBehavior -eq 3 -and $now.version -eq $config.candidateVersion -and @(Get-WhatIsBeside).Count -eq 0) "ended $ended, exit $(if ($ended) { $s.Process.ExitCode }); LoadBehavior $($now.loadBehavior); beside the folder: $(@(Get-WhatIsBeside) -join ', ')"
+        Add-Check 'and setup finishes beside it, with the add-in on' ($ended -and $s.Process.ExitCode -eq 0 -and $now.loadBehavior -eq 3 -and $now.version -eq $config.candidateVersion -and @(Get-WhatIsBeside).Count -eq 0) "ended $ended, exit $(if ($ended) { $s.Process.ExitCode }); LoadBehavior $($now.loadBehavior); beside the folder: $(@(Get-WhatIsBeside) -join ', ')"
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
         $after = (Get-ItemProperty -LiteralPath $AddInKey).LoadBehavior
-        $o = Start-OutlookAsAPerson
-        $loaded = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | ForEach-Object { $_.Modules } | Where-Object { $_.FileName -like "$SetupDir\OutlookAI*.dll" } | ForEach-Object { $_.ModuleName })
-        Add-Check 'the next Outlook has OutlookAI in it' ($null -ne $o.Window -and $loaded -contains 'OutlookAI.dll') "LoadBehavior $after after the first one ended; loaded: $($loaded -join ', '); it asked: $($o.Asked -join ', ')"
+        $o = Start-OutlookAsAPerson -TimeLoad
+        $done = Get-AddInStart
+        Add-Check 'the next Outlook has OutlookAI in it' ($null -ne $o.Window -and $null -ne $done) "LoadBehavior $after after the first one ended; OutlookAI started: $done; it asked: $($o.Asked -join ', ')"
+        $seconds = Get-LoadSeconds
+        $script:facts.loadSeconds = $seconds
+        Add-Check 'and it had started within the three seconds that setup leaves it' ($null -ne $seconds -and $seconds -lt 3) "$seconds s from Office's loader for such add-ins, seen at $script:loadBegun, until OutlookAI had started"
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends then too' $c.Closed "$($c.Seconds) s $($c.Left)"
     }
@@ -1487,42 +1542,38 @@ try {
     if ($Phase -eq 'OpenUninstall') {
         $uninstaller = '^(_unins|_iu|unins0)'
         $o = Start-OutlookAsAPerson -AnswerTrust
-        Add-Check 'Outlook opens' ($null -ne $o.Window) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
-        $before = @(Get-ProgramLines)
-        $settings = @(Get-SettingLines $AppKey)
-        [void](Start-Process -FilePath (Join-Path $SetupDir 'unins000.exe') -PassThru)
+        Add-Check 'Outlook opens with OutlookAI in it' ($null -ne $o.Window -and $null -ne (Get-AddInStart)) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
+        [void](Start-Uninstall 'open-outlook' -ByHand)
         [void](Invoke-Answer $uninstaller 'Yes' 'Yes' 'uninstall')
-        $asked = Invoke-Answer $uninstaller 'Retry' 'Cancel' 'uninstall-asks-to-close-outlook'
-        $ended = Wait-Until 60 { @(Get-UninstallProcesses).Count -eq 0 }
-        Add-Check 'an uninstall by hand asks to close Outlook first' ($asked -match 'Outlook is open and uses OutlookAI' -and [bool]$ended) "it asked: $asked"
-        Add-UntouchedCheck 'and Cancel leaves everything as it was' $before $config.candidateVersion
-        $lost = @(Get-SettingsLost $settings @(Get-SettingLines $AppKey))
-        Add-Check 'the settings and the AI apps'' entries too' ($lost.Count -eq 0 -and (-not $config.aiApps -or (Get-AppEntries 'uninstall-cancelled').Codex.command -eq $ServerExe)) "settings gone or changed: $($lost -join '; ')"
-
-        [void](Start-Process -FilePath (Join-Path $SetupDir 'unins000.exe') -PassThru)
-        [void](Invoke-Answer $uninstaller 'Yes' 'Yes' 'uninstall')
-        $first = Invoke-Answer $uninstaller 'Retry' 'Retry' 'uninstall-asks-to-close-outlook'
-        $again = Wait-Until 60 { @(Get-Windows | Where-Object { $_.Process -match $uninstaller } | Where-Object { Find-Control $_ 'Retry' }) | Select-Object -First 1 }
-        $c = Close-OutlookAsAPerson
-        [void](Invoke-Answer $uninstaller 'Retry' 'Retry' 'uninstall-asks-again')
         $done = Invoke-Answer $uninstaller 'OK' 'OK' 'uninstalled' 120
         $ended = Wait-Until 60 { @(Get-UninstallProcesses).Count -eq 0 }
-        Add-Check 'Retry asks again while Outlook is open, and goes on once it is closed' ([bool]$first -and [bool]$again -and $c.Closed -and $done -match 'successfully removed' -and [bool]$ended) "Outlook ended in $($c.Seconds) s $($c.Left); the uninstaller then said: $done"
-        Add-Check 'nothing of the program is left' (-not (Test-Path -LiteralPath $SetupDir) -and @(Get-WhatIsBeside).Count -eq 0 -and -not (Get-AtNextSignIn $AtNextSignInName)) "the Setup folder: $(@(Get-SetupFiles '').Count) file(s); beside it: $(@(Get-WhatIsBeside) -join ', ')"
-
-        # Silent, with Outlook open: nobody is asked, and what Outlook holds leaves the folder.
-        $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
-        Add-Check 'the candidate''s setup, run after that, ends by itself' $ran.Ok $ran.Text
-        $o = Start-OutlookAsAPerson -AnswerTrust
-        $p = Start-Uninstall 'outlook-open'
-        [void]$p.WaitForExit(300000)
-        $ended = Wait-Until 120 { @(Get-UninstallProcesses).Count -eq 0 }
-        $command = Get-AtNextSignIn $AtNextSignInName
-        $held = @(Get-ChildItem -LiteralPath "$SetupDir.unwanted" -Recurse -File -ErrorAction SilentlyContinue)
-        Add-Check 'a silent uninstall with Outlook open takes OutlookAI out, and sets aside what Outlook holds' ($null -ne $o.Window -and [bool]$ended -and -not (Get-InstalledState).version -and -not (Test-Path -LiteralPath $SetupDir) -and $held.Count -gt 0) "Outlook still open: $($null -ne (Get-ExplorerWindow)); the Setup folder: $(@(Get-SetupFiles 'outlook-open').Count) file(s) $(@(Get-SetupFiles '') -join ', '); set aside: $($held.Count) file(s)"
-        Add-Check 'Windows is asked to delete that at the next sign-in, and only that' ($command -match '\\rundll32\.exe advpack\.dll,DelNodeRunDLL32 "[^"]+\\OutlookAI\\Setup\.unwanted"$') $command
+        Add-Check 'an uninstall by hand goes on beside it, and says that this Outlook keeps OutlookAI until it is closed' ($done -match 'successfully removed.*An Outlook that is open keeps it until you close that Outlook' -and [bool]$ended -and $null -ne (Get-ExplorerWindow)) "it said: $done; ended $([bool]$ended); Outlook still open: $($null -ne (Get-ExplorerWindow))"
+        Add-Check 'nothing of the program is left' (-not (Get-InstalledState).version -and -not (Test-Path -LiteralPath $SetupDir) -and @(Get-WhatIsBeside).Count -eq 0 -and -not (Get-AtNextSignIn $AtNextSignInName)) "the Setup folder: $(@(Get-SetupFiles '').Count) file(s); beside it: $(@(Get-WhatIsBeside) -join ', ')"
+        $c = Close-OutlookAsAPerson
+        Add-Check 'that Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        $o = Start-OutlookAsAPerson
+        Add-Check 'and the next one opens without OutlookAI and asks nothing' ($null -ne $o.Window -and @($o.Asked).Count -eq 0 -and $null -eq (Get-AddInStart)) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+
+        # Beside a mail server that Windows does not let the uninstaller stop: what that one runs leaves the folder.
+        $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
+        Add-Check 'the candidate''s setup, run after that, ends by itself' $ran.Ok $ran.Text
+        $server = Start-AdminServer
+        [void](Start-Uninstall 'server-runs' -ByHand)
+        [void](Invoke-Answer $uninstaller 'Yes' 'Yes' 'uninstall-beside-a-server')
+        $done = Invoke-Answer $uninstaller 'OK' 'OK' 'uninstalled-beside-a-server' 300
+        $ended = Wait-Until 60 { @(Get-UninstallProcesses).Count -eq 0 }
+        $command = Get-AtNextSignIn $AtNextSignInName
+        $held = @(Get-ChildItem -LiteralPath "$SetupDir.unwanted" -Recurse -File -ErrorAction SilentlyContinue)
+        # What was set aside shows that the server ran and was not stopped. One that was still starting ends by itself then,
+        # because a file it had yet to load is gone, so whether it runs on is told and not checked.
+        $still = @(Get-Process -Name 'OutlookAI.McpServer' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) since $($_.StartTime), $($_.Threads.Count) thread(s)" })
+        $folders = @($SetupDir, (Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet') | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { $_; Get-ChildItem -LiteralPath $_ -Recurse -Force | ForEach-Object { $_.FullName } })
+        Add-Check 'an uninstall takes OutlookAI out beside a mail server that runs as administrator, and sets aside what that one runs' ($null -ne $server -and [bool]$ended -and -not (Get-InstalledState).version -and $folders.Count -eq 0 -and $held.Count -gt 0) "the server: $($server.Id), running afterwards: $($still -join '; '); left in its place: $($folders -join ', '); set aside: $($held.Count) file(s)"
+        Add-Check 'and it says that Windows deletes that' ($done -match 'was removed from your computer\. A program still uses some of its files\. Windows deletes those the next time you sign in\.') "it said: $done"
+        Add-Check 'Windows is asked to delete that at the next sign-in, and only that' ($command -match '\\rundll32\.exe advpack\.dll,DelNodeRunDLL32 "[^"]+\\OutlookAI\\Setup\.unwanted"$') $command
+        [void](Stop-AdminServer)
         if ($command) {
             $a = $command.IndexOf(' ')
             [void](Start-Process -FilePath $command.Substring(0, $a) -ArgumentList $command.Substring($a + 1) -PassThru).WaitForExit(60000)
@@ -1556,8 +1607,9 @@ try {
 
     if ($Phase -eq 'SecondStart') {
         $polledBefore = @(Read-ServerLog | Where-Object { $_.agent -eq 'OutlookAI-Updater' }).Count
-        $o = Start-OutlookAsAPerson
-        $script:facts.start = [ordered]@{ seconds = $o.Seconds; asked = $o.Asked }
+        $o = Start-OutlookAsAPerson -TimeLoad
+        # The first start of this version, for which Office's runtime copies every file.
+        $script:facts.start = [ordered]@{ seconds = $o.Seconds; asked = $o.Asked; loadSeconds = (Get-LoadSeconds) }
         Add-Check 'Outlook opens with the new version and asks nothing' ($null -ne $o.Window -and @($o.Asked).Count -eq 0) "$($o.Seconds) s; it asked: $(if (@($o.Asked).Count) { $o.Asked -join ', ' } else { 'nothing' })"
         Add-Check 'and no window of another program flashes up' ($script:flashes.Count -eq 0) "$($script:flashes -join ', ')"
         $w = Get-ExplorerWindow
@@ -2020,9 +2072,11 @@ try {
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends then too' $c.Closed "$($c.Seconds) s $($c.Left)"
     }
+
+    Invoke-PracticePhase
 }
 catch {
     Save-Picture 'the-phase-threw'
-    Add-Check 'the phase ran to its end' $false "$($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
+    Add-Check 'the phase ran to its end' $false "$($_.Exception.Message) at $(Split-Path -Leaf ([string]$_.InvocationInfo.ScriptName)) line $($_.InvocationInfo.ScriptLineNumber)"
 }
 Complete-Phase

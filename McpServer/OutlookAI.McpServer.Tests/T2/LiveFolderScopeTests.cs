@@ -86,8 +86,8 @@ public sealed class LiveFolderScopeTests
             .OrderBy(f => f.Items ?? 0)
             .Take(12))
         {
-            FolderScopeResolution deep = FolderScopeResolver.ForPrimaryStore(scope.StorePrefix, candidate.Path, true);
-            FolderScopeResolution own = FolderScopeResolver.ForPrimaryStore(scope.StorePrefix, candidate.Path, false);
+            FolderScopeResolution deep = FolderPathScopes.OfPrimary(scope.StorePrefix, candidate.Path, true);
+            FolderScopeResolution own = FolderPathScopes.OfPrimary(scope.StorePrefix, candidate.Path, false);
 
             System.Diagnostics.Stopwatch probe = System.Diagnostics.Stopwatch.StartNew();
             int deepRows = DrainCount(index, new IndexQuery
@@ -131,7 +131,7 @@ public sealed class LiveFolderScopeTests
         // Attachment rows survive the narrowing - the reason DIRECTORY= is not used.
         int shallowDocs = DrainCount(index, new IndexQuery
         {
-            Scope = shallow.Scope, FolderPathsAnyOf = shallow.FolderPaths, Kinds = KindFilter.AttachmentsOnly, Top = 5000,
+            Scope = shallow.Scope, FolderPathsAnyOf = shallow.FolderPaths, Admits = h => h.IsAttachmentHit, Top = 5000,
         });
         _output.WriteLine($"[{store}] '{parent.Path}' attachment-content rows inside the narrowed scope: {shallowDocs}");
 

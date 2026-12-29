@@ -88,7 +88,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>
         /// How deep the conditions of a statement may lie in one another. Windows reads <c>a AND b AND c</c> as
         /// <c>(a AND b) AND c</c>, so the first of a hundred conditions lies a hundred deep, and at a hundred it fails
-        /// with 0x8000FFFF. That one limit explains every probe of the review of 2026-12-28 on a PC with 270,000 mails:
+        /// with 0x8000FFFF. That one limit explains every probe of the review of 2026-12-28 on a PC with some 270,000 mails:
         /// with a scope 98 words ran and 99 failed; with four filters more 94 and 95; words with one mark in them 96 and
         /// 97; one word of 97 pieces ran and one of 98 failed; 40 folder paths went with 30 words and not with 60, and 95 of them
         /// alone where 100 failed. So 99 is what Windows takes, and the nine below it are room for a mistake in that reading.
@@ -267,7 +267,6 @@ namespace OutlookAI.Core.IndexSearch
                     // Store discovery only: 'email' is exactly the message-level mail kind.
                     where.Add(new Condition("System.Kind='email'"));
                     break;
-                case KindFilter.AttachmentsOnly:
                 case KindFilter.MessagesAndAttachments:
                 case KindFilter.MessagesOnly:
                     // Shapes that must not be narrowed by kind. An attachment-content row
@@ -495,10 +494,15 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The column <see cref="BuildFolderCounts"/> returns each folder's number of items in.</summary>
         public const string FolderCountColumn = "Total";
 
+        private const string GroupOn = "GROUP ON ";
+
+        /// <summary>Whether the answer to a statement holds a column of rows, each group's own: only that of <see cref="BuildFolderCounts"/> does.</summary>
+        internal static bool AnswersInGroups(string sql) => sql.StartsWith(GroupOn, StringComparison.Ordinal);
+
         /// <summary>
         /// Statement counting the items under a scope per folder, one row per folder path
         /// (<c>System.ItemFolderPathDisplay</c>), in one pass over the index: measured at 0.16 to 0.30 s for
-        /// 270,000 mails (question 260). An attachment is a row of its own without a message class, so the
+        /// some 270,000 mails (question 260). An attachment is a row of its own without a message class, so the
         /// class is what keeps a mail counted once. The grouping column has to be in the inner SELECT.
         /// With <paramref name="arrivedBeforeUtc"/> - a whole second - it leaves out what arrived from then on; an item
         /// without an arrival time counts either way.
@@ -508,7 +512,7 @@ namespace OutlookAI.Core.IndexSearch
             string older = arrivedBeforeUtc == null
                 ? string.Empty
                 : " AND (" + DateReceivedColumn + " < '" + DaslDateLiteral.FormatUtc(arrivedBeforeUtc.Value) + "' OR " + DateReceivedColumn + " IS NULL)";
-            return "GROUP ON " + FolderPathColumn + " AGGREGATE COUNT() AS '" + FolderCountColumn + "' OVER (SELECT " + FolderPathColumn
+            return GroupOn + FolderPathColumn + " AGGREGATE COUNT() AS '" + FolderCountColumn + "' OVER (SELECT " + FolderPathColumn
                 + ", System.ItemUrl FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + MessageClassPresent + older + ")";
         }
 

@@ -6,7 +6,7 @@ namespace OutlookAI.Core.AddIn
     /// <summary>A stored HTML body, cut at the first of Outlook's two markers.</summary>
     internal sealed class StoredBody
     {
-        private StoredBody(string before, string after, bool marked, bool signature, bool quote, bool otherQuote)
+        private StoredBody(string before, string after, bool marked, bool signature, bool quote, bool otherQuote, bool blockquote)
         {
             Before = before;
             After = after;
@@ -14,6 +14,7 @@ namespace OutlookAI.Core.AddIn
             Signature = signature;
             Quote = quote;
             QuotedByAnotherProgram = !quote && otherQuote;
+            Blockquote = !quote && blockquote;
         }
 
         /// <summary>
@@ -43,6 +44,12 @@ namespace OutlookAI.Core.AddIn
         /// <summary>True when the quoted mail has the mark of another mail program and none of Outlook's.</summary>
         internal bool QuotedByAnotherProgram { get; }
 
+        /// <summary>
+        /// True when a part of it stands in a <c>&lt;blockquote&gt;</c> and the quoted mail has no mark of Outlook's. Gmail,
+        /// Thunderbird and Apple Mail put the mail they quote in one, and Word keeps it where it drops their marks.
+        /// </summary>
+        internal bool Blockquote { get; }
+
         /// <summary>Every character.</summary>
         internal string All => Before + After;
 
@@ -59,6 +66,7 @@ namespace OutlookAI.Core.AddIn
             bool ownSignature = false;
             bool quote = false;
             bool otherQuote = false;
+            bool blockquote = false;
             int bodyTag = html.IndexOf("<body", StringComparison.OrdinalIgnoreCase);
             int at = bodyTag < 0 ? 0 : bodyTag;
             while (at < html.Length)
@@ -116,10 +124,11 @@ namespace OutlookAI.Core.AddIn
 
                 quote |= html.IndexOf(ComposeDocument.OriginalBookmark, at, length, StringComparison.Ordinal) >= 0;
                 otherQuote |= Array.Exists(MarksOfOtherPrograms, mark => html.IndexOf(mark, at, length, StringComparison.OrdinalIgnoreCase) >= 0);
+                blockquote |= Is(html, at, "<blockquote");
                 at = close;
             }
 
-            return new StoredBody(before.ToString(), after.ToString(), signature || quote, ownSignature, quote, otherQuote);
+            return new StoredBody(before.ToString(), after.ToString(), signature || quote, ownSignature, quote, otherQuote, blockquote);
         }
 
         private static bool Is(string html, int at, string what) =>

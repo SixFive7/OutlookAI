@@ -13,14 +13,15 @@ namespace OutlookAI.Core.Services.SearchFixes
     /// </summary>
     internal sealed class KeepAllMail : ISearchFix
     {
-        /// <summary>Said before the yes and after it: it was measured that Outlook takes the setting over, not what it then does.</summary>
-        internal const string NotMeasured =
-            "Whether Outlook then fetches the older mail is not certain.";
-
+        /// <summary>
+        /// Said before the yes and after it. Measured three times with an Exchange account on 2026-12-29: without a restart nothing came in two minutes, and
+        /// after it twelve mails of ten to three hundred days old were all here after 155 seconds in one run, and none of them by themselves after 45 and after
+        /// 15 minutes in the others. Then their folder was shown in Outlook, and 11 seconds later all twelve were here.
+        /// </summary>
         private const string AfterTheRestart =
-            "Until Outlook has been restarted, every search that covers this mailbox still refuses. After that Outlook should fetch the "
-            + "older mail from the server, which can take hours and a lot of disk space. " + NotMeasured + " As long as the server holds mail that is "
-            + "not here yet, a search of this mailbox says how many mails that are. Where the "
+            "Until Outlook has been restarted, every search that covers this mailbox still refuses. After that Outlook should fetch the older mail from the "
+            + "server, which can take hours and a lot of disk space, but it does not always start on it by itself. As long as the server holds mail that is "
+            + "not here yet, a search of this mailbox says how many mails that are and in which folder: Outlook fetches them when that folder is shown in it. Where the "
             + "server cannot be asked, every answer says for three days after the restart that older mail can still be missing from it.";
 
         private readonly MailService _mail;

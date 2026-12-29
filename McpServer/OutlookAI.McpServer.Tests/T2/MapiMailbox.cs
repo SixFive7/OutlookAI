@@ -104,8 +104,8 @@ internal sealed class MapiMailbox : IServerCopy
         return With(OpenFolder(folderId, 0), folder =>
         {
             Check("GetContentsTable", folder.GetContentsTable(Unicode, out IMapiTable? table));
-            return Rows(table, EntryId, Subject, MessageFlags)
-                .Select(r => new ServerItem((byte[])r[0]!, r[1] as string, ((r[2] as int? ?? 0) & Submitted) != 0)).ToList();
+            return Rows(table, EntryId, Subject, MessageFlags, DeliveryTime)
+                .Select(r => new ServerItem((byte[])r[0]!, r[1] as string, ((r[2] as int? ?? 0) & Submitted) != 0, r[3] as DateTime?)).ToList();
         });
     }
 
@@ -221,6 +221,9 @@ internal sealed class MapiMailbox : IServerCopy
                 case 0x001F: // PT_UNICODE
                     taken[i] = Marshal.PtrToStringUni(value.First);
                     break;
+                case 0x0040: // PT_SYSTIME, a FILETIME in the union itself
+                    taken[i] = DateTime.FromFileTimeUtc(value.First.ToInt64());
+                    break;
                 case 0x0102: // PT_BINARY
                     byte[] bytes = new byte[number];
                     Marshal.Copy(value.Second, bytes, 0, number);
@@ -273,6 +276,7 @@ internal sealed class MapiMailbox : IServerCopy
     private const int Submitted = 0x4;                 // MSGFLAG_SUBMIT
 
     private const uint Subject = 0x0037001F;           // PR_SUBJECT_W
+    private const uint DeliveryTime = 0x0E060040;      // PR_MESSAGE_DELIVERY_TIME
     private const uint MessageFlags = 0x0E070003;      // PR_MESSAGE_FLAGS
     private const uint ParentEntryId = 0x0E090102;     // PR_PARENT_ENTRYID
     private const uint EntryId = 0x0FFF0102;           // PR_ENTRYID

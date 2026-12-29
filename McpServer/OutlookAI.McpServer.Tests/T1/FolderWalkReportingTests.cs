@@ -178,7 +178,15 @@ public sealed class FolderWalkReportingTests
         FindFolderOutcome found = service.FindFolder("2026");
         Assert.Equal("Projects", Assert.Single(found.FoldersNotRead!).Folder);
         Assert.Contains(found.Advice!, a => a.Contains("can be missing here", StringComparison.Ordinal));
-        Assert.Null(MailService.MatchFolders(new ComFolderTree(tree.Folders), "2026", null).FoldersNotRead);
+        FindFolderOutcome whole = MailService.MatchFolders(new ComFolderTree(tree.Folders), "2026", null);
+        Assert.Null(whole.FoldersNotRead);
+
+        // A folder that was not read can be the one asked for, so the way to make it is offered only where all were.
+        Assert.Contains(whole.Advice!, a => a.Contains("create_folder", StringComparison.Ordinal));
+        Assert.DoesNotContain(found.Advice!, a => a.Contains("create_folder", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            MailService.MatchFolders(new ComFolderTree(tree.Folders, walkCapReached: true), "2026", null).Advice!,
+            a => a.Contains("create_folder", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -234,8 +242,8 @@ public sealed class FolderWalkReportingTests
         const string Root = AliceMailbox.StorePrefix + "/1/" + DelegateStore;
         string[] tree = { "Archive", "Archive/2024", "Archive/2025" };
 
-        FolderScopeResolution complete = FolderScopeResolver.ForDelegateStore(Root, "Archive", includeSubfolders: true, tree, false);
-        FolderScopeResolution cut = FolderScopeResolver.ForDelegateStore(Root, "Archive", includeSubfolders: true, tree, true);
+        FolderScopeResolution complete = FolderPathScopes.OfDelegate(Root, "Archive", includeSubfolders: true, tree, false);
+        FolderScopeResolution cut = FolderPathScopes.OfDelegate(Root, "Archive", includeSubfolders: true, tree, true);
 
         Assert.Equal((complete.Kind, complete.Scope), (cut.Kind, cut.Scope));
         Assert.Equal(complete.FolderPaths, cut.FolderPaths);
