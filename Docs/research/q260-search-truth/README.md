@@ -349,6 +349,29 @@ ended twelve times. 17 mails were missing altogether and three more had lost the
   one mailbox. The other three held none, a mailbox of 68 items among them: after a rebuild every mailbox is without its mail for longer than this.
 - The end of the rebuild was not reached, so whether Windows says it is done too early at the very end is not measured.
 
+**A rebuild needs a new start of Outlook, measured on the guest** (`guest-qr-restart-of-outlook.txt`, run 20261229-182453, commit `9c5a7702`). The index was
+thrown away three times, and how many mails it held of each mailbox was read every few seconds:
+
+| | With the same Outlook | After Outlook was closed and started again |
+| --- | --- | --- |
+| the mailbox of 68 mails had been left out before and taken in again, and the largest was left out | nothing of any mailbox for 10 minutes, idle from the first minute on | 68, 342 and 8: whole 28 s after Outlook's window was up |
+| the largest left out | 8 and 342 whole after 88 and 134 s, the 68 not one for 10 minutes, idle from about the second minute on | whole after 27 s |
+| every mailbox in the index | 8 and 342 whole after 87 and 261 s; of the 68 and of the 160,000 not one for 35 minutes, idle all the time | the 160,000 were listed within 13 minutes and then came in at 9.6 a second, so in some 4.6 hours; of the 68 not one in the 24 minutes until the end |
+
+- **So Windows says that it is done while the index lacks whole mailboxes**, the case the two counts are for. Which mailbox stays empty did not go by
+  whether it was left out before. Why is not known.
+- **After the new start a small mailbox can wait for hours behind a large one**, and Windows Search is not done then.
+- The refusal in the last case was wrong for that time: it called the 41 mails of the folders searched unreadable and offered to move them, because they had been
+  asked for before the restart and more than 20 minutes were over. With more than 11,500 others waiting no mail's time runs now, and a mailbox of
+  which the index holds nothing is called missing. `T1/ReadAgainTests` holds that with the numbers of this run; it was not run on a guest again.
+- Not measured: a new start of Outlook in the first minute after the rebuild, and a rebuild with Outlook closed. The tests `R5` and `R6` of
+  `T2/LiveSearchRepairTests` do the first.
+
+**A mail that is read again, by the product itself** (same run). Of 12 new mails the fetcher passed over 6. Searches answered meanwhile, and named them; 40 s
+after they were missing the product asked for them, and 12 of 12 were in the index a second after the answer that said so. A mail Windows Search
+was told was deleted did not come back when it was asked for: it was called unreadable after 172 s, moved aside after a yes, and read at its new
+place 12 s later.
+
 **A mail that Windows cannot read could not be made.** Broken text (`0x1009`, `0x1013`) is refused by Outlook, and a broken list of reply addresses
 (`0x004F0102`), written into a draft of the test, crashed Outlook 16.0.17932. That attempt is no longer in the harness.
 

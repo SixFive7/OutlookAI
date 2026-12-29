@@ -543,7 +543,7 @@ public sealed class LiveSearchRepairTests
     /// Does what <see cref="SearchRefusalTexts.RebuildSteps"/> tells the user to do, a rebuild of the index and a restart of Outlook, and watches the index
     /// until it holds as many mails of each mailbox as before and <paramref name="question"/> is answered. The mailbox at <paramref name="exceptAt"/> is not
     /// waited for. An answer has all its <paramref name="hits"/>, or it came too early. Whether that restart was enough: when one of the mailboxes has nothing
-    /// after five minutes Outlook is restarted once more, to see what that does. Without any restart one had nothing for ten (measured 2026-12-29).
+    /// after five minutes Outlook is restarted once more, to see what that does. Without any restart two had nothing for 35 (measured 2026-12-29).
     /// </summary>
     private bool BuildAgain(MailService service, SearchRequest question, int hits, string exceptAt, List<SearchRefusal>? refusals = null)
     {

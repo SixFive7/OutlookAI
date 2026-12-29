@@ -62,6 +62,7 @@ public sealed class ReadAgainTests
     /// that calls its mails unreadable then offers to move a whole mailbox aside.
     /// </summary>
     [Theory]
+    [InlineData(0, 1, "It lacks 1 mail, and holds none.")]
     [InlineData(0, 11, "It lacks 11 mails, and holds none.")]
     [InlineData(5, 1200, "It lacks 1,200 mails, and holds 5.")]
     public void AMailboxTheIndexLost_IsBroughtBackByARestartOrARebuild_AndItsMailsAreNotMoved(int held, int missing, string says)
@@ -92,7 +93,7 @@ public sealed class ReadAgainTests
 
     /// <summary>As few as can be named, or fewer than the index has: those can be mails that Windows Search cannot read.</summary>
     [Theory]
-    [InlineData(0, 10)]
+    [InlineData(1, 10)]
     [InlineData(12, 12)]
     public void AFewMailsOrTheSmallerPart_AreCalledUnreadable(int held, int missing)
     {
@@ -105,6 +106,44 @@ public sealed class ReadAgainTests
         using MailService service = world.Service();
         world.StaysOut(service);
         Assert.Equal(("unreadableMails", missing), (Refused(service).Refusal.Reason, Refused(service).Refusal.MailsInAll));
+    }
+
+    /// <summary>
+    /// After a rebuild and a restart of Outlook Windows Search took in a mailbox of 160,000 mails first, and a search in one of 68 offered to move its
+    /// mails: they had been asked for before the restart, and their time beside other work was over (measured 2026-12-29, with these numbers waiting).
+    /// </summary>
+    [Theory]
+    [InlineData(0, 41, "notInTheIndex")]
+    [InlineData(12, 3, "unreadableMails")]
+    public void BehindAMailboxThatIsBeingTakenIn_NoMailIsCalledUnreadable_AndItsTimeBeginsAfterThat(int held, int missing, string idle)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox, held);
+        for (int i = 0; i < missing; i++)
+        {
+            world.Put(inbox, "a mail behind many", Noon.AddDays(-9).AddMinutes(-i));
+        }
+
+        using MailService service = world.Service();
+        world.StaysOut(service);
+        Assert.Equal(idle, Refused(service).Refusal.Reason);
+        foreach (long waiting in new[] { 51_729, 141_032, MailsReadAgain.MostOtherWork + 1 })
+        {
+            world.Windows = Working(waiting);
+            world.Now += MailsReadAgain.TimeBesideOtherWork;
+            SearchRefusal behind = Refused(service).Refusal;
+            Assert.Equal(("behind", missing + " to take in", null, null), (behind.Reason, WaitsFor(behind), behind.Repair, behind.LeaveOut));
+        }
+
+        int asked = world.ReadAgain.Count;
+        world.Windows = Working(MailsReadAgain.MostOtherWork);
+        Assert.Equal(("behind", ToReadAgain), (Refused(service).Refusal.Reason, WaitsFor(Refused(service).Refusal)));
+        Assert.Equal(asked + missing, world.ReadAgain.Count);
+        world.Now += MailsReadAgain.TimeBesideOtherWork;
+
+        // Of a mailbox that is missing altogether no mail is called unreadable then either: Windows Search has not come to it.
+        SearchRefusal after = Refused(service).Refusal;
+        Assert.Equal((idle, held == 0), (after.Reason, after.TimeHelps));
+        Assert.Equal(held == 0, after.Repair == null);
     }
 
     /// <summary>On a PC that is busy all day one such mail kept every search from answering all day, and no repair was named.</summary>

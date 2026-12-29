@@ -46,6 +46,11 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private SearchStanding Settle(SearchJudgement judged, SearchCheckScope scope)
         {
+            if (judged.Windows == WindowsSearchCondition.Working && judged.Reading.Waiting > MailsReadAgain.MostOtherWork)
+            {
+                _readAgain.Forget();
+            }
+
             List<MailboxStanding> standings = new List<MailboxStanding>();
             foreach (MailboxVerdict mailbox in judged.Mailboxes)
             {
@@ -105,11 +110,11 @@ namespace OutlookAI.Core.Services
             }
 
             SearchVerdict verdict = worst?.Verdict ?? SearchVerdict.Complete;
-            if (verdict == SearchVerdict.UnreadableMails && windows == WindowsSearchCondition.Done
-                && missing > SearchRefusalTexts.MailsNamed && missing > compared.Mailbox.HeldInAll)
+            if (verdict == SearchVerdict.UnreadableMails
+                && (compared.Mailbox.HeldInAll == 0 || (missing > SearchRefusalTexts.MailsNamed && missing > compared.Mailbox.HeldInAll)))
             {
-                // The index lost the mailbox, as after it was left out of Windows Search and taken in again (measured 2026-12-29). Nothing is wrong
-                // with its mails, and moving most of a mailbox aside is no repair.
+                // The index lost the mailbox, as after it was left out of Windows Search and taken in again, or was built again and has not got it back
+                // (measured 2026-12-29). Nothing is wrong with its mails, and moving most of a mailbox aside is no repair.
                 return new MailboxStanding(
                     compared, SearchVerdict.CannotJudge, null, null,
                     SearchRemedies.For(SearchVerdict.CannotJudge, MailboxObstacle.NotInTheIndex, windows))
@@ -331,13 +336,14 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether Windows Search, done or at work, comes to mails that Outlook announced to it. When it goes through everything, or when more than a few
-        /// are missing, the index is being built, and nothing is wrong with a mail that is not in it.
+        /// Whether Windows Search, done or at work, comes to mails that Outlook announced to it. When it goes through everything, or has very much waiting,
+        /// or when more than a few are missing, the index is being built, and nothing is wrong with a mail that is not in it.
         /// </summary>
         private static bool ComesToThem(SearchJudgement judged, long missing)
         {
             return judged.Windows == WindowsSearchCondition.Done
-                || (judged.Windows == WindowsSearchCondition.Working && judged.Reading.TakesInWhatIsAnnounced && missing <= SearchPatience.FewMails);
+                || (judged.Windows == WindowsSearchCondition.Working && judged.Reading.TakesInWhatIsAnnounced
+                    && judged.Reading.Waiting <= MailsReadAgain.MostOtherWork && missing <= SearchPatience.FewMails);
         }
 
         /// <summary>Asks Windows Search to read these mails again; see <see cref="MailsReadAgain.Ask"/>.</summary>
