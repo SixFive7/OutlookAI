@@ -7,9 +7,11 @@ using System.Runtime.InteropServices;
 
 using Microsoft.Win32;
 
+using OutlookAI.Core.Com;
+
 namespace OutlookAI.Core.Mapi
 {
-    // The part of Extended MAPI that reads the folders of a mailbox, for MailboxTables. Its interfaces ship no type library, so they
+    // The part of Extended MAPI that reads the folders of a mailbox, for MapiQuestions. Its interfaces ship no type library, so they
     // are declared by hand from Microsoft's headers (github.com/microsoft/MAPIStubLibrary): EVERY method in the header's order up to
     // the last one called, because the CLR numbers the slots by that order and one left out sends each later call to another method.
     // Behind each stands its slot; 0 to 2 are IUnknown's. A method without parameters is one nothing calls, SetProps and
@@ -97,6 +99,12 @@ namespace OutlookAI.Core.Mapi
         int OpenEntry(
             uint idLength, [In, MarshalAs(UnmanagedType.LPArray)] byte[]? id, IntPtr interfaceId, uint flags, out uint type,
             [MarshalAs(UnmanagedType.IUnknown)] out object? opened); // 17
+
+        void SetReceiveFolder(); // 18
+
+        [PreserveSig]
+        int GetReceiveFolder(
+            [MarshalAs(UnmanagedType.LPWStr)] string messageClass, uint flags, out uint idLength, out IntPtr id, IntPtr explicitClass); // 19
     }
 
     /// <summary>MAPIDefS.h, IMAPIFolder: IMAPIProp's methods, then IMAPIContainer's.</summary>
@@ -128,7 +136,8 @@ namespace OutlookAI.Core.Mapi
 
         void GetIDsFromNames(); // 13
 
-        void GetContentsTable(); // 14
+        [PreserveSig]
+        int GetContentsTable(uint flags, out IMapiTable? table); // 14
 
         [PreserveSig]
         int GetHierarchyTable(uint flags, out IMapiTable? table); // 15
@@ -163,7 +172,8 @@ namespace OutlookAI.Core.Mapi
 
         void FindRow(); // 13
 
-        void Restrict(); // 14
+        [PreserveSig]
+        int Restrict(IntPtr restriction, uint flags); // 14
 
         void CreateBookmark(); // 15
 
@@ -178,12 +188,11 @@ namespace OutlookAI.Core.Mapi
     }
 
     /// <summary>A MAPI call that failed: which one, and its error number.</summary>
-    internal sealed class MapiCallException : Exception
+    internal sealed class MapiCallException : COMException
     {
         internal MapiCallException(string call, int result)
-            : base(call + " answered 0x" + result.ToString("X8", CultureInfo.InvariantCulture))
+            : base(call + " answered 0x" + result.ToString("X8", CultureInfo.InvariantCulture), result)
         {
-            HResult = result;
         }
     }
 
@@ -259,6 +268,7 @@ namespace OutlookAI.Core.Mapi
     internal static class MapiRows
     {
         private const int RowsPerCall = 500;
+        private const int ErrorType = 0x000A; // PT_ERROR
 
         /// <summary>GetProps of a store or a folder: a list of properties is what it takes, never none.</summary>
         internal delegate int GetPropsCall(uint[] tags, uint flags, out uint count, out IntPtr values);
@@ -281,6 +291,71 @@ namespace OutlookAI.Core.Mapi
             return taken;
         }
 
+        /// <summary>The value of one property, or that the object does not have it, or that it would not say.</summary>
+        internal static PropertyRead PropertyOf(GetPropsCall ask, OutlookMapiLibrary mapi, uint tag)
+        {
+            int result = ask(Tags(new[] { tag }), 0, out uint given, out IntPtr values);
+            if (result < 0 || values == IntPtr.Zero)
+            {
+                return result == SpecialFolders.MapiENotFound ? PropertyRead.Missing() : PropertyRead.Failure();
+            }
+
+            object? value = given == 0 ? null : ValueAt(values, 0);
+            bool missing = given > 0 && (Marshal.ReadInt32(values) & 0xFFFF) == ErrorType && Marshal.ReadInt32(values + 8) == SpecialFolders.MapiENotFound;
+            _ = mapi.FreeBuffer(values);
+            return value != null ? PropertyRead.Found(value) : missing ? PropertyRead.Missing() : PropertyRead.Failure();
+        }
+
+        /// <summary>The bytes of a buffer MAPI made, which is freed; null for none.</summary>
+        internal static byte[]? TakeBytes(IntPtr buffer, uint length, OutlookMapiLibrary mapi)
+        {
+            if (buffer == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            byte[] bytes = new byte[length];
+            Marshal.Copy(buffer, bytes, 0, bytes.Length);
+            _ = mapi.FreeBuffer(buffer);
+            return bytes;
+        }
+
+        /// <summary>
+        /// Leaves in the table the rows of which one of these times is <paramref name="sinceUtc"/> or later: an SRestriction with RES_OR,
+        /// the parts of it with RES_PROPERTY and RELOP_GE, and an SPropValue for each, in one buffer.
+        /// </summary>
+        internal static void RestrictToSince(IMapiTable table, DateTime sinceUtc, params uint[] times)
+        {
+            int part = 4 * IntPtr.Size;
+            int value = 8 + (2 * IntPtr.Size);
+            byte[] empty = new byte[((1 + times.Length) * part) + (times.Length * value)];
+            IntPtr whole = Marshal.AllocHGlobal(empty.Length);
+            try
+            {
+                Marshal.Copy(empty, 0, whole, empty.Length);
+                Marshal.WriteInt32(whole, 1);
+                Marshal.WriteInt32(whole + IntPtr.Size, times.Length);
+                Marshal.WriteIntPtr(whole + (2 * IntPtr.Size), whole + part);
+                for (int i = 0; i < times.Length; i++)
+                {
+                    IntPtr thisPart = whole + ((1 + i) * part);
+                    IntPtr thisValue = whole + ((1 + times.Length) * part) + (i * value);
+                    Marshal.WriteInt32(thisPart, 4);
+                    Marshal.WriteInt32(thisPart + IntPtr.Size, 3);
+                    Marshal.WriteInt32(thisPart + IntPtr.Size + 4, unchecked((int)times[i]));
+                    Marshal.WriteIntPtr(thisPart + IntPtr.Size + 8, thisValue);
+                    Marshal.WriteInt32(thisValue, unchecked((int)times[i]));
+                    Marshal.WriteInt64(thisValue + 8, sinceUtc.ToFileTimeUtc());
+                }
+
+                Check("Restrict", table.Restrict(whole, 0));
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(whole);
+            }
+        }
+
         /// <summary>All rows, each with its values in the order of <paramref name="columns"/>; null for one a row does not have.</summary>
         internal static List<object?[]> Read(IMapiTable table, OutlookMapiLibrary mapi, params uint[] columns)
         {
@@ -295,6 +370,16 @@ namespace OutlookAI.Core.Mapi
             }
             while (rows.Count > before);
             return rows;
+        }
+
+        /// <summary>Whether the table has a row.</summary>
+        internal static bool HasRows(IMapiTable table, OutlookMapiLibrary mapi, uint column)
+        {
+            Check("SetColumns", table.SetColumns(Tags(new[] { column }), 0));
+            Check("QueryRows", table.QueryRows(1, 0, out IntPtr set));
+            List<object?[]> rows = new List<object?[]>();
+            Take(set, 1, rows, mapi);
+            return rows.Count > 0;
         }
 
         /// <summary>SPropTagArray: how many, then the tags.</summary>

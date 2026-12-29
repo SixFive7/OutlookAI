@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using OutlookAI.ComHost.Client;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using Xunit;
@@ -85,7 +86,7 @@ public sealed class LiveServerCountTests
         for (int time = 1; time <= 2; time++)
         {
             Stopwatch clock = Stopwatch.StartNew();
-            answers = outlook.Run(s => s.CountFoldersOnServer(questions, ServerCounts.TimeLimitMs));
+            answers = outlook.Run(s => s.CountFoldersOnServer(questions, MapiQuestions.TimeLimitMs));
             _output.WriteLine($"{stores.Length} mailboxes asked in {clock.Elapsed.TotalSeconds:F1} s, time {time}");
         }
 

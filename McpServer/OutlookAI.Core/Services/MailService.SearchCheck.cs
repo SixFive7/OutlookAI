@@ -718,7 +718,7 @@ namespace OutlookAI.Core.Services
         {
             Dictionary<string, ComFolderCounts> tables = new Dictionary<string, ComFolderCounts>(StringComparer.OrdinalIgnoreCase);
             List<ComStoreDetail> asked = stores.OrderBy(s => s.IsCachedExchange != true && s.ExchangeStoreType != SpecialFolders.OlNotExchange).ToList();
-            int limit = Math.Min(ServerCounts.TimeLimitMs, timeLeftMs ?? int.MaxValue);
+            int limit = Math.Min(MapiQuestions.TimeLimitMs, timeLeftMs ?? int.MaxValue);
             if (asked.Count == 0 || limit <= 0)
             {
                 return tables;

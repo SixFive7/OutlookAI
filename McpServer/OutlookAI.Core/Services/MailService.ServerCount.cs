@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
@@ -57,7 +58,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            int limit = Math.Min(ServerCounts.TimeLimitMs, timeLeftMs() ?? int.MaxValue);
+            int limit = Math.Min(MapiQuestions.TimeLimitMs, timeLeftMs() ?? int.MaxValue);
             if (asked.Count == 0 || limit <= 0)
             {
                 return;

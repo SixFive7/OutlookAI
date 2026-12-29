@@ -10,6 +10,7 @@ using System.Threading;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.Com
 {
@@ -2542,7 +2543,7 @@ namespace OutlookAI.Core.Com
         }
 
         // 6 = olFolderInbox, 5 = olFolderSentMail, 3 = olFolderDeletedItems, 23 = olFolderJunk, and the two that are read whole.
-        private static readonly (int FolderId, string Kind)[] DefaultSweepFolders =
+        internal static readonly IReadOnlyList<(int FolderId, string Kind)> DefaultSweepFolders = new[]
         {
             (6, "inbox"), (5, "sent"), (3, "deleted"), (23, "junk"), (SpecialFolders.OlFolderOutbox, WholeSweptFolderKind),
             (SpecialFolders.OlFolderDrafts, DraftsFolderKind),
@@ -2718,6 +2719,7 @@ namespace OutlookAI.Core.Com
                     // Every store fetched ONCE for the whole sweep (question 243 (b)): one walk gives the entries
                     // the twin rule reads and the store objects swept below.
                     using HeldStores held = HoldStoreEntries(stores);
+                    IReadOnlyDictionary<int, IReadOnlyDictionary<int, QuietFolder>> quiet = QuietFoldersOf(held, onlyStore, windows, sinceUtc, timeBudgetMs);
 
                     // A second view of an indexed mailbox - the online entry Exchange automaps beside the
                     // mailbox's own cached store - is the same mail: the search covers the mailbox once, through
@@ -2739,7 +2741,7 @@ namespace OutlookAI.Core.Com
                             // matched against the requested store nor ruled out.
                             if (onlyStore == null)
                             {
-                                skipped += DefaultSweepFolders.Length;
+                                skipped += DefaultSweepFolders.Count;
                             }
 
                             continue;
@@ -2792,6 +2794,12 @@ namespace OutlookAI.Core.Com
                             if (tally.CheckSweepDeadline())
                             {
                                 break;
+                            }
+
+                            if (quiet.TryGetValue(k, out IReadOnlyDictionary<int, QuietFolder>? nothingIn) && nothingIn.TryGetValue(folderId, out QuietFolder read))
+                            {
+                                AddQuietFolder(read, folderKind, storeName, storeId, sweptFolders, tally);
+                                continue;
                             }
 
                             object? folder = null;
@@ -2886,6 +2894,55 @@ namespace OutlookAI.Core.Com
                     foldersSkipped: skipped,
                     foldersAbsent: absent);
             });
+        }
+
+        /// <summary>
+        /// STA-side: the default folders of each mailbox that hold nothing for this check, by the mailbox's place in the list, asked of the
+        /// mailboxes themselves in one question. Outlook is asked for the rest. Of a mailbox that is in the profile twice it is asked for
+        /// all: an id does not say through which of the two entries it opens.
+        /// </summary>
+        private IReadOnlyDictionary<int, IReadOnlyDictionary<int, QuietFolder>> QuietFoldersOf(
+            HeldStores held, SweptStore? onlyStore, IReadOnlyDictionary<string, DateTime> windows, DateTime sinceUtc, int timeBudgetMs)
+        {
+            Dictionary<int, IReadOnlyDictionary<int, QuietFolder>> quiet = new Dictionary<int, IReadOnlyDictionary<int, QuietFolder>>();
+            string? profile = TryGetString(() => (string?)((dynamic)_namespace!).CurrentProfileName);
+            List<int> asked = Enumerable.Range(0, held.Entries.Count)
+                .Where(k => held.Entries[k].OpenFailure == null && held.Entries[k].StoreId.Length > 0 && held.KeptEntryOf[k] < 0 && !held.KeptEntryOf.Contains(k)
+                    && (onlyStore == null || onlyStore.Is(held.Entries[k].StoreId)))
+                .ToList();
+            if (string.IsNullOrEmpty(profile) || asked.Count == 0)
+            {
+                return quiet;
+            }
+
+            IReadOnlyList<IReadOnlyDictionary<int, QuietFolder>> read = NewMailTables.Read(
+                profile!, asked.Select(k => new ComMailboxToCount(held.Entries[k].StoreId, held.Entries[k].RootFolderEntryId)).ToList(),
+                asked.Select(k => WindowFor(windows, held.Entries[k].StoreId, sinceUtc)).ToList(),
+                DefaultSweepFolders.Select(f => (f.FolderId, IsReadWhole(f.Kind))).ToList(),
+                timeBudgetMs > 0 ? Math.Min(timeBudgetMs, MapiQuestions.TimeLimitMs) : MapiQuestions.TimeLimitMs);
+            for (int i = 0; i < asked.Count; i++)
+            {
+                quiet.Add(asked[i], read[i]);
+            }
+
+            return quiet;
+        }
+
+        /// <summary>A folder that holds nothing for a sweep counts as one read to its end.</summary>
+        private static void AddQuietFolder(
+            QuietFolder folder, string folderKind, string storeName, string storeId, List<string> sweptFolders, SweepTally tally)
+        {
+            sweptFolders.Add(storeName + "/" + folder.Name);
+            _ = tally.StoresRead.Add(storeId);
+            if (IsReadWhole(folderKind))
+            {
+                tally.ReadWhole.Add(folder.EntryId);
+            }
+
+            if (folderKind == DraftsFolderKind)
+            {
+                _ = tally.DraftsNotRead.Remove(storeId);
+            }
         }
 
         /// <summary>

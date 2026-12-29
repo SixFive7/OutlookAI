@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using OutlookAI.ComHost.Client;
 using OutlookAI.Core.Com;
-using OutlookAI.Core.SearchCheck;
+using OutlookAI.Core.Mapi;
 using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -11,7 +11,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <summary>
 /// The table of a mailbox's folders while its numbers change (question 260): the check rests on them, so a number that stands behind
 /// Outlook's own would let a mail that is missing go unseen. Mails arrive in the hub's Inbox, are moved and are deleted, and all the while
-/// the table is held against what Outlook says of those folders right before it and right after it.
+/// the table is held against what Outlook says of those folders right before it and right after it. A check of new mail skips a folder the
+/// mailbox calls quiet, so the moment Outlook has the mail the mailbox may not call its folder that.
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
 [Trait("Category", "Live")]
@@ -45,11 +46,13 @@ public sealed class LiveFolderTableArrivalTests
                 watch.Stage = "a mail is sent and arrives";
                 DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, subject, "Folder table seed.", attachmentPath: null);
                 ComMailBrief mail = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, subject, sentUtc);
+                Assert.DoesNotContain(SpecialFolders.OlFolderInbox, QuietFolders(hub, sentUtc).Keys);
                 Thread.Sleep(2000);
 
                 watch.Stage = "it is moved";
                 MoveItemView moved = Assert.Single(_fixture.Service.MoveMail(new[] { mail.EntryId }, drafts).Items);
                 Assert.True(moved.Ok, moved.Error);
+                Assert.DoesNotContain(SpecialFolders.OlFolderDrafts, QuietFolders(hub, sentUtc).Keys);
                 Thread.Sleep(2000);
 
                 watch.Stage = "it is deleted";
@@ -76,6 +79,11 @@ public sealed class LiveFolderTableArrivalTests
             Hub, _fixture.RunMarker, LiveOutlookTestMailer.HubSweepFolderIdsWithArchive, out _));
         _output.WriteLine(_fixture.VerifyHubReconciled());
     });
+
+    /// <summary>The hub's folders that hold nothing for a check of new mail, as the mailbox itself says it at this moment.</summary>
+    private IReadOnlyDictionary<int, QuietFolder> QuietFolders(ComStoreDetail hub, DateTime sinceUtc) => NewMailTables.Read(
+        _fixture.VerifySession.GetProfileName(), new[] { new ComMailboxToCount(hub.StoreId, hub.RootFolderEntryId) }, new[] { sinceUtc },
+        OutlookComSession.DefaultSweepFolders.Select(f => (f.FolderId, OutlookComSession.IsReadWhole(f.Kind))).ToArray(), MapiQuestions.TimeLimitMs)[0];
 
     /// <summary>Reads, one after the other without a pause, Outlook's numbers and the table's, and keeps what changed and what was behind.</summary>
     private sealed class Watch : IDisposable
@@ -120,7 +128,7 @@ public sealed class LiveFolderTableArrivalTests
             while (!_ended)
             {
                 string stage = Stage;
-                ComFolderCounts table = _outlook.Run(s => s.CountMailboxes(question, MailService.FolderWalkAbsoluteCap, ServerCounts.TimeLimitMs))[0]
+                ComFolderCounts table = _outlook.Run(s => s.CountMailboxes(question, MailService.FolderWalkAbsoluteCap, MapiQuestions.TimeLimitMs))[0]
                     ?? throw new InvalidOperationException("the hub gave no table");
                 TimeSpan at = _clock.Elapsed;
                 ComFolderCounts after = Ask();

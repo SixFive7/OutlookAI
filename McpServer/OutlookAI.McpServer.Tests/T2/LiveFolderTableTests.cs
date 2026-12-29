@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using OutlookAI.ComHost.Client;
 using OutlookAI.Core.Com;
-using OutlookAI.Core.SearchCheck;
+using OutlookAI.Core.Mapi;
 using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -93,7 +93,7 @@ public sealed class LiveFolderTableTests
     private static IReadOnlyList<ComFolderCounts?> Tables(RemoteComGateway outlook, params ComStoreDetail[] stores)
     {
         ComMailboxToCount[] mailboxes = stores.Select(s => new ComMailboxToCount(s.StoreId, s.RootFolderEntryId)).ToArray();
-        return outlook.Run(s => s.CountMailboxes(mailboxes, MailService.FolderWalkAbsoluteCap, ServerCounts.TimeLimitMs));
+        return outlook.Run(s => s.CountMailboxes(mailboxes, MailService.FolderWalkAbsoluteCap, MapiQuestions.TimeLimitMs));
     }
 
     /// <summary>A thread at work at normal priority for every processor, as on a PC whose owner is busy.</summary>
