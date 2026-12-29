@@ -115,6 +115,7 @@ public sealed class LiveStaleIndexRowTests
             return;
         }
 
+        LiveSharedMailboxArrival.WaitUntilHere(_output, probe.StoreDisplayName);
         SearchOutcome outcome = _fixture.Service.SearchWhenReady(new SearchRequest
         {
             StoreId = LiveIds.StoreId(_fixture.Service, probe.StoreDisplayName),
