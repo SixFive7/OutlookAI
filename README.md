@@ -104,7 +104,7 @@ With **Edit current draft**, **Edit selection only** and the quick buttons, Clau
 - **Pictures, charts, drawings and Office objects**, in your draft and in the quoted mail, the way they look in the mail. The same picture in a long thread goes once.
 - **Attachments**, also those of a mail you forward: pictures; PDFs as they are; the text of text files and of Word, Excel and PowerPoint files (the kinds of 2007 and later), without their layout and pictures. Of any other file, of an attached mail and of a file with a password on it, Claude gets the name and the size.
 
-Not sent: the pictures of your own signature, invisible tracking pictures, and what you cannot see of a picture. Each picture is drawn anew on your PC first, at most 1,568 pixels wide or high, so the part you cropped away, the place where a photo was taken and the data of the camera stay behind.
+Not sent: the pictures of your own signature, invisible tracking pictures, and what you cannot see of a picture. A picture on the web that Outlook did not download goes by name, and OutlookAI does not download it either. Each picture is drawn anew on your PC first, at most 1,568 pixels wide or high, so the part you cropped away, the place where a photo was taken and the data of the camera stay behind.
 
 The sidebar says what goes along - "3 pictures and quote.pdf go to Claude" - and names what went by its name only, with the reason. OutlookAI sets no limit of its own. Claude Code sends no more than about 18 MB of pictures and PDFs together; when a draft has more, the largest stay out and the sidebar names them.
 
