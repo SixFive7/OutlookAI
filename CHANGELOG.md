@@ -3838,6 +3838,20 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **An AI reads the text of a mail as it was typed, and not as codes.**
+  Every tool wrote an apostrophe, a quote, `<`, `>`, `&`, `+`, a letter with an accent and an emoji
+  as a code: `caf\u00E9` for café, `\u002B31` for the start of a phone number. That is meant for
+  text in a web page, and an answer never gets there: an AI read the codes, six characters for each
+  letter. They now stand there as typed. Two made-up mails show the difference. A Dutch one of 962
+  characters with accents took 1,149 characters in the answer and takes 996. The same mail in Word's
+  HTML, 5,636 characters, took 8,301 and takes 5,919. A mail in Greek or Chinese took about six
+  times its length and takes it once. What nobody can see stays a code: control characters, marks
+  for the direction of the text, characters without a width, such as the one that joins two emoji
+  into one, and private characters. So a file name that is turned round to hide that it ends in
+  `.exe` still shows it. An answer with contacts holds as much as before or more, and stays as far
+  below the size at which an app cuts it off: a letter outside plain English counts there for its
+  two to four bytes. v3.1.0.325 has the same fault.
+
 - 🐛 **With two mailboxes of one name, a reply and a sent draft use the account of their own mailbox.**
   The account that a reply is written from, whose signature a draft gets and that `send` sends from
   is the one that delivers into the mail's mailbox. It was the first account whose mailbox had the
