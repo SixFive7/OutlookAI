@@ -1416,7 +1416,7 @@ public sealed class ReadOnlyFolderLookupTests
 
         // The catch-all goes through the marker; a bare COM description there would say "whether
         // the draft was deleted is unknown" whatever the marker said.
-        Assert.Contains("capturedError = DiscardFailure(deleteStarted, ex);", body, StringComparison.Ordinal);
+        Assert.Contains("capturedError = FailureOfChange(deleteStarted, ex);", body, StringComparison.Ordinal);
         Assert.Equal(0, CountOccurrences(body, "capturedError = DescribeComFailure(ex);"));
     }
 

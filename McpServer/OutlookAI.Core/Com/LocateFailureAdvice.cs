@@ -36,7 +36,7 @@ namespace OutlookAI.Core.Com
                     + "is open: pass its storeId from list_accounts as store_id.";
             }
 
-            if (Mentions(token, "DelegateLeafWalkFailed"))
+            if (Mentions(token, HitLocator.FoldersNotAllRead))
             {
                 return "Outlook did not list every folder of that mailbox, so whether the mail's folder is still there is not known. "
                     + "Check outlook_health and retry.";

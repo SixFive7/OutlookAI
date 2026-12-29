@@ -3768,6 +3768,17 @@ published under the MIT License and stay under it.
   now. Tests over a made-up profile with two data files of one name cover each of these; no machine
   with two such files has run it yet.
 
+- 🐛 **A mail read while Outlook goes away ends in an error, never in a mail with empty fields.**
+  When Outlook closed or crashed in the middle of `read`, of a thread, of the check for new mail or
+  of a draft's preview, the calls that failed counted as fields the mail does not have. The answer had
+  no sender, no recipients or no text, and looked whole. The read now ends there and is done once
+  more, and when Outlook is still away the answer says so. The other way round, a value Outlook
+  refused for lack of rights left one empty field in some readers and ended the whole read in others:
+  it now costs its own field and nothing else. A move, an archive or a new folder that failed before
+  anything was changed says that nothing was; it said that the outcome was unknown. Behind it, a value
+  and a property of an Outlook object each have one reader now, shared by the add-in and the mail
+  server, where every file had its own (Q154).
+
 - 🐛 **A mail is not moved into a folder whose place in the mailbox cannot be read.**
   Moving mail into Deleted Items, or into a folder under it, is refused, because that is deleting
   it. To see whether a folder stands there, OutlookAI goes up from it to the top of its mailbox.

@@ -337,6 +337,7 @@ public sealed class FolderIdToolTests
     [InlineData("ParentFolderNotFound", "unchanged", "find_folder")]
     [InlineData("CreateFailed:COMException 0x80004005", "unchanged", "no folder of that name is there")]
     [InlineData("SiblingsUnreadable:the number of its folders: COMException 0x80040115", "unchanged", "could not all be read")]
+    [InlineData("NotStarted:COMException 0x800706BA", "unchanged", "before the folder was made (COMException 0x800706BA). Nothing was created.")]
     [InlineData("CreateUnconfirmed:COMException 0x80004005", "unknown", "WHETHER A FOLDER NAMED 'New' WAS CREATED IS UNKNOWN")]
     [InlineData("COMException 0x80004005", "unknown", "find_folder")]
     public void EveryCreateFolderFailure_StatesItsOutcome(string error, string outcome, string fragment)

@@ -412,7 +412,7 @@ namespace OutlookAI.Core.Com
                     object own = store!;
                     string? storeId = TryGetString(() => (string?)((dynamic)own).StoreID);
                     string? storeName = TryGetString(() => (string?)((dynamic)own).DisplayName);
-                    int? storeType = TryReadNumber(() => (int)((dynamic)own).ExchangeStoreType);
+                    int? storeType = ComObjects.TryGetValue(() => (int)((dynamic)own).ExchangeStoreType);
                     TryReadRootFolder(own, out _, out string? topEntryId);
                     string entryId = facts.EntryId ?? throw new COMException("Outlook gives no id for the folder.");
                     (List<string> names, _, _) = ReadPathSegments(folder, entryId, topEntryId);
@@ -548,7 +548,7 @@ namespace OutlookAI.Core.Com
 
             private static bool IsContact(object item, out bool isGroup)
             {
-                int? kind = TryReadNumber(() => (int)((dynamic)item).Class);
+                int? kind = ComObjects.TryGetValue(() => (int)((dynamic)item).Class);
                 isGroup = kind == OlDistributionList;
                 return isGroup || kind == OlContact;
             }

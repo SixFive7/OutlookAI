@@ -1,4 +1,3 @@
-using System;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
@@ -16,16 +15,6 @@ namespace OutlookAI.Core.Com
         internal const int RichText = 3;
 
         /// <summary>The item's format, 0 when Outlook would not say.</summary>
-        internal static int Of(object item)
-        {
-            try
-            {
-                return (int)((dynamic)item).BodyFormat;
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                return 0;
-            }
-        }
+        internal static int Of(object item) => ComObjects.TryGetValue(() => (int)((dynamic)item).BodyFormat) ?? 0;
     }
 }

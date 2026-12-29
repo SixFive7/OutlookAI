@@ -47,8 +47,8 @@ namespace OutlookAI.Core.Com
                             account = ((dynamic)accounts!)[i];
                             object probe = account!;
                             string? address = TryGetString(() => (string?)((dynamic)probe).SmtpAddress);
-                            int? mode = TryReadNumber(() => (int)((dynamic)probe).ExchangeConnectionMode);
-                            int? type = TryReadNumber(() => (int)((dynamic)probe).AccountType);
+                            int? mode = ComObjects.TryGetValue(() => (int)((dynamic)probe).ExchangeConnectionMode);
+                            int? type = ComObjects.TryGetValue(() => (int)((dynamic)probe).AccountType);
 
                             string? storeId = null;
                             try
@@ -57,13 +57,13 @@ namespace OutlookAI.Core.Com
                                 object? delivery = store;
                                 storeId = delivery == null ? null : TryGetString(() => (string?)((dynamic)delivery).StoreID);
                             }
-                            catch (Exception ex) when (IsComCallFailure(ex))
+                            catch (Exception ex) when (IsRefusal(ex))
                             {
                             }
 
                             found.Add(new ComAccountConnection(address, storeId, mode, type));
                         }
-                        catch (Exception ex) when (IsComCallFailure(ex))
+                        catch (Exception ex) when (IsRefusal(ex))
                         {
                             allRead = false;
                         }
@@ -74,7 +74,7 @@ namespace OutlookAI.Core.Com
                         }
                     }
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                     allRead = false;
                 }
@@ -85,18 +85,6 @@ namespace OutlookAI.Core.Com
 
                 return new ComConnectionModes(TryReadConnectionMode(ns), found, allRead);
             });
-        }
-
-        private static int? TryReadNumber(Func<int> read)
-        {
-            try
-            {
-                return read();
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return null;
-            }
         }
 
         /// <inheritdoc />

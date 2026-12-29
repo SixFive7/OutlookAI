@@ -202,7 +202,7 @@ public sealed class FolderWalkTests
         ComFolderPathList all = new(new[] { "Inbox", "Archive/2024" }, false, new[] { new[] { "Inbox" }, new[] { "Archive", "2024" } });
 
         Assert.Equal(("AA01", null, 2), Locate(without, all));
-        Assert.Equal((null, "url:DelegateLeafWalkFailed fallback:NoItemPathDisplay", 3), Locate(without, without, without));
+        Assert.Equal((null, "url:FoldersNotAllRead fallback:NoItemPathDisplay", 3), Locate(without, without, without));
         Assert.Equal((null, "url:FolderNotFound fallback:NoItemPathDisplay", 1), Locate(new ComFolderPathList(new[] { "Inbox" }, false, new[] { new[] { "Inbox" } })));
     }
 

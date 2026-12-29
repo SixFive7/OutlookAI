@@ -88,6 +88,73 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Reads one value Outlook may refuse, and says whether it gave it. Every reader that passes over a failed call goes through
+        /// here, so that one field that does not read never costs the rest of a mail, and an Outlook that went away is an error and
+        /// never a mail without values (<see cref="IsRefusal"/>).
+        /// </summary>
+        public static bool TryRead<T>(Func<T> read, out T value)
+        {
+            if (read == null)
+            {
+                throw new ArgumentNullException(nameof(read));
+            }
+
+            try
+            {
+                value = read();
+                return true;
+            }
+            catch (Exception ex) when (IsRefusal(ex))
+            {
+                value = default!;
+                return false;
+            }
+        }
+
+        /// <summary>A text; null when Outlook refuses it.</summary>
+        public static string? TryGetString(Func<string?> read) => TryRead(read, out string? text) ? text : null;
+
+        /// <summary>A number, a moment or a yes or no; null when Outlook refuses it.</summary>
+        public static T? TryGetValue<T>(Func<T> read)
+            where T : struct
+        {
+            return TryRead(read, out T value) ? value : (T?)null;
+        }
+
+        /// <summary>
+        /// A property of a store, a folder, an item or an attachment by its MAPI name. Fails as Outlook does, also for one the object
+        /// does not have (<see cref="TryRead"/>).
+        /// </summary>
+        public static object? GetProperty(object owner, string schemaName)
+        {
+            object? accessor = null;
+            try
+            {
+                accessor = ((dynamic)owner).PropertyAccessor;
+                return ((dynamic)accessor!).GetProperty(schemaName);
+            }
+            finally
+            {
+                Release(accessor);
+            }
+        }
+
+        /// <summary>Writes one, which fails as Outlook does.</summary>
+        public static void SetProperty(object owner, string schemaName, object value)
+        {
+            object? accessor = null;
+            try
+            {
+                accessor = ((dynamic)owner).PropertyAccessor;
+                ((dynamic)accessor!).SetProperty(schemaName, value);
+            }
+            finally
+            {
+                Release(accessor);
+            }
+        }
+
+        /// <summary>
         /// The pointer that identifies a COM object: its IUnknown. Two references to one object - two
         /// runtime callable wrappers, or one object reached through two interfaces - give the same pointer,
         /// which makes it the only sound COM identity test. The pointer is released before it is returned:

@@ -107,8 +107,7 @@ namespace OutlookAI.Core.Com
                 // delegate hit in a nested folder was unopenable - read, save_attachment,
                 // open_in_outlook and the thread COM fallback all failed with
                 // FolderNotFound. Resolve the flat leaf against the real COM tree instead.
-                if (hit.StoreType == 1 && folders!.Count == 1
-                    && string.Equals(urlError, "FolderNotFound", StringComparison.Ordinal))
+                if (hit.StoreType == 1 && folders!.Count == 1 && urlError is "FolderNotFound" or FoldersNotAllRead)
                 {
                     ComOpenResult? viaLeaf = TryResolveDelegateLeaf(
                         session, storeName!, folders[0], lookupSubject, hit, toleranceSeconds, ref urlError);
@@ -143,6 +142,12 @@ namespace OutlookAI.Core.Com
 
             return new HitLocationResult(HitLocationTier.Failed, null, null, $"url:{urlError} fallback:NoItemPathDisplay");
         }
+
+        /// <summary>
+        /// Outlook did not list every folder there is, so the one a hit names can still be there: no word that it is gone, as
+        /// <c>FolderNotFound</c> is.
+        /// </summary>
+        public const string FoldersNotAllRead = "FoldersNotAllRead";
 
         /// <summary>
         /// Walk cap for the delegate leaf-name resolution: real delegate trees hold tens of
@@ -218,7 +223,7 @@ namespace OutlookAI.Core.Com
             // anywhere, or a folder that exists but no longer holds the item.
             if (notAllRead)
             {
-                error = "DelegateLeafWalkFailed";
+                error = FoldersNotAllRead;
             }
             else if (candidates.Count == 0)
             {

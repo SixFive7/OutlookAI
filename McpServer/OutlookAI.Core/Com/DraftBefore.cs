@@ -161,7 +161,7 @@ namespace OutlookAI.Core.Com
                 attachments = ((dynamic)item).Attachments;
                 return (int)((dynamic)attachments!).Count;
             }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsRefusal(ex))
             {
                 return null;
             }
@@ -200,7 +200,7 @@ namespace OutlookAI.Core.Com
 
                 return ofKind;
             }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsRefusal(ex))
             {
                 return null;
             }

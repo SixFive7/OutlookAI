@@ -1126,6 +1126,14 @@ namespace OutlookAI.Core.Services
                     + nothing);
             }
 
+            if (Com.ComErrorTokens.TryRead(error, Com.ComErrorTokens.NotStarted, out string earlyFailure))
+            {
+                return new OperationOutcomeException(
+                    Com.MutationOutcome.Unchanged,
+                    "Outlook failed before the folder was made (" + earlyFailure + ")." + nothing + " Retry when Outlook is "
+                    + "responsive (see outlook_health).");
+            }
+
             if (error != null && error.StartsWith("SiblingsUnreadable:", StringComparison.Ordinal))
             {
                 return new OperationOutcomeException(

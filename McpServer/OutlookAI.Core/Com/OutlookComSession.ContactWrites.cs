@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Contacts;
 
 namespace OutlookAI.Core.Com
@@ -522,7 +523,7 @@ namespace OutlookAI.Core.Com
                     // by its own name it cuts every other list at each comma.
                     if (texts.Length > 0 && name == "Categories")
                     {
-                        SetProperty(item, MapiNames[name], texts);
+                        ComObjects.SetProperty(item, MapiNames[name], texts);
                         return;
                     }
 

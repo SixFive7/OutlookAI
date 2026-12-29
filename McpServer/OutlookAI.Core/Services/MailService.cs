@@ -3238,14 +3238,14 @@ namespace OutlookAI.Core.Services
         /// <para>
         /// Unassertable from the delete ON, and only from there (Q96 question 4 (b),
         /// 2026-10-03): a failure while the discard was still reading the draft, its folder and
-        /// its store arrives as <see cref="Com.ComErrorTokens.DiscardNotStarted"/> and is refused
+        /// its store arrives as <see cref="Com.ComErrorTokens.NotStarted"/> and is refused
         /// as <see cref="DiscardNotStartedRefusal"/> - the draft was NOT deleted, outcome
         /// <c>unchanged</c> - instead of sending the caller to look in Deleted Items.
         /// </para>
         /// </summary>
         private static Exception BuildDraftRefusal(string operation, string? comError, string entryId)
         {
-            if (Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.DiscardNotStarted, out string earlyFailure))
+            if (Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NotStarted, out string earlyFailure))
             {
                 // Q96 question 4 (b): set only by TryDiscardDraft, and only above its Delete().
                 return RefuseDraft(DiscardNotStartedRefusal, operation, entryId, DescribeDiscardNotStarted(earlyFailure));
@@ -4653,7 +4653,8 @@ namespace OutlookAI.Core.Services
                 return Com.MutationOutcome.Unknown;
             }
 
-            if (comError.StartsWith("CrossStoreTarget:", StringComparison.Ordinal))
+            if (comError.StartsWith("CrossStoreTarget:", StringComparison.Ordinal)
+                || Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NotStarted, out _))
             {
                 return Com.MutationOutcome.Unchanged;
             }
@@ -4752,6 +4753,12 @@ namespace OutlookAI.Core.Services
                     + targetFolder + "' is in another store. Moves are same-store only (archive semantics are same-store "
                     + "and EntryIDs are store-scoped) - pick a folder of the item's own store: find_folder shows the store "
                     + "of every candidate, and read shows the store of the item.";
+            }
+
+            if (Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NotStarted, out string earlyFailure))
+            {
+                return "Outlook failed before the move began (" + earlyFailure + "). The item was not moved. Retry when Outlook is "
+                    + "responsive (see outlook_health).";
             }
 
             switch (comError)

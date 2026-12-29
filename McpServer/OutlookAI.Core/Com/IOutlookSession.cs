@@ -277,7 +277,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Deletes a draft this server created.</summary>
         /// <param name="error">
         /// Null on success. A failure before the delete was issued is
-        /// <see cref="ComErrorTokens.DiscardNotStarted"/> - the draft was NOT deleted (Q96 question
+        /// <see cref="ComErrorTokens.NotStarted"/> - the draft was NOT deleted (Q96 question
         /// 4 (b)); a failure from the delete on is the bare COM description, and then whether the
         /// draft was deleted is unknown.
         /// </param>

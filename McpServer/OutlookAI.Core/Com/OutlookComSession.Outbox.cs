@@ -137,7 +137,7 @@ namespace OutlookAI.Core.Com
                     ? SweepOutcome.Complete
                     : StopEarly(SweepOutcome.ItemCapped, results, readBefore, sorted, folderEntryId, tally);
             }
-            catch (Exception ex) when (IsComCallFailure(ex) || ex is InvalidOperationException)
+            catch (Exception ex) when (IsRefusal(ex) || ex is InvalidOperationException)
             {
                 return SweepOutcome.Failed;
             }
@@ -165,7 +165,7 @@ namespace OutlookAI.Core.Com
 
                 return true;
             }
-            catch (Exception ex) when (IsComCallFailure(ex) || ex is InvalidOperationException)
+            catch (Exception ex) when (IsRefusal(ex) || ex is InvalidOperationException)
             {
                 return false;
             }
@@ -224,7 +224,7 @@ namespace OutlookAI.Core.Com
                                 _namespace!, draft, DraftsFolderKind, folderName, includeBody: true, storeName, storeEntryId, tally, folderEntryId, folderPath,
                                 TryGetDateTime(() => (DateTime)((dynamic)draft).LastModificationTime)));
                         }
-                        catch (Exception ex) when (IsComCallFailure(ex))
+                        catch (Exception ex) when (IsRefusal(ex))
                         {
                             // Not in the answer: the search then does not know whether it matches, and says so.
                         }
