@@ -562,6 +562,9 @@ public static class StandInContacts
         /// <summary>The open windows.</summary>
         public ListOf<Window> Inspectors { get; set; } = new();
 
+        /// <summary>The folder a contact made of a file goes to; null for the one asked for.</summary>
+        public string? MakesInto { get; init; }
+
         /// <summary>The file a contact was made of.</summary>
         public string? OpenedFile { get; private set; }
 
@@ -617,7 +620,7 @@ public static class StandInContacts
         public object CreateItemFromTemplate(string path, object folder)
         {
             OpenedFile = path;
-            Contact made = new("made of a file") { FullName = File.ReadAllText(path), Email1Address = "jane@example.com", Email1DisplayName = "Jane at work", Parent = folder };
+            Contact made = new("made of a file") { FullName = File.ReadAllText(path), Email1Address = "jane@example.com", Email1DisplayName = "Jane at work", Parent = MakesInto == null ? folder : GetFolderFromID(MakesInto) };
             Keep(made);
             return made;
         }

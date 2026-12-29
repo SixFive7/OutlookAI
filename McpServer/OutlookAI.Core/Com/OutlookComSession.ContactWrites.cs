@@ -232,6 +232,13 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
+                    // Only its save puts it somewhere, and that may never be another mailbox than it came from.
+                    if (!SameId(TryReadFolderOf(contact)?.EntryId, TryReadFolderEntryId(folder)))
+                    {
+                        error = ComErrorTokens.With(ContactErrorTokens.NotWritten, "it would go to another folder");
+                        return null;
+                    }
+
                     Dictionary<string, object> shownNames = isGroup
                         ? new Dictionary<string, object>()
                         : EmailAddresses.ToDictionary(e => e.ShownName, e => InvokeByName(contact, e.ShownName, BindingFlags.GetProperty) ?? string.Empty);
