@@ -102,7 +102,7 @@ namespace OutlookAI.Core.Com
                 bookmarks = doc.Bookmarks;
                 dynamic bm = (dynamic)bookmarks!;
                 bm.ShowHidden = true;
-                if (signatures.Count == 0 || (bool)bm.Exists(ComposeDocument.SignatureBookmark))
+                if (signatures.Count == 0 || ComposeDocument.HasItsOwnSignature(bookmarks!))
                 {
                     return false;
                 }

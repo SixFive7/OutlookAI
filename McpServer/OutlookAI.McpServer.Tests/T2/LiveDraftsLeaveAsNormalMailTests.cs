@@ -35,6 +35,7 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "LocalSignatures")]
     public void EachKindOfDraft_AndTwoRevisedByUpdateDraft_LeaveWithTheirTextTheirPictureAndNoWinmailDat()
     {
         if (_fixture.Settings.MailSink == null)
