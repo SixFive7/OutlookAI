@@ -1,0 +1,361 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+
+using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
+
+namespace OutlookAI.Core.Mapi
+{
+    /// <summary>
+    /// Asks mailboxes something through a MAPI session of its own on the profile Outlook runs with, so that Outlook is not used. It opens a
+    /// mailbox as the profile has it, which is Outlook's own copy or data file, or on its server (MDB_ONLINE), of which the object model
+    /// cannot speak at all where Outlook keeps a copy.
+    /// <para>
+    /// It shows no window: neither MAPI_LOGON_UI nor a dialog is asked for, so MAPI fails where it would have had to ask something.
+    /// </para>
+    /// <para>
+    /// One thread asks what is on this PC, and each mailbox that is asked on its server has a thread of its own: one that does not answer
+    /// costs no other its answer. On each thread MAPI is switched on once and stays on until this program ends. The program with which
+    /// this was measured first switched it off after its last question, and ended there with an access violation.
+    /// </para>
+    /// <para>
+    /// To begin a session and open the mailboxes takes many times as long as what is asked of them, and a search asks twice. So what is on
+    /// this PC stays open for <see cref="KeptForMs"/> after the last question, and no longer: an open mailbox holds its data file, which a
+    /// user can want to move. A server is let go of at once, and so is everything after an answer that did not come.
+    /// </para>
+    /// </summary>
+    internal static class MapiQuestions
+    {
+        /// <summary>
+        /// How long one question may take for all mailboxes together. The Outlook helper does nothing else meanwhile. One mailbox took
+        /// 0.8 s on its server (measured 2026-12-28).
+        /// </summary>
+        internal const int TimeLimitMs = 20_000;
+
+        /// <summary>How long the mailboxes on this PC stay open after the last question.</summary>
+        internal const int KeptForMs = 10_000;
+
+        /// <summary>How long <see cref="LetGo"/> waits for it. A thread that hangs goes with the program.</summary>
+        private const int LetsGoWithinMs = 2_000;
+
+        // MAPIX.h: MAPI_NEW_SESSION, MAPI_EXTENDED and MAPI_NO_MAIL; MDB_NO_DIALOG, MDB_NO_MAIL and MDB_ONLINE. MAPIDefS.h: MAPI_UNICODE.
+        internal const uint Unicode = 0x80000000;
+        private const uint SessionOfItsOwn = 0x2 | 0x20 | 0x8000 | Unicode;
+        private const uint AsTheProfileHasIt = 0x1 | 0x80;
+        private const uint OnTheServer = AsTheProfileHasIt | 0x100;
+        private static readonly uint[] MultithreadNotifications = { 0, 1 }; // MAPIINIT_0: version, flags
+
+        private static readonly WaitingLines Lines = new WaitingLines("OutlookAI.MapiQuestions", KeptForMs, LetGoOfThisThreads);
+
+        [ThreadStatic]
+        private static OutlookMapiLibrary? _mapi;
+
+        [ThreadStatic]
+        private static Opened? _opened;
+
+        /// <summary>
+        /// Asks each of <paramref name="mailboxes"/>, and those on this PC in one session. The answers stand in their order. Never throws:
+        /// what went wrong is said by <paramref name="notRead"/>. A mailbox without the id of its top folder is not opened.
+        /// </summary>
+        /// <param name="read">Asks one mailbox, by the id of its top folder. It lets go of all it opens itself.</param>
+        internal static IReadOnlyList<T> Ask<T>(
+            string profile, IReadOnlyList<ComMailboxToCount> mailboxes, bool onTheServer, int timeLimitMs,
+            Func<OutlookMapiLibrary, IMapiStore, byte[], T> read, Func<string, T> notRead)
+            where T : class
+        {
+            T?[] answers = new T?[mailboxes.Count];
+            string?[] because = new string?[mailboxes.Count];
+            List<(int Place, byte[] Id, byte[] Top)> asked = new List<(int, byte[], byte[])>();
+            for (int i = 0; i < mailboxes.Count; i++)
+            {
+                if (!Hex.TryDecode(mailboxes[i].StoreEntryId, out byte[] id) || id.Length == 0)
+                {
+                    because[i] = "Outlook gave no id to open the mailbox by";
+                }
+                else if (!Hex.TryDecode(mailboxes[i].TopFolderEntryId, out byte[] top) || top.Length == 0)
+                {
+                    because[i] = "Outlook gave no id of the mailbox's top folder";
+                }
+                else
+                {
+                    asked.Add((i, id, top));
+                }
+            }
+
+            List<IGrouping<string, (int Place, byte[] Id, byte[] Top)>> together = asked
+                .GroupBy(a => onTheServer ? mailboxes[a.Place].StoreEntryId : string.Empty, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            IReadOnlyList<string?> failures = Lines.AskEach(timeLimitMs, together.Select(g => g.Key).ToList(), (which, isGivenUp) =>
+            {
+                bool allWell = false;
+                try
+                {
+                    Opened opened = OpenedFor(profile);
+                    allWell = !onTheServer;
+                    foreach ((int place, byte[] id, byte[] top) in together[which].TakeWhile(_ => !isGivenUp()))
+                    {
+                        T answer;
+                        try
+                        {
+                            answer = read(opened.Library, opened.Store(id, onTheServer), top);
+                        }
+                        catch (Exception ex) when (ex is not OutOfMemoryException)
+                        {
+                            allWell = false;
+                            answer = notRead(ex.Message);
+                        }
+
+                        Volatile.Write(ref answers[place], answer);
+                    }
+                }
+                finally
+                {
+                    if (!allWell)
+                    {
+                        LetGoOfThisThreads();
+                    }
+                }
+            });
+            for (int g = 0; g < together.Count; g++)
+            {
+                foreach ((int place, _, _) in together[g])
+                {
+                    because[place] = failures[g];
+                }
+            }
+
+            return Enumerable.Range(0, answers.Length).Select(i => Volatile.Read(ref answers[i]) ?? notRead(because[i] ?? "no answer")).ToList();
+        }
+
+        /// <summary>Has every thread let go of what it holds, for when Outlook is gone or this program ends.</summary>
+        internal static void LetGo() => Lines.AskAll(LetsGoWithinMs, LetGoOfThisThreads);
+
+        /// <summary>This thread's session on the profile, begun now when it has none.</summary>
+        private static Opened OpenedFor(string profile)
+        {
+            if (_opened?.Profile != profile)
+            {
+                LetGoOfThisThreads();
+                if (_mapi == null)
+                {
+                    OutlookMapiLibrary library = OutlookMapiLibrary.Default;
+                    MapiRows.Check("MAPIInitialize", library.Initialize(MultithreadNotifications));
+                    _mapi = library;
+                }
+
+                MapiRows.Check("MAPILogonEx", _mapi.LogonEx(IntPtr.Zero, profile, null, SessionOfItsOwn, out IMapiSession? session));
+                _opened = new Opened(_mapi, profile, session!);
+            }
+
+            return _opened!;
+        }
+
+        private static void LetGoOfThisThreads()
+        {
+            Opened? opened = _opened;
+            _opened = null;
+            opened?.LetGo();
+        }
+
+        /// <summary>A session of one thread on a profile, with the mailboxes it opened.</summary>
+        private sealed class Opened
+        {
+            private readonly IMapiSession _session;
+            private readonly Dictionary<string, IMapiStore> _stores = new Dictionary<string, IMapiStore>(StringComparer.Ordinal);
+
+            internal Opened(OutlookMapiLibrary library, string profile, IMapiSession session)
+            {
+                Library = library;
+                Profile = profile;
+                _session = session;
+            }
+
+            internal OutlookMapiLibrary Library { get; }
+
+            internal string Profile { get; }
+
+            /// <summary>The mailbox with this id, opened now when it is not open yet. A thread opens each in one way only.</summary>
+            internal IMapiStore Store(byte[] id, bool onTheServer)
+            {
+                string key = Hex.Upper(id);
+                if (!_stores.TryGetValue(key, out IMapiStore? store))
+                {
+                    MapiRows.Check("OpenMsgStore", _session.OpenMsgStore(
+                        IntPtr.Zero, (uint)id.Length, id, IntPtr.Zero, onTheServer ? OnTheServer : AsTheProfileHasIt, out store));
+                    _stores.Add(key, store!);
+                }
+
+                return store!;
+            }
+
+            internal void LetGo()
+            {
+                foreach (IMapiStore store in _stores.Values)
+                {
+                    ComObjects.Release(store);
+                }
+
+                _ = _session.Logoff(IntPtr.Zero, 0, 0);
+                ComObjects.Release(_session);
+            }
+        }
+    }
+
+    /// <summary>A <see cref="WaitingLine"/> for each of several who are asked, so that one who does not answer holds up no other.</summary>
+    internal sealed class WaitingLines
+    {
+        private readonly string _name;
+        private readonly int _idleMs;
+        private readonly Action? _whenIdle;
+        private readonly ConcurrentDictionary<string, WaitingLine> _lines = new ConcurrentDictionary<string, WaitingLine>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>See the constructor of <see cref="WaitingLine"/>.</summary>
+        internal WaitingLines(string name, int idleMs = Timeout.Infinite, Action? whenIdle = null)
+        {
+            _name = name;
+            _idleMs = idleMs;
+            _whenIdle = whenIdle;
+        }
+
+        /// <summary>The same work for each that was asked anything so far.</summary>
+        internal void AskAll(int timeLimitMs, Action work) => AskEach(timeLimitMs, _lines.Keys.ToList(), (_, _) => work());
+
+        /// <summary>Does the work for all of <paramref name="asked"/> at the same time, and returns when all is done or the time is up.</summary>
+        /// <param name="work">The work for one, by its place among them. See <see cref="WaitingLine.Ask"/>.</param>
+        /// <returns>For each in their order: null when its work is done, else why not.</returns>
+        internal IReadOnlyList<string?> AskEach(int timeLimitMs, IReadOnlyList<string> asked, Action<int, Func<bool>> work)
+        {
+            List<Func<string?>> begun = asked
+                .Select((one, i) => _lines.GetOrAdd(one, _ => new WaitingLine(_name, _idleMs, _whenIdle)).Begin(timeLimitMs, isGivenUp => work(i, isGivenUp)))
+                .ToList();
+            return begun.Select(outcome => outcome()).ToList();
+        }
+    }
+
+    /// <summary>
+    /// One thread that does one piece of work after another, each for somebody who waits a limited time for it. Work that hangs keeps
+    /// the thread and nothing else: nobody waits behind it.
+    /// </summary>
+    internal sealed class WaitingLine
+    {
+        private readonly string _name;
+        private readonly int _idleMs;
+        private readonly Action? _whenIdle;
+        private readonly object _lock = new object();
+        private readonly List<Turn> _open = new List<Turn>();
+        private BlockingCollection<Turn>? _turns;
+
+        /// <param name="name">The thread's name.</param>
+        /// <param name="idleMs">After how long without work the thread does <paramref name="whenIdle"/>, once.</param>
+        /// <param name="whenIdle">What it does then, such as to let go of what it kept for the next work.</param>
+        internal WaitingLine(string name, int idleMs = Timeout.Infinite, Action? whenIdle = null)
+        {
+            _name = name;
+            _idleMs = idleMs;
+            _whenIdle = whenIdle;
+        }
+
+        /// <summary>
+        /// Does the work when all before it is done, and returns when it is done or the time is up. The time covers the wait for its turn.
+        /// </summary>
+        /// <param name="work">Asks in between whether its caller still waits, and ends when not.</param>
+        /// <returns>Null when the work is done, else why not.</returns>
+        internal string? Ask(int timeLimitMs, Action<Func<bool>> work) => Begin(timeLimitMs, work)();
+
+        /// <summary>The same without the wait: that is in what it returns, which counts the time from now on.</summary>
+        internal Func<string?> Begin(int timeLimitMs, Action<Func<bool>> work)
+        {
+            Turn turn = new Turn(work, timeLimitMs);
+            lock (_lock)
+            {
+                _ = _open.RemoveAll(t => t.IsOver);
+                if (_open.Any(t => t.IsGivenUp))
+                {
+                    return () => "an earlier question has had no answer yet";
+                }
+
+                if (_turns == null)
+                {
+                    _turns = new BlockingCollection<Turn>();
+                    Thread thread = new Thread(DoTurns) { IsBackground = true, Name = _name };
+                    thread.SetApartmentState(ApartmentState.STA);
+                    thread.Start();
+                }
+
+                _open.Add(turn);
+                _turns.Add(turn);
+            }
+
+            return turn.Outcome;
+        }
+
+        private void DoTurns()
+        {
+            while (true)
+            {
+                if (!_turns!.TryTake(out Turn? turn, _idleMs))
+                {
+                    new Turn(_ => _whenIdle?.Invoke(), Timeout.Infinite).Do();
+                    turn = _turns.Take();
+                }
+
+                turn.Do();
+            }
+        }
+
+        private sealed class Turn
+        {
+            private readonly Action<Func<bool>> _work;
+            private readonly int _timeLimitMs;
+            private readonly Stopwatch _since = Stopwatch.StartNew();
+            private readonly ManualResetEventSlim _over = new ManualResetEventSlim();
+            private volatile bool _givenUp;
+            private volatile string? _failure;
+
+            internal Turn(Action<Func<bool>> work, int timeLimitMs)
+            {
+                _work = work;
+                _timeLimitMs = timeLimitMs;
+            }
+
+            internal bool IsOver => _over.IsSet;
+
+            internal bool IsGivenUp => _givenUp;
+
+            internal string? Outcome()
+            {
+                if (_over.Wait((int)Math.Max(0, _timeLimitMs - _since.ElapsedMilliseconds)))
+                {
+                    return _failure;
+                }
+
+                _givenUp = true;
+                return "no answer in " + (_timeLimitMs / 1000d).ToString("0.#", CultureInfo.InvariantCulture) + " seconds";
+            }
+
+            internal void Do()
+            {
+                try
+                {
+                    if (!_givenUp)
+                    {
+                        _work(() => _givenUp);
+                    }
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    _failure = ex.Message;
+                }
+                finally
+                {
+                    _over.Set();
+                }
+            }
+        }
+    }
+}

@@ -61,6 +61,13 @@ namespace OutlookAI.Core.Contacts
 
         /// <summary>Whether it holds a telephone or fax number.</summary>
         public bool IsNumber { get; internal set; }
+
+        /// <summary>
+        /// The name of the first of the fields that Outlook works out from one another, this one among them: a name with its parts,
+        /// an address with its parts, an e-mail address with the name shown with it. Null for a field that stands by itself. Setting
+        /// one can fill another, so these are put back together.
+        /// </summary>
+        public string? Family { get; internal set; }
     }
 
     /// <summary>
@@ -120,26 +127,29 @@ namespace OutlookAI.Core.Contacts
             yield return new ContactField(GroupName) { OnContact = false, OnGroup = true, Listed = true };
             yield return new ContactField(Members, ContactFieldKind.List) { OnContact = false, OnGroup = true };
 
-            yield return new ContactField("FullName") { Listed = true };
-            foreach (string name in new[] { "Title", "FirstName", "MiddleName", "LastName", "Suffix", "Initials", "NickName" })
+            yield return new ContactField("FullName") { Listed = true, Family = "FullName" };
+            foreach (string name in new[] { "Title", "FirstName", "MiddleName", "LastName", "Suffix", "Initials" })
+            {
+                yield return new ContactField(name) { Family = "FullName" };
+            }
+
+            yield return new ContactField("NickName");
+            yield return new ContactField("CompanyName") { Listed = true };
+            foreach (string name in new[] { "YomiFirstName", "YomiLastName", "YomiCompanyName" })
             {
                 yield return new ContactField(name);
             }
 
-            yield return new ContactField("CompanyName") { Listed = true };
-            foreach (string name in new[]
-            {
-                "YomiFirstName", "YomiLastName", "YomiCompanyName", "FileAs", "JobTitle", "Department", "OfficeLocation", "Profession",
-                "ManagerName", "AssistantName",
-            })
+            yield return new ContactField("FileAs") { Family = "FullName" };
+            foreach (string name in new[] { "JobTitle", "Department", "OfficeLocation", "Profession", "ManagerName", "AssistantName" })
             {
                 yield return new ContactField(name);
             }
 
             foreach (string slot in new[] { "Email1", "Email2", "Email3" })
             {
-                yield return new ContactField(slot + "Address") { Listed = true };
-                yield return new ContactField(slot + "DisplayName");
+                yield return new ContactField(slot + "Address") { Listed = true, Family = slot + "Address" };
+                yield return new ContactField(slot + "DisplayName") { Family = slot + "Address" };
             }
 
             yield return new ContactField("IMAddress");
@@ -159,7 +169,7 @@ namespace OutlookAI.Core.Contacts
             {
                 foreach (string part in new[] { "", "Street", "PostalCode", "City", "State", "Country", "PostOfficeBox" })
                 {
-                    yield return new ContactField(address + part);
+                    yield return new ContactField(address + part) { Family = address };
                 }
             }
 

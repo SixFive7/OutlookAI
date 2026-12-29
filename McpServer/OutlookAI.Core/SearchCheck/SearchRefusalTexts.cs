@@ -340,6 +340,14 @@ namespace OutlookAI.Core.SearchCheck
             return "Outlook may still be fetching older mail of " + Quote(mailbox) + ", which this search cannot find yet.";
         }
 
+        /// <summary>What an answer says of the mailboxes whose server did not say how much it holds; null when there is none.</summary>
+        internal static string? ServerDidNotSay(IReadOnlyList<string> mailboxes)
+        {
+            return mailboxes.Count == 0
+                ? null
+                : "Not checked: whether all mail of " + NamesOf(mailboxes, "and") + " is on this PC, because the server did not say how much it holds.";
+        }
+
         /// <summary>
         /// The search of mailboxes with a gap, held back once (<see cref="MailboxReadiness.IsGap"/>): every gap of it in one refusal, so that one
         /// repeat is enough. <paramref name="notOnThisPc"/> is what the answer will say first.

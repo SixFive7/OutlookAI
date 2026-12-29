@@ -395,6 +395,61 @@ namespace OutlookAI.Core.AddIn
             return text.ToString();
         }
 
+        /// <summary>What a control word says that plain text cannot: how letters look, and that lines are a list or a table.</summary>
+        private static readonly HashSet<string> FormattingWords = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "b", "i", "ul", "uld", "uldash", "uldashd", "uldashdd", "uldb", "ulth", "ulw", "ulwave", "strike", "striked", "super", "sub", "caps", "scaps",
+            "cf", "highlight", "cb", "chcbpat", "pntext", "listtext", "ls", "trowd",
+        };
+
+        /// <summary>
+        /// Whether an RTF document has more than its text: bold, italic, underlined or coloured letters, a list, a table or a picture.
+        /// The font and its size do not count, because every document has them. Pure.
+        /// </summary>
+        public static bool HasFormatting(string rtf)
+        {
+            if (rtf == null)
+            {
+                throw new ArgumentNullException(nameof(rtf));
+            }
+
+            if (FindPictures(rtf).Count > 0)
+            {
+                return true;
+            }
+
+            int i = 0;
+            while (i < rtf.Length)
+            {
+                if (rtf[i] == '{' && i + 1 < rtf.Length && rtf[i + 1] == '\\')
+                {
+                    ControlToken first = ReadControl(rtf, i + 1);
+                    if (first.Symbol == '*' || (first.Word != null && SkippedDestinations.Contains(first.Word)))
+                    {
+                        int end = FindGroupEnd(rtf, i);
+                        i = end < 0 ? rtf.Length : end + 1;
+                        continue;
+                    }
+                }
+
+                if (rtf[i] != '\\')
+                {
+                    i++;
+                    continue;
+                }
+
+                ControlToken token = ReadControl(rtf, i);
+                if (token.Word != null && token.Parameter != 0 && FormattingWords.Contains(token.Word))
+                {
+                    return true;
+                }
+
+                i = token.End;
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Replaces visible text in place: every occurrence of <paramref name="find"/> that sits whole
         /// inside one run of text (line breaks in the source allowed) becomes <paramref name="replace"/>,

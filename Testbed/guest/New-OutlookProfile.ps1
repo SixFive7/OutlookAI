@@ -204,10 +204,10 @@
     WHICH OFFICE HIVE. Detected, never hardcoded, by the same rule as
     Set-DefaultOutlookProfile.ps1 and the shipped OfficeVersions.IsOutlookHive: a real Outlook key
     has at least one VALUE, or at least one subkey that is not 'Resiliency'. That rule exists
-    because Installer.iss writes a resiliency exemption under 15.0, 16.0 AND 17.0 on every
-    install, so on any machine this product has touched a bare key-exists probe answers 16.0 just
-    as confidently on an Outlook 2013 machine. The PROBE ORDER is OfficeVersions.Supported's -
-    16.0, then 17.0, then 15.0 - and NOT "highest number first". The rule is copied rather than
+    because Installer.iss writes a resiliency exemption under 16.0 AND 17.0 on every install, so
+    on any machine this product has touched a bare key-exists probe answers 16.0, Outlook or no
+    Outlook. The PROBE ORDER is OfficeVersions.Supported's - 16.0, then 17.0 - and NOT "highest
+    number first". The rule is copied rather than
     shared on purpose: OutlookMapiInterop.ps1 is dot-sourced AFTER these functions are defined, so
     a function of the same name living there would silently replace this one.
 
@@ -319,7 +319,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # The Office majors this product supports, IN PROBE ORDER, mirrored from OfficeVersions.Supported.
-$script:SupportedOfficeVersions = @('16.0', '17.0', '15.0')
+$script:SupportedOfficeVersions = @('16.0', '17.0')
 
 # The subkey this product's own installer creates under every supported major, which is why a
 # bare key-exists probe proves nothing. OfficeVersions.InstallerFootprintSubKeyName.
@@ -945,13 +945,11 @@ function Invoke-SelfTest {
 
     $real16 = New-OutlookHiveCandidate -Version '16.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles', 'Resiliency')
     $real17 = New-OutlookHiveCandidate -Version '17.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
-    $real15 = New-OutlookHiveCandidate -Version '15.0' -ValueNames @() -SubKeyNames @('Profiles')
     $real14 = New-OutlookHiveCandidate -Version '14.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
-    $shell15 = New-OutlookHiveCandidate -Version '15.0' -SubKeyNames @('Resiliency')
     $shell16 = New-OutlookHiveCandidate -Version '16.0' -SubKeyNames @('Resiliency')
     $shell17 = New-OutlookHiveCandidate -Version '17.0' -SubKeyNames @('Resiliency')
 
-    $pick = Select-OutlookHive -Candidates @($shell15, $real16, $shell17)
+    $pick = Select-OutlookHive -Candidates @($real16, $shell17)
     Assert-SelfTestEqual '16.0 wins over the installer footprint keys' '16.0' $pick.Chosen.Version
     Assert-SelfTestEqual 'and only the real one is counted as real' 1 $pick.RealHives.Count
 
@@ -961,12 +959,9 @@ function Invoke-SelfTest {
     $pick = Select-OutlookHive -Candidates @($shell16, $real17)
     Assert-SelfTestEqual '17.0 wins when 16.0 is only the footprint' '17.0' $pick.Chosen.Version
 
-    $pick = Select-OutlookHive -Candidates @($shell16, $shell17, $real15)
-    Assert-SelfTestEqual '15.0 is chosen when it is the only real one' '15.0' $pick.Chosen.Version
-
-    $pick = Select-OutlookHive -Candidates @($shell15, $shell16, $shell17)
+    $pick = Select-OutlookHive -Candidates @($shell16, $shell17)
     Assert-SelfTestEqual 'all-footprint refuses' $null $pick.Chosen
-    Assert-SelfTestEqual 'and names the probe order it used' $true ($pick.Problem -like '*16.0, 17.0, 15.0*')
+    Assert-SelfTestEqual 'and names the probe order it used' $true ($pick.Problem -like '*order: 16.0, 17.0 -*')
 
     $pick = Select-OutlookHive -Candidates $null
     Assert-SelfTestEqual 'a null candidate list refuses, and does not throw' $null $pick.Chosen
@@ -975,14 +970,14 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'an unsupported major is never chosen for you' $null $pick.Chosen
     Assert-SelfTestEqual 'but it is named, with the flag that would use it' $true ($pick.Problem -like '*-OfficeVersion 14.0*')
 
-    $pick = Select-OutlookHive -Candidates @($real16, $real15) -RequestedVersion '15.0'
-    Assert-SelfTestEqual '-OfficeVersion overrides the probe order' '15.0' $pick.Chosen.Version
+    $pick = Select-OutlookHive -Candidates @($real16, $real17) -RequestedVersion '17.0'
+    Assert-SelfTestEqual '-OfficeVersion overrides the probe order' '17.0' $pick.Chosen.Version
 
-    $pick = Select-OutlookHive -Candidates @($real16) -RequestedVersion '15.0'
+    $pick = Select-OutlookHive -Candidates @($real16) -RequestedVersion '17.0'
     Assert-SelfTestEqual '-OfficeVersion naming an absent key refuses' $null $pick.Chosen
     Assert-SelfTestEqual 'and lists the version keys that are present' $true ($pick.Problem -like '*Version keys present: 16.0*')
 
-    $pick = Select-OutlookHive -Candidates @($real16, $shell15) -RequestedVersion '15.0'
+    $pick = Select-OutlookHive -Candidates @($real16, $shell17) -RequestedVersion '17.0'
     Assert-SelfTestEqual '-OfficeVersion does NOT override the shape rule' $null $pick.Chosen
     Assert-SelfTestEqual 'and says why that key is not real' $true ($pick.Problem -like '*silent no-op*')
 
@@ -995,7 +990,7 @@ function Invoke-SelfTest {
     $note = Format-OtherHiveNote -ChosenVersion $pick.Chosen.Version -RealHives $pick.RealHives
     Assert-SelfTestEqual 'it is named as unsupported' $true ($note[0].Contains('unsupported major(s) 8.0 - never chosen'))
     Assert-SelfTestEqual 'and -OfficeVersion is not offered for it' $false ($note[0].Contains('-OfficeVersion'))
-    $note = Format-OtherHiveNote -ChosenVersion '16.0' -RealHives @($real16, $real15)
+    $note = Format-OtherHiveNote -ChosenVersion '16.0' -RealHives @($real16, $real17)
     Assert-SelfTestEqual 'a second supported hive keeps the -OfficeVersion hint' $true ($note[0].Contains('use -OfficeVersion'))
     Assert-SelfTestEqual 'nothing else, nothing printed' 0 (Format-OtherHiveNote -ChosenVersion '16.0' -RealHives @($real16)).Count
 

@@ -62,8 +62,9 @@ public sealed class OutlookHangReportTests
         // The two sentences that were wrong on 2026-11-15.
         string report = OutlookHangReport.Describe(Facts());
 
-        Assert.DoesNotContain("clears by itself", report, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("restarting Outlook fixes", report, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("by itself", report, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("restarting Outlook", report, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("restarting it", report, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("may recover", report, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -104,7 +105,7 @@ public sealed class OutlookHangReportTests
         Assert.Contains("It may recover if it is only busy.", report, StringComparison.Ordinal);
         Assert.Contains("close it when Windows offers to", report, StringComparison.Ordinal);
         Assert.DoesNotContain("without a window", report, StringComparison.Ordinal);
-        Assert.DoesNotContain("clears by itself", report, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("by itself", report, StringComparison.OrdinalIgnoreCase);
     }
 
     // ------------------------------------------------------------------ the other kinds of stuck

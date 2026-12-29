@@ -52,6 +52,17 @@ public sealed class ContactReadingTests : IDisposable
     }
 
     [Fact]
+    public void AValueOutlookCutOffInItsTable_IsNamed()
+    {
+        ComContactFolder work = _contacts.AddFolder();
+        _contacts.Add(work, "FullName", "Ana Example", "CompanyName", new string('x', OutlookComSession.TableTextLimit), "Email1Address", new string('y', OutlookComSession.TableTextLimit - 1));
+        _contacts.Add(work, "FullName", "Bo Example");
+        IReadOnlyList<ContactRowView> rows = _service.ListContacts().Folders[0].Contacts;
+        Assert.Equal(new[] { "CompanyName" }, rows[0].CutOff);
+        Assert.Null(rows[1].CutOff);
+    }
+
+    [Fact]
     public void AFilterAndAFolderAndAMailbox_EachListLess()
     {
         ComContactFolder work = _contacts.AddFolder();
@@ -163,6 +174,7 @@ public sealed class ContactReadingTests : IDisposable
         Assert.Equal(new[] { "Friends", "Work" }, contact.Fields["Categories"]);
         Assert.Equal(true, contact.Fields["Journal"]);
         Assert.Equal("one\ntwo", contact.Fields["Body"]);
+        Assert.Null(contact.NotesHaveFormatting);
         Assert.Equal("38", contact.OwnFields!["Shoe size"]);
         ContactAttachmentView picture = Assert.Single(contact.Attachments!);
         Assert.True(picture.Photo);
@@ -174,6 +186,9 @@ public sealed class ContactReadingTests : IDisposable
         Assert.Contains("\"Categories\":[\"Friends\",\"Work\"]", json, StringComparison.Ordinal);
         Assert.Contains("\"photo\":true", json, StringComparison.Ordinal);
         Assert.DoesNotContain("null", json, StringComparison.Ordinal);
+
+        ana.FormattedNotes = "a hash";
+        Assert.True(_service.ReadContacts(new[] { id }).Contacts[0].NotesHaveFormatting);
     }
 
     [Fact]

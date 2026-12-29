@@ -148,10 +148,10 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The letter HTML spells by this name or number, or null when it spells none. The names are .NET's, as wherever else
-        /// OutlookAI reads HTML. A number is read here: .NET lets a space and a sign through, and the .NET Framework, on
-        /// which the add-in runs, leaves the number of an emoji as it is written.
+        /// OutlookAI reads HTML, and the six that HTML has in capitals too. A number is read here: .NET lets a space and a
+        /// sign through, and the .NET Framework, on which the add-in runs, leaves the number of an emoji as it is written.
         /// </summary>
-        private static string? DecodeEntity(string entity)
+        internal static string? DecodeEntity(string entity)
         {
             if (entity.Length > 1 && entity[0] == '#')
             {
@@ -163,6 +163,12 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 int codePoint = CodePointOf(number, isHex);
+                if (codePoint >= 0x80 && codePoint <= 0x9F)
+                {
+                    // Written by programs that took a byte of windows-1252 for the letter's number; every browser reads it so.
+                    return SignatureText.CodePage(1252).GetString(new[] { (byte)codePoint });
+                }
+
                 if (codePoint > 0 && codePoint <= 0x10FFFF
                     && (codePoint < 0xD800 || codePoint > 0xDFFF))
                 {
@@ -172,7 +178,8 @@ namespace OutlookAI.Core.AddIn
                 return null;
             }
 
-            string letter = WebUtility.HtmlDecode("&" + entity + ";");
+            string name = entity is "AMP" or "LT" or "GT" or "QUOT" or "COPY" or "REG" ? entity.ToLowerInvariant() : entity;
+            string letter = WebUtility.HtmlDecode("&" + name + ";");
             return letter.Length == 1 ? letter : null;
         }
 

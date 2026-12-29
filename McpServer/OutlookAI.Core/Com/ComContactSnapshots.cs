@@ -25,7 +25,8 @@ namespace OutlookAI.Core.Com
     {
         /// <summary>Creates a folder.</summary>
         public ComContactFolder(
-            string entryId, string path, string? storeEntryId, string? storeDisplayName, bool shared, bool hidden, long? items)
+            string entryId, string path, string? storeEntryId, string? storeDisplayName, bool shared, bool hidden, long? items,
+            bool forContacts = true, bool deletedItems = false)
         {
             EntryId = entryId;
             Path = path;
@@ -34,6 +35,8 @@ namespace OutlookAI.Core.Com
             Shared = shared;
             Hidden = hidden;
             Items = items;
+            ForContacts = forContacts;
+            DeletedItems = deletedItems;
         }
 
         /// <summary>The folder's entry id.</summary>
@@ -56,6 +59,12 @@ namespace OutlookAI.Core.Com
 
         /// <summary>How many items it holds; null when Outlook does not say.</summary>
         public long? Items { get; }
+
+        /// <summary>Whether it is a contacts folder. A contact can also be in a folder of mail, where Outlook takes none back.</summary>
+        public bool ForContacts { get; }
+
+        /// <summary>Whether it is the Deleted Items of its mailbox.</summary>
+        public bool DeletedItems { get; }
     }
 
     /// <summary>A mailbox or a folder that could not be read, and why.</summary>
@@ -137,7 +146,8 @@ namespace OutlookAI.Core.Com
             IReadOnlyDictionary<string, string>? ownFields,
             IReadOnlyList<ComAttachmentInfo> attachments,
             int? photoIndex,
-            IReadOnlyList<string> unread)
+            IReadOnlyList<string> unread,
+            string? formattedNotes = null)
         {
             EntryId = entryId;
             Folder = folder;
@@ -148,6 +158,7 @@ namespace OutlookAI.Core.Com
             Attachments = attachments ?? Array.Empty<ComAttachmentInfo>();
             PhotoIndex = photoIndex;
             Unread = unread ?? Array.Empty<string>();
+            FormattedNotes = formattedNotes;
         }
 
         /// <summary>Its entry id, which a move changes.</summary>
@@ -176,6 +187,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The fields Outlook did not give.</summary>
         public IReadOnlyList<string> Unread { get; }
+
+        /// <summary>The hash of the notes with their formatting; null when the notes are plain text, or there are none.</summary>
+        public string? FormattedNotes { get; }
     }
 
     /// <summary>The files a contact was copied to before it is changed.</summary>

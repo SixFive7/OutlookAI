@@ -76,6 +76,12 @@ namespace OutlookAI.Core.Contacts
                     || part.Words.All(word => names.Any(name => name.Contains(word))));
         }
 
+        /// <summary>The letters that are written with a plain one where their accent is left out, but are no letter with an accent to Unicode.</summary>
+        private static readonly Dictionary<char, string> PlainLetters = new Dictionary<char, string>
+        {
+            ['\u00D8'] = "O", ['\u0141'] = "L", ['\u0110'] = "D", ['\u00DF'] = "SS", ['\u1E9E'] = "SS", ['\u00C6'] = "AE",
+        };
+
         /// <summary>A text without case and accents.</summary>
         private static string Fold(string text)
         {
@@ -95,7 +101,8 @@ namespace OutlookAI.Core.Contacts
             {
                 if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
                 {
-                    folded.Append(char.ToUpperInvariant(c));
+                    char upper = char.ToUpperInvariant(c);
+                    folded.Append(PlainLetters.TryGetValue(upper, out string? plain) ? plain : upper.ToString());
                 }
             }
 
