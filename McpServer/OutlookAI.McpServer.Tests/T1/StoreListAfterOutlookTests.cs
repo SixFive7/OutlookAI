@@ -47,9 +47,10 @@ public sealed class StoreListAfterOutlookTests
                     return TestFolders.WithRoots(Array.Empty<ComStoreDetail>());
                 case nameof(IOutlookSession.TryDescribeFolder):
                     return TestFolders.Describe(args);
-                case nameof(IOutlookSession.TryMoveItemToFolderId):
-                    string id = (string)args![0]!;
-                    return new ComMoveItemResult(id, id, "Work", "Inbox", "Archive", Array.Empty<string>());
+                case nameof(IOutlookSession.TryMoveItemToFolder):
+                    // Not in the mailbox Outlook opens by itself, so the others are asked for.
+                    args![3] = "ItemNotFound";
+                    return null;
                 default:
                     return null;
             }
