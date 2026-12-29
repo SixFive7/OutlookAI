@@ -5895,7 +5895,7 @@ namespace OutlookAI.Core.Services
                 // locally cached AND indexed, IsCachedExchange=false - so index
                 // presence, not the cached flag, is the searchability ground truth
                 // (D22/D25). Non-default account mailboxes report type 4.
-                bool isDelegate = store.ExchangeStoreType == 1 && !deliveryStores.Contains(store.DisplayName);
+                bool isDelegate = store.ExchangeStoreType == StoreTypes.DelegateMailbox && !deliveryStores.Contains(store.DisplayName);
 
                 bool? inLocalIndex = null;
                 if (indexAnswered)
@@ -5960,12 +5960,12 @@ namespace OutlookAI.Core.Services
         /// </summary>
         internal static bool IsOnlineOnly(int? exchangeStoreType, bool? isCachedExchange, bool? inLocalIndex)
         {
-            if (exchangeStoreType == 3 || isCachedExchange == true)
+            if (exchangeStoreType == StoreTypes.NotExchange || isCachedExchange == true)
             {
                 return false;
             }
 
-            return inLocalIndex.HasValue ? !inLocalIndex.Value : isCachedExchange == false && exchangeStoreType != 1;
+            return inLocalIndex.HasValue ? !inLocalIndex.Value : isCachedExchange == false && exchangeStoreType != StoreTypes.DelegateMailbox;
         }
 
         /// <summary>
@@ -7114,7 +7114,7 @@ namespace OutlookAI.Core.Services
         internal static StoreIndexIdentity ToIndexIdentity(
             ComStoreDetail detail, string? profileName, string? secondViewOf = null, IReadOnlyList<string>? sharedNames = null)
         {
-            bool exchange = detail.ExchangeStoreType != 3;
+            bool exchange = detail.ExchangeStoreType != StoreTypes.NotExchange;
             string? profileSignature = exchange && detail.ExchangeProfileSectionHex != null
                 ? OutlookProfileSections.TryReadMappingSignatureHex(profileName, detail.ExchangeProfileSectionHex)
                 : null;
@@ -7124,7 +7124,7 @@ namespace OutlookAI.Core.Services
                 StoreHash.Candidates(
                     detail.StoreId,
                     exchange,
-                    publicStore: detail.ExchangeStoreType == 2,
+                    publicStore: detail.ExchangeStoreType == StoreTypes.PublicFolders,
                     detail.MappingSignatureHex,
                     profileSignature,
                     exchange ? detail.FilePath : null),
@@ -7143,9 +7143,9 @@ namespace OutlookAI.Core.Services
         /// </summary>
         internal static IReadOnlyList<string> SharedNamesOf(ComStoreDetail store, IReadOnlyList<ComStoreDetail> stores)
         {
-            return (store.ExchangeStoreType == 1 ? new[] { store.DisplayName } : Array.Empty<string>())
+            return (store.ExchangeStoreType == StoreTypes.DelegateMailbox ? new[] { store.DisplayName } : Array.Empty<string>())
                 .Concat(stores
-                    .Where(other => !ReferenceEquals(other, store) && other.ExchangeStoreType == 1 && StoreTwins.SameMailbox(store, other))
+                    .Where(other => !ReferenceEquals(other, store) && other.ExchangeStoreType == StoreTypes.DelegateMailbox && StoreTwins.SameMailbox(store, other))
                     .Select(other => other.DisplayName))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();

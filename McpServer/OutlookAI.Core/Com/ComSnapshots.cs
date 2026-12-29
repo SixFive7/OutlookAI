@@ -250,7 +250,7 @@ namespace OutlookAI.Core.Com
         /// <summary>StoreID for GetItemFromID.</summary>
         public string StoreId { get; }
 
-        /// <summary>Raw OlExchangeStoreType value (0 primary, 1 additional/delegate, 2 public folders, 3 not Exchange).</summary>
+        /// <summary>What kind of store it is, one of <see cref="StoreTypes"/>.</summary>
         public int? ExchangeStoreType { get; }
 
         /// <summary>Store.IsCachedExchange - false means server-only (not locally indexed, D22/D25).</summary>

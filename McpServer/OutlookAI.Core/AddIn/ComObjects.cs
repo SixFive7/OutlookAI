@@ -121,6 +121,20 @@ namespace OutlookAI.Core.AddIn
             return TryRead(read, out T value) ? value : (T?)null;
         }
 
+        /// <summary>How many there are in one of Outlook's lists, which is given back; null when it refuses the list or its count.</summary>
+        public static int? TryCount(Func<object?> list)
+        {
+            object? all = null;
+            try
+            {
+                return TryGetValue(() => (int)((dynamic)(all = list())!).Count);
+            }
+            finally
+            {
+                Release(all);
+            }
+        }
+
         /// <summary>
         /// A property of a store, a folder, an item or an attachment by its MAPI name. Fails as Outlook does, also for one the object
         /// does not have (<see cref="TryRead"/>).

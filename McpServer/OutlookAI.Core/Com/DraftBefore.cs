@@ -149,26 +149,8 @@ namespace OutlookAI.Core.Com
                 PlainText = plain ? OutlookComSession.TryGetString(() => (string?)((dynamic)item).Body) : null,
                 Subject = OutlookComSession.TryGetString(() => (string?)((dynamic)item).Subject),
                 Recipients = ReadRecipients(item),
-                Attachments = CountAttachments(item),
+                Attachments = ComObjects.TryCount(() => ((dynamic)item).Attachments),
             };
-        }
-
-        private static int? CountAttachments(object item)
-        {
-            object? attachments = null;
-            try
-            {
-                attachments = ((dynamic)item).Attachments;
-                return (int)((dynamic)attachments!).Count;
-            }
-            catch (Exception ex) when (ComObjects.IsRefusal(ex))
-            {
-                return null;
-            }
-            finally
-            {
-                ComObjects.Release(attachments);
-            }
         }
 
         /// <summary>How many recipients of each kind, or null when Outlook would not say it of all of them.</summary>

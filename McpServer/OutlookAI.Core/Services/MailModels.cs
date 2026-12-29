@@ -785,7 +785,7 @@ namespace OutlookAI.Core.Services
         /// <summary>Cached Exchange Mode state; false = server-only.</summary>
         public bool? IsCachedExchange { get; set; }
 
-        /// <summary>Raw OlExchangeStoreType (0 primary, 1 additional/delegate, 2 public folders, 3 not Exchange).</summary>
+        /// <summary>What kind of store it is, one of <see cref="Com.StoreTypes"/>.</summary>
         public int? ExchangeStoreType { get; set; }
 
         /// <summary>True for a store Outlook reads from its server and does not keep on this PC, as an Online Archive - invisible to local search (D22/D25). Never a data file.</summary>

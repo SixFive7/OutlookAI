@@ -2854,7 +2854,10 @@ published under the MIT License and stay under it.
   each kept a copy. Since S6, Core declares each Win32 call once: the audit log's opening of its
   file and the attachment writer's of a folder or a file were one declaration written twice, as were
   the session registry's and the start observer's closing of a handle, and the audit log declared
-  the current process's id beside the one the add-in's window calls declare.
+  the current process's id beside the one the add-in's window calls declare. The kinds of store
+  Outlook names - the user's own mailbox, another person's, public folders, a data file - were bare
+  numbers in nine files and constants in six more: they are one table, `StoreTypes`. How many a list
+  of Outlook's holds, where Outlook may refuse to say, is read by one `ComObjects.TryCount`.
 
 - ♻️ **The live tests end and restart Outlook through one shared helper.**
   The compose measurement's stop in `LiveComposeProbe`, whose `Application.Quit()` from a client

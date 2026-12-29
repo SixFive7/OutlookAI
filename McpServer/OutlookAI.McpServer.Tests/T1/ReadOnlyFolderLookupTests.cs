@@ -1863,7 +1863,7 @@ public sealed class ReadOnlyFolderLookupTests
         /// </summary>
         internal static FakeStore MeasuredTierPst()
         {
-            FakeStore store = new FakeStore(TierStore, SpecialFolders.OlNotExchange);
+            FakeStore store = new FakeStore(TierStore, StoreTypes.NotExchange);
             store.AddSpecial(SpecialFolders.OlFolderDeletedItems, "Deleted Items");
             store.AddSpecial(SpecialFolders.OlFolderInbox, "Inbox");
             store.AddSpecial(SpecialFolders.OlFolderOutbox, "Outbox");
@@ -1880,7 +1880,7 @@ public sealed class ReadOnlyFolderLookupTests
         /// <summary>A data file that is no account's delivery store: Deleted Items and nothing else special.</summary>
         internal static FakeStore NonDeliveryPst()
         {
-            FakeStore store = new FakeStore("Outlook Data File", SpecialFolders.OlNotExchange);
+            FakeStore store = new FakeStore("Outlook Data File", StoreTypes.NotExchange);
             store.AddSpecial(SpecialFolders.OlFolderDeletedItems, "Deleted Items");
             store.AddPlain("Search Folders");
             return store;
@@ -1889,7 +1889,7 @@ public sealed class ReadOnlyFolderLookupTests
         /// <summary>A data file with no special folder at all - not even Deleted Items.</summary>
         internal static FakeStore WithoutSpecialFolders()
         {
-            FakeStore store = new FakeStore("Bare Data File", SpecialFolders.OlNotExchange);
+            FakeStore store = new FakeStore("Bare Data File", StoreTypes.NotExchange);
             store.AddPlain("Search Folders");
             return store;
         }

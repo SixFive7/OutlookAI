@@ -1402,7 +1402,7 @@ namespace OutlookAI.Core.Com
         /// Total item count across every store's Outbox (the S7 quit-when-safe count -
         /// graceful tooling and the lifecycle tests refuse to close/quit Outlook while
         /// anything is pending). Stores without an Outbox (delegate caches, data files) are
-        /// skipped; returns -1 when the walk itself failed (callers treat unknown as unsafe).
+        /// skipped; returns -1 when the walk or a count failed (callers treat unknown as unsafe).
         /// The Outbox is looked up with <see cref="SpecialFolders.Resolve"/>, so a store that
         /// has none is never given one by being counted (Q84).
         /// </summary>
@@ -1428,7 +1428,6 @@ namespace OutlookAI.Core.Com
 
                         object store = slot.Store!;
                         object? outbox = null;
-                        object? items = null;
                         try
                         {
                             string? storeId = TryGetString(() => (string?)((dynamic)store).StoreID);
@@ -1439,16 +1438,17 @@ namespace OutlookAI.Core.Com
                                 continue;
                             }
 
-                            items = ((dynamic)outbox!).Items;
-                            total += (int)((dynamic)items!).Count;
-                        }
-                        catch (Exception ex) when (IsRefusal(ex))
-                        {
-                            // Store without an Outbox (delegate cache) - fine.
+                            object found = outbox!;
+                            int? count = ComObjects.TryCount(() => ((dynamic)found).Items);
+                            if (count == null)
+                            {
+                                return -1;
+                            }
+
+                            total += count.Value;
                         }
                         finally
                         {
-                            Release(items);
                             Release(outbox);
                         }
                     }
@@ -1788,7 +1788,7 @@ namespace OutlookAI.Core.Com
                                 filePath = null;
                             }
 
-                            bool mayBeExchange = exchangeType != OlNotExchange;
+                            bool mayBeExchange = exchangeType != StoreTypes.NotExchange;
                             string? mappingSignature = mayBeExchange ? TryGetPropertyBinaryHex(store, MappingSignatureSchema) : null;
                             string? profileSection = mayBeExchange ? TryGetPropertyBinaryHex(store, ExchangeProfileSectionSchema) : null;
 
@@ -1858,7 +1858,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static bool ReadsTopFolder(int? exchangeStoreType, bool? isCachedExchange, int? connectionMode)
         {
-            bool uncachedExchange = exchangeStoreType.HasValue && exchangeStoreType.Value != OlNotExchange && isCachedExchange != true;
+            bool uncachedExchange = exchangeStoreType.HasValue && exchangeStoreType.Value != StoreTypes.NotExchange && isCachedExchange != true;
             bool disconnected = connectionMode.HasValue && connectionMode.Value >= 100 && connectionMode.Value <= 400;
             return !(uncachedExchange && disconnected);
         }
@@ -2655,7 +2655,7 @@ namespace OutlookAI.Core.Com
                                     ResolveDefaultFolder(special, folderId, out folder);
                                 if (folderKind == DraftsFolderKind
                                     && (resolution == DefaultFolderResolution.Absent
-                                        || (resolution == DefaultFolderResolution.Unreadable && entry.ExchangeStoreType is 1 or 2)))
+                                        || (resolution == DefaultFolderResolution.Unreadable && entry.ExchangeStoreType is StoreTypes.DelegateMailbox or StoreTypes.PublicFolders)))
                                 {
                                     tally.DraftsNotRead.Remove(storeId);
                                 }
@@ -3002,7 +3002,7 @@ namespace OutlookAI.Core.Com
                         tally.FoldersToReadWhole[wholeEntryId!] = folderKind;
 
                         // The folder is the top of the mailbox, so the walk has to come by Drafts.
-                        if (folderKind == DraftsFolderKind && includeSubfolders && complete && segments.Count == 0 && special.ExchangeStoreType is not (1 or 2))
+                        if (folderKind == DraftsFolderKind && includeSubfolders && complete && segments.Count == 0 && special.ExchangeStoreType is not (StoreTypes.DelegateMailbox or StoreTypes.PublicFolders))
                         {
                             tally.DraftsNotRead.Add(storeId);
                         }
@@ -3610,25 +3610,6 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>STA-side: a fresh <c>Explorers.Count</c>, or -1 when it cannot be read.</summary>
-        private static int CountExplorers(object app)
-        {
-            object? explorers = null;
-            try
-            {
-                explorers = ((dynamic)app).Explorers;
-                return (int)((dynamic)explorers!).Count;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return -1;
-            }
-            finally
-            {
-                Release(explorers);
-            }
-        }
-
         /// <summary>STA-side: the top folder of the store <paramref name="folder"/> is in, or null. Creates nothing.</summary>
         private static object? TryGetStoreRootFolder(object folder)
         {
@@ -3705,7 +3686,7 @@ namespace OutlookAI.Core.Com
                     // when it had to open the window on another folder, it is navigated back here.
                     explorer = ComposeSurface.AddShowMeExplorer(
                         f => ((dynamic)collection).Add(f, 0), // 0 = olFolderDisplayNormal
-                        () => CountExplorers((object)app),
+                        () => ComObjects.TryCount(() => app.Explorers) ?? -1,
                         target,
                         () => TryGetStoreRootFolder(target),
                         out bool rerouted,
@@ -7008,7 +6989,7 @@ namespace OutlookAI.Core.Com
         private void LoadWordUnseen(ref object? draft, string entryId, string? storeId)
         {
             object? held = draft;
-            bool opened = CountExplorers((object)_application!) > 0 && ComposeSurface.LoadWordUnseen(
+            bool opened = ComObjects.TryCount(() => ((dynamic)_application!).Explorers) > 0 && ComposeSurface.LoadWordUnseen(
                 EditorGate(),
                 () =>
                 {
@@ -8905,20 +8886,8 @@ namespace OutlookAI.Core.Com
             bool? isRead = ComObjects.TryGetValue(() => !(bool)item.UnRead);
             long? size = ComObjects.TryGetValue(() => (int)item.Size);
 
-            bool? hasAttachments = null;
-            object? attachments = null;
-            try
-            {
-                attachments = item.Attachments;
-                hasAttachments = (int)((dynamic)attachments!).Count > 0;
-            }
-            catch (Exception ex) when (IsRefusal(ex))
-            {
-            }
-            finally
-            {
-                Release(attachments);
-            }
+            int? attachmentCount = ComObjects.TryCount(() => item.Attachments);
+            bool? hasAttachments = attachmentCount.HasValue ? attachmentCount > 0 : null;
 
             string? storeName = storeNameHint;
             string? storeId = storeIdHint;
@@ -9222,9 +9191,6 @@ namespace OutlookAI.Core.Com
 
             return TryGetString(() => (string?)item.SenderEmailAddress);
         }
-
-        /// <summary>OlExchangeStoreType.olNotExchange - a PST or any other non-Exchange store.</summary>
-        private const int OlNotExchange = 3;
 
         /// <summary>PR_MAPPING_SIGNATURE (PT_BINARY 0x0FF8).</summary>
         private const string MappingSignatureSchema = "http://schemas.microsoft.com/mapi/proptag/0x0FF80102";

@@ -198,7 +198,7 @@ namespace OutlookAI.Core.Services
                     List<MailboxToJudge> mailboxesInScope = DescribeMailboxes(
                         listing, open, map, counts, scope, folder, windowsSearch,
                         () => foldersMs.HasValue ? foldersMs.Value - (int)clock.ElapsedMilliseconds : (int?)null);
-                    IReadOnlyList<string> sharedNames = open.Where(s => s.ExchangeStoreType == 1).Select(s => s.DisplayName).ToList();
+                    IReadOnlyList<string> sharedNames = open.Where(s => s.ExchangeStoreType == StoreTypes.DelegateMailbox).Select(s => s.DisplayName).ToList();
                     mailboxesInScope.ForEach(m => m.SharedMailboxes = sharedNames);
                     outlook = new OutlookSide(indexStores, mailboxesInScope);
                 }
@@ -597,7 +597,7 @@ namespace OutlookAI.Core.Services
         private static void FindInIndex(MailboxToJudge mailbox, ComStoreDetail store, StoreIndexMap? map, IndexFolderCounts counts)
         {
             StoreIndexMatch? match = MatchOf(store, map);
-            mailbox.FiledAs = store.ExchangeStoreType == 1 ? store.DisplayName : null;
+            mailbox.FiledAs = store.ExchangeStoreType == StoreTypes.DelegateMailbox ? store.DisplayName : null;
             mailbox.IndexStore = match?.Root;
             if (match == null || match.Root != null)
             {
@@ -639,7 +639,7 @@ namespace OutlookAI.Core.Services
             Func<int?> timeLeftMs)
         {
             ComConnectionModes connection = _gateway.Run(s => s.ReadConnectionModes());
-            bool anyExchange = listing.Any(d => d.OpenFailure == null && d.ExchangeStoreType != 3);
+            bool anyExchange = listing.Any(d => d.OpenFailure == null && d.ExchangeStoreType != StoreTypes.NotExchange);
             MailboxOfflinePeriods? periods = anyExchange ? ReadOfflinePeriods(RunningProfile()) : null;
             OfflinePeriodHistory? history = periods == null ? null : PeriodHistory();
             List<MailboxToJudge> mailboxes = new List<MailboxToJudge>();
@@ -649,8 +649,8 @@ namespace OutlookAI.Core.Services
                 MailboxFacts facts = new MailboxFacts
                 {
                     Opened = store.OpenFailure == null,
-                    IsExchange = store.ExchangeStoreType.HasValue ? store.ExchangeStoreType.Value != 3 : (bool?)null,
-                    IsShared = store.ExchangeStoreType == 1,
+                    IsExchange = store.ExchangeStoreType.HasValue ? store.ExchangeStoreType.Value != StoreTypes.NotExchange : (bool?)null,
+                    IsShared = store.ExchangeStoreType == StoreTypes.DelegateMailbox,
                     IsCached = store.IsCachedExchange,
                     IsServerCopy = connection.IsServerCopy(store.StoreId),
                 };

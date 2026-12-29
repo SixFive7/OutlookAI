@@ -149,11 +149,6 @@ namespace OutlookAI.Core.Com
             internal const int OlContact = 40;
             internal const int OlDistributionList = 69;
 
-            /// <summary><c>OlExchangeStoreType</c>: the user's own mailbox, another person's opened beside it, and public folders.</summary>
-            private const int OwnMailbox = 0;
-            private const int DelegateMailbox = 1;
-            private const int PublicFolders = 2;
-
             private const string AddressProperty = "http://schemas.microsoft.com/mapi/id/{00062004-0000-0000-C000-000000000046}/";
             private const string CommonProperty = "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/";
 
@@ -238,7 +233,7 @@ namespace OutlookAI.Core.Com
                     {
                         list.AddNotRead(StoreOpenFailures.Describe(entry.OpenFailure));
                     }
-                    else if (entry.ExchangeStoreType == PublicFolders)
+                    else if (entry.ExchangeStoreType == StoreTypes.PublicFolders)
                     {
                         list.AddNotRead("public folders are read only when their folder is given by id");
                     }
@@ -339,11 +334,11 @@ namespace OutlookAI.Core.Com
             {
                 switch (storeType)
                 {
-                    case OwnMailbox:
-                    case OlNotExchange:
+                    case StoreTypes.OwnMailbox:
+                    case StoreTypes.NotExchange:
                         return false;
-                    case DelegateMailbox:
-                    case PublicFolders:
+                    case StoreTypes.DelegateMailbox:
+                    case StoreTypes.PublicFolders:
                         return true;
                     default:
                         return !_deliversInto(storeId, storeDisplayName);

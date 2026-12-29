@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using OutlookAI.Core.Com;
 using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.IndexSearch
@@ -70,7 +71,7 @@ namespace OutlookAI.Core.IndexSearch
             string? secondViewOf = null,
             IReadOnlyList<string>? sharedNames = null)
         {
-            SharedNames = sharedNames ?? (exchangeStoreType == 1 ? new[] { displayName } : Array.Empty<string>());
+            SharedNames = sharedNames ?? (exchangeStoreType == StoreTypes.DelegateMailbox ? new[] { displayName } : Array.Empty<string>());
             SecondViewOf = string.IsNullOrEmpty(secondViewOf) ? null : secondViewOf;
             StoreEntryId = storeEntryId;
             StoreId = storeId;
@@ -85,7 +86,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary><c>Store.DisplayName</c> - the name every tool takes and reports.</summary>
         public string DisplayName { get; }
 
-        /// <summary>Raw OlExchangeStoreType: 0 primary, 1 delegate, 2 public folders, 3 not Exchange, 4 additional.</summary>
+        /// <summary>What kind of store it is, one of <see cref="StoreTypes"/>.</summary>
         public int? ExchangeStoreType { get; }
 
         /// <summary>The hashes Microsoft's algorithm can give this store (<see cref="StoreHash.Candidates"/>).</summary>
@@ -121,7 +122,7 @@ namespace OutlookAI.Core.IndexSearch
                     names.Add(OwnName);
                 }
 
-                if (ExchangeStoreType != 3 && !NameUnreadable)
+                if (ExchangeStoreType != StoreTypes.NotExchange && !NameUnreadable)
                 {
                     names.Add(DisplayName);
                 }
@@ -155,7 +156,7 @@ namespace OutlookAI.Core.IndexSearch
         /// Whether what the index makes the store's hash of was read: a mapping signature for an Exchange mailbox, and its ID
         /// for any other store. Without it a store that is tied to nothing may still be in the index.
         /// </summary>
-        internal bool HashIsKnown => ExchangeStoreType == 2 || ExchangeStoreType == 3
+        internal bool HashIsKnown => ExchangeStoreType == StoreTypes.PublicFolders || ExchangeStoreType == StoreTypes.NotExchange
             ? Candidates.Count > 0
             : Candidates.Any(c => c.Input == StoreHashInput.ProfileMappingSignature || c.Input == StoreHashInput.MappingSignature);
 
@@ -166,7 +167,7 @@ namespace OutlookAI.Core.IndexSearch
         /// unmeasured" for an IMAP or Outlook.com <c>.ost</c>.
         /// </summary>
         public bool IsPstFile =>
-            ExchangeStoreType == 3
+            ExchangeStoreType == StoreTypes.NotExchange
             && FilePath != null
             && FilePath.EndsWith(".pst", StringComparison.OrdinalIgnoreCase);
     }
@@ -356,7 +357,7 @@ namespace OutlookAI.Core.IndexSearch
             var claims = new List<(int Store, int Root, StoreHashInput Input)>();
             for (int s = 0; s < stores.Count; s++)
             {
-                if (stores[s].ExchangeStoreType == 1 || stores[s].SecondViewOf != null)
+                if (stores[s].ExchangeStoreType == StoreTypes.DelegateMailbox || stores[s].SecondViewOf != null)
                 {
                     continue;
                 }
@@ -418,7 +419,7 @@ namespace OutlookAI.Core.IndexSearch
                 return new StoreIndexMatch(store, null, StoreIndexMatchKind.SecondView, null, null);
             }
 
-            return store.ExchangeStoreType == 1
+            return store.ExchangeStoreType == StoreTypes.DelegateMailbox
                 ? new StoreIndexMatch(store, null, StoreIndexMatchKind.Delegate, null, null)
                 : new StoreIndexMatch(store, null, StoreIndexMatchKind.None, null, DescribeUntied(store, roots));
         }
@@ -524,11 +525,11 @@ namespace OutlookAI.Core.IndexSearch
                 }
             }
 
-            if (store.ExchangeStoreType == 2)
+            if (store.ExchangeStoreType == StoreTypes.PublicFolders)
             {
                 parts.Add("under which name and hash the index files public folders was not measured");
             }
-            else if (store.ExchangeStoreType == 3)
+            else if (store.ExchangeStoreType == StoreTypes.NotExchange)
             {
                 if (!store.IsPstFile)
                 {

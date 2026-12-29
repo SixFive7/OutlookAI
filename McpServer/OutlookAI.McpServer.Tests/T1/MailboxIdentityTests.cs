@@ -1,3 +1,4 @@
+using OutlookAI.Core.Com;
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 
@@ -103,7 +104,7 @@ public sealed class MailboxIdentityTests
     [Fact]
     public void AHubEntryThatIsADelegateEntry_IsRefused()
     {
-        MailboxIdentityReport report = LiveMailboxIdentity.Judge(Measured(hubEntryType: LiveMailboxIdentity.DelegateEntry), Hub, Watched, Bystanders);
+        MailboxIdentityReport report = LiveMailboxIdentity.Judge(Measured(hubEntryType: StoreTypes.DelegateMailbox), Hub, Watched, Bystanders);
 
         Assert.Contains("is a delegate entry", report.Refusal ?? string.Empty, StringComparison.Ordinal);
     }

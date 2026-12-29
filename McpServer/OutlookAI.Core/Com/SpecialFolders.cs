@@ -253,9 +253,6 @@ namespace OutlookAI.Core.Com
         /// <summary><c>olFolderJunk</c>.</summary>
         public const int OlFolderJunk = 23;
 
-        /// <summary><c>OlExchangeStoreType.olNotExchange</c>: "the store is not an Exchange store".</summary>
-        public const int OlNotExchange = 3;
-
         /// <summary>PR_VALID_FOLDER_MASK (0x35DF, PT_LONG) on the store object.</summary>
         public const string ValidFolderMaskSchema = "http://schemas.microsoft.com/mapi/proptag/0x35DF0003";
 
@@ -313,7 +310,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public static bool IsExchangeStore(int? exchangeStoreType)
         {
-            return exchangeStoreType.HasValue && exchangeStoreType.Value != OlNotExchange;
+            return exchangeStoreType.HasValue && exchangeStoreType.Value != StoreTypes.NotExchange;
         }
 
         /// <summary>The PR_VALID_FOLDER_MASK bit that proves a folder exists, or null for a folder the mask does not cover.</summary>
@@ -1066,7 +1063,7 @@ namespace OutlookAI.Core.Com
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _storeId = storeId;
             _exchangeStoreTypeRead = provenOnly;
-            _exchangeStoreType = provenOnly ? SpecialFolders.OlNotExchange : (int?)null;
+            _exchangeStoreType = provenOnly ? StoreTypes.NotExchange : (int?)null;
         }
 
         /// <inheritdoc />
