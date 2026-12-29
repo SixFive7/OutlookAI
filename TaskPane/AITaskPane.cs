@@ -476,7 +476,7 @@ namespace OutlookAI.TaskPane
 
             // New buttons start with the Designer's light-mode look, so they need the current
             // palette before they are ever painted.
-            ApplyThemeToButtons(grpQuickActions);
+            ThemeService.Paint(grpQuickActions);
             LayoutPane();
             if (_isProcessing)
                 SetUIEnabled(false);
@@ -1752,44 +1752,7 @@ namespace OutlookAI.TaskPane
             if (lblStatus.Visible)
                 lblStatus.ForeColor = _lastStatusError ? ThemeService.StatusError : ThemeService.StatusSuccess;
 
-            foreach (var grp in new[] { grpQuickActions, grpInstruction })
-            {
-                grp.ForeColor = ThemeService.Text;
-            }
-
-            foreach (var txt in new[] { txtPrompt })
-            {
-                txt.BackColor = ThemeService.TextBoxBackground;
-                txt.ForeColor = ThemeService.Text;
-            }
-
-            ApplyThemeToButtons(this);
-        }
-
-        private void ApplyThemeToButtons(Control parent)
-        {
-            foreach (Control ctrl in parent.Controls)
-            {
-                if (ctrl is Button btn)
-                {
-                    if (ThemeService.IsDarkMode)
-                    {
-                        btn.FlatStyle = FlatStyle.Flat;
-                        btn.FlatAppearance.BorderColor = ThemeService.Border;
-                        btn.BackColor = ThemeService.ButtonFace;
-                        btn.ForeColor = ThemeService.ButtonText;
-                    }
-                    else
-                    {
-                        // Restore the native visual-styled light appearance (Designer default).
-                        btn.FlatStyle = FlatStyle.Standard;
-                        btn.UseVisualStyleBackColor = true;
-                        btn.ForeColor = ThemeService.ButtonText;
-                    }
-                }
-                if (ctrl.HasChildren)
-                    ApplyThemeToButtons(ctrl);
-            }
+            ThemeService.Paint(this);
         }
 
         private void ShowStatus(string message, bool isError)

@@ -23,6 +23,7 @@ public sealed class LivePanePictureTests
 {
     private const string OfficeSettings = @"Software\Microsoft\Office\16.0\Common";
     private const string ThemeValue = "UI Theme";
+    private const string ThemeOfAnIdentity = @"\Settings\1186\{00000000-0000-0000-0000-000000000000}";
     private const string Instruction = "Thank them for the quote and ask if week 12 works too.";
 
     private readonly LiveQ149Fixture _fixture;
@@ -48,30 +49,24 @@ public sealed class LivePanePictureTests
             return;
         }
 
+        // Nothing is put back: the guest goes back to its checkpoint after the run, and only this test runs in it.
         using RegistryKey office = Registry.CurrentUser.CreateSubKey(OfficeSettings);
-        object? before = office.GetValue(ThemeValue);
-        try
+        using RegistryKey identities = office.CreateSubKey(@"Roaming\Identities");
+        // 0 is Office's own default, Colorful, and 4 its dark theme.
+        foreach ((string name, int theme) in new[] { ("light", 0), ("dark", 4) })
         {
-            // 0 is Office's own default, Colorful, and 4 its dark theme.
-            foreach ((string name, int theme) in new[] { ("light", 0), ("dark", 4) })
+            _fixture.ReleaseService();
+            LiveComposeProbe.StopOutlook(Run.Settings, Run.Log);
+            // As it starts, Office takes the theme from the setting of who is signed in and writes ThemeValue from it.
+            foreach (string identity in identities.GetSubKeyNames().Append("Anonymous"))
             {
-                _fixture.ReleaseService();
-                LiveComposeProbe.StopOutlook(Run.Settings, Run.Log);
-                office.SetValue(ThemeValue, theme, RegistryValueKind.DWord);
-                LiveComposeProbe.EnsureWindowedOutlook(Run.Settings, Run.Log);
-                Take(name);
+                using RegistryKey setting = identities.CreateSubKey(identity + ThemeOfAnIdentity);
+                setting.SetValue("Data", BitConverter.GetBytes(theme), RegistryValueKind.Binary);
             }
-        }
-        finally
-        {
-            if (before == null)
-            {
-                office.DeleteValue(ThemeValue, throwOnMissingValue: false);
-            }
-            else
-            {
-                office.SetValue(ThemeValue, before);
-            }
+
+            LiveComposeProbe.EnsureWindowedOutlook(Run.Settings, Run.Log);
+            office.SetValue(ThemeValue, theme, RegistryValueKind.DWord); // the add-in reads this one, and follows it at once
+            Take(name);
         }
     }
 

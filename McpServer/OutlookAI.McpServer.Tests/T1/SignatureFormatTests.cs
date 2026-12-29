@@ -217,6 +217,8 @@ public sealed class SignatureFormatTests
     [InlineData("Jan&rsquo;s", "Jan\u2019s")]
     [InlineData("Hi &#128512;!", "Hi \U0001F600!")]
     [InlineData("Hi &#x1F600;!", "Hi \U0001F600!")]
+    [InlineData("Jan&#146;s &#x96; Co", "Jan\u2019s \u2013 Co")]
+    [InlineData("Jan &AMP; Co", "Jan & Co")]
     [InlineData("Hi \U0001F600!", "Hi \U0001F600!")]
     public void HtmlReplace_KnowsEveryNameAndNumberOfALetter(string spelled, string find)
     {

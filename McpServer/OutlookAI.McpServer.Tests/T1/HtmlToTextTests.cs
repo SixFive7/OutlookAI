@@ -107,6 +107,8 @@ public sealed class HtmlToTextTests
     [Theory]
     [InlineData("&unknown;")]
     [InlineData("&EACUTE;")] // a name counts as it is written: &Eacute; and &eacute; are two letters
+    [InlineData("&NBSP;")]
+    [InlineData("&Amp;")]
     [InlineData("caf&eacute")] // and with its semicolon
     [InlineData("&;")]
     [InlineData("&#;")]
@@ -115,6 +117,30 @@ public sealed class HtmlToTextTests
     public void WhatNamesNoLetter_StaysAsItIsWritten(string html)
     {
         Assert.Equal(html, HtmlToText.Convert(html));
+    }
+
+    [Theory]
+    [InlineData("&#128;", "\u20AC")]
+    [InlineData("it&#146;s &#147;so&#148;", "it\u2019s \u201Cso\u201D")]
+    [InlineData("a &#150; b &#151; c&#133;", "a \u2013 b \u2014 c\u2026")]
+    [InlineData("&#149; one", "\u2022 one")]
+    [InlineData("&#x8A;koda &#X9c;uvre", "\u0160koda \u0153uvre")]
+    [InlineData("&#153; &#0159;", "\u2122 \u0178")]
+    [InlineData("&#129;&#141;&#143;&#144;&#157;", "\u0081\u008D\u008F\u0090\u009D")] // the five that windows-1252 leaves empty
+    [InlineData("&#127;&#161;", "\u007F\u00A1")] // the numbers around them are HTML's own
+    public void ANumberOfWindows1252_IsTheLetterABrowserShows(string html, string letters)
+    {
+        Assert.Equal(letters, HtmlToText.Convert(html));
+    }
+
+    [Theory]
+    [InlineData("Jan &AMP; Co", "Jan & Co")]
+    [InlineData("&LT;Jan&GT;", "<Jan>")]
+    [InlineData("&QUOT;Co&QUOT;", "\"Co\"")]
+    [InlineData("&COPY; 2026 &REG;", "\u00A9 2026 \u00AE")]
+    public void TheSixNamesThatHtmlHasInCapitalsToo_AreRead(string html, string letters)
+    {
+        Assert.Equal(letters, HtmlToText.Convert(html));
     }
 
     [Fact]
