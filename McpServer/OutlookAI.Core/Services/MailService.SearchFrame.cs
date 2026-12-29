@@ -133,13 +133,16 @@ namespace OutlookAI.Core.Services
             /// <summary>The hits among the mail read from Outlook.</summary>
             internal List<ComMailBrief> NewMail { get; set; } = new List<ComMailBrief>();
 
+            /// <summary>All mail that was read from Outlook: an entry of the index can be of one that is not among <see cref="NewMail"/>.</summary>
+            internal IReadOnlyList<ComMailBrief> ReadFromOutlook { get; set; } = Array.Empty<ComMailBrief>();
+
             /// <summary>How many of <see cref="NewMailCheck.WithAttachments"/> the index has not read.</summary>
             internal int NewMailWithAttachments { get; set; }
 
             /// <summary>
             /// What the answer says of mail in the mailboxes searched that it does not cover: a sentence for each with
-            /// <see cref="MailboxStanding.MissingSetAside"/> and for each with <see cref="MailboxToJudge.StillComing"/>, and one for
-            /// <see cref="MailboxToJudge.SyncIssues"/>.
+            /// <see cref="MailboxStanding.MissingSetAside"/> and for each with <see cref="MailboxToJudge.StillComing"/>, one for
+            /// <see cref="MailboxToJudge.SyncIssues"/> and one for <see cref="SearchJudgement.PublicFolders"/>.
             /// </summary>
             internal List<string> StandingApart { get; set; } = new List<string>();
 
@@ -369,12 +372,17 @@ namespace OutlookAI.Core.Services
         {
             bool FromOutlook(ComMailBrief mail) => !leftOut.IsOut(mail.StoreId) && !drafts.Held.Contains(mail.EntryId);
             List<ComMailBrief> hits = newMail?.Matching.Where(FromOutlook).ToList() ?? new List<ComMailBrief>();
+
+            // The check read those in "Not searchable", and that did not say whether they match.
+            long SetAside(MailboxStanding m) => m.MissingSetAside
+                + (newMail?.Doubtful.Count(d => !alsoInTheIndex.Contains(d.EntryId) && StandsApart(m, d.FolderEntryId)) ?? 0);
             return new ProvenSearch
             {
                 Index = found,
                 Sweep = newMail?.Info,
                 ByTheIndex = standing,
                 NewMail = hits,
+                ReadFromOutlook = newMail?.Seen ?? new List<ComMailBrief>(),
                 AsTheyWere = drafts.AsTheyWere,
                 WaitingInDoubt = newMail?.Doubtful.Where(m => WaitsToBeSent(m) && FromOutlook(m)).ToList() ?? new List<ComMailBrief>(),
                 WaitingNotRead = WaitingMailNotRead(asked, newMail),

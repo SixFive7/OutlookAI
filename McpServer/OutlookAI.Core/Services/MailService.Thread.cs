@@ -114,7 +114,8 @@ namespace OutlookAI.Core.Services
 
             string? notOnThisPc = GoThrough(request, proven);
 
-            IReadOnlyList<ComMailBrief> added = FreshMerge.SelectFreshOnly(walked.Concat(cameIn).ToList(), indexed, DedupeToleranceSeconds, out _);
+            IReadOnlyList<ComMailBrief> added = FreshMerge.SelectFreshOnly(
+                walked.Concat(cameIn).ToList(), indexed, DedupeToleranceSeconds, out _, proven.ReadFromOutlook);
             live.MembersAdded = added.Count(walked.Contains);
 
             // proven.AsTheyWere is not passed on: an edit gives a mail new words and no other conversation. The newest survive

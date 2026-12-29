@@ -68,6 +68,20 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Equal(new[] { "live", "index" }, service.Search(Request()).Hits.Select(h => h.Source));
     }
 
+    /// <summary>The index finds the first by the text of its attachment, which Outlook does not give. That hit is not the second mail.</summary>
+    [Fact]
+    public void AHitOfANewMailThatDoesNotMatchByItself_IsNotTakenForAnotherOfThatSubject()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Mail first = world.Put(inbox, "alarm", Noon, attachments: true);
+        world.Index(inbox, first);
+        inbox.AttachmentsInIndex.Add(new AttachmentText(first, "log.txt", "document"));
+        world.Put(inbox, "alarm", Noon.AddSeconds(8), body: "an invoice was not paid");
+        using MailService service = world.Service();
+
+        Assert.Equal(new[] { ("live", null), ("index", "log.txt") }, service.Search(Request()).Hits.Select(h => (h.Source, h.AttachmentFileName)));
+    }
+
     [Fact]
     public void ASearchOfOneFolder_AsksNothingAboutTheOthers_AndAnswersWhereTheMailboxCannot()
     {
