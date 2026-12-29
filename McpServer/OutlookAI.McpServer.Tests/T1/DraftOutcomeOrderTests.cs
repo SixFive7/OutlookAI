@@ -24,7 +24,7 @@ public sealed class DraftOutcomeOrderTests
 
     private static readonly string[] DraftOrder =
     {
-        "kind", "id", "sourceEntryId", "entryId", "store", "folder", "account", "accountResolved", "subject", "signatureInjected", "signature", "signatureSource", "signatureReason", "signatureProfile", "signatureSuggestion", "signatureSuggestionReason", "signatureApplied", "signatureError", "displayed", "conversationId", "recipients", "recipientsTruncated", "recipientsTotal", "unresolvedRecipients", "unresolvedRecipientsTruncated", "unresolvedRecipientsTotal", "unresolvedRecipientsAdvice", "conversationTopicPreserved", "importance", "readReceiptRequested", "bodyFormat", "bodyPlacement", "composeSurfacePromoted", "composeSurfaceError", "composeSurfaceAdvice", "htmlAdjustments", "attachments", "attachmentsTotalBytes", "attachmentsRequested", "attachmentsFailed",
+        "kind", "id", "sourceEntryId", "entryId", "store", "folder", "account", "accountResolved", "subject", "signatureInjected", "signature", "signatureSource", "signatureReason", "signatureProfile", "signatureSuggestion", "signatureSuggestionReason", "signatureApplied", "signatureError", "displayed", "conversationId", "recipients", "recipientsTruncated", "recipientsTotal", "unresolvedRecipients", "unresolvedRecipientsTruncated", "unresolvedRecipientsTotal", "unresolvedRecipientsAdvice", "conversationTopicPreserved", "importance", "readReceiptRequested", "bodyFormat", "bodyPlacement", "composeSurfacePromoted", "composeSurfaceError", "composeSurfaceAdvice", "htmlAdjustments", "attachments", "attachmentsTotalBytes", "attachmentsRequested",
     };
 
     private static readonly string[] UpdateOrder =
@@ -57,7 +57,7 @@ public sealed class DraftOutcomeOrderTests
     {
         // The 154 rule: no field of the base is declared again in either result.
         string[] shared = typeof(DraftOutcomeBase).GetProperties().Select(p => p.Name).ToArray();
-        Assert.Equal(28, shared.Length);
+        Assert.Equal(27, shared.Length);
         foreach (Type result in new[] { typeof(DraftOutcome), typeof(UpdateDraftOutcome) })
         {
             string[] own = result.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)

@@ -4629,7 +4629,7 @@ namespace OutlookAI.Core.Com
                     // From here on a draft is in the mailbox: the compose saves it first, then re-opens it.
                     draftMayExist = true;
                     (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
-                        ComposeReopened(ref mail, deliveryStoreId, body, signature, justDerived: false);
+                        ComposeReopened(ref mail, deliveryStoreId, body, signature, justDerived: false, out DraftBefore before);
                     draft = mail!;
                     draft.Subject = subject;
                     List<string> unresolved = new List<string>();
@@ -4640,8 +4640,8 @@ namespace OutlookAI.Core.Com
 
                     // Attachments AFTER the composition closed the inspector (D46/C3):
                     // adding a file re-renders the item, and the Word edits must already
-                    // be committed by then. A file Outlook refuses is named in the result
-                    // rather than losing the draft.
+                    // be committed by then. A file Outlook refuses is named by the read-back
+                    // below, rather than losing the draft.
                     (_, List<string> failedToAttach) = AddAttachmentsToDraft((object)draft, options?.AttachmentPaths);
                     draft.Save();
 
@@ -4663,6 +4663,22 @@ namespace OutlookAI.Core.Com
                     if (moved)
                     {
                         capturedSavedEntryId = TryGetString(() => (string?)((dynamic)mail!).EntryID) ?? capturedSavedEntryId;
+                    }
+
+                    // Read back before anybody sees it: a draft that is not what was asked is an error, never shown as done.
+                    capturedError = ReadBack(ref mail, capturedSavedEntryId, TryGetItemStoreId(mail!) ?? deliveryStoreId, new DraftExpectation
+                    {
+                        Text = CharactersOf(body),
+                        Signature = wordPlaced && (signatureInjected || overrideApplied),
+                        Subject = subject,
+                        Recipients = before.CountsWith(
+                            toRecipients.Count, options?.CcRecipients?.Count ?? 0, options?.BccRecipients?.Count ?? 0),
+                        Attachments = options?.AttachmentPaths?.Count ?? 0,
+                        RefusedFiles = failedToAttach,
+                    });
+                    if (capturedError != null)
+                    {
+                        return null;
                     }
 
                     if (display)
@@ -4700,8 +4716,7 @@ namespace OutlookAI.Core.Com
                         attachments: SnapshotAttachments(mail!),
                         composeSurfacePromoted: surfacePromoted,
                         composeSurfaceError: wordPlaced ? null : overrideError ?? ComErrorTokens.NoWordEditor,
-                        signatureOutcome: signatureOutcome,
-                        attachmentsFailed: failedToAttach);
+                        signatureOutcome: signatureOutcome);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -4860,7 +4875,7 @@ namespace OutlookAI.Core.Com
                     // From here on a draft may be in the mailbox: the compose saves it.
                     draftMayExist = true;
                     (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
-                        ComposeReopened(ref mail, null, body, signature, justDerived: true);
+                        ComposeReopened(ref mail, null, body, signature, justDerived: true, out DraftBefore before);
                     draft = mail!;
                     List<string> unresolved = new List<string>();
                     if (kind == ComDerivedDraftKind.Forward)
@@ -4877,12 +4892,16 @@ namespace OutlookAI.Core.Com
                     // stays in the source's thread (MailTitle): the child index Reply()/Forward()
                     // produced and the SOURCE topic are written back before Save().
                     bool? topicPreserved = null;
-                    if (!string.IsNullOrWhiteSpace(options?.SubjectOverride))
+                    string? subjectToWrite = string.IsNullOrWhiteSpace(options?.SubjectOverride)
+                        ? SubjectChangedWhileComposing(before, draft)
+                        : options!.SubjectOverride;
+                    if (subjectToWrite != null)
                     {
                         string? sourceTopic = TryGetString(() => (string?)sourceItem.ConversationTopic)
                             ?? TryGetPropertyString(sourceItem, MailTitle.ConversationTopicProperty);
                         string? childIndex = TryGetString(() => (string?)draft.ConversationIndex);
-                        topicPreserved = MailTitle.Set((object)draft, options!.SubjectOverride!, sourceTopic, childIndex, answers: true);
+                        bool? kept = MailTitle.Set((object)draft, subjectToWrite, sourceTopic, childIndex, answers: true);
+                        topicPreserved = string.IsNullOrWhiteSpace(options?.SubjectOverride) ? null : kept;
                     }
 
                     // Attachments AFTER the composition closed the inspector (D46/C3).
@@ -4929,6 +4948,25 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
+                    // Read back before anybody sees it, as in TryCreateNewDraft; the quoted mail is looked for too.
+                    capturedError = ReadBack(ref mail, capturedSavedEntryId, TryGetItemStoreId(mail!) ?? sourceStoreIdActual, new DraftExpectation
+                    {
+                        Text = CharactersOf(body),
+                        Signature = wordPlaced && (signatureInjected || overrideApplied),
+                        Quote = before.Everything,
+                        Subject = subjectToWrite ?? before.Subject,
+                        Recipients = before.CountsWith(
+                            kind == ComDerivedDraftKind.Forward ? toRecipients.Count : 0,
+                            options?.CcRecipients?.Count ?? 0,
+                            options?.BccRecipients?.Count ?? 0),
+                        Attachments = options?.AttachmentPaths?.Count ?? 0,
+                        RefusedFiles = failedToAttach,
+                    });
+                    if (capturedError != null)
+                    {
+                        return null;
+                    }
+
                     if (display)
                     {
                         object draftToShow = mail!;
@@ -4965,8 +5003,7 @@ namespace OutlookAI.Core.Com
                         SnapshotAttachments(mail!),
                         composeSurfacePromoted: surfacePromoted,
                         composeSurfaceError: wordPlaced ? null : overrideError ?? ComErrorTokens.NoWordEditor,
-                        signatureOutcome: signatureOutcome,
-                        attachmentsFailed: failedToAttach);
+                        signatureOutcome: signatureOutcome);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -6673,8 +6710,26 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
+                    // A draft the person has open is changed in his window, through the mail in it, and the window stays open.
+                    object? inWindow = OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow);
+                    if (inWindow != null)
+                    {
+                        Release(item);
+                        item = inWindow;
+                    }
+
                     List<string> changed = new List<string>();
                     List<string> unresolved = new List<string>();
+
+                    if (openWindow == IntPtr.Zero && (body != null || signatureOverride != null))
+                    {
+                        LoadWordUnseen(ref item, entryIdHex, storeId);
+                    }
+
+                    // What the draft holds now, for the read-back at the end.
+                    DraftBefore before = DraftBefore.Read(item!);
+                    DraftExpectation expected = new DraftExpectation();
+                    DraftAsOpened? opened = null;
                     bool bodyReplaced = false;
                     bool wordPlaced = false;
                     bool overrideApplied = false;
@@ -6739,7 +6794,7 @@ namespace OutlookAI.Core.Com
                         (bool ok, string? composeError) = ReviseHeldDocument(
                             item!, body, toInsert, measureSignatureInjection: false, out _, out _, signatureIsAccountDefault: false, out _,
                             removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), justDerived: false,
-                            out bool saveStarted, out objects);
+                            before, out opened, out bool saveStarted, out objects);
                         if (!ok)
                         {
                             capturedError = RevisionFailure(saveStarted, composeError ?? "BodyReplaceFailed");
@@ -6769,12 +6824,37 @@ namespace OutlookAI.Core.Com
                             signatureOutcome = ComSignatureOutcome.From(
                                 signature, toInsert?.Name, signature.RemoveExisting ? signatureRemoved : (bool?)null);
                         }
+
+                        // Without a new text the old one has to be there still, without a new signature the old one, and the
+                        // quoted mail always.
+                        expected = DraftExpectation.OfAnUpdate(
+                            bodyReplaced ? CharactersOf(body!) : null, toInsert != null, signature?.RemoveExisting == true, before, opened!,
+                            objects);
                     }
 
                     // Re-open AFTER the inspector committed: this instance carries the Word
-                    // edits, so saving it cannot undo them.
-                    fresh = OpenItem(entryIdHex, storeId);
+                    // edits, so saving it cannot undo them. The mail in an open window has them itself.
+                    if (inWindow != null)
+                    {
+                        fresh = item;
+                        item = null;
+                    }
+                    else
+                    {
+                        fresh = OpenItem(entryIdHex, storeId);
+                    }
+
                     dynamic draft = fresh!;
+                    if (inWindow != null || opened?.OnScreen == true)
+                    {
+                        if (!wordPlaced)
+                        {
+                            // A name typed in the window's To line is a recipient once the mail is saved.
+                            draft.Save();
+                        }
+
+                        before.TakeHeadOf(fresh!);
+                    }
 
                     // Attachments: ADDITIONS FIRST, then removals, and both from a plan
                     // computed against what the draft carries right now.
@@ -6837,7 +6917,8 @@ namespace OutlookAI.Core.Com
                     // index and topic, and a new mail keeps nothing of its earlier title
                     // (MailTitle).
                     bool? topicPreserved = null;
-                    if (subject != null)
+                    string? subjectToWrite = subject ?? SubjectChangedWhileComposing(before, draft);
+                    if (subjectToWrite != null)
                     {
                         // On a REPEAT the live values are worthless: if the interrupted
                         // attempt got as far as assigning Subject, Outlook has already
@@ -6851,8 +6932,12 @@ namespace OutlookAI.Core.Com
                         string? currentIndex = ComDraftUpdateResume.ThreadIndexFor(
                             resume, TryGetString(() => (string?)draft.ConversationIndex));
 
-                        topicPreserved = MailTitle.Set((object)draft, subject, currentTopic, currentIndex);
-                        changed.Add("subject");
+                        bool? kept = MailTitle.Set((object)draft, subjectToWrite, currentTopic, currentIndex);
+                        if (subject != null)
+                        {
+                            topicPreserved = kept;
+                            changed.Add("subject");
+                        }
                     }
 
                     // Plain item properties.
@@ -6882,18 +6967,42 @@ namespace OutlookAI.Core.Com
 
                     draft.Save();
 
+                    expected.Subject = subjectToWrite ?? before.Subject;
+                    expected.Recipients = before.CountsReplacing(toRecipients?.Count, ccRecipients?.Count, bccRecipients?.Count);
+                    expected.Attachments = added.Count;
+                    capturedError = ReadBack(ref fresh, entryIdHex, storeId, expected);
+                    if (capturedError != null)
+                    {
+                        return null;
+                    }
+
                     bool displayed = false;
                     if (display)
                     {
+                        object draftToShow = fresh!;
                         try
                         {
-                            OpenedWindows.Open(() => draft.Display());
-                            displayed = true;
+                            if (openWindow == IntPtr.Zero)
+                            {
+                                displayed = OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
+                            }
+                            else
+                            {
+                                if (NativeWindows.IsIconic(openWindow))
+                                {
+                                    _ = NativeWindows.ShowWindow(openWindow, NativeWindows.SW_RESTORE);
+                                }
+
+                                OpenedWindows.Raise(() => ((dynamic)draftToShow).Display());
+                            }
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
                         {
                         }
                     }
+
+                    // The window he had open is there all along, also when he did not want it brought forward.
+                    displayed |= openWindow != IntPtr.Zero && NativeWindows.IsWindowVisible(openWindow);
 
                     int imagesDropped = 0;
                     if (countImages)
@@ -7209,16 +7318,21 @@ namespace OutlookAI.Core.Com
         {
             bool saysSoItself = error == "SignatureFileMissing" || error == "NoInspector" || error == ComErrorTokens.EditNotKept
                 || ComErrorTokens.TryRead(error, ComErrorTokens.NoWordEditor, out _)
-                || ComErrorTokens.TryRead(error, ComErrorTokens.ActivateFailed, out _);
-            return saveStarted || saysSoItself ? error : ComErrorTokens.With(ComErrorTokens.RevisionNotSaved, error);
+                || ComErrorTokens.TryRead(error, ComErrorTokens.ActivateFailed, out _)
+                || ComErrorTokens.TryRead(error, ComErrorTokens.PartNotInEditor, out _);
+
+            // The editor's own mail could not be had, which is asked before every save.
+            bool saved = saveStarted && !error.StartsWith("NoCurrentItem", StringComparison.Ordinal);
+            return saved || saysSoItself ? error : ComErrorTokens.With(ComErrorTokens.RevisionNotSaved, error);
         }
 
         /// <summary>
         /// The held-Inspector revision every compose goes through (update_draft, and the creators by
         /// <see cref="ComposeReopened"/>): acquire the inspector ONCE, have its Word editor by the route
-        /// <see cref="ComposeSurface.ObtainWordEditor"/> decides (Q208 B), mark the quoted mail of a plain-text or
-        /// rich-text draft where Outlook marked none (<see cref="AddIn.UnmarkedQuote"/>; <paramref name="justDerived"/>: a
-        /// reply or forward Outlook has just made, with nothing of the person's in it yet), optionally swap the signature
+        /// <see cref="ComposeSurface.ObtainWordEditor"/> decides (Q208 B), mark a quoted mail and a signature Outlook
+        /// marked nothing at (<see cref="UnmarkedQuote"/>, <see cref="UnmarkedSignature"/>; <paramref name="justDerived"/>: a
+        /// reply or forward Outlook has just made, with nothing of the person's in it yet), refuse an update whose
+        /// document still does not show where one of them is (<see cref="DraftBefore.NotShownIn"/>), optionally swap the signature
         /// region, optionally REPLACE the draft region with the new body, then commit the way that route
         /// was measured to keep the edit - the open mail changed and <c>Close(olSave)</c> (direct), or
         /// <c>CurrentItem.Save()</c> and <c>Close(olDiscard)</c> (promoted) - and open the draft again to see
@@ -7226,9 +7340,9 @@ namespace OutlookAI.Core.Com
         /// inspector with <c>olDiscard</c> so a half-written document never reaches the
         /// item, and reports the error instead of falling back to an appending splice.
         /// <para>
-        /// The one inspector that is not closed then is the window a person has the draft open in, while its document is
-        /// as it was: what they typed since it was last saved is nowhere else. Such a window is looked into before
-        /// anything in it changes, so that a body the draft refuses is refused there.
+        /// The one inspector that is never closed is the window a person has the draft open in: the edit is one step that his
+        /// Ctrl+Z takes back, the mail in the window is saved, and the window stays. After a failure that step is taken back
+        /// here, because what he typed since the draft was last saved is nowhere else.
         /// </para>
         /// <para>
         /// <b>That guarantee holds only while this process lives.</b> It is a
@@ -7253,6 +7367,8 @@ namespace OutlookAI.Core.Com
             out bool promotedWindowless,
             DraftEditorGate editorGate,
             bool justDerived,
+            DraftBefore? stored,
+            out DraftAsOpened? opened,
             out bool saveStarted,
             out DraftWriteReport objects)
         {
@@ -7263,13 +7379,15 @@ namespace OutlookAI.Core.Com
             accountDefaultApplied = false;
             signatureRemoved = false;
             promotedWindowless = false;
+            opened = null;
             dynamic draft = draftObject;
             object? inspector = null;
             object? document = null;
             string? error = null;
             bool flushed = false;
             bool openOnScreen = false;
-            bool changed = false;
+            bool wrote = false;
+            bool takenBack = false;
             string? storedBefore = null;
             string wordBefore = string.Empty;
             string wordAfter = string.Empty;
@@ -7316,15 +7434,9 @@ namespace OutlookAI.Core.Com
                     return (false, "NoInspector");
                 }
 
-                openOnScreen = AddIn.NativeWindows.IsWindowVisible(AddIn.NativeWindows.WindowOf(inspector));
-                if (openOnScreen && body != null)
-                {
-                    error = WhyAnOpenWindowRefuses(inspector!, body);
-                    if (error != null)
-                    {
-                        return (false, error);
-                    }
-                }
+                // The window the person has the draft open in, when there is one (OpenDraftWindow). Only an update can meet
+                // one: nobody has seen a draft its creator is still writing.
+                openOnScreen = stored != null && NativeWindows.IsWindowVisible(NativeWindows.WindowOf(inspector));
 
                 if (measureSignatureInjection)
                 {
@@ -7349,7 +7461,12 @@ namespace OutlookAI.Core.Com
                 //    window and hides it again - the one moment a window can show - and commits the old way.
                 // The per-user registry records the promotion, so every OutlookAI process of the user reads directly
                 // after it, and makes the decision under its lock (ComposeSurface.ObtainWordEditor).
-                document = ComposeSurface.ObtainWordEditor(inspector!, editorGate, out route, out bool windowless, out string? editorError);
+                //  - IN THE WINDOW A PERSON HAS IT OPEN IN: read, and nothing more. A promotion activates, which would take the
+                //    keyboard to that window, and it is for a window nobody has open.
+                bool windowless = false;
+                document = openOnScreen
+                    ? ComposeSurface.ReadEditorDirectly(inspector!, out string? editorError)
+                    : ComposeSurface.ObtainWordEditor(inspector!, editorGate, out route, out windowless, out editorError);
                 if (document == null)
                 {
                     error = editorError ?? ComErrorTokens.NoWordEditor;
@@ -7365,7 +7482,8 @@ namespace OutlookAI.Core.Com
                 // Outlook marks no quoted mail in a plain-text draft, and without a mark all of it counts as the text that is
                 // replaced below. A mail that was written in Outlook brings Outlook's marks along in its HTML, which are not
                 // the draft's. In a reply or forward Outlook has just made, all there is is the quoted mail; in a saved draft
-                // the person's text stands above it, so only the line Outlook puts above a quote tells. Before the first write.
+                // the person's text stands above it, so only the line Outlook puts above a quote tells, and a signature is
+                // known by its words. Before the first write.
                 if (error == null && justDerived)
                 {
                     _ = UnmarkedQuote.MarkWhatIsThere(document!);
@@ -7373,72 +7491,57 @@ namespace OutlookAI.Core.Com
                 else if (error == null && DraftFormat.Of(draftObject) is DraftFormat.Plain or DraftFormat.RichText)
                 {
                     _ = UnmarkedQuote.MarkFromItsHeader(document!);
+                    _ = UnmarkedSignature.Mark(document!, UnmarkedSignature.ReadInstalled());
                 }
 
-                if (error == null && removeSignature)
+                if (error == null && stored != null)
                 {
-                    changed = true;
+                    // An update keeps what it does not replace: this is what that was, for the read-back after the save and for
+                    // an update that fails, which has to have left it all.
+                    opened = DraftAsOpened.Read(document!, openOnScreen);
 
-                    // signature="none" (Q157 (a)): the _MailAutoSig region goes - on update_draft the draft's
-                    // own, on a new draft whatever Outlook injected itself.
-                    (bool removedOk, bool removed, string? removeError) = ComposeDocument.RemoveSignature(document!);
-                    signatureRemoved = removed;
-                    error = removedOk ? null : removeError ?? "SignatureRemoveFailed";
-                }
-
-                if (error == null && signatureOverride != null)
-                {
-                    changed = true;
-                    (bool sigOk, string? sigError) = ComposeDocument.ApplySignature(document!, signatureOverride.FilePath);
-                    error = sigOk ? null : sigError ?? "SignatureInsertFailed";
-                    accountDefaultApplied = sigOk && signatureIsAccountDefault;
-                }
-
-                if (error == null && body != null)
-                {
-                    // replaceWholeDocumentWhenNoBoundary: an update must clear the PREVIOUS
-                    // body even when the draft carries neither a signature nor a quoted
-                    // original to bound the region.
-                    (bool bodyOk, string? bodyError) = body.LeavesText
-                        ? ComposeDocument.TakeOutOfDraft(document!, body.Options, out objects)
-                        : body.IsHtml
-                        ? ComposeDocument.WriteDraftHtml(document!, body.Html, replaceToEndWhenNoBoundary: true, body.Options, out objects)
-                        : ComposeDocument.WriteDraftText(
-                            document!, body.Text, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true, body.Options, out objects);
-                    error = bodyOk ? null : bodyError ?? "BodyInsertFailed";
-                    changed |= bodyOk || objects.PartlyChanged;
+                    // A part that is not marked is still there, and the writing below would take its place.
+                    string? notShown = stored.NotShownIn(opened);
+                    error = notShown == null ? null : ComErrorTokens.With(ComErrorTokens.PartNotInEditor, notShown);
                 }
 
                 if (error == null)
                 {
-                    changed = true;
-
-                    // D47, belt to the create-path braces: any picture still LINKED in this
-                    // document (an older draft, or a signature just re-inserted by the
-                    // override above) is embedded now, so this re-render is the last one
-                    // that could drop it.
-                    _ = ComposeDocument.EmbedLinkedPictures(document!);
-                    wordAfter = ComposeDocument.ReadWholeText(document!);
+                    wrote = true;
+                    object written = document!;
+                    ComSignatureOverride? signature = signatureOverride;
+                    (error, signatureRemoved, accountDefaultApplied, objects) = openOnScreen
+                        ? AsOneStep(written, () => WriteInto(written, body, signature, signatureIsAccountDefault, removeSignature), out takenBack)
+                        : WriteInto(written, body, signature, signatureIsAccountDefault, removeSignature);
+                    wordAfter = ComposeDocument.ReadWholeText(written);
+                    if (error == null && opened != null && body != null)
+                    {
+                        opened.TextAfter = DraftAsOpened.Read(written, openOnScreen).TextAsStored;
+                    }
                 }
 
-                if (error == null && route == DraftEditorRoute.Direct)
+                if (error == null && openOnScreen)
+                {
+                    // His window stays open, so there is no close to commit with: the mail in it is saved.
+                    error = DraftEdit.MarkChanged(inspector!);
+                    if (error == null)
+                    {
+                        saveStarted = true;
+                        error = DraftEdit.Save(inspector!);
+                        flushed = error == null;
+                    }
+                }
+                else if (error == null && route == DraftEditorRoute.Direct)
                 {
                     // ⚠ THE DIRECT ROUTE'S COMMIT: Close(olSave), which keeps the edit only because the inspector's own
                     // item was changed first (DraftEdit.MarkChanged). Without that the same close keeps nothing (B2,
                     // 0 of 40), and neither does CurrentItem.Save() on an inspector never activated (B1, W6: 0 of 100).
-                    try
+                    error = DraftEdit.MarkChanged(inspector!);
+                    if (error == null)
                     {
-                        error = DraftEdit.MarkChanged(inspector!);
-                        if (error == null)
-                        {
-                            saveStarted = true;
-                            ((dynamic)inspector!).Close(ComposeSurface.OlSave);
-                            flushed = true;
-                        }
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        error = DescribeComFailure(ex);
+                        saveStarted = true;
+                        ((dynamic)inspector!).Close(ComposeSurface.OlSave);
+                        flushed = true;
                     }
                 }
                 else if (error == null)
@@ -7453,30 +7556,9 @@ namespace OutlookAI.Core.Com
                     // olDiscard on purpose: the save already happened, and a second
                     // save-on-close would re-render the document from the item (the D37
                     // footgun) for no gain. Every promoted draft of W6 and W7 committed this way.
-                    object? currentItem = null;
-                    try
-                    {
-                        currentItem = ((dynamic)inspector!).CurrentItem;
-                        if (currentItem != null)
-                        {
-                            saveStarted = true;
-                            ((dynamic)currentItem!).Save();
-                            flushed = true;
-                        }
-                        else
-                        {
-                            error = "NoCurrentItem";
-                        }
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        error = DescribeComFailure(ex);
-                    }
-                    finally
-                    {
-                        Release(currentItem);
-                    }
-
+                    saveStarted = true;
+                    error = DraftEdit.Save(inspector!);
+                    flushed = error == null;
                     if (flushed)
                     {
                         try
@@ -7489,7 +7571,7 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                if (flushed && !DraftEdit.WasKept(wordBefore, wordAfter, storedBefore, ReadStoredText(draftObject)))
+                if (flushed && !openOnScreen && !DraftEdit.WasKept(wordBefore, wordAfter, storedBefore, ReadStoredText(draftObject)))
                 {
                     if (route == DraftEditorRoute.Direct)
                     {
@@ -7499,18 +7581,18 @@ namespace OutlookAI.Core.Com
                     return (false, ComErrorTokens.EditNotKept);
                 }
 
-                return (flushed, flushed || !(openOnScreen && changed) ? error : error + OpenWindowLost);
+                return (flushed, flushed ? error : error + AsLeft(document!, wrote && openOnScreen && !takenBack ? opened : null));
             }
             catch (Exception ex) when (!flushed && IsComCallFailure(ex))
             {
                 // Only while nothing is saved: past that, the one step left is reading the draft back, and when that fails
                 // nobody knows whether the text is in it. The caller then answers with an error; "not placed" would have a
                 // creator put the text in a second time.
-                return (false, DescribeComFailure(ex) + (openOnScreen && changed ? OpenWindowLost : string.Empty));
+                return (false, DescribeComFailure(ex) + AsLeft(document!, wrote && openOnScreen && !takenBack ? opened : null));
             }
             finally
             {
-                if (!flushed && inspector != null && !(openOnScreen && !changed))
+                if (!flushed && inspector != null && !openOnScreen)
                 {
                     // Discard, never save: the draft must survive a failed revision
                     // untouched rather than half-rewritten. (On the success path the
@@ -7535,31 +7617,122 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>What a failed revision adds when it had to close the window the draft was open in, changed halfway.</summary>
-        private const string OpenWindowLost =
-            "; the draft was open in a window, which had to be closed, without what was typed there since it was last saved";
+        /// <summary>
+        /// <paramref name="write"/> (<see cref="WriteInto"/>) in a window the person has open: all of it is one step there, for
+        /// his Ctrl+Z, and it is taken back whole when a part of it is refused (<paramref name="takenBack"/>).
+        /// </summary>
+        private static (string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects) AsOneStep(
+            object document,
+            Func<(string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects)> write,
+            out bool takenBack)
+        {
+            (string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects) written = default;
+            OneUndoStep.Outcome step = OneUndoStep.Run(document, "OutlookAI", () =>
+            {
+                written = write();
+                if (written.Error != null)
+                {
+                    throw new DraftWriteException(written.Error);
+                }
+            });
+            takenBack = step.Error != null && !step.PartlyChanged;
+            return (step.Error, written.SignatureRemoved, written.AccountDefaultApplied, written.Objects ?? DraftWriteReport.Nothing);
+        }
 
         /// <summary>
-        /// Why the draft in the open window of <paramref name="inspector"/> would refuse <paramref name="body"/>, or null when it
-        /// would not or its editor does not answer, which the revision itself then meets. It only reads.
+        /// Everything a revision writes in the draft's document, in this order: the signature that goes, the one that comes,
+        /// the text around what the draft holds, or, without one, only what is to go of that. Whether a signature went, whether
+        /// the account's default came and what became of the draft's objects is said with it.
         /// </summary>
-        private static string? WhyAnOpenWindowRefuses(object inspector, ComDraftBody body)
+        private static (string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects) WriteInto(
+            object document,
+            ComDraftBody? body,
+            ComSignatureOverride? signature,
+            bool signatureIsAccountDefault,
+            bool removeSignature)
         {
-            object? document = null;
-            try
+            bool removed = false;
+            DraftWriteReport objects = DraftWriteReport.Nothing;
+            if (removeSignature)
             {
-                document = ((dynamic)inspector).WordEditor;
-                return document == null ? null : ComposeDocument.WhyRefused(document, body.Options);
+                // signature="none" (Q157 (a)): the _MailAutoSig region goes - on update_draft the draft's
+                // own, on a new draft whatever Outlook injected itself.
+                (bool removedOk, bool wasThere, string? removeError) = ComposeDocument.RemoveSignature(document);
+                removed = wasThere;
+                if (!removedOk)
+                {
+                    return (removeError ?? "SignatureRemoveFailed", removed, false, objects);
+                }
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+
+            if (signature != null)
             {
-                return null;
+                (bool sigOk, string? sigError) = ComposeDocument.ApplySignature(document, signature.FilePath);
+                if (!sigOk)
+                {
+                    return (sigError ?? "SignatureInsertFailed", removed, false, objects);
+                }
             }
-            finally
+
+            bool defaultApplied = signature != null && signatureIsAccountDefault;
+            if (body != null)
             {
-                Release(document);
+                // replaceWholeDocumentWhenNoBoundary: an update must clear the PREVIOUS
+                // body even when the draft carries neither a signature nor a quoted
+                // original to bound the region.
+                (bool bodyOk, string? bodyError) = body.LeavesText
+                    ? ComposeDocument.TakeOutOfDraft(document, body.Options, out objects)
+                    : body.IsHtml
+                    ? ComposeDocument.WriteDraftHtml(document, body.Html, replaceToEndWhenNoBoundary: true, body.Options, out objects)
+                    : ComposeDocument.WriteDraftText(
+                        document, body.Text, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true, body.Options, out objects);
+                if (!bodyOk)
+                {
+                    return (bodyError ?? "BodyInsertFailed", removed, defaultApplied, objects);
+                }
+            }
+
+            // D47, belt to the create-path braces: any picture still LINKED in this
+            // document (an older draft, or a signature just re-inserted by the
+            // override above) is embedded now, so this re-render is the last one
+            // that could drop it.
+            _ = ComposeDocument.EmbedLinkedPictures(document);
+            return (null, removed, defaultApplied, objects);
+        }
+
+        /// <summary>
+        /// Before the first text is written in an Outlook that shows no window: Word loaded through <paramref name="draft"/>
+        /// with nothing shown (<see cref="ComposeSurface.LoadWordUnseen"/>), and the draft opened again from the mailbox. Nothing
+        /// here holds the draft while it has the page. Not without an Explorer, a pin or a window: Outlook would end with the
+        /// close of its only inspector, before the text is in.
+        /// </summary>
+        private void LoadWordUnseen(ref object? draft, string entryId, string? storeId)
+        {
+            object? held = draft;
+            bool opened = CountExplorers((object)_application!) > 0 && ComposeSurface.LoadWordUnseen(
+                EditorGate(),
+                () =>
+                {
+                    Release(held);
+                    held = null;
+                    return OpenItem(entryId, storeId);
+                });
+            draft = held;
+            if (opened)
+            {
+                draft = OpenItem(entryId, storeId);
             }
         }
+
+        /// <summary>
+        /// Takes back what a failed revision wrote in the window that held <paramref name="opened"/>, null when nothing is
+        /// left there of it, and returns what the failure adds when that did not work.
+        /// </summary>
+        private static string AsLeft(object document, DraftAsOpened? opened) =>
+            opened == null || OpenDraftWindow.PutBack(document, opened) ? string.Empty : NotPutBack;
+
+        private const string NotPutBack =
+            "; the draft is open in a window, which now shows a part of the change; none of it is saved";
 
         /// <summary>The text of <paramref name="item"/>'s saved draft, from the item opened again by its EntryID - never from the held object.</summary>
         private string? ReadStoredText(object item)
@@ -8172,7 +8345,8 @@ namespace OutlookAI.Core.Com
             string? storeId,
             ComDraftBody body,
             AddIn.SignatureDecision signature,
-            bool justDerived)
+            bool justDerived,
+            out DraftBefore before)
         {
             dynamic created = mail!;
             created.Save();
@@ -8195,6 +8369,7 @@ namespace OutlookAI.Core.Com
             {
                 // No id came back, or it did not open: the body still goes in - by the HTML splice, on the
                 // object as it stands, and never through an inspector on it.
+                before = DraftBefore.Read(mail!);
                 ComposeByHtmlSplice(created, body);
                 return (false, 0, 0, false, "DraftNotReopenable", false, false,
                     ComSignatureOutcome.From(signature, null));
@@ -8202,7 +8377,9 @@ namespace OutlookAI.Core.Com
 
             Release(mail);
             mail = reopened;
+            LoadWordUnseen(ref mail, entryId!, reopenStoreId);
             dynamic draft = mail!;
+            before = DraftBefore.Read(mail!);
 
             // The signature DecideSignature chose: the agent's, or the effective default. Outlook would
             // inject a default only into a compose inspector on the creator's object - the inspector this
@@ -8215,8 +8392,8 @@ namespace OutlookAI.Core.Com
             (bool placed, string? error) = ReviseHeldDocument(
                 mail!, body, toInsert, measureSignatureInjection: true,
                 out long textBefore, out long textAfter, signatureIsAccountDefault: signature.IsDefault, out bool defaultApplied,
-                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), justDerived,
-                out bool _, out DraftWriteReport _);
+                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), justDerived, stored: null,
+                out DraftAsOpened? _, out bool _, out DraftWriteReport _);
             if (!placed)
             {
                 // The fallback the in-place compose had: the agent's text is not lost because the editor
@@ -8286,6 +8463,70 @@ namespace OutlookAI.Core.Com
                 Release(account);
                 Release(store);
                 Release(parent);
+            }
+        }
+
+        /// <summary>The characters a draft's own text has to have when it is read back.</summary>
+        private static string CharactersOf(ComDraftBody body)
+        {
+            // What a text calls the draft's own pictures and tables by is not written.
+            return body.IsHtml ? DraftCharacters.OfHtml(body.Html)
+                : DraftCharacters.Of(body.Options.ReadsTokens ? ObjectTokens.Any.Replace(body.Text, string.Empty) : body.Text);
+        }
+
+        /// <summary>
+        /// The subject to write back when it changed while the text was written - keys a person typed in Outlook went into
+        /// the hidden mail - or null when it is as it was.
+        /// </summary>
+        private static string? SubjectChangedWhileComposing(DraftBefore before, object draft)
+        {
+            string? now = TryGetString(() => (string?)((dynamic)draft).Subject);
+            return before.Subject == null || now == null || string.Equals(before.Subject, now, StringComparison.Ordinal)
+                ? null
+                : before.Subject;
+        }
+
+        /// <summary>The pauses before a draft that read back differently is read again, in milliseconds.</summary>
+        private static readonly int[] ReadBackPauses = { 250, 500, 1000 };
+
+        /// <summary>
+        /// Opens a draft again from the mailbox after its last save and compares it with what was asked
+        /// (<see cref="DraftReadBack"/>; question 223 (a)): null when it is that, else <see cref="ComErrorTokens.DraftNotAsAsked"/>
+        /// with the parts that differ. The object the draft was written through is released first, so that nothing it still
+        /// held in memory is read in the mailbox's place, and <paramref name="draft"/> is the one opened again. An Outlook that
+        /// is still starting gives empty answers for a moment, so a difference is read three times more, over 1.75
+        /// seconds, before it counts. A draft that cannot be opened again by then fails as every call after its save does.
+        /// </summary>
+        private string? ReadBack(ref object? draft, string? entryId, string? storeId, DraftExpectation expected)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                bool last = attempt == ReadBackPauses.Length;
+                try
+                {
+                    if (entryId != null)
+                    {
+                        Release(draft);
+                        draft = null;
+                        draft = OpenItem(entryId, storeId);
+                    }
+
+                    IReadOnlyList<string> parts = DraftReadBack.Differences(expected, DraftBefore.ReadStored(draft!));
+                    if (parts.Count == 0)
+                    {
+                        return null;
+                    }
+
+                    if (last)
+                    {
+                        return ComErrorTokens.With(ComErrorTokens.DraftNotAsAsked, DraftReadBack.Write(parts, expected.RefusedFiles));
+                    }
+                }
+                catch (Exception ex) when (!last && IsComCallFailure(ex))
+                {
+                }
+
+                PumpedStaRunner.PumpedWait(ReadBackPauses[attempt]);
             }
         }
 
@@ -10902,7 +11143,7 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        private static string? TryGetString(Func<string?> getter)
+        internal static string? TryGetString(Func<string?> getter)
         {
             try
             {

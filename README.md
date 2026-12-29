@@ -333,6 +333,10 @@ When an agent needs Outlook and it is not running, the server starts it **withou
 
 **What a recipient without Outlook gets.** A draft leaves as an ordinary mail, with its formatting and the picture of its signature in place (101 of 101 drafts read as they left on Office LTSC 2024, and the same on Office LTSC 2021). The exception is a reply to a mail that somebody sent as Outlook rich text, or a forward of one: it can leave as plain text with an attachment `winmail.dat`, exactly as it does when you make it by hand in Outlook.
 
+**If you type in Outlook itself while an agent makes a draft**, the keys of up to a second go into the hidden draft instead of where you were typing. OutlookAI takes them out of the draft's recipients and subject again and checks its text, so the draft is right, but what you were typing misses them. Your keys in any other program are not touched.
+
+**Every draft is read back.** After saving a draft, or a change to one, OutlookAI opens it again from your mailbox and compares it with what was asked: the text, the signature, the quoted mail, the subject, the recipients and the attachments. If something differs, your assistant gets an error that names it, and the draft is not opened as if it were finished.
+
 How the lifetime behaves:
 
 - **While any agent session is connected**, the window-less Outlook keeps running.

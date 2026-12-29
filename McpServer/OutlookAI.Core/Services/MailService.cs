@@ -4068,8 +4068,9 @@ namespace OutlookAI.Core.Services
                 // Drafts where discard_draft - which can only reach ids this registry holds -
                 // was structurally unable to touch it. Registering an id for a draft that
                 // then succeeded costs nothing: the success path registers the same id again.
-                _draftRegistry.Register(savedEntryId);
-                return r ?? throw BuildDraftCreationFailure(error, account, savedEntryId);
+                RegisterWritten(savedEntryId, draftBody);
+                return r ?? throw DraftNotAsAsked.OfACreatedDraft("new_draft", error, savedEntryId)
+                    ?? BuildDraftCreationFailure(error, account, savedEntryId);
             });
 
             RegisterWritten(created.Draft.EntryId, draftBody);
@@ -4201,7 +4202,7 @@ namespace OutlookAI.Core.Services
                 requestReadReceipt,
                 bodyHtml,
                 attachments);
-            string op = replyAll ? "replyall_draft" : "reply_draft";
+            string op = DerivedOperation(replyAll ? ComDerivedDraftKind.ReplyAll : ComDerivedDraftKind.Reply);
             RegisterWritten(created.Draft.EntryId, draftBody);
             AuditDraft(op, created, requestedAccount: null, sourceEntryId, draftBody, files);
             return ToDraftOutcome(replyAll ? "replyall" : "reply", created, hitId, sourceEntryId, draftBody, htmlAdjustments, files);
@@ -4281,7 +4282,7 @@ namespace OutlookAI.Core.Services
                 ComDraftCreateResult? r = s.TryCreateDerivedDraft(
                     entryId, storeId, kind, toList, draftBody, display, signatureOverride, options,
                     out string? savedEntryId, out string? error);
-                _draftRegistry.Register(savedEntryId);
+                RegisterWritten(savedEntryId, draftBody);
                 if (ShouldSearchOtherStores(storeId, r != null, error))
                 {
                     // Direct EntryID without a known store: retry across stores (same
@@ -4309,7 +4310,7 @@ namespace OutlookAI.Core.Services
                         // Every attempt registers its own saved draft. The loop stops at the
                         // first store that opened the item, so at most one orphan is possible
                         // now - but "at most one" is still one, and it is reachable.
-                        _draftRegistry.Register(savedEntryId);
+                        RegisterWritten(savedEntryId, draftBody);
                         if (!KeepSearchingStores(r != null, error))
                         {
                             // A store that opened the item and then failed answers the
@@ -4320,7 +4321,8 @@ namespace OutlookAI.Core.Services
                     }
                 }
 
-                return r ?? throw BuildDerivedDraftFailure(error, savedEntryId);
+                return r ?? throw DraftNotAsAsked.OfACreatedDraft(DerivedOperation(kind), error, savedEntryId)
+                    ?? BuildDerivedDraftFailure(error, savedEntryId);
             });
 
             return (hitId, entryId, created, draftBody, htmlAdjustments, files);
@@ -4624,9 +4626,6 @@ namespace OutlookAI.Core.Services
                     ("attachmentBytes", attachments.Count > 0
                         ? DraftAttachments.TotalBytes(attachments).ToString(CultureInfo.InvariantCulture)
                         : null),
-                    ("attachmentsFailed", created.AttachmentsFailed.Count > 0
-                        ? created.AttachmentsFailed.Count.ToString(CultureInfo.InvariantCulture)
-                        : null),
                     ("entryId", created.Draft.EntryId),
                     ("store", created.Draft.StoreDisplayName),
                     ("account", created.Draft.SendUsingAccountSmtp ?? requestedAccount),
@@ -4647,9 +4646,7 @@ namespace OutlookAI.Core.Services
                     ("bodyFormat", body.FormatName),
                     ("displayed", created.Displayed ? "true" : "false"),
                     ("recipients", created.Draft.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("unresolvedRecipients", created.UnresolvedRecipients.Count > 0
-                        ? created.UnresolvedRecipients.Count.ToString(CultureInfo.InvariantCulture)
-                        : null),
+                    ("unresolvedRecipients", CountOrNothing(created.UnresolvedRecipients.Count)),
                     ("conversationTopicPreserved", created.ConversationTopicPreserved?.ToString().ToLowerInvariant()),
                     ("movedToDrafts", created.MovedToDrafts ? "true" : "false"),
                     ("initialFolder", created.InitialSaveFolderName),
@@ -4662,6 +4659,23 @@ namespace OutlookAI.Core.Services
                     "The draft was created (EntryID " + created.Draft.EntryId
                     + ") but the audit line could not be written: " + ex.Message, ex);
             }
+        }
+
+        /// <summary>A count for the log, or null - and so no field - when there is none.</summary>
+        private static string? CountOrNothing(int count)
+        {
+            return count > 0 ? count.ToString(CultureInfo.InvariantCulture) : null;
+        }
+
+        /// <summary>The tool that makes a draft of this kind, as the log names it.</summary>
+        private static string DerivedOperation(ComDerivedDraftKind kind)
+        {
+            return kind switch
+            {
+                ComDerivedDraftKind.Forward => "forward_draft",
+                ComDerivedDraftKind.ReplyAll => "replyall_draft",
+                _ => "reply_draft",
+            };
         }
 
         private DraftOutcome ToDraftOutcome(
@@ -4688,7 +4702,6 @@ namespace OutlookAI.Core.Services
                     ? attachmentViews.Sum(a => a.SizeBytes ?? 0)
                     : (long?)null,
                 AttachmentsRequested = attachments.Count > 0 ? attachments.Count : (int?)null,
-                AttachmentsFailed = created.AttachmentsFailed.Count > 0 ? created.AttachmentsFailed : null,
                 Kind = kind,
                 Id = hitId,
                 SourceEntryId = sourceEntryId,
@@ -4941,7 +4954,8 @@ namespace OutlookAI.Core.Services
                     }
 
                     lastComError = error;
-                    return r ?? throw BuildDraftRefusal("update_draft", error, entryId);
+                    return r ?? throw DraftNotAsAsked.OfAnUpdatedDraft(error, entryId)
+                        ?? BuildDraftRefusal("update_draft", error, entryId);
                 });
             }
             catch (Exception) when (string.Equals(lastComError, ComErrorTokens.ItemNotFound, StringComparison.Ordinal))
@@ -4964,13 +4978,20 @@ namespace OutlookAI.Core.Services
                 throw new DraftRefusedException(
                     refusal.Reason, AuditUpdateOutcomeUnknown(intentKey, entryId, hitId, resumed, refusal));
             }
-            catch (DraftRefusedException)
+            catch (DraftRefusedException refusal)
             {
                 // Every OTHER refusal is proof of the negative: each is decided before anything
                 // is written (BuildDraftRefusal), and the one that is not - a body replace that
-                // failed - discards its own inspector so the draft survives untouched. So the
+                // failed - discards its own inspector so the draft survives untouched. And a draft
+                // that read back differently (DraftNotAsAsked) went through every step. So the
                 // intent is settled: there is nothing left to complete.
                 _updateIntents.Settle(intentKey);
+                if (refusal.Reason == DraftNotAsAsked.Reason && draftBody is { LeavesText: false } saved)
+                {
+                    // It was changed and saved all the same, so the tables that went in are the next call's to replace.
+                    RegisterWritten(entryId, saved);
+                }
+
                 throw;
             }
             catch (Exception ex) when (
@@ -5357,11 +5378,16 @@ namespace OutlookAI.Core.Services
                         "Outlook would not open the draft's editor (" + comError + "), so the body could not be replaced. "
                         + "The draft is unchanged. First a compose window that has this draft open has to be closed, or a "
                         + "message that Outlook shows and waits on; outlook_health says whether Outlook answers.");
+                case string unmarked when Com.ComErrorTokens.TryRead(unmarked, Com.ComErrorTokens.PartNotInEditor, out string part):
+                    return RefuseDraft("compose_surface_unavailable", operation, entryId,
+                        "Outlook's editor does not show where the draft's " + part + " begins, so a new text would have taken "
+                        + "its place. The draft is unchanged. It can only be changed in Outlook itself: ask the person to do it, or "
+                        + "make a new draft.");
                 case Com.ComErrorTokens.EditNotKept:
                     return RefuseDraft("edit_not_kept", operation, entryId,
                         "The new text was written in Outlook's editor, but the saved draft, opened again, still holds what it held "
                         + "before. The draft is unchanged. Retry: the next attempt takes OutlookAI's other way into the editor. If it "
-                        + "keeps happening, check outlook_health and close any compose window that has this draft open.");
+                        + "keeps happening, check outlook_health.");
                 case "SignatureFileMissing":
                     return RefuseDraft("signature_file_missing", operation, entryId,
                         "The requested signature's file is missing on disk. The draft is unchanged; see list_signatures.");
@@ -5399,7 +5425,7 @@ namespace OutlookAI.Core.Services
         public static string DescribeRevisionNotSaved(string cause)
         {
             string why = (cause ?? string.Empty).Trim().TrimEnd('.');
-            return "THIS CALL CHANGED NOTHING: the saved draft's text and everything else are as they were. Why: "
+            return "NOTHING OF THIS CALL WAS SAVED: the draft's text and everything else in the mailbox are as they were. Why: "
                 + (why.Length == 0 ? "unknown" : why) + ".";
         }
 
@@ -5440,24 +5466,16 @@ namespace OutlookAI.Core.Services
                     ("changed", updated.ChangedFields.Count > 0 ? string.Join("+", updated.ChangedFields) : "none"),
                     ("bodyFormat", body?.FormatName),
                     ("bodyPlacement", updated.BodyReplaced ? (updated.BodyPlacedViaWordEditor ? "wordEditor" : "html") : null),
-                    ("objectsKept", Count(updated.Objects?.Kept)),
-                    ("objectsRemoved", Count(updated.Objects?.Removed)),
+                    ("objectsKept", CountOrNothing(updated.Objects?.Kept.Count ?? 0)),
+                    ("objectsRemoved", CountOrNothing(updated.Objects?.Removed.Count ?? 0)),
                     ("signature", updated.SignatureOverrideName),
                     ("signatureRemoved", updated.SignatureOutcome?.Removed?.ToString().ToLowerInvariant()),
-                    ("attachmentsAdded", updated.AttachmentsAdded.Count > 0
-                        ? updated.AttachmentsAdded.Count.ToString(CultureInfo.InvariantCulture)
-                        : null),
-                    ("attachmentsRemoved", updated.AttachmentsRemoved.Count > 0
-                        ? updated.AttachmentsRemoved.Count.ToString(CultureInfo.InvariantCulture)
-                        : null),
-                    ("attachmentsFailed", updated.AttachmentsFailed.Count > 0
-                        ? updated.AttachmentsFailed.Count.ToString(CultureInfo.InvariantCulture)
-                        : null),
+                    ("attachmentsAdded", CountOrNothing(updated.AttachmentsAdded.Count)),
+                    ("attachmentsRemoved", CountOrNothing(updated.AttachmentsRemoved.Count)),
+                    ("attachmentsFailed", CountOrNothing(updated.AttachmentsFailed.Count)),
                     ("attachmentsTotal", updated.Attachments.Count.ToString(CultureInfo.InvariantCulture)),
                     ("recipients", updated.Draft.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("unresolvedRecipients", updated.UnresolvedRecipients.Count > 0
-                        ? updated.UnresolvedRecipients.Count.ToString(CultureInfo.InvariantCulture)
-                        : null),
+                    ("unresolvedRecipients", CountOrNothing(updated.UnresolvedRecipients.Count)),
                     ("conversationTopicPreserved", updated.ConversationTopicPreserved?.ToString().ToLowerInvariant()),
                     ("inlineImagesDropped", updated.InlineImagesDropped > 0
                         ? updated.InlineImagesDropped.ToString(CultureInfo.InvariantCulture)
@@ -5472,10 +5490,6 @@ namespace OutlookAI.Core.Services
                     + ") but the audit line could not be written: " + ex.Message, ex);
             }
         }
-
-        /// <summary>How many a list holds, for an audit line that leaves out what is not there.</summary>
-        private static string? Count(IReadOnlyList<string>? items) =>
-            items is { Count: > 0 } ? items.Count.ToString(CultureInfo.InvariantCulture) : null;
 
         private static void AuditDiscard(ComDraftDiscardResult discarded, string? hitId)
         {
@@ -5557,7 +5571,7 @@ namespace OutlookAI.Core.Services
                 BodyFormat = body?.FormatName,
                 BodyPlacement = updated.BodyReplaced ? (updated.BodyPlacedViaWordEditor ? "wordEditor" : "html") : null,
                 HtmlAdjustments = htmlAdjustments.Count > 0 ? htmlAdjustments : null,
-                ObjectsKept = updated.Objects is { Kept: { Count: > 0 } kept } ? kept : null,
+                ObjectsKept = updated.Objects is { Kept: { Count: > 0 } stayed } ? stayed : null,
                 ObjectsRemoved = updated.Objects is { Removed: { Count: > 0 } gone } ? gone : null,
                 ObjectsAdvice = DescribeObjects(updated.Objects),
                 Attachments = attachmentViews.Count > 0 ? attachmentViews : null,

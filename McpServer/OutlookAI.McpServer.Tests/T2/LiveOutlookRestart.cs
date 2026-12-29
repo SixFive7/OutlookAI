@@ -5,6 +5,8 @@ using System.Text;
 using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
+using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
@@ -407,6 +409,21 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
+    /// Outlook running with no window, started by the product's own first call when none runs - after <see cref="Stop"/>, as
+    /// an agent's first question starts it. Fails when Outlook shows a window.
+    /// </summary>
+    internal static void StartWithNoWindow(MailService service, string step, Action<string> log)
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(log);
+        bool wasRunning = OutlookProcessCount() > 0;
+        Assert.True(service.ListAccounts().Accounts.Count > 0, "the product reached no account");
+        IReadOnlyList<IntPtr> visible = WindowProbe.VisibleOutlookWindows();
+        log(step + ": " + (wasRunning ? "it was running" : "OutlookAI started it") + ", " + visible.Count.ToString(CultureInfo.InvariantCulture) + " window(s) shown");
+        Assert.True(visible.Count == 0, step + ": Outlook shows a window, so nothing here is about an Outlook with none");
+    }
+
+    /// <summary>
     /// Ends Outlook (<see cref="Stop"/>) and starts it again with its window (<see cref="StartWindowed"/>): a new
     /// OUTLOOK.EXE, so a new Outlook session, which is what a person's restart is. Null where the stop stood aside for a
     /// person at the keyboard, and nothing was ended.
@@ -529,6 +546,20 @@ public static class LiveOutlookRestart
 
         return Path.GetDirectoryName(exe)
             ?? throw new InvalidOperationException("OUTLOOK.EXE's path names no folder: " + exe);
+    }
+
+    /// <summary>
+    /// For a test that typed or clicked itself: waits until the desktop has had no input for as long as
+    /// <see cref="NobodyAtTheKeyboard"/> asks, so that the next test can close Outlook's windows.
+    /// </summary>
+    internal static void WaitUntilNobodyIsAtTheKeyboard()
+    {
+        LiveWaitBudget wait = LiveWaitBudget.OfSeconds(600);
+        while (WindowProbe.UserIdleSeconds() < IdleSecondsBeforeClosing + 2)
+        {
+            Assert.True(wait.HasTimeLeft, "the desktop kept receiving input");
+            Thread.Sleep(5_000);
+        }
     }
 
     /// <summary>

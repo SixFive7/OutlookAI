@@ -318,22 +318,7 @@ namespace OutlookAI.Core.AddIn
                 int belowTheQuotesStart = -1;
                 if (HasItsOwnSignature(bookmarks!))
                 {
-                    // Replace: drop the marker, then the signature content itself.
-                    object? sigBookmark = null;
-                    object? sigRange = null;
-                    try
-                    {
-                        sigBookmark = bm.Item(SignatureBookmark);
-                        sigRange = ((dynamic)sigBookmark!).Range;
-                        insertAt = (int)((dynamic)sigRange!).Start;
-                        ((dynamic)sigBookmark).Delete();
-                        ((dynamic)sigRange).Delete();
-                    }
-                    finally
-                    {
-                        ComObjects.Release(sigRange);
-                        ComObjects.Release(sigBookmark);
-                    }
+                    insertAt = DeleteSignatureRegion(document, bookmarks!);
                 }
                 else if ((bool)bm.Exists(OriginalBookmark))
                 {
@@ -452,6 +437,38 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Takes the marker and then the signature itself out, and says where it stood. The marker comes back when Word
+        /// refuses the second: the signature is still there then, and is one still.
+        /// </summary>
+        private static int DeleteSignatureRegion(object document, object bookmarks)
+        {
+            object? mark = null;
+            object? range = null;
+            int start = -1;
+            int end = -1;
+            try
+            {
+                mark = ((dynamic)bookmarks).Item(SignatureBookmark);
+                range = ((dynamic)mark!).Range;
+                start = (int)((dynamic)range!).Start;
+                end = (int)((dynamic)range).End;
+                ((dynamic)mark).Delete();
+                ((dynamic)range).Delete();
+                return start;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                TryRestoreBookmark(document, bookmarks, SignatureBookmark, start, end);
+                throw;
+            }
+            finally
+            {
+                ComObjects.Release(range);
+                ComObjects.Release(mark);
+            }
+        }
+
+        /// <summary>
         /// Removes the signature region - the <c>_MailAutoSig</c> bookmark and its content. Ok with
         /// nothing removed when the draft has no such region.
         /// </summary>
@@ -459,8 +476,6 @@ namespace OutlookAI.Core.AddIn
         {
             dynamic doc = document;
             object? bookmarks = null;
-            object? sigBookmark = null;
-            object? sigRange = null;
             try
             {
                 bookmarks = doc.Bookmarks;
@@ -473,10 +488,7 @@ namespace OutlookAI.Core.AddIn
                     return (true, false, null);
                 }
 
-                sigBookmark = bm.Item(SignatureBookmark);
-                sigRange = ((dynamic)sigBookmark!).Range;
-                ((dynamic)sigBookmark).Delete();
-                ((dynamic)sigRange!).Delete();
+                _ = DeleteSignatureRegion(document, bookmarks!);
                 return (true, true, null);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
@@ -485,8 +497,6 @@ namespace OutlookAI.Core.AddIn
             }
             finally
             {
-                ComObjects.Release(sigRange);
-                ComObjects.Release(sigBookmark);
                 ComObjects.Release(bookmarks);
             }
         }
@@ -655,7 +665,7 @@ namespace OutlookAI.Core.AddIn
                 bookmarks = ((dynamic)document).Bookmarks;
                 return Refusal(document, FindBoundary(document, bookmarks!, true), options, out _, out _);
             }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex) || ex is IOException || ex is UnauthorizedAccessException)
             {
                 return ComObjects.DescribeFailure(ex);
             }
@@ -1027,8 +1037,18 @@ namespace OutlookAI.Core.AddIn
                 partlyChanged: false)
             {
                 Unchanged = unchanged && going.Count == 0 && !options.StartsOver && !madeRoom,
+                KeptText = kept.Any(o => o.Kind == DraftObjectKind.Drawing || (o.Kind == DraftObjectKind.Table && HoldsMoreThanText(o)))
+                    ? null
+                    : string.Join("\n", kept.Where(o => o.Kind == DraftObjectKind.Table).Select(o => RangeText(document, o.Start, o.End))),
             };
         }
+
+        /// <summary>
+        /// Whether <paramref name="table"/> has something in a cell whose text a stored mail shows and Word does not give, or the
+        /// other way round: a text box, an equation.
+        /// </summary>
+        private static bool HoldsMoreThanText(DraftObject table) =>
+            table.Inside.ContainsKey(DraftObjectKind.Drawing) || table.Inside.ContainsKey(DraftObjectKind.Equation);
 
         /// <summary>
         /// Has the quoted mail's mark start at the quoted mail, at <paramref name="start"/>. Word takes what is put at a
@@ -1626,20 +1646,40 @@ namespace OutlookAI.Core.AddIn
                 return;
             }
 
+            int moved;
+            try
+            {
+                moved = GetDocumentEnd(document) - boundary.DocumentEnd;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return;
+            }
+
+            int start = Math.Max(0, boundary.Start + (movedAlong ? moved : 0));
+            TryRestoreBookmark(document, bookmarksObject, boundary.Marker, start, Math.Max(start, boundary.End + moved));
+        }
+
+        /// <summary>Puts a marker back over what it marked, when it is gone. Best effort.</summary>
+        private static void TryRestoreBookmark(object document, object bookmarksObject, string name, int start, int end)
+        {
+            if (start < 0 || end < start)
+            {
+                return;
+            }
+
             object? range = null;
             object? restored = null;
             try
             {
                 dynamic bm = (dynamic)bookmarksObject;
-                if ((bool)bm.Exists(boundary.Marker))
+                if ((bool)bm.Exists(name))
                 {
                     return;
                 }
 
-                int moved = GetDocumentEnd(document) - boundary.DocumentEnd;
-                int start = Math.Max(0, boundary.Start + (movedAlong ? moved : 0));
-                range = ((dynamic)document).Range(start, Math.Max(start, boundary.End + moved));
-                restored = bm.Add(boundary.Marker, range);
+                range = ((dynamic)document).Range(start, end);
+                restored = bm.Add(name, range);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {

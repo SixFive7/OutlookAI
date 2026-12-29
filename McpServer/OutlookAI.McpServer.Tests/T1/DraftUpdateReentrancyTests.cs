@@ -532,7 +532,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
         DraftRefusedException refusal = Assert.Throws<DraftRefusedException>(
             () => service.UpdateDraft(DraftId, subject: "New subject"));
         Assert.Equal("revision_not_applied", refusal.Reason);
-        Assert.StartsWith("THIS CALL CHANGED NOTHING", refusal.Message, StringComparison.Ordinal);
+        Assert.StartsWith("NOTHING OF THIS CALL WAS SAVED", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("floats beside the text", refusal.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("UNKNOWN", refusal.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(refusal.Reason));

@@ -58,71 +58,6 @@ public static class LiveComposeProbe
 
     internal const string PrAttachMimeTag = "http://schemas.microsoft.com/mapi/proptag/0x370E001F";
 
-    /// <summary>
-    /// PidLidCustomFlag: not zero on a draft that carries a form of its own. The one of them all Outlook lets a caller read -
-    /// 0x01000000 on 72 of 72 drafts with the "Message" page added, 0 on 25 of 25 without it (2026-12-28).
-    /// </summary>
-    internal const string CustomFlag = "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/85420003";
-
-    /// <summary>
-    /// The form-definition properties B3 checks are absent (PSETID_Common). Outlook refuses to read PidLidPageDirStream on a
-    /// draft that has it, so none of these being here proves nothing; <see cref="CustomFlag"/> tells.
-    /// </summary>
-    internal static readonly IReadOnlyList<(string Name, string Tag)> FormProperties = new[]
-    {
-        ("PidLidFormPropStream", "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/851B0102"),
-        ("PidLidPageDirStream", "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/85130102"),
-        ("PidLidPropertyDefinitionStream", "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/85400102"),
-        ("PidLidScriptStream", "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/85410102"),
-    };
-
-    /// <summary>
-    /// What gives away that an item carries a form of its own - <see cref="CustomFlag"/>, and any of
-    /// <see cref="FormProperties"/> - none on an ordinary draft. Such a mail leaves Outlook as plain text with a winmail.dat.
-    /// Until 2026-12-28 only the second half was asked for, and said "none" of every draft that had one.
-    /// </summary>
-    internal static IReadOnlyList<string> FormPropertiesPresent(object item)
-    {
-        List<string> present = new();
-        dynamic accessor = ((dynamic)item).PropertyAccessor;
-        try
-        {
-            try
-            {
-                if (accessor.GetProperty(CustomFlag) is int flag && flag != 0)
-                {
-                    present.Add("PidLidCustomFlag 0x" + flag.ToString("X8", CultureInfo.InvariantCulture));
-                }
-            }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-            {
-                // Not there: Outlook has not set it on this item.
-            }
-
-            foreach ((string name, string tag) in FormProperties)
-            {
-                try
-                {
-                    object? value = accessor.GetProperty(tag);
-                    if (value != null)
-                    {
-                        present.Add(name);
-                    }
-                }
-                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-                {
-                    // Not there, or there and not to be read.
-                }
-            }
-        }
-        finally
-        {
-            Q149Com.Release((object)accessor);
-        }
-
-        return present;
-    }
-
     /// <summary>Runs <paramref name="work"/> on its own thread and gives up after <paramref name="budget"/>, naming the step.</summary>
     internal static T Bounded<T>(string step, TimeSpan budget, Func<T> work)
     {
@@ -732,22 +667,28 @@ internal sealed class Q149ForegroundHolder : IDisposable
     /// Brings the holder to the foreground the way a program a person clicked would have it - attached to the input of
     /// whatever has the foreground, so Windows' foreground lock lets it - and says whether it has it now.
     /// </summary>
-    public bool TakeForeground()
+    public bool TakeForeground() => BringForward(_hwnd);
+
+    /// <summary>
+    /// Brings <paramref name="window"/> to the foreground as <see cref="TakeForeground"/> brings the holder's own: another
+    /// program's window that the person clicks. True when it has it now.
+    /// </summary>
+    public static bool BringForward(IntPtr window)
     {
-        if (_hwnd == IntPtr.Zero)
+        if (window == IntPtr.Zero)
         {
             return false;
         }
 
         IntPtr current = TestWin32.GetForegroundWindow();
-        if (current == _hwnd)
+        if (current == window)
         {
             return true;
         }
 
-        TestWin32.TakeForeground(_hwnd);
+        TestWin32.TakeForeground(window);
         PumpedStaRunner.PumpedWait(100);
-        return HasForeground;
+        return TestWin32.GetForegroundWindow() == window;
     }
 
     /// <summary>

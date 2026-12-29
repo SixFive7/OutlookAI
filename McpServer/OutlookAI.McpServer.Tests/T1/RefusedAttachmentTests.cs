@@ -11,7 +11,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// A file that passed every check and that Outlook itself still refuses to attach: the draft stands without it, the
-/// answer names it, and a file it was to replace stays on the draft. Until 2026-12-29 that old file was removed all the
+/// answer - an error, for a tool that makes a draft - names it, and a file it was to replace stays on the draft. Until 2026-12-29 that old file was removed all the
 /// same, and the four tools that make a draft left the refused file unnamed.
 /// </summary>
 public sealed class RefusedAttachmentTests : IDisposable
@@ -70,17 +70,21 @@ public sealed class RefusedAttachmentTests : IDisposable
         using MailService service = Service();
         string[] files = { RefusedPath };
 
-        DraftOutcome made = tool switch
+        OperationOutcomeException error = Assert.Throws<OperationOutcomeException>(() => tool switch
         {
             "new_draft" => service.NewDraft("alice@example.com", "bob@example.com", null, "A subject", "Hello", attachments: files),
             "forward_draft" => service.ForwardDraft(DraftId, "Hello", "bob@example.com", attachments: files),
             _ => service.ReplyDraft(DraftId, "Hello", replyAll: tool == "replyall_draft", attachments: files),
-        };
+        });
 
-        Assert.Equal(new[] { Refused }, made.AttachmentsFailed);
+        Assert.Equal(MutationOutcome.Applied, error.Outcome);
+        Assert.Contains("What differs: attachments. Outlook refused to attach: " + Refused + ".", error.Message, StringComparison.Ordinal);
+        Assert.Contains(DraftId, error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("typing", error.Message, StringComparison.Ordinal);
         AuditLogEntry line = Assert.Single(AuditLogReader.Read(
-            AuditLog.EffectiveLogPath, new AuditLogFilter(null, null, new[] { tool }, DraftId), 1).Entries);
+            AuditLog.EffectiveLogPath, new AuditLogFilter(null, null, new[] { tool + "_refused" }, DraftId), 1).Entries);
         Assert.Contains(line.Fields, f => f.Key == "attachmentsFailed" && f.Value == "1");
+        Assert.DoesNotContain(line.Fields, f => f.Value?.Contains(Refused, StringComparison.Ordinal) == true);
     }
 
     /// <summary>A service over an Outlook that makes and revises the draft, and refuses <see cref="Refused"/>.</summary>
@@ -102,7 +106,11 @@ public sealed class RefusedAttachmentTests : IDisposable
                     return Array.Empty<ComAttachmentInfo>();
                 case nameof(IOutlookSession.TryCreateNewDraft):
                 case nameof(IOutlookSession.TryCreateDerivedDraft):
-                    return new ComDraftCreateResult(Snapshot(), true, false, 0, 0, false, null, false, attachmentsFailed: refused);
+                    // The two out arguments: the saved draft's id, and what reading it back found.
+                    args![^2] = DraftId;
+                    args[^1] = ComErrorTokens.With(
+                        ComErrorTokens.DraftNotAsAsked, DraftReadBack.Write(new[] { DraftPart.Attachments }, refused));
+                    return null;
                 case nameof(IOutlookSession.TryUpdateDraft):
                     return new ComDraftUpdateResult(
                         Snapshot(), none, none, new[] { new ComAttachmentInfo(1, "Report.pdf", 64) },

@@ -70,9 +70,9 @@ public sealed class OneUndoStepTests
         Action change = () =>
         {
             draft.Range(0, 3).Text = "Odd";
-            throw new IOException("the disk is full");
+            throw new NotSupportedException("a fault of our own");
         };
-        Assert.Throws<IOException>(() => OneUndoStep.Run(draft, "AI edit", change));
+        Assert.Throws<NotSupportedException>(() => OneUndoStep.Run(draft, "AI edit", change));
         Assert.Equal(0, draft.UndoSteps);
         draft.Range(0, 0).Text = "Typed. ";
         draft.Range(0, 0).Text = "And this. ";
@@ -80,6 +80,42 @@ public sealed class OneUndoStepTests
         Assert.Equal(2, draft.UndoSteps);
         Assert.True(draft.Undo(1));
         Assert.StartsWith("Typed. Old words\r", draft.Content.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// <c>update_draft</c> in an open window: a signature and a body are one step, and when the second fails both go back. A
+    /// change of its own afterwards is a step of its own again.
+    /// </summary>
+    [Fact]
+    public void AChangeMadeOfOthers_IsOneStep_AndGoesBackWhole()
+    {
+        FakeWordDocument draft = FakeWordDocument.Draft("Old words|", Signature);
+        string before = draft.Everything;
+
+        Assert.Null(OneUndoStep.Run(draft, "OutlookAI", () => Both(null)).Error);
+        Assert.StartsWith("New\rwords\r", draft.Content.Text, StringComparison.Ordinal);
+        Assert.Empty(ComposeDocument.ReadSignatureText(draft));
+        Assert.Equal(1, draft.UndoSteps);
+        Assert.True(draft.Undo(1));
+        Assert.Equal(before, draft.Everything);
+
+        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () => Both("no more"));
+        Assert.Equal(("no more", false), (failed.Error, failed.PartlyChanged));
+        Assert.Equal(before, draft.Everything);
+        Assert.Equal(0, draft.UndoSteps);
+
+        Assert.True(WriteAnswer(draft).Inserted);
+        Assert.Equal(1, draft.UndoSteps);
+
+        void Both(string? failure)
+        {
+            Assert.True(ComposeDocument.RemoveSignature(draft).Removed);
+            Assert.True(WriteAnswer(draft).Inserted);
+            if (failure != null)
+            {
+                throw new DraftWriteException(failure);
+            }
+        }
     }
 
     /// <summary>The add-in is built only on the maintainer's workstation, never on the build VM, so this reads its source.</summary>

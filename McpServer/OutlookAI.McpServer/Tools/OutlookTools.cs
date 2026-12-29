@@ -789,7 +789,8 @@ public static partial class OutlookTools
         + "attach the copy. Every path is checked BEFORE anything is written: if even one is missing, unreadable, empty, a "
         + "directory or refused, NOTHING is attached and no draft is created/changed, and the error names each bad path with "
         + "its own reason, so fix them and call again. Max 20 files and 150 MB per call. The result reports the files that "
-        + "ended up on the saved draft with their names and sizes, and in attachmentsFailed any that Outlook itself refused. "
+        + "ended up on the saved draft with their names and sizes. One that Outlook itself refuses is named: by update_draft in "
+        + "attachmentsFailed, and by a tool that makes a draft in an error, the draft being saved without it. "
         + "A send confirm_token given for the draft "
         + "before a file was attached no longer fits it.";
 
@@ -974,8 +975,9 @@ public static partial class OutlookTools
             + "those of the draft as it stands now, so take the markers from the latest result. A name that fits nothing changes nothing "
             + "and the error lists what the draft holds.")]
         string[]? remove_objects = null,
-        [Description("Re-open the revised draft in an Outlook window for the user (default true, like the draft tools). "
-            + "Pass false when the user is not watching or the draft is already open and you do not want it refocused.")]
+        [Description("Show the revised draft in an Outlook window (default true, like the draft tools). Pass false when the "
+            + "user is not watching. A draft the user has open is always changed in that window, which stays open; false then "
+            + "only means that it is not brought to the front.")]
         bool display = true,
         CancellationToken cancellationToken = default)
     {
@@ -1124,7 +1126,9 @@ public static partial class OutlookTools
     /// </summary>
     internal static string DraftRefusalAdvice(string? reason)
     {
-        return IsUnknownOutcomeRefusal(reason)
+        return IsNotAsAskedRefusal(reason)
+            ? "The draft WAS changed, and it is not what was asked. The message says which parts differ and what to do."
+            : IsUnknownOutcomeRefusal(reason)
             ? "WHETHER THE DRAFT WAS CHANGED IS UNKNOWN - this failure comes from inside the sequence, not from a "
                 + "precondition, so read the draft before deciding what to do next. The message says which remedy fits."
             : "Nothing was changed or deleted. Check the draft with read, or create a new draft instead.";
@@ -1133,7 +1137,14 @@ public static partial class OutlookTools
     /// <summary>The machine-readable half of <see cref="DraftRefusalAdvice"/>.</summary>
     internal static string DraftRefusalOutcome(string? reason)
     {
-        return IsUnknownOutcomeRefusal(reason) ? MutationOutcome.Unknown : MutationOutcome.Unchanged;
+        return IsNotAsAskedRefusal(reason) ? MutationOutcome.Applied
+            : IsUnknownOutcomeRefusal(reason) ? MutationOutcome.Unknown : MutationOutcome.Unchanged;
+    }
+
+    /// <summary>The one refusal of a draft that was changed: it read back differently from what was asked.</summary>
+    private static bool IsNotAsAskedRefusal(string? reason)
+    {
+        return string.Equals(reason, DraftNotAsAsked.Reason, StringComparison.Ordinal);
     }
 
     /// <summary>

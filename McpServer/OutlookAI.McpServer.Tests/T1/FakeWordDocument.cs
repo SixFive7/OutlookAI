@@ -43,6 +43,9 @@ public sealed class FakeWordDocument
     /// <summary>The change that fails, counted from 1 since <see cref="CountFrom"/>; 0 for none.</summary>
     public int FailChange { get; set; }
 
+    /// <summary>What a change that fails throws, where it is not Word's own refusal: a full disk is no failure of Word's.</summary>
+    public Func<Exception>? FailsWith { get; set; }
+
     /// <summary>Every change from <see cref="FailChange"/> on fails, undo included.</summary>
     public bool FailsForGood { get; set; }
 
@@ -378,7 +381,7 @@ public sealed class FakeWordDocument
         _changes++;
         if (FailChange > 0 && (_changes == FailChange || (FailsForGood && _changes > FailChange)))
         {
-            throw Failure("the change " + _changes.ToString(CultureInfo.InvariantCulture));
+            throw FailsWith?.Invoke() ?? Failure("the change " + _changes.ToString(CultureInfo.InvariantCulture));
         }
 
         State next = change(_now);

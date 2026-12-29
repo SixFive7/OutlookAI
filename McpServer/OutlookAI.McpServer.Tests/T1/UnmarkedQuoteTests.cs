@@ -46,6 +46,7 @@ public sealed class UnmarkedQuoteTests
     [InlineData("----- Planning -----\r\nStart: May\r\nand then we see\r\nEnd: June\r\n")] // one name and value is not a mail's header
     [InlineData("--------------------\r\nFrom: A\r\nTo: B\r\n")] // a rule without a caption
     [InlineData("--Original Message--\r\nFrom: A\r\nTo: B\r\n")]
+    [InlineData("--- Details ---\r\nDate: Friday\r\nTime: 10:00\r\n")] // two of them under a heading of his own
     [InlineData("----- Details -----\r\nDate: Friday\r\nTime: 10:00\r\n")] // Outlook puts no space there
     [InlineData("------Details------\r\nDate: Friday\r\nTime: 10:00\r\n")] // nor six hyphens
     [InlineData("-----Original Message-----\r\n")]
@@ -362,21 +363,6 @@ public sealed class UnmarkedQuoteTests
             Assert.False(UnmarkedQuote.MarkWhatIsThere(draft));
             Assert.Equal(before, draft.Everything);
         }
-    }
-
-    /// <summary>
-    /// update_draft on a saved one, where the person's own text stands above Outlook's line. The signature has no mark there and
-    /// goes with the text: the known limit in TODO.md, which question 223 repairs.
-    /// </summary>
-    [Fact]
-    public void AnUpdate_KeepsTheQuote_AndStillTakesASignatureNothingMarks()
-    {
-        FakeWordDocument reply = FakeWordDocument.Draft("On Monday.||Kind regards,|Jane||" + Quoted);
-
-        Assert.True(UnmarkedQuote.MarkFromItsHeader(reply));
-        Compose(reply, signed: false);
-
-        Assert.Equal("On Tuesday.\r\r" + Quoted.Replace('|', '\r') + "\r", reply.Content.Text);
     }
 
     /// <summary>A draft with a signature Outlook marked and a quoted mail it did not.</summary>

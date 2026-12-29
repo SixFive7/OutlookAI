@@ -78,7 +78,6 @@ namespace OutlookAI.Core.AddIn
             object? shapes = null;
             object? tableList = null;
             object? fields = null;
-            object? equations = null;
             try
             {
                 region = doc.Range(regionStart, regionEnd);
@@ -120,22 +119,7 @@ namespace OutlookAI.Core.AddIn
                     }
                 }
 
-                equations = ((dynamic)region).OMaths;
-                int equationCount = (int)((dynamic)equations!).Count;
-                for (int i = 1; i <= equationCount; i++)
-                {
-                    object? equation = null;
-                    try
-                    {
-                        equation = ((dynamic)equations)[i];
-                        (int start, int end) = SpanOf(equation!);
-                        found.Add(new DraftObject(DraftObjectKind.Equation, start, end));
-                    }
-                    finally
-                    {
-                        ComObjects.Release(equation);
-                    }
-                }
+                found.AddRange(EquationsIn(region!).Select(e => new DraftObject(DraftObjectKind.Equation, e.Start, e.End)));
 
                 tableList = ((dynamic)region).Tables;
                 int tableCount = (int)((dynamic)tableList!).Count;
@@ -161,7 +145,6 @@ namespace OutlookAI.Core.AddIn
             }
             finally
             {
-                ComObjects.Release(equations);
                 ComObjects.Release(fields);
                 ComObjects.Release(tableList);
                 ComObjects.Release(shapes);
@@ -169,6 +152,40 @@ namespace OutlookAI.Core.AddIn
             }
 
             return DraftObject.Arrange(found);
+        }
+
+        /// <summary>
+        /// Where the equations of <paramref name="region"/> stand, those in a table's cells with them. Word gives their text as
+        /// the document's, and stores them in a mail as pictures.
+        /// </summary>
+        internal static IReadOnlyList<(int Start, int End)> EquationsIn(object region)
+        {
+            List<(int Start, int End)> found = new List<(int Start, int End)>();
+            object? equations = null;
+            try
+            {
+                equations = ((dynamic)region).OMaths;
+                int count = (int)((dynamic)equations!).Count;
+                for (int i = 1; i <= count; i++)
+                {
+                    object? equation = null;
+                    try
+                    {
+                        equation = ((dynamic)equations)[i];
+                        found.Add(SpanOf(equation!));
+                    }
+                    finally
+                    {
+                        ComObjects.Release(equation);
+                    }
+                }
+
+                return found;
+            }
+            finally
+            {
+                ComObjects.Release(equations);
+            }
         }
 
         /// <summary>

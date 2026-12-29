@@ -72,6 +72,13 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public bool PartlyChanged { get; }
 
+        /// <summary>
+        /// The text of the tables among <see cref="Kept"/>, which stands in the draft beside the new one, for whoever holds the
+        /// stored draft against what was asked. Null when it is not known: a table or drawing with more in it than Word gives
+        /// as text.
+        /// </summary>
+        internal string? KeptText { get; set; } = string.Empty;
+
         /// <summary>The new text and its format were what the draft held already, so nothing was written.</summary>
         internal bool Unchanged { get; set; }
     }

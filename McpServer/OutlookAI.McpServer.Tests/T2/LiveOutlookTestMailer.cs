@@ -149,15 +149,19 @@ public static class LiveOutlookTestMailer
     public static DateTime SendSelfMail(string smtpAddress, string subject, string body, string? attachmentPath, bool plainText = false)
     {
         return SendSelfMailWithAttachments(
-            smtpAddress, subject, body, attachmentPath == null ? null : new[] { attachmentPath }, plainText);
+            smtpAddress, subject, body, attachmentPath == null ? null : new[] { attachmentPath }, plainText ? 1 : null);
     }
 
     /// <summary>
     /// As above with SEVERAL attachments - the attachment-recall proof needs a mail
     /// carrying more than one attachment type at once (soak fix 16).
     /// </summary>
+    /// <param name="bodyFormat">
+    /// Outlook's <c>BodyFormat</c> for the mail - 1 plain text, 3 rich text - or null for what this Outlook writes by itself.
+    /// </param>
+    /// <param name="html">Whether <paramref name="body"/> is HTML, which a body format given then turns into that format.</param>
     public static DateTime SendSelfMailWithAttachments(
-        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths, bool plainText = false)
+        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths, int? bodyFormat = null, bool html = false)
     {
         LiveStoreWriteGuard.Assert(smtpAddress, StoreWriteKind.Send, nameof(SendSelfMail));
         if (!CarriesSubjectTag(subject))
@@ -191,12 +195,21 @@ public static class LiveOutlookTestMailer
                 {
                     mail = app.CreateItem(0); // olMailItem
                     mail.Subject = subject;
-                    if (plainText)
+                    if (html)
                     {
-                        mail.BodyFormat = 1; // olFormatPlain
+                        mail.HTMLBody = body;
                     }
 
-                    mail.Body = body;
+                    if (bodyFormat != null)
+                    {
+                        mail.BodyFormat = bodyFormat.Value;
+                    }
+
+                    if (!html)
+                    {
+                        mail.Body = body;
+                    }
+
                     mail.To = smtpAddress;
                     if (attachmentPaths != null && attachmentPaths.Count > 0)
                     {
@@ -4868,11 +4881,11 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// A draft of this run's message class and the form-definition properties it carries (READ-ONLY, tag and marker
-    /// checked first, S3): <see cref="LiveComposeProbe.FormPropertiesPresent"/>. A draft with a form of its own is sent as
-    /// plain text with a winmail.dat.
+    /// A mail of this run's message class, what it carries of a custom form (<see cref="FormProperties"/>) and its body format
+    /// (READ-ONLY, tag and marker checked first, S3). A draft of the product's may carry no form: Outlook sends one that does
+    /// as a <c>winmail.dat</c>.
     /// </summary>
-    public static (string MessageClass, IReadOnlyList<string> FormPropertiesPresent) ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    public static MailFormFacts ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
@@ -4881,7 +4894,7 @@ public static class LiveOutlookTestMailer
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadFormFacts));
 
-        return RunSta<(string, IReadOnlyList<string>)>(() =>
+        return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
             dynamic? ns = null;
@@ -4903,7 +4916,7 @@ public static class LiveOutlookTestMailer
                         "Refusing to read the item: its subject does not carry both the test tag and this run's marker (S3).");
                 }
 
-                return ((string?)item.MessageClass ?? string.Empty, LiveComposeProbe.FormPropertiesPresent((object)item));
+                return new MailFormFacts((string?)item.MessageClass ?? string.Empty, FormProperties.Read((object)item), (int)item.BodyFormat);
             }
             finally
             {
@@ -5121,6 +5134,50 @@ public static class LiveOutlookTestMailer
         {
             ((dynamic)inspector).Close(1); // olDiscard
             return true;
+        }) ?? false);
+    }
+
+    /// <summary>
+    /// Changes a tagged draft in its OPEN compose window and saves nothing, as a person who is working in it does:
+    /// <paramref name="subjectAddition"/> behind its subject, the test mailbox itself as a Cc recipient, and
+    /// <paramref name="text"/> before its first line. False, with nothing changed, when no open window shows the draft or
+    /// its editor is not there yet.
+    /// </summary>
+    public static bool ChangeOpenDraftWithoutSaving(string storeDisplayName, string entryIdHex, string uniqueMarker, string subjectAddition, string text)
+    {
+        RequireStrongMarker(uniqueMarker);
+        _ = LiveStoreWriteGuard.Writable(storeDisplayName, StoreWriteKind.Draft, nameof(ChangeOpenDraftWithoutSaving));
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ChangeOpenDraftWithoutSaving));
+        return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
+        {
+            if (document == null)
+            {
+                return null;
+            }
+
+            object? item = null;
+            object? recipients = null;
+            object? recipient = null;
+            object? start = null;
+            try
+            {
+                item = ((dynamic)inspector).CurrentItem;
+                ((dynamic)item!).Subject = (string)((dynamic)item).Subject + subjectAddition;
+                recipients = ((dynamic)item).Recipients;
+                recipient = ((dynamic)recipients!).Add(storeDisplayName);
+                ((dynamic)recipient!).Type = 2; // olCC
+                _ = (bool)((dynamic)recipient).Resolve();
+                start = ((dynamic)document).Range(0, 0);
+                ((dynamic)start!).InsertBefore(text);
+                return true;
+            }
+            finally
+            {
+                Release(start);
+                Release(recipient);
+                Release(recipients);
+                Release(item);
+            }
         }) ?? false);
     }
 
@@ -5528,6 +5585,12 @@ public sealed record FolderListing(
 /// </summary>
 public sealed record TestFolderChange(
     string EntryIdBefore, string? EntryIdOnSameObject, string? EntryIdAfter, string? Name, string? Error);
+
+/// <summary>What <see cref="LiveOutlookTestMailer.ReadFormFacts"/> reads of a mail.</summary>
+/// <param name="MessageClass">Its message class.</param>
+/// <param name="Form">What it carries of a custom form.</param>
+/// <param name="BodyFormat">Outlook's <c>BodyFormat</c>: 1 plain text, 2 HTML, 3 rich text.</param>
+public sealed record MailFormFacts(string MessageClass, FormPropertyReading Form, int BodyFormat);
 
 /// <summary>What a tagged draft's open compose window holds: see <see cref="LiveOutlookTestMailer.ReadOpenDraft"/>.</summary>
 public sealed record OpenDraftReading(

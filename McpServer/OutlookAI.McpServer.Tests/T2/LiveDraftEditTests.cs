@@ -287,6 +287,47 @@ public sealed class LiveDraftEditTests
         });
     }
 
+    /// <summary>
+    /// <c>update_draft</c> on a draft somebody has open (question 223) that holds a table and a picture of theirs: the text goes
+    /// round them in that window, a signature comes in the same step, one undo brings all of it back, and the saved draft has
+    /// what the window shows.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    public void AnUpdateInTheOpenWindow_WritesAroundWhatStandsThere_AsOneUndoStep()
+    {
+        using TestSignature signature = TestSignature.Create(Marker);
+        string picture = signature.PicturePath;
+        WithDraft("window", "none", "<p>Line one</p><p>Line two</p>", draft =>
+        {
+            string before = string.Empty;
+            string read = string.Empty;
+            In(draft, document =>
+            {
+                AddTable(document, "Person", "1");
+                OpenDraftDocument.Insert(document, 1, "inline", (shapes, at) => shapes.AddPicture(picture, false, true, at));
+                before = OpenDraftDocument.Whole(document);
+                read = ComposeDocument.ReadDraftText(document);
+                Say("a person's table and picture in the open window: " + before + " read as " + OpenDraftDocument.Escaped(read));
+            });
+
+            string id = draft.EntryId;
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
+            UpdateDraftOutcome updated = Service.UpdateDraft(id, body: "New first\nNew second", signature: signature.Name, display: false);
+            Say("updated: kept " + string.Join(" ", updated.ObjectsKept ?? Array.Empty<string>()) + ", displayed " + updated.Displayed);
+            Check(Kept(updated, "[[picture:", "holding: Person | 1") && updated.Displayed, "the table and the picture stay, and so does the window");
+
+            string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id);
+            Check(Cells(html, "Person") == 1 && Shows(html, "New second") && !Shows(html, "Line two"), "the saved draft has the new text and the table: " + End(html));
+            In(draft, document =>
+            {
+                Say("the window after it: " + OpenDraftDocument.Whole(document));
+                Check(ComposeDocument.ReadSignatureText(document).Length > 0, "the window shows the signature");
+                Undo(document, before, "the whole update");
+            });
+        });
+    }
+
     [Fact]
     [Trait("Requires", "MailAccount")]
     public void UpdateDraft_TakesOutItsOwnTableAndWhatItIsTold_AndNothingElse()
@@ -319,7 +360,7 @@ public sealed class LiveDraftEditTests
             DraftRefusedException refused = Assert.Throws<DraftRefusedException>(
                 () => Service.UpdateDraft(id, removeObjects: new[] { table.Replace("Person", "Nobody", StringComparison.Ordinal) }, display: false));
             Say("a marker that no longer fits: " + refused.Message);
-            Check(refused.Message.StartsWith("THIS CALL CHANGED NOTHING", StringComparison.Ordinal), "it changes nothing and says so");
+            Check(refused.Message.StartsWith("NOTHING OF THIS CALL WAS SAVED", StringComparison.Ordinal), "it changes nothing and says so");
 
             UpdateDraftOutcome fourth = Update(ref id, "the person's table named", remove: new[] { table });
             html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id);

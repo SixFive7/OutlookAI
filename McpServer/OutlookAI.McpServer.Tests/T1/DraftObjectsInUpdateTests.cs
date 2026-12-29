@@ -57,6 +57,22 @@ public sealed class DraftObjectsInUpdateTests
         Assert.Equal(TableContent.InHtml(First), session.Body!.Options.OwnTables);
     }
 
+    /// <summary>Such an update asks to be repeated, and the draft holds its table by then.</summary>
+    [Fact]
+    public void ATableIsTheServers_AlsoWhenTheDraftIsNotWhatWasAsked()
+    {
+        Session session = new() { ReadsBackWrong = true };
+        using MailService service = new(new DirectGateway(session.AsSession));
+
+        DraftRefusedException refused = Assert.Throws<DraftRefusedException>(() => service.UpdateDraft(DraftId, bodyHtml: First, to: "bob@example.com"));
+        Assert.Equal(DraftNotAsAsked.Reason, refused.Reason);
+        session.ReadsBackWrong = false;
+        _ = service.UpdateDraft(DraftId, bodyHtml: Second);
+
+        Assert.Null(session.Resume);
+        Assert.Equal(TableContent.InHtml(First), session.Body!.Options.OwnTables);
+    }
+
     [Fact]
     public void ARepeatThatFinishesAnInterruptedUpdate_ReplacesTheTablesThatOneMayHaveWritten()
     {
@@ -202,6 +218,9 @@ public sealed class DraftObjectsInUpdateTests
 
         internal bool Dies { get; set; }
 
+        /// <summary>The draft was changed and saved, and reading it back found something else than was asked.</summary>
+        internal bool ReadsBackWrong { get; set; }
+
         internal string IdAfter { get; init; } = DraftId;
 
         internal DraftWriteReport? Report { get; init; }
@@ -221,6 +240,12 @@ public sealed class DraftObjectsInUpdateTests
                 case nameof(IOutlookSession.TryUpdateDraft):
                     Body = args?[2] as ComDraftBody ?? Body;
                     Resume = args?[12] as ComDraftUpdateResume;
+                    if (ReadsBackWrong)
+                    {
+                        args![^1] = ComErrorTokens.With(ComErrorTokens.DraftNotAsAsked, DraftPart.Recipients);
+                        return null;
+                    }
+
                     return Dies ? throw new TimeoutException("Outlook did not respond.") : Updated(IdAfter, Report);
                 default:
                     return null;

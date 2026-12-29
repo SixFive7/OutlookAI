@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -41,10 +42,19 @@ namespace OutlookAI.Core.AddIn
             public bool PartlyChanged { get; }
         }
 
+        /// <summary>What the change that runs on this thread is given to call; null when none runs.</summary>
+        [ThreadStatic]
+        private static Action? _running;
+
         /// <summary>
-        /// Runs <paramref name="change"/> on <paramref name="document"/>. A failed COM call or a
-        /// <see cref="DraftWriteException"/> ends it, is taken back and is the outcome; any other exception, a full disk
-        /// for one, is taken back too and thrown on. <paramref name="name"/> is what Word shows behind "Undo".
+        /// Runs <paramref name="change"/> on <paramref name="document"/>. A failed COM call, a
+        /// <see cref="DraftWriteException"/> or a file that could not be written - an HTML body goes to Word through one -
+        /// ends it, is taken back and is the outcome; any other exception is taken back too and thrown on.
+        /// <paramref name="name"/> is what Word shows behind "Undo".
+        /// <para>
+        /// A change that another one is made of - a signature and a body, written by one <c>update_draft</c> - is part of that
+        /// one's step and is not taken back by itself: the outer change ends too when it gets a failure, and takes back both.
+        /// </para>
         /// </summary>
         public static Outcome Run(object document, string name, Action change) => Run(document, name, _ => change());
 
@@ -54,30 +64,59 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static Outcome Run(object document, string name, Action<Action> change)
         {
+            if (_running != null)
+            {
+                return RunAsPart(change, _running);
+            }
+
             int formatted = 0;
+
             // Read before anything is touched: a document that cannot be read is not written into either.
             string before = ComposeDocument.ReadWholeText(document);
             bool recording = StartRecord(document, name);
             try
             {
-                change(() => formatted++);
+                _running = () => formatted++;
+                change(_running);
             }
             catch (Exception ex)
             {
+                _running = null;
                 EndRecord(document, recording);
                 bool takenBack = TakeBack(document, before, formatted, recording);
-                if (ex is DraftWriteException || ComObjects.IsCallFailure(ex))
+                if (IsOutcome(ex))
                 {
-                    return new Outcome(
-                        ex is DraftWriteException ? ex.Message : ComObjects.DescribeFailure(ex), partlyChanged: !takenBack);
+                    return new Outcome(Describe(ex), partlyChanged: !takenBack);
                 }
 
                 throw;
+            }
+            finally
+            {
+                _running = null;
             }
 
             EndRecord(document, recording);
             return new Outcome(null, partlyChanged: false);
         }
+
+        private static Outcome RunAsPart(Action<Action> change, Action formatted)
+        {
+            try
+            {
+                change(formatted);
+                return new Outcome(null, partlyChanged: false);
+            }
+            catch (Exception ex) when (IsOutcome(ex))
+            {
+                return new Outcome(Describe(ex), partlyChanged: false);
+            }
+        }
+
+        private static bool IsOutcome(Exception ex) =>
+            ex is DraftWriteException || ComObjects.IsCallFailure(ex) || ex is IOException || ex is UnauthorizedAccessException;
+
+        private static string Describe(Exception ex) => ex is DraftWriteException ? ex.Message : ComObjects.DescribeFailure(ex);
 
         /// <summary>
         /// Undoes step by step until the document holds what it held before. Nothing is undone when nothing changed: the
