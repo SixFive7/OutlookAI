@@ -167,6 +167,7 @@ function Invoke-SelfTest {
     $members = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true) | Where-Object { -not ($_.Member.Extent.Text -eq 'Close' -and @('$rs', '$conn') -contains $_.Expression.Extent.Text) } | ForEach-Object { $_.Member.Extent.Text.Trim("'", '"') })
     $bad = @($members | Where-Object { $_ -match '^(Delete|Save|Move|Send|SetProperty|SetProperties|DeleteProperties|Remove|Copy|Close|Quit|Display|SaveAs|ExecuteMso)$' })
     Assert-SelfTestTrue ('no late-bound member that changes anything: ' + ($bad -join ', ')) ($bad.Count -eq 0)
+    Assert-SelfTestTrue 'it attaches only through the shared Connect-RunningOutlook, which starts no Outlook when not asked to' (@($members | Where-Object { $_ -eq 'GetActiveObject' }).Count -eq 0 -and @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and (($n.GetCommandName() -eq 'New-Object' -and $n.Extent.Text.Contains('Outlook.Application')) -or ($n.GetCommandName() -eq 'Connect-RunningOutlook' -and $n.CommandElements.Count -gt 1)) }, $true)).Count -eq 0)
     $commands = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -match '^(Set-|New-Item|Remove-|Rename-|Move-|Add-Content|Out-File)' })
     Assert-SelfTestTrue ('no cmdlet that writes: ' + ($commands -join ', ')) ($commands.Count -eq 0)
     exit (Complete-SelfTest)
@@ -191,7 +192,10 @@ function Get-BinaryHex($Accessor, [string] $Tag) {
 }
 
 try {
-    $app = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application')
+    $attach = Connect-RunningOutlook
+    if ($null -eq $attach.App) { throw $attach.Why }
+    $app = $attach.App
+    Write-ReportLine "attached to the running Outlook through $($attach.Via)"
     $store = $null
     foreach ($s in $app.Session.Stores) { if ([string]$s.DisplayName -ieq $Hub) { $store = $s } }
     if (-not $store) { throw "no store named '$Hub'" }

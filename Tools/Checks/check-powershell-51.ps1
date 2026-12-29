@@ -508,6 +508,7 @@ $unredirectedProgramCalls = 0
 $acceptedBy = @{}
 $marked = 0
 $scriptFacts = [ordered]@{}
+$latin1 = [System.Text.Encoding]::GetEncoding(28591)
 
 foreach ($relative in $scripts) {
     $full = Join-Path $RepoRoot $relative
@@ -520,20 +521,15 @@ foreach ($relative in $scripts) {
         $withBom++
     }
     else {
-        $line = 1
-        $column = 1
-        $first = $null
-        $count = 0
-        for ($i = 0; $i -lt $bytes.Length; $i++) {
-            $b = $bytes[$i]
-            if ($b -gt 0x7F) {
-                $count++
-                if ($null -eq $first) { $first = 'line {0}, column {1}, byte 0x{2:X2}' -f $line, $column, $b }
-            }
-            if ($b -eq 0x0A) { $line++; $column = 1 } else { $column++ }
-        }
-        if ($count -gt 0) {
-            $encodingProblems += "$relative - $count non-ASCII byte(s) and no BOM; the first at $first"
+        # Latin-1 reads every byte as the one character of its value, so the regex finds bytes. A loop over the
+        # bytes took 24 s for the 4 MB of scripts under Windows PowerShell (2026-12-28).
+        $text = $latin1.GetString($bytes)
+        $found = [regex]::Matches($text, '[^\x00-\x7F]')
+        if ($found.Count -gt 0) {
+            $at = $found[0].Index
+            $lines = $text.Substring(0, $at).Split([char]10)
+            $first = 'line {0}, column {1}, byte 0x{2:X2}' -f $lines.Count, ($lines[-1].Length + 1), $bytes[$at]
+            $encodingProblems += "$relative - $($found.Count) non-ASCII byte(s) and no BOM; the first at $first"
         }
     }
 

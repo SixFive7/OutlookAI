@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Text.RegularExpressions;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -20,6 +21,13 @@ namespace OutlookAI.Core.AddIn
     {
         // In the units of a display at 100 %: the pane multiplies them by its scale, and what the Designer sets goes through
         // Windows Forms' own scaling.
+
+        /// <summary>
+        /// A tooltip's text in lines of at most 80 characters, where its words allow it: Windows breaks a tooltip only at the
+        /// edge of the screen, and a quick button's holds the whole prompt.
+        /// </summary>
+        public static string TipLines(string text) =>
+            Regex.Replace(text, @"([^\n]{1,80})(?:([ \t]+)(?=\S)|(?=\n|$))", line => line.Groups[1].Value + (line.Groups[2].Success ? "\n" : ""));
 
         /// <summary>The width the pane is designed at.</summary>
         public const int DesignWidth = 260;

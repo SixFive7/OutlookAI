@@ -19,6 +19,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// arrives.</item>
 /// <item>A draft open on screen keeps its code past Outlook's own autosave, three minutes by default, and
 /// no compose window stays open after the send.</item>
+/// <item>A draft discard_draft put in Deleted Items is shown as thrown away, a call with the user's words is
+/// held back once, and the same call sends it (277, decided by the maintainer 2026-12-28).</item>
 /// </list>
 /// Every mail goes from the test hub to the test hub, through the guest's loopback mail sink (S2/D20), and
 /// every artifact is tagged, marker'd and deleted after the asserts (S3).
@@ -279,6 +281,48 @@ public sealed class LiveSendTests
                 _output.WriteLine($"inspector close requested: ok={closed} err={closeError ?? "-"}");
             }
 
+            CleanUpSelfSend();
+        }
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "MultipleStores")]
+    [Trait("Requires", "Transport")]
+    public void ADraftInDeletedItems_IsShownAsThrownAway_AndHeldBackOnce_ThenTheSameCallSendsIt()
+    {
+        int auditBefore = CountAuditLines();
+        string subject = _fixture.TaggedSubject("thrown-away");
+        try
+        {
+            DraftOutcome draft = NewDraft(subject, "Thrown-away body " + Marker, display: false);
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Delete, "discard_draft");
+            DiscardDraftOutcome discarded = Service.DiscardDraft(draft.EntryId);
+            string entryId = discarded.NewEntryId ?? discarded.EntryId;
+
+            SendOutcome preview = Service.Send(entryId);
+            _output.WriteLine("preview: " + preview.Warning);
+            Assert.Equal("confirmation_required", preview.Status);
+            Assert.Contains("lies in Deleted Items (folder '", preview.Warning!, StringComparison.Ordinal);
+            Assert.Contains("discard_draft put it there at ", preview.Warning!, StringComparison.Ordinal);
+
+            // The preview was the moment to think, so what is held back is the draft as it is after a change.
+            LiveOutlookTestMailer.AppendToDraftBody(Hub, entryId, Marker, "\r\nWanted after all.");
+            HeldBackException held = Assert.Throws<HeldBackException>(() => Service.Send(entryId, userDirection: UserWords));
+            _output.WriteLine("held back: " + held.Message);
+            Assert.Equal(MutationOutcome.Unchanged, held.Outcome);
+
+            AssertSendIsToTheHubOnly("send of a draft from Deleted Items");
+            DateTime sentUtc = DateTime.UtcNow;
+            Assert.Equal("sent", Service.Send(entryId, userDirection: UserWords).Status);
+            AssertExactlyOneCopyArrives(subject, sentUtc);
+
+            IReadOnlyList<string> lines = ReadAuditLinesAfter(auditBefore);
+            Assert.Equal(1, CountLines(lines, " op=send_held_back ", entryId));
+            Assert.Equal(1, CountLines(lines, " op=send ", entryId));
+        }
+        finally
+        {
             CleanUpSelfSend();
         }
     }

@@ -228,7 +228,7 @@ them. **That is the honest cost, and it is one test method.** [REPO]
 **Removal mechanics are free and already tested.** Dropping the `mailSink` block from the settings
 file is a supported state requiring no code change: `LiveMailSink.EnsureReachable` returns at
 `:102-107` when `settings.MailSink == null`, `EnsureOutboxDrained` at `:170-173`, and
-`T2/CorpusFreshnessTests.cs:712 LiveSettings_AbsentMailSinkMeansRealTransport` pins it.
+`T1/CorpusFreshnessTests.LiveSettings_AbsentMailSinkMeansRealTransport` pins it.
 [REPO + MEASURED — both early-return paths read directly]
 
 **But the semantics are inverted and must be rewritten, not silently reused.** Absent currently

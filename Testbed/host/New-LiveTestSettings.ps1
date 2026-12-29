@@ -151,6 +151,14 @@
     which the addresses its placeholders stand for are read (Q189 (b)). Default: the main checkout of
     -RepoRoot's repository, which is where they live - a worktree has none.
 
+.PARAMETER SharedMailboxName
+    The Exchange VM only: render the settings of its SECOND Outlook profile, which holds the real mailbox's
+    account alone, so that the test account's mailbox opens there as somebody else's (Q109, Q160, Q203 (d);
+    Docs/live-tier-on-the-vm.md section 4.21). Named here as Outlook shows that mailbox: its display name,
+    which no committed file holds. The profile is ExchangeGuest - every write refused - the real mailbox is
+    the one account, and the named mailbox its one delegate, with the folder in a folder a first run left
+    there as delegateNestedFolderProbe. Everything else is what this renders without it.
+
 .PARAMETER SelfTest
     Run the decision tests and exit. Reads the committed template and testbed.json, and writes
     only a scratch directory under .work\ that it removes again: no guest, no COM, no registry,
@@ -177,6 +185,7 @@ param(
     [Parameter(ParameterSetName = 'Render')] [string] $OutPath,
     [Parameter(ParameterSetName = 'Render')] [switch] $Force,
     [Parameter(ParameterSetName = 'Render')] [string] $CredentialRoot,
+    [Parameter(ParameterSetName = 'Render')] [string] $SharedMailboxName,
     [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')] [switch] $SelfTest,
     [string] $RepoRoot,
     [string] $TemplatePath,
@@ -224,6 +233,11 @@ $script:BlockFields = @{
     corpus           = @('storeDisplayName', 'manifestPath', 'corpusId', 'seed', 'anchorUtc', 'itemCount', 'windowDays')
     mailSink         = @('submitHost', 'submitPort', 'retrieveHost', 'retrievePort', 'connectTimeoutMs')
 }
+
+# The folder in a folder that T2/LiveSharedMailboxTests leaves in the test account for the second profile's run, and
+# the folder that holds it (T1/LiveSharedMailboxSessionTests holds the two names to that class's).
+$script:SharedNestedFolder = 'OutlookAI-McpTest-Folder-SharedNested'
+$script:SharedParentFolder = 'OutlookAI-McpTest-Folder-Shared'
 
 # A store name shaped like an SMTP address. Matched with -cmatch against a literal pattern, never -like.
 $script:AddressPattern = '^[^@\s]+@[^@\s]+\.[^@\s]+$'
@@ -756,7 +770,7 @@ function ConvertFrom-AnchorText {
     to the .invalid domain a synthetic guest's stores are, because this one is real.
 #>
 function Add-ExchangeGuestProblems {
-    param($Settings, [string] $VMName, [bool] $IsExchangeVm, [System.Collections.Generic.List[string]] $Problems, [object[]] $ExchangeAccounts = @())
+    param($Settings, [string] $VMName, [bool] $IsExchangeVm, [System.Collections.Generic.List[string]] $Problems, [object[]] $ExchangeAccounts = @(), [string] $SharedMailboxName = '')
 
     if (-not $IsExchangeVm) {
         $Problems.Add("machineProfile: 'ExchangeGuest' and 'ExchangeTestAccount' are the profiles of the Exchange test VM that testbed.json's exchangeVm block names, and '$VMName' is not it. A test guest with PST stores is Portable.")
@@ -764,7 +778,7 @@ function Add-ExchangeGuestProblems {
     }
 
     $declared = Get-FieldValue $Settings 'machineProfile'
-    if ($declared.Present -and $declared.Value -is [string] -and $declared.Value -ceq 'ExchangeTestAccount') {
+    if (-not $SharedMailboxName -and $declared.Present -and $declared.Value -is [string] -and $declared.Value -ceq 'ExchangeTestAccount') {
         Add-ExchangeTestAccountProblems -Settings $Settings -VMName $VMName -Problems $Problems -ExchangeAccounts $ExchangeAccounts
         return
     }
@@ -798,8 +812,9 @@ function Add-ExchangeGuestProblems {
             $Problems.Add("indexedStoreDisplayNames: must name the hub '$hub' and nothing else - the Exchange VM indexes its one mailbox, and the cached-Exchange index tests read it there.")
         }
     }
-    if ($delegates.Count -gt 0) {
-        $Problems.Add('expectedDelegateStoreDisplayNames: must be empty until the shared test mailbox exists (Q109) - the six Requires=DelegateStore tests stay disabled on the Exchange VM until then.')
+    if ($SharedMailboxName) { Add-SharedMailboxProblems -Settings $Settings -Hub $hub -Delegates $delegates -Problems $Problems -ExchangeAccounts $ExchangeAccounts -SharedMailboxName $SharedMailboxName }
+    elseif ($delegates.Count -gt 0) {
+        $Problems.Add('expectedDelegateStoreDisplayNames: must be empty in the profile that holds the test account - its mailbox is somebody else''s only in the second profile, which -SharedMailboxName renders (Q109).')
     }
     if ($bystanders.Count -gt 0) {
         $Problems.Add('bystanderStoreDisplayNames: must be empty - the Exchange VM has no other store, and on a read-only machine the count tripwire censuses the hub itself (LiveStoreCountTripwire.ExemptHub).')
@@ -831,6 +846,51 @@ function Add-ExchangeGuestProblems {
             }
         }
     }
+}
+
+<#
+    What the second Outlook profile adds to the rules above (-SharedMailboxName, 2026-12-28): its one account is the
+    bystander on record - never the test account, whose mailbox is the one delegate here - and the folder in a folder
+    a first run left in that mailbox is named, for the one delegate test that reads it.
+#>
+function Add-SharedMailboxProblems {
+    param($Settings, [string] $Hub, $Delegates, [System.Collections.Generic.List[string]] $Problems, [object[]] $ExchangeAccounts, [string] $SharedMailboxName)
+    $real = @($ExchangeAccounts | Where-Object { $null -ne $_ -and ([string]$_.role) -ceq 'bystander' } | ForEach-Object { [string]$_.address })
+    if ($real.Count -ne 1) { $Problems.Add("machineProfile: the second profile holds the one account testbed.json's exchangeVm.accounts records as a bystander, and it records $($real.Count).") }
+    elseif ($Hub -and $Hub -cne $real[0]) { $Problems.Add('testHubStoreDisplayName: is not the account on record as the bystander - the second profile holds that account alone.') }
+    if (@($Delegates).Count -ne 1 -or @($Delegates)[0] -cne $SharedMailboxName) { $Problems.Add('expectedDelegateStoreDisplayNames: must name the mailbox given as -SharedMailboxName and nothing else.') }
+    elseif ($SharedMailboxName -cmatch $script:AddressPattern) { $Problems.Add('expectedDelegateStoreDisplayNames: a mailbox that is not one of the profile''s accounts is named by its display name, not by an address.') }
+    $probe = Get-FieldValue $Settings 'delegateNestedFolderProbe'
+    $named = ''
+    if ($probe.Present -and (Test-IsJsonObject $probe.Value)) { $named = '{0}|{1}|{2}' -f $probe.Value.storeDisplayName, $probe.Value.folderName, $probe.Value.comParentPath }
+    if ($named -cne "$SharedMailboxName|$script:SharedNestedFolder|$script:SharedParentFolder") { $Problems.Add("delegateNestedFolderProbe: must name '$script:SharedNestedFolder' in '$script:SharedParentFolder' of that mailbox, which T2/LiveSharedMailboxTests leaves there.") }
+}
+
+<#
+    The section's values as the second profile has them: the bystander's account alone, read-only, and the named mailbox
+    its one delegate. A new object; the section is left as it is.
+#>
+function New-SharedMailboxValues {
+    param($Guest, [object[]] $ExchangeAccounts, [string] $SharedMailboxName)
+    $real = @($ExchangeAccounts | Where-Object { $null -ne $_ -and ([string]$_.role) -ceq 'bystander' } | ForEach-Object { [string]$_.address })
+    if ($real.Count -ne 1) { throw "REFUSING: testbed.json's exchangeVm.accounts records $($real.Count) bystanders, and the second profile holds exactly one." }
+    $values = [ordered]@{}
+    foreach ($property in $Guest.PSObject.Properties) { $values[$property.Name] = $property.Value }
+    $values['machineProfile'] = 'ExchangeGuest'
+    $values['testHubStoreDisplayName'] = $real[0]
+    $values['expectedStoreDisplayNames'] = @($real[0])
+    $values['indexedStoreDisplayNames'] = @($real[0])
+    $values['expectedDelegateStoreDisplayNames'] = @($SharedMailboxName)
+    $values['bystanderStoreDisplayNames'] = @()
+    return [pscustomobject]$values
+}
+
+# What the second profile's file carries that the template has no field for: its note, and the nested folder.
+function Add-SharedMailboxFields {
+    param([System.Collections.IDictionary] $Document, [string] $SharedMailboxName)
+    $Document.Remove('_exchangeGuest')
+    $Document['_sharedMailbox'] = 'The SECOND Outlook profile of the Exchange test VM (New-LiveTestSettings.ps1 -SharedMailboxName; Docs/live-tier-on-the-vm.md section 4.21): the real mailbox''s account alone, and the test account''s mailbox opened as somebody else''s, through the Full Access the real mailbox has to it. machineProfile ExchangeGuest refuses every write, in both.'
+    $Document['delegateNestedFolderProbe'] = [ordered]@{ storeDisplayName = $SharedMailboxName; folderName = $script:SharedNestedFolder; comParentPath = $script:SharedParentFolder }
 }
 
 <#
@@ -876,7 +936,7 @@ function Add-ExchangeTestAccountProblems {
         $Problems.Add("bystanderStoreDisplayNames: must name exactly the accounts testbed.json records as bystanders - $($recordedBystanders -join ', ') - so that no real mailbox falls into a tier any test may write to.")
     }
     if ($delegates.Count -gt 0) {
-        $Problems.Add('expectedDelegateStoreDisplayNames: must be empty until the shared test mailbox exists (Q109) - the six Requires=DelegateStore tests stay disabled on the Exchange VM until then.')
+        $Problems.Add('expectedDelegateStoreDisplayNames: must be empty in the profile that holds the test account - its mailbox is somebody else''s only in the second profile, which -SharedMailboxName renders (Q109).')
     }
 
     $machineAccounts = Get-FieldValue $Settings 'hubPopulationManifestPath'
@@ -909,7 +969,8 @@ function Add-SettingsProblems {    param(
         $Populations,
         [System.Collections.Generic.List[string]] $Problems,
         [string] $ExchangeVmName,
-        [object[]] $ExchangeAccounts = @()
+        [object[]] $ExchangeAccounts = @(),
+        [string] $SharedMailboxName = ''
     )
 
     if (-not (Test-IsJsonObject $Settings)) {
@@ -919,6 +980,7 @@ function Add-SettingsProblems {    param(
 
     foreach ($property in $Settings.PSObject.Properties) {
         if ($property.Name.StartsWith('_')) { continue }
+        if ($SharedMailboxName -and $property.Name -ceq 'delegateNestedFolderProbe') { continue }
         if ($script:TopLevelFields -cnotcontains $property.Name) {
             $Problems.Add("$($property.Name): not a field this script has a rule for.")
         }
@@ -932,7 +994,7 @@ function Add-SettingsProblems {    param(
     $declaresExchange = $declared.Present -and $declared.Value -is [string] -and ($declared.Value -ceq 'ExchangeGuest' -or $declared.Value -ceq 'ExchangeTestAccount')
     $isExchangeVm = (-not [string]::IsNullOrEmpty($ExchangeVmName)) -and $VMName -ceq $ExchangeVmName
     if ($isExchangeVm -or $declaresExchange) {
-        Add-ExchangeGuestProblems -Settings $Settings -VMName $VMName -IsExchangeVm $isExchangeVm -Problems $Problems -ExchangeAccounts $ExchangeAccounts
+        Add-ExchangeGuestProblems -Settings $Settings -VMName $VMName -IsExchangeVm $isExchangeVm -Problems $Problems -ExchangeAccounts $ExchangeAccounts -SharedMailboxName $SharedMailboxName
         return
     }
 
@@ -2095,6 +2157,39 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and the rendered test-account file breaks no rule' '' ($found -join ' | ')
 
     Write-Host ''
+    Write-Host '== the Exchange VM''s second profile, the test account''s mailbox somebody else''s (2026-12-28) =='
+    $sharedName = 'Test Mailbox'
+    $sharedValues = New-SharedMailboxValues -Guest (ConvertFrom-JsonText -Text $testAccountText -What 'the synthetic test-account VM') -ExchangeAccounts $accounts -SharedMailboxName $sharedName
+    Assert-SelfTestEqual 'it is read-only, the real mailbox its one account and the test mailbox its one delegate' 'ExchangeGuest|real@example.test|real@example.test|real@example.test|Test Mailbox|0' (@($sharedValues.machineProfile, $sharedValues.testHubStoreDisplayName, ($sharedValues.expectedStoreDisplayNames -join '+'), ($sharedValues.indexedStoreDisplayNames -join '+'), ($sharedValues.expectedDelegateStoreDisplayNames -join '+'), @($sharedValues.bystanderStoreDisplayNames).Count) -join '|')
+    $resolved = Resolve-GuestValues -Fields $shape.Fields -Guest $sharedValues -Where 'the synthetic second profile'
+    Assert-SelfTestEqual 'and resolves with no problem' '' ($resolved.Problems -join ' | ')
+    $document = New-RenderedDocument -Fields $shape.Fields -Resolved $resolved -VMName $exchangeVm -Provenance 'a self-test' -RenderedAtUtc ([datetime]::UtcNow) -ExchangeGuest
+    Add-SharedMailboxFields -Document $document -SharedMailboxName $sharedName
+    $sharedText = (ConvertTo-JsonLiteral -Value $document) + "`n"
+    function Get-SharedProblems {
+        param([scriptblock] $Change, [string] $Name = $sharedName, [object[]] $Accounts = $accounts, [string] $ForVm = $exchangeVm)
+        $settings = ConvertFrom-JsonText -Text $sharedText -What 'the rendered second profile'
+        & $Change $settings
+        $found = New-Object System.Collections.Generic.List[string]
+        Add-SettingsProblems -Settings $settings -VMName $ForVm -Assigned $assigned -Populations $populations -Problems $found -ExchangeVmName $exchangeVm -ExchangeAccounts $Accounts -SharedMailboxName $Name
+        return , $found.ToArray()
+    }
+    $parsed = ConvertFrom-JsonText -Text $sharedText -What 'the rendered second profile'
+    Assert-SelfTestEqual 'the rendered file names the folder in a folder of that mailbox' "Test Mailbox|$script:SharedNestedFolder|$script:SharedParentFolder" (@($parsed.delegateNestedFolderProbe.storeDisplayName, $parsed.delegateNestedFolderProbe.folderName, $parsed.delegateNestedFolderProbe.comParentPath) -join '|')
+    Assert-SelfTestEqual 'a note says what it is, and the first profile''s is not left on it' @('True', 'True') @(([string]$parsed._sharedMailbox).Contains('somebody else'), ($null -eq (Get-ExactProperty $parsed '_exchangeGuest')))
+    Assert-SelfTestEqual 'and it breaks no rule' '' ((Get-SharedProblems { param($s) }) -join ' | ')
+    Test-HasProblem 'the same file without the name asked for is refused' (Get-SharedProblems { param($s) } -Name '') 'delegateNestedFolderProbe: not a field this script has a rule for'
+    Test-HasProblem 'another mailbox than the one asked for is refused' (Get-SharedProblems { param($s) } -Name 'Another Mailbox') 'must name the mailbox given as -SharedMailboxName'
+    Test-HasProblem 'an address in its place is refused' (Get-SharedProblems { param($s) $s.expectedDelegateStoreDisplayNames = @('test-account@example.test') } -Name 'test-account@example.test') 'named by its display name'
+    Test-HasProblem 'the test account as the profile''s own account is refused' (Get-SharedProblems { param($s) $s.testHubStoreDisplayName = 'test-account@example.test'; $s.expectedStoreDisplayNames = @('test-account@example.test'); $s.indexedStoreDisplayNames = @('test-account@example.test') }) 'is not the account on record as the bystander'
+    Test-HasProblem 'a profile that may write is refused' (Get-SharedProblems { param($s) $s.machineProfile = 'ExchangeTestAccount' }) "its profile is the string 'ExchangeGuest'"
+    Test-HasProblem 'a missing nested folder is refused' (Get-SharedProblems { param($s) $s.PSObject.Properties.Remove('delegateNestedFolderProbe') }) 'delegateNestedFolderProbe: must name'
+    Test-HasProblem 'and so is the second profile on another VM' (Get-SharedProblems { param($s) } -ForVm $vm) "and '$vm' is not it"
+    $threw = ''
+    try { [void](New-SharedMailboxValues -Guest $sharedValues -ExchangeAccounts @($accounts[1]) -SharedMailboxName $sharedName) } catch { $threw = $_.Exception.Message }
+    Assert-SelfTestEqual 'no bystander on record is refused' $true $threw.Contains('records 0 bystanders')
+
+    Write-Host ''
     Write-Host '== the Exchange VM''s addresses, read at render time (Q189 (b)) =='
     $fakeAddressOf = { param([string] $File) switch ($File) { 'exchange-credentials.json' { 'Real@example.test' } 'exchange-credentials-ai-test.json' { 'test-account@example.test' } default { throw "no $File" } } }
     $recorded = @(
@@ -2318,7 +2413,12 @@ if ($placeholders.Count -gt 0) {
     Write-Host "The Exchange VM's $($addressMap.Count) addresses: read from their credential files in $CredentialRoot (Q189 (b))."
 }
 
-$resolved = Resolve-GuestValues -Fields $shape.Fields -Guest $guestProperty.Value -Where "liveTestSettings.$VMName"
+$guestValues = $guestProperty.Value
+if ($SharedMailboxName) {
+    if (-not $isExchangeVm) { throw "REFUSING: -SharedMailboxName renders the Exchange VM's second Outlook profile, and '$VMName' is not the Exchange VM. Nothing was written." }
+    $guestValues = New-SharedMailboxValues -Guest $guestValues -ExchangeAccounts $exchangeAccounts -SharedMailboxName $SharedMailboxName
+}
+$resolved = Resolve-GuestValues -Fields $shape.Fields -Guest $guestValues -Where "liveTestSettings.$VMName"
 if ($resolved.Problems.Count -gt 0) {
     $message = "REFUSING to render live-test settings for '$VMName': $($resolved.Problems.Count) value(s) in the liveTestSettings.$VMName section of $valuesShown are not ready:`n  - " +
         ($resolved.Problems -join "`n  - ") +
@@ -2329,6 +2429,7 @@ if ($resolved.Problems.Count -gt 0) {
 # 4. Render.
 $provenance = Get-GitProvenance -Root $repoFull -Inputs @($valuesShown, $templateShown)
 $document = New-RenderedDocument -Fields $shape.Fields -Resolved $resolved -VMName $VMName -Provenance $provenance -RenderedAtUtc ([datetime]::UtcNow) -TemplateShown $templateShown -ValuesShown $valuesShown -ExchangeGuest:$isExchangeVm
+if ($SharedMailboxName) { Add-SharedMailboxFields -Document $document -SharedMailboxName $SharedMailboxName }
 $text = (ConvertTo-JsonLiteral -Value $document) + "`n"
 
 # 5. Check the ARTEFACT - what will be read - rather than the values that went into it.
@@ -2350,7 +2451,7 @@ if ($null -ne $convention) {
     }
 }
 $problems = New-Object System.Collections.Generic.List[string]
-Add-SettingsProblems -Settings $parsed -VMName $VMName -Assigned $assigned -Populations $populations -Problems $problems -ExchangeVmName $exchangeVmName -ExchangeAccounts $exchangeAccounts
+Add-SettingsProblems -Settings $parsed -VMName $VMName -Assigned $assigned -Populations $populations -Problems $problems -ExchangeVmName $exchangeVmName -ExchangeAccounts $exchangeAccounts -SharedMailboxName $SharedMailboxName
 if ($problems.Count -gt 0) {
     $message = "REFUSING to write live-test settings for '$VMName': the rendered file breaks $($problems.Count) rule(s) the live tier or its documentation sets:`n  - " +
         ($problems -join "`n  - ") + "`nCorrect the liveTestSettings.$VMName section of $valuesShown. Nothing was written."
@@ -2386,7 +2487,8 @@ if ($isExchangeVm) {
         Write-Host ("  profile     {0}   - READ-ONLY: every in-process write and every write-capable MCP tool is refused" -f $parsed.machineProfile)
         Write-Host ("  hub         {0}   - the one mailbox; real mail, censused item by item on this read-only machine" -f $parsed.testHubStoreDisplayName)
         Write-Host ("  indexed     {0}" -f (@($parsed.indexedStoreDisplayNames) -join ', '))
-        Write-Host '  no delegate (Q109), no bystander, no population, no probe term, no corpus, no sink'
+        if ($SharedMailboxName) { Write-Host ("  delegate    {0}   - the test account's mailbox as somebody else's: the SECOND Outlook profile" -f $SharedMailboxName) }
+        else { Write-Host '  no delegate (Q109), no bystander, no population, no probe term, no corpus, no sink' }
     }
     Write-Host ''
     Write-Host 'NOT CHECKED HERE - only the guest can answer these, and a wrong answer refuses the tier:'

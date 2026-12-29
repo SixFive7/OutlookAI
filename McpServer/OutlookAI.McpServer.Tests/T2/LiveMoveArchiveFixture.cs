@@ -228,15 +228,15 @@ public sealed class LiveMoveArchiveFixture : IDisposable
 
         Assert.Equal(0, remaining);
 
-        int liveTestFolders = LiveOutlookTestMailer.CountLiveTestFolders(hub, out int wedgedEmpty);
-        if (wedgedEmpty > 0)
+        TestFolderReading testFolders = LiveOutlookTestMailer.ReadTestFolders(hub);
+        if (testFolders.EmptyInDeletedItems > 0)
         {
             output(
-                $"cleanup[{hub}]: {wedgedEmpty} empty test folder(s) wedged in Deleted Items until Outlook restarts "
+                $"cleanup[{hub}]: {testFolders.EmptyInDeletedItems} empty test folder(s) wedged in Deleted Items until Outlook restarts "
                 + "(documented same-session limitation, no items involved)");
         }
 
-        Assert.Equal(0, liveTestFolders);
+        Assert.Equal(0, testFolders.Standing);
     }
 
     public void Dispose()

@@ -127,6 +127,13 @@ function Format-Argument([string] $Value) {
     return $Value
 }
 
+# A list parameter's values, one each: every one split on commas, trimmed, empties dropped. "pwsh -File" hands a
+# list written 'a','b' over as the one string "a,b".
+function Split-CommaList {
+    param([string[]] $Values)
+    return @($Values | ForEach-Object { ([string]$_) -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
+
 # Whether this process runs elevated - as a member of Administrators with its full token.
 function Test-IsElevated {
     $id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
@@ -498,8 +505,9 @@ function Connect-RunningOutlook {
 # Test-OutlookInThisSession and Connect-RunningOutlook as text, for a helper process of its own that gives Outlook a
 # command which opens a modal dialog: such a process is started with -EncodedCommand, so it has no file to dot-source
 # them from, and the command returns only when the dialog closes, so the script itself cannot give it. The helper's
-# script puts its own lines after this text. OutlookDialogUia.ps1's Signatures dialog and Connect-ExchangeAccount.ps1's
-# Add Account dialog are opened this way (Q154; the first built this text itself until 2026-12-16).
+# script puts its own lines after this text. OutlookDialogUia.ps1's Signatures dialog, Measure-OfflineWindow.ps1's
+# Account Settings and Connect-ExchangeAccount.ps1's Add Account dialog are opened this way (Q154; the first built this
+# text itself until 2026-12-16). Install-OutlookAIAddIn.ps1's -Verify -WithOutlook hands it to a job for the same reason.
 function Get-RunningOutlookAttachText {
     return "function Test-OutlookInThisSession {`n" + ${function:Test-OutlookInThisSession} + "`n}`nfunction Connect-RunningOutlook {`n" + ${function:Connect-RunningOutlook} + "`n}`n"
 }
@@ -766,6 +774,19 @@ function Format-OtherHiveNote {
     return , $lines
 }
 
+# One ...\Office\<major>\Outlook key as a profile script judges it: its major, its path under the calling
+# script's $script:OfficeRootKeyPath, and the names of its values and subkeys. The self-tests make their
+# stand-ins for the registry here too, so that a stand-in has the shape of what is read.
+function New-OutlookHiveCandidate {
+    param([string] $Version, [string[]] $ValueNames = @(), [string[]] $SubKeyNames = @())
+    return [pscustomobject]@{
+        Version     = $Version
+        Path        = "$script:OfficeRootKeyPath\$Version\Outlook"
+        ValueNames  = $ValueNames
+        SubKeyNames = $SubKeyNames
+    }
+}
+
 # Every ...\Office\<major>\Outlook key on this machine - under the calling script's
 # $script:OfficeRootKeyPath - as a profile script's candidates for its hive. Reads only: no value is
 # written and no key is created.
@@ -780,12 +801,7 @@ function Get-OutlookHiveCandidate {
         if (-not (Test-Path -LiteralPath $outlookPath)) { continue }
 
         $key = Get-Item -LiteralPath $outlookPath
-        $candidates += [pscustomobject]@{
-            Version     = $version.PSChildName
-            Path        = $outlookPath
-            ValueNames  = @($key.GetValueNames())
-            SubKeyNames = @($key.GetSubKeyNames())
-        }
+        $candidates += New-OutlookHiveCandidate -Version $version.PSChildName -ValueNames @($key.GetValueNames()) -SubKeyNames @($key.GetSubKeyNames())
     }
     return , $candidates
 }

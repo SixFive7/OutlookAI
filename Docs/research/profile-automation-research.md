@@ -543,7 +543,7 @@ is one script.
 
 ### 5-historical. The `@` question as it stood — still open, and now cheap to settle
 
-`Docs/live-tier-on-the-vm.md` §8 item 2 and `Testbed/README.md` §6 item 10 both carry it: the hub
+`Docs/live-tier-on-the-vm.md` §8 item 2 carries it: the hub
 store must be named literally `test@vm.invalid` and the identity store `identity@vm.invalid`,
 because several tests hand the store's display name to `NewDraft` as an address. Whether Outlook
 accepts `@` in a store display name gates the whole draft family.
@@ -722,8 +722,8 @@ is knowing where the unknowns are before the first revert.
 3. **Whether `CreateProfile` with `ulFlags = 0` really yields a profile Outlook opens without a
    wizard.** The flag semantics are documented; what Outlook's *first run* does when it meets a
    service-less profile is not. This is where I would bet on the first surprise.
-4. **How Outlook's first-run wizard is suppressed on LTSC 2024.** Still unrecorded — it is
-   `Docs/live-tier-on-the-vm.md` §8 item 7's own remaining gap and this work did not close it. The
+4. **How Outlook's first-run wizard is suppressed on LTSC 2024.** Not recorded when this was written;
+   `Testbed/guest/Set-OfficeFirstRunSuppressed.ps1` does it since 2026-09-24, on both guests. The
    commonly cited values (`DisableOfficeFirstRun`, `Outlook\Setup\First-Run`, `ZeroConfigExchange`)
    are **[COMMUNITY]** and version-drifted, and I will not assert them for 16.0.17932.
 5. **Whether `PR_DISPLAY_NAME` passed to `ConfigureMsgService` survives Outlook's first open of that

@@ -3,6 +3,7 @@ using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.AddIn;
 using Xunit;
+using static OutlookAI.McpServer.Tests.T1.FakeProfileAccountRegistry;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
@@ -29,7 +30,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </para>
 /// <para>
 /// No test here touches the real registry or the real Signatures folder: every store runs over
-/// <see cref="FakeProfileRegistry"/> and the signature files go to a per-test temp directory.
+/// <see cref="FakeProfileAccountRegistry"/> and the signature files go to a per-test temp directory.
 /// </para>
 /// </summary>
 public sealed class SignatureDefaultTargetTests : IDisposable
@@ -38,9 +39,6 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     private const string Tier = "tier@vm.invalid";
     private const string SignatureName = "Identity";
 
-    private const string Pop3Clsid = "{ED475411-B0D6-11D2-8C3B-00104B2A6676}";
-    private const string Imap4Clsid = "{ED475412-B0D6-11D2-8C3B-00104B2A6676}";
-    private const string MapiServiceClsid = "{ED475414-B0D6-11D2-8C3B-00104B2A6676}";
     private const string LdapClsid = "{4DB5CBF2-3B77-4852-BC8E-BB81908861F3}";
     private const string HotmailClsid = "{4DB5CBF0-3B77-4852-BC8E-BB81908861F3}";
 
@@ -167,7 +165,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [Fact]
     public void Control_ThePreFixRule_OnTheMeasuredProfile_WritesTheDataFile_AndItsReadBackReportsSuccess()
     {
-        FakeProfileRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = MeasuredTierProfile();
 
         // The pre-fix selection cannot see the identity ACCOUNT at all - its Account Name has no
         // '@' - and finds the identity DATA FILE under the address instead.
@@ -200,7 +198,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [InlineData("both", new[] { NewSig, ReplySig })]
     public void Fixed_OnTheMeasuredProfile_TheWriteAndTheReadBackBothLandOnTheAccount(string scope, string[] valueNames)
     {
-        FakeProfileRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = MeasuredTierProfile();
 
         ManageSignatureOutcome outcome = Manage(
             CreateWithDefault(Identity, scope), new ProfileSignatureDefaultsStore(registry));
@@ -228,7 +226,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     {
         // The development host's shape: the Outlook Address Book, then MSEMS entries, no Email values.
         string hub = AccountList + "\\00000002";
-        FakeProfileRegistry registry = new FakeProfileRegistry()
+        FakeProfileAccountRegistry registry = TierRegistry()
             .Add(AccountList + "\\00000001", Wrapper("CONTAB", "Outlook Address Book"))
             .Add(hub, Wrapper("MSEMS", "hub@example.com"))
             .Add(AccountList + "\\00000003", Wrapper("MSEMS", "other@example.com"));
@@ -247,7 +245,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     {
         // The identity PST is attached but its account does not exist (yet): the address is in the
         // profile only as a data file's name. The old rule wrote there and reported success.
-        FakeProfileRegistry registry = new FakeProfileRegistry()
+        FakeProfileAccountRegistry registry = TierRegistry()
             .Add(TierAccountKey, Pop3Account("OutlookAI tier sink", Tier, "tier"))
             .Add(IdentityDataFileKey, DataFile(Identity));
 
@@ -264,7 +262,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [Fact]
     public void Refuses_WhenTwoMailAccountsCarryTheAddress_AndPicksNeither()
     {
-        FakeProfileRegistry registry = MeasuredTierProfile()
+        FakeProfileAccountRegistry registry = MeasuredTierProfile()
             .Add(AccountList + "\\00000006", ImapAccount("identity over IMAP", Identity));
 
         ArgumentException refusal = Assert.Throws<ArgumentException>(() => Manage(
@@ -284,7 +282,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [InlineData("identity@vm.invalid.test")]    // a longer address that contains it
     public void Refuses_AnythingButTheWholeAddress(string account)
     {
-        FakeProfileRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = MeasuredTierProfile();
 
         Assert.Throws<ArgumentException>(() => Manage(
             CreateWithDefault(account, "new"), new ProfileSignatureDefaultsStore(registry)));
@@ -295,7 +293,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [Fact]
     public void TheStoreItself_WritesAndClearsOnlyTheTwoDefaultValues_OfAMailAccount()
     {
-        FakeProfileRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = MeasuredTierProfile();
         ProfileSignatureDefaultsStore store = new ProfileSignatureDefaultsStore(registry);
 
         InvalidOperationException dataFile = Assert.Throws<InvalidOperationException>(
@@ -323,7 +321,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [Fact]
     public void ReadBack_WillNotConfirmAWriteThatLandedOnADataFile_EvenWithTheBrokenSelectionPluggedBackIn()
     {
-        FakeProfileRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = MeasuredTierProfile();
 
         OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(() => Manage(
             CreateWithDefault(Identity, "new"), new PreFixSelectionStore(registry)));
@@ -341,7 +339,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [Fact]
     public void ReadBack_WillNotConfirmAWriteThatNeverLanded()
     {
-        FakeProfileRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = MeasuredTierProfile();
         registry.DropWrites = true;
 
         OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(() => Manage(
@@ -360,7 +358,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     {
         // The guest after a pre-fix run and then a fixed one: the stray value on the data file,
         // the real one on the account.
-        FakeProfileRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = MeasuredTierProfile();
         registry.SetString(IdentityDataFileKey, NewSig, SignatureName);
         registry.SetString(IdentityAccountKey, NewSig, SignatureName);
         registry.Sets.Clear();
@@ -403,6 +401,9 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         return ProfileAccountEntries.ReadAll(registry).Where(e => e.Kind == ProfileEntryKind.MailAccount).ToList();
     }
 
+    /// <summary>No entry yet; the measured guest records OutlookAI-Tier as its default profile.</summary>
+    private static FakeProfileAccountRegistry TierRegistry() => new() { DefaultProfile = "OutlookAI-Tier" };
+
     /// <summary>
     /// The tier profile of OAI-UNINDEXED as it stood on 2026-09-24. Entries 00000004 and 00000005
     /// carry exactly what the defect report names; the other three are that profile's documented
@@ -410,9 +411,9 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     /// and the Outlook Address Book - with illustrative subkey numbers. REG_SZ throughout, as
     /// measured on 16.0.17932.
     /// </summary>
-    private static FakeProfileRegistry MeasuredTierProfile()
+    private static FakeProfileAccountRegistry MeasuredTierProfile()
     {
-        return new FakeProfileRegistry()
+        return TierRegistry()
             .Add(TierAccountKey, Pop3Account("OutlookAI tier sink", Tier, "tier"))
             .Add(TierDataFileKey, DataFile(Tier))
             .Add(AddressBookKey, Wrapper("CONTAB", "Outlook Address Book"))
@@ -512,10 +513,10 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     /// </summary>
     private sealed class PreFixSelectionStore : ISignatureDefaultsStore
     {
-        private readonly FakeProfileRegistry _registry;
+        private readonly FakeProfileAccountRegistry _registry;
         private readonly ProfileSignatureDefaultsStore _fixedReader;
 
-        public PreFixSelectionStore(FakeProfileRegistry registry)
+        public PreFixSelectionStore(FakeProfileAccountRegistry registry)
         {
             _registry = registry;
             _fixedReader = new ProfileSignatureDefaultsStore(registry);
@@ -546,80 +547,6 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         public void ClearDefault(string accountKey, string valueName)
         {
             _registry.DeleteValue(accountKey, valueName);
-        }
-    }
-
-    /// <summary>
-    /// An in-memory account-manager key: raw value sets by entry, in the names and shapes Outlook
-    /// stores them. Records every write so a test can say exactly where each one landed.
-    /// </summary>
-    private sealed class FakeProfileRegistry : IProfileAccountRegistry
-    {
-        private readonly List<(string Key, Dictionary<string, object?> Values)> _entries = new();
-
-        public List<(string Key, string ValueName, string Value)> Sets { get; } = new();
-
-        public List<(string Key, string ValueName)> Deletes { get; } = new();
-
-        /// <summary>When set, a write is recorded and changes nothing - a write that silently did not happen.</summary>
-        public bool DropWrites { get; set; }
-
-        /// <summary>The profiles the entries' keys name (the measured guest records OutlookAI-Tier as its default).</summary>
-        public ProfileList ReadProfiles()
-        {
-            return new ProfileList(
-                "OutlookAI-Tier",
-                _entries.Select(e => ProfileAccountEntries.ProfileNameOf(e.Key)).Where(p => p != null).Select(p => p!)
-                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList());
-        }
-
-        public FakeProfileRegistry Add(string key, Dictionary<string, object?> values)
-        {
-            _entries.Add((key, new Dictionary<string, object?>(values, StringComparer.OrdinalIgnoreCase)));
-            return this;
-        }
-
-        public object? Value(string key, string valueName)
-        {
-            Dictionary<string, object?>? entry = Find(key);
-            return entry != null && entry.TryGetValue(valueName, out object? value) ? value : null;
-        }
-
-        public IReadOnlyList<ProfileRegistryEntry> ReadEntries()
-        {
-            // Copies: a reader never holds the live dictionaries, as a real registry read would not.
-            return _entries
-                .Select(e => new ProfileRegistryEntry(e.Key, new Dictionary<string, object?>(e.Values, StringComparer.OrdinalIgnoreCase)))
-                .ToList();
-        }
-
-        public void SetString(string key, string valueName, string value)
-        {
-            Sets.Add((key, valueName, value));
-            Dictionary<string, object?> entry = Find(key) ?? throw new InvalidOperationException("no such entry: " + key);
-            if (!DropWrites)
-            {
-                entry[valueName] = value;
-            }
-        }
-
-        public void DeleteValue(string key, string valueName)
-        {
-            Deletes.Add((key, valueName));
-            Find(key)?.Remove(valueName);
-        }
-
-        private Dictionary<string, object?>? Find(string key)
-        {
-            foreach ((string Key, Dictionary<string, object?> Values) entry in _entries)
-            {
-                if (string.Equals(entry.Key, key, StringComparison.OrdinalIgnoreCase))
-                {
-                    return entry.Values;
-                }
-            }
-
-            return null;
         }
     }
 }

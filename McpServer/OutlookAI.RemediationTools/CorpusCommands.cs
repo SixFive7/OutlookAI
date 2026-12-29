@@ -1230,9 +1230,7 @@ public static class CorpusCommands
             return 1;
         }
 
-        output.WriteLine($"Teardown: considered {outcome.Considered:N0}, deleted {outcome.Deleted:N0}, "
-            + $"refused by rule {outcome.RefusedByRule:N0}, already gone {outcome.AlreadyGone:N0}, "
-            + $"failed {outcome.Failed:N0}, folders removed {outcome.FoldersRemoved}.");
+        output.WriteLine(TeardownLine(outcome));
         output.WriteLine($"Post-teardown scan finds {outcome.RemainingInStore:N0} corpus item(s) remaining (expected 0).");
 
         // And every OTHER store this corpus's probes could have written into. A probe item is never
@@ -1241,6 +1239,18 @@ public static class CorpusCommands
         SweepOtherStores(options, planOptions.CorpusId, output, "teardown");
         return outcome.RemainingInStore == 0 && outcome.Failed == 0 ? 0 : 1;
     }
+
+    /// <summary>
+    /// The counts a teardown ends with. The folders are said to be MOVED: in a data file, deleting a folder moves it to
+    /// Deleted Items (runbook section 3b, item 7).
+    /// </summary>
+    public static string TeardownLine(ComCorpusMailbox.TeardownOutcome outcome)
+        // Invariant explicitly, for the reason LegacyCorpusRefusal gives.
+        => string.Create(
+            CultureInfo.InvariantCulture,
+            $"Teardown: considered {outcome.Considered:N0}, deleted {outcome.Deleted:N0}, refused by rule {outcome.RefusedByRule:N0}, "
+            + $"already gone {outcome.AlreadyGone:N0}, failed {outcome.Failed:N0}, "
+            + $"folders moved to Deleted Items {outcome.FoldersMoved}.");
 
     /// <summary>
     /// What a command says when the store holds a corpus built before the tag split. Shared,

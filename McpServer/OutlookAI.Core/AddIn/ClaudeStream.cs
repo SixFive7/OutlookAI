@@ -215,14 +215,14 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Claude Code is not where OutlookAI looks for it.</summary>
         public static string NotInstalled(string path)
         {
-            return "Claude Code CLI was not found at " + path + ".\n\n" + InstallInstructions;
+            return "Claude Code was not found at " + path + ".\n\n" + InstallInstructions;
         }
 
         /// <summary>A Claude Code that does not know an option a request cannot do without.</summary>
         public static string TooOld(string option)
         {
             return "Your Claude Code does not know " + option + ", which OutlookAI needs. It is probably too old.\n\n"
-                + "Update it by running this in a terminal:\n  claude update\n\nThen try again.";
+                + "Update it by running this in PowerShell:\n  claude update\n\nThen try again.";
         }
 
         /// <summary>A run whose result document says it failed.</summary>
@@ -260,18 +260,13 @@ namespace OutlookAI.Core.AddIn
         }
 
         private const string NotSignedIn =
-            "Claude Code is not authenticated.\n\n" +
-            "Run this command in a terminal:\n" +
+            "You are not signed in to Claude Code.\n\n" +
+            "Run this in PowerShell:\n" +
             "  claude\n\n" +
             "Then sign in with your Claude subscription in the browser and try again.";
 
         private static string OfStderr(string stderr)
         {
-            if (stderr.IndexOf("node", StringComparison.OrdinalIgnoreCase) >= 0
-                && (ContainsAny(stderr, new[] { "not recognized", "not found" })))
-                return "Node.js is required for Claude Code CLI but was not found.\n\n" +
-                       "Install Node.js from https://nodejs.org\n\n" +
-                       "Then restart Outlook.";
             if (ContainsAny(stderr, SignInWords))
                 return NotSignedIn;
             if (ContainsAny(stderr, new[] { "rate limit", "too many" }))
