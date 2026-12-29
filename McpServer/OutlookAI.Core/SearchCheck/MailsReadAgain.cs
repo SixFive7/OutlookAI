@@ -7,7 +7,7 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>
     /// Has Windows Search read the mails again that it passed over, and remembers for which that was done. When one of its helpers crashes or
     /// hangs, the mail that helper was at stays out of the index, and Windows Search says it is done; asked for the mail by its address,
-    /// it reads it (measured 2026-12-28: 3 of 3). So a mail counts as one it cannot read only when that has not helped. Each is asked for
+    /// it reads it (measured 2026-12-28 and 29: 22 of 22). So a mail counts as one it cannot read only when that has not helped. Each is asked for
     /// once: a mail that a second reading would bring in was brought in by the first. In memory, for one server process.
     /// </summary>
     internal sealed class MailsReadAgain

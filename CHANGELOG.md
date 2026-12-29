@@ -1778,20 +1778,20 @@ published under the MIT License and stay under it.
   whose numbers do not tell whether one is missing is compared mail by mail, and the search waits
   until that is done. Other calls can use Outlook meanwhile. What takes Windows Search longer, such
   as a mailbox it is still taking in, is refused, with how many mails are still to come. Windows
-  Search passes over a mail when its own reader crashes or hangs on it. Asked for that mail once
-  more it read 3 of 3, after 3, 3 and 64 seconds, so a search asks for it first. Only a mail that
-  stays unread after that is called unreadable and offered for a move. A search refuses when Windows
-  Search is off, paused or stuck, when Outlook does not answer or does not give its new mail, for a
-  mail Windows Search cannot read, for an account of which only the last months are on this PC, and
-  for a mailbox the index does not hold, where v3.1.0.325 said "not found in the local index" and
-  listed the mailboxes it did know. A search that matches more entries than it can go through,
-  5,000, is refused too when too many of them are no hits; a folder, a period or one more word
-  helps. Of three kinds of mailbox some mail can be on the server alone: one Outlook is not
-  connected to, an IMAP or Outlook.com mailbox, of which Outlook does not say how much is on this
-  PC, and an Exchange mailbox whose server holds mail that is not here yet. The first search over
-  such a mailbox gives no hits and says so, for the last kind with the number of mails. The same
-  search sent again answers from what is on this PC, with that sentence before the hits
-  (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
+  Search passes over a mail when its own reader crashes or hangs on it. Asked for such mails once
+  more it read all 22, 21 of them within 4 seconds and one after 64, so a search asks for them
+  first. Only a mail that stays unread after that is called unreadable and offered for a move. A
+  search refuses when Windows Search is off, paused or stuck, when Outlook does not answer or does
+  not give its new mail, for a mail Windows Search cannot read, for an account of which only the
+  last months are on this PC, and for a mailbox the index does not hold, where v3.1.0.325 said "not
+  found in the local index" and listed the mailboxes it did know. A search that matches more entries
+  than it can go through, 5,000, is refused too when too many of them are no hits; a folder, a
+  period or one more word helps. Of three kinds of mailbox some mail can be on the server alone: one
+  Outlook is not connected to, an IMAP or Outlook.com mailbox, of which Outlook does not say how
+  much is on this PC, and an Exchange mailbox whose server holds mail that is not here yet. The
+  first search over such a mailbox gives no hits and says so, for the last kind with the number of
+  mails. The same search sent again answers from what is on this PC, with that sentence before the
+  hits (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
   machine has one. Where the server of an Exchange account cannot be asked how much it holds, and
   the account is new on this PC or was just set to keep all its mail, the answer says for three days
   that Outlook may still be fetching older mail. Drafts are read from Outlook itself, so a draft
