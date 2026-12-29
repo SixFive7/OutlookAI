@@ -1320,7 +1320,9 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
    - **Two folders of one name** can stand side by side, and the index keeps one path for both. So when the
      first does not have such a mail, the others are looked in too (`Com/FolderPathCandidates.cs`).
    - **An item that never came in**, an appointment for one, goes by when it was made, which the index takes
-     for its date. Items made in one batch sit tenths of a second apart.
+     for its date.
+   - **The index cuts a time off at its second**, and Outlook does not. So of two with one title and one size
+     from the same second, as a calendar's holidays are, neither is taken.
 2. **The index gives a time in UTC, Outlook's `ReceivedTime` in local time**, in which one hour comes twice
    when summer time ends. So every time that leaves `OutlookComSession` is UTC, read from the property itself
    (`PR_MESSAGE_DELIVERY_TIME`), and the local one is asked only for an item without that. Never compare the
