@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 namespace OutlookAI.Core.Mapi
 {
-    // The part of Extended MAPI that reads the folders of a mailbox, for ServerMailbox. Its interfaces ship no type library, so they
+    // The part of Extended MAPI that reads the folders of a mailbox, for MailboxTables. Its interfaces ship no type library, so they
     // are declared by hand from Microsoft's headers (github.com/microsoft/MAPIStubLibrary): EVERY method in the header's order up to
     // the last one called, because the CLR numbers the slots by that order and one left out sends each later call to another method.
     // Behind each stands its slot; 0 to 2 are IUnknown's. A method without parameters is one nothing calls, SetProps and
@@ -68,7 +68,8 @@ namespace OutlookAI.Core.Mapi
 
         void SaveChanges(); // 4
 
-        void GetProps(); // 5
+        [PreserveSig]
+        int GetProps([In, MarshalAs(UnmanagedType.LPArray)] uint[] tags, uint flags, out uint count, out IntPtr values); // 5
 
         void GetPropList(); // 6
 
@@ -94,7 +95,7 @@ namespace OutlookAI.Core.Mapi
 
         [PreserveSig]
         int OpenEntry(
-            uint idLength, [In, MarshalAs(UnmanagedType.LPArray)] byte[] id, IntPtr interfaceId, uint flags, out uint type,
+            uint idLength, [In, MarshalAs(UnmanagedType.LPArray)] byte[]? id, IntPtr interfaceId, uint flags, out uint type,
             [MarshalAs(UnmanagedType.IUnknown)] out object? opened); // 17
     }
 
@@ -108,7 +109,8 @@ namespace OutlookAI.Core.Mapi
 
         void SaveChanges(); // 4
 
-        void GetProps(); // 5
+        [PreserveSig]
+        int GetProps([In, MarshalAs(UnmanagedType.LPArray)] uint[] tags, uint flags, out uint count, out IntPtr values); // 5
 
         void GetPropList(); // 6
 
@@ -253,16 +255,36 @@ namespace OutlookAI.Core.Mapi
         private static extern IntPtr GetProcAddress(IntPtr library, string name);
     }
 
-    /// <summary>The rows of a MAPI table as plain values.</summary>
+    /// <summary>The rows of a MAPI table and the properties of a MAPI object as plain values.</summary>
     internal static class MapiRows
     {
         private const int RowsPerCall = 500;
 
+        /// <summary>GetProps of a store or a folder: a list of properties is what it takes, never none.</summary>
+        internal delegate int GetPropsCall(uint[] tags, uint flags, out uint count, out IntPtr values);
+
+        /// <summary>The values of these properties, in their order; null for one the object does not have.</summary>
+        internal static object?[] PropertiesOf(GetPropsCall ask, OutlookMapiLibrary mapi, params uint[] tags)
+        {
+            Check("GetProps", ask(Tags(tags), 0, out uint given, out IntPtr values));
+            object?[] taken = new object?[tags.Length];
+            if (values != IntPtr.Zero)
+            {
+                for (int i = 0; i < taken.Length && i < given; i++)
+                {
+                    taken[i] = ValueAt(values, i);
+                }
+
+                _ = mapi.FreeBuffer(values);
+            }
+
+            return taken;
+        }
+
         /// <summary>All rows, each with its values in the order of <paramref name="columns"/>; null for one a row does not have.</summary>
         internal static List<object?[]> Read(IMapiTable table, OutlookMapiLibrary mapi, params uint[] columns)
         {
-            // SPropTagArray: how many, then the tags.
-            Check("SetColumns", table.SetColumns(new[] { (uint)columns.Length }.Concat(columns).ToArray(), 0));
+            Check("SetColumns", table.SetColumns(Tags(columns), 0));
             List<object?[]> rows = new List<object?[]>();
             int before;
             do
@@ -274,6 +296,9 @@ namespace OutlookAI.Core.Mapi
             while (rows.Count > before);
             return rows;
         }
+
+        /// <summary>SPropTagArray: how many, then the tags.</summary>
+        private static uint[] Tags(uint[] tags) => new[] { (uint)tags.Length }.Concat(tags).ToArray();
 
         internal static void Check(string call, int result)
         {
@@ -331,16 +356,25 @@ namespace OutlookAI.Core.Mapi
                 case 0x001F: // PT_UNICODE
                     return Marshal.PtrToStringUni(Marshal.ReadIntPtr(at));
                 case 0x0102: // PT_BINARY
-                    byte[] bytes = new byte[Marshal.ReadInt32(at)];
-                    if (bytes.Length > 0)
-                    {
-                        Marshal.Copy(Marshal.ReadIntPtr(at + IntPtr.Size), bytes, 0, bytes.Length);
-                    }
-
-                    return bytes;
+                    return BytesAt(at);
+                case 0x1102: // PT_MV_BINARY: how many, and a pointer to as many of the former
+                    IntPtr first = Marshal.ReadIntPtr(at + IntPtr.Size);
+                    return Enumerable.Range(0, Marshal.ReadInt32(at)).Select(i => BytesAt(first + (i * 2 * IntPtr.Size))).ToArray();
                 default: // PT_ERROR among them: the row has no such value.
                     return null;
             }
+        }
+
+        /// <summary>SBinary: the length, and a pointer to the bytes.</summary>
+        private static byte[] BytesAt(IntPtr at)
+        {
+            byte[] bytes = new byte[Marshal.ReadInt32(at)];
+            if (bytes.Length > 0)
+            {
+                Marshal.Copy(Marshal.ReadIntPtr(at + IntPtr.Size), bytes, 0, bytes.Length);
+            }
+
+            return bytes;
         }
     }
 }

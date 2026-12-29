@@ -67,7 +67,7 @@ namespace OutlookAI.Core.Services
             try
             {
                 answers = _gateway.Run(s => s.CountFoldersOnServer(
-                    asked.Select(a => new ComServerQuestion(a.Store.StoreId, a.Store.RootFolderEntryId)).ToList(), limit));
+                    asked.Select(a => new ComMailboxToCount(a.Store.StoreId, a.Store.RootFolderEntryId)).ToList(), limit));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

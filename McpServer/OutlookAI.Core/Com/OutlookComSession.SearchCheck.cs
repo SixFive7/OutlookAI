@@ -249,7 +249,19 @@ namespace OutlookAI.Core.Com
         }
 
         /// <inheritdoc />
-        public IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComServerQuestion> mailboxes, int timeLimitMs)
+        public IReadOnlyList<ComFolderCounts?> CountMailboxes(IReadOnlyList<ComMailboxToCount> mailboxes, int maxFolders, int timeLimitMs)
+        {
+            return ReadTables(mailboxes, onTheServer: false, timeLimitMs).Select(table => CountsOf(table, maxFolders)).ToList();
+        }
+
+        /// <inheritdoc />
+        public IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComMailboxToCount> mailboxes, int timeLimitMs)
+        {
+            return ReadTables(mailboxes, onTheServer: true, timeLimitMs).Select(ComServerFolders.Of).ToList();
+        }
+
+        /// <summary>Off Outlook's own thread: only the profile's name is asked there.</summary>
+        private IReadOnlyList<MailboxTable> ReadTables(IReadOnlyList<ComMailboxToCount> mailboxes, bool onTheServer, int timeLimitMs)
         {
             if (mailboxes == null)
             {
@@ -261,8 +273,36 @@ namespace OutlookAI.Core.Com
                 throw new ArgumentOutOfRangeException(nameof(timeLimitMs));
             }
 
-            // Off Outlook's own thread: only the profile's name is asked there.
-            return ServerMailbox.Read(GetProfileName(), mailboxes, timeLimitMs);
+            return MailboxTables.Read(GetProfileName(), mailboxes, onTheServer, timeLimitMs);
+        }
+
+        /// <summary>
+        /// A mailbox's table as <see cref="CountFolders"/> says it: without the folders Outlook does not show, and with the Outbox and
+        /// "Sync Issues" marked where the mailbox names a folder that is there. Null when the table is not all there is. Pure; internal
+        /// for T1.
+        /// </summary>
+        internal static ComFolderCounts? CountsOf(MailboxTable table, int maxFolders)
+        {
+            if (table.NotReadBecause != null)
+            {
+                Debug.WriteLine("OutlookComSession.CountMailboxes: " + table.NotReadBecause);
+                return null;
+            }
+
+            List<TableFolder> shown = table.Folders.Where(f => !f.IsHidden).ToList();
+            if (shown.Count > maxFolders)
+            {
+                return null;
+            }
+
+            List<string> syncIssues = shown.Where(f => f.EntryId != null && table.SyncIssues.Contains(f.EntryId, StringComparer.OrdinalIgnoreCase)).Select(f => f.Path).ToList();
+            bool IsSyncIssues(string path) => syncIssues.Any(top =>
+                path.StartsWith(top, StringComparison.Ordinal) && (path.Length == top.Length || path[top.Length] == '/'));
+            return new ComFolderCounts(
+                shown.Select(f => new ComFolderCount(
+                    f.Path, f.Name, f.EntryId, f.Items, f.IsMailFolder, IsSyncIssues(f.Path),
+                    f.EntryId != null && string.Equals(f.EntryId, table.Outbox, StringComparison.OrdinalIgnoreCase))).ToList(),
+                allRead: true);
         }
 
         /// <summary>
