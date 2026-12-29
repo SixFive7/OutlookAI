@@ -94,6 +94,18 @@ public sealed class MailboxTablesTests
             MailboxTables.FoldersIn(rows, Top).Select(f => (f.Path, f.Items!.Value)));
     }
 
+    [Fact]
+    public void AFolderThatDoesNotSayWhetherItHasFolders_IsAskedForThem()
+    {
+        object?[] silent = Row(1, 9, "Inbox", 40);
+        silent[7] = null;
+        object?[][] all = { silent, Row(2, 1, "2025", 7) };
+
+        List<object?[]> rows = MailboxTables.RowsBelow(Top, id => all.Where(r => ((byte[])r[1]!).SequenceEqual(id)).ToArray());
+
+        Assert.Equal(new[] { "Inbox", "Inbox/2025" }, MailboxTables.FoldersIn(rows, Top).Select(f => f.Path));
+    }
+
     /// <summary>
     /// The table of an Exchange mailbox gives an id that is good for the session alone and one that lasts, which is Outlook's. Where it gives
     /// none that lasts, Outlook is asked for the mailbox: a mail read from a folder without an id is in no folder's number.
