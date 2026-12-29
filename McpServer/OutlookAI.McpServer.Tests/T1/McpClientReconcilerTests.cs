@@ -79,6 +79,9 @@ public sealed class McpClientReconcilerTests
 
         public int Forgotten { get; private set; }
 
+        /// <summary>How often a pass said that the copy v3.1.0.325 kept may go.</summary>
+        public int OldCopyDropped { get; private set; }
+
         public List<McpClientReconcileResult> Recorded { get; } = new();
 
         /// <summary>What was written, and "released" where the claim went back.</summary>
@@ -93,6 +96,8 @@ public sealed class McpClientReconcilerTests
             Recorded.Add(result);
             Order.Add("record");
         }
+
+        public void DropOldClaudeCopy() => OldCopyDropped++;
 
         public bool TryRead(out McpClientStatusReading reading, out DateTime readUtc)
         {
@@ -213,6 +218,77 @@ public sealed class McpClientReconcilerTests
         Assert.Equal(McpClientOutcome.Registered, codex.Outcome);
         Assert.Contains(install.Older, codex.Detail, StringComparison.Ordinal);
         Assert.Equal((install.Server, "prompt", 1200.0), (tool.Codex.Command, tool.Codex.Line, tool.Codex.ToolTimeout!.Value));
+    }
+
+    // ===== The copy of Claude Code's configuration that v3.1.0.325 kept (question 289 (a)) =====
+
+    /// <summary>Written, already there, or there without its approval: Claude Code has the entry, and the old copy may go.</summary>
+    [Theory]
+    [InlineData(McpClientPass.Install)]
+    [InlineData(McpClientPass.Update)]
+    [InlineData(McpClientPass.Launch)]
+    [InlineData(McpClientPass.Settings)]
+    public void OnceClaudeCodeHasTheEntryTheOldCopyGoes(McpClientPass pass)
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        MemoryStore written = new(), there = new(), noApproval = new();
+
+        McpClientReconcileResult first = Reconcile(pass, install.Dir, tool, Defaults, store: written);
+        McpClientReconcileResult second = Reconcile(pass, install.Dir, tool, Defaults, store: there);
+        tool.Claude.Line = null;
+        tool.Claude.SettingsFail = "Claude Code wrote the approval and it does not read back.";
+        McpClientReconcileResult third = Reconcile(pass, install.Dir, tool, Defaults, store: noApproval);
+
+        Assert.Equal(new[] { McpClientOutcome.Registered, McpClientOutcome.AlreadyRegistered, McpClientOutcome.SettingsNotSet },
+            new[] { first, second, third }.Select(r => For(r, "claude-code").Outcome));
+        Assert.Equal((1, 1, 1), (written.OldCopyDropped, there.OldCopyDropped, noApproval.OldCopyDropped));
+    }
+
+    /// <summary>
+    /// While Claude Code has no entry of this install's, the copy is let be, also where the other apps got theirs: the
+    /// next pass that registers there takes it away.
+    /// </summary>
+    [Theory]
+    [InlineData("switched off")]
+    [InlineData("switched off, and its approval stays behind")]
+    [InlineData("not on this PC")]
+    [InlineData("an entry of somebody else's")]
+    [InlineData("a configuration that cannot be read")]
+    [InlineData("the write fails")]
+    [InlineData("no runtime")]
+    [InlineData("no turn")]
+    [InlineData("an uninstall")]
+    public void WhileClaudeCodeHasNoEntryOfOursTheOldCopyStays(string why)
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        var store = new MemoryStore();
+        McpClientSettings settings = why.StartsWith("switched off", StringComparison.Ordinal) ? Off("claude-code") : Defaults;
+        switch (why)
+        {
+            case "switched off, and its approval stays behind":
+                (tool.Claude.Command, tool.Claude.Line, tool.Claude.SettingsFail) = (install.Server, "approve", "The approval stays.");
+                break;
+            case "not on this PC":
+                tool.Claude.Found = false;
+                break;
+            case "an entry of somebody else's":
+                tool.Claude.Command = @"C:\Tools\outlookai-wrapper.exe";
+                break;
+            case "a configuration that cannot be read":
+                tool.Claude.Unreadable = "It is not JSON.";
+                break;
+            case "the write fails":
+                tool.Claude.WriteFails = "The disk is full.";
+                break;
+        }
+
+        Reconcile(why == "an uninstall" ? McpClientPass.Uninstall : McpClientPass.Update, install.Dir, tool, settings,
+            runtime: why != "no runtime", store: store, claimTaken: why != "no turn");
+
+        Assert.Equal(why is "no runtime" or "no turn" or "an uninstall" ? null : install.Server, tool.Codex.Command);
+        Assert.Equal(0, store.OldCopyDropped);
     }
 
     // ===== An app nobody here has heard of =====
@@ -1052,6 +1128,8 @@ public sealed class McpClientReconcilerTests
         public void WriteRemovalOwed(string client, bool owed) => throw new IOException("the key is locked");
 
         public void Record(McpClientReconcileResult result) => throw new IOException("the key is locked");
+
+        public void DropOldClaudeCopy() => throw new IOException("the key is locked");
 
         public bool TryRead(out McpClientStatusReading reading, out DateTime readUtc) => throw new IOException("the key is locked");
 
