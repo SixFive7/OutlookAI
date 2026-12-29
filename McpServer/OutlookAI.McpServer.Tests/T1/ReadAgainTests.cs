@@ -64,7 +64,7 @@ public sealed class ReadAgainTests
     [Theory]
     [InlineData(0, 11, "It lacks 11 mails, and holds none.")]
     [InlineData(5, 1200, "It lacks 1,200 mails, and holds 5.")]
-    public void AMailboxTheIndexLost_IsBroughtBackByARebuild_AndItsMailsAreNotMoved(int held, int missing, string says)
+    public void AMailboxTheIndexLost_IsBroughtBackByARestartOrARebuild_AndItsMailsAreNotMoved(int held, int missing, string says)
     {
         SearchWorld world = OneDataFile(out Folder inbox, held);
         for (int i = 0; i < missing; i++)
@@ -80,7 +80,7 @@ public sealed class ReadAgainTests
         Assert.Equal((false, null), (lost.Refusal.TimeHelps, lost.Refusal.Mails));
         Assert.Contains(
             "Most mail of 'alice@example.com' is missing from the index. " + says + " Windows Search has nothing more to do, so that does not change by itself. "
-                + "A rebuild of the index brings it in: " + SearchRefusalTexts.RebuildSteps, lost.Message, StringComparison.Ordinal);
+                + SearchRefusalTexts.RestartFirst, lost.Message, StringComparison.Ordinal);
         Assert.Equal(SearchFixNames.LeaveMailboxOut, lost.Refusal.LeaveOut!.Arguments["fix"]);
 
         // Nor does the repair move them when it is called all the same.

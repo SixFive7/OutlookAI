@@ -705,7 +705,7 @@ time helps, the message says "Search again later." without a number of seconds.
 | `noMailHereYet` | an Exchange mailbox without one mail on this PC, and its server did not say that it is empty | leave out |
 | `notOpened`, `notKeptOnThisPc`, `headersOnly`, `leftOutOfWindowsSearch`, `sharesItsIndexStore`, `sharedNotInTheIndex` | what the names say | the steps in `byHand`, or leave out |
 | `publicFolders` | the search is only about public folders | searching one of them in Outlook |
-| `notInTheIndex`, `indexedAtAnotherPlace` | the index holds nothing of the mailbox, or only a place of its name with another hash: a data file that was moved, an .ost made anew | time; leave out once Windows Search is done |
+| `notInTheIndex`, `indexedAtAnotherPlace` | the index holds nothing of the mailbox, or only a place of its name with another hash: a data file that was moved, an .ost made anew | time; once Windows Search is done, a restart of Outlook, or else a rebuild and a restart, in `byHand`; or leave out |
 | `notConnected`, `syncedWithItsServer`, `notAllHereYet` | mail can be on the server alone | held back once: the same call again is answered (below) |
 | `foldersNotAllRead`, `notChecked` | something the verdict needs could not be asked or read | time, or what `outlook_health` says |
 | `outlookDoesNotAnswer` | Outlook is closed and did not start, is starting, is busy, or hangs | the message tells these apart |
@@ -718,7 +718,11 @@ time helps, the message says "Search again later." without a number of seconds.
 Outlook tells Windows Search of a mail once. So a mailbox that was left out of Windows Search does not come back
 when the rule that left it out is gone: not one of its 56 mails came in by itself, after Windows Search was asked for
 the whole mailbox, or in the five minutes after a restart of Outlook (indexed guest, 2026-12-29). A rebuild of the index
-brings it back, and that is what `byHand` says. After one, Outlook tells it of everything.
+brings it back, and that is what `byHand` says. After one Outlook has to be started again: while the same Outlook ran on,
+at least one mailbox had nothing in the new index for ten minutes, with Windows Search idle, and all of them were whole
+within half a minute of Outlook's new window (`Docs/research/q260-search-truth`, section 3). So a mailbox that is missing while
+Windows Search is done gets the restart first (`SearchRefusalTexts.RestartFirst`): right after a rebuild it is all that is
+missing, and it costs a minute where a rebuild can cost hours.
 
 ### The repairs: `fix_search`
 
