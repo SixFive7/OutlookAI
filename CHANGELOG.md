@@ -62,10 +62,15 @@ Outlook.com mailbox, in one Outlook is not connected to, and in an Exchange mail
 downloading. The first search there says so, and the same search sent again answers from the mail
 on your PC. The slow full scan of a mailbox (`exhaustive`) is gone.
 
+The AI apps can now work with your contacts as well: read, create, change, move and delete them. Every
+contact is copied before it is touched, and a change can be undone for 90 days.
+
 If you use 3.1.0.325, this release also repairs its dates. On a PC that writes the day before the
 month, as most of Europe does, that version gets the date wrong on nearly all of the first 12 days
 of a month when it looks for mail Windows Search has not indexed yet. From 2 to 12 January, for
-example, it finds none of that mail and does not say so.
+example, it finds none of that mail and does not say so. That version could also take the wrong mail.
+When the mail of a search result had been moved or deleted, and another with the same subject had
+come in exactly some hours earlier or later, as an hourly report does, it read or moved that one.
 
 The update installs itself after you close Outlook, takes about half a minute and keeps your
 settings. A Claude Code session that was open then needs Reconnect in `/mcp`, or a new session.
