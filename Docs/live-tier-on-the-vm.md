@@ -7331,6 +7331,56 @@ keeps the files it had, and `Save` works. One whose last quarter another program
 Verify the path and file name are correct", the mail then counts an attachment that cannot be read or removed, and every
 `Save` fails with 0x80070002. So `DraftAttachments.Validate` reads each file to its end before a draft is made.
 
+### 4.23 A person unlocks what an earlier OutlookAI locked - `OutlookAI-Exchange` (question 293)
+
+**Why this section exists.** OutlookAI 3.0.0.319 to 3.1.0.325 wrote its Cached Mode settings as a policy, which holds every
+account at all mail whatever the account's own settings say. "Unlock these settings" in OutlookAI Settings gives every
+account the policy's values as its own and then takes the policy away. If it left out an account whose own setting is
+shorter, Outlook would take that account's older mail off the PC, where OutlookAI searches it. So the whole way is run once
+in a real Outlook: the policy, the button, the restart, Outlook's own Account Settings, and the folders' counts.
+
+**The run**, one call, on a commit that has `T2/LiveEarlierPolicyRemovalTests`:
+
+```
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <commit> -EarlierPolicy -Checkpoint <the newest checkpoint>
+```
+
+**The real mailbox is never open in Outlook while anything is changed.** The button sets every account of every profile, so
+the real account's settings on this PC too. An Outlook that then opened that mailbox would fetch all of its mail, and with
+AutoArchive on it could move what it fetched off the server. So:
+
+1. The run starts from the named checkpoint and goes back to it on every path, so neither the policy nor the second profile
+   is there for the next run. It is refused without `-Checkpoint`. The checkpoint was taken with Outlook open on the VM's own
+   profile: that Outlook runs until the runner restarts Windows, and again from the return to the checkpoint until the VM is
+   saved. Nothing is changed at either moment.
+2. AutoArchive and "Empty Deleted Items folders when exiting Outlook" are read first, the user's own and both kinds of
+   policy (`guest\mail-takers-1.log`). Outlook keeps both for the user and not for a profile, so one reading holds for both
+   profiles. One that is on, or that could not be read, stops the run before anything is changed. They are read again before
+   the policy is written.
+3. The add-in installed on the VM is switched off, because its build of 2026-11-17 writes the policy itself. The profile
+   `OutlookAI-Policy` is made with the test account alone, by the sign-in of section 4.21, and is the only one any Outlook
+   opens until the checkpoint is back. The runner then writes the five policy values and their records as the earlier
+   OutlookAI did, with the right to change them for the user.
+4. The settings are `machineProfile` `ExchangeGuest` (`New-LiveTestSettings.ps1 -TestAccountAlone`): every write in a mailbox
+   is refused, and the test makes none.
+
+**The test.** It gives the test account three days and no shared folders as its own settings, restarts Outlook under the
+policy, and writes down what Account Settings show there and what the folders hold. It then opens the add-in's own settings
+window in a process beside Outlook, presses the button and answers Yes (`OutlookAI.AuditLogStress settings-window unlock`).
+After that no policy value may be left, and every account of both profiles has to say all mail and shared folders. Outlook is
+restarted, Account Settings have to show the same for the test account, and five minutes later no folder may hold fewer
+mails. Mail that goes, goes sooner than that: set to three days, the test account had lost all twelve older mails of
+`T2/LiveOlderMailTests` within a minute, the restart included, and the folders' counts showed it
+(`20261229-124522-exchange-88d46e434615`). At the end, on every path, every setting the button can change goes back, and the first profile is read back and
+compared. When it is not as it was, the run fails and says that no Outlook is started on that profile and that the next run
+has to name `-Checkpoint`. That run has to name it in any case, because a restored `.ost` is older than the server.
+
+**What it cannot show.** The test account holds little old mail, and only mail older than three days could leave the PC: the
+test writes how many it found. What Account Settings show under a policy was not measured before, so it is written down and
+not required. Past Office's grace (section 4.4a) the runner takes only tests marked `Writes=Nothing`, and this one is not.
+
+**The runs.** Not yet: it waits for the answer to question 293.
+
 ## 5. Which tests are in which bucket, and how to find out
 
 The classification is **two traits on the test itself**, not a list in a document that can drift -

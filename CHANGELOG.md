@@ -672,6 +672,18 @@ published under the MIT License and stay under it.
   indicators now take their wording from one place, so they cannot disagree, and both show a change
   the moment it happens, where the sidebar used to look once a second.
 
+- ✅ **A live test presses "Unlock these settings" beside a real Outlook and counts the mail after it.**
+  On the Exchange test machine, not run yet. An earlier OutlookAI's policy stands, the test account's
+  own settings say three days of mail and no shared folders, and Outlook runs under that policy. The
+  test opens the real settings window, presses the button, answers Yes and restarts Outlook: Outlook's
+  own Account Settings then have to show all mail and shared folders, and no folder may hold fewer
+  mails five minutes later. The real mailbox there is never open in Outlook meanwhile, because
+  `Invoke-LiveTierOnGuest.ps1 -EarlierPolicy` makes a second Outlook profile with the test account
+  alone. The button sets the accounts of both profiles, so every setting is put back at the end, and
+  the first profile's are compared with what they were. The run refuses to go on when AutoArchive or
+  emptying Deleted Items on exit is on, and it starts from a named checkpoint and goes back to it.
+  `T2/LiveEarlierPolicyRemovalTests`, `Docs/live-tier-on-the-vm.md` section 4.23.
+
 - ✅ **Every live test that changes mail in Outlook itself first asks whether it may write there.**
   The live tests write in the test mailbox alone, and one check in code refuses every other mailbox.
   Two helpers that save an open draft did not ask it, nor did one that deletes an empty test folder,

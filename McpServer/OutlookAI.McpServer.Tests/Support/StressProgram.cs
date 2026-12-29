@@ -35,6 +35,22 @@ internal static class StressProgram
         return Process.Start(info) ?? throw new InvalidOperationException("could not start " + exe);
     }
 
+    /// <summary>Runs one build to its end and gives all it said. One that does not end in time is ended, and fails.</summary>
+    public static async Task<(int ExitCode, string Said)> Run(string runtime, TimeSpan atMost, params string[] arguments)
+    {
+        using Process program = Start(runtime, arguments);
+        Task<string> reading = program.StandardOutput.ReadToEndAsync();
+        bool ended = program.WaitForExit(atMost);
+        if (!ended)
+        {
+            program.Kill();
+        }
+
+        string said = await reading;
+        Assert.True(ended, "it did not end within " + atMost.TotalSeconds + " s: " + said);
+        return (program.ExitCode, said);
+    }
+
     /// <summary>An argument with spaces in it, as one argument.</summary>
     public static string Quote(string value) => "\"" + value + "\"";
 }

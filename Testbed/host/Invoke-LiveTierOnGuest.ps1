@@ -389,6 +389,17 @@
     stands, on the second profile; a run without this switch is refused there until one names -Checkpoint, which brings
     the first profile back.
 
+.PARAMETER EarlierPolicy
+    The Exchange VM only: the run that shows what "Unlock these settings" does in a real Outlook
+    (T2/LiveEarlierPolicyRemovalTests; Docs/live-tier-on-the-vm.md section 4.23). It names -Checkpoint, starts from it and goes
+    back to it on every path, so neither the policy values nor the second Outlook profile outlives the run. PREPARE stops
+    the run, with nothing changed, when AutoArchive or "Empty Deleted Items folders when exiting Outlook" is on; turns
+    the add-in installed there off; makes a SECOND Outlook profile, OutlookAI-Policy, that holds the test account alone
+    (Invoke-ExchangeSignIn.ps1 -Mode NewProfile), so the real mailbox is not open in it; and writes the Cached Mode policy
+    values as OutlookAI 3.0.0.319 to 3.1.0.325 did. No Outlook starts on the first profile between that and the
+    checkpoint's return, and every write in a mailbox is refused (machineProfile ExchangeGuest). The next run there names
+    -Checkpoint as well: a restored .ost is older than the server.
+
 .PARAMETER LeaseWaitMinutes
     How long the run waits at the gate before its build, and again how long it waits for a guest -
     for leases others hold and for the gate - before it gives up as INFRA, not tested. Default 480.
@@ -447,6 +458,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $SignatureDialog,
     [Parameter(ParameterSetName = 'Run')] [switch] $SharedMailboxSeeds,
     [Parameter(ParameterSetName = 'Run')] [string] $SharedMailboxName = '',
+    [Parameter(ParameterSetName = 'Run')] [switch] $EarlierPolicy,
     [Parameter(ParameterSetName = 'Run')] [string] $ResultsRoot,
     [Parameter(ParameterSetName = 'Run')] [string] $CredentialRepoRoot,
     [Parameter(ParameterSetName = 'Run')] [string] $SdkInstallerPath,
@@ -582,6 +594,11 @@ $FilterSharedMailbox = 'Category=Live&(Requires=DelegateStore|Requires=SharedMai
 $ExchangeProfileName = 'Outlook'
 $SharedProfileName = 'OutlookAI-Shared'
 $SharedMailboxMails = 8
+# The run in which a person unlocks what an earlier OutlookAI locked by policy (section 4.23): its one test, the second
+# profile it runs in, and the program that writes the policy and presses the button (OutlookAI.AuditLogStress).
+$FilterEarlierPolicy = 'Category=Live&FullyQualifiedName~T2.LiveEarlierPolicyRemovalTests'
+$PolicyProfileName = 'OutlookAI-Policy'
+$SettingsWindowProgram = "$GuestRoot\src\McpServer\OutlookAI.AuditLogStress\bin\Release\net48\OutlookAI.AuditLogStress.exe"
 # The host's record of the Exchange VM's run markers: beside the leases, machine state, not the repository.
 $ExchangeLedgerRelative = 'exchange-runs\ledger.jsonl'
 $LeaseReasonPrefix = 'Invoke-LiveTierOnGuest'
@@ -999,6 +1016,43 @@ function Get-SharedMailboxRefusal {
     return ''
 }
 
+# Why a run may not be the one that unlocks an earlier OutlookAI's policy, or '' when it may (or was not asked for).
+function Get-EarlierPolicyRefusal {
+    param([bool] $Asked, [bool] $Exchange, [string] $From, [string] $RestOn, [string] $GreenCheckpoint, [string] $Override, [bool] $SharedMailbox)
+    if (-not $Asked) { return '' }
+    if (-not $Exchange) { return '-EarlierPolicy is the Exchange VM''s: only an Exchange account has an offline period.' }
+    if (-not $From) { return '-EarlierPolicy without -Checkpoint: the run changes the settings of every account on the VM and makes a second Outlook profile, so it starts from a named checkpoint and goes back to it.' }
+    if ($RestOn -and $RestOn -ne $From) { return '-EarlierPolicy goes back to the checkpoint it started from: leave -RestingCheckpoint out.' }
+    if ($GreenCheckpoint) { return '-EarlierPolicy with -GreenCheckpoint: that checkpoint would hold the second Outlook profile, and accounts nobody has compared with what they were.' }
+    if ($Override) { return '-EarlierPolicy chooses the run''s filter itself.' }
+    if ($SharedMailbox) { return '-EarlierPolicy and the two shared-mailbox runs each make a second Outlook profile of their own: one run, one of them.' }
+    return ''
+}
+
+# The second Outlook profile a run on the Exchange VM needs, and the role of the one account in it; $null when it needs none.
+function Get-SecondProfile {
+    param([string] $SharedMailboxName, [bool] $EarlierPolicy)
+    if ($SharedMailboxName) { return [pscustomobject]@{ Name = $SharedProfileName; Account = 'bystander' } }
+    if ($EarlierPolicy) { return [pscustomobject]@{ Name = $PolicyProfileName; Account = 'hub' } }
+    return $null
+}
+
+# What Outlook has of itself that takes mail off the server: AutoArchive (DoAging) and "Empty Deleted Items folders when
+# exiting Outlook" (EmptyTrash), the person's own and by policy. The names are the Office administrative template's. Both are
+# the user's and not one profile's, and off when they are not set.
+function Get-MailTakerScript {
+    return "foreach (`$key in 'Software\Microsoft\Office\16.0\Outlook\Preferences', 'Software\Policies\Microsoft\Office\16.0\Outlook\Preferences', 'Software\Policies\Microsoft\Cloud\Office\16.0\Outlook\Preferences') { foreach (`$name in 'DoAging', 'EmptyTrash') { `$value = (Get-ItemProperty -LiteralPath `"HKCU:\`$key`" -Name `$name -ErrorAction SilentlyContinue).`$name; if (`$null -eq `$value) { `$value = 'not set' }; `"MAIL-TAKER `$key\`$name = `$value`" } }"
+}
+# Why the run may not go on, from what that printed; '' when all six say off.
+function Get-MailTakerRefusal {
+    param([string] $Output)
+    $read = @([regex]::Matches([string]$Output, '(?m)^MAIL-TAKER ([^\r\n]*) = ([^\r\n]*?)\s*$'))
+    if ($read.Count -ne 6) { return "$($read.Count) of the 6 values of AutoArchive and of emptying Deleted Items on exit could be read" }
+    $on = @($read | Where-Object { @('not set', '0') -notcontains $_.Groups[2].Value } | ForEach-Object { $_.Value.Trim() -replace '^MAIL-TAKER ', '' })
+    if ($on.Count -gt 0) { return "Outlook here takes mail away by itself, so it is not given more: $($on -join '; ')" }
+    return ''
+}
+
 # The profile Outlook opens on the Exchange VM, from what Set-DefaultOutlookProfile.ps1 -ListOnly printed; '' when it named none.
 function Get-DefaultProfileRead {
     param([string] $Output)
@@ -1010,6 +1064,7 @@ function Get-StandingProfileRefusal {
     param([string] $Standing, [string] $Name)
     if ($Standing -ceq $ExchangeProfileName -or ($Name -and $Standing -ceq $SharedProfileName)) { return '' }
     if ($Standing -ceq $SharedProfileName) { return "the Exchange VM stands on its second Outlook profile, '$SharedProfileName', which holds no test account: give this run -Checkpoint, which brings the first one back (Docs/live-tier-on-the-vm.md section 4.21)" }
+    if ($Standing -ceq $PolicyProfileName) { return "the Exchange VM stands on '$PolicyProfileName', which only a run that did not get back to its checkpoint leaves: Outlook is not started on the first profile as it is. Give this run -Checkpoint (Docs/live-tier-on-the-vm.md section 4.23)" }
     return "the Exchange VM's default Outlook profile is '$Standing', neither '$ExchangeProfileName' nor '$SharedProfileName' (guest\outlook-profile.log)"
 }
 
@@ -1114,8 +1169,11 @@ function Test-WaitLineDue {
 # How the Exchange VM's run begins: carried forward from its last run, or - only when a checkpoint is
 # named - restored, restarted and its data files set aside.
 function Get-ExchangeStartPlan {
-    param([bool] $CheckpointNamed, [bool] $MakeSharedProfile = $false)
-    if ($MakeSharedProfile) {
+    param([bool] $CheckpointNamed, [string] $MakeProfile = '')
+    if ($MakeProfile -ceq $PolicyProfileName) {
+        return @('restore the named checkpoint', 'restart', 'AutoArchive and emptying Deleted Items are off', 'the add-in off', "make the empty profile $PolicyProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the test account in', 'restart', 'both still off', 'an earlier OutlookAI''s policy', 'Outlook NOT elevated', 'wait for one index root per indexed store', 'preflight')
+    }
+    if ($MakeProfile) {
         $first = 'resume as the last run left it'
         if ($CheckpointNamed) { $first = 'restore the named checkpoint' }
         return @($first, 'restart', "make the empty profile $SharedProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the real mailbox in', 'restart', 'its two default signatures', 'Outlook NOT elevated', 'wait for one index root per indexed store and the seeded mails', 'preflight')
@@ -1893,10 +1951,36 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the second run again may stand on the second' '' (Get-StandingProfileRefusal 'OutlookAI-Shared' 'Test Mailbox')
     Assert-SelfTestEqual 'and an ordinary run is refused there, naming the way back' $true (Get-StandingProfileRefusal 'OutlookAI-Shared' '').Contains('-Checkpoint')
     Assert-SelfTestEqual 'any other profile, or none read, stops every run' @($true, $true) @(((Get-StandingProfileRefusal 'Other' 'Test Mailbox') -ne ''), ((Get-StandingProfileRefusal '' '') -ne ''))
-    $sharedPlan = @(Get-ExchangeStartPlan $false $true)
+    $sharedPlan = @(Get-ExchangeStartPlan $false $SharedProfileName)
     Assert-SelfTestEqual 'the second profile is made before Outlook starts on it, and the signatures after the sign-in' $true ([array]::IndexOf($sharedPlan, "make the empty profile $SharedProfileName") -lt [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -and [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -lt [array]::IndexOf($sharedPlan, 'its two default signatures') -and [array]::IndexOf($sharedPlan, 'its two default signatures') -lt [array]::IndexOf($sharedPlan, 'Outlook NOT elevated'))
     $signatureStep = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$SignatureSettingsScript"))
     Assert-SelfTestEqual 'the signature script opens for the profile this makes' $true $signatureStep.Contains("`$SharedProfileName = '$SharedProfileName'")
+    Write-Host '== a person unlocks an earlier OutlookAI''s policy (section 4.23) =='
+    Assert-SelfTestEqual 'the run not asked for is no refusal' '' (Get-EarlierPolicyRefusal $false $false '' '' 'G' 'F' $true)
+    Assert-SelfTestEqual 'it runs on the Exchange VM from a named checkpoint, which it may name twice' @('', '') @((Get-EarlierPolicyRefusal $true $true 'CP' '' '' '' $false), (Get-EarlierPolicyRefusal $true $true 'CP' 'cp' '' '' $false))
+    Assert-SelfTestEqual 'nowhere else' $true (Get-EarlierPolicyRefusal $true $false 'CP' '' '' '' $false).Contains('the Exchange VM')
+    Assert-SelfTestEqual 'never carried forward' $true (Get-EarlierPolicyRefusal $true $true '' '' '' '' $false).Contains('without -Checkpoint')
+    Assert-SelfTestEqual 'never resting on another checkpoint' $true (Get-EarlierPolicyRefusal $true $true 'CP' 'CP-2' '' '' $false).Contains('leave -RestingCheckpoint out')
+    Assert-SelfTestEqual 'and with no green checkpoint, no filter and no shared mailbox' @($true, $true, $true) @(((Get-EarlierPolicyRefusal $true $true 'CP' '' 'G' '' $false) -ne ''), ((Get-EarlierPolicyRefusal $true $true 'CP' '' '' 'Category=Live' $false) -ne ''), ((Get-EarlierPolicyRefusal $true $true 'CP' '' '' '' $true) -ne ''))
+    Assert-SelfTestEqual 'its one test is there' $true (Test-Path -LiteralPath (Join-Path $repo "McpServer\OutlookAI.McpServer.Tests\T2\$($FilterEarlierPolicy -replace '^.*~T2\.', '').cs"))
+    Assert-SelfTestEqual 'each second profile holds one account, and an ordinary run has none' @('OutlookAI-Shared bystander', 'OutlookAI-Policy hub', $true) @(((Get-SecondProfile 'Test Mailbox' $false) | ForEach-Object { "$($_.Name) $($_.Account)" }), ((Get-SecondProfile '' $true) | ForEach-Object { "$($_.Name) $($_.Account)" }), ($null -eq (Get-SecondProfile '' $false)))
+    Assert-SelfTestEqual 'a machine left on that profile takes no run but one from a checkpoint' @($true, $true) @((Get-StandingProfileRefusal $PolicyProfileName '').Contains('Give this run -Checkpoint'), (Get-StandingProfileRefusal $PolicyProfileName 'Test Mailbox').Contains('Give this run -Checkpoint'))
+    $takers = @{}
+    foreach ($set in 'not set', '0', '1') { $takers[$set] = (@('Software\A\DoAging', 'Software\A\EmptyTrash', 'Software\B\DoAging', 'Software\B\EmptyTrash', 'Software\C\DoAging') | ForEach-Object { "MAIL-TAKER $_ = not set" }) + "MAIL-TAKER Software\C\EmptyTrash = $set   " -join "`r`n" }
+    Assert-SelfTestEqual 'not set and 0 are off' @('', '') @((Get-MailTakerRefusal $takers['not set']), (Get-MailTakerRefusal $takers['0']))
+    Assert-SelfTestEqual 'one that is on stops the run, and is named' $true (Get-MailTakerRefusal $takers['1']).EndsWith(': Software\C\EmptyTrash = 1')
+    Assert-SelfTestEqual 'and so does one that was not read' $true (Get-MailTakerRefusal 'GUEST-CALL-THREW: no').StartsWith('0 of the 6 values')
+    $err = $null
+    $takerScript = Get-MailTakerScript
+    [void][System.Management.Automation.Language.Parser]::ParseInput($takerScript, [ref] $null, [ref] $err)
+    Assert-SelfTestEqual 'the guest''s half parses, and prints what this reads, run here on a user with none of them set' '0|6' "$(@($err).Count)|$(@([regex]::Matches(([scriptblock]::Create($takerScript).Invoke() | Out-String -Width 400), '(?m)^MAIL-TAKER Software\\\S+\\(DoAging|EmptyTrash) = ')).Count)"
+    $policyPlan = @(Get-ExchangeStartPlan $true $PolicyProfileName) -join '|'
+    Assert-SelfTestEqual 'nothing is made before both are read, and the policy stands before Outlook starts for the test' $true ($policyPlan.IndexOf('AutoArchive') -lt $policyPlan.IndexOf('the add-in off') -and $policyPlan.IndexOf('both still off') -lt $policyPlan.IndexOf('earlier OutlookAI') -and $policyPlan.IndexOf('sign the test account in') -lt $policyPlan.IndexOf('earlier OutlookAI') -and $policyPlan.IndexOf('earlier OutlookAI') -lt $policyPlan.IndexOf('Outlook NOT elevated'))
+    $main = $runner.Substring($runner.LastIndexOf('if ($SelfTest) { exit (Invoke-SelfTest) }'))
+    $order = @('Confirm-NoMailTaker ''before the second profile is made''', "Invoke-Guest 'make-profile'", 'Confirm-NoMailTaker ''before the policy is written''', "Invoke-Guest 'earlier-policy'", "`$o = Invoke-Guest 'start-outlook' `"& '`$GuestRoot\Start-OutlookUnelevated.ps1' -Profile '`$outlookProfile'") | ForEach-Object { $main.IndexOf($_) }
+    Assert-SelfTestEqual 'and the run does it in that order' "$(@($order | Sort-Object) -join ',')|True" "$($order -join ',')|$($order[0] -gt 0)"
+    $restAt = $main.IndexOf('if ($EarlierPolicy) { $exchangeFilter = $FilterEarlierPolicy; $RestingCheckpoint = $Checkpoint }')
+    Assert-SelfTestEqual 'it rests on the checkpoint it started from, decided before the run asks whether the machine is carried forward' $true ($restAt -gt 0 -and $restAt -lt $main.IndexOf('$exchangeRestCarry = [bool]$facts.Exchange -and -not $RestingCheckpoint'))
     $os = Get-OutlookStartFacts "  ACTIVATION-WIZARD-DISMISSED 8 s: class NUIDialog, by its Close button`r`nOK: OUTLOOK.EXE pid 9548`r`nACTIVATION-WIZARD-DISMISSALS 1`r`nSTART-OUTLOOK-EXIT 0" 'Outlook'
     Assert-SelfTestEqual 'a start that closed the activation wizard records one dismissal' 1 $os['activationWizardDismissed']
     Assert-SelfTestEqual 'and the summary line says so' "outlook    started by this run, NOT elevated, on profile 'Outlook'; Office's activation wizard dismissed 1 time(s)" (Format-OutlookStartLine $os)
@@ -2638,7 +2722,7 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'which reads back as written' @('grace', '0x4004F00C', '43200') @((Read-OfficeLicence "$formatted`r`nOFFICE-LICENCE-ROWS 1" $readAt).State, (Read-OfficeLicence "$formatted`r`nOFFICE-LICENCE-ROWS 1" $readAt).Reason, (Read-OfficeLicence "$formatted`r`nOFFICE-LICENCE-ROWS 1" $readAt).GraceMinutes)
     $preflightAt = $mainCode.IndexOf("-Mode Preflight -RepoRoot `$CredentialRepoRoot @preflightAccount *> (Join-Path `$runDir 'preflight.log')")
     $licenceAt = $mainCode.IndexOf("`$o = Invoke-Guest 'office-licence' (Get-OfficeLicenceScript `$OfficeApplicationId) 300 -Session0")
-    $planAt = $mainCode.IndexOf("`$prepared = @(Get-ExchangeStartPlan (-not `$exchangeCarry) `$makeShared)")
+    $planAt = $mainCode.IndexOf("`$prepared = @(Get-ExchangeStartPlan (-not `$exchangeCarry) `$makeProfile)")
     Assert-SelfTestEqual 'the Exchange VM''s run reads it after the preflight and before the suite''s script is made' $true ($preflightAt -gt 0 -and $licenceAt -gt $preflightAt -and $planAt -gt $licenceAt -and $mainCode.IndexOf("`$liveScript = @`"") -gt $planAt)
     Assert-SelfTestEqual 'a narrowing reaches the suite''s filter, the verdict and summary.json' $true $mainCode.Contains("if (`$licenceFilter.Narrowed) { `$runFilter = `$licenceFilter.Filter; `$narrowed = `$true; `$licenceNarrowed = `$true }")
     Assert-SelfTestEqual 'and the summary''s first line, and its licence line on every Exchange VM run' $true ($mainCode.Contains("if (`$licenceNarrowed) { `$head += `" - NARROWED BY OFFICE'S LICENCE") -and $mainCode.Contains("if (`$facts.Exchange) { `$lines.Add((Format-OfficeLicenceLine `$officeLicence `$licenceNarrowed)) }") -and $mainCode.Contains("if (`$facts.Exchange) { `$summary['officeLicence'] = New-OfficeLicenceJson `$officeLicence `$licenceNarrowed }"))
@@ -2672,10 +2756,13 @@ if ($sharedRefusal) { Stop-Refused $sharedRefusal }
 $exchangeFilter = $FilterExchange
 if ($SharedMailboxSeeds) { $exchangeFilter = $FilterSharedMailboxSeeds }
 if ($SharedMailboxName) { $exchangeFilter = $FilterSharedMailbox }
+$policyRefusal = Get-EarlierPolicyRefusal ([bool]$EarlierPolicy) ([bool]$facts.Exchange) $Checkpoint $RestingCheckpoint $GreenCheckpoint $Filter ([bool]$SharedMailboxSeeds -or [bool]$SharedMailboxName)
+if ($policyRefusal) { Stop-Refused $policyRefusal }
+if ($EarlierPolicy) { $exchangeFilter = $FilterEarlierPolicy; $RestingCheckpoint = $Checkpoint }
 $filterDecision = Get-LiveFilter $facts.Indexed $Filter $FilterSuffix $facts.Exchange $SignatureSettings ([bool]$SignatureDialog) $exchangeFilter
 if ($filterDecision.Refusal) { Stop-Refused $filterDecision.Refusal }
 $runFilter = $filterDecision.Filter
-$narrowed = $filterDecision.Narrowed -or [bool]$SharedMailboxSeeds -or [bool]$SharedMailboxName
+$narrowed = $filterDecision.Narrowed -or [bool]$SharedMailboxSeeds -or [bool]$SharedMailboxName -or [bool]$EarlierPolicy
 if ($RestOnGreen -and -not $GreenCheckpoint) { Stop-Refused '-RestOnGreen needs -GreenCheckpoint.' }
 # The Exchange VM carries its state forward unless a checkpoint is named (see the header) - read before
 # Use-Guest gives either checkpoint its default.
@@ -2792,6 +2879,7 @@ $kindText = 'unindexed'
 if ($facts.Indexed) { $kindText = 'indexed' }
 if ($facts.Exchange) { $kindText = 'Exchange, test account the hub' }
 if ($SharedMailboxName) { $kindText = 'Exchange, the test account somebody else''s mailbox in a second Outlook profile, read-only' }
+if ($EarlierPolicy) { $kindText = 'Exchange, the test account alone in a second Outlook profile, read-only' }
 # The Exchange VM's run marker and the earlier runs' it must sweep, from the host's ledger.
 $runMarker = $null
 $priorMarkers = @()
@@ -2959,6 +3047,14 @@ function Invoke-Guest([string] $Name, [string] $Script, [int] $TimeoutSeconds, [
     [System.IO.File]::WriteAllText((Join-Path $runDir "guest\$Name.log"), $out)
     Add-GuestClockRecord $Name $out $hostBefore $hostAfter
     return $out
+}
+# Stops the run while Outlook on the guest is set to take mail off the server by itself; what it read is in guest\mail-takers-*.log.
+$mailTakerReads = 0
+function Confirm-NoMailTaker([string] $When) {
+    $script:mailTakerReads++
+    $why = Get-MailTakerRefusal (Invoke-Guest "mail-takers-$($script:mailTakerReads)" (Get-MailTakerScript) 120 -Session0)
+    if ($why) { throw "$When, $why - guest\mail-takers-$($script:mailTakerReads).log" }
+    Say "mail       AutoArchive and emptying Deleted Items on exit are off, the user's own and by policy, for every profile: read $When"
 }
 # Session 0 work beside the run's other guest calls (2026-12-28): over a session of its own, since a session takes one
 # call at a time, and below normal priority there, so that the Outlook starting meanwhile gets the processors first.
@@ -3141,7 +3237,7 @@ try {
         New-FlatArchive $guestScripts (Join-Path $runDir "payload\$GuestScriptsArchive")
         # A clone's settings are its source's (Get-GuestFacts): its stores, corpus and sink are copies.
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-        & (Join-Path $PSScriptRoot 'New-LiveTestSettings.ps1') -VMName $facts.Source -RepoRoot $tree -CredentialRoot $CredentialRepoRoot -OutPath (Join-Path $runDir 'live-test-settings.json') -SharedMailboxName $SharedMailboxName *> (Join-Path $runDir 'settings.log')
+        & (Join-Path $PSScriptRoot 'New-LiveTestSettings.ps1') -VMName $facts.Source -RepoRoot $tree -CredentialRoot $CredentialRepoRoot -OutPath (Join-Path $runDir 'live-test-settings.json') -SharedMailboxName $SharedMailboxName -TestAccountAlone:$EarlierPolicy *> (Join-Path $runDir 'settings.log')
         if ($LASTEXITCODE -ne 0) { throw "New-LiveTestSettings.ps1 refused this guest's settings ($LASTEXITCODE) - settings.log" }
     }
     catch { $stage = 'BUILD'; $stageWhy = $_.Exception.Message; throw }
@@ -3338,16 +3434,17 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
             # Which of its two Outlook profiles the VM stands on: a checkpoint holds the first, and a VM carried forward
             # stands on the one its last run used (Docs/live-tier-on-the-vm.md section 4.21).
             $outlookProfile = $ExchangeProfileName
-            $makeShared = $false
+            $makeProfile = ''
             $preflightAccount = @{}
-            if ($SharedMailboxName) { $outlookProfile = $SharedProfileName; $makeShared = $true; $preflightAccount = @{ Account = 'bystander' } }
+            $secondProfile = Get-SecondProfile $SharedMailboxName ([bool]$EarlierPolicy)
+            if ($secondProfile) { $outlookProfile = $secondProfile.Name; $makeProfile = $secondProfile.Name; $preflightAccount = @{ Account = $secondProfile.Account } }
             if ($exchangeCarry) {
                 $standing = Get-DefaultProfileRead (Invoke-Guest 'outlook-profile' "& '$GuestRoot\Set-DefaultOutlookProfile.ps1' -ListOnly" 120 -Session0)
                 $standingRefusal = Get-StandingProfileRefusal $standing $SharedMailboxName
                 if ($standingRefusal) { throw $standingRefusal }
-                if ($standing -ceq $SharedProfileName) { $makeShared = $false }
+                if ($standing -ceq $outlookProfile) { $makeProfile = '' }
             }
-            if (-not $exchangeCarry -or $makeShared) {
+            if (-not $exchangeCarry -or $makeProfile) {
                 # A restored checkpoint: its .ost files are older than the server. Outlook quits, Windows
                 # restarts, the files go aside, and the Outlook started below downloads the mailboxes afresh.
                 # A second profile too: its data file would be a second one of a mailbox the first has.
@@ -3355,9 +3452,17 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
                 & (Join-Path $PSScriptRoot 'Restart-Guest.ps1') -VMName $facts.Name -Execute -RepoRoot $CredentialRepoRoot -LogPath (Join-Path $runDir 'restart.log') *> (Join-Path $runDir 'restart.out.log')
                 if ($LASTEXITCODE -ne 0) { throw "Restart-Guest.ps1 did not complete ($LASTEXITCODE) - restart.log" }
-                if ($makeShared) {
-                    $o = Invoke-Guest 'make-profile' "& '$GuestRoot\Set-DefaultOutlookProfile.ps1' -Name '$SharedProfileName' -CreateEmpty -Execute; 'MAKE-PROFILE-DONE'" 300 -Session0
-                    if ($o -notmatch 'MAKE-PROFILE-DONE') { throw "the empty profile $SharedProfileName was not made - guest\make-profile.log" }
+                if ($EarlierPolicy) {
+                    Confirm-NoMailTaker 'before the second profile is made'
+                    # The add-in installed there is one that writes the policy itself, whenever Windows lets it.
+                    $o = Invoke-Guest 'addin-off' (Get-AddInOffScript $AddInRegistryKey) 120 -Session0
+                    if ($o -notmatch 'ADDIN-OFF 0 ') { throw 'OutlookAI''s add-in could not be turned off for this run - guest\addin-off.log' }
+                    $huntAddIn = 'off: ' + ([regex]::Match($o, 'ADDIN-OFF [^\r\n]*').Value)
+                    Say "add-in     OutlookAI's own turned off for this run - $huntAddIn; the checkpoint's value comes back at REST"
+                }
+                if ($makeProfile) {
+                    $o = Invoke-Guest 'make-profile' "& '$GuestRoot\Set-DefaultOutlookProfile.ps1' -Name '$makeProfile' -CreateEmpty -Execute; 'MAKE-PROFILE-DONE'" 300 -Session0
+                    if ($o -notmatch 'MAKE-PROFILE-DONE') { throw "the empty profile $makeProfile was not made - guest\make-profile.log" }
                 }
                 # New data files are new stores to Windows Search, and the old files' roots would stay beside
                 # theirs - a name with two roots is one the live tier's scope finder never guesses between
@@ -3365,24 +3470,34 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 $o = Invoke-Guest 'reset-ost' "& '$GuestRoot\Reset-OutlookOfflineStore.ps1' -Execute -ResetSearchIndex; `"RESET-OST-EXIT `$LASTEXITCODE`"" 300 -Session0
                 if ($o -notmatch 'RESET-OST-EXIT 0' -or $o -notmatch 'SEARCH-INDEX-RESET') { throw 'Reset-OutlookOfflineStore.ps1 did not set the data files aside and rebuild the search index - guest\reset-ost.log' }
             }
-            if ($makeShared) {
-                # Outlook's own account setup, answered for the real mailbox; Defender first, as before every start. Then
-                # Outlook closes again for the two defaults, which it reads when it starts.
+            if ($makeProfile) {
+                # Outlook's own account setup, answered for that profile's one account; Defender first, as before every start.
+                # Then Outlook closes again for the settings below, which it reads when it starts.
                 # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
                 & (Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1') -VMName $facts.Name -Mode Preflight -DefenderOnly -RepoRoot $CredentialRepoRoot *> (Join-Path $runDir 'preflight-defender.log')
                 if ($LASTEXITCODE -ne 0) { throw "Defender's signatures could not be brought up to date before Outlook started (exit $LASTEXITCODE) - preflight-defender.log" }
                 Use-Lease 60
                 # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-                & (Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1') -VMName $facts.Name -Mode NewProfile -Account bystander -StartOutlook -RepoRoot $CredentialRepoRoot *> (Join-Path $runDir 'sign-in.log')
-                if ($LASTEXITCODE -ne 0) { throw "the real mailbox was not signed in on the profile $SharedProfileName (exit $LASTEXITCODE; 5 is a second factor only the maintainer can give) - sign-in.log" }
-                Say "profile    ${SharedProfileName}: made, and the real mailbox signed in on it"
+                & (Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1') -VMName $facts.Name -Mode NewProfile -Account $secondProfile.Account -StartOutlook -RepoRoot $CredentialRepoRoot *> (Join-Path $runDir 'sign-in.log')
+                if ($LASTEXITCODE -ne 0) { throw "the account ($($secondProfile.Account)) was not signed in on the profile $makeProfile (exit $LASTEXITCODE; 5 is a second factor only the maintainer can give) - sign-in.log" }
+                Say "profile    ${makeProfile}: made, and its one account ($($secondProfile.Account)) signed in on it"
                 Close-GuestSession
                 # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
                 & (Join-Path $PSScriptRoot 'Restart-Guest.ps1') -VMName $facts.Name -Execute -RepoRoot $CredentialRepoRoot -LogPath (Join-Path $runDir 'restart-signed-in.log') *> (Join-Path $runDir 'restart-signed-in.out.log')
                 if ($LASTEXITCODE -ne 0) { throw "Restart-Guest.ps1 did not complete after the sign-in ($LASTEXITCODE) - restart-signed-in.log" }
-                $o = Invoke-Guest 'signature-settings' "& '$GuestRoot\$SignatureSettingsScript' -Scenario NoSetting -OutlookProfile '$SharedProfileName' -Execute; `"SIGNATURE-SETTINGS-EXIT `$LASTEXITCODE`"" 900 -Session0
-                if ($o -notmatch 'VERDICT: SET' -or $o -notmatch 'SIGNATURE-SETTINGS-EXIT 0') { throw 'the account''s two default signatures were not made before Outlook started - guest\signature-settings.log' }
-                Say 'signature  the account''s own defaults for new mail and for replies, two test signatures (guest\signature-settings.log)'
+                if ($SharedMailboxName) {
+                    $o = Invoke-Guest 'signature-settings' "& '$GuestRoot\$SignatureSettingsScript' -Scenario NoSetting -OutlookProfile '$SharedProfileName' -Execute; `"SIGNATURE-SETTINGS-EXIT `$LASTEXITCODE`"" 900 -Session0
+                    if ($o -notmatch 'VERDICT: SET' -or $o -notmatch 'SIGNATURE-SETTINGS-EXIT 0') { throw 'the account''s two default signatures were not made before Outlook started - guest\signature-settings.log' }
+                    Say 'signature  the account''s own defaults for new mail and for replies, two test signatures (guest\signature-settings.log)'
+                }
+                if ($EarlierPolicy) {
+                    # Elevated, because Windows lets only an administrator make that key; the user may change it afterwards,
+                    # as on a PC where the earlier OutlookAI could write it.
+                    Confirm-NoMailTaker 'before the policy is written'
+                    $o = Invoke-Guest 'earlier-policy' "& '$SettingsWindowProgram' settings-window lock; `"EARLIER-POLICY-EXIT `$LASTEXITCODE`"" 120 -Session0
+                    if ($o -notmatch 'EARLIER-POLICY-EXIT 0') { throw 'the policy of an earlier OutlookAI was not written - guest\earlier-policy.log' }
+                    Say 'policy     the five Cached Mode values stand as OutlookAI 3.0.0.319 to 3.1.0.325 wrote them, before Outlook starts for the test'
+                }
             }
             $o = Invoke-Guest 'outlook-running' "if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0) { 'OUTLOOK-RUNNING yes' } else { 'OUTLOOK-RUNNING no' }" 120 -Session0
             if ($o -match 'OUTLOOK-RUNNING no') {
@@ -3421,7 +3536,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
             if ($licenceFilter.Narrowed) { $runFilter = $licenceFilter.Filter; $narrowed = $true; $licenceNarrowed = $true }
             Say (Format-OfficeLicenceLine $officeLicence $licenceNarrowed)
             if ($licenceNarrowed) { Say "  filter    $runFilter" }
-            $prepared = @(Get-ExchangeStartPlan (-not $exchangeCarry) $makeShared)
+            $prepared = @(Get-ExchangeStartPlan (-not $exchangeCarry) $makeProfile)
         }
         elseif ($startIsFrozen) {
             # ps51-native-stderr-ok: a PowerShell script, not a program - it starts no program at all
@@ -3756,6 +3871,7 @@ if ($indexRoots) { $lines.Add("index      $indexRoots") }
 $lines.Add((Format-GuestClockSummary $guestClockRecords.ToArray()))
 $endLine = "guest end  rested on $($checkpointActions['restedOn']); settings staged=$($checkpointActions['settingsStaged']); saved=$($checkpointActions['saved'])"
 if ($checkpointActions['green']) { $endLine += "; green checkpoint $($checkpointActions['green'])" }
+if ($facts.Exchange -and -not $exchangeRestCarry) { $endLine += '; the next run there names -Checkpoint, because a restored .ost is older than the server' }
 $lines.Add($endLine)
 $lines.Add("time       $(($timings.Keys | ForEach-Object { "$_ $($timings[$_])" }) -join ', ')")
 foreach ($l in @(Format-RunCopyLines $ownCopies $earlierCopies)) { $lines.Add($l) }

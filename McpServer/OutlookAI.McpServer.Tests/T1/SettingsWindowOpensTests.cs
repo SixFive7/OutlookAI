@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -52,20 +51,23 @@ public sealed class SettingsWindowOpensTests
             l => Assert.Equal("after yes: the button is hidden, 4 of the settings can be changed, the line on a restart is shown", l));
     }
 
+    /// <summary>What the live test on the Exchange machine asks of it, on the settings of the person who runs it: nowhere else.</summary>
+    [Theory]
+    [InlineData("lock")]
+    [InlineData("unlock")]
+    public async Task ThePersonsOwnSettings_AreLockedAndUnlockedOnTheExchangeMachineAlone(string what)
+    {
+        (int exitCode, string said) = await StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(2), "settings-window", what);
+
+        Assert.StartsWith("refused: ", said, StringComparison.Ordinal);
+        Assert.Equal(2, exitCode);
+    }
+
     private async Task<string[]> Open(string rows, params string[] with)
     {
-        using Process window = StressProgram.Start(StressProgram.Net48, ["settings-window", .. with]);
-        Task<string> reading = window.StandardOutput.ReadToEndAsync();
-        bool ended = window.WaitForExit(120_000);
-        if (!ended)
-        {
-            window.Kill();
-        }
-
-        string said = await reading;
+        (int exitCode, string said) = await StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(2), ["settings-window", .. with]);
         _output.WriteLine(said);
-        Assert.True(ended, "the window did not open and close within 120 s: " + said);
-        Assert.True(window.ExitCode == 0, said);
+        Assert.True(exitCode == 0, said);
         string[] lines = said.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal("opened: rows of mailboxes left out " + rows, lines[0]);
         Assert.Equal(new[] { "Outlook", "Claude Code", "AI apps", "Prompts", "Buttons", "Updates" }, lines.Where(l => l.StartsWith("tab: ", StringComparison.Ordinal)).Select(l => l["tab: ".Length..]));

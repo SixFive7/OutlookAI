@@ -73,11 +73,7 @@ namespace OutlookAI.AuditLogStress
 
                 if (locked)
                 {
-                    foreach (TuningEntry entry in CachedModeSettings.CatalogEntries())
-                    {
-                        Registry.SetValue(@"HKEY_CURRENT_USER\" + CachedModeSettings.Keys().GroupPolicy, entry.ValueName, entry.DefaultDesired);
-                        Registry.SetValue(@"HKEY_CURRENT_USER\" + TuningReconciler.AppliedKeyPath, CachedModeSettings.EarlierPolicyEntryIdPrefix + entry.ValueName, entry.DefaultDesired);
-                    }
+                    LockAsAnEarlierOutlookAI();
                 }
 
                 return OnAThreadForWindows(() => Show(locked, say));
@@ -91,6 +87,87 @@ namespace OutlookAI.AuditLogStress
 
                 Registry.CurrentUser.DeleteSubKeyTree(name, false);
             }
+        }
+
+        /// <summary>
+        /// The same on the settings of the person who runs it, for <c>T2/LiveEarlierPolicyRemovalTests</c> and on the test machine it
+        /// runs on alone: "lock", which only an administrator can, or "unlock", the button pressed in the window and answered Yes.
+        /// </summary>
+        internal static int OnTheExchangeMachine(bool locks, Action<string> say)
+        {
+            if (!Environment.MachineName.StartsWith("OAI-EXCHANGE", StringComparison.OrdinalIgnoreCase))
+            {
+                say("refused: this changes the Outlook settings of the person who runs it, so it runs on the Exchange test machine alone");
+                return 2;
+            }
+
+            if (!locks)
+            {
+                return OnAThreadForWindows(() => ShowAndUnlock(say));
+            }
+
+            using (RegistryKey? policy = Registry.CurrentUser.OpenSubKey(CachedModeSettings.Keys().GroupPolicy))
+            {
+                if (policy != null && policy.ValueCount > 0)
+                {
+                    say("refused: a policy stands there already");
+                    return 1;
+                }
+            }
+
+            LockAsAnEarlierOutlookAI();
+            say("locked");
+            return 0;
+        }
+
+        /// <summary>
+        /// The Cached Mode values and their records as OutlookAI 3.0.0.319 to 3.1.0.325 wrote them, in a key the person may change, as
+        /// on a PC where it could write them.
+        /// </summary>
+        private static void LockAsAnEarlierOutlookAI()
+        {
+            string key = CachedModeSettings.Keys().GroupPolicy;
+            foreach (TuningEntry entry in CachedModeSettings.CatalogEntries())
+            {
+                Registry.SetValue(@"HKEY_CURRENT_USER\" + key, entry.ValueName, entry.DefaultDesired);
+                foreach (string record in new[] { TuningReconciler.DesiredKeyPath, TuningReconciler.AppliedKeyPath })
+                {
+                    Registry.SetValue(@"HKEY_CURRENT_USER\" + record, CachedModeSettings.EarlierPolicyEntryIdPrefix + entry.ValueName, entry.DefaultDesired);
+                }
+            }
+
+            ChangeRights(key, rights => rights.AddAccessRule(Rule(RegistryRights.FullControl, AccessControlType.Allow)));
+        }
+
+        private static void ChangeRights(string keyPath, Action<RegistrySecurity> change)
+        {
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(keyPath, RegistryKeyPermissionCheck.ReadWriteSubTree,
+                RegistryRights.ReadPermissions | RegistryRights.ChangePermissions) ?? throw new InvalidOperationException("the policy key is gone"))
+            {
+                RegistrySecurity rights = key.GetAccessControl();
+                change(rights);
+                key.SetAccessControl(rights);
+            }
+        }
+
+        private static RegistryAccessRule Rule(RegistryRights rights, AccessControlType type)
+        {
+            return new RegistryAccessRule(WindowsIdentity.GetCurrent().User, rights, type);
+        }
+
+        private static int ShowAndUnlock(Action<string> say)
+        {
+            string? problem = SettingsDialog.ShowSettings();
+            if (problem == null)
+            {
+                Form window = Application.OpenForms.OfType<SettingsDialog>().Single();
+                Application.DoEvents();
+                Press(window, (Button)Find(window, "unlock button", c => c.Name == "btnUnlock"), Yes, "yes", say);
+                SettingsDialog.CloseIfOpen();
+            }
+
+            say(problem ?? "closed: " + (SettingsDialog.IsOpen ? "no" : "yes"));
+            return problem == null ? 0 : 1;
         }
 
         private static int Show(bool locked, Action<string> say)
@@ -147,18 +224,11 @@ namespace OutlookAI.AuditLogStress
             say("unlock button: the Tab key " + (window.ActiveControl == unlock ? "reaches it" : "goes to " + window.ActiveControl?.Name)
                 + ", its text " + (unlock.Width >= unlock.GetPreferredSize(Size.Empty).Width ? "fits" : "is cut off"));
             Press(window, unlock, No, "no", say);
-            using (RegistryKey policy = Registry.CurrentUser.OpenSubKey(CachedModeSettings.Keys().GroupPolicy, RegistryKeyPermissionCheck.ReadWriteSubTree,
-                RegistryRights.ReadPermissions | RegistryRights.ChangePermissions) ?? throw new InvalidOperationException("the policy key is gone after a No"))
-            {
-                RegistryAccessRule noChange = new RegistryAccessRule(WindowsIdentity.GetCurrent().User, RegistryRights.SetValue, AccessControlType.Deny);
-                RegistrySecurity rights = policy.GetAccessControl();
-                rights.AddAccessRule(noChange);
-                policy.SetAccessControl(rights);
-                Press(window, unlock, Yes, "yes, and Windows refuses", say);
-                rights.RemoveAccessRule(noChange);
-                policy.SetAccessControl(rights);
-            }
-
+            string policy = CachedModeSettings.Keys().GroupPolicy;
+            RegistryAccessRule noChange = Rule(RegistryRights.SetValue, AccessControlType.Deny);
+            ChangeRights(policy, rights => rights.AddAccessRule(noChange));
+            Press(window, unlock, Yes, "yes, and Windows refuses", say);
+            ChangeRights(policy, rights => rights.RemoveAccessRule(noChange));
             Press(window, unlock, Yes, "yes", say);
         }
 
