@@ -2539,6 +2539,12 @@ published under the MIT License and stay under it.
   network clears the backoff and checks shortly after, and "Check for updates" always runs straight
   away.
 
+- 📝 **The pictures in the README show the AI pane as it is now.**
+  They were from March, before the pane had a Stop button, a running time, "Select the best
+  signature" and a version line. The light one shows the pane while Claude works, the dark one with
+  the answer in the mail. A live test takes them on a test machine, in both themes and with a
+  made-up mail, so they can be taken again when the pane changes.
+
 - 📝 **The documents for developers are shorter, and what they say is held against the code again.**
   `McpServer/README.md`, `McpServer/Docs/com-host.md`, `Docs/magic-numbers.md` and `AGENTS.md` were read from front to
   back as somebody new to the project would, with the code beside them, and once more after the last large changes to
