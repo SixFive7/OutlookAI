@@ -178,6 +178,8 @@ public sealed class InstallerKeepsThePreviousVersionTests
 
         Assert.Contains("RenameFile(Source + '\\' + Found.Name, Target + '\\' + Found.Name)", InstallerScript.Routine(Iss, "procedure", "MoveAcross"), StringComparison.Ordinal);
         Assert.Matches(@"DelTree\(Old \+ '\\is-\*\.tmp', False, True, False\);\s+MoveAcross\(Old, ExpandConstant\('\{app\}'\)\);\s+DeleteUnwanted;", InstallerScript.Routine(Iss, "procedure", "DropPreviousVersion"));
+        // The uninstaller is there from the first moment. Inno Setup replaces one that is there only at its very end.
+        Assert.Contains("CreateDir(App) and FindFirst(PreviousFolder + '\\unins0*', Found) then", NewAppFolder, StringComparison.Ordinal);
         Assert.Matches(@"if not DirExists\(PreviousFolder\) then\s+exit;\s+if not IsWhole\(App\) then\s+MoveAcross\(App, UnwantedPlace\);\s+MoveAcross\(PreviousFolder, App\);", back);
     }
 }
