@@ -1577,9 +1577,8 @@ try {
             if ($attach.App) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($attach.App) }
             [GC]::Collect(); [GC]::WaitForPendingFinalizers()
             Add-Check 'the answer is in the draft' ($body.Contains($AnswerLine)) (($body -replace '\s+', ' ').Trim())
-            $prompts = Join-Path $bin 'standin-log'
-            $asked = ''
-            if (Test-Path -LiteralPath $prompts) { $asked = [System.IO.File]::ReadAllText($prompts); Copy-Item -LiteralPath $prompts -Destination (Join-Path $results 'what-the-pane-asked.txt') -Force }
+            $asked = @(Get-ChildItem -Path (Join-Path $bin 'standin-message*') -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join "`r`n"
+            [System.IO.File]::WriteAllText((Join-Path $results 'what-the-pane-asked.txt'), $asked)
             Add-Check 'and what was typed is what was asked' ($asked.Contains($Instruction)) "$($asked.Length) characters to the stand-in"
         }
         if ($edges) {
@@ -1624,6 +1623,9 @@ try {
         Remove-Item -LiteralPath "$AppKey\Prompts\ButtonPrompts" -Recurse
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends with the new version too, so the next update can come' $c.Closed "$($c.Seconds) s $($c.Left)"
+        # It stays for as long as a draft it answered is open, and ends with it.
+        $gone = Wait-Until 30 { @(Get-Process -Name claude -ErrorAction SilentlyContinue).Count -eq 0 }
+        Add-Check 'and nothing of Claude Code''s runs on after that' ([bool]$gone) "$(@(Get-Process -Name claude -ErrorAction SilentlyContinue).Count) running"
         if ($config.aiApps) { Remove-Item -LiteralPath $ClaudeExe -Force; Move-Item -LiteralPath "$ClaudeExe.kept" -Destination $ClaudeExe }
         Start-Sleep -Seconds 5
         Add-Check 'and no second installer starts' (@(Get-SetupProcesses).Count -eq 0) "$(@(Get-SetupProcesses).Count) running"
