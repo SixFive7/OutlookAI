@@ -10,7 +10,7 @@ It also installs a [mail server](#mcp-server-mail-search-reading-and-drafting-fo
 
 <p align="center">
   <img src="Docs/screenshot-light.png" alt="The AI pane in Outlook's light theme while Claude works, with the time it has taken and the Stop button" width="48%" />
-  <img src="Docs/screenshot-dark.png" alt="The AI pane in Outlook's dark theme, with the answer in the mail" width="48%" />
+  <img src="Docs/screenshot-dark.png" alt="The AI pane in Outlook's dark theme, when Claude is done" width="48%" />
 </p>
 
 ---
