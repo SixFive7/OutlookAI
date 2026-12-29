@@ -800,6 +800,23 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Null(service.Search(Request()).Advice);
     }
 
+    /// <summary>
+    /// A search takes a mark away and is a read all the same (<see cref="ReadOnlyProductApi.InProductExemptions"/>): where nobody left a mailbox
+    /// out, it leaves the list alone.
+    /// </summary>
+    [Fact]
+    public void WhereNoMailboxIsLeftOut_NoSearchChangesTheList()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
+        LeftOutInMemory leftOut = new();
+        using MailService service = world.Service(leftOut);
+
+        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(Request())));
+        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(Request(inbox.Mailbox.Id))));
+        Assert.Equal(0, leftOut.AskedToTakeBack);
+    }
+
     [Fact]
     public void WhereEveryMailboxIsLeftOut_ASearchRefuses()
     {

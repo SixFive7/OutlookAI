@@ -934,5 +934,12 @@ internal sealed class LeftOutInMemory : ILeftOutMailboxes
 
     public void LeaveOut(LeftOutMailbox mailbox) => Marks.Add(mailbox);
 
-    public bool TakeBack(string storeEntryId) => Marks.RemoveAll(m => m.StoreEntryId == storeEntryId) > 0 && !AnotherServerWasFirst;
+    /// <summary>How often somebody asked to take a mark away, whether or not there was one.</summary>
+    internal int AskedToTakeBack { get; private set; }
+
+    public bool TakeBack(string storeEntryId)
+    {
+        AskedToTakeBack++;
+        return Marks.RemoveAll(m => m.StoreEntryId == storeEntryId) > 0 && !AnotherServerWasFirst;
+    }
 }
