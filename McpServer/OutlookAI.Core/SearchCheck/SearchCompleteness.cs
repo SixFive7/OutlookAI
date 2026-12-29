@@ -178,6 +178,15 @@ namespace OutlookAI.Core.SearchCheck
         public string? FiledAs { get; set; }
 
         /// <summary>
+        /// Whether the index has mail below an account under this mailbox's name and nothing says whose: two accounts hold it, or
+        /// another open mailbox has the name too and the numbers do not tell the two apart (<see cref="MailboxesOfOneName"/>).
+        /// </summary>
+        internal bool NotToldApart { get; set; }
+
+        /// <summary>Whether what the index has under this mailbox's name is that of another open mailbox, and nothing of this one.</summary>
+        internal bool NamesakeInTheIndex { get; set; }
+
+        /// <summary>
         /// The names of the shared mailboxes Outlook has open, whether or not they are judged too. The index files their
         /// folders below the account that opened them, so what it holds under such a name is not that account's own.
         /// </summary>
@@ -199,11 +208,16 @@ namespace OutlookAI.Core.SearchCheck
         internal IReadOnlyList<ServerShortFolder> OnServerOnly { get; set; } = Array.Empty<ServerShortFolder>();
 
         /// <summary>
-        /// The reason that goes with an obstacle: why not all folders were read or the mailbox did not open, or how many mails its
-        /// server alone has, and where most of them are; null for the others.
+        /// The reason that goes with an obstacle: why not all folders were read or the mailbox did not open, how many mails its
+        /// server alone has, and where most of them are, or whose mail the index has under its name; null for the others.
         /// </summary>
         internal string? BecauseOf(MailboxObstacle obstacle)
         {
+            if (obstacle == MailboxObstacle.SharedNotInTheIndex)
+            {
+                return NamesakeInTheIndex ? "what it has under that name is another mailbox's" : null;
+            }
+
             if (obstacle != MailboxObstacle.NotAllHereYet)
             {
                 return FoldersNotReadBecause;
@@ -262,8 +276,10 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>One folder's verdict.</summary>
     public sealed class FolderVerdict
     {
+        private readonly IReadOnlyDictionary<string, MailboxToJudge> _mailboxOf;
+
         internal FolderVerdict(
-            string path, IReadOnlyList<string> folderEntryIds, long? inOutlook, long inIndex, SearchVerdict verdict, TimeSpan stood,
+            string path, IReadOnlyDictionary<string, MailboxToJudge> folders, long? inOutlook, long inIndex, SearchVerdict verdict, TimeSpan stood,
             string? indexPath = null, long? held = null, bool readWhole = false, bool withNewMail = false)
         {
             WithNewMail = withNewMail;
@@ -272,7 +288,8 @@ namespace OutlookAI.Core.SearchCheck
             ReadWhole = readWhole;
             Stood = stood;
             Path = path;
-            FolderEntryIds = folderEntryIds;
+            _mailboxOf = folders;
+            FolderEntryIds = folders.Keys.ToList();
             InOutlook = inOutlook;
             InIndex = inIndex;
             Verdict = verdict;
@@ -286,6 +303,9 @@ namespace OutlookAI.Core.SearchCheck
         /// a shared mailbox's, or two of one name side by side. None when Outlook has no such folder any more.
         /// </summary>
         public IReadOnlyList<string> FolderEntryIds { get; }
+
+        /// <summary>The mailbox one of <see cref="FolderEntryIds"/> stands in: Outlook opens a folder by its mailbox and its id.</summary>
+        internal MailboxToJudge MailboxOf(string folderEntryId) => _mailboxOf[folderEntryId];
 
         /// <summary>Items in Outlook; null when it would not read.</summary>
         public long? InOutlook { get; }
@@ -391,11 +411,12 @@ namespace OutlookAI.Core.SearchCheck
             // How long the numbers stood goes by what the index itself holds, so that a search and outlook_health, which
             // reads no new mail, watch the same two numbers.
             FolderVerdict Compare(
-                string key, string path, string indexPath, IReadOnlyList<string> entryIds, long? inOutlook, long held, long? foundWithNewMail, bool readWhole)
+                string key, string path, string indexPath, IReadOnlyDictionary<string, MailboxToJudge> folders, long? inOutlook, long held, long? foundWithNewMail,
+                bool readWhole)
             {
                 // Of two folders the index files as one, a look at the one has other numbers than a look at both. With one clock for
                 // the two, a search of the mailbox and a repair of the folder would each start it again, and neither would see it run.
-                string clock = key + "\0" + string.Join("\0", entryIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
+                string clock = key + "\0" + string.Join("\0", folders.Keys.OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
                 TimeSpan stood = inOutlook.HasValue ? stoodFor(clock, inOutlook.Value, held) : TimeSpan.Zero;
 
                 // Where the index holds every mail by itself, what the check read adds nothing: a mail that came in after the
@@ -403,7 +424,7 @@ namespace OutlookAI.Core.SearchCheck
                 bool withNewMail = foundWithNewMail != null && (readWhole || held != inOutlook);
                 long found = withNewMail ? foundWithNewMail!.Value : held;
                 SearchVerdict verdict = index.Cut ? SearchVerdict.CannotJudge : Judge(inOutlook, found, windows, stood);
-                return new FolderVerdict(path, entryIds, inOutlook, found, verdict, stood, indexPath, held, readWhole, withNewMail);
+                return new FolderVerdict(path, folders, inOutlook, found, verdict, stood, indexPath, held, readWhole, withNewMail);
             }
 
             // What the index files as one folder is compared as one folder, whichever Outlook folders are behind it.
@@ -418,7 +439,7 @@ namespace OutlookAI.Core.SearchCheck
                         sums[key] = sum = new IndexedFolder();
                     }
 
-                    sum.Add(folder);
+                    sum.Add(folder, mailbox);
                 }
             }
 
@@ -448,7 +469,7 @@ namespace OutlookAI.Core.SearchCheck
 
                     held.TryGetValue(indexPath, out long inIndex);
                     (sum.IsSetAside ? setAside : folders)
-                        .Add(Compare(key, folder.Path, indexPath, sum.EntryIds, sum.Items, inIndex, sum.FoundWithNewMail, sum.ReadWhole));
+                        .Add(Compare(key, folder.Path, indexPath, sum.MailboxOf, sum.Items, inIndex, sum.FoundWithNewMail, sum.ReadWhole));
                 }
 
                 if (mailbox.WholeMailbox)
@@ -457,7 +478,7 @@ namespace OutlookAI.Core.SearchCheck
                     {
                         if (BelongsTo(mailbox, gone.Key) && !IsTheTopOf(mailbox, gone.Key) && !mailbox.LeavesOut(gone.Key) && !sums.ContainsKey(KeyOf(mailbox, gone.Key)))
                         {
-                            folders.Add(Compare(KeyOf(mailbox, gone.Key), gone.Key, gone.Key, Array.Empty<string>(), 0, gone.Value, null, false));
+                            folders.Add(Compare(KeyOf(mailbox, gone.Key), gone.Key, gone.Key, new Dictionary<string, MailboxToJudge>(), 0, gone.Value, null, false));
                         }
                     }
                 }
@@ -547,7 +568,7 @@ namespace OutlookAI.Core.SearchCheck
 
         private sealed class IndexedFolder
         {
-            private readonly List<string> _entryIds = new List<string>();
+            private readonly Dictionary<string, MailboxToJudge> _mailboxOf = new Dictionary<string, MailboxToJudge>(StringComparer.OrdinalIgnoreCase);
 
             internal long? Items { get; private set; } = 0;
 
@@ -562,9 +583,10 @@ namespace OutlookAI.Core.SearchCheck
             /// <summary>Whether all of them are <see cref="NotSearchableFolder"/> or stand in it.</summary>
             internal bool IsSetAside { get; private set; } = true;
 
-            internal IReadOnlyList<string> EntryIds => _entryIds;
+            /// <summary>The folders behind it, by their ids, with the mailbox each stands in: two shared mailboxes of one name have one place.</summary>
+            internal IReadOnlyDictionary<string, MailboxToJudge> MailboxOf => _mailboxOf;
 
-            internal void Add(OutlookFolderCount folder)
+            internal void Add(OutlookFolderCount folder, MailboxToJudge mailbox)
             {
                 if (folder.IsOutbox)
                 {
@@ -572,13 +594,17 @@ namespace OutlookAI.Core.SearchCheck
                 }
 
                 Items = Items.HasValue && folder.Items.HasValue ? Items.Value + folder.Items.Value : (long?)null;
-                FoundWithNewMail ??= folder.FoundWithNewMail;
+
+                // Of folders that were read whole each has a number of its own. Any other's is that of all the index files as one.
+                FoundWithNewMail = folder.ReadWhole && FoundWithNewMail != null
+                    ? FoundWithNewMail + folder.FoundWithNewMail
+                    : FoundWithNewMail ?? folder.FoundWithNewMail;
                 HoldsMail |= folder.IsMailFolder;
                 ReadWhole &= folder.ReadWhole;
                 IsSetAside &= NotSearchableFolder.Holds(folder.Path);
                 if (folder.EntryId != null)
                 {
-                    _entryIds.Add(folder.EntryId);
+                    _mailboxOf[folder.EntryId] = mailbox;
                 }
             }
         }

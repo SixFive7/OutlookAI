@@ -666,6 +666,9 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.LeftOutOfWindowsSearch:
                     return "Indexing Options, in the Windows Control Panel, shows what Windows Search takes in: Microsoft Outlook has to be ticked there. When the "
                         + "mail does not come in after that, a rebuild of the index brings it: " + RebuildSteps;
+                case MailboxObstacle.SharesItsIndexStore when noAccountOfItsOwn:
+                    return "Two shared mailboxes of one name do that, and so does one that two accounts in Outlook have open. It should end when one of the two is "
+                        + "removed from Outlook, or gets another name from its organization.";
                 case MailboxObstacle.SharesItsIndexStore:
                     return "Two data files of one name do that, and so does the old copy that stays in the index when Outlook makes a data file anew. Another name "
                         + "in Outlook for one of the two helps in the first case. In the second a rebuild of the index does: " + RebuildSteps;

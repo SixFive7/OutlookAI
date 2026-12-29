@@ -1,4 +1,5 @@
 using OutlookAI.Core.Com;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using Xunit;
 using static OutlookAI.McpServer.Tests.SearchWorld;
@@ -9,6 +10,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// Outlook shows two data files that were each called "Archive" under that one name. A search tells them apart by their ids
 /// everywhere, also in its check of new mail: which mailbox is read, from when on, and whether a new mail is the one the index
 /// already gave. So does <c>archive_mail</c>, and so does what is done with a hit. By a name alone neither of the two is taken.
+/// Two shared mailboxes of one name stand in the index below one name too, and there the numbers of mails tell them apart.
 /// Driven through the service over a <see cref="SearchWorld"/>.
 /// </summary>
 [Trait("TimeZone", "Machine")]
@@ -192,6 +194,162 @@ public sealed class TwoMailboxesOfOneNameTests
         MoveMailOutcome moved = service.MoveMail(found.Hits.Select(h => h.Id).ToList(), sales.Holding(world, "Filed", 0).Id);
         Assert.All(moved.Items, i => Assert.Null(i.Error));
         Assert.Equal(2, sales["Filed"].InOutlook.Count);
+    }
+
+    /// <summary>Two shared mailboxes called Sales, as two organizations can each have one. The index files both below the account, as Sales.</summary>
+    private static SearchWorld TwoSales(out Mailbox one, out Mailbox two, Mailbox? secondAccount = null, SearchWorld? of = null)
+    {
+        SearchWorld world = of ?? new SearchWorld();
+        Mailbox alice = world.Account("alice@example.com", "AA10", "1a2b");
+        alice.Holding(world, "Inbox", 3);
+        one = world.Shared("Sales", "AA20", alice, key: "Sales of one");
+        two = world.Shared("Sales", "AA30", secondAccount ?? alice, key: "Sales of the other");
+        Assert.NotEqual(one.Id, two.Id);
+        return world;
+    }
+
+    private static void OnlyInOutlook(SearchWorld world, Folder folder, int mails)
+    {
+        for (int i = 0; i < mails; i++)
+        {
+            world.Put(folder, "Old mail that is not in the index", Noon.AddDays(-1).AddHours(-i));
+        }
+    }
+
+    [Fact]
+    public void OfTwoSharedMailboxes_TheOneTheIndexHoldsIsSearched_AndTheOtherIsNamedAsNotInIt()
+    {
+        SearchWorld world = TwoSales(out Mailbox one, out Mailbox two);
+        one.Holding(world, "Orders", 2);
+        world.PutIndexed(one.Holding(world, "Inbox", 5), "invoice for the one", Noon.AddDays(-2));
+        OnlyInOutlook(world, two.Holding(world, "Inbox", 0), 8);
+        using MailService service = world.Service();
+
+        foreach (SearchRequest request in new[] { Request(one.Id), Request(folderId: one["Inbox"].Id) })
+        {
+            HitSummary found = Assert.Single(service.Search(request).Hits);
+            Assert.Equal(("invoice for the one", one.Id), (found.Subject, found.StoreId));
+        }
+
+        foreach (SearchRequest request in new[] { Request(two.Id), Request(folderId: two["Inbox"].Id), Request() })
+        {
+            SearchRefusedException refused = Refused(service, request);
+            Assert.Equal(("sharedNotInTheIndex", "Sales", two.Id), (refused.Refusal.Reason, refused.Refusal.Store, refused.Refusal.StoreId));
+            Assert.Equal(two.Id, refused.Refusal.LeaveOut!.Arguments["store_id"]);
+            Assert.Null(refused.Refusal.Repair);
+            Assert.Null(refused.Refusal.AlsoNotComplete);
+            Assert.Contains("what it has under that name is another mailbox's", refused.Message, StringComparison.Ordinal);
+            Assert.Contains("Download shared folders", refused.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(
+            new[] { (one.Id, (bool?)true), (two.Id, false) },
+            service.ListAccounts().Stores.Where(s => s.DisplayName == "Sales").Select(s => (s.StoreId!, s.InLocalIndex)));
+        Assert.Contains(
+            "is not in the index", Assert.Throws<InvalidOperationException>(() => service.FindMissingMails(two["Inbox"].Id)).Message, StringComparison.Ordinal);
+
+        // With the other left out a search of everything answers, and what is done with its hit is done in the right mailbox.
+        using MailService leavingOut = world.Service(new LeftOutInMemory(two));
+        SearchOutcome answer = leavingOut.Search(Request());
+        HitSummary hit = Assert.Single(answer.Hits);
+        Assert.Equal((one.Id, two.Id), (hit.StoreId, Assert.Single(answer.NotSearched!).StoreId));
+        Assert.Null(Assert.Single(leavingOut.MoveMail(new[] { hit.Id }, one["Orders"].Id).Items).Error);
+    }
+
+    [Fact]
+    public void TwoSharedMailboxes_BelowTwoAccounts_AreEachSearchedInTheirOwnPlace()
+    {
+        SearchWorld world = new();
+        Mailbox bob = world.Account("bob@example.com", "AA11", "5e6f");
+        bob.Holding(world, "Inbox", 1);
+        TwoSales(out Mailbox one, out Mailbox two, secondAccount: bob, of: world);
+        world.PutIndexed(one.Holding(world, "Inbox", 5), "invoice for the one", Noon.AddDays(-2));
+        world.PutIndexed(two.Holding(world, "Inbox", 8), "invoice for the two", Noon.AddDays(-3));
+        using MailService service = world.Service();
+
+        Assert.Equal(new[] { "invoice for the one: the one's", "invoice for the two: the other's" }, HitsAndWhose(service.Search(Request()), one, two));
+        Assert.Equal(new[] { "invoice for the one: the one's" }, HitsAndWhose(service.Search(Request(one.Id)), one, two));
+        Assert.Equal(new[] { "invoice for the two: the other's" }, HitsAndWhose(service.Search(Request(folderId: two["Inbox"].Id)), one, two));
+    }
+
+    private static IEnumerable<string> HitsAndWhose(SearchOutcome answer, Mailbox one, Mailbox two) => answer.Hits.Select(h =>
+        h.Subject + ": " + (h.StoreId == one.Id ? "the one's" : h.StoreId == two.Id ? "the other's" : h.StoreId == null ? "not said" : "wrong"));
+
+    [Fact]
+    public void TwoSharedMailboxesTheIndexHoldsBoth_AreSearchedTogether_AndEachByItself()
+    {
+        SearchWorld world = TwoSales(out Mailbox one, out Mailbox two);
+        world.PutIndexed(one.Holding(world, "Inbox", 14), "invoice for the one", Noon.AddDays(-2));
+        world.PutIndexed(two.Holding(world, "Inbox", 20), "invoice for the two", Noon.AddDays(-3));
+        two.Holding(world, "Orders", 4);
+        using MailService service = world.Service();
+
+        // The numbers come out together, and then nothing says whose a mail is.
+        string[] both = { "invoice for the one: not said", "invoice for the two: not said" };
+        Assert.Equal(both, HitsAndWhose(service.Search(Request()), one, two));
+        Assert.Equal(0, world.Times("mails"));
+        Assert.Equal(new[] { "invoice for the one: the one's" }, HitsAndWhose(service.Search(Request(one.Id)), one, two));
+        Assert.Equal(new[] { "invoice for the two: the other's" }, HitsAndWhose(service.Search(Request(two.Id)), one, two));
+        int looked = world.Times("mails");
+
+        // With an entry of a mail that is gone they do not, and a look at the mails of both tells which it is.
+        world.Leftover(one["Inbox"], "invoice that is gone");
+        Assert.Equal(both, HitsAndWhose(service.Search(Request()), one, two));
+        Assert.True(world.Times("mails") > looked);
+    }
+
+    [Fact]
+    public void TwoSharedMailboxesWithTheSameNumbers_AreNotToldApart_UntilTheNumbersDiffer()
+    {
+        SearchWorld world = TwoSales(out Mailbox one, out Mailbox two);
+        world.PutIndexed(one.Holding(world, "Inbox", 2), "invoice for the one", Noon.AddDays(-2));
+        OnlyInOutlook(world, two.Holding(world, "Inbox", 0), 3);
+        using MailService service = world.Service();
+
+        foreach (Mailbox mailbox in new[] { one, two })
+        {
+            SearchRefusedException refused = Refused(service, Request(mailbox.Id));
+            Assert.Equal(("sharesItsIndexStore", mailbox.Id), (refused.Refusal.Reason, refused.Refusal.StoreId));
+            Assert.Contains("Two shared mailboxes of one name do that", refused.Message, StringComparison.Ordinal);
+        }
+
+        Assert.All(service.ListAccounts().Stores.Where(s => s.DisplayName == "Sales"), s => Assert.Null(s.InLocalIndex));
+
+        OnlyInOutlook(world, two["Inbox"], 1);
+        Assert.Equal(one.Id, Assert.Single(service.Search(Request(one.Id)).Hits).StoreId);
+        Assert.Equal("sharedNotInTheIndex", Refused(service, Request(two.Id)).Refusal.Reason);
+    }
+
+    [Theory]
+    [InlineData("the one", 40, 10, 0, "0")]
+    [InlineData("the other", 7, 0, 3, "1")]
+    [InlineData("both", 47, 10, 3, "0 1")]
+    [InlineData("neither", 0, 0, 0, "")]
+    [InlineData("the one, and a mail that just came in or went", 39, 10, 0, "0")]
+    [InlineData("the one, half taken in", 20, 5, 0, null)]
+    [InlineData("the one, only begun, which is as much as the other", 7, 0, 0, null)]
+    public void TheNumbersOfMails_TellWhichOfTwoTheIndexHolds(string held, long inbox, long orders, long archive, string? these)
+    {
+        // The one has 40 and 10 mails, the other 7 and 3.
+        Dictionary<string, long>[] inOutlook =
+        {
+            new() { ["Inbox"] = 40, ["Orders"] = 10 }, new() { ["Inbox"] = 7, ["Archive"] = 3, ["Drafts"] = 0 },
+        };
+        var inIndex = new Dictionary<string, long> { ["Inbox"] = inbox, ["Orders"] = orders, ["Archive"] = archive };
+
+        IReadOnlyCollection<int>? told = MailboxesOfOneName.HeldOf(inOutlook, folder => inIndex.GetValueOrDefault(folder));
+
+        Assert.True((told == null ? null : string.Join(" ", told)) == these, held);
+    }
+
+    [Fact]
+    public void OfTwoWithTheSameNumbers_NoneIsPicked_AndOneWithoutMailIsNeverTheOne()
+    {
+        Dictionary<string, long> five = new() { ["Inbox"] = 5 }, none = new() { ["Inbox"] = 0 };
+        Assert.Null(MailboxesOfOneName.HeldOf(new[] { five, five }, _ => 5));
+        Assert.Equal(new[] { 0, 1 }, MailboxesOfOneName.HeldOf(new[] { five, five }, _ => 10));
+        Assert.Equal(new[] { 1 }, MailboxesOfOneName.HeldOf(new[] { none, five }, _ => 2));
+        Assert.Empty(MailboxesOfOneName.HeldOf(new[] { none, none }, _ => 2)!);
     }
 
     [Fact]
