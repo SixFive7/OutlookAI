@@ -387,6 +387,17 @@ public static class StandInContacts
         /// <summary>A yes or no.</summary>
         public bool Journal { get => (bool)(Value() ?? false); set => Set(value); }
 
+        /// <summary>A list as text, which is cut at each comma.</summary>
+        public string? Children
+        {
+            get => throw Failed();
+            set
+            {
+                Set(value);
+                PropertyAccessor.Values[Tag + "3A58101F"] = value!.Split(", ");
+            }
+        }
+
         /// <summary>A list as text, which the product only empties.</summary>
         public string? Categories { get => throw Failed(); set => Set(value); }
 

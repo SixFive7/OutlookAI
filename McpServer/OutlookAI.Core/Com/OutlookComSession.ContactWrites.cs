@@ -473,14 +473,15 @@ namespace OutlookAI.Core.Com
 
                 if (value is string[] texts)
                 {
-                    // By its MAPI name a list keeps a comma inside a text. Outlook does not take an empty list there.
-                    if (texts.Length > 0)
+                    // By its MAPI name a list keeps a comma inside a text. Outlook takes only the categories there, and no empty list;
+                    // by its own name it cuts every other list at each comma.
+                    if (texts.Length > 0 && name == "Categories")
                     {
                         SetProperty(item, MapiNames[name], texts);
                         return;
                     }
 
-                    value = string.Empty;
+                    value = string.Join(", ", texts);
                 }
 
                 InvokeByName(item, name, BindingFlags.SetProperty, value);

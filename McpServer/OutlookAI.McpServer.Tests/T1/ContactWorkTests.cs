@@ -289,7 +289,7 @@ public sealed class ContactWorkTests
             "C1", null, Noon,
             Values(
                 ("Photo", @"C:\pictures\jane.png"), ("NotesFile", run + @"\0001.rtf"), ("Body", "One\nTwo"), ("Categories", "Work\nFriends, old"), ("Gender", "female"),
-                ("Birthday", "1980-02-29"), ("Children", "Tom"), ("Email1DisplayName", "Jane"), ("Email1Address", "jane@example.com"), ("FirstName", string.Empty),
+                ("Birthday", "1980-02-29"), ("Children", "Tom\nAnn"), ("Email1DisplayName", "Jane"), ("Email1Address", "jane@example.com"), ("FirstName", string.Empty),
                 ("FullName", "Jane Doe"), ("Journal", "true")),
             out string? error)!;
 
@@ -297,15 +297,16 @@ public sealed class ContactWorkTests
         Assert.Equal(
             new[]
             {
-                "FullName", "FirstName", "Email1Address", "Email1DisplayName", "Birthday", "0x3A58101F", "Gender", "Keywords", "Journal", "Body", "RTFBody",
+                "FullName", "FirstName", "Email1Address", "Email1DisplayName", "Birthday", "Children", "Gender", "Keywords", "Journal", "Body", "RTFBody",
                 @"AddPicture C:\pictures\jane.png", "Save",
             },
             contact.Written);
         Assert.Equal(new byte[] { 1, 2 }, (byte[])contact.RTFBody!);
+        Assert.Equal("Tom\nAnn", changed.Values["Children"]);
         Assert.Equal(("Jane Doe", "Work\nFriends, old", "One\nTwo", Noon.AddMinutes(1)), (changed.Values["FullName"], changed.Values["Categories"], changed.Values["Body"], changed.ModifiedUtc));
         Assert.DoesNotContain("FirstName", changed.Values.Keys);
 
-        // Emptied: a list by its own name, because Outlook takes no empty one by the other, and the picture by its own call.
+        // Emptied: the categories by their own name, because Outlook takes no empty list by the other, and the picture by its own call.
         contact.Written.Clear();
         Assert.NotNull(Work(outlook).Change("C1", null, changed.ModifiedUtc, Values(("Photo", string.Empty), ("Categories", string.Empty), ("Birthday", string.Empty)), out _));
         Assert.Equal(new[] { "Birthday", "Categories", "RemovePicture", "Save" }, contact.Written);

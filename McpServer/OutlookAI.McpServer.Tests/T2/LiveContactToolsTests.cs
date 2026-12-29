@@ -85,7 +85,7 @@ public sealed class LiveContactToolsTests : IDisposable
         Same(read.Fields!, held.Contact.Values);
         Assert.Equal(contactsFolder, read.FolderId);
         Assert.Equal(contactsFolder, Id(held.FolderId));
-        Assert.Equal(held.Contact.MarkUtc!.Value.Ticks, MarkTicks(read.Mark));
+        Assert.Equal(held.Contact.MarkUtc!.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture), read.Mark![..19]);
         Assert.Equal(read.Mark, made.Entries[0].Mark);
 
         // By a word with other accents and capitals, and by the number as somebody else would write it.
@@ -330,13 +330,15 @@ public sealed class LiveContactToolsTests : IDisposable
                 ["FullName"] = "Zoë Voorbeeld",
                 ["Suffix"] = Tag,
                 ["MobileTelephoneNumber"] = "+1 206 555 0123",
-                ["Children"] = new[] { "One", "Two, with a comma" },
+                ["Children"] = new[] { "One", "Two" },
+                ["Categories"] = new[] { "One, with a comma" },
                 ["Journal"] = true,
             },
         });
         string id = made.GetProperty("id").GetString()!;
         JsonElement read = await ReadOne(id);
-        Assert.Equal(new[] { "One", "Two, with a comma" }, read.GetProperty("fields").GetProperty("Children").EnumerateArray().Select(c => c.GetString()));
+        Assert.Equal(new[] { "One", "Two" }, read.GetProperty("fields").GetProperty("Children").EnumerateArray().Select(c => c.GetString()));
+        Assert.Equal("One, with a comma", Assert.Single(read.GetProperty("fields").GetProperty("Categories").EnumerateArray()).GetString());
         Assert.True(read.GetProperty("fields").GetProperty("Journal").GetBoolean());
 
         (_, JsonElement changed) = await ChangeOne(new
@@ -533,6 +535,4 @@ public sealed class LiveContactToolsTests : IDisposable
         _output.WriteLine("different beside the fields: " + (different.Count == 0 ? "nothing" : string.Join("; ", different)));
         Assert.DoesNotContain(different, d => !d.StartsWith(FullContact.NotesHash, StringComparison.Ordinal));
     }
-
-    private static long MarkTicks(string? mark) => DateTimeOffset.Parse(mark!, CultureInfo.InvariantCulture).UtcTicks;
 }

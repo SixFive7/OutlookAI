@@ -74,7 +74,8 @@ namespace OutlookAI.Core.Contacts
     /// </para>
     /// <para>
     /// Left out, because they hold nothing of their own: the names Outlook puts together from others (LastNameAndFirstName and
-    /// the like), the mailing address (a copy of the one <c>SelectedMailingAddress</c> points at), and the subject.
+    /// the like), the mailing address (a copy of the one <c>SelectedMailingAddress</c> points at), the business home page (another
+    /// name for <c>WebPage</c>), and the subject.
     /// </para>
     /// </summary>
     public static class ContactFields
@@ -178,7 +179,7 @@ namespace OutlookAI.Core.Contacts
             };
             foreach (string name in new[]
             {
-                "Hobby", "Language", "ReferredBy", "WebPage", "BusinessHomePage", "PersonalHomePage", "FTPSite", "InternetFreeBusyAddress",
+                "Hobby", "Language", "ReferredBy", "WebPage", "PersonalHomePage", "FTPSite", "InternetFreeBusyAddress",
                 "Account", "CustomerID", "GovernmentIDNumber", "OrganizationalIDNumber", "ComputerNetworkName", "BillingInformation",
                 "Mileage", "User1", "User2", "User3", "User4",
             })
