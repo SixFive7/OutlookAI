@@ -508,6 +508,29 @@ public sealed class KeepAllMailTests
         Assert.Equal(new[] { "Second profile" }, scene.World.WrittenProfiles);
     }
 
+    /// <summary>The same account in two profiles, of which one keeps all its mail: the search goes by the one Outlook runs with.</summary>
+    [Theory]
+    [InlineData("Home", true)]
+    [InlineData("Work", false)]
+    public void ASearchGoesByTheProfileOutlookRunsWith(string running, bool keepsAll)
+    {
+        using Scene scene = new();
+        FakeProfile home = new(), work = new();
+        home.AddAccount(Alice, 0);
+        work.AddAccount(Alice, 12);
+        scene.Service.ReadOfflinePeriods = name => new MailboxOfflinePeriods((name == "Home" ? home : work).ReadSections(), null, null, sharedKeptWhole: false);
+        scene.World.RunsWithProfile = running;
+
+        if (keepsAll)
+        {
+            Assert.NotEmpty(scene.Service.Search(Request(scene.Account.Id)).Hits);
+        }
+        else
+        {
+            Assert.Equal("keptOnlyPartly", Refused(scene.Service).Refusal.Reason);
+        }
+    }
+
     [Fact]
     public void WhenOutlookDoesNotSayItsProfile_NothingIsWritten()
     {

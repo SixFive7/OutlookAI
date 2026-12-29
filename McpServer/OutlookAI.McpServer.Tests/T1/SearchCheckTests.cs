@@ -1119,6 +1119,32 @@ public sealed class SearchCheckTests
         Assert.Null(new MailboxOfflinePeriods(new[] { sections[0], Section("c", Mail, 12, 0) }, null, null, false).KeepsAllMail(Mail));
     }
 
+    /// <summary>An account that keeps a year of its mail: a cloud policy comes before a group policy, and the user's own setting is for accounts added later.</summary>
+    [Theory]
+    [InlineData(null, null, null, false)]
+    [InlineData(null, null, 0, false)]
+    [InlineData(0, null, null, true)]
+    [InlineData(null, 0, null, true)]
+    [InlineData(0, 6, null, true)]
+    [InlineData(6, 0, null, false)]
+    public void TheOfflinePeriod_IsTheStrongestPolicys(int? cloud, int? group, int? user, bool all)
+    {
+        OfficeSettingKeys keys = CachedModeSettings.Keys(OutlookProfileRegistry.OfficeVersion);
+        FakeTuningStore store = new();
+        foreach ((string key, int? months) in new[] { (keys.CloudPolicy, cloud), (keys.GroupPolicy, group), (keys.User, user) })
+        {
+            if (months.HasValue)
+            {
+                store.Set(key, CachedModeSettings.SyncWindowSetting, months.Value);
+            }
+        }
+
+        MailboxOfflinePeriods periods = MailboxOfflinePeriods.From(new[] { Section("a", Mail, 12, 0) }, store.ReadDword);
+
+        Assert.Equal(all, periods.KeepsAllMail(Mail));
+        Assert.Equal(cloud.HasValue || group.HasValue, periods.SetByPolicy);
+    }
+
     // ================================================================ the lookup, and what crosses to the Outlook helper
 
     [Fact]

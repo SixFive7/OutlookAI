@@ -2241,7 +2241,8 @@ published under the MIT License and stay under it.
   policy, where Outlook does not read it, and called that in order. All three groups now go by the
   same order: Microsoft 365 Cloud Policy, then Group Policy, then your own setting. `outlook_health`
   uses it as well for `uiSearchBackend`, which passed over Cloud Policy, and so does the switch for
-  signatures that roam. Whether Outlook itself reads a cloud policy for its search was not checked.
+  signatures that roam. Whether Outlook itself follows a cloud policy for its search is not known:
+  Microsoft's policy templates of August 2026 hold no such setting.
 
 - 🔧 **OutlookAI writes Outlook's Cached Mode settings as your own settings, never as policy.**
   Versions 3.0.0.319 to 3.1.0.325 wrote five of them under Windows' policy key for Outlook, which on
