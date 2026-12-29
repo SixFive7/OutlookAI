@@ -24,7 +24,10 @@ public sealed partial class LivePaneTests
     private const string Prices = "prijzen.xlsx";
     private const string Archive = "alles.zip";
 
-    /// <summary>Ten photos took over two minutes on a test machine that shared a busy host with others (2026-12-29).</summary>
+    /// <summary>
+    /// Ten photos are read and drawn in some six seconds on a test machine that has its processors to itself (2026-12-29), and
+    /// such a machine rarely has.
+    /// </summary>
     private static readonly TimeSpan FilesTimeout = TimeSpan.FromMinutes(6);
 
     [DllImport("user32.dll")]
@@ -79,9 +82,8 @@ public sealed partial class LivePaneTests
                 "the draft's compose window with its signature",
                 () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
                 r => r.Window != IntPtr.Zero && r.SignatureText.Contains(signature.BodyMarker, StringComparison.Ordinal));
-            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
             IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
-            PaneControls.SetText(prompt, "What do you see? " + Marker);
+            AskInThePane(opened.Window, "What do you see? " + Marker);
 
             // A picture above the first line, a photo above the second with its right half cropped away, three attachments.
             InTheDraft(draft, document =>
@@ -247,6 +249,7 @@ public sealed partial class LivePaneTests
                 () => LiveOutlookTestMailer.ReadOpenDraft(Hub, forward.EntryId, Marker),
                 r => r.Window != IntPtr.Zero && r.SignatureText.Contains(own.BodyMarker, StringComparison.Ordinal));
             IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            AskInThePane(opened.Window, "What was sent to me? " + Marker);
             standIn.Behave(StandInBehaviour.Holding);
             ClickOnceEnabled(edit);
             _ = WaitForTheFiles(standIn, opened.Window, 1);
@@ -292,6 +295,7 @@ public sealed partial class LivePaneTests
             }
 
             OnTheItem(draft, item => OpenDraftDocument.Attach(item, FileIn(folder, "groot.pdf", large)));
+            AskInThePane(opened.Window, "Which photo is the best? " + Marker);
             standIn.Behave(StandInBehaviour.Holding);
             for (int press = 1; press <= 2; press++)
             {
@@ -451,6 +455,10 @@ public sealed partial class LivePaneTests
         picture.Save(file, ImageFormat.Jpeg);
         return file.ToArray();
     }
+
+    /// <summary>Puts an instruction in the pane's box; without one the pane asks for it, and Claude is not asked at all.</summary>
+    private static void AskInThePane(IntPtr window, string instruction) =>
+        PaneControls.SetText(WaitForWindow("the pane's instruction box", () => PaneControls.Find(window, "WindowsForms10.EDIT", null)), instruction);
 
     private string WaitForThePaneToSay(IntPtr window, string word)
     {

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Xml;
 
 namespace OutlookAI.Core.AddIn
@@ -14,9 +13,9 @@ namespace OutlookAI.Core.AddIn
     /// <para>
     /// <b>What takes long is read once.</b> Word needs about a second for a photo of 5 MB, so a picture is not read again as
     /// long as Word gives it the same two numbers: one it has for good, and one that is new after every change of its size,
-    /// its cut or its colours. A picture that came with the HTML of a mail has no such number, and is known by its place among
-    /// the others like it. A chart keeps its number when its text changes, and an Office object has none, so everything but a
-    /// picture is read for every request, which takes 0.1 to 0.3 seconds each (measured on Office LTSC 2024, 2026-12-28 and 29).
+    /// its cut or its colours. For a picture that came with the HTML of a mail that second one is 0 until somebody changes it.
+    /// A chart keeps its number when its text changes, and an Office object has none, so everything but a picture is read for
+    /// every request, which takes 0.1 to 0.3 seconds each (measured on Office LTSC 2024, 2026-12-28 and 29).
     /// <see cref="ReadAhead"/> reads them one step at a time, so that Outlook can do its own work between two.
     /// </para>
     /// <para>
@@ -179,9 +178,6 @@ namespace OutlookAI.Core.AddIn
             internal bool Quoted;
             internal bool IsPicture;
 
-            /// <summary>Word has no number for it that changes with it, as for all that came with the HTML of a mail.</summary>
-            internal bool HasNoNumber;
-
             /// <summary>As long as its key is the same, it is the same.</summary>
             internal bool IsKnownByItsKey;
 
@@ -301,15 +297,6 @@ namespace OutlookAI.Core.AddIn
                 things.Add(thing);
             }
 
-            // What Word has no number for is told by its place among the others like it, for as long as those are the same.
-            foreach (IGrouping<bool, Thing> part in things.Where(thing => thing.HasNoNumber).GroupBy(thing => thing.Quoted).ToList())
-            {
-                string together = string.Join(",", part.Select(thing => thing.Key));
-                int place = 0;
-                foreach (Thing thing in part)
-                    thing.Key = (part.Key ? "quoted " : "own ") + Number(++place) + " of" + together;
-            }
-
             return things;
         }
 
@@ -342,9 +329,8 @@ namespace OutlookAI.Core.AddIn
                     + width.ToString("R", CultureInfo.InvariantCulture) + "x" + height.ToString("R", CultureInfo.InvariantCulture);
                 try
                 {
-                    int edit = (int)look.EditID;
-                    thing.HasNoNumber = edit == 0;
-                    thing.Key = thing.HasNoNumber ? size : "shape " + Number((int)look.AnchorID) + " " + Number(edit) + size;
+                    // Two Office objects may have the same numbers, so of what is no picture the place counts too.
+                    thing.Key = "shape " + Number((int)look.AnchorID) + " " + Number((int)look.EditID) + size + (thing.IsPicture ? "" : " " + Number(index));
                     thing.IsKnownByItsKey = thing.IsPicture;
                 }
                 catch (Exception ex) when (ComObjects.IsCallFailure(ex))
@@ -435,9 +421,9 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Reads the pictures of one step as they are stored in the mail. Word leaves some pictures out when it is asked for
-        /// exactly them: a photo behind another in its paragraph, or the last one of a mail. It gives them with what stands
-        /// beside them (measured 2026-12-28), and it says quickly that it leaves one out, so it is asked for a little more until
-        /// they are there. One it never gives stays unread, and is drawn.
+        /// exactly them: a photo behind another in its paragraph, or the last one of a mail. It gives a photo with the character
+        /// behind it, and the last one with what stands before it; and that it leaves one out it says in 0.03 seconds (measured
+        /// 2026-12-29). So it is asked for a little more until they are there. One it never gives stays unread, and is drawn.
         /// </summary>
         private void ReadStored(object document, List<Thing> step, List<Thing> things)
         {
@@ -678,12 +664,17 @@ namespace OutlookAI.Core.AddIn
             const int officeObject = 6; // olOLE
             const int inText = 4; // ATT_MHTML_REF
             dynamic look = (dynamic)attachment;
-            string name = NameOf(attachment, index);
-            if (Property(attachment, Hidden) is true || (Property(attachment, Flags) is int flags && (flags & inText) != 0) || IsWordsOwn(attachment, name))
+            if (Property(attachment, Hidden) is true || (Property(attachment, Flags) is int flags && (flags & inText) != 0))
+                return null;
+
+            // Until the mail is saved, Outlook says neither of the files that Word makes for what stands in the text. They
+            // have no size then, and a mark, which a file that a person attached does not have (measured 2026-12-29).
+            int size = (int)look.Size;
+            if (size == 0 && Property(attachment, Mark) is string mark && mark.Length > 0)
                 return null;
 
             int type = (int)look.Type;
-            var file = new File { Index = index, Size = (int)look.Size, Name = name };
+            var file = new File { Index = index, Size = size, Name = NameOf(attachment, index) };
             // What tells it from the one that was there before, when it is too large to read every time.
             file.Key = "attachment " + Number(type) + " " + file.Name + "\n" + file.Size.ToString(CultureInfo.InvariantCulture)
                 + " " + Property(attachment, Place) + " " + (Property(attachment, Changed) is DateTime changed ? changed.Ticks : 0).ToString(CultureInfo.InvariantCulture);
@@ -704,20 +695,6 @@ namespace OutlookAI.Core.AddIn
             }
 
             return file;
-        }
-
-        private static readonly Regex WordsMark = new Regex(
-            @"^@[0-9A-F]{8}\.[0-9A-F]{8}\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
-
-        /// <summary>
-        /// Whether Word made it of something in the text, by the mark it gives such a file and the text both:
-        /// "image001.png@01DD5372.8780DF50". Until the mail is saved, Outlook does not say in any other way that the file is not
-        /// one that a person attached: nine objects put in a new mail were ten attachments more (measured 2026-12-29).
-        /// </summary>
-        private static bool IsWordsOwn(object attachment, string name)
-        {
-            return Property(attachment, Mark) is string mark && mark.StartsWith(name, StringComparison.OrdinalIgnoreCase)
-                && WordsMark.IsMatch(mark.Substring(name.Length));
         }
 
         private static string NameOf(object attachment, int index)
