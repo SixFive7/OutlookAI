@@ -15,11 +15,12 @@ namespace OutlookAI.Core.Services.SearchFixes
     {
         /// <summary>Said before the yes and after it: it was measured that Outlook takes the setting over, not what it then does.</summary>
         internal const string NotMeasured =
-            "Whether Outlook really downloads the older mail after this change was never measured.";
+            "Whether Outlook then fetches the older mail is not certain.";
 
         private const string AfterTheRestart =
-            "Until Outlook has been restarted, every search that covers this mailbox still refuses. After that Outlook downloads the older mail from the server, which can take hours "
-            + "and a lot of disk space. " + NotMeasured + " As long as the server holds mail that is not here yet, a search of this mailbox says how many mails that are. Where the "
+            "Until Outlook has been restarted, every search that covers this mailbox still refuses. After that Outlook should fetch the "
+            + "older mail from the server, which can take hours and a lot of disk space. " + NotMeasured + " As long as the server holds mail that is "
+            + "not here yet, a search of this mailbox says how many mails that are. Where the "
             + "server cannot be asked, every answer says for three days after the restart that older mail can still be missing from it.";
 
         private readonly MailService _mail;

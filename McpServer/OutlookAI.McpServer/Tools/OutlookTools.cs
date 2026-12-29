@@ -695,13 +695,18 @@ public static partial class OutlookTools
     private const string ReadReceiptHint = "Ask for a read receipt. Only when the user asked for one: the recipients see "
         + "the request. Omit for the account's own setting.";
 
-    private const string BodyHtmlHint = "Your text as HTML, instead of body: give exactly one of body or body_html. It "
-        + "goes in as REAL HTML above the signature and any quoted original, which stay as they are. Send a fragment, "
-        + "without <html> or <body>, and do NOT escape it or wrap it in <pre>. Kept, each with its inline style: h1-h6, p, "
-        + "br, hr, bold, italic, underline, sub/sup, lists, blockquote, pre/code, table, span, div, and links (http, https, "
-        + "mailto, tel). Dropped: script, style blocks, img, media, ids, classes and event handlers. Malformed markup is "
-        + "REPAIRED. htmlAdjustments lists what was changed: read it. Check the result with read include_html=true, because "
-        + "plain text hides the layout.";
+    private const string BodyHtmlHint =
+        "Your text as HTML, instead of body: give exactly one of body or body_html. " + BodyHtmlForm;
+
+    private const string NewBodyHtmlHint =
+        "Your new text as HTML, instead of body. Omit to keep the text; give at most one of body and body_html. " + BodyHtmlForm;
+
+    private const string BodyHtmlForm = "It goes in as REAL HTML above the signature and any quoted original, which stay as they are. "
+        + "Send a fragment, without <html> or <body>, and do NOT escape it or wrap it in <pre>. Kept, each with its inline style: h1-h6, "
+        + "p, br, hr, bold, italic, underline, sub/sup, lists, blockquote, pre/code, table, span, div, and links (http, https, mailto, "
+        + "tel). Dropped: script, style blocks, img, media, ids, classes and event handlers. Malformed markup is REPAIRED. "
+        + "htmlAdjustments lists what was changed: read it. Check the result with read include_html=true, because plain text hides the "
+        + "layout.";
 
     // The paths Outlook crashes on or will not attach (measured 2026-11-18, DraftAttachments) are in the
     // description, not only in the refusal - Q157 (a)'s rule that the agent learns them from the tool itself.
@@ -854,7 +859,7 @@ public static partial class OutlookTools
         [Description("New plain-text body. It REPLACES your text; the signature and any quoted original stay. Omit to keep "
             + "the text; give at most one of body and body_html.")]
         string? body = null,
-        [Description(BodyHtmlHint)] string? body_html = null,
+        [Description(NewBodyHtmlHint)] string? body_html = null,
         [Description("New subject line. Omit to keep the current one. A reply or forward keeps its threading "
             + "(conversationTopicPreserved says so).")]
         string? subject = null,
