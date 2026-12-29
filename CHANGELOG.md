@@ -3938,8 +3938,8 @@ published under the MIT License and stay under it.
 
 - 🐛 **A maximized Outlook window that was minimized comes back maximized.**
   When you were shown a folder or search results while Outlook was minimized, its window came back at
-  its smaller size, whatever it was before. Windows itself puts it back as it stood now, as it already
-  did for the window of a draft.
+  its smaller size, whatever it was before. Windows itself now puts it back as it stood, which it
+  already did for the window of a draft.
 
 - 🐛 **A search or a thread never returns mail of another Outlook profile.**
   Windows keeps one index for all Outlook profiles of a Windows user, and a search over all mail
