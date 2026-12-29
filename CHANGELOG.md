@@ -4281,6 +4281,14 @@ published under the MIT License and stay under it.
   frames around the groups were white in the dark AI pane, because Windows draws those light unless a
   window asks for its dark parts. OutlookAI asks now, in the pane and in OutlookAI Settings.
 
+- 🐛 **Buttons keep their edges when the screen's scale changes while Outlook is open.**
+  Windows then loads its drawing style anew, and what the AI pane and OutlookAI Settings painted at
+  that moment came out as bare captions: no button faces, no frames around the groups, no line under
+  the instruction box. That stayed until something else had the window painted again. It was seen on a
+  test machine in the light look, from 100 to 150 %. Both windows are now painted again as soon as
+  Windows says that its style is loaded, and `T1/SettingsWindowOpensTests` tells OutlookAI Settings so
+  and counts the buttons and frames that are.
+
 - 🐛 **OutlookAI can be read in a contrast theme of Windows, and its grey text is darker.**
   In a dark contrast theme the AI pane and OutlookAI Settings wrote Windows' own white text on a light
   background of OutlookAI's. In such a theme every colour is now the theme's own, and the buttons

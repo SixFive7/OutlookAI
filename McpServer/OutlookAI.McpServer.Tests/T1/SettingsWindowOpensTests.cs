@@ -8,6 +8,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// OutlookAI Settings opens, whole: every control of every tab is made and laid out, by the add-in's own files in a .NET
 /// Framework process (<c>OutlookAI.AuditLogStress</c>, mode settings-window). On 2026-12-28 one line that stood two lines too
 /// early kept the window away in every Outlook, and no test saw it, because the tests on the window read its source.
+/// Windows then loads its drawing style anew, as for another scale of the screen, and every button and frame is painted again.
 /// The mouse wheel then changes no list, because every list stores its choice at once, and what is typed is kept when Outlook
 /// closes the window.
 /// </summary>
@@ -41,6 +42,7 @@ public sealed class SettingsWindowOpensTests
         string[] lines = said.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal("opened: rows of mailboxes left out " + rows, lines[0]);
         Assert.Equal(new[] { "Outlook", "Claude Code", "AI apps", "Prompts", "Buttons", "Updates" }, lines.Where(l => l.StartsWith("tab: ", StringComparison.Ordinal)).Select(l => l["tab: ".Length..]));
+        Assert.Contains("buttons and frames: 4, painted when asked 4, painted for a style loaded anew 4", lines);
         string[] lists = lines.Where(l => l.StartsWith("list: ", StringComparison.Ordinal)).ToArray();
         Assert.Equal(new[] { "OfflinePeriod", "DownloadSharedFolders", "CacheOthersMail", "DisableSyncSliderForSharedMailbox", "Model" }, lists.Select(l => l.Split(',')[0].Replace("list: cmb", "", StringComparison.Ordinal).Replace("CachedMode", "", StringComparison.Ordinal)));
         Assert.All(lists, l => Assert.EndsWith(", the wheel left it and scrolled the page, the arrow key changed it", l, StringComparison.Ordinal));

@@ -68,6 +68,8 @@ namespace OutlookAI.Services
                     break;
             }
 
+            if (control.IsHandleCreated)
+                NativeWindows.RedrawWindow(control.Handle, IntPtr.Zero, IntPtr.Zero, NativeWindows.RDW_INVALIDATE | NativeWindows.RDW_ERASE | NativeWindows.RDW_FRAME);
             foreach (Control child in control.Controls)
                 Paint(child);
         }
@@ -157,25 +159,26 @@ namespace OutlookAI.Services
                 // the look really changes. A contrast theme switched on or off comes this way too.
                 SystemEvents.UserPreferenceChanged += (s, e) =>
                 {
-                    try { Detect(); } catch { }
+                    // Another scale of the screen has Windows load its style anew, and what is painted meanwhile has no
+                    // button faces and no frames. Nothing else would paint it again.
+                    try { Detect(e.Category == UserPreferenceCategory.VisualStyle); } catch { }
                 };
             }
             catch { }
         }
 
-        /// <summary>Raised when the look actually changes (light, dark, a contrast theme) at runtime.
+        /// <summary>Raised when the look actually changes (light, dark, a contrast theme) at runtime, or has to be painted again.
         /// May fire on a non-UI thread (driven by SystemEvents.UserPreferenceChanged).</summary>
         public static event EventHandler ThemeChanged;
 
-        public static void Detect()
+        public static void Detect(bool paintAgain = false)
         {
             ThemePalette palette = ThemePalette.For(SystemInformation.HighContrast, DetectDarkMode());
             bool changed = !ReferenceEquals(palette, _palette);
             _palette = palette;
 
-            // Notify open panes only when the theme actually changed (not on every
-            // unrelated UserPreferenceChanged). Isolate handlers so one can't break the rest.
-            if (changed)
+            // Not on every unrelated UserPreferenceChanged. Isolate handlers so one can't break the rest.
+            if (changed || paintAgain)
             {
                 var handler = ThemeChanged;
                 if (handler != null)

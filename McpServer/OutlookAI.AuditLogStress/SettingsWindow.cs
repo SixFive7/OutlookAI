@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -38,6 +39,7 @@ namespace OutlookAI.AuditLogStress
     {
         private const int WheelTurned = 0x020A;
         private const int KeyDown = 0x0100;
+        private const int ThemeChanged = 0x031A;
         private static readonly IntPtr CurrentUser = new IntPtr(unchecked((int)0x80000001));
 
         /// <summary>Says "opened" with what it shows, or why it did not open; 0 when it opened.</summary>
@@ -95,6 +97,7 @@ namespace OutlookAI.AuditLogStress
                     say("tab: " + page.Text);
                 }
 
+                LoadTheStyleAnew(window, say);
                 TurnTheWheelOverEveryList(window, tabs, say);
                 KeepWhatIsTyped(window, say);
             }
@@ -106,6 +109,39 @@ namespace OutlookAI.AuditLogStress
 
             say(problem ?? "closed: " + (SettingsDialog.IsOpen ? "no" : "yes"));
             return problem == null ? 0 : 1;
+        }
+
+        /// <summary>
+        /// Tells Windows Forms, and no window of ours, that Windows loaded its drawing style anew, as it does for another scale
+        /// of the screen: what was painted just before came out without edges, so all of it has to be painted again.
+        /// </summary>
+        private static void LoadTheStyleAnew(Form window, Action<string> say)
+        {
+            HashSet<Control> painted = new HashSet<Control>();
+            Control[] drawn = Below(window).Where(c => c.Visible && (c is Button || c is GroupBox)).ToArray();
+            foreach (Control control in drawn)
+            {
+                control.Paint += (s, e) => painted.Add(control);
+            }
+
+            window.Invalidate(true);
+            Application.DoEvents();
+            int before = painted.Count;
+            painted.Clear();
+            NativeWindows.EnumWindows((h, l) =>
+            {
+                StringBuilder name = new StringBuilder(256);
+                NativeWindows.GetClassNameW(h, name, name.Capacity);
+                NativeWindows.GetWindowThreadProcessId(h, out uint process);
+                if (process == NativeWindows.GetCurrentProcessId() && name.ToString().StartsWith(".NET-BroadcastEventWindow", StringComparison.Ordinal))
+                {
+                    SendMessage(h, ThemeChanged, IntPtr.Zero, IntPtr.Zero);
+                }
+
+                return true;
+            }, IntPtr.Zero);
+            Application.DoEvents();
+            say("buttons and frames: " + drawn.Length + ", painted when asked " + before + ", painted for a style loaded anew " + painted.Count);
         }
 
         /// <summary>One notch of the mouse wheel over every list there is, as Windows sends it, and then the arrow key.</summary>
