@@ -88,8 +88,7 @@ namespace OutlookAI.Core.IndexSearch
         /// Rows the statement offered and <see cref="IndexRowFilter"/> refused: rows outside
         /// the mapi namespace (only reachable without a SCOPE), and rows of the wrong SHAPE
         /// for the requested <see cref="KindFilter"/> - an attachment row under
-        /// <see cref="KindFilter.MessagesOnly"/>, a message row under
-        /// <see cref="KindFilter.AttachmentsOnly"/> - plus the rows its caller does not admit
+        /// <see cref="KindFilter.MessagesOnly"/> - plus the rows its caller does not admit
         /// (<see cref="IndexQuery.Admits"/>).
         /// <para>
         /// It no longer counts message rows dropped for their item class, because no search

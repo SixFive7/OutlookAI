@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;
@@ -122,25 +123,40 @@ public sealed class LiveOlderMailTests
             // Beside the count, because a search waits inside for what comes by itself.
             Task meanwhile = Task.Run(() => Using(NoSilentAnswerWhileMailIsMissing));
             int last = -1;
-            bool came = Until(TimeSpan.FromMinutes(45), () =>
-            {
-                int here = InboxOf(Hub);
-                if (here != last)
-                {
-                    Say(Seconds(since) + " s after the restart: " + Counts(server));
-                    last = here;
-                }
+            bool came = false;
 
-                return here == Mails;
-            });
-            Say(came
-                ? "all " + Mails + " older mails are listed " + Seconds(since) + " s after the restart"
-                : InboxOf(Hub) + " of " + Mails + " older mails are listed 45 minutes after the restart");
-            await meanwhile.WaitAsync(TimeSpan.FromMinutes(10));
+            // By itself first: on 2026-12-29 it was all here after 155 s in one run, and none of it after 45 and after 15 minutes in the next two. Then what a
+            // refused search tells the user to do, showing the folder: that brought all of it in 11 s that day.
+            foreach ((string way, Action take) in new (string, Action)[]
+            {
+                ("by itself", () => { }),
+                ("after goto_folder", () => Using(service => service.GotoFolder(storeId: LiveIds.StoreId(service, Hub)))),
+            })
+            {
+                take();
+                came = Until(TimeSpan.FromMinutes(15), () =>
+                {
+                    int here = InboxOf(Hub);
+                    if (here != last)
+                    {
+                        Say(Seconds(since) + " s after the restart: " + Counts(server));
+                        last = here;
+                    }
+
+                    return here == Mails;
+                });
+                Say(Seconds(since) + " s after the restart, " + way + ": " + (came ? "all" : InboxOf(Hub) + " of") + " " + Mails + " older mails are listed");
+                await meanwhile.WaitAsync(TimeSpan.FromMinutes(10));
+                if (came)
+                {
+                    break;
+                }
+            }
+
             if (!came)
             {
-                // The product says that Outlook fetches it by itself and that this can take hours, so this is a result and no fault.
-                Say("NOT SHOWN: that the older mail comes back. It did not within the 45 minutes given.");
+                // The product says that this can take hours, so this is a result and no fault.
+                Say("NOT SHOWN: that the older mail comes back. It did not within the time given, whatever was done.");
                 return;
             }
 
@@ -152,6 +168,7 @@ public sealed class LiveOlderMailTests
 
                 // Beside them the marker finds each mail's copy among the sent mails, and the attachments, which are hits of their own.
                 Say("the hits: " + ByPlace(asked.Answer!));
+                Say("the entries of attachments: " + AttachmentsInTheIndex());
                 Assert.Equal(Mails, asked.Answer!.Hits.Count(h => !h.IsAttachmentHit && h.ReceivedUtc < DateTime.UtcNow.AddDays(-5)));
             });
         }
@@ -185,10 +202,29 @@ public sealed class LiveOlderMailTests
         Say(seen == 0 ? "NOT SHOWN: a search while older mail was still on the server alone. It was here before the first one." : seen + " search(es) while older mail was on the server alone");
     }
 
-    /// <summary>How many hits there are in each folder, by what they are and what found them.</summary>
+    /// <summary>How many hits there are in each folder, by what they are and what found them, and which mails gave more than one; a mail here has one attachment at most.</summary>
     private static string ByPlace(SearchOutcome answer) => string.Join(", ", answer.Hits
         .GroupBy(h => (h.IsAttachmentHit ? "attachment" : h.ItemClass ?? "mail") + " in " + h.Folder + " from " + h.Source + (h.ReceivedUtc < DateTime.UtcNow.AddDays(-5) ? ", older" : string.Empty))
-        .Select(g => g.Count() + " " + g.Key));
+        .Select(g => g.Count() + " " + g.Key + string.Concat(g.GroupBy(h => h.Subject?[(h.Subject.LastIndexOf(' ') + 1)..]).Where(m => m.Count() > 1)
+            .Select(m => ", " + m.Key + " " + m.Count() + " times"))));
+
+    /// <summary>
+    /// The entries of attachments the index holds for the run, by the mail their address names. In two runs of 2026-12-29 a mail in Sent Items had its one
+    /// attachment twice among the hits: this says whether both entries name one mail, and whether that is in the index itself.
+    /// </summary>
+    private string AttachmentsInTheIndex()
+    {
+        IndexSearchService index = IndexSearchService.CreateDefault(out _);
+        return string.Join("; ", index.Search(new IndexQuery
+        {
+            Scope = LiveIndexScopes.Require(index, Hub).StorePrefix,
+            Words = SearchWords.Parse(_fixture.RunMarker, "query"),
+            Admits = h => h.IsAttachmentHit,
+            Top = 50,
+        }).Hits.GroupBy(h => h.ParentItemUrl!, StringComparer.OrdinalIgnoreCase).Select(g =>
+            g.First().Subject + " in " + string.Join("/", g.First().FolderSegments) + ": " + string.Join(" and ", g.Select(h => h.ItemUrl[g.Key.Length..]))
+                + (index.FindItem(g.First().StorePrefix!, g.Key) == null ? ", and its mail is not in the index" : string.Empty)));
+    }
 
     /// <summary>Whether it was refused, or its answer says that mail is on the server alone or may be.</summary>
     private bool SaysMailIsMissing(AskedSearch asked) => asked.Refused != null || asked.Answer!.NotOnThisPc != null

@@ -267,7 +267,6 @@ namespace OutlookAI.Core.IndexSearch
                     // Store discovery only: 'email' is exactly the message-level mail kind.
                     where.Add(new Condition("System.Kind='email'"));
                     break;
-                case KindFilter.AttachmentsOnly:
                 case KindFilter.MessagesAndAttachments:
                 case KindFilter.MessagesOnly:
                     // Shapes that must not be narrowed by kind. An attachment-content row

@@ -223,6 +223,21 @@ namespace OutlookAI.Core.IndexSearch
         }
     }
 
+    /// <summary>What a statement that failed is said to have failed for.</summary>
+    internal static class IndexFailures
+    {
+        /// <summary>
+        /// The failure's own words. Windows Search gives none for most of what it breaks off, a statement that ran into its time limit among them, and
+        /// then the library tells only that it found none: the number says more than that.
+        /// </summary>
+        internal static string ReasonOf(Exception failure)
+        {
+            return failure is ExternalException broken && broken.Message.StartsWith("IErrorInfo.GetDescription failed", StringComparison.Ordinal)
+                ? "Windows Search broke it off and gave no reason, only the number 0x" + broken.ErrorCode.ToString("X8", CultureInfo.InvariantCulture)
+                : failure.Message;
+        }
+    }
+
     /// <summary>
     /// The index by the way in that works on this PC: System.Data.OleDb, or ADODB where that does not. A statement that answers
     /// in groups always goes through ADODB. The choice is made in here so that whoever puts a client around this one gets it too.

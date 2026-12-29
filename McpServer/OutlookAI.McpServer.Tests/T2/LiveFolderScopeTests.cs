@@ -131,7 +131,7 @@ public sealed class LiveFolderScopeTests
         // Attachment rows survive the narrowing - the reason DIRECTORY= is not used.
         int shallowDocs = DrainCount(index, new IndexQuery
         {
-            Scope = shallow.Scope, FolderPathsAnyOf = shallow.FolderPaths, Kinds = KindFilter.AttachmentsOnly, Top = 5000,
+            Scope = shallow.Scope, FolderPathsAnyOf = shallow.FolderPaths, Admits = h => h.IsAttachmentHit, Top = 5000,
         });
         _output.WriteLine($"[{store}] '{parent.Path}' attachment-content rows inside the narrowed scope: {shallowDocs}");
 

@@ -91,7 +91,7 @@ namespace OutlookAI.Core.Services
                 {
                     Verdict = NameOf(SearchVerdict.CannotJudge),
                     Message = "Whether searches find every mail could not be checked: " + judged.FailedStep + " did not come ("
-                        + ComObjects.DescribeFailure(judged.Failure) + ": " + judged.Failure.Message + ").",
+                        + ComObjects.DescribeFailure(judged.Failure) + ": " + IndexFailures.ReasonOf(judged.Failure) + ").",
                     Failure = judged.Failure,
                     WindowsSearch = DescribeWindowsSearch(judged.Reading, judged.Windows, TimeSpan.Zero),
                     ElapsedMs = judged.ElapsedMs,
@@ -933,6 +933,7 @@ namespace OutlookAI.Core.Services
                     // Of a shared mailbox Outlook can keep the calendar here and read the mail from the server. The index then
                     // holds the one and not the other, and that is no mail Windows Search failed to read.
                     IReadOnlyDictionary<string, long> held = counts.Of(mailbox.IndexStore);
+                    mailbox.HeldInAll = held.Values.Sum();
                     if (mailbox.FiledAs != null && !all.Any(f => f.IsMailFolder && held.ContainsKey(mailbox.IndexPathOf(f))))
                     {
                         mailbox.IndexStore = null;

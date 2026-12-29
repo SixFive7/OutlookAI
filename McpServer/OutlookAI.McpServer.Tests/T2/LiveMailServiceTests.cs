@@ -308,18 +308,16 @@ public sealed class LiveMailServiceTests
     [Trait("Requires", "GeneratedPopulation")]
     public void AttachmentHit_ReadParent_SaveToScratch()
     {
+        // As an agent comes to one: the latest mails with an attachment, and then a search for the name of a file in one of them.
         HitSummary? attachmentHit = null;
-        foreach (string store in Indexed)
+        foreach (string storeId in Indexed.Select(store => LiveIds.StoreId(Service, store)))
         {
-            SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
-            {
-                IndexOnly = true,
-                Query = _fixture.Settings.ProbeTerm,
-                StoreId = LiveIds.StoreId(Service, store),
-                AttachmentHitsOnly = true,
-                Top = 10,
-            });
-            attachmentHit = outcome.Hits.FirstOrDefault(h => h.IsAttachmentHit && h.AttachmentFileName != null);
+            SearchOutcome mails = Service.SearchWhenReady(new SearchRequest { IndexOnly = true, StoreId = storeId, HasAttachments = true, Top = 10 });
+            string? name = mails.Hits.SelectMany(h => Service.Read(h.Id, maxBodyChars: 0).Attachments).Select(a => a.FileName).FirstOrDefault(n => !string.IsNullOrEmpty(n));
+            attachmentHit = name == null
+                ? null
+                : Service.SearchWhenReady(new SearchRequest { IndexOnly = true, StoreId = storeId, Query = name, Top = MailService.SearchTopCap }).Hits
+                    .FirstOrDefault(h => h.IsAttachmentHit && string.Equals(h.AttachmentFileName, name, StringComparison.OrdinalIgnoreCase));
             if (attachmentHit != null)
             {
                 break;

@@ -740,8 +740,9 @@ answer is left alone for five minutes, and the answer says that this was not che
 
 **The offline period**, where the server does not answer. When it becomes All, Outlook fetches the older mail
 only after a restart, and not always then (`T2/LiveOlderMailTests`, Exchange VM, 2026-12-29: of 12 mails of 10
-to 300 days old all were here 155 seconds after the restart in one run, and none after 45 minutes in the next, with
-Outlook connected; the server's number said so all the time). That mail comes in while both
+to 300 days old all were here 155 seconds after the restart in one run, and none after 45 and after 15 minutes in the
+next two, with Outlook connected; the server's number said so all the time. In the last run their folder was then shown
+in Outlook, and 11 seconds later all twelve were here, so the refusal says that). That mail comes in while both
 sides agree on what is here, so no number shows that it is missing. `AddIn/OfflinePeriodHistory` keeps notes
 in the registry for that: which Outlook ran while the period was shorter. While that Outlook runs, searches
 refuse (`outlookNotRestarted`). For three days after a check first sees another Outlook, and for the first three
