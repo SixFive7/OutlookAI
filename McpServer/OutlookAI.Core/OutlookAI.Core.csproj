@@ -69,6 +69,8 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <!-- dynamic (late-bound Outlook/ADODB COM) needs the C# runtime binder on .NET Framework. -->
     <Reference Include="Microsoft.CSharp" />
+    <!-- What a draft's Word, Excel and PowerPoint attachments are read with (OfficePackage): in the framework, not referenced by itself. -->
+    <Reference Include="System.IO.Compression" />
     <!--
       System.Reflection.DispatchProxy is in the box on net11.0 and NOT in net48's default
       reference set, so BudgetedSessionProxy (added 2026-08-19 with the in-process budget)

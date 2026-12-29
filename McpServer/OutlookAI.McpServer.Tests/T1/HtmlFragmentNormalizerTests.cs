@@ -257,6 +257,31 @@ public sealed class HtmlFragmentNormalizerTests
         Assert.Equal("<td colspan=\"2\">x</td>", Normalize("<table><tr><td colspan=2>x</td></tr></table>")
             .Replace("<table><tr>", string.Empty).Replace("</tr></table>", string.Empty));
         Assert.Equal("<a href=\"https://x/?a=1&amp;b=2\">l</a>", Normalize("<a href='https://x/?a=1&b=2'>l</a>"));
+        Assert.Equal("<a href=\"https://x/?a=1&amp;b=2\">l</a>", Normalize("<a href=\"https://x/?a=1&amp;b=2\">l</a>"));
+        Assert.Equal("<a href=\"https://x/?a=1&amp;copy=2\">l</a>", Normalize("<a href=\"https://x/?a=1&copy=2\">l</a>"));
+        Assert.Equal(
+            "<p style=\"font-family: &quot;Aptos&quot;; color: red\">x</p>",
+            Normalize("<p style=\"font-family: &quot;Aptos&quot;; color: red\">x</p>"));
+    }
+
+    [Theory]
+    [InlineData("javascript&#58;alert(1)")]
+    [InlineData("java&#115;cript:alert(1)")]
+    [InlineData("&#x6A;avascript&#x3a;alert(1)")]
+    [InlineData("java&#9;script:alert(1)")]
+    [InlineData("&#35;part")]
+    public void AnAddressWrittenInCharacterCodes_IsCheckedByWhatItSays(string address)
+    {
+        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize("<a href=\"" + address + "\">l</a>");
+
+        Assert.DoesNotContain("script", result.Html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("href", result.Html, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void AStyleWrittenInCharacterCodes_IsCheckedByWhatItSays()
+    {
+        Assert.DoesNotContain("url", Normalize("<p style=\"background&#58;u&#114;l(https&#58;//x/y)\">x</p>"), StringComparison.OrdinalIgnoreCase);
     }
 
     // ---------------------------------------------------------------- reporting + limits

@@ -21,6 +21,7 @@ It also installs a [mail server](#mcp-server-mail-search-reading-and-drafting-fo
   - [Quick Actions](#quick-actions)
   - [Instruction-Based Drafting and Editing](#instruction-based-drafting-and-editing)
   - [Context Awareness](#context-awareness)
+  - [Pictures and Attachments](#pictures-and-attachments)
   - [Iterative Refinement](#iterative-refinement)
   - [Typing While Claude Works](#typing-while-claude-works)
   - [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)
@@ -75,9 +76,15 @@ One-click buttons to transform your email draft instantly. These six are what a 
 
 Three ways to use natural-language instructions:
 
-- **Draft new email** — Describe what you want to write and the AI composes the email from scratch. Clears any previous AI context to start fresh. When the draft already holds text, a picture or a table, the first press only asks: the button reads "Replace the draft? Press again" for 5 seconds, and a second press in that time starts over. A double-click counts as one press.
+- **Draft new email** — Describe what you want to write and the AI composes the email from scratch. Clears any previous AI context to start fresh. When the draft already holds text, a picture or a table, the first press only asks: the button reads "Replace the draft? Press again" for 5 seconds, and a second press in that time starts over. A double-click counts as one press. The new draft takes the place of everything above the signature and the quoted mail, pictures and tables included, and the sidebar names those that went; Ctrl+Z brings the old draft back.
 - **Edit current draft** — Give the AI an instruction to modify the current draft (e.g., "translate to Spanish", "add bullet points", "make the second paragraph shorter"). Preserves conversation history so you can refine iteratively.
-- **Edit selection only** — Highlight specific text in the email editor and give an instruction. The AI is told to change only the selected text and to leave every other word as it is. As with every action, the draft comes back as plain text: see [Limitations](#limitations).
+- **Edit selection only** — Highlight specific text in the email editor and give an instruction. Only the selected text is modified; everything else stays exactly as-is.
+
+**Draft new email**, **Edit current draft** and the quick actions also give the AI the mail's title. A new mail without one gets one, in the language of the mail. The title of a reply or a forward stays as Outlook made it, unless it is empty or you ask for another, and so does a title you typed yourself. After **Draft new email** the AI is not told the title it wrote for the old draft. The sidebar says when the AI wrote or changed the title, and which one was there before.
+
+The AI also reads and writes bold, italics, links, and bulleted and numbered lists, as Outlook's own formatting. Only what it changed is written: a line or word it leaves alone keeps its font, color and layout, which the AI does not see. A link it adds to an address that is neither in your draft nor in your request shows that address in the text.
+
+Pictures, tables, charts, equations and Office objects in your draft stay where they are, also when they float beside the text: the AI reads the text of a table, sees where each of the others stands, and writes around them. It can take one out when you ask for that or when it no longer belongs in the mail; the sidebar then says what went. One press of Ctrl+Z takes back everything an edit did.
 
 ### Context Awareness
 
@@ -86,14 +93,26 @@ The AI automatically sees the full context of the email you're working on:
 - **Current draft** — The text you've written so far (re-read on every action to capture manual edits between AI operations).
 - **Email signature** — Detected via Outlook's `_MailAutoSig` bookmark. Provided to the AI for tone matching but excluded from the AI's output, since Outlook inserts signatures automatically.
 - **Quoted thread** — Detected via Outlook's `_MailOriginal` bookmark. Provided for context when replying, so the AI can address the content of the conversation. Also excluded from the AI's output.
+- **Pictures and attachments** — What stands in the mail beside its text, and what is attached to it. See the next section.
 
 This means the AI knows what you're replying to, matches your signature's tone, and never duplicates your signature or the quoted thread.
 
-**What leaves your PC:** when you press a button in the sidebar, these texts and your instruction go to Claude, over the internet and through your own Claude account. Choosing a signature also sends the recipients and the texts of your signatures. Before you press a button nothing is sent, and attachments never are.
+### Pictures and Attachments
+
+With **Edit current draft**, **Edit selection only** and the quick buttons, Claude also gets what your draft holds beside its text. So you can ask "describe the chart below the second paragraph" or "does the price in my text match the attached offer?".
+
+- **Pictures, charts, drawings and Office objects**, in your draft and in the quoted mail, the way they look in the mail. The same picture in a long thread goes once.
+- **Attachments**, also those of a mail you forward: pictures; PDFs as they are; the text of text files and of Word, Excel and PowerPoint files (the kinds of 2007 and later), without their layout and pictures. Of any other file, of an attached mail and of a file with a password on it, Claude gets the name and the size.
+
+Not sent: the pictures of your own signature, invisible tracking pictures, and what you cannot see of a picture. Each picture is drawn anew on your PC first, at most 1,568 pixels wide or high, so the part you cropped away, the place where a photo was taken and the data of the camera stay behind.
+
+The sidebar says what goes along - "3 pictures and offerte.pdf go to Claude" - and names what went by its name only, with the reason. OutlookAI sets no limit of its own. Claude Code sends no more than about 18 MB of pictures and PDFs together; when a draft has more, the largest stay out and the sidebar names them.
+
+**What leaves your PC, and to whom.** Before you press a button nothing is sent. A request sends Claude your instruction, the title and the text of your draft, your signature, the quoted mail, and these pictures and files. Choosing a signature also sends the recipients and the texts of your signatures. It all goes to Anthropic, over the internet and through Claude Code, under your own Claude account and its privacy settings, and to nobody else. **Draft new email** sends no picture and no attachment. To keep them all on your PC, untick **Give Claude the pictures and attachments of your draft** on the **Claude Code** tab of **OutlookAI Settings**: Claude then sees only where a picture stands in your text.
 
 ### Iterative Refinement
 
-When using **Edit current draft**, each AI interaction is recorded in an edit history. On subsequent edits, the AI sees all previous turns — what action was taken, what instruction was given, and what the result was. This lets you chain operations naturally:
+All requests about one open mail are one conversation with Claude. It knows every earlier step - what you asked for and what it answered - and a later request brings the draft as it stands by then, but only the pictures and attachments that are new or changed. The pane then says "offerte.pdf was already sent". This lets you chain operations naturally:
 
 1. "Draft a thank-you email to Sarah for organizing the offsite"
 2. "Make it shorter"
@@ -101,6 +120,8 @@ When using **Edit current draft**, each AI interaction is recorded in an edit hi
 4. "Make the tone more formal"
 
 Each step builds on the last, with full context of the conversation.
+
+The conversation ends when you close the mail or Outlook, an hour after its last answer, when you choose another model, and at **Draft new email**, which starts over. Nothing of it is kept on disk. When it ended but the mail is still open, the next request sends Claude everything again, your earlier steps too.
 
 ### Typing While Claude Works
 
@@ -111,9 +132,9 @@ You can go on typing in the draft meanwhile. When Claude's answer comes, Outlook
 - Nothing changed: the answer goes into the draft.
 - Something changed: the answer stays out of the draft. Claude is asked again, with the draft as it now stands, its previous answer and what you changed, and told that what you typed or took out stays that way unless your instruction clearly asks otherwise. The pane says "Incorporating changes since the last AI call..." while that runs.
 
-This repeats until an answer rests on a draft nobody touched while it was made; there is no limit on the number of calls. **Stop** ends it at any moment and leaves the draft as you have it, and so does a call that fails. A signature that OutlookAI or Outlook sets, a mail that saves itself and spelling marks do not count as changes, and neither does formatting alone. All of this holds for text, because Claude is given text: a picture or a table you put into the draft meanwhile, and formatting, are lost when the answer goes in.
+This repeats until an answer rests on a draft nobody touched while it was made; there is no limit on the number of calls. **Stop** ends it at any moment and leaves the draft as you have it, and so does a call that fails. A picture, a table or an attachment you put in or take out counts as a change, and so do bold, italics, a link and a list. A signature that OutlookAI or Outlook sets, a mail that saves itself and spelling marks do not, and neither do colors and fonts, which the answer leaves as they are. With **Edit selection only** the answer takes the place of the text you selected as it stands by then; when you have taken all of it out, the request ends and the draft stays as you have it.
 
-After **Draft new email** Claude is not given what stood in the draft before, also not in a later call. What you typed after pressing the button is, marked as typed since; of a line you changed, that is everything from the first change to the last.
+After **Draft new email** Claude is not given what stood in the draft before, also not in a later call. What you typed after pressing the button is, marked as typed since; of a line you changed, that is everything from the first change to the last. A picture or a table you put in after pressing the button stays in the new draft.
 
 ### Editable Prompts and Quick Buttons
 
@@ -134,7 +155,7 @@ Two things worth knowing. If you type an id OutlookAI does not recognise, it say
 
 Nothing is stored until you change something, and only your changes are stored. Anything you have not touched keeps following the shipped default, so improvements to the built-in prompts still reach you; anything you have edited stays exactly as you wrote it. Edits apply to the next action - no Outlook restart - and every open compose window picks them up at once.
 
-The editor will warn you if an edited preamble no longer tells the AI to ignore instructions hidden inside a draft or quoted thread, or no longer demands plain text with no markdown or HTML. Those warnings are advice, not a veto: the first protects you from a malicious email steering the assistant, the second is what keeps code fences and tags out of your mail. You can save anyway.
+The editor will warn you if an edited preamble no longer tells the AI to ignore instructions hidden inside a draft or quoted thread, or no longer demands only the draft text with no code fences or HTML. Those warnings are advice, not a veto: the first protects you from a malicious email steering the assistant, the second is what keeps code fences and tags out of your mail. You can save anyway.
 
 Your prompts and buttons live in `HKCU\Software\OutlookAI\Prompts` and **survive an uninstall**, so reinstalling keeps them.
 
@@ -312,6 +333,10 @@ When an agent needs Outlook and it is not running, the server starts it **withou
 
 **What a recipient without Outlook gets.** A draft leaves as an ordinary mail, with its formatting and the picture of its signature in place (101 of 101 drafts read as they left on Office LTSC 2024, and the same on Office LTSC 2021). The exception is a reply to a mail that somebody sent as Outlook rich text, or a forward of one: it can leave as plain text with an attachment `winmail.dat`, exactly as it does when you make it by hand in Outlook.
 
+**If you type in Outlook itself while an agent makes a draft**, the keys of up to a second go into the hidden draft instead of where you were typing. OutlookAI takes them out of the draft's recipients and subject again and checks its text, so the draft is right, but what you were typing misses them. Your keys in any other program are not touched.
+
+**Every draft is read back.** After saving a draft, or a change to one, OutlookAI opens it again from your mailbox and compares it with what was asked: the text, the signature, the quoted mail, the subject, the recipients and the attachments. If something differs, your assistant gets an error that names it, and the draft is not opened as if it were finished.
+
 How the lifetime behaves:
 
 - **While any agent session is connected**, the window-less Outlook keeps running.
@@ -335,11 +360,11 @@ The compose sidebar is focused on email composition assistance. The following ar
 - **No verified model capability check** — OutlookAI can tell you it does not recognise a model id, but it cannot verify what a model supports. Capability data lives behind an Anthropic API key this product deliberately does not require.
 - **No per-account or per-recipient prompts** — Prompt text and the quick-button set are one shared configuration; they cannot vary by mail account, recipient or folder.
 - **No preview before applying** — AI results are written directly into the email draft. There is no intermediate preview/accept/reject step.
-- **No undo button** — Ctrl+Z in the draft takes back a whole AI edit in one step and brings back the text you had. When the AI also changed the signature, that is a second step.
+- **No undo button** — Ctrl+Z in the draft takes back a whole AI edit in one step and brings back what you had. When the AI also changed the signature, that is a second step.
+- **No more than about 18 MB of pictures and PDFs at once** — More than that Claude Code leaves out without a word, so OutlookAI leaves out the largest itself and names them.
 - **No saved one-off instructions** — Quick buttons hold instructions you reuse (see [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)), but the free-text instruction box itself keeps no history or templates, so a one-off instruction must be typed each time.
 - **No reading or summarizing received emails in the sidebar** — The sidebar only works in compose mode (new, reply, forward). Reading, searching, and summarizing received mail is what the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) provides, through an agent like Claude Code.
-- **No attachment awareness in the sidebar** — The sidebar AI does not see email attachments (agents can read them via the MCP server's `save_attachment`).
-- **No HTML or rich-text formatting control** — The AI returns plain text, and its answer replaces everything you wrote above the signature, also when you edit only a selection: bold, tables, pictures and other formatting in that text are lost. The signature and the quoted mail keep theirs.
+- **No full rich-text control** — The AI sets bold, italics, links and lists. Fonts, colors, headings and new tables are yours to add in Outlook's editor.
 - **No Outlook for Mac, Outlook on the web, or new Outlook** — Only classic desktop Outlook (2016, 2019, 2021, 2024) on Windows is supported. The classic Outlook of a Microsoft 365 subscription is the same program, but OutlookAI has never been tested on it.
 - **No keyboard shortcuts** — OutlookAI adds none: an action is a press of a button in the sidebar.
 - **No offline mode** — Requires an internet connection and an active Claude subscription.
@@ -454,7 +479,7 @@ Each new email starts clean: no instruction, no edit history and no context of a
 1. Highlight specific text in the Outlook email editor
 2. Type an instruction in the text box (e.g., "Make this more formal", "Translate to French")
 3. Click **Edit selection only**
-4. The AI changes the selected text and is told to leave every other word as it is; formatting, tables and pictures in the draft are lost, as with every action
+4. Only the selected text is modified; everything else remains unchanged. In a table, select text inside one cell, or text above or below the table together with the whole table
 
 ### Inline Responses
 
@@ -473,20 +498,20 @@ OutlookAI invokes the Claude Code CLI (`claude`) as a subprocess. Several integr
 
 | Approach | Tradeoff |
 |---|---|
-| Persistent subprocess with NDJSON protocol | Eliminates startup latency but requires ~150 lines of protocol handling, process lifecycle management, and crash recovery |
+| Persistent subprocess with NDJSON protocol | One conversation for each draft: pictures and files are sent and paid for once, and a later request is short. Needs protocol handling, process lifecycle management, and crash recovery |
 | Claude Agent SDK via HTTP bridge | Same latency benefit, but adds a Node.js middleman process, ~150 MB of deployment overhead, and an extra IPC hop |
 | MCP server mode (`claude mcp serve`) | Designed for tool integration, not prompt-response — adds ~300 lines of JSON-RPC client code for no benefit in this use case |
-| Fire-and-forget subprocess (`claude -p`) | Simple, but pays ~500 ms CLI startup cost on every request |
+| Fire-and-forget subprocess (`claude -p`) | Simple, but every request starts from nothing and has to bring everything again |
 
-OutlookAI uses the **fire-and-forget** approach: each request starts its own `claude -p` process, writes the prompt to its stdin and reads the events it prints until the answer. No process is started ahead of time or left running.
+OutlookAI keeps **one `claude -p` process for each open draft**, started by its first request. A message is one line of JSON on its stdin, with the pictures and files in it, and OutlookAI reads the events it prints until the answer. The process ends with the draft, with Outlook, an hour after its last answer and after a request that failed; the next request then starts another and sends everything again. The choice of a signature is a question by itself, in a process that ends with the answer. No process is started ahead of time.
 
 **Technical details:**
 - CLI path: `%USERPROFILE%\.local\bin\claude.exe` — the native installer's location, which is the only path searched (PATH is not consulted)
-- CLI arguments: `-p --output-format stream-json --verbose --include-partial-messages --tools "" --strict-mcp-config --no-session-persistence --settings {"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1"},"permissions":{"deny":["Read(//**)","Read(~/**)","Read(/**)","Read(**)"]}} --max-turns 1 --effort max`, and ` --model <value>` unless you let Claude Code decide
+- CLI arguments: `-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --tools "" --strict-mcp-config --no-session-persistence --settings {"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1","DISABLE_COMPACT":"1"},"permissions":{"deny":["Read(//**)","Read(~/**)","Read(/**)","Read(**)"]}} --max-turns 1 --effort max`, and ` --model <value>` unless you let Claude Code decide
 - No tools, no MCP servers, no saved transcript, no file read because a mail names it with `@`, and an empty working folder, `%LOCALAPPDATA%\OutlookAI\claude-work`
 - Time: no limit on a request that works. One that gives no sign of life for 15 minutes is ended (`HKCU\Software\OutlookAI\RequestTimeoutSeconds`, in seconds, changes that)
 - Output: one JSON event a line; the answer is the `result` of the last one
-- By default the system prompt instructs Claude to return plain text only — no markdown, no HTML, no code fences. That instruction is editable (see [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)); the editor warns before you save a preamble that drops it, because it is what keeps fences and tags out of your mail
+- By default the system prompt instructs Claude to return only the draft text — no comments, no HTML, no code fences. That instruction is editable (see [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)); the editor warns before you save a preamble that drops it, because it is what keeps fences and tags out of your mail
 
 ---
 
@@ -642,7 +667,7 @@ A request has no time limit while it works: the pane shows how long it has been 
 
 - Check your internet connection
 - Verify Claude Code works independently: `claude -p "Hello"`
-- Claude may be temporarily overloaded — try again in a moment. Every request starts its own Claude Code process, so the next one starts fresh
+- Claude may be temporarily overloaded — try again in a moment. A request after a failed one starts a new Claude Code process
 </details>
 
 <details>

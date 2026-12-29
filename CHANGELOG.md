@@ -40,6 +40,10 @@ pane shows how long Claude has been at work, has a Stop button and no longer giv
 minutes. It uses the newest Claude Opus, or another model you choose, and picks the signature that
 suits the mail. You can edit every prompt and quick button in OutlookAI Settings.
 
+When Claude rewrites a draft, your pictures, tables and formatting stay in it, and one Ctrl+Z takes
+the rewrite back. Claude now sees the pictures and attachments of the draft you edit, which you can
+switch off, and it gives a new mail a title.
+
 OutlookAI now registers its mail server by itself in the AI apps it finds on your PC: Claude Code,
 Codex and DeepSeek Harness. Those apps may use every one of its tools without asking you, sending
 mail included; OutlookAI tells the AI to show you a mail and ask you before it sends it. You can
@@ -68,6 +72,30 @@ License that becomes the MIT License five years after each release. Releases up 
 published under the MIT License and stay under it.
 
 ### Added
+
+- ✨ **Every draft is read back after it is saved, and one that is not what was asked is an error.**
+  The five draft tools now open the draft again from the mailbox after their last save and compare
+  it with what was asked: the letters and digits of the text above the signature and the quoted
+  mail, whether the signature and the quoted mail are there, the subject, how many recipients of
+  each kind it has and whether its attachments are there (question 223, answer a). After
+  `update_draft` that goes for what the change had to leave as well: the text, the signature and the
+  quoted mail the draft had, also in a draft you have open on screen. Before, a draft whose text
+  Outlook had not kept, or one with a file missing, was reported as made. A draft that differs is
+  read three times more over about two seconds and is then an error that names the parts, never what
+  is in them. The tools that make a draft say that it exists and give its entryId, so that the
+  assistant can put it right or remove it; `update_draft` refuses with the reason
+  `draft_not_as_asked`; the draft is not opened for you; and the audit log gets a line of its own.
+  Compared with some 900 drafts stored in the measurements of question 223, the comparison found no
+  difference in any. It does not see how a mail leaves Outlook, only what is saved. A look of its
+  own comes before that, right after the text is written: the saved draft is opened again and its
+  text compared with what it held before. When the edit is not in it, `new_draft`, `reply_draft`,
+  `replyall_draft` and `forward_draft` put the text in as HTML and say so, and `update_draft`
+  answers `edit_not_kept` with the draft as it was; the next draft then takes the other way into the
+  editor. When the saved draft cannot be read, that is the answer, and the text is not put in a
+  second time. An edit that changes no text, such as a picture alone, cannot be told this way. On
+  test machines with Office LTSC 2024 and 2021 the look saw all four edits that a test made in a way
+  Outlook does not keep, and passed the 202 drafts of the product's own, whose text was then in the
+  mail that left.
 
 - ✨ **`outlook_health` says for each mailbox whether searches can find every mail.**
   A search reads the Windows index, so a mail Windows Search never indexed is not found, and nothing
@@ -127,6 +155,39 @@ published under the MIT License and stay under it.
   hold the rules on a clock of their own, and `T3/SlowCallCiTests` runs the server with a stand-in
   for Outlook that is slow or hangs.
 
+- ✨ **Claude writes the title of a new mail, and keeps that of a reply or a forward as it is.**
+  The wish "Add email title to the AI for new emails" (GitHub issue 1), built as the maintainer
+  decided in question 285, 2026-12-28. Until now Claude never saw a mail's title, so a new mail it
+  drafted went without one. "Draft new email", "Edit current draft" and the quick buttons now tell
+  it the title the mail had when its window opened, which on a reply or a forward is the one Outlook
+  made. Claude leaves that one alone unless it is empty or you ask for another, and gives a new mail
+  a short one in the language of the mail. An edit is also told the title that is there now. A new
+  draft is not told the one Claude wrote for the old draft, no more than the old draft itself; when
+  its answer names no new title, the mail gets the one it opened with again. A title you typed
+  yourself is yours: both buttons tell Claude so, and it stays unless you ask for another. Changing it
+  while Claude works counts like a change in the text. The pane's status line says when the title was
+  written or changed, with the one that was there before. "Edit selection only" does not touch the
+  title. A reply or a forward with another title stays in its conversation.
+
+- ✨ **Claude sees the pictures and attachments of the draft you edit.**
+  The sidebar gave Claude the text of a mail and nothing else, so "describe the chart below" or
+  "does my price match the attached offer?" could not work. The maintainer's answers to questions
+  262 and 263, 2026-12-28: an edit gives Claude a full copy of what is in the draft, "Draft new
+  email" nothing. So "Edit current draft", "Edit selection only" and the quick buttons send every
+  picture, chart, drawing and Office object in the draft and in the quoted mail, as it looks in the
+  mail, under the name the draft's text has for it, and every attachment, those of a forwarded mail
+  too: pictures, PDFs as they are, and the text of Word, Excel, PowerPoint and text files. Of
+  anything else, an attached mail and a file with a password among them, Claude gets the name and
+  the size. The pictures of your own signature and 1x1 tracking pictures stay out. Each picture is
+  drawn anew on your PC first, in memory and at most 1,568 pixels wide or high, so what you cropped
+  away, where a photo was taken and with which camera never leave it. The pane says what goes along -
+  "3 pictures and offerte.pdf go to Claude" - and names what went by name only, with the reason.
+  OutlookAI sets no limit of its own, but Claude Code leaves out what goes over 24 MiB of base64,
+  about 18 MB of pictures and PDFs, without a word (measured on 2.1.358), so the largest stay out
+  and are named. An attachment you add or take out while Claude works counts as a change, like typed
+  words. "Give Claude the pictures and attachments of your draft" on the Claude Code tab of OutlookAI
+  Settings turns it off; README says what leaves your PC and to whom.
+
 - ✨ **You can go on typing in a draft while Claude works on it.**
   The maintainer's answer to question 264, 2026-12-28: "once the ai returns, can we give it the new
   version (if there are any changes) and ask the ai to account for these [...] Then repeat until the
@@ -138,13 +199,14 @@ published under the MIT License and stay under it.
   clearly asks otherwise. The pane then says "Incorporating changes since the last AI call..." and
   the running time. There is no limit on the number of calls: Stop, closing the draft or a failed
   call ends it, with the draft as you have it. Looking at the draft and putting the answer in are
-  one step on Outlook's own thread, so nothing can be typed between the two. Changed is the text of
-  the draft or of the quoted mail, so all of this holds for what you type: a picture or a table put
-  into the draft meanwhile is still replaced by the answer. A signature that OutlookAI or Outlook
-  sets, a mail that saves itself, a spelling mark and blank lines around the text are no change.
-  After "Draft new email" Claude is still not given the draft that stood there before. What you
-  typed after the press goes along, marked as typed since; of a line you changed, that is everything
-  from the first change to the last.
+  one step on Outlook's own thread, so nothing can be typed between the two. A change is anything you
+  do to the text of the draft or of the quoted mail, to a picture, table, attachment or other object
+  in the draft, or to its bold, italics, links and lists. A signature that OutlookAI or Outlook sets, a mail
+  that saves itself, a spelling mark, a color and blank lines around the text are none. With "Edit
+  selection only" the answer takes the place of the selected text as it stands by then; when nothing
+  of it is left, the request ends and says so. After "Draft new email" Claude is still not given the
+  draft that stood there before. What you typed after the press goes along, marked as typed since; of
+  a line you changed, that is everything from the first change to the last.
 
 - ✨ **The AI pane shows how long Claude has been working, and has a Stop button.**
   Until now it said "Processing..." until the answer came, and nothing could end a request but its
@@ -161,7 +223,26 @@ published under the MIT License and stay under it.
   which is its job, but one press by accident lost the draft. When there is text, a picture or a
   table above the signature, the first press now only changes the button to "Replace the draft?
   Press again" for 5 seconds. A double-click counts as one press. An empty draft starts at once, as
-  before.
+  before. The new draft then takes the place of everything above the signature and the quoted mail,
+  pictures and tables included, and takes no bold, list or centring over from it. The pane names the
+  pictures and tables that went, and one Ctrl+Z brings the old draft back. A picture or a table you
+  put in after the press stays.
+
+- ✨ **The AI reads and writes bold, italics, links and lists in your draft, and leaves the rest alone.**
+  The pane sent the AI your draft as bare text and wrote its answer over all of it, so every edit
+  cost you the formatting, and asterisks in an answer stood in your mail as asterisks. Now the AI
+  reads the draft's bold and italic words, its links and its lists in Markdown, and what its answer
+  says of them becomes Outlook's own formatting. Only what differs is written: a line the AI repeats
+  is not touched, and in a line it changed only the changed words are. So everything the AI is not
+  shown stays too: fonts, colors, underlining, spacing, links to a file, and the empty lines above
+  and below your text. A line that goes or comes leaves the lines beside it their alignment and
+  spacing, and an item the AI adds joins the list it was added to. "Edit selection only" works the
+  same way. What you typed yourself stays what it is: an asterisk in a calculation, a dash before a
+  name, a date at the start of a line, a file's path. A link to an address that is neither in your
+  draft nor in your request shows that address in the text, because a received mail can try to talk
+  the AI into one. Headings, tables and code in an answer are still text. When the AI answers with
+  the draft as it was, the sidebar says so. Its note about a changed prompt, and README, say what
+  the AI can set.
 
 - 🔒 **AI apps run OutlookAI's tools without a prompt, `send` too; the AI is told to ask before it sends.**
   The maintainer's answers of 2026-12-21 to BrowserAI's questions 231 and 232, in his words: "again,
@@ -515,22 +596,20 @@ published under the MIT License and stay under it.
   picture in its place, no `winmail.dat`, and no word of OutlookAI's own outside what the test
   wrote: the maintainer asked with question 248 that nothing OutlookAI notes on a draft reaches a
   recipient. The tests before it read the received mail in Outlook, which unpacks a `winmail.dat`
-  and shows a whole mail, and so missed that OutlookAI's drafts left with one from 2026-11-18 on,
-  in no release. A second test, run only when it is selected alone, does the same many times, in an
-  Outlook with a window and in fresh ones without, with a file attached, after a person typed in
-  the draft, and after `update_draft`. On Office LTSC 2024 and on Office LTSC 2021 all 101 drafts
-  of the product left as normal mail: 76 from an Outlook with a window and 25 in five fresh starts
-  without one. The two on each that the test gave Outlook's Message page left with a `winmail.dat`,
-  so the test does see one. Two more read replies and forwards of a plain-text mail and of a mail
-  its sender signed in Outlook: 23 of 23 and 35 of 35 kept all of the mail they quote, on both
-  versions. A reply to a mail somebody sent as Outlook rich text, or a forward of one, can leave
-  with a `winmail.dat`, as it does when it is made by hand in Outlook. A test sends the same ones
-  by hand first and holds OutlookAI's to them: 14 of 16 by hand, 14 of 16 by the steps of
-  v3.1.0.325 and 14 of 16 as OutlookAI makes them now left with one, all but the two forwards with
-  no picture in them. One fault they met is not about how a draft leaves: `update_draft` writes
-  over the signature of a reply to a plain-text mail. They name it in their output and hold such a
-  reply to the rest, until question 223 repairs it. `T1/WireMailTests` pins the reader and the
-  rule, and `T1/DraftEditTests` that no program of OutlookAI's touches Outlook's form pages.
+  and shows a whole mail, and so missed that OutlookAI's drafts left with one from 2026-11-18 on, in
+  no release. A second test, run only when it is selected alone, does the same many times, in an
+  Outlook with a window and in fresh ones without, with a file attached, after a person typed in the
+  draft, and after `update_draft`. On Office LTSC 2024 and on Office LTSC 2021 all 101 drafts of the
+  product left as normal mail: 76 from an Outlook with a window and 25 in five fresh starts without
+  one. The two on each that the test gave Outlook's Message page left with a `winmail.dat`, so the
+  test does see one. Two more read replies and forwards of a plain-text mail and of a mail its
+  sender signed in Outlook: 23 of 23 and 35 of 35 kept all of the mail they quote, on both
+  versions. A reply to a mail somebody sent as Outlook rich text, or a forward of one, can leave with a
+  `winmail.dat`, as it does when it is made by hand in Outlook. A test sends the same ones by hand
+  first and holds OutlookAI's to them: 14 of 16 by hand, 14 of 16 by the steps of v3.1.0.325 and 14
+  of 16 as OutlookAI makes them now left with one, all but the two forwards with no picture in them.
+  `T1/WireMailTests` pins the reader and the rule, and `T1/DraftEditTests` that OutlookAI names
+  Outlook's form pages in one place only, on a draft it closes without saving.
 
 - ✅ **One command shows an installed OutlookAI updating itself to a release before it is released.**
   Every installed copy reaches a release through the updater of the release before it, and no test
@@ -721,7 +800,7 @@ published under the MIT License and stay under it.
   `AttachmentFileWriter`, which writes only into OutlookAI's download folder (Q198 (a));
   `RegisterAiTool`, which starts only the RegisterAI.exe the install carries (Q246);
   `RuntimeSetupTool`, which starts only setup's helper that fetches the mail server's .NET runtime;
-  `ClaudeProcess`, which starts only the Claude Code CLI, and `ClaudeWorkFolder`, which makes the
+  `ClaudeRunning`, which starts only the Claude Code CLI, and `ClaudeWorkFolder`, which makes the
   empty folder it runs in; the COM host's supervisor; `PrivateRuntime`, which fetches the mail
   server's own .NET runtime; and the add-in's MCP registration and updater. Switched on, it found no
   risky call in the five shipped assemblies outside those classes. `T1/RiskyCallScannerTests` proves
@@ -943,7 +1022,8 @@ published under the MIT License and stay under it.
   and clicks "Edit current draft" with the Win32 messages typing and clicking send, and reads the
   open window back, read only. The pane's requests go to `ClaudeCliStandIn`, which the test compiles
   with the .NET Framework's own C# compiler to where the add-in runs Claude Code, answers the body
-  and a signature name the test chose, and keeps every prompt for the test to read. It goes only
+  and a signature name the test chose, and keeps every message, with the pictures and files in it
+  byte for byte, for the test to read. It goes only
   onto a test machine - the live opt-in and a profile that is not Production come first - never over
   a real CLI, and is removed when the test ends, so the product needs no automation entry point. The
   test checks that the pane still writes one paragraph a line, that its AI's signature choice (Q162
@@ -1717,6 +1797,20 @@ published under the MIT License and stay under it.
 
 ### Changed
 
+- 🔧 **All requests about one open draft are one conversation with Claude.**
+  Every request started a Claude Code of its own and told it everything again: the rules, the
+  earlier edits, the quoted mail. With pictures and files that would send and cost the same megabytes
+  at every press. The maintainer's answer to question 263, 2026-12-28: one conversation for each open
+  draft. The first request brings everything. A later one brings the draft as it stands, only the
+  pictures and attachments that are new or changed, compared by content and not by name, and one line
+  for the rest: "Unchanged since the last time: offerte.pdf, picture:1. Removed: prijs.xlsx." The
+  conversation is one Claude Code process that stays open; nothing of it is on disk. It ends when the
+  mail or Outlook closes, an hour after its last answer, at "Draft new email", with another model,
+  when the switch for pictures and attachments is turned off, and after a request that failed. The
+  next request then begins a new one with everything in it, the earlier edits too, without a question
+  or an error. The choice of a signature stays a question of its own. The prompts themselves moved
+  from the add-in to OutlookAI.Core, where tests read them.
+
 - 🔧 **A draft that lies in Deleted Items is sent only after the assistant had a reason to ask why.**
   `send` never looked at which folder held a draft, so one that you or the assistant had thrown away
   still went out. The first call, which sends nothing and shows the mail, now also says that the
@@ -1732,17 +1826,6 @@ published under the MIT License and stay under it.
   remembered in memory, for one chat. Of the same call sent twice side by side both are held back,
   since the assistant had read no answer when it sent the second. The audit log has a
   `send_held_back` line for it.
-
-- 🔧 **A draft is opened again after it is written, and text that did not reach it is an error.**
-  Every draft tool writes in Outlook's own editor, and until now took Outlook's word that the mail
-  was saved with it. Now the saved draft is opened again and its text compared with what it held
-  before. When the edit is not in it, `new_draft`, `reply_draft`, `replyall_draft` and
-  `forward_draft` put the text in as HTML and say so, and `update_draft` answers `edit_not_kept`
-  with the draft as it was; the next draft then takes the other way into the editor. When the saved
-  draft cannot be read, that is the answer, and the text is not put in a second time. An edit that
-  changes no text, such as a picture alone, cannot be told this way. On test machines with Office
-  LTSC 2024 and 2021 the look saw all four edits that a test made in a way Outlook does not keep,
-  and passed the 202 drafts of the product's own, whose text was then in the mail that left.
 
 - 📝 **`list_folders` asks the agent to name one mailbox.**
   The tool lists every mailbox of the profile when none is named, and Outlook walks each folder tree
@@ -1910,34 +1993,28 @@ published under the MIT License and stay under it.
   indexed one, on a day its Outlook started slowly, so such an Outlook can settle later than one
   OutlookAI starts; the two-minute limit ends the wait regardless.
 
-- 🔧 **The window a draft is written in shows once per Outlook start, no longer with every draft.**
-  OutlookAI writes every draft in a compose window it does not show. In an Outlook with no window
-  of its own, Word lends that window its editor only after a compose window has been activated in
-  the process, and the activation put the window on screen at the top left for 130 to 650 ms: for
-  every draft, 50 of 50 measured on Office LTSC 2024 (Q149). As the maintainer decided (Q208 B),
-  only the first draft after each Outlook start activates its window now, and every later one reads
-  its editor straight away, which Q149 measured to work after one activation in 120 of 120 drafts.
-  While Outlook has a window open, no draft activates anything at all (40 of 40). Outlook does not
-  notice an edit made that way, so OutlookAI changes the open mail before it saves and closes it:
-  the mail's importance is set to another value and back. Until 2026-12-28 it added Outlook's own
-  Message page to the mail instead, which kept every edit too, but stays in the draft as a form of
-  its own, and Outlook sends such a mail as plain text with a `winmail.dat`: 72 of 72, read at the
-  test machine's mail server, so that everyone without Outlook would have missed the formatting,
-  the links and the signature's picture. It also took the keyboard from a person typing in
-  Outlook's own window for about a second, and what he typed became a recipient of the draft (6 of
-  6); now neither happens (0 of 6). No release had it. Should Outlook refuse the editor of a draft
-  that activates nothing, that same draft's window is activated after all, where until then the
-  next one's was. The activation is recorded per Outlook process for every OutlookAI session of the
-  user, and decided under a shared lock, so agents drafting at the same moment make one between
-  them. Measured on the change itself, 170 drafts in 22 starts of Outlook: the first draft of each
-  of the 18 starts with no window showed its window, for 81 to 410 ms, no other draft showed one,
-  every edit was kept, and a person typing in another program throughout 30 of the drafts lost none
-  of 1,090 keys. As it is now, on 2026-12-28, in five such starts each on Office LTSC 2024 and
-  2021: the first draft of each start showed its window, and none of the 40 after them did. Windows
-  announced Outlook's windows as the foreground during most drafts, but never made one the
-  foreground window. With Windows' default foreground lock of 200 s in effect, which the test
-  machines do not have, the window took the foreground once in 12 first drafts made after more than
-  200 s without input, and left it on a hidden Outlook window (Q223 (b), measured 2026-12-15).
+- 🔧 **An assistant's draft that is not opened for you shows no window, also when Outlook has none.**
+  OutlookAI writes every draft in a compose window it does not show. An Outlook with no window of
+  its own, such as one OutlookAI started, lends that window no editor, because it has not loaded
+  Word. v3.1.0.325 gets it by activating the draft's window, which then stood on screen for 130 to
+  650 ms, with every draft: 50 of 50 measured on Office LTSC 2024. The maintainer asked for a way
+  that takes no focus and does not flash (question 223). Outlook's own Message page loads Word with
+  nothing shown, so the first draft after each start of such an Outlook is opened once with that
+  page, closed without saving, and opened again to be written. Every later draft in that Outlook has
+  its editor straight away, from every chat, and while Outlook has a window open nothing of this is
+  needed. Measured on Office LTSC 2024: Word loaded in 5 of 5 fresh starts, after 0.6 to 0.9
+  seconds, no window showed, and a person's own program stayed in front all the time, also where
+  Windows let any program come forward; the activated window took his keyboard for 1.3 and 1.5
+  seconds there. The draft was as before, also after 500 times, and all 25 drafts written after it
+  left as normal mail. Somebody typing in Outlook's own window while drafts were made lost no key to
+  them, in 6 of 6. The page never stays in a draft that is kept: Outlook sends such a mail as plain
+  text with a `winmail.dat`, 72 of 72 read at the test machine's mail server, so that everyone
+  without Outlook would have missed the formatting, the links and the signature's picture. Outlook
+  does not notice an edit made in a window it never activated, so OutlookAI changes the open mail
+  before it saves and closes it: the mail's importance is set to another value and back. When the
+  page gives no editor, or Outlook refuses one later, that one draft's window is activated after
+  all. Which Outlook has loaded Word is recorded for all of a user's chats under a shared lock, so
+  those that draft at the same moment load it once.
 
 - 🔧 **Connecting to Outlook adds no hidden window; the first draft that needs one does.**
   A session that found Outlook with no window used to add a hidden Outlook window of its own, the
@@ -2744,6 +2821,15 @@ published under the MIT License and stay under it.
   `OutlookAI.ComHost.exe` out. `Tools/Checks/check-pinned-constants.ps1` holds the condition and
   refuses either property on a script's command line. The installed product was never affected.
 
+- 📝 **The two measurements of drafts with nothing shown are in the repository, with their mistake.**
+  `Docs/research/q223-word-unseen` is the one the maintainer chose from on 2026-12-28: every way that
+  was tried to have Outlook's Word editor with no window seen, on Office LTSC 2024 and 2021, with the
+  results of each run. The way he chose, Outlook's "Message" page, turned out that same day to make
+  mails leave as `winmail.dat` when it stays in the draft; both files say how the runs missed it.
+  `Docs/research/q223-drafts-without-the-editor` is the other: drafts written as OutlookAI's own HTML,
+  or in a Word of OutlookAI's own, neither of which was built. `Testbed/MEDIA.md` names the Office LTSC
+  2021 medium they were measured with.
+
 - 📝 **The README explains the hidden window that keeps Outlook running, and when it closes.**
   It was written before pins existed. It now says that the first draft written in an Outlook with no
   window adds one hidden window, which every agent session shares and connecting never adds; that
@@ -2970,13 +3056,19 @@ published under the MIT License and stay under it.
   The reply, reply-all and forward tests now read Word's own layout of each draft and fail when its
   first paragraph has a top border or its text or signature is not above the quoted header block
   (Q209 (a)), with and without a signature. They also read every new draft's, reply's and forward's
-  message class and what gives away a form of its own, because a draft that has one is sent with a
-  `winmail.dat`: the flag Outlook shows for it, which was set on 72 of 72 such drafts and on none of
-  25 others. The pin test checks that connecting makes no hidden window and that a session is listed
-  while it is connected and gone once it ends; the disconnect test expects the close of Outlook's
-  only window to end it, with no pin to hold it. `T1/OutlookSessionRegistryTests` pins every rule of
-  the session list and its file, `T1/QuoteSlotRulesTests` where the text goes, and the source checks
-  that connecting makes no pin and that a draft gets its editor only through the decided route.
+  message class and the properties that make a form of its own, because a draft that has one is sent
+  with a `winmail.dat`. Only MAPI's own "not found" means that such a property is absent; any other
+  failure is named and fails the test. Until 2026-12-28 a property Outlook would not give counted as
+  absent, so the check found no form in any of the measured drafts that had one, while copies of ten
+  of them, read outside Outlook, each held one of the four properties it asked for. Two more are
+  asked for now, one of them the flag Outlook does give: set on 72 of 72 such drafts and 0 on 25 of
+  25 others. `T1/FormPropertiesTests` holds the check to it. What rested on it is corrected with a
+  date in `QUESTIONS.md` (Q149, Q208 and Q223) and in `Docs/research/q149-draft-text`. The pin test
+  checks that connecting makes no hidden window and that a session is listed while it is connected
+  and gone once it ends; the disconnect test expects the close of Outlook's only window to end it,
+  with no pin to hold it. `T1/OutlookSessionRegistryTests` pins every rule of the session list and
+  its file, `T1/QuoteSlotRulesTests` where the text goes, and the source checks that connecting
+  makes no pin and that a draft gets its editor only through the decided route.
 
 - ✅ **A live run that starts Outlook closes Office's activation wizard and records it.**
   Past Office's 30-day activation grace, which the Exchange test machine's real clock has crossed,
@@ -2997,7 +3089,9 @@ published under the MIT License and stay under it.
   this way (Q221): the tests that write a signature or touch an account's default declare a
   capability, `LocalSignatures`, which that machine's filter leaves out, and the test-side MCP
   client there refuses `manage_signature` whatever its action. The two Outlook test machines run
-  those tests.
+  those tests. Thirteen tests in seven classes made a signature without saying so, and one more
+  changed one through `manage_signature`; they carry the mark since 2026-12-28, and a T1 test fails
+  one that makes a signature without it.
 
 - 📝 **An agent may sign in to Outlook on the web on the Exchange test machine, on six conditions.**
   The maintainer's decision Q161 (c), 2026-11-17, now in AGENTS.md beside the machine's internet
@@ -3356,8 +3450,8 @@ published under the MIT License and stay under it.
   next, after a success, a failure or a timeout. Those did not stay warm either: of the add-in's 227
   actions recorded on the maintainer's PC from March to December 2026, 221 were followed by a
   warm-up that sent its bare "-" to the model 3.7 to 9.6 s later, a model request for nothing, and 6
-  by another action within 3 s that could use it. Each request now starts its own process, and the
-  mechanism is gone. Decided on 2026-11-30 (224 (a)).
+  by another action within 3 s that could use it. Claude Code is now started by the request that
+  needs it, and the mechanism is gone. Decided on 2026-11-30 (224 (a)).
 
 - 🗑️ **`move_mail` no longer creates folders, and no tool takes a folder path or a store name.**
   `move_mail`'s `create_folder` and `store` arguments are gone (Q134 and Q135, decided by the
@@ -3380,6 +3474,100 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A new mail that `update_draft` gives another title no longer carries its first one along.**
+  Every mail also holds the name of its conversation. By Microsoft's description of the format it goes
+  out in a header called `Thread-Topic`, which the reader's mail program can show and sort by. When `update_draft` changed the title of a
+  mail that begins a conversation, it put that name back, so a draft called "Complaint" that became
+  "Question about my order" still said "Complaint" to whoever got it. A new mail now gets the new title
+  there too. A reply or a forward keeps the name and the place of the conversation it answers in, as
+  before. Read from an Outlook draft on a test machine, before and after, on 2026-12-28.
+
+- 🐛 **A link with `&` in its address works in a mail an assistant drafts as HTML.**
+  HTML writes that sign as `&amp;`, and OutlookAI wrote it a second time: `?a=1&amp;b=2` in `body_html`
+  went into the mail as `?a=1&amp;amp;b=2`, and the page was asked for something called `amp;b`. A bare
+  `&` came through right. A font's name in quotes (`font-family: &quot;Aptos&quot;`) was cut off in the
+  same way. An attribute is now read for what it says and written once, and the checks that keep
+  `javascript:` out of a link and `url(` out of a style go by what it says too, so writing them in
+  character codes does not get past them. Seen in the saved mail of a live test on 2026-12-28.
+
+- 🐛 **A rewrite of a draft leaves its pictures, charts, Office objects and tables where they are.**
+  Until now every AI action in the pane, and `update_draft` in the mail server, cleared the whole
+  draft before writing the new text, and whatever you had pasted into it went along without a word.
+  Now only the text between those things is written, so nothing writes over them. The AI reads each
+  of them as a marker such as `[[picture:1 320x200]]`, with its size in pixels, a table or an
+  equation with its text, and its answer can put text above and below a marker, also above a table
+  the draft starts with. A thing the answer leaves out stays, and one it names in another order
+  stays where it was, which the pane then says. The pane's AI is told what the markers are, and takes
+  one out only by saying so; the pane then names what went, and its status line grows with what it
+  has to say instead of ending in three dots. `update_draft` lists what stayed, in `objectsKept`, and
+  takes one out only when the new `remove_objects` names it by its marker; a number alone is refused
+  where the draft holds more of that kind, because it may have become another one's. A table that an
+  earlier `body_html` brought goes when a new body replaces that one, unless somebody has changed its
+  text or put a picture in it since; after a restart of the server such a table counts as yours, and
+  stays. A picture, drawing or text box that floats beside the text stays as well: it has a marker
+  like the others and moves with the line it belongs to. A draft with a table that runs on into the
+  signature is not rewritten, nor is one with a floating drawing that Outlook gives no place in the
+  text. The message says why, and the pane says it before Claude starts.
+  `update_draft` then says that nothing of the call was saved, where any failed edit used to be
+  reported as "whether it was applied is unknown", also one that ended before anything was saved.
+  When Outlook does not say what the draft holds, nothing is written. The kinds are counted again
+  after the write, and a write that lost one is taken back. The advice `update_draft` gives about a
+  lost picture no longer says that only an old signature picture can be one. The live tests
+  `LiveDraftObjectProbeTests` and `LiveDraftEditTests` hold all of this to Outlook's own compose
+  window.
+
+- 🐛 **"Edit selection only" changes the text you selected and nothing else in the draft.**
+  It asked the AI for the whole draft with only that part changed, and then wrote the answer over
+  the whole draft, so any word the AI changed elsewhere changed with it, and formatting was lost
+  from top to bottom. Now the AI is asked for the new text of that part, and only that goes in, in
+  its place, also when you typed above it in the meantime. The signature is left alone too: the AI
+  used to choose one again after every edit. A selection in one table cell works, and so does text
+  selected together with a whole table or a picture, which stays. A selection across cells, in the
+  signature or in the quoted mail is refused, and the pane says what to select instead.
+
+- 🐛 **One Ctrl+Z takes back everything an AI edit did to your draft.**
+  An edit in the pane was a row of small steps to Outlook, one for the text, one for each paragraph's
+  style and a few for the signature's marker: 11 in Outlook's compose window on 2026-12-26, for a
+  draft with a picture and a table. Now it is one step, and its undo brings back the text, the
+  pictures, the tables and their formatting. When the AI also changes the signature, that is a second
+  step, because it comes later; "Select the best signature" is one step as well. And an edit that
+  fails halfway, in the pane or in `update_draft`, no longer leaves a draft that is half old and half
+  new: it is undone, and the message says that the draft is as it was, or, where Outlook does not
+  undo it, that it may be partly changed. T1 `OneUndoStepTests` holds this on a stand-in for Word's
+  document, and holds the pane to it.
+
+- 🐛 **A change to a draft is refused when Word does not show where its quoted mail or signature begins.**
+  A new text goes above the marks Outlook puts at the two. When the stored draft has a quoted mail
+  or a signature and Word's editor shows no mark for it, the text would have taken its place and
+  nobody would have been told. `update_draft` now refuses before it writes, names the part and
+  leaves the draft as it was. Outlook itself always marked them in the measurements of question 223.
+  A reply you started on your phone, in a browser or in another mail program has no such marks:
+  until now, v3.1.0.325 included, a new text replaced the mail it quotes too, and now that is
+  refused, by the marks those programs put on it. In a draft you have open a missing mark of
+  Outlook's own refuses nothing: there you may have taken the part out yourself.
+
+- 🐛 **A file Outlook cannot attach no longer leaves a half-made draft that nobody hears of.**
+  Outlook says "Cannot find this file" when it cannot read a file to its end, for example because
+  another program has locked a part of it. The mail server did not know that answer for one of
+  Outlook's: the tool failed with those words alone, and the draft it had already saved stayed in
+  Drafts, with its text and without a subject, a recipient or the file. Now that draft is finished,
+  saved and reported as one that is not what was asked, with its entryId. Seen on Office LTSC 2021
+  and 2024 with a file whose far end was locked; v3.1.0.325 has the same code.
+
+- 🐛 **Changing a draft you have open no longer closes its window.**
+  `update_draft` wrote the new text in the window you had open and then closed it, and opened another
+  one only when the assistant asked to show the draft. When that window was Outlook's last, Outlook
+  ended with it, and the answer still said that the draft was shown: 5 of 5 on Office LTSC 2024. Now
+  the change goes into your window and is saved, and the window stays open and shows it, whether the
+  assistant asks to show the draft or not. The recipients, the subject and the attachments change
+  there too. The same goes for a reply you are writing in the reading pane, which Outlook puts in
+  Drafts by itself: it is changed where it stands and stays there. `displayed` is true only when the
+  draft is on the screen afterwards. A minimized window comes up only when the draft is to be shown.
+  When a change fails, it is taken back in your window as Ctrl+Z would do it, so what you had typed
+  there since the last save is still there.
+  Before, the window was closed then too, and that text was gone. Should taking it back fail as well,
+  the error says that your window shows a part of the change and that none of it is saved.
+
 - 🐛 **A mail Outlook refuses to move for lack of rights no longer hides what became of the others.**
   `move_mail` and `archive_mail` move up to 50 mails in one call. Outlook's "access denied" reaches
   the mail server as a kind of error it did not count as a failed call, so one such mail ended the
@@ -3396,7 +3584,8 @@ published under the MIT License and stay under it.
   then removed the old file of that name all the same, so the draft had neither. The old file stays
   now, and `attachmentsKept` names it. The four tools that make a draft left the refused file
   unnamed: only the number of files asked for beside a shorter list of attachments gave it away.
-  They name it in `attachmentsFailed` now, as `update_draft` did, and the audit log has the number.
+  Such a draft is not what was asked, so it ends in an error now that names the file and the saved
+  draft, and the audit log has the number.
   Read in the code, not seen with a person's mail; v3.1.0.325 has the same fault.
 
 - 🐛 **A refused send gives its reason also when the audit log cannot be written.**
@@ -3545,7 +3734,7 @@ published under the MIT License and stay under it.
   a mail that is sent takes nothing more. The AI's choice of a signature waits in the same way. Found by
   reading the code; not seen in Outlook, nor whether Outlook takes a change to a mail at that moment.
 
-- 🐛 **A new text in a reply to a plain-text mail leaves the quoted mail in it.**
+- 🐛 **A new text in a reply to a plain-text mail leaves the quoted mail and your signature in it.**
   Outlook marks where the quoted mail begins, and OutlookAI writes above that mark, in the AI pane
   and in the draft tools. In a reply to or a forward of a plain-text mail Outlook puts no such mark.
   So when there was no signature between your text and the quoted mail, the pane took all of it for
@@ -3559,20 +3748,13 @@ published under the MIT License and stay under it.
   or forward that was just made holds nothing but the quoted mail, so there the mail server marks
   all of it, in whatever language. That is a repair of builds since v3.1.0.325, which lost it in new
   drafts as well: 23 of 23 replies to a plain-text mail, read at the test machine's mail server on
-  2026-12-28. After the repair all 23 plain-text replies, replies to all and forwards of the next run
-  had it. In a reply to a rich-text mail Outlook marks the quoted mail itself, so none was lost there.
-  What a new text still takes along is your signature in a plain-text draft, because Outlook marks
-  none there (6 of 6); that comes with question 223.
-
-- 🐛 **One Ctrl+Z takes back everything an AI edit did to your draft.**
-  An edit in the pane was a row of small steps to Outlook, one for the text, one for each paragraph's
-  style and a few for the signature's marker, so taking it back took as many presses. Now it is one
-  step, and its undo brings back the text you had, with its formatting. When the AI also changes the
-  signature, that is a second step, because it comes later; "Select the best signature" is one step
-  as well. Measured in Outlook's compose window on 2026-12-26 with a build that also keeps pictures
-  and tables: 11 steps without this and one with it, after which the draft was back as it was. This
-  smaller change has not been run in Outlook yet. T1 `OneUndoStepTests` holds it on a stand-in for
-  Word's document, and holds the pane to it.
+  2026-12-28. After the repair all 23 plain-text replies, replies to all and forwards of the next
+  run had it. In a reply to a rich-text mail Outlook marks the quoted mail itself, so none was lost
+  there. Your signature has no mark in a saved plain-text draft either, and a change by
+  `update_draft` took it along: 6 of 6 replies on 2026-12-28. The mail server now knows it by its
+  words, which are those of one of your signatures, right above the quoted mail or at the end, and
+  keeps it. The AI pane does not look for one yet: in a plain-text draft you saved, closed and
+  opened again it takes the signature for a part of your text.
 
 - 🐛 **A signature added to an empty mail leaves a line above it for your text.**
   In a new mail from an account without a default signature, "Select the best signature" put the
@@ -3665,26 +3847,25 @@ published under the MIT License and stay under it.
   The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is
   off-screen. So I always have to do right click move to get it back on screen." Outlook keeps the
   window of a closed mail, hidden, and opens the next mail in it where it stands. To get a draft's
-  editor in an Outlook with no window of its own, OutlookAI shows the draft's window once, and until
-  now it first moved every hidden window of Outlook to the far corner Windows uses for minimized
-  windows, off every monitor, and moved none of them back. So the next draft it showed, an item
-  open_in_outlook opened, or a mail you opened yourself could come up in one of those windows: in
-  the taskbar, and on no monitor. On the test machines' Office LTSC 2024, with v3.1.0.325's own
-  server, the first draft in an Outlook with no window opened there. In an Outlook with its window,
-  once update_draft had revised a draft no window showed, that draft opened there when
-  open_in_outlook or update_draft showed it, and so did a mail opened in Outlook without OutlookAI
-  (runbook section 4.17). Now OutlookAI moves no window of Outlook's off the screen: it hides the
-  draft's window again where it showed. Every window it opens for you, a draft shown by new_draft,
-  by the reply and forward tools or by update_draft, an item opened by open_in_outlook and Outlook's
-  own window for goto_folder and show_search_results, is put within reach on a monitor once it
-  shows, at its own size. Any window of Outlook's on no monitor, left there by an older version or
-  by a monitor since unplugged, is brought back first, to the middle of the main monitor. A
-  minimized window stays minimized, and one you placed half off a screen yourself stays where you
-  put it. The placing is Windows' own, so it does not depend on the Outlook version, but it was
-  measured on Office LTSC 2024 only. On Office LTSC 2021 the first draft after Outlook starts with
-  no window may now show for a moment at its own place, where v3.1.0.325 kept it in the taskbar on
-  no monitor. The live tests `LiveDraftWindowPlaceTests` read every window of Outlook's after each
-  call, hidden ones too, and fail on one that stands on no monitor or showed there for a moment.
+  editor, OutlookAI activated the draft's window, and it first moved every hidden window of Outlook
+  to the far corner Windows uses for minimized windows, off every monitor, and moved none of them
+  back. So the next draft it showed, an item open_in_outlook opened, or a mail you opened yourself
+  could come up in one of those windows: in the taskbar, and on no monitor. On the test machines'
+  Office LTSC 2024, with v3.1.0.325's own server, the first draft in an Outlook with no window
+  opened there. In an Outlook with its window, once update_draft had revised a draft no window
+  showed, that draft opened there when open_in_outlook or update_draft showed it, and so did a mail
+  opened in Outlook without OutlookAI (runbook section 4.17). Now OutlookAI moves no window of
+  Outlook's off the screen. Every window it opens for you, a draft shown by new_draft, by the reply
+  and forward tools or by update_draft, an item opened by open_in_outlook and Outlook's own window
+  for goto_folder and show_search_results, is put within reach on a monitor once it shows, at its
+  own size. Any window of Outlook's on no monitor, left there by an older version or by a monitor
+  since unplugged, is brought back first, to the middle of the main monitor. A minimized window
+  stays minimized, and one you placed half off a screen yourself stays where you put it. When
+  Windows does not say which windows Outlook had or where one stands, only a window that is surely
+  on no monitor is moved. The placing is Windows' own, so it does not depend on the Outlook version,
+  but it was measured on Office LTSC 2024 only. The live tests `LiveDraftWindowPlaceTests` read
+  every window of Outlook's after each call, hidden ones too, and fail on one that stands on no
+  monitor or showed there for a moment.
 
 - 🐛 **A search of one folder says when the search index holds nothing for that folder.**
   The answer already checked for this, but only when it came back empty, so a single just-arrived
@@ -3858,9 +4039,11 @@ published under the MIT License and stay under it.
   placed the signature itself: one named for an account that has none set for replies. An account's
   own signature was put in by Outlook, above the block. As decided (Q209 (a)), the text and the
   signature now go into the empty paragraphs above the block, and the last of them stays as the
-  blank line before it; with text right above the block, an empty paragraph is split off it first. A
-  revision of such a draft replaces only what is above the block. Nothing is written into the quoted
-  message any more, so the marker that bounds it no longer swallows the new text either.
+  blank line before it; with text right above the block, an empty paragraph is split off it first,
+  and with a table there one is put behind the table. Text of yours that runs on into the block,
+  because the line between the two was taken out, becomes a paragraph of its own again. A revision
+  of such a draft replaces only what is above the block. Nothing is written into the quoted message
+  any more, so the marker that bounds it no longer swallows the new text either.
 
 - 🐛 **A move names a folder whose name holds `/`, `\` or `%` the way list_folders does.**
   `move_mail` and `archive_mail` printed the folders an item left and went to as Outlook writes them,

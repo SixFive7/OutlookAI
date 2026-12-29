@@ -2315,13 +2315,6 @@ namespace OutlookAI.Core.Services
 
         /// <summary>Total size of the attachment set in bytes (present only with attachments).</summary>
         public long? AttachmentsTotalBytes { get; set; }
-
-        /// <summary>
-        /// Files Outlook refused at attach time despite passing the pre-COM checks. Never
-        /// silent: the rest of the call stands, and these names say exactly what did not
-        /// make it onto the draft.
-        /// </summary>
-        public IReadOnlyList<string>? AttachmentsFailed { get; set; }
     }
 
     /// <summary>Draft-tool outcome (v3.MD L4/D4): the draft is SAVED, never sent.</summary>
@@ -2356,8 +2349,8 @@ namespace OutlookAI.Core.Services
         public string? SignatureError { get; set; }
 
         /// <summary>
-        /// D49: present (true) only when Outlook was window-less and the compose surface had
-        /// to be promoted invisibly to obtain the Word editor. Purely informational - the
+        /// D49: present (true) only when Outlook was window-less and gave the Word editor no other way than through a
+        /// compose window, shown for a moment. Purely informational - the
         /// draft is composed to the full standard either way; it exists so headless
         /// composition is observable instead of assumed.
         /// </summary>
@@ -2407,6 +2400,19 @@ namespace OutlookAI.Core.Services
         /// <summary>For signature="none": true when the draft's signature was removed, false when it had none to remove.</summary>
         public bool? SignatureRemoved { get; set; }
 
+        /// <summary>
+        /// The pictures, tables, charts and Office objects the draft held before this call and still holds, each as its marker
+        /// (<c>[[picture:1]]</c>, a table's with its text), numbered as the draft now stands. What came with the new body is
+        /// not among them.
+        /// </summary>
+        public IReadOnlyList<string>? ObjectsKept { get; set; }
+
+        /// <summary>The ones this call took out, numbered as the draft stood before it.</summary>
+        public IReadOnlyList<string>? ObjectsRemoved { get; set; }
+
+        /// <summary>What to do about <see cref="ObjectsKept"/>, and what the body's own markers did not do.</summary>
+        public string? ObjectsAdvice { get; set; }
+
         /// <summary>File names this call added.</summary>
         public IReadOnlyList<string>? AttachmentsAdded { get; set; }
 
@@ -2418,6 +2424,13 @@ namespace OutlookAI.Core.Services
         /// silently ignored, so a misspelled file name is visible.
         /// </summary>
         public IReadOnlyList<string>? AttachmentsNotFound { get; set; }
+
+        /// <summary>
+        /// Files Outlook refused at attach time despite passing the pre-COM checks. Never
+        /// silent: the rest of the update stands, and these names say exactly what did not
+        /// make it onto the draft.
+        /// </summary>
+        public IReadOnlyList<string>? AttachmentsFailed { get; set; }
 
         /// <summary>Requested removals not done, because Outlook refused the new file of that name: the old one is still there.</summary>
         public IReadOnlyList<string>? AttachmentsKept { get; set; }
@@ -2650,8 +2663,8 @@ namespace OutlookAI.Core.Services
         public OutlookStartHealthView? Start { get; set; }
 
         /// <summary>
-        /// The OutlookAI sessions attached to this Outlook, its hidden lifetime pin and whether a compose window has
-        /// been promoted in it - as the per-user session registry records them (Q118 (a), Q208 B). Read from the
+        /// The OutlookAI sessions attached to this Outlook, its hidden lifetime pin and whether OutlookAI had Word loaded
+        /// in it - as the per-user session registry records them (Q118 (a), Q208 B). Read from the
         /// registry file, never through Outlook. Null when Outlook is not running and the registry holds nothing.
         /// </summary>
         public OutlookSessionsHealthView? Sessions { get; set; }
@@ -2744,8 +2757,9 @@ namespace OutlookAI.Core.Services
         public DateTime? PinSinceUtc { get; set; }
 
         /// <summary>
-        /// When OutlookAI first promoted a compose window in this Outlook - the one moment a draft can put a window on
-        /// screen in an Outlook with no window (Q208 B); null while none has been.
+        /// When OutlookAI first had Word loaded in this Outlook, for the drafts it makes while Outlook shows no window:
+        /// with nothing shown, or, where that gave no editor, by a compose window that shows for a moment (Q208 B, question
+        /// 223); null while it has not.
         /// </summary>
         public DateTime? PromotedUtc { get; set; }
 
