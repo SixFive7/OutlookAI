@@ -95,6 +95,9 @@ internal sealed class SearchWorld
         /// <summary>Outlook does not say how many items it holds.</summary>
         internal bool CountNotGiven { get; set; }
 
+        /// <summary>How many items Outlook counts here that its list of the folder does not show.</summary>
+        internal int CountedAndNotListed { get; set; }
+
         /// <summary>False for a folder only the index still knows.</summary>
         internal bool OutlookHasIt { get; set; } = true;
 
@@ -271,6 +274,12 @@ internal sealed class SearchWorld
     /// </summary>
     internal Dictionary<string, Dictionary<string, long>> Servers { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The mailboxes whose folders do not come in one table, so that Outlook is asked folder by folder.</summary>
+    internal Func<Mailbox, bool> GivesNoTable { get; set; } = _ => false;
+
+    /// <summary>How often tables were asked for, of however many mailboxes together.</summary>
+    internal int TablesAsked { get; private set; }
+
     /// <summary>How often the servers were asked.</summary>
     internal int ServersAsked { get; private set; }
 
@@ -282,6 +291,9 @@ internal sealed class SearchWorld
 
     /// <summary>Every sweep Outlook was asked for: the one mailbox, the start for a mailbox without its own, and the mailboxes' own.</summary>
     internal List<(string? OnlyStore, DateTime SinceUtc, IReadOnlyDictionary<string, DateTime>? PerStore)> Swept { get; } = new();
+
+    /// <summary>The mailboxes in which those sweeps read a folder.</summary>
+    internal HashSet<string> SweptMailboxes { get; } = new();
 
     internal static WindowsSearchReading Idle() => new() { Status = 0, ItemsInIndex = 100 };
 
@@ -372,6 +384,9 @@ internal sealed class SearchWorld
     {
         return Add(new Mailbox(new ComStoreDetail(name, storeEntryId, 1, false, filePath: account.Detail.FilePath), account.IndexPrefix, account.IndexName, account));
     }
+
+    /// <summary>An organization's public folders, which Outlook lists among the mailboxes.</summary>
+    internal Mailbox PublicFolders(string name, string storeEntryId) => Add(new Mailbox(new ComStoreDetail(name, storeEntryId, 2, false), null, name, null));
 
     /// <summary>A mailbox Outlook lists at this place and does not open.</summary>
     internal Mailbox Unopened(int position, string failure)
@@ -576,7 +591,8 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.ListFolderPaths), args => new ComFolderPathList(
                 _mailboxes.Where(m => m.Name == (string?)args![0]).SelectMany(m => m.Folders).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList()));
             s.Answering(nameof(IOutlookSession.CountFolders), args => Count((string)args![0]!, (string?)args[2], (bool)args[3]!, (bool)args[5]!));
-            s.Answering(nameof(IOutlookSession.CountFoldersOnServer), args => OnServers((IReadOnlyList<ComServerQuestion>)args![0]!));
+            s.Answering(nameof(IOutlookSession.CountMailboxes), args => TablesOf((IReadOnlyList<ComMailboxToCount>)args![0]!));
+            s.Answering(nameof(IOutlookSession.CountFoldersOnServer), args => OnServers((IReadOnlyList<ComMailboxToCount>)args![0]!));
             s.Answering(nameof(IOutlookSession.ReadFolderRows), args => Rows((string)args![0]!, (int)args[2]!));
             s.Answering(nameof(IOutlookSession.ReadDrafts), args => Open((string)args![0]!, (IReadOnlyList<string>)args[4]!));
             s.Answering(nameof(IOutlookSession.TryGetConversationItems), args => ConversationOf((string)args![0]!, (int)args[2]!));
@@ -589,17 +605,29 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.FindMails), args => MailsIn((string)args![0]!, (IReadOnlyList<string>)args[2]!, (ComMailMarks)args[3]!, out args[4]));
             s.Answering(nameof(IOutlookSession.SweepFoldersNewerThan), args => Sweep(
                 (DateTime)args![0]!, (int)args[1]!, ((SweptStore?)args[3])?.EntryId, (bool)args[4]!, (IReadOnlyDictionary<string, DateTime>?)args[5],
-                (string?)args[7]));
+                (string?)args[7], (IReadOnlyCollection<string>?)args[8]));
             s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => Connection ?? new ComConnectionModes(0, Array.Empty<ComAccountConnection>()));
         });
     }
 
-    private IReadOnlyList<ComServerFolders> OnServers(IReadOnlyList<ComServerQuestion> mailboxes)
+    private IReadOnlyList<ComServerFolders> OnServers(IReadOnlyList<ComMailboxToCount> mailboxes)
     {
         ServersAsked++;
         return mailboxes.Select(asked => Servers.TryGetValue(_mailboxes.First(m => m.StoreEntryId == asked.StoreEntryId).Name, out Dictionary<string, long>? held)
             ? new ComServerFolders(held.Select(f => new ComServerFolder(null, f.Key, f.Value, isMailFolder: true, isHidden: false)).ToList(), null)
             : ComServerFolders.NotRead("the server cannot be reached")).ToList();
+    }
+
+    /// <summary>Each mailbox's folders at once; one that <see cref="GivesNoTable"/> names, or that fails, has no table.</summary>
+    private IReadOnlyList<ComFolderCounts?> TablesOf(IReadOnlyList<ComMailboxToCount> mailboxes)
+    {
+        TablesAsked++;
+        return mailboxes.Select(asked =>
+        {
+            Mailbox mailbox = _mailboxes.Single(m => m.StoreEntryId == asked.StoreEntryId);
+            Xunit.Assert.Equal(TestFolders.RootEntryId(mailbox.Key), asked.TopFolderEntryId);
+            return GivesNoTable(mailbox) ? null : Count(asked.StoreEntryId, null, below: true, untilMail: false);
+        }).ToList();
     }
 
     private ComFolderCounts Count(string storeEntryId, string? folderEntryId, bool below, bool untilMail)
@@ -617,7 +645,7 @@ internal sealed class SearchWorld
         return new ComFolderCounts(
             asked.Take(first < 0 ? asked.Count : first + 1)
                 .Select(f => new ComFolderCount(
-                    top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, f.EntryId, f.CountNotGiven ? null : f.InOutlook.Count, f.ForMail, SyncIssues(f), top == null && IsOutbox(f)))
+                    top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, f.EntryId, f.CountNotGiven ? null : f.InOutlook.Count + f.CountedAndNotListed, f.ForMail, SyncIssues(f), top == null && IsOutbox(f)))
                 .ToList(),
             allRead: true, mailFound: first >= 0);
     }
@@ -680,7 +708,8 @@ internal sealed class SearchWorld
 
     /// <summary>The check of new mail: the default folders of the mailboxes asked for, or one folder with what is below it, the top of a mailbox too.</summary>
     private ComSweepResult Sweep(
-        DateTime sinceUtc, int cap, string? onlyStore, bool below, IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc, string? folderEntryId)
+        DateTime sinceUtc, int cap, string? onlyStore, bool below, IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc, string? folderEntryId,
+        IReadOnlyCollection<string>? leaveOut)
     {
         Step("sweep");
         Swept.Add((onlyStore, sinceUtc, perStoreSinceUtc));
@@ -691,11 +720,12 @@ internal sealed class SearchWorld
         Folder? top = folderEntryId == null || all != null ? null : _mailboxes.SelectMany(m => m.Folders).Single(f => f.EntryId == folderEntryId);
         List<Folder> folders = _mailboxes
             .Where((m, i) => m.Detail.OpenFailure == null
-                && (all != null ? m == all : top != null || (kept[i] < 0 && (onlyStore == null || m.StoreEntryId == onlyStore))))
+                && (all != null ? m == all : top != null || (kept[i] < 0 && (onlyStore == null ? leaveOut?.Contains(m.StoreEntryId) != true : m.StoreEntryId == onlyStore))))
             .SelectMany(m => m.Folders)
-            .Where(f => f.OutlookHasIt && !NotSearchableFolder.Holds(f.Path)
+            .Where(f => f.OutlookHasIt && !NotSearchableFolder.Holds(f.PathUnknown ? null : f.Path)
                 && (all != null || top == null ? all != null || KindOf(f) != null : f == top || (below && f.Mailbox == top.Mailbox && f.Path.StartsWith(top.Path + "/", StringComparison.Ordinal))))
             .ToList();
+        SweptMailboxes.UnionWith(folders.Select(f => f.Mailbox.Name));
         List<Folder> notGiven = folders.Where(f => f.NotGiven).ToList();
         folders.RemoveAll(notGiven.Contains);
         List<ComMailBrief> read = new();
@@ -960,5 +990,12 @@ internal sealed class LeftOutInMemory : ILeftOutMailboxes
 
     public void LeaveOut(LeftOutMailbox mailbox) => Marks.Add(mailbox);
 
-    public bool TakeBack(string storeEntryId) => Marks.RemoveAll(m => m.StoreEntryId == storeEntryId) > 0 && !AnotherServerWasFirst;
+    /// <summary>How often somebody asked to take a mark away, whether or not there was one.</summary>
+    internal int AskedToTakeBack { get; private set; }
+
+    public bool TakeBack(string storeEntryId)
+    {
+        AskedToTakeBack++;
+        return Marks.RemoveAll(m => m.StoreEntryId == storeEntryId) > 0 && !AnotherServerWasFirst;
+    }
 }

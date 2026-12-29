@@ -237,13 +237,13 @@ namespace OutlookAI.Core.Com
             return found;
         }
 
-        /// <summary>STA-side: the ids of a folder's items, from its table alone.</summary>
-        private static void ReadItemIds(object folder, HashSet<string> ids)
+        /// <summary>STA-side: the ids of a folder's items, or of those a filter lets through, from its table alone.</summary>
+        private static void ReadItemIds(object folder, HashSet<string> ids, string? filter = null)
         {
             object? table = null;
             try
             {
-                table = ((dynamic)folder).GetTable();
+                table = filter == null ? ((dynamic)folder).GetTable() : ((dynamic)folder).GetTable(filter);
                 dynamic t = table!;
                 SetTableColumns(table!, new[] { "EntryID" });
                 while (!(bool)t.EndOfTable)

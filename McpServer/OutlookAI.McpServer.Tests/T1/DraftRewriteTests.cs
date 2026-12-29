@@ -140,6 +140,63 @@ public sealed class DraftRewriteTests
         Assert.Equal(new[] { "[[drawing:1 80x40]]" }, report.Removed);
     }
 
+    /// <summary>
+    /// A link over two paragraphs, one without a word and one with another field in it are no words of a line: the AI reads each
+    /// as a marker, and it stays as it is. The whole draft was read and written as text for one of them, without its format.
+    /// </summary>
+    [Theory]
+    [InlineData("{B Dear} all,|See {L https://example.com/x our|page}.|{o1}milk|", "**Dear** all,\nSee [[link:1 holding: our page]].\n- milk",
+        "**Dear** all,\nPlease see [[link:1]].\n- milk\n- eggs", "<b>Dear</b> all,\nPlease see [our\npage|https://example.com/x].\no1 milk\no1 eggs\nName\n\n")]
+    [InlineData("{B Dear} all{L https://example.com/x },|Bye|", "**Dear** all[[link:1]],\nBye", "**Dear** Anna[[link:1]],\nBye", "<b>Dear</b> Anna[|https://example.com/x],\nBye\nName\n\n")]
+    [InlineData("{P}|{L https://example.com/x our|page}|{L https://example.com/y this} {I one}|", "[[picture:1]]\n[[link:2 holding: our page]]\n[this](https://example.com/y) *one*",
+        "[[picture:1]]\nTwo\n[this](https://example.com/y) *one*", "/\nTwo\n[this|https://example.com/y] <i>one</i>\n[our\npage|https://example.com/x]\nName\n\n")]
+    public void ALinkThatIsNoPartOfALine_StaysAsItIs_AndTheRestKeepsItsFormat(string draft, string read, string answer, string expected)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(draft, "Name|");
+        Assert.Equal(read, ComposeDocument.ReadDraftText(document));
+        string before = document.Everything;
+        document.CountFrom();
+        Assert.Equal((true, null), Write(document, read));
+        Assert.Equal((before, 0), (document.Everything, document.Changes));
+
+        Assert.Equal(expected, After(draft, answer));
+    }
+
+    /// <summary>One goes when it is named, and stays when a person selected the line it is in.</summary>
+    [Fact]
+    public void ALinkThatIsNoPartOfALine_GoesWhenItIsNamed()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("{B One}|See {L https://example.com/x our|page} now|", "Name|");
+        DraftAnswer answer = DraftAnswer.Read("[[remove link:1]]\n**One**\nSee it now", ComposeDocument.ReadDraftText(document), request: null);
+
+        Assert.True(ComposeDocument.WriteDraftText(
+            document, answer.Text, DraftTextLayout.Paragraphs, true, answer.Options, out DraftWriteReport report).Inserted);
+
+        Assert.Equal("<b>One</b>\nSee it now\nName\n\n", document.Formatted);
+        Assert.Equal(new[] { "[[link:1 holding: our page]]" }, report.Removed);
+        Assert.Contains("took 1 link out of your draft", answer.Done(report), StringComparison.Ordinal);
+        Assert.True(document.Undo(1));
+
+        document.Select(4, ComposeDocument.FindDraftEnd(document));
+        using DraftSelection selection = DraftSelection.Take(document, out _)!;
+        Assert.Equal("See [[link:1 holding: our page]] now", selection.Text);
+        Assert.True(selection.Replace(document, "Look at [[link:1]]", DraftWriteOptions.KeepEverything, out _).Written);
+        Assert.Equal("<b>One</b>\nLook at [our\npage|https://example.com/x]\nName\n\n", document.Formatted);
+    }
+
+    /// <summary>The mail tools put a whole new body in a draft, its links with it: an old link is a part of the text that goes.</summary>
+    [Fact]
+    public void AWholeNewBody_TakesTheOldLinksWithIt()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("See {L https://example.com/x our|page} {P}|", "Name|");
+
+        Assert.True(ComposeDocument.WriteDraftText(
+            document, "New", DraftTextLayout.LineBreaks, true, DraftWriteOptions.KeepEverything, out DraftWriteReport report).Inserted);
+
+        Assert.Equal(new[] { "[[picture:1]]" }, report.Kept);
+        Assert.DoesNotContain("example.com", document.Formatted, StringComparison.Ordinal);
+    }
+
     /// <summary>A line that goes or comes leaves its neighbours their paragraph, and a field stays when none of its words changed.</summary>
     [Theory]
     [InlineData("Dear all,|{c}CONFIDENTIAL|", "Dear all,", "Dear all,\nName\n\n")]

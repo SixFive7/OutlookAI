@@ -111,9 +111,8 @@ namespace OutlookAI.Core.Com
         /// <summary>The message a caller gets when the aggregate is spent. Public so T1 pins it.</summary>
         public static string BudgetExhaustedMessage(string operation, long budgetMilliseconds)
         {
-            return $"The Outlook operation ran out of its {budgetMilliseconds} ms time budget before '{operation}' could "
-                + "be started - earlier steps of the same operation used it up. Results are incomplete; narrow the "
-                + "request (fewer ids, a smaller folder scope) and try again.";
+            return $"This call used up its {budgetMilliseconds} ms before '{operation}' could be started. "
+                + "Ask for less (fewer ids, one folder) and call again.";
         }
 
         /// <inheritdoc />

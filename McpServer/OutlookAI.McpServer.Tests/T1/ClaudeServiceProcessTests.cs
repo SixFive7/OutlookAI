@@ -206,11 +206,32 @@ public sealed class ClaudeServiceProcessTests
         Assert.Contains("((dynamic)_owningExplorer).ActiveInlineResponse;", pane, StringComparison.Ordinal);
         Assert.Contains("((dynamic)_owningExplorer).ActiveInlineResponseWordEditor;", pane, StringComparison.Ordinal);
 
-        // The one left is at Outlook's start, which begins to listen to the window that is there.
         string addIn = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
-        Assert.Equal(1, Occurrences(addIn, "ActiveExplorer("));
+        Assert.DoesNotContain("ActiveExplorer(", addIn, StringComparison.Ordinal);
         Assert.Contains("_opened = item => addIn.Explorer_InlineResponse(explorer, item);", addIn, StringComparison.Ordinal);
         Assert.Contains("_closed = () => addIn.Explorer_InlineResponseClose(explorer);", addIn, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A window that was open before the add-in started - setup was at work, or a person switched the add-in on later - is
+    /// listened to as one opened after. Until 2026-12-29 only the main window in front was: the pane of a mail window
+    /// opened before stayed behind when that window closed, and a reply in a second main window got none.
+    /// </summary>
+    [Fact]
+    public void AWindowThatIsOpenWhenTheAddInStarts_IsListenedToAsOneThatOpensLater()
+    {
+        string[] addIn = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
+        string start = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private void StartUp()", "        ", "ThisAddIn.cs"));
+
+        Assert.Matches(@"_inspectors\.NewInspector \+= Inspectors_NewInspector;[^}]*for \(int i = 1; i <= _inspectors\.Count; i\+\+\)\s*Inspectors_NewInspector\(_inspectors\[i\]\);", start);
+        Assert.Matches(@"_explorers\.NewExplorer \+= Explorers_NewExplorer;\s*for \(int i = 1; i <= _explorers\.Count; i\+\+\)\s*Explorers_NewExplorer\(_explorers\[i\]\);", start);
+
+        // Listening to a window is what takes its pane away when it closes, and one window is never listened to twice.
+        string mail = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private void Inspectors_NewInspector(", "        ", "ThisAddIn.cs"));
+        Assert.Contains("RemovePaneForWindow(inspector)", mail, StringComparison.Ordinal);
+        string main = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private bool HookExplorer(", "        ", "ThisAddIn.cs"));
+        Assert.Matches(@"if \(FindHooked\(explorer\) != null\)\s*return false;", main);
+        Assert.Contains("RemovePaneForWindow(explorer);", main, StringComparison.Ordinal);
     }
 
     [Fact]

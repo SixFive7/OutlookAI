@@ -310,6 +310,33 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-29 - what the look at his own mailboxes showed (question 276), and what six fresh readers of the new code led to
+
+**Question 276 (a), carried out in the night: one look at his own mailboxes, reading only.** Folder by folder, Outlook and the index of
+Windows Search hold the same mail, all but two of some 260,000. The two are the damaged mails of 2026-12-25, which he wants gone; they lie in a
+folder of their own. So nothing on his PC asks for softer rules: a search there would be refused for those two mails alone, until that folder is
+deleted and Deleted Items emptied, or `fix_search` puts them aside.
+
+**Decided on his behalf on 2026-12-29.** Six agents who had written none of it read all the code of this release for faults, and what they found was
+repaired or is being repaired. These are the choices that came with it. Each can be taken back.
+
+- **A date in a search without a time zone** is read in the PC's own zone, and only the ISO forms are taken. Until then a bare day was a day in UTC,
+  so the first hours after midnight were missing.
+- **Public folders are not part of a search over everything.** The answer names them as not searched.
+- **A repeated call that gets the result of an earlier one** says when that result was made. `open_in_outlook`, `goto_folder` and
+  `show_search_results` never hand out an earlier result: they do something on the screen, so they do it again.
+- **`send` saves a draft that is open in a window first**, and previews what it saved, so that what goes out is what the window shows.
+  `discard_draft` refuses while the window holds changes that were not saved.
+- **A tool that changes a mail works only on the mail that was named.** When the mail is gone and another one is only likely to be it, the tool says
+  so and changes nothing.
+- **Outlook 2013 and a version 17 leave the code.** Every version still in use calls itself 16.0, and no later one comes (question 223).
+- **The list of Claude models in the settings is shorter.** A model somebody chose earlier keeps working, and the newest Opus at the highest effort
+  stays the default.
+- **An update that a power cut broke off is finished at the next sign-in**, through one line in the person's own registry that setup takes away again.
+  When something still holds OutlookAI's files, the message names the program. Setup switches the add-in back on only when it was setup that had
+  switched it off.
+- **The server's helper process keeps the priority of the program that started it.**
+
 ### 2026-12-28, late evening - questions 267, 288 and 289: one rule for slow calls in both programs, the PC stays shared, setup deletes an old copy
 
 **The maintainer's words:** *"267 coordinate that with the outlookai chat as well ofc."* (17:55, in the BrowserAI chat, after *"267\*"*) and,

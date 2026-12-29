@@ -197,7 +197,7 @@ namespace OutlookAI.Core.AddIn
     /// profile - or, with no <c>DefaultProfile</c> recorded, every profile merged into one list -
     /// so an Outlook running on another profile was invisible, and a merge let the first profile's
     /// entry stand for an address both profiles had (Q147). The major is the detected one
-    /// (<see cref="OutlookProfileRegistry.OfficeVersion"/>). Reads only
+    /// (<see cref="OutlookProfileRegistry.OutlookRootKeyPath"/>). Reads only
     /// <see cref="ProfileAccountEntries.ValueNamesRead"/>: an account entry also holds its sealed
     /// POP3 password, which nothing here has any business loading.
     /// </summary>

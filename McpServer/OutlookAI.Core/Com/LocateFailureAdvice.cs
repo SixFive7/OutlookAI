@@ -52,9 +52,8 @@ namespace OutlookAI.Core.Com
 
             if (Mentions(token, "StoreNotFound"))
             {
-                return "The mailbox that held it is not open in this Outlook profile, so the search index is serving "
-                    + "rows for a store Outlook cannot reach. Open or reconnect that mailbox, or search one that "
-                    + "is open: pass its storeId from list_accounts as store_id.";
+                return "Its mailbox is not open in this Outlook profile, and the search index still knows it. Only the user can open "
+                    + "that mailbox in Outlook. To search one that is open, pass its storeId from list_accounts as store_id.";
             }
 
             if (Mentions(token, HitLocator.FoldersNotAllRead))
@@ -65,15 +64,13 @@ namespace OutlookAI.Core.Com
 
             if (Mentions(token, "FolderNotFound"))
             {
-                return "Its folder no longer exists in Outlook - this hit is a stale index row (the search index keeps "
-                    + "entries for deleted or renamed folders), so re-running the same search will return it again and "
-                    + "it can never be opened. Ignore this hit, or search the mailbox again without the folder bound.";
+                return "Its folder no longer exists in Outlook, and the search index still has an entry of it. A new search gives the "
+                    + "same hit again, and it can never be opened: ignore this hit.";
             }
 
             if (Mentions(token, HitLocator.NoSuchMail))
             {
-                return "Its folder opened but the item is no longer in it - it was moved or deleted after the index "
-                    + "recorded it. Re-run the search for fresh ids (EntryIDs change on moves).";
+                return "It is no longer in its folder: it was moved or deleted after the index recorded it. Search again for a fresh id.";
             }
 
             if (Mentions(token, HitLocator.MailNotInIndex))
@@ -83,16 +80,16 @@ namespace OutlookAI.Core.Com
 
             if (Mentions(token, "RootFolderUnavailable"))
             {
-                return "Outlook could not open that mailbox's folder tree. Check outlook_health and retry.";
+                return "Outlook could not open the folders of that mailbox. outlook_health says how Outlook is; then try again.";
             }
 
             if (Mentions(token, "UrlNotParsable") || Mentions(token, "NoItemPathDisplay"))
             {
-                return "The index row carries no usable location for it. Re-run the search; if the same hit comes back, "
-                    + "that row is unusable - ignore it, and look for the mail in Outlook.";
+                return "The search index does not say where it is. Search again; if the same hit comes back, ignore it: it can be opened "
+                    + "only by hand in Outlook.";
             }
 
-            return "Re-run the search for fresh ids; if the same hit keeps failing, look for the mail in Outlook.";
+            return "Search again for a fresh id. If the same hit keeps failing, it can be opened only by hand in Outlook.";
         }
 
         private static bool Mentions(string token, string needle)

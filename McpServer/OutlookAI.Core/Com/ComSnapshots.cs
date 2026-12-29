@@ -316,6 +316,15 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The store's 1-based position in <c>Namespace.Stores</c> - the profile's order - when it was recorded.</summary>
         public int? ProfilePosition { get; }
+
+        /// <summary>
+        /// Whether what Outlook has of it is on this PC, so that no server is asked for it. Outlook says "not cached" of a shared mailbox that
+        /// it keeps here as well (measured), and then what the index holds of it tells.
+        /// </summary>
+        internal bool IsOnThisPc(bool inTheIndex)
+        {
+            return ExchangeStoreType == StoreTypes.NotExchange || IsCachedExchange == true || (ExchangeStoreType == StoreTypes.DelegateMailbox && inTheIndex);
+        }
     }
 
     /// <summary>

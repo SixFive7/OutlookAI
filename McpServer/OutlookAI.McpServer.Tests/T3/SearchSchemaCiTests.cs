@@ -194,7 +194,7 @@ public sealed class SearchSchemaCiTests
             "Otherwise it is refused and says why: relay that",
             "held back once is answered when called again",
             "except what is not on this PC",
-            "Relay notOnThisPc",
+            "notOnThisPc or advice names that, and you pass it on",
             "only after the user's yes",
             "notSearched names mailboxes the user left out: say so with the result",
             "'Not searchable'",
@@ -322,7 +322,8 @@ public sealed class SearchSchemaCiTests
             .Single(t => t.GetProperty("name").GetString() == "search")
             .GetProperty("description").GetString()!;
 
-        foreach (string rule in new[] { "one Windows Search did not read", "'Sync Issues' is left out too unless folder_id names it" })
+        foreach (string rule in new[] { "A word that Windows Search did not read, as in some attachments, is not found", "'Sync Issues' "
+            + "is searched only when folder_id names it" })
         {
             int at = description.IndexOf(rule, StringComparison.Ordinal);
             Assert.True(at >= 0, "the description no longer says: " + rule);

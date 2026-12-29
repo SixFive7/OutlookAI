@@ -34,6 +34,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>One verdict per mailbox in scope; empty when the comparison failed or Outlook has none open.</summary>
         internal IReadOnlyList<MailboxVerdict> Mailboxes { get; }
 
+        /// <summary>The names of the public folders that are open beside the mailboxes and that a look over everything does not cover.</summary>
+        internal IReadOnlyList<string> PublicFolders { get; set; } = Array.Empty<string>();
+
         /// <summary>
         /// The index's count per folder it was judged by: a search that counted before its query as well answers only when
         /// both counts say the same. Null when the comparison failed.

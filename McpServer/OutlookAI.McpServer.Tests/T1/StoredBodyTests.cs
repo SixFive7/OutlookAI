@@ -1,4 +1,4 @@
-using OutlookAI.Core.Com;
+using OutlookAI.Core.AddIn;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -52,6 +52,8 @@ public sealed class StoredBodyTests
     [InlineData("<p title=\"never closed>z</p>", "Z")]
     [InlineData("a<!-- not this --><style>p{}</style><script>var x;</script>b", "AB")]
     [InlineData("caf&eacute; &#233;", "CAF\u00C9\u00C9")]
+    [InlineData("&#x9C;uvre &#138;koda &#0000000000156;", "\u0152UVRE\u0160KODA\u0152")] // a letter by its number in windows-1252
+    [InlineData("Jan &AMP; Co", "JANCO")]
     [InlineData("", "")]
     public void HtmlIsReadAsAPersonSeesIt(string html, string characters)
     {

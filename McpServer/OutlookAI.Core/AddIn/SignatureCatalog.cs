@@ -141,6 +141,20 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Whether any signature is installed: the first file that is one answers it, and none is opened. For a pane that is
+        /// being built on Outlook's own thread, where <see cref="ListSignatures"/> would read every signature first.
+        /// </summary>
+        public static bool AnySignature(string? directory = null)
+        {
+            string root = directory ?? DefaultSignatureDirectory;
+            return Directory.Exists(root) && Directory.EnumerateFiles(root).Any(IsSignatureFile);
+        }
+
+        private static bool IsSignatureFile(string file) =>
+            SignatureExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)
+            && Path.GetFileNameWithoutExtension(file).Length > 0;
+
+        /// <summary>
         /// Enumerates the installed signatures (name-sorted). Missing directory =>
         /// empty list. <paramref name="directory"/> overrides the resolved folder for tests.
         /// </summary>
@@ -154,27 +168,16 @@ namespace OutlookAI.Core.AddIn
 
             Dictionary<string, Dictionary<string, string>> byName =
                 new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-            foreach (string file in Directory.GetFiles(root))
+            foreach (string file in Directory.GetFiles(root).Where(IsSignatureFile))
             {
-                string extension = Path.GetExtension(file);
-                if (!SignatureExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
                 string name = Path.GetFileNameWithoutExtension(file);
-                if (name.Length == 0)
-                {
-                    continue;
-                }
-
                 if (!byName.TryGetValue(name, out Dictionary<string, string>? files))
                 {
                     files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     byName[name] = files;
                 }
 
-                files[extension.ToLowerInvariant()] = file;
+                files[Path.GetExtension(file).ToLowerInvariant()] = file;
             }
 
             List<SignatureInfo> result = new List<SignatureInfo>(byName.Count);

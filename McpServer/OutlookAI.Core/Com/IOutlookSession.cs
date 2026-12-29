@@ -76,6 +76,7 @@ namespace OutlookAI.Core.Com
         /// is what a store not named in it gets.
         /// </summary>
         /// <param name="onlyStore">The one store to sweep, or null for all.</param>
+        /// <param name="leaveOut">The stores of a sweep of all that are not to be opened, by entry id; null for none.</param>
         /// <param name="timeBudgetMs">
         /// Wall clock the walk may spend before it stops at the next store or folder
         /// boundary and returns what it covered: a folder it did not reach is in none of its lists.
@@ -96,7 +97,8 @@ namespace OutlookAI.Core.Com
             bool includeSubfolders = true,
             IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
             int timeBudgetMs = 0,
-            string? folderEntryId = null);
+            string? folderEntryId = null,
+            IReadOnlyCollection<string>? leaveOut = null);
 
         /// <summary>Opens one item and snapshots it. Null with <paramref name="error"/> set when it cannot be opened.</summary>
         ComItemDetail? TryReadItem(
@@ -287,6 +289,15 @@ namespace OutlookAI.Core.Com
             string? storeId,
             out string? error);
 
+        /// <summary>
+        /// Saves the mail in the window the person has a draft open in, when that window holds something that is not saved, so
+        /// that what is read of the draft next is what stands there. True when that was needed and done.
+        /// </summary>
+        /// <param name="error">
+        /// Null when nothing is left unsaved, also when no window shows the draft; else why Outlook would not save it.
+        /// </param>
+        bool TrySaveOpenDraft(string entryIdHex, string? storeId, out string? error);
+
         /// <summary>Reads the state a draft must be in before it may be sent, including its content hash.</summary>
         ComSendableDraftState? TryGetSendableDraftState(string entryIdHex, string? storeId, out string? error);
 
@@ -333,13 +344,22 @@ namespace OutlookAI.Core.Com
             string storeEntryId, int? storePosition, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs);
 
         /// <summary>
+        /// What <see cref="CountFolders"/> says of a whole mailbox, for these mailboxes together and from one table each: Outlook is not
+        /// asked folder by folder, which takes many times as long. It opens a mailbox by its id alone, so one that the profile lists
+        /// twice is not asked for here. The answers stand in the order of the mailboxes, and one is null where no table came within
+        /// <paramref name="timeLimitMs"/>, or one that has more than <paramref name="maxFolders"/> folders: <see cref="CountFolders"/>
+        /// says of it what there is to say.
+        /// </summary>
+        IReadOnlyList<ComFolderCounts?> CountMailboxes(IReadOnlyList<ComMailboxToCount> mailboxes, int maxFolders, int timeLimitMs);
+
+        /// <summary>
         /// How many items the server holds in each folder of these mailboxes, which Outlook keeps a copy of on this PC: what the copy
         /// lacks is on the server alone. Outlook itself has no word for that, so this is a session with the server of its own on the
         /// profile that runs, for which Outlook is not used and no window is shown. The answers stand in the order of the mailboxes, and one that
         /// was not read says why (<see cref="ComServerFolders.NotReadBecause"/>). After <paramref name="timeLimitMs"/> the question is
         /// given up, with the answers there are.
         /// </summary>
-        IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComServerQuestion> mailboxes, int timeLimitMs);
+        IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComMailboxToCount> mailboxes, int timeLimitMs);
 
         /// <summary>
         /// One page of a folder's own table, for the lookup that names a folder's missing mails (question 260):
@@ -417,13 +437,15 @@ namespace OutlookAI.Core.Com
         /// the Deleted Items of its own mailbox when that is null, and reads it back there under its new entry id. Refused as
         /// <see cref="TryChangeContact"/> is. Nothing is ever deleted for good.
         /// </summary>
+        /// <param name="savedEntryId">The entry id it has since, as soon as that is known: also when it then does not read back.</param>
         ComContact? TryMoveContact(
-            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? error);
+            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error);
 
         /// <summary>
         /// Makes a contact again in the folder <paramref name="folderEntryId"/> from <see cref="ComContactCopy.MessageFile"/>, for
         /// the undo of a delete whose contact is no longer there.
         /// </summary>
-        ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? error);
+        /// <param name="savedEntryId">The new contact's entry id as soon as it was saved, reported also when a later step fails.</param>
+        ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? savedEntryId, out string? error);
     }
 }

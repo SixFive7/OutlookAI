@@ -56,8 +56,7 @@ namespace OutlookAI.Core.Services
         {
             try
             {
-                ComFolderCounts counted = _gateway.Run(s => s.CountFolders(
-                    store.StoreId, store.ProfilePosition, null, includeSubfolders: true, FolderWalkAbsoluteCap, untilMail: false, timeBudgetMs: 0));
+                ComFolderCounts counted = CountWhole(store, inTheIndex: false);
                 List<ComFolderCount> forMail = counted.Folders.Where(f => f.IsMailFolder && !f.IsSyncIssues).ToList();
                 return counted.AllRead && forMail.All(f => f.Items.HasValue) ? forMail.Sum(f => f.Items) : null;
             }

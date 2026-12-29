@@ -257,7 +257,7 @@ public sealed class LiveMoveArchiveTests
             _output.WriteLine("cross-store target: a folder of '" + otherStore + "'");
             MoveMailOutcome cross = Service.MoveMail(new[] { currentEntryId }, otherFolderId);
             Assert.False(cross.Items[0].Ok);
-            Assert.Contains("same-store only", cross.Items[0].Error, StringComparison.Ordinal);
+            Assert.Contains("only within its own store", cross.Items[0].Error, StringComparison.Ordinal);
             Assert.NotNull(_fixture.VerifySession.TryOpenItem(currentEntryId, _fixture.GetStoreId(Hub), out _));
 
             // --- Deleted Items target refusal (S1 v2: moves must never become deletes): the folder is
@@ -265,7 +265,7 @@ public sealed class LiveMoveArchiveTests
             OperationOutcomeException trash = Assert.Throws<OperationOutcomeException>(
                 () => Service.MoveMail(new[] { currentEntryId }, LiveIds.FolderId(Service, Hub, "Deleted Items")));
             Assert.Equal(MutationOutcome.Unchanged, trash.Outcome);
-            Assert.Contains("deletion semantics", trash.Message, StringComparison.Ordinal);
+            Assert.Contains("cannot delete mail", trash.Message, StringComparison.Ordinal);
             Assert.NotNull(_fixture.VerifySession.TryOpenItem(currentEntryId, _fixture.GetStoreId(Hub), out _));
 
             // --- archive: lands in the hub's DESIGNATED Archive folder. Whether the hub HAS one

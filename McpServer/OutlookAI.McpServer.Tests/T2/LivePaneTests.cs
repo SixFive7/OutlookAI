@@ -128,6 +128,17 @@ public sealed partial class LivePaneTests
     public void ASelectionTypedInWhileClaudeWorks_IsAskedAboutAgain_AndADeletedOneGetsNoAnswer() =>
         OnTheTestedAddIn(DriveTypingInTheSelection);
 
+    /// <summary>
+    /// A mail window that was open before the add-in started - Outlook opened while setup was at work, or a person switched
+    /// the add-in on later - gets its pane when a person comes back to it, as one opened later does.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "AddInRegistry")]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
+    public void AWindowOpenBeforeTheAddInStarted_GetsItsPane() =>
+        OnTheTestedAddIn(DriveAWindowOpenBeforeTheAddIn);
+
     private void OnTheTestedAddIn(Action drive)
     {
         // A test machine's checkpoint holds the add-in of the day it was made; only a run that installed the tested
@@ -692,6 +703,8 @@ public sealed partial class LivePaneTests
             PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
 
             // 1. A request that takes its time: the pane counts, Stop has the keyboard, and Stop ends it and what it started.
+            // A screen reader hears what the pane says, and not every second how long it has been.
+            using ScreenReaderEar ear = new(PaneControls.PaneOf(edit));
             standIn.Behave(StandInBehaviour.Silent);
             string counted = WaitForAWorkingRequest(standIn, opened.Window, edit, PaneControls.ClickWithTheMouse);
             IntPtr stop = WaitForWindow("the pane's Stop button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Stop"));
@@ -708,6 +721,10 @@ public sealed partial class LivePaneTests
             Assert.False(PaneControls.IsVisible(stop), "Stop must go once nothing runs");
             Assert.True(PaneControls.IsEnabled(edit), "the pane must take the next request");
             WaitForTheKeyboardOn(edit);
+            IReadOnlyList<string> heard = ear.Heard();
+            _output.WriteLine("a screen reader heard: " + string.Join(" | ", heard));
+            Assert.Contains(heard, h => h.Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal));
+            Assert.InRange(heard.Where(h => h.Contains("Working...", StringComparison.Ordinal)).Distinct().Count(), 0, 1);
             Assert.Equal(opened.DraftText, ReadOpenDraftWhileThePaneWrites(draft.EntryId)?.DraftText);
 
             // What the add-in in Outlook started Claude Code with, as the program it started was given it.
@@ -735,6 +752,8 @@ public sealed partial class LivePaneTests
             _ = WaitForWindow("the question taken back", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Draft new email"));
             Assert.Equal(before, standIn.Prompts().Count);
 
+            MeasureAClickOnAWindowBehind(opened.Window, fresh);
+
             // And two presses replace it.
             PressDraftNewEmailTwice(standIn, opened.Window, fresh);
             OpenDraftReading replaced = WaitFor(
@@ -757,6 +776,69 @@ public sealed partial class LivePaneTests
         finally
         {
             CloseAndDelete(draft, "after the pane test of requests without an answer");
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    /// <summary>
+    /// Whether the pane takes the click with which a person comes back from another program, on "Draft new email", which
+    /// asks and does nothing else. It only says it: on 2026-12-29 such a click started no request.
+    /// </summary>
+    private void MeasureAClickOnAWindowBehind(IntPtr window, IntPtr fresh)
+    {
+        using Q149ForegroundHolder other = new();
+        bool behind = other.TakeForeground();
+        string took = "not measured: another window lies over the button";
+        if (PaneControls.IsOnTop(fresh))
+        {
+            PaneControls.PressTheMouse(fresh);
+            took = SpinWait.SpinUntil(() => PaneControls.Find(window, "WindowsForms10.BUTTON", DraftReplacement.Question) != IntPtr.Zero, 4000)
+                ? "taken" : "LOST";
+        }
+
+        PaneControls.ParkPointer();
+        _output.WriteLine($"MEASURED a click on the pane while another program is in front ({behind}): {took}; the draft's window in front after: "
+            + (TestWin32.GetForegroundWindow() == window));
+        _ = WaitForWindow("the question taken back", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Draft new email"));
+    }
+
+    private void DriveAWindowOpenBeforeTheAddIn()
+    {
+        PaneControls.ParkPointer();
+        DraftOutcome draft = Service.NewDraft(
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("pane-before"),
+            "The agent's text " + Marker, display: true, signature: "none");
+        try
+        {
+            IntPtr window = WaitFor(
+                "the draft's compose window", () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker), r => r.Window != IntPtr.Zero).Window;
+            IntPtr Pane() => PaneControls.Find(window, "WindowsForms10.BUTTON", "Edit current draft");
+            _ = WaitForWindow("the pane of the add-in that runs", Pane);
+            try
+            {
+                _ = WithAddIn(addIn => addIn.Connect = false);
+                _ = WaitFor<bool?>("the pane to go with the add-in", () => Pane() == IntPtr.Zero ? true : null, gone => gone == true);
+            }
+            finally
+            {
+                _ = WithAddIn(addIn => addIn.Connect = true);
+            }
+
+            _ = WaitFor<bool?>("the add-in to answer again", () => WithAddIn(addIn => (object?)addIn.Object != null) ? true : null, up => up == true);
+            Assert.Equal(IntPtr.Zero, Pane());
+            using Q149ForegroundHolder other = new();
+            _ = WaitForWindow("the pane, once a person comes back to the window", () =>
+            {
+                _ = other.TakeForeground();
+                _ = Q149ForegroundHolder.BringForward(window);
+                return Pane();
+            });
+            Assert.True(ToggleReadsPressed(draft.EntryId), "the AI Assistant toggle must read pressed while that pane shows");
+        }
+        finally
+        {
+            CloseAndDelete(draft, "after the pane test on a window from before the add-in");
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
@@ -1188,7 +1270,17 @@ public sealed partial class LivePaneTests
     private static string WaitForAWorkingRequest(ClaudeCliStandIn standIn, IntPtr window, IntPtr edit, Action<IntPtr>? click = null)
     {
         ClickOnceEnabled(edit, click);
-        _ = WaitFor("Claude Code and the process it started", () => standIn.RunningCount(), n => n == 2);
+        try
+        {
+            _ = WaitFor("Claude Code and the process it started", () => standIn.RunningCount(), n => n == 2);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException(ex.Message + "; the pane says \"" + PaneControls.ReadStatus(window) + "\", the button is " + PaneControls.Describe(edit)
+                + ", the keyboard is on " + PaneControls.Describe(Q149ForegroundHolder.KeyboardIsAt())
+                + ", the draft's window is in front: " + (TestWin32.GetForegroundWindow() == window), ex);
+        }
+
         return WaitFor<string>("the pane's running time, and what Claude Code said it was doing", () => PaneControls.ReadStatus(window),
             st => System.Text.RegularExpressions.Regex.IsMatch(st, @"Working\.\.\. (?:[1-9]\d* s|\d+ min \d+ s) \(thinking\)"));
     }
@@ -1303,23 +1395,34 @@ public sealed partial class LivePaneTests
     });
 
     /// <summary>The loaded add-in's automation object (COMAddIn.Object), handed to <paramref name="call"/>, every reference released after.</summary>
-    private static T WithAddInAutomation<T>(Func<dynamic, T> call)
+    private static T WithAddInAutomation<T>(Func<dynamic, T> call) => WithAddIn(addIn =>
     {
-        object app = OutlookAutomation.CreateApplication();
-        object? addIns = null;
-        object? addIn = null;
-        object? automation = null;
+        object? automation = addIn.Object;
         try
         {
-            addIns = ((dynamic)app).COMAddIns;
-            addIn = ((dynamic)addIns).Item("OutlookAI");
-            automation = ((dynamic)addIn).Object;
             Assert.True(automation != null, "the OutlookAI add-in answers with no automation object (COMAddIn.Object): it is not connected");
             return call(automation!);
         }
         finally
         {
             ComObjects.Release(automation);
+        }
+    });
+
+    /// <summary>The add-in as Outlook lists it (COMAddIn), handed to <paramref name="call"/>, every reference released after.</summary>
+    private static T WithAddIn<T>(Func<dynamic, T> call)
+    {
+        object app = OutlookAutomation.CreateApplication();
+        object? addIns = null;
+        object? addIn = null;
+        try
+        {
+            addIns = ((dynamic)app).COMAddIns;
+            addIn = ((dynamic)addIns).Item("OutlookAI");
+            return call(addIn!);
+        }
+        finally
+        {
             ComObjects.Release(addIn);
             ComObjects.Release(addIns);
             ComObjects.Release(app);
@@ -1445,14 +1548,48 @@ public sealed partial class LivePaneTests
 
         public static void Click(IntPtr button) => _ = TestWin32.PostMessageW(button, BmClick, IntPtr.Zero, IntPtr.Zero);
 
-        /// <summary>A click as a person's: unlike <see cref="Click"/>'s message it gives the button the keyboard.</summary>
+        /// <summary>
+        /// A click as a person's, in a window that is in front: unlike <see cref="Click"/>'s message it gives the button the
+        /// keyboard.
+        /// </summary>
         public static void ClickWithTheMouse(IntPtr button)
         {
-            Assert.True(NativeWindows.GetWindowRect(button, out NativeWindows.RECT place));
-            NativeWindows.POINT middle = new() { X = (place.Left + place.Right) / 2, Y = (place.Top + place.Bottom) / 2 };
-            Assert.Equal(button, WindowFromPoint(middle)); // or the click would go to what lies over it
+            Assert.True(Q149ForegroundHolder.BringForward(Q149Native.GetAncestor(button, TopLevel)), "the button's window did not come to the front");
+            Thread.Sleep(500);
+            Assert.True(IsOnTop(button), "another window lies over the button");
+            PressTheMouse(button);
+        }
+
+        /// <summary>The click alone, wherever the button's window stands.</summary>
+        public static void PressTheMouse(IntPtr button)
+        {
+            NativeWindows.POINT middle = MiddleOf(button);
             Assert.True(TestInput.Click(middle.X, middle.Y), "Windows did not take the click");
         }
+
+        /// <summary>Whether a click on the button's middle goes to the button.</summary>
+        public static bool IsOnTop(IntPtr button) => WindowFromPoint(MiddleOf(button)) == button;
+
+        /// <summary>The pane a control is in: the outermost window of Windows Forms around it.</summary>
+        public static IntPtr PaneOf(IntPtr control)
+        {
+            IntPtr pane = control;
+            for (IntPtr at = control; NativeWindows.ClassNameOf(at).StartsWith("WindowsForms10.", StringComparison.Ordinal); at = Q149Native.GetAncestor(at, Parent))
+            {
+                pane = at;
+            }
+
+            return pane;
+        }
+
+        private static NativeWindows.POINT MiddleOf(IntPtr button)
+        {
+            Assert.True(NativeWindows.GetWindowRect(button, out NativeWindows.RECT place));
+            return new() { X = (place.Left + place.Right) / 2, Y = (place.Top + place.Bottom) / 2 };
+        }
+
+        private const uint Parent = 1;
+        private const uint TopLevel = 2;
 
         /// <summary>
         /// Moves the pointer to the screen's bottom-left corner - Windows clamps the point to the screen - over the

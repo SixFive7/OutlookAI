@@ -330,6 +330,34 @@ public sealed class FreshMergeTests
         Assert.Empty(FreshMerge.SelectFreshOnly(new[] { second, first }, new[] { mail, other }, out _));
     }
 
+    /// <summary>A hit of a mail that was read and is not known to match stands for that one, and for the other only when it is nearer to it.</summary>
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData(0, false)]
+    [InlineData(500, true)]
+    [InlineData(900, true)]
+    public void SelectFreshOnly_AMailThatWasReadBesideThem_TakesTheHitThatIsItsOwn(int hitAfterMilliseconds, bool isOfTheOther)
+    {
+        ComMailBrief notKnownToMatch = Brief();
+        ComMailBrief matches = Brief(received: BaseUtc.AddMilliseconds(900));
+        IndexHit hit = Hit(receivedUtc: BaseUtc.AddMilliseconds(hitAfterMilliseconds));
+
+        IReadOnlyList<ComMailBrief> fresh = FreshMerge.SelectFreshOnly(new[] { matches }, new[] { hit }, out _, new[] { notKnownToMatch, matches });
+
+        Assert.Equal(isOfTheOther ? Array.Empty<ComMailBrief>() : new[] { matches }, fresh);
+        Assert.Empty(FreshMerge.SelectFreshOnly(new[] { matches }, new[] { hit }, out _));
+    }
+
+    /// <summary>Of two that nothing tells apart one is shown twice at most, because the other way round it would not be shown at all.</summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void SelectFreshOnly_WhereNothingTellsTheTwoApart_TheMailIsShown()
+    {
+        ComMailBrief matches = Brief();
+        Assert.Same(matches, Assert.Single(FreshMerge.SelectFreshOnly(new[] { matches }, new[] { Hit() }, out int duplicates, new[] { matches, Brief() })));
+        Assert.Equal(0, duplicates);
+    }
+
     // ---------------------------------------------------------------- ResolveHitStore
 
     [Fact]

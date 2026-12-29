@@ -82,6 +82,14 @@ public sealed class DraftAsOpenedTests
         Assert.Equal("quoted mail", Stored(quoted).NotShownIn(Opened("Mine\r\nQuoted\r\n", onScreen: false)));
         Assert.Equal("quoted mail", Stored(quoted).NotShownIn(Opened("Mine\r\nQuoted\r\n", onScreen: true)));
 
+        // In plain text those programs put a ">" before each line, and one in the person's own line is none.
+        DraftBefore Plain(string text) => new(null, "S", html: null, text, format: 1, Signatures);
+        const string wrote = "Mine\r\n\r\nOn Monday, A. Sender wrote:\r\n> Could you say when?\r\n";
+        Assert.Equal("quoted mail", Plain(wrote).NotShownIn(Opened(wrote, onScreen: false)));
+        Assert.Equal("quoted mail", Plain(wrote).NotShownIn(Opened(wrote, onScreen: true)));
+        Assert.Null(Plain("Mine, if 5 > 3\r\n").NotShownIn(Opened("Mine, if 5 > 3\r\n", onScreen: false)));
+        Assert.Null(Plain("Mine\r\n> " + Quote).NotShownIn(Opened("Mine\r\n> " + Quote, onScreen: false)));
+
         // Inside a mail that Outlook quotes itself it is that mail's own.
         Assert.Null(Stored("<p><a name=\"_MailOriginal\">From</a></p>" + quoted).NotShownIn(Opened("Mine\r\n" + Quote, onScreen: false)));
     }
@@ -239,6 +247,47 @@ public sealed class DraftAsOpenedTests
         Assert.Equal(new[] { "text", "signature" }, Html(asked, "<body><p>Bye</p></body>"));
     }
 
+    /// <summary>
+    /// An update writes at the places it read before, one call after the other, and a person who types in the draft's window
+    /// meanwhile moves them: the signature's mark came back a few letters off, and the next edit took those out of it. Such an
+    /// update is taken back, the keys that came in the middle of it too, so that the draft is what it was.
+    /// </summary>
+    [Fact]
+    public void AnUpdateThePersonTypedInTheMiddleOf_IsTakenBack_AndNoneMovesTheSignaturesMark()
+    {
+        List<int> refused = new();
+        for (int change = 1; change <= 6; change++)
+        {
+            FakeWordDocument document = FakeWordDocument.Draft("Dear all,|Bye|", "J. Voorbeeld|Voorbeeld B.V.|", "From: A. Sender|The question|");
+            DraftAsOpened opened = DraftAsOpened.Read(document, onScreen: true);
+            string before = document.Everything;
+            document.CountFrom();
+            document.TypedMeanwhile = (change, 0, "typed");
+
+            (string? error, _, _, _) = OutlookComSession.AsOneStep(
+                document, opened, signatureStays: true,
+                () => (ComposeDocument.WriteDraftText(document, "New", DraftTextLayout.LineBreaks, true).Error, false, false, DraftWriteReport.Nothing),
+                out bool takenBack);
+
+            DraftAsOpened now = DraftAsOpened.Read(document, onScreen: true);
+            Assert.Equal((opened.Signature, opened.Quote), (now.Signature, now.Quote));
+            if (error != null)
+            {
+                Assert.Contains("the user typed", error, StringComparison.Ordinal);
+                Assert.True(takenBack);
+                Assert.Equal(before, document.Everything);
+                refused.Add(change);
+            }
+            else
+            {
+                Assert.Contains("New", now.Text, StringComparison.Ordinal);
+            }
+        }
+
+        Assert.Contains(1, refused);
+        Assert.True(refused.Count < 6, "an update nobody typed in was refused");
+    }
+
     /// <summary>What <c>update_draft</c> does with a document, and what it then looks for in the saved draft.</summary>
     private static (DraftExpectation Asked, DraftWriteReport Report) Rewrite(
         FakeWordDocument document, string storedHtml, string? newText, bool onScreen = false, string? remove = null)
@@ -263,7 +312,7 @@ public sealed class DraftAsOpenedTests
     {
         FakeWordDocument document = FakeWordDocument.Draft(text[..^2].Replace("\r\n", "|", StringComparison.Ordinal)); // its last line end is Word's own
         _ = UnmarkedQuote.MarkFromItsHeader(document);
-        _ = UnmarkedSignature.Mark(document, Signatures);
+        _ = UnmarkedSignature.Mark(document, () => Signatures);
         return DraftAsOpened.Read(document, onScreen);
     }
 }

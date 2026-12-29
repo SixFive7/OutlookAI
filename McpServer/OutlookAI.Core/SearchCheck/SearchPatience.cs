@@ -39,7 +39,8 @@ namespace OutlookAI.Core.SearchCheck
     /// How long one search goes on waiting for what comes by itself (the maintainer, 2026-12-28: no "ask again in N seconds" for that). Each thing
     /// has the time it is known to take: a look at a folder until it is done, a mail that is read again <see cref="MailsReadAgain.Time"/>, and what
     /// Windows Search has to hear of <see cref="DifferenceWatch.AnnouncementTime"/>. After each pause the whole search is done anew, so that an
-    /// answer stands for the moment it is given. For one search; the caller does the waiting.
+    /// answer stands for the moment it is given. Every one of these ends, whatever takes turns with what: a mailbox in which something comes and goes all
+    /// day does not keep a search. For one search; the caller does the waiting.
     /// </summary>
     internal sealed class SearchPatience
     {
@@ -62,9 +63,18 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         private const int LooksAtAFolder = 2;
 
+        /// <summary>
+        /// The time of two readings: a mail that is read again beside one that was asked for before has its own, and what is missing after that is in
+        /// a mailbox in which Windows Search passes over mail all the time.
+        /// </summary>
+        private static readonly TimeSpan ReadingsAgain = TimeSpan.FromTicks(2 * MailsReadAgain.Time.Ticks);
+
         private readonly Dictionary<string, HashSet<int>> _looks = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
-        private DateTime? _changesUntil;
-        private DateTime? _takenInUntil;
+
+        /// <summary>For a change and for what Windows Search takes in together: a mail that comes in is the one and then the other, and so is the next.</summary>
+        private DateTime? _until;
+        private DateTime? _readAgainUntil;
+        private DateTime? _takingInSince;
         private long _toTakeInAtFirst;
 
         /// <summary>
@@ -83,13 +93,9 @@ namespace OutlookAI.Core.SearchCheck
                 taken.Add(look.Number);
             }
 
-            // Where only something else is waited for, what changes after that has its time anew.
-            if (!waits.Any(IsChange))
-            {
-                _changesUntil = null;
-            }
-
+            // Where only a look or a reading is waited for, what changes after that has its time anew.
             List<long> toTakeIn = waits.Select(w => w.ToTakeIn).OfType<long>().ToList();
+            _until = toTakeIn.Count > 0 || waits.Any(IsChange) ? _until ?? nowUtc + DifferenceWatch.AnnouncementTime : (DateTime?)null;
             TimeSpan takingIn = TimeToTakeIn(toTakeIn.Count == 0 ? (long?)null : toTakeIn.Sum(), nowUtc);
             TimeSpan pause = Longer(ShortestPause, nowUtc - beganUtc);
             TimeSpan? next = null;
@@ -121,11 +127,16 @@ namespace OutlookAI.Core.SearchCheck
         {
             if (IsChange(wait))
             {
-                _changesUntil ??= nowUtc + DifferenceWatch.AnnouncementTime;
-                return _changesUntil.Value - nowUtc;
+                return _until!.Value - nowUtc;
             }
 
-            return wait.Look == null ? wait.ReadAgain!.Value : TimeSpan.FromSeconds(wait.Look.Seconds);
+            if (wait.Look != null)
+            {
+                return TimeSpan.FromSeconds(wait.Look.Seconds);
+            }
+
+            _readAgainUntil ??= nowUtc + ReadingsAgain;
+            return Shorter(wait.ReadAgain!.Value, _readAgainUntil.Value - nowUtc);
         }
 
         /// <summary>For the <paramref name="mails"/> of all mailboxes together; null when Windows Search has none to take in.</summary>
@@ -133,18 +144,18 @@ namespace OutlookAI.Core.SearchCheck
         {
             if (mails == null)
             {
-                _takenInUntil = null;
+                _takingInSince = null;
                 return TimeSpan.Zero;
             }
 
-            if (_takenInUntil == null)
+            if (_takingInSince == null)
             {
-                _takenInUntil = nowUtc + DifferenceWatch.AnnouncementTime;
+                _takingInSince = nowUtc;
                 _toTakeInAtFirst = mails.Value;
             }
 
-            TimeSpan left = _takenInUntil.Value - nowUtc;
-            double seconds = (DifferenceWatch.AnnouncementTime - left).TotalSeconds;
+            TimeSpan left = _until!.Value - nowUtc;
+            double seconds = (nowUtc - _takingInSince.Value).TotalSeconds;
             double cameIn = _toTakeInAtFirst - mails.Value;
             return seconds <= 0 || mails <= FewMails || mails.Value * seconds <= cameIn * left.TotalSeconds ? left : TimeSpan.Zero;
         }

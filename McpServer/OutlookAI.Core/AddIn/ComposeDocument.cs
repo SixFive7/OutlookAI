@@ -112,7 +112,7 @@ namespace OutlookAI.Core.AddIn
         public static string ReadDraftText(object document)
         {
             int draftEnd = FindDraftEnd(document);
-            DraftLook look = DraftLook.At(document, draftEnd);
+            DraftLook look = DraftLook.At(document, draftEnd, links: true);
             if (look.Failure != null)
             {
                 throw new InvalidOperationException(LookRefusal(look.Failure, string.Empty) + ".");
@@ -387,8 +387,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Puts a signature in as <see cref="ApplySignature"/> does and embeds its pictures
-        /// (<see cref="EmbedLinkedPictures"/>), as one undo step. One that fails halfway is taken back, so that the draft
+        /// Puts a signature in as <see cref="ApplySignature"/> does and embeds its pictures, and no others
+        /// (<see cref="EmbedLinkedPictures(object)"/>), as one undo step. One that fails halfway is taken back, so that the draft
         /// keeps the signature it had; <paramref name="partlyChanged"/> says when that did not work.
         /// </summary>
         public static (bool Applied, string? Error) ApplySignatureAsOneStep(
@@ -415,7 +415,9 @@ namespace OutlookAI.Core.AddIn
                         return error ?? "SignatureInsertFailed";
                     }
 
-                    _ = EmbedLinkedPictures(document);
+                    // The rest of the draft is as the person left it, his own linked pictures too.
+                    (int start, int end) = BookmarkSpan(bookmarks!, SignatureBookmark);
+                    _ = EmbedLinkedPictures(document, start, end);
                     return null;
                 });
                 applied = outcome.Error == null;
@@ -503,8 +505,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Turns every LINKED picture in the compose document into an EMBEDDED one, and
-        /// returns how many it converted. Best-effort by design: a failure here must never
+        /// Turns every LINKED picture above the quoted mail into an EMBEDDED one, and
+        /// returns how many it converted. Never one in the quoted mail: that is another
+        /// person's, it keeps the address it came with, and what a mail links to on the web
+        /// is not fetched for it. Best-effort by design: a failure here must never
         /// fail a composition, so every COM problem is swallowed and simply not counted.
         /// <para>
         /// ⚠ THE MECHANISM THIS EXISTS FOR (live-measured, D47). Word's
@@ -527,12 +531,35 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static int EmbedLinkedPictures(object document)
         {
+            object? bookmarks = null;
+            try
+            {
+                bookmarks = ((dynamic)document).Bookmarks;
+                ((dynamic)bookmarks!).ShowHidden = true;
+                return EmbedLinkedPictures(document, 0, (bool)((dynamic)bookmarks!).Exists(OriginalBookmark)
+                    ? BookmarkSpan(bookmarks!, OriginalBookmark).Start
+                    : GetDocumentEnd(document));
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return 0;
+            }
+            finally
+            {
+                ComObjects.Release(bookmarks);
+            }
+        }
+
+        private static int EmbedLinkedPictures(object document, int start, int end)
+        {
             dynamic doc = document;
             int embedded = 0;
+            object? range = null;
             object? shapes = null;
             try
             {
-                shapes = doc.InlineShapes;
+                range = doc.Range(start, end);
+                shapes = ((dynamic)range!).InlineShapes;
                 dynamic collection = (dynamic)shapes!;
                 int count = (int)collection.Count;
                 for (int i = 1; i <= count; i++)
@@ -571,6 +598,7 @@ namespace OutlookAI.Core.AddIn
             finally
             {
                 ComObjects.Release(shapes);
+                ComObjects.Release(range);
             }
 
             return embedded;
@@ -664,7 +692,7 @@ namespace OutlookAI.Core.AddIn
             try
             {
                 bookmarks = ((dynamic)document).Bookmarks;
-                return Refusal(document, FindBoundary(document, bookmarks!, true), options, out _, out _);
+                return Refusal(document, FindBoundary(document, bookmarks!, true), options, links: true, out _, out _);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex) || ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -689,10 +717,10 @@ namespace OutlookAI.Core.AddIn
         /// what it holds and <paramref name="going"/> the numbers of what the write takes out.
         /// </summary>
         private static string? Refusal(
-            object document, DraftBoundary boundary, DraftWriteOptions options, out DraftLook look, out HashSet<int> going)
+            object document, DraftBoundary boundary, DraftWriteOptions options, bool links, out DraftLook look, out HashSet<int> going)
         {
             going = new HashSet<int>();
-            look = DraftLook.At(document, boundary.RegionEnd);
+            look = DraftLook.At(document, boundary.RegionEnd, links);
             if (look.Failure != null)
             {
                 return LookRefusal(look.Failure, ", so nothing was written");
@@ -730,15 +758,16 @@ namespace OutlookAI.Core.AddIn
             {
                 bookmarks = ((dynamic)document).Bookmarks;
                 DraftBoundary boundary = FindBoundary(document, bookmarks!, replaceToEndWhenNoBoundary);
-                string? refusal = Refusal(document, boundary, options, out DraftLook look, out HashSet<int> going);
+                bool byLine = text != null && layout == DraftTextLayout.Paragraphs;
+                string? refusal = Refusal(document, boundary, options, links: byLine, out DraftLook look, out HashSet<int> going);
                 if (refusal != null)
                 {
                     return (false, refusal);
                 }
 
                 string TextOf(DraftObject o) => RangeText(document, o.Start, o.End);
-                if (text != null && layout == DraftTextLayout.Paragraphs && going.Count == 0 && !options.StartsOver
-                    && DraftRewrite.Repeats(document, 0, boundary.RegionEnd, text, look.Objects))
+                if (byLine && going.Count == 0 && !options.StartsOver
+                    && DraftRewrite.Repeats(document, 0, boundary.RegionEnd, text!, look.Objects))
                 {
                     // Nothing is touched, not even the signature's marker: there would be an "Undo AI edit" that undoes nothing.
                     report = new DraftWriteReport(
@@ -880,7 +909,7 @@ namespace OutlookAI.Core.AddIn
             bool clears = byLine && options.StartsOver && going.Count == objects.Count;
             int emptyLines = clears && hasBoundary ? EmptyLinesAtTheEnd(document, boundary.RegionEnd, objects) : 0;
             List<DraftObject> staying = TakeOut(
-                document, objects, going, 0, boundary.RegionEnd, selected: false, out int insertAt, out int shapesRemoved);
+                document, objects, going, 0, boundary.RegionEnd, selected: false, links: byLine, out int insertAt, out int shapesRemoved);
 
             // The DRAFT region [0, boundary) is REPLACED, so the body starts at the top instead of
             // below a template's blank paragraphs.
@@ -1011,7 +1040,7 @@ namespace OutlookAI.Core.AddIn
             }
 
             IReadOnlyList<DraftObject> objectsNow = staying.Count > 0
-                ? DraftObjectScan.Find(document, 0, writtenEnd, selected: false)
+                ? DraftObjectScan.Find(document, 0, writtenEnd, selected: false, links: byLine)
                 : staying;
             if (text != null && layout == DraftTextLayout.LineBreaks && boundary.Marker == SignatureBookmark)
             {
@@ -1108,7 +1137,7 @@ namespace OutlookAI.Core.AddIn
         /// it. <paramref name="left"/> is where the region then ends.
         /// </summary>
         internal static List<DraftObject> TakeOut(
-            object document, IReadOnlyList<DraftObject> objects, HashSet<int> going, int start, int end, bool selected,
+            object document, IReadOnlyList<DraftObject> objects, HashSet<int> going, int start, int end, bool selected, bool links,
             out int left, out int shapesRemoved)
         {
             left = end;
@@ -1126,7 +1155,7 @@ namespace OutlookAI.Core.AddIn
             }
 
             left = end + (GetDocumentEnd(document) - documentEnd);
-            IReadOnlyList<DraftObject> now = DraftObjectScan.Find(document, start, left, selected);
+            IReadOnlyList<DraftObject> now = DraftObjectScan.Find(document, start, left, selected, links);
             if (now.Count != staying.Count)
             {
                 throw new DraftWriteException("taking an object out of the draft changed the others in it");

@@ -47,7 +47,7 @@ namespace OutlookAI.Core.Services
         /// is the one OutlookAI Settings writes. A policy comes before it, so a report that passed a policy over would call a
         /// machine tuned whose organization has turned local search off.
         /// </summary>
-        public static readonly OfficeSettingKeys OutlookSearchKeys = OfficeSettingKeys.OutlookSearch(OutlookProfileRegistry.OfficeVersion);
+        public static readonly OfficeSettingKeys OutlookSearchKeys = OfficeSettingKeys.OutlookSearch();
 
         /// <summary>uiSearchBackend value: Outlook UI search queries the local SystemIndex - the same corpus agent search uses.</summary>
         public const string UiSearchBackendLocal = "local";
@@ -407,57 +407,18 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        // ===== Office major version =====
-        // Not the same fact as TryGetOutlookVersion above, and the two are worth telling apart.
-        // That one is the installed BUILD (OUTLOOK.EXE's file version, e.g. 16.0.14332.20255);
-        // this one is the registry HIVE MAJOR - which Software\Microsoft\Office\<major>\ subtree
-        // every registry-backed answer in this server is read out of. The server used to assume
-        // 16.0 for all of them, so a 15.0 or 17.0 machine got empty accounts, empty signature
-        // defaults and a default-looking search setting, with nothing anywhere saying why.
-
         /// <summary>
-        /// The Office major this machine has, or null when NONE of the supported majors is
-        /// registered. Detected once per process (see
-        /// <see cref="OutlookProfileRegistry.DetectedOfficeVersion"/>); never throws.
+        /// The <c>problems</c> line for an Outlook older than OutlookAI supports, by the version its own program carries; null for
+        /// one it supports, and when the version could not be read. Outlook 2013 keeps its accounts, signatures and settings where
+        /// nothing here looks, so the answers about them would come back empty without a word.
         /// </summary>
-        public static string? DetectedOfficeVersion()
+        public static string? UnsupportedOutlook(string? version)
         {
-            try
-            {
-                return OutlookProfileRegistry.DetectedOfficeVersion;
-            }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
-            {
-                return null;
-            }
+            return Version.TryParse(version, out Version? read) && read < new Version(OfficeSettingKeys.OfficeVersion)
+                ? "OutlookAI does not support this Outlook, version " + version + ": Outlook 2016 (16.0) is the oldest it supports. What "
+                    + "OutlookAI says about accounts, signatures and Outlook's settings can be empty or wrong."
+                : null;
         }
-
-        /// <summary>
-        /// The same detection driven by a caller-supplied "does this HKCU key exist?" predicate
-        /// (pure, T1-tested exactly the way <see cref="ReadTuningState"/> is). This machine has a
-        /// single Office version installed, so the 15.0, 17.0 and nothing-found branches have no
-        /// other way of being exercised without a second Outlook.
-        /// </summary>
-        public static string? DetectOfficeVersion(Func<string, bool> outlookKeyExists)
-        {
-            return OutlookProfileRegistry.DetectOfficeVersion(outlookKeyExists);
-        }
-
-        /// <summary>
-        /// The <c>problems</c> line for a machine where none of the supported Office majors is
-        /// registered. Assembled from the supported list and the hive actually being read, so it
-        /// cannot go stale when a version is added, and it says the one thing this tool exists to
-        /// say: the empty answers are not a broken profile, they are the wrong hive.
-        /// </summary>
-        public static readonly string NoOfficeVersionProblem =
-            "No supported Office version is registered on this machine: none of "
-            + string.Join(", ", OutlookProfileRegistry.SupportedOfficeVersions)
-            + @" has an HKCU\Software\Microsoft\Office\<version>\Outlook key. Everything this server reads from "
-            + "the registry (accounts, per-account signature defaults, the Outlook search settings reported here) "
-            + "is therefore being read from " + OutlookProfileRegistry.OutlookRootKeyPath + " as a fallback and can "
-            + "come back EMPTY even though Outlook itself is working. If this Outlook is newer than the versions "
-            + "listed above, this product needs that version added; otherwise Outlook has not written its profile "
-            + "key yet, which a normal Outlook start fixes.";
 
         // ===== The registration in the AI apps =====
 

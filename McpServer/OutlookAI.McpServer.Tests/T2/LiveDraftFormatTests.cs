@@ -46,6 +46,7 @@ public sealed class LiveDraftFormatTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void AnAnswersFormat_BecomesOutlooksOwn_AndWhatItRepeatsKeepsWhatItHad()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -113,6 +114,7 @@ public sealed class LiveDraftFormatTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void AnEmptyLineAboveATable_AndWhatStandsBehindShiftEnter_StayAsTheyWere()
     {
         const string Html = "<p>Dear all,</p><table border=\"1\"><tr><td>a</td><td>b</td></tr></table><p>Mail anna@example.com on Monday</p>"

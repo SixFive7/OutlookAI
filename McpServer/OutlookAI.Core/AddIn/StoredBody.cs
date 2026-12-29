@@ -1,9 +1,7 @@
 using System;
-using System.Net;
 using System.Text;
-using OutlookAI.Core.AddIn;
 
-namespace OutlookAI.Core.Com
+namespace OutlookAI.Core.AddIn
 {
     /// <summary>A stored HTML body, cut at the first of Outlook's two markers.</summary>
     internal sealed class StoredBody
@@ -70,7 +68,7 @@ namespace OutlookAI.Core.Com
                     int next = html.IndexOf('<', at);
                     int end = next < 0 ? html.Length : next;
                     StringBuilder kept = signature || quote ? after : before;
-                    foreach (char c in WebUtility.HtmlDecode(html.Substring(at, end - at)))
+                    foreach (char c in HtmlToText.DecodeEntities(html.Substring(at, end - at)))
                     {
                         DraftCharacters.Append(kept, c);
                     }

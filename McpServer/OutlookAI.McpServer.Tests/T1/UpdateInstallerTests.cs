@@ -42,8 +42,8 @@ public sealed class UpdateInstallerTests : IDisposable
 
     public UpdateInstallerTests()
     {
-        // The apostrophe is one a user's folder can have.
-        _folder = Path.Combine(Path.GetTempPath(), "OutlookAI-UpdateInstallerTests-" + _id, "O'Brien");
+        // Apostrophes that a user's folder can have: PowerShell takes the typographic ones for the same character.
+        _folder = Path.Combine(Path.GetTempPath(), "OutlookAI-UpdateInstallerTests-" + _id, "O'Brien \u2018a\u2019 \u201Ab\u201B");
         Directory.CreateDirectory(_folder);
         _installer = Path.Combine(_folder, UpdateInstaller.NewName());
         _outlook = Path.Combine(_folder, "o" + _id + ".exe");
@@ -75,7 +75,7 @@ public sealed class UpdateInstallerTests : IDisposable
     /// <summary>The script as the updater starts it, after one line that says Windows PowerShell has come up.</summary>
     private Process StartScript()
     {
-        string script = "Set-Content -LiteralPath '" + Up.Replace("'", "''", StringComparison.Ordinal) + "' -Value ''\n" + UpdateInstaller.Script(_installer, Path.GetFileNameWithoutExtension(_outlook), @"HKCU:\" + Key, MutexName);
+        string script = "Set-Content -LiteralPath '" + Regex.Replace(Up, "['\u2018-\u201B]", "$0$0") + "' -Value ''\n" + UpdateInstaller.Script(_installer, Path.GetFileNameWithoutExtension(_outlook), @"HKCU:\" + Key, MutexName);
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
             "-WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)))
         {
@@ -174,6 +174,24 @@ public sealed class UpdateInstallerTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// An update that was refused left its installer, and the next one is made from it: with a program in the way that is
+    /// always open, every start of Outlook downloaded the same 48 MB. Inno Setup fills the version up with spaces.
+    /// </summary>
+    [Fact]
+    public void TheInstallerThatARefusedUpdateLeftIsTakenForItsOwnReleaseAlone()
+    {
+        string source = Path.Combine(_folder, "versioned.cs");
+        string kept = Path.Combine(_folder, "Setup.update.exe");
+        File.WriteAllText(source, "[assembly: System.Reflection.AssemblyInformationalVersion(\"3.2.0.1900          \")] class P { static void Main() { } }");
+        ClaudeCliStandIn.Compile(source, kept);
+
+        Assert.True(UpdateInstaller.Installs(kept, new Version(3, 2, 0, 1900)));
+        Assert.False(UpdateInstaller.Installs(kept, new Version(3, 2, 0, 1901)));
+        Assert.False(UpdateInstaller.Installs(source, new Version(3, 2, 0, 1900)), "a file without a version");
+        Assert.False(UpdateInstaller.Installs(kept + ".gone", new Version(3, 2, 0, 1900)));
+    }
+
     /// <summary>The add-in is built only on the maintainer's workstation, so its half is read from its source.</summary>
     [Fact]
     public void TheUpdaterDownloadsUnderThatName_RunsThatScript_AndShowsTheReleasesOwnNumber()
@@ -182,8 +200,12 @@ public sealed class UpdateInstallerTests : IDisposable
         string Body(string member) => SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", "Services/UpdateService.cs"));
         string check = Body("private static async Task CheckForUpdateAsync(");
         string remove = Body("private static void RemoveEarlierDownloads(");
+        string refused = Body("private static bool CopyRefusedInstaller(");
 
         Assert.Matches(@"RemoveEarlierDownloads\(\);\s+tempPath = Path\.Combine\(Path\.GetTempPath\(\), UpdateInstaller\.NewName\(\)\);", check);
+        // Not whole, or changed since: then it is a download after all.
+        Assert.Matches(@"if \(!CopyRefusedInstaller\(rv, tempPath\)\)\s*\{\s*using \(var downloadCts", check);
+        Assert.Matches(@"File\.Copy\(UpdateInstaller\.RefusedCopy, target\);\s+return InstallerSignature\.Refusal\(target, ExpectedCertThumbprint\)\.Length == 0;", refused);
         Assert.Contains("Encoding.Unicode.GetBytes(UpdateInstaller.Script(tempPath))", check, StringComparison.Ordinal);
         Assert.Matches(@"if \(!UpdateInstaller\.IsName\(Path\.GetFileName\(file\)\)\)\s+continue;\s+try \{ File\.Delete\(file\); \}", remove);
         // remoteVersion has a 0 for the fourth part, so "v3.2.0.0 ready" named no release there is.

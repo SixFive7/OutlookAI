@@ -157,6 +157,8 @@ public sealed class HtmlToTextTests
     [InlineData("&#x41;", "A")]
     [InlineData("&#X41;", "A")]
     [InlineData("&#x1F600;", "\U0001F600")]
+    [InlineData("&#x0000001F600;", "\U0001F600")]
+    [InlineData("&#0000000000000000000000000065;", "A")]
     public void ANumericEntity_OfDigitsAlone_IsDecoded(string entity, string decoded)
     {
         Assert.Equal("x" + decoded + "y", HtmlToText.Convert("x" + entity + "y"));

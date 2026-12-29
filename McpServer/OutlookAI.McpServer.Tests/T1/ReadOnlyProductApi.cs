@@ -86,6 +86,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.IndexSearch.IndexSearchResult"] = Data,
         ["OutlookAI.Core.IndexSearch.IndexStalenessReport"] = Data,
         ["OutlookAI.Core.IndexSearch.SearchWords"] = Data,
+        ["OutlookAI.Core.IndexSearch.StoreIndexMatcher"] = Data,
         ["OutlookAI.Core.IndexSearch.StoreScopeInfo"] = Data,
         ["OutlookAI.Core.IndexSearch.WsSqlBuilder"] = Data,
         ["OutlookAI.Core.Mapi.MapiItemUrl"] = Data,
@@ -117,6 +118,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Services.StoreStaleness"] = Data,
         ["OutlookAI.Core.Services.StoreView"] = Data,
         ["OutlookAI.Core.Services.SweepInfo"] = Data,
+        ["OutlookAI.Core.Services.ThreadLiveInfo"] = Data,
         ["OutlookAI.Core.Services.ThreadOutcome"] = Data,
         ["OutlookAI.Core.Services.TuningHealthView"] = Data,
 
@@ -129,6 +131,18 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.SearchCheck.MissingMailView"] = Data,
         ["OutlookAI.Core.SearchCheck.SearchCheckScope"] = Data,
         ["OutlookAI.Core.SearchCheck.NewMailRead"] = Data,
+
+        // Why a search or a thread was refused, and its words (question 260): what every live search reads before it asks again.
+        ["OutlookAI.Core.SearchCheck.SearchRefusedException"] = Data,
+        ["OutlookAI.Core.SearchCheck.SearchRefusal"] = Data,
+        ["OutlookAI.Core.SearchCheck.SearchRefusalTexts"] = Data,
+
+        // How many items a folder has, in Outlook and on its server, as the search check counts them.
+        ["OutlookAI.Core.Com.ComFolderCounts"] = Data,
+        ["OutlookAI.Core.Com.ComFolderCount"] = Data,
+        ["OutlookAI.Core.Com.ComServerQuestion"] = Data,
+        ["OutlookAI.Core.Com.ComServerFolders"] = Data,
+        ["OutlookAI.Core.Com.ComServerFolder"] = Data,
 
         // The corpus freshness check the Phase-1 fixture runs (LiveCorpusFreshness): parses a manifest
         // file and plans against it. Planning only - the corpus tool's write commands live elsewhere.
@@ -179,6 +193,13 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.IOutlookSession.TryDescribeFolder"] =
             "opens one folder by its entry id (GetFolderFromID) and describes it - the store the Exchange VM's stdio gate "
             + "checks a create_folder parent against; GetFolderFromID creates nothing (Q131-Q136)",
+        ["OutlookAI.Core.Com.IOutlookSession.CountFolders"] = "reads each folder's number of items, as the search check does (question 260)",
+        ["OutlookAI.Core.Com.IOutlookSession.CountFoldersOnServer"] =
+            "asks a mailbox's server for its folders and their numbers of items, over a MAPI session of its own; it opens no mail",
+        ["OutlookAI.ComHost.Client.RemoteComGateway..ctor"] = "builds the gateway to the helper process, which starts when an operation runs",
+        ["OutlookAI.ComHost.Client.RemoteComGateway.Run"] = "runs what the caller hands it in the helper; what that calls is judged by itself",
+        ["OutlookAI.ComHost.Client.RemoteComGateway.get_ChildProcessId"] = "names the helper process",
+        ["OutlookAI.ComHost.Client.RemoteComGateway.Dispose"] = "ends the helper process",
         ["OutlookAI.Core.Com.IOutlookSession.ListContactFolders"] = "walks the folder trees for the contacts folders and counts their items",
         ["OutlookAI.Core.Com.OutlookComSession.ListContactFolders"] = "walks the folder trees for the contacts folders and counts their items",
         ["OutlookAI.Core.Com.IOutlookSession.TryDescribeContactFolder"] = "opens one contacts folder by its entry id and describes it",
@@ -197,6 +218,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Services.MailService.Health"] = "the outlook_health tool: reads state; its audit check opens the log for append and writes nothing",
         ["OutlookAI.Core.Services.MailService.CheckSearch"] =
             "the search check: counts items per folder in Outlook and in the index and asks Windows Search for its state (question 260)",
+        ["OutlookAI.Core.Services.MailService.StoreIdOf"] = "gives a mailbox's id in the form the tools use; it asks nobody",
         ["OutlookAI.Core.Services.MailService.NewMailOf"] = "turns a sweep already made into arrival times per folder, for the search check",
         ["OutlookAI.Core.Services.MailService.FindMissingMails"] =
             "the search check's lookup: reads one folder's table and the index's rows of that folder, and pairs them (question 260)",
@@ -262,11 +284,17 @@ internal static class ReadOnlyProductApi
 
         // The mailboxes left out of searches (question 270, 2026-12-28): OutlookAI's own list, under
         // HKCU\Software\OutlookAI\Search\LeftOut. A search that finds one of them complete again takes its mark away, so that
-        // the mailbox takes part from then on and one server says so. Only the taking back is let through, and only there:
-        // leaving a mailbox out is a finding on every path.
-        ["OutlookAI.Core.Services.MailService.Answer|ILeftOutMailboxes.TakeBack"] =
+        // the mailbox takes part from then on and one server says so. That does write, and it is what the person said yes to:
+        // left out until it can be searched again. A mark stands only where fix_search made one, and a machine whose profile
+        // refuses writes refuses fix_search too, so a search there finds none and changes nothing
+        // (SearchAnswerOrRefusalTests.WhereNoMailboxIsLeftOut_NoSearchChangesTheList). Only the taking back is let through, and
+        // only in these two places: leaving a mailbox out is a finding on every path.
+        ["OutlookAI.Core.Services.MailService.GoThrough|ILeftOutMailboxes.TakeBack"] =
             "takes OutlookAI's own mark away that a mailbox is left out of searches, once a search finds every mail of it; the "
             + "mark is OutlookAI's, and no mail, no folder and no Outlook setting is touched",
+        ["OutlookAI.Core.Services.MailService.ForgetPlacesThatOpen|ILeftOutMailboxes.TakeBack"] =
+            "takes the same mark away of a mailbox that did not open and was known by its place in the profile alone, once one "
+            + "that opens stands there",
 
         // How long the accounts keep their mail (question 260, 2026-12-28): OutlookAI's own notes, under
         // HKCU\Software\OutlookAI\Search\OfflinePeriods. A search that sees a shorter period than All notes which Outlook runs, so that

@@ -351,8 +351,9 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         bool includeSubfolders = true,
         IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
         int timeBudgetMs = 0,
-        string? folderEntryId = null)
-        => _inner.SweepFoldersNewerThan(sinceUtc, perFolderCap, includeBodies, onlyStore, includeSubfolders, perStoreSinceUtc, timeBudgetMs, folderEntryId);
+        string? folderEntryId = null,
+        IReadOnlyCollection<string>? leaveOut = null)
+        => _inner.SweepFoldersNewerThan(sinceUtc, perFolderCap, includeBodies, onlyStore, includeSubfolders, perStoreSinceUtc, timeBudgetMs, folderEntryId, leaveOut);
 
     /// <inheritdoc/>
     public ComItemDetail? TryReadItem(string entryIdHex, string? storeId, bool includeHeaders, bool includeBody, out string? error, bool includeHtml = false)
@@ -415,7 +416,10 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         => _inner.CountFolders(storeEntryId, storePosition, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs);
 
     /// <inheritdoc/>
-    public IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComServerQuestion> mailboxes, int timeLimitMs)
+    public IReadOnlyList<ComFolderCounts?> CountMailboxes(IReadOnlyList<ComMailboxToCount> mailboxes, int maxFolders, int timeLimitMs)
+        => _inner.CountMailboxes(mailboxes, maxFolders, timeLimitMs);
+
+    public IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComMailboxToCount> mailboxes, int timeLimitMs)
         => _inner.CountFoldersOnServer(mailboxes, timeLimitMs);
 
     /// <inheritdoc/>
@@ -470,7 +474,7 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
 
     /// <inheritdoc/>
     public ComContact? TryMoveContact(
-        string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? error)
+        string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error)
     {
         RefuseContact(entryIdHex, storeId, null, "move a contact");
         if (targetFolderEntryId != null)
@@ -478,15 +482,15 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
             RefuseFolderOutsideTheHub(targetFolderEntryId, ContactFolderRule);
         }
 
-        return _inner.TryMoveContact(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out error);
+        return _inner.TryMoveContact(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out savedEntryId, out error);
     }
 
     /// <inheritdoc/>
-    public ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? error)
+    public ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? savedEntryId, out string? error)
     {
         // The file is a copy this session made, and it copies this run's own contacts alone.
         RefuseFolderOutsideTheHub(folderEntryId, ContactFolderRule);
-        return _inner.TryRestoreContact(messageFile, folderEntryId, out error);
+        return _inner.TryRestoreContact(messageFile, folderEntryId, out savedEntryId, out error);
     }
 
     /// <inheritdoc/>
@@ -631,6 +635,13 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     {
         RefuseItem(entryIdHex, storeId, "discard_draft", addressesMail: false);
         return _inner.TryDiscardDraft(entryIdHex, storeId, out error);
+    }
+
+    /// <inheritdoc/>
+    public bool TrySaveOpenDraft(string entryIdHex, string? storeId, out string? error)
+    {
+        RefuseItem(entryIdHex, storeId, "send", addressesMail: false);
+        return _inner.TrySaveOpenDraft(entryIdHex, storeId, out error);
     }
 
     /// <inheritdoc/>
