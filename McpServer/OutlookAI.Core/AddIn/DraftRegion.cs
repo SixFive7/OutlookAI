@@ -315,7 +315,7 @@ namespace OutlookAI.Core.AddIn
                     continue;
                 }
 
-                if (from < at || to > end || result.Length == 0 || result.Length != to - 1 - resultStart || result.IndexOfAny(NoWordOfALine) >= 0
+                if (from < at || to > end || !IsWordsOfALine(result, resultStart, to)
                     || !AddCharacters(TextWithCodes(document, at, from), at, from, glyphs))
                 {
                     return false;
@@ -341,6 +341,20 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>A field over more than one line, and one with another in what it shows.</summary>
         private static readonly char[] NoWordOfALine = { '\r', '\v', '\a', FieldStart, '\u0014', '\u0015' };
+
+        /// <summary>
+        /// Whether the field that ends at <paramref name="to"/> and shows <paramref name="result"/> can be read as words of a line.
+        /// </summary>
+        private static bool IsWordsOfALine(string result, int resultStart, int to) =>
+            result.Length > 0 && result.Length == to - 1 - resultStart && result.IndexOfAny(NoWordOfALine) < 0;
+
+        /// <summary>
+        /// The fields inside <c>[start, end)</c> that cannot be read as words of a line, first to last: a link over two
+        /// paragraphs, one without a word, a table of contents. Each stays as it is, as an object.
+        /// </summary>
+        public static IReadOnlyList<(int Start, int End)> FieldsThatAreNoPartOfALine(object document, int start, int end) =>
+            FieldsIn(document, start, end)
+                .Where(f => f.From >= start && f.To <= end && !IsWordsOfALine(f.Result, f.ResultStart, f.To)).Select(f => (f.From, f.To)).ToList();
 
         private static bool AddCharacters(string text, int start, int end, List<Glyph> glyphs)
         {
@@ -372,7 +386,8 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private static List<(int From, string Code, string Result, int ResultStart, int To)> FieldsIn(object document, int start, int end)
         {
-            List<(int, string, string, int, int)> found = new List<(int, string, string, int, int)>();
+            List<(int From, string Code, string Result, int ResultStart, int To)> found =
+                new List<(int From, string Code, string Result, int ResultStart, int To)>();
             object? range = null;
             object? fields = null;
             try
@@ -410,7 +425,7 @@ namespace OutlookAI.Core.AddIn
                 ComObjects.Release(range);
             }
 
-            return found.OrderBy(f => f.Item1).ToList();
+            return found.OrderBy(f => f.From).ToList();
         }
 
         /// <summary>

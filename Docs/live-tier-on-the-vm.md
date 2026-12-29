@@ -6478,6 +6478,26 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   `OutlookAI-Indexed`, 49 s for 100 calls at the start, 70 s at the end of the first leg, 100 s at the end of the third.
   Taken apart in 4.18: Outlook keeps them, whoever makes the calls.
 
+**The drafts as they are written since 2026-12-29 crashed nothing in 1,552 calls.** Since question 223 a draft is saved and
+opened again before it is written, has no "Message" page while it is written, is read back from the mailbox after its last
+save, and stays in its window when a person has it open (section 4.22). The agent's loop with a signature ran again on that
+code, `e0c1c6c3`, 20 minutes each way, a debugger on every OUTLOOK.EXE, Office LTSC 2024:
+
+| Run | Guest | Beside `-HuntVariant AgentLoop -HuntSignature -HuntUpdateBodyOnly` | The product's calls | Outlook |
+| --- | --- | --- | --- | --- |
+| `20261229-054642-indexed-e0c1c6c348ac` | `OutlookAI-Indexed` | - | 1,051, none failed | no crash |
+| `20261229-054643-unindexed-e0c1c6c348ac` | `OutlookAI-Unindexed` | `-HuntDisplayEach -HuntKeepReplyOpen` | 501, none failed | no crash |
+
+In the second every one of the 167 updates found the reply's window open and left it open, the same window, with no second
+one beside it. At one crash in 79 calls, the rate of the loops with the test's own read, 1,552 calls with none would have a
+chance of about 3 in 10^9; at 95 % the rate is below one crash in 500 calls. They were run because the first live run of
+`LiveDraftAsAskedTests` crashed Outlook once (`20261229-034221-indexed-73b67ff54c3c`), in a `forward_draft` with a signature,
+the fifth draft or update of a test in which somebody types in Outlook. It is this section's crash: Windows' report of it
+has the same module of the same Office build, the same exception at the same offset (`mso40uiwin32client.dll+0x11DA7E`),
+`IsFatal` -1 and no dump. That test looks into no draft, but the one before it, in the same OUTLOOK.EXE by the report's
+process id, had read and changed signed drafts in their windows through Word: this section's read by another program than
+the product. The same test passed on Office LTSC 2021, 18 calls. Since then each test of that class that looks into a
+window leaves the next one another Outlook.
 
 ### 4.16 The VMs' folders - every testbed VM, 2026-11-30
 
@@ -6876,7 +6896,7 @@ it is the same code under another signature.
 | `Update` | the released version installed, started, closed; it updates itself; then the new version, its uninstall and an install after that | the table below |
 | `BrokenUninstall` | after the update, an uninstall ended by force while the settings have their other name, then the candidate's setup | every setting is back under its own name |
 | `FreshInstall` | the candidate double-clicked on a PC that never had OutlookAI and has no AI app, and its uninstall | Settings and the pane say what is not on this PC; the uninstall keeps the settings and takes the rest |
-| `AbortedUpdate` | an update that finds a file of OutlookAI's in use, taken up again at the next Outlook start; a setup by hand with Outlook open; one cancelled and one ended by force while it writes; an uninstall with Outlook open, by hand and silent | every setup that does not finish leaves the version that was there, file for file, and Outlook and the mail server run on it; the uninstaller asks before its first change, and nothing of the program is left after it |
+| `AbortedUpdate` | an update that finds a file of OutlookAI's in use, taken up again at the next Outlook start, and refused there by a mail server that runs as administrator; a setup by hand with Outlook open; one cancelled and one ended by force while it writes, and the person signing out and in again after it, and once more with setup's copy gone; an Outlook opened while OutlookAI's folder is empty; an uninstall with Outlook open, by hand and silent | every setup that does not finish leaves the version that was there, file for file, or Windows makes it good at the sign-in; the second refusal names what is in the way; the add-in that Outlook switched off is on again; the uninstaller asks before its first change, and nothing of the program is left after it |
 | `RuntimeRefused` | the update while Microsoft's .NET runtime cannot be had; after that it can, and Outlook is started again | setup ends; Settings names the missing runtime; the next start brings it, and the mail server works with nobody doing anything |
 | `RuntimeStalls` | the same, while the download stops half-way with its connection open, and Outlook is opened meanwhile | Outlook opens; setup ends within its own limit; that Outlook starts OutlookAI once setup is done, without being closed; then as above |
 
@@ -6932,6 +6952,7 @@ it could not put it there.
 | `20261228-122443` | the same; `PaneOnly` | every check: in a window made low the pane scrolls to its end at 125 and 150 %, the whole error and the version line under it are in sight there, and nothing lies below |
 | `20261228-174024` | `9fc9b807`, v3.2.0.2056, with the repairs of setup, update and uninstall | all five cases, every check but one, and that one was the script's own: it called the five values that go on purpose lost (repaired before the last case, where it held). The uninstaller waited for RegisterAI's file; the Outlook opened beside a stalled setup asked for the runtime itself once setup was done; setup said "19 of 40 MB" above its bar, asked again, and ended 122 s after the bytes stopped; at the next start the runtime was there 1 s after Outlook's window. In the case `Update` the released mail server had answered with an error of Outlook's, which the script took for a connection; in `BrokenUninstall` it was connected |
 | `20261229-033930` | `1293a57b`, v3.2.0.2213: all finished branches of 28 December together, and the removal of the copy of Claude Code's configuration; `Update` and `RuntimeRefused` | the update, 3.6 s after Outlook ended, no setting lost; the copy gone after it; without the runtime the copy still there, and gone at the next start, which brought the runtime 1 s after Outlook's window and registered. Five checks failed by the script's own fault: the pane's error for a Claude Code that is not signed in begins with other words than the script looked for. The pictures show the whole error at 100 and 125 % |
+| `20261229-064616` | `5c8fbff2`, v3.2.0.2213; `NoCertificate` alone | every check: with the certificate in no store of trusted publishers Outlook asks the same question as with it, "Publisher cannot be verified", loads the add-in once Install is chosen, and does not ask again. So setup's message about a certificate it could not add says that |
 
 **What was found.**
 
@@ -6953,6 +6974,9 @@ it could not put it there.
   and a label paints with GDI+, whose lines are higher. Since then the run reads the error from the screen.
 * **On a 1024x768 screen Outlook puts the group behind "..."** at the end of its one-line Home ribbon, as it does with
   any group that has no room; the menu ends with a heading "OutlookAI" and "Settings" under it. The run uses 1920x1080.
+* **Windows refuses to rename a folder that a program runs from**, when that is a .NET program: measured on 2026-12-29
+  with a .NET 11 one, while its single files can be renamed. So a mail server that setup may not stop, because the app that
+  started it runs as administrator, keeps every update out; the second one in a row says so.
 * Outlook that waits at VSTO's question answers UI Automation never, so the guest script reads windows by Windows' own
   list and uses UI Automation for the ribbon alone.
 
@@ -7199,15 +7223,15 @@ run changed a draft in its open window, in an Outlook with a main window and in 
 through the window's own mail was in the stored draft and the window stayed (4 of 4), and one `Undo` took back a text that
 was not saved yet (4 of 4), which is what a failed update does.
 
-**T1.** `UnmarkedQuoteTests`, `UnmarkedSignatureTests`, `RefusedDraftWriteTests`, `DraftAsOpenedTests` and
-`DraftReadBackTests` hold the repairs and the comparison to made-up drafts; `DraftEditTests` holds the loading of Word to
+**T1.** `UnmarkedQuoteTests`, `UnmarkedSignatureTests`, `UnmarkedDraftTests`, `RefusedDraftWriteTests`, `DraftAsOpenedTests`
+and `DraftReadBackTests` hold the repairs and the comparison to made-up drafts; `DraftEditTests` holds the loading of Word to
 stand-ins for Outlook's objects, and the page to the one place that has it; `OpenDraftWindowTests` where an open draft is
 found; `ComposeOnReopenedDraftTests` holds the order
 of the steps in the source. Two things T1 alone holds: a draft whose editor does not show where its quoted mail or
 signature begins, though the stored draft has it, is refused before anything is written (`PartNotInEditor`), which no
 Outlook did in a measurement; and `update_draft`'s answer for a draft that reads back differently.
 
-**Live**, two classes, both for the PST guests alone (`Requires=LocalSignatures`), because they write signatures:
+**Live**, for the PST guests alone where it writes signatures (`Requires=LocalSignatures`):
 
 * `T2/LiveDraftAsAskedTests`, in the lifecycle collection because it ends Outlook:
   * The first draft of each kind - new, reply, reply to all, forward - is the first in a fresh Outlook with no window, with
@@ -7228,6 +7252,11 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
   * A reply begun in the reading pane with the ribbon's own Reply, with a line typed in it and saved as Outlook saves it by
     itself: an update of its text is made in the pane, one `Undo` there takes it back, and an update that is to be shown
     leaves it in the pane too. Closed without saving, the stored draft has both changes.
+  * Letters typed key by key in the text of the draft's own window: `discard_draft` refuses while they are not saved, `send`
+    without a code shows them and says that the person changed the draft, a second one gives the same code, and then the
+    draft may go and its window goes with it.
+  * Six updates of a draft while somebody types a letter every 40 ms in its text: each is made, or refused with the text of
+    before in the window, and the signature stays below it, whole and once.
   * A mail written in Outlook has Outlook's marks in it, over its sender's signature and over what he quoted: replies to
     one and forwards of one, with a signature and without, updated and given another, keep all of it.
   * A reply with another program's mark on the quoted mail keeps that mail: a new text is refused.
@@ -7238,12 +7267,17 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
   table and lists, a change of the signature and its removal; and one made with a file, which an update has to leave.
   Outlook writes a link's address, a list's marks and a file's place into such a text, and none of them may be called a
   fault: the test prints what the draft holds.
+* `T2/LiveSendTests.WhatStandsUnsavedInTheDraftsWindow_IsShown_AndIsWhatGoesOut`: a correction in the window's text is in
+  the preview, a second one makes the first code `draft_changed`, and the mail that arrives has both.
+* `T2/LivePaneTests`, in `LivePaneTests.Unmarked.cs`: beside a reply begun in another mail program the pane refuses before it
+  calls Claude, and beside a saved plain-text reply another signature takes the place of the one that is there.
 
 **The runs.** Not yet.
 
 **What it does not do.** The read-back counts recipients and does not compare them. A reply started in another mail
-program has that program's mark on the quoted mail and not Outlook's, so a new text is refused there; a draft whose
-quoted mail has neither still loses it. The read-back opens the saved draft in Outlook and says nothing about the form in
+program has that program's mark on the quoted mail and not Outlook's, so `update_draft` and the pane refuse a new text there;
+in a draft whose quoted mail has neither - no mark of Outlook on the web, Gmail, Thunderbird or Apple Mail, and in plain text
+no line that begins with ">" - a new text still takes its place. The read-back opens the saved draft in Outlook and says nothing about the form in
 which the mail leaves it.
 
 ## 5. Which tests are in which bucket, and how to find out

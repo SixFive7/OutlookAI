@@ -19,6 +19,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// arrives.</item>
 /// <item>A draft open on screen keeps its code past Outlook's own autosave, three minutes by default, and
 /// no compose window stays open after the send.</item>
+/// <item>What stands unsaved in a draft's open window is saved first, shown in the preview, which says so, and is what goes
+/// out; what changed after the preview needs another one.</item>
 /// <item>A draft discard_draft put in Deleted Items is shown as thrown away, a call with the user's words is
 /// held back once, and the same call sends it (277, decided by the maintainer 2026-12-28).</item>
 /// </list>
@@ -283,6 +285,80 @@ public sealed class LiveSendTests
 
             CleanUpSelfSend();
         }
+    }
+
+    /// <summary>
+    /// The change is made in the window's text and not in its mail, as another program makes one: Outlook counts that as no
+    /// change (<see cref="DraftEdit"/>), and the stored draft holds nothing of it.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "MultipleStores")]
+    [Trait("Requires", "Transport")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void WhatStandsUnsavedInTheDraftsWindow_IsShown_AndIsWhatGoesOut()
+    {
+        int auditBefore = CountAuditLines();
+        string subject = _fixture.TaggedSubject("unsaved-window");
+        Service.GotoFolder(storeId: LiveIds.StoreId(Service, Hub));
+        string? shownEntryId = null;
+        try
+        {
+            DraftOutcome draft = NewDraft(subject, "Text of the draft " + Marker, display: true);
+            shownEntryId = draft.EntryId;
+            Assert.NotNull(LiveDraftChecks.PollForInspector(_fixture.VerifySession, draft.EntryId, present: true, TimeSpan.FromSeconds(30)));
+            Assert.DoesNotContain("had changed this draft", Service.Send(draft.EntryId).Warning ?? string.Empty, StringComparison.Ordinal);
+
+            InTheWindow(draft.EntryId, "First correction. ");
+            SendOutcome preview = Service.Send(draft.EntryId);
+            _output.WriteLine("preview: " + preview.Warning);
+            Assert.Equal("confirmation_required", preview.Status);
+            Assert.StartsWith("First correction. ", preview.Body, StringComparison.Ordinal);
+            Assert.Contains(MailService.UserChangedTheDraft, preview.Warning, StringComparison.Ordinal);
+
+            // Nothing changed since, so the code stays the same, and nothing is said of a change again.
+            SendOutcome again = Service.Send(draft.EntryId);
+            Assert.Equal(preview.ConfirmToken, again.ConfirmToken);
+            Assert.DoesNotContain(MailService.UserChangedTheDraft, again.Warning, StringComparison.Ordinal);
+
+            // Changed after the preview: the old code is not for this text.
+            InTheWindow(draft.EntryId, "Second correction. ");
+            SendRefusedException refused = Assert.Throws<SendRefusedException>(() => Service.Send(draft.EntryId, preview.ConfirmToken));
+            _output.WriteLine("the old code: " + refused.Reason + ": " + refused.Message);
+            Assert.Equal("draft_changed", refused.Reason);
+            SendOutcome newer = Service.Send(draft.EntryId);
+            Assert.StartsWith("Second correction. First correction. ", newer.Body, StringComparison.Ordinal);
+
+            AssertSendIsToTheHubOnly("send of a draft whose window held unsaved text");
+            DateTime sentUtc = DateTime.UtcNow;
+            Assert.Equal("sent", Service.Send(draft.EntryId, newer.ConfirmToken).Status);
+            Assert.Null(LiveDraftChecks.PollForInspector(_fixture.VerifySession, draft.EntryId, present: false, TimeSpan.FromSeconds(30)));
+            shownEntryId = null;
+            AssertExactlyOneCopyArrives(subject, sentUtc);
+            ComMailBrief arrived = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, subject, sentUtc);
+            Assert.StartsWith("Second correction. First correction. Text of the draft", Service.Read(arrived.EntryId).Body.TrimStart(), StringComparison.Ordinal);
+            Assert.Equal(2, CountLines(ReadAuditLinesAfter(auditBefore), " op=draft_window_saved ", draft.EntryId));
+        }
+        finally
+        {
+            if (shownEntryId != null)
+            {
+                _ = LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, shownEntryId, Marker);
+            }
+
+            CleanUpSelfSend();
+        }
+    }
+
+    private void InTheWindow(string draft, string typed)
+    {
+        Assert.True(
+            LiveOutlookTestMailer.WorkOnOpenDraftItem(Hub, draft, Marker, (item, document) =>
+            {
+                ((dynamic)document).Range(0, 0).InsertBefore(typed);
+                _output.WriteLine("\"" + typed + "\" is in the window; Outlook calls its mail saved: " + (bool)((dynamic)item).Saved);
+            }),
+            "no open window shows the draft");
     }
 
     [Fact]

@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace OutlookAI.Core.Com
+namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// The letters and digits of a text, in upper case: what two readings of the same words have in common, whoever wrote them

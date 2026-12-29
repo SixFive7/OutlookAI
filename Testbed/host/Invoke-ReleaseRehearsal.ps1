@@ -63,9 +63,10 @@
                        and an install after that
       BrokenUninstall  an uninstall ended half-way, made good by the next setup
       FreshInstall     the candidate on a PC that never had OutlookAI and has no AI app, and its uninstall
-      AbortedUpdate    an update that finds a file in use and is taken up again at the next start of Outlook, a
-                       setup that is cancelled and one that is ended by force while it writes its files, and an
-                       uninstall while Outlook is open
+      AbortedUpdate    an update that finds a file in use and is taken up again at the next start of Outlook, and
+                       one that finds a mail server that runs as administrator; a setup that is cancelled while it
+                       writes its files, and one that is ended by force and made good at the next sign-in; an
+                       Outlook opened while the files are not there; and an uninstall while Outlook is open
       RuntimeRefused   the update while Microsoft's .NET runtime cannot be had, and what the next start does
       RuntimeStalls    the update while that download stops half-way: as long as setup's own limit
       PaneOnly         only when it is named here: the pane of the candidate at each scale, about five minutes
@@ -108,7 +109,7 @@ $AllCases = [ordered]@{
     Update          = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain'); Runtime = 'served'; Apps = $true }
     BrokenUninstall = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'BrokenUninstall'); Runtime = 'served'; Apps = $true }
     FreshInstall    = @{ Phases = @('Prepare', 'FreshInstall'); Runtime = 'served'; Apps = $false }
-    AbortedUpdate   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'HeldUpdate', 'Update', 'AbortedSetup', 'OpenUninstall'); Runtime = 'served'; Apps = $true }
+    AbortedUpdate   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'HeldUpdate', 'Update', 'AbortedSetup', 'SignIn', 'AfterSignIn', 'SignInAgain', 'EmptyMoment', 'OpenUninstall'); Runtime = 'served'; Apps = $true }
     RuntimeRefused  = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'RuntimeLater'); Runtime = 'refused'; Apps = $true }
     RuntimeStalls   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'UpdateStalls', 'RuntimeLater'); Runtime = 'stalls'; Apps = $true }
     # Runs only when -Cases names it: the pane alone, for a repair of it. The case Update has all of it.
@@ -425,7 +426,7 @@ try {
                 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
                 if ($elevated) { & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$command; exit `$LASTEXITCODE" 2>&1 | Out-String -Width 400 }
                 else { try { & (Join-Path $dir 'Register-InteractiveTask.ps1') -Script $command -TimeoutSeconds $timeout -RunLevel Limited *>&1 | Out-String -Width 400 } catch { "GUEST-CALL-THREW: $($_.Exception.Message)" } }
-            } -ArgumentList $GuestDir, (Get-PhaseCommand $phase), ($phase -eq 'Prepare'), $timeout 2>&1 | Out-String -Width 400
+            } -ArgumentList $GuestDir, (Get-PhaseCommand $phase), ($phase -in @('Prepare', 'SignIn', 'SignInAgain')), $timeout 2>&1 | Out-String -Width 400
             [System.IO.File]::WriteAllText((Join-Path $caseDir "$phase.out.txt"), $text)
             Copy-Item -Path "$GuestDir\results\*" -Destination $caseDir -FromSession $session -Recurse -Force -ErrorAction SilentlyContinue
             $record = Join-Path $caseDir "$phase.json"

@@ -126,6 +126,8 @@
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Windows.Forms" />
+    <!-- Part of the .NET Framework; the type of a control's accessible object names it. -->
+    <Reference Include="Accessibility" />
     <Reference Include="System.Core" />
   </ItemGroup>
   <ItemGroup>
@@ -381,13 +383,11 @@ else
   </PropertyGroup>
   <!-- This section defines VSTO properties that describe the host-changeable project properties.
 
-       The two 16.0 literals below are NOT the hardcoded-hive defect that OfficeVersions (OutlookAI.Core)
-       exists to fix, and they are deliberately left alone. They are design-time only: OfficeVersion
+       The two 16.0 literals below are not a second copy of OfficeSettingKeys.OfficeVersion (OutlookAI.Core),
+       and they are deliberately left alone. They are design-time only: OfficeVersion
        selects the VSTO project flavour and DebugInfoExeName tells F5 which OUTLOOK.EXE to launch on
        the DEVELOPER's machine. Nothing here is compiled into the add-in or read at run time, and
-       Visual Studio rewrites this block, so pointing it at a detected version would be both
-       meaningless and unstable. Runtime hive selection lives in OfficeVersions.DetectOutlookVersion,
-       shared with the MCP server. -->
+       Visual Studio rewrites this block. -->
   <ProjectExtensions>
     <VisualStudio>
       <FlavorProperties GUID="{BAA0C2D2-18E2-41B9-852F-F413020CAA33}">

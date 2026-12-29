@@ -47,7 +47,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
 
     /// <summary>The tier profile's account-manager key, as the live reader spells an entry's handle.</summary>
     private static readonly string AccountList =
-        OutlookProfileRegistry.BuildOutlookRootKeyPath("16.0") + "\\" + OutlookProfileRegistry.ProfilesSubKeyName
+        OutlookProfileRegistry.OutlookRootKeyPath + "\\" + OutlookProfileRegistry.ProfilesSubKeyName
         + "\\OutlookAI-Tier\\" + OutlookProfileRegistry.AccountsSubKeyName;
 
     private static readonly string TierAccountKey = AccountList + "\\00000001";

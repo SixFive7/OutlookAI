@@ -27,7 +27,6 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class CachedModeSettingsTests
 {
-    private const string Office = "16.0";
     private const string UserKey = @"Software\Microsoft\Office\16.0\Outlook\Cached Mode";
     private const string GroupPolicyKey = @"Software\Policies\Microsoft\Office\16.0\Outlook\Cached Mode";
     private const string CloudPolicyKey = @"Software\Policies\Microsoft\Cloud\Office\16.0\Outlook\Cached Mode";
@@ -187,7 +186,7 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void TheCatalogsFiveEntries_WriteOnlyTheUsersKey_AndConsultBothPolicyKeys()
     {
-        List<TuningEntry> entries = CachedModeSettings.CatalogEntries(Office);
+        List<TuningEntry> entries = CachedModeSettings.CatalogEntries();
 
         Assert.Equal(CachedModeSettings.ValueNames.Select(n => "caching.user." + n), entries.Select(e => e.Id));
         Assert.Equal(CachedModeSettings.ValueNames, entries.Select(e => e.ValueName));
@@ -209,7 +208,7 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void TheCatalogsOfferedCheck_ReadsThePeriodAsAPair()
     {
-        List<TuningEntry> entries = CachedModeSettings.CatalogEntries(Office);
+        List<TuningEntry> entries = CachedModeSettings.CatalogEntries();
         var store = new FakeTuningStore();
 
         Assert.True(entries[0].DesiredIsOffered(store), "nothing stored reads as the shipped default, All");
@@ -245,7 +244,7 @@ public sealed class CachedModeSettingsTests
         if (user.HasValue) store.Set(UserKey, "SyncWindowSetting", user.Value);
         if (applied.HasValue) store.Set(TuningReconciler.AppliedKeyPath, "caching.policy.SyncWindowSetting", applied.Value);
 
-        CachedModeValueReading reading = CachedModeSettings.Read(store, Office, "SyncWindowSetting");
+        CachedModeValueReading reading = CachedModeSettings.Read(store, "SyncWindowSetting");
 
         Assert.Equal(effective, reading.Effective);
         Assert.Equal(Enum.Parse<CachedModeSource>(source), reading.Source);
@@ -386,7 +385,7 @@ public sealed class CachedModeSettingsTests
     {
         var store = new FakeTuningStore();
 
-        List<CachedModeSettingState> states = CachedModeSettings.ReadStates(store, Office, managed: true,
+        List<CachedModeSettingState> states = CachedModeSettings.ReadStates(store, managed: true,
             new List<string> { "caching.user.SyncWindowSettingDays", "caching.user.CacheOthersMail" });
 
         Assert.Equal(new[] { "Windows refused the change", "Not applied yet", "Windows refused the change", "Not applied yet" },
@@ -399,7 +398,7 @@ public sealed class CachedModeSettingsTests
         var store = new FakeTuningStore();
         store.Set(CloudPolicyKey, "CacheOthersMail", 0);
 
-        List<CachedModeSettingState> states = CachedModeSettings.ReadStates(store, Office, managed: false, new List<string>());
+        List<CachedModeSettingState> states = CachedModeSettings.ReadStates(store, managed: false, new List<string>());
 
         Assert.All(states, s => Assert.False(s.Editable));
         Assert.Equal(new[] { "Not managed", "Not managed", "Set by your organization", "Not managed" }, states.Select(s => s.State));
@@ -524,7 +523,7 @@ public sealed class CachedModeSettingsTests
     }
 
     private static List<CachedModeSettingState> States(FakeTuningStore store) =>
-        CachedModeSettings.ReadStates(store, Office, managed: true, new List<string>());
+        CachedModeSettings.ReadStates(store, managed: true, new List<string>());
 
     private static void SetBy(FakeTuningStore store, string name, string by, int value)
     {

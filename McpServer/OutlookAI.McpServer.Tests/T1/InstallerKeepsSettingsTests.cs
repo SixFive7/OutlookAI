@@ -33,7 +33,7 @@ public sealed class InstallerKeepsSettingsTests
         // Inno Setup carries the list out between usUninstall and usPostUninstall. Everything that reads or
         // writes the settings, the AI apps' step among it, comes before they are set aside.
         Assert.Equal(
-            new[] { "PutSettingsBack", "RemoveCompromisedTrustEntries", "RemoveCompromisedCertificate", "UnregisterFromClients", "SetSettingsAside", "TakeMailServerAway" },
+            new[] { "PutSettingsBack", "CancelNextSignIn", "RemoveCompromisedTrustEntries", "RemoveCompromisedCertificate", "UnregisterFromClients", "SetSettingsAside", "TakeMailServerAway" },
             InstallerScript.StepsAt(uninstall, "usUninstall"));
         Assert.Equal(new[] { "PutSettingsBack", "ClearUpAfterUninstall" }, InstallerScript.StepsAt(uninstall, "usPostUninstall"));
 

@@ -218,7 +218,7 @@ that could have been otherwise:
 - No T1 test starts Outlook or opens a mailbox. The Outlook interop references in fourteen T1 files
   are type references satisfied by fakes and by pure snapshot records.
 - `AuditLogTests` writes to a temp directory and says so explicitly, never `%LOCALAPPDATA%`.
-- `OfficeVersionDetectionTests` does read the real registry (`OutlookProfileRegistry.OfficeVersion`),
+- `OfficeVersionDetectionTests` (gone since 2026-12-29) does read the real registry (`OutlookProfileRegistry.OfficeVersion`),
   and is written to hold both with and without Office present. On a VM with Office installed it
   proves what it proves on the dev box.
 - `LiveOutlookPreflightTests`, despite the name, injects its liveness probe and its clock.

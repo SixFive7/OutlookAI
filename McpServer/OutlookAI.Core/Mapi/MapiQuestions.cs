@@ -24,9 +24,10 @@ namespace OutlookAI.Core.Mapi
     /// this was measured first switched it off after its last question, and ended there with an access violation.
     /// </para>
     /// <para>
-    /// To begin a session and open the mailboxes takes many times as long as what is asked of them, and a search asks twice. So what is on
-    /// this PC stays open for <see cref="KeptForMs"/> after the last question, and no longer: an open mailbox holds its data file, which a
-    /// user can want to move. A server is let go of at once, and so is everything after an answer that did not come.
+    /// To begin a session and open the mailboxes takes many times as long as what is asked of them, and a search asks twice. So a mailbox on
+    /// this PC stays open until it was not asked anything for <see cref="KeptForMs"/>, and then goes, at the latest at the end of the next
+    /// question to another: an open mailbox holds its data file, which a user can want to move. A server is let go of at once, and so is
+    /// everything after an answer that did not come.
     /// </para>
     /// </summary>
     internal static class MapiQuestions
@@ -37,7 +38,7 @@ namespace OutlookAI.Core.Mapi
         /// </summary>
         internal const int TimeLimitMs = 20_000;
 
-        /// <summary>How long the mailboxes on this PC stay open after the last question.</summary>
+        /// <summary>How long a mailbox on this PC stays open after it was last asked something.</summary>
         internal const int KeptForMs = 10_000;
 
         /// <summary>How long <see cref="LetGo"/> waits for it. A thread that hangs goes with the program.</summary>
@@ -115,7 +116,11 @@ namespace OutlookAI.Core.Mapi
                 }
                 finally
                 {
-                    if (!allWell)
+                    if (allWell)
+                    {
+                        _opened?.LetGoOfUnasked();
+                    }
+                    else
                     {
                         LetGoOfThisThreads();
                     }
@@ -166,7 +171,7 @@ namespace OutlookAI.Core.Mapi
         private sealed class Opened
         {
             private readonly IMapiSession _session;
-            private readonly Dictionary<string, IMapiStore> _stores = new Dictionary<string, IMapiStore>(StringComparer.Ordinal);
+            private readonly KeptOpen<IMapiStore> _stores = new KeptOpen<IMapiStore>(KeptForMs, store => ComObjects.Release(store));
 
             internal Opened(OutlookMapiLibrary library, string profile, IMapiSession session)
             {
@@ -180,28 +185,67 @@ namespace OutlookAI.Core.Mapi
             internal string Profile { get; }
 
             /// <summary>The mailbox with this id, opened now when it is not open yet. A thread opens each in one way only.</summary>
-            internal IMapiStore Store(byte[] id, bool onTheServer)
+            internal IMapiStore Store(byte[] id, bool onTheServer) => _stores.Get(Hex.Upper(id), () =>
             {
-                string key = Hex.Upper(id);
-                if (!_stores.TryGetValue(key, out IMapiStore? store))
-                {
-                    MapiRows.Check("OpenMsgStore", _session.OpenMsgStore(
-                        IntPtr.Zero, (uint)id.Length, id, IntPtr.Zero, onTheServer ? OnTheServer : AsTheProfileHasIt, out store));
-                    _stores.Add(key, store!);
-                }
-
+                MapiRows.Check("OpenMsgStore", _session.OpenMsgStore(
+                    IntPtr.Zero, (uint)id.Length, id, IntPtr.Zero, onTheServer ? OnTheServer : AsTheProfileHasIt, out IMapiStore? store));
                 return store!;
-            }
+            });
+
+            internal void LetGoOfUnasked() => _stores.LetGoOfUnasked();
 
             internal void LetGo()
             {
-                foreach (IMapiStore store in _stores.Values)
-                {
-                    ComObjects.Release(store);
-                }
-
+                _stores.LetGo();
                 _ = _session.Logoff(IntPtr.Zero, 0, 0);
                 ComObjects.Release(_session);
+            }
+        }
+    }
+
+    /// <summary>
+    /// What was opened for one question and is kept for the next, each by its key, until nobody asked for it for a while. For one thread.
+    /// </summary>
+    internal sealed class KeptOpen<T>
+        where T : class
+    {
+        private readonly int _keptForMs;
+        private readonly Action<T> _letGo;
+        private readonly Func<long> _nowMs;
+        private readonly Dictionary<string, (T Thing, long AskedAtMs)> _kept = new Dictionary<string, (T, long)>(StringComparer.Ordinal);
+
+        internal KeptOpen(int keptForMs, Action<T> letGo, Func<long>? nowMs = null)
+        {
+            _keptForMs = keptForMs;
+            _letGo = letGo;
+            Stopwatch since = Stopwatch.StartNew();
+            _nowMs = nowMs ?? (() => since.ElapsedMilliseconds);
+        }
+
+        /// <summary>The one with this key, opened now when it is not open.</summary>
+        internal T Get(string key, Func<T> open)
+        {
+            T thing = _kept.TryGetValue(key, out (T Thing, long AskedAtMs) kept) ? kept.Thing : open();
+            _kept[key] = (thing, _nowMs());
+            return thing;
+        }
+
+        /// <summary>Lets go of those that nobody asked for within the time.</summary>
+        internal void LetGoOfUnasked()
+        {
+            long now = _nowMs();
+            LetGoOf(_kept.Where(k => now - k.Value.AskedAtMs > _keptForMs).Select(k => k.Key));
+        }
+
+        internal void LetGo() => LetGoOf(_kept.Keys);
+
+        private void LetGoOf(IEnumerable<string> keys)
+        {
+            foreach (string key in keys.ToList())
+            {
+                T thing = _kept[key].Thing;
+                _ = _kept.Remove(key);
+                _letGo(thing);
             }
         }
     }
