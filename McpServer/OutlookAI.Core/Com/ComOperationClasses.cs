@@ -29,8 +29,8 @@ namespace OutlookAI.Core.Com
         /// search path's folder sweep and <c>thread</c>'s conversation walk.
         /// <para>
         /// The sweep runs on
-        /// every search over a profile that may hold tens of gigabytes, its expiry is a
-        /// documented partial answer rather than an incident, and the maintainer's standing
+        /// every search over a profile that may hold tens of gigabytes, its expiry ends one
+        /// call with a refusal rather than an incident, and the maintainer's standing
         /// rule is that completeness outranks speed. Giving it ten minutes must not give
         /// <c>read</c> and <c>move_mail</c> ten minutes before a wedged Outlook is
         /// reclaimed - which is exactly what happened when the sweep shared

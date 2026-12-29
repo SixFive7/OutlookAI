@@ -6,9 +6,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
 /// Soak fix D37/D38/D39/D46 wire pins (user-ordered tool-surface refinements): the
-/// tool count is EXACTLY 22 (D37: echo/index_status/health deleted, outlook_health +
-/// list_signatures added; D38: manage_signature added; D39: move_mail + archive_mail
-/// added; D46: update_draft + discard_draft added; Q93: audit_log added), list_folders lost its depth knob and gained stable offset paging (page
+/// tool count is exact, list_folders lost its depth knob and gained stable offset paging (page
 /// 1000 since D38), read gained body_offset paging, thread explains its two lookup
 /// keys, the draft tools carry the optional signature parameter with the
 /// pick-the-best-signature steering hint, and manage_signature carries the

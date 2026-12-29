@@ -32,9 +32,9 @@ public sealed record McpToolClassification(McpToolEffect Effect, string Why);
 /// the one source the test-side client's write gate (Q74 layer 3) consults.
 /// <para>
 /// <b>Why a list and not the tools' own metadata.</b> The decision asked for the write-capable set
-/// to be derived from the tools' read-only hints if they carried any. They do not, with one
-/// two exceptions: only <c>audit_log</c> (Q93), <c>find_folder</c> (Q136 (ii)) and the two that read contacts, all added read-only, set
-/// <c>ReadOnly</c>/<c>Destructive</c> in <c>Tools/</c>, so the wire carries no <c>readOnlyHint</c> for the rest. Adding them is a change
+/// to be derived from the tools' read-only hints if they carried any. Five do: <c>audit_log</c> (Q93),
+/// <c>find_folder</c> (Q136 (ii)), <c>wait_for_result</c>, <c>list_contacts</c> and <c>read_contacts</c>. The wire
+/// carries no <c>readOnlyHint</c> for the rest. Adding them is a change
 /// to what every MCP client of the product sees, which is not this change's to make (raised as a
 /// question in the Q74 report). So: one explicit list, here, and
 /// <c>T1.McpToolWriteClassificationTests</c> fails the build until it names EVERY tool the server

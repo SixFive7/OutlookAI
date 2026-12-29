@@ -129,8 +129,8 @@ Source: "Redist\vstor_redist.exe"; Flags: dontcopy
 
 [Registry]
 ; Where the app is installed, so the add-in can find {app}\McpServer\OutlookAI.McpServer.exe
-; without guessing from its own assembly location (which sits under Application Files\<ver>\
-; when installed, but directly in bin\Release for a developer build).
+; without guessing from its own assembly location (which is {app} when installed, and a build's
+; own folder for a developer build).
 ;
 ; uninsdeletevalue, not uninsdeletekey: uninstall removes ONLY setup's own InstallDir value and
 ; leaves the rest of Software\OutlookAI standing. This reverses what v3.1.0 did, deliberately.

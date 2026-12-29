@@ -2243,8 +2243,8 @@ namespace OutlookAI.Core.Services
         public IndexHealthView Index { get; set; } = new IndexHealthView();
 
         /// <summary>
-        /// Whether a search can find every mail (question 260), per mailbox. It only reports: neither
-        /// <see cref="Status"/> nor any search follows it yet. Null while Outlook does not run or does not answer.
+        /// Whether a search can find every mail (question 260), per mailbox. It only reports:
+        /// <see cref="Status"/> does not follow it, and a search makes a check of its own. Null while Outlook does not run or does not answer.
         /// </summary>
         public OutlookAI.Core.SearchCheck.SearchCheckView? SearchCheck { get; set; }
 

@@ -133,7 +133,8 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Where the index can file the store below <paramref name="userRoot"/>, by its names and hashes: what is asked about a store the
-        /// index holds nothing of. Eight digits is all that was seen, and Microsoft documents them without leading zeros.
+        /// index holds nothing of. Both spellings, because Microsoft documents the digits without leading zeros and Outlook 16 was
+        /// seen to write seven where the first is a zero.
         /// </summary>
         internal IReadOnlyList<string> PlacesBelow(string userRoot)
         {

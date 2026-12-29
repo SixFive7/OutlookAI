@@ -498,17 +498,14 @@ namespace OutlookAI.Core.Services
         /// <see cref="OleDbIndexClient.DefaultCommandTimeoutSeconds"/> each of those
         /// statements could take 30 s on its own, so the composed worst case had no relation
         /// to what the tool advertises. Measured healthy on this machine at 60-550 ms, so
-        /// this is roughly 27x headroom: exceeding it means the indexer is saturated, and
-        /// search says so and degrades rather than waiting twice as long to say the same
-        /// thing.
+        /// exceeding it means the indexer is saturated, and search then refuses and says so.
         /// </para>
         /// <para>
         /// RAISED FROM 15 TO 60 on 2026-08-19. The measurement it was sized against is
         /// unchanged and so is its meaning - what changed is the judgement about what to do
         /// when it is exceeded. On a ~50 GB profile a saturated or still-building index is
         /// an ordinary state rather than a fault, and a search that gives up after 15 s
-        /// hands back a degraded answer the caller then has to work around; one that waits
-        /// a minute hands back the real one. The headroom over the healthy measurement is
+        /// hands back no answer; one that waits a minute hands back the real one. The headroom over the healthy measurement is
         /// now ~110x, which is the point: this is a backstop against an indexer that has
         /// stopped answering at all, not a service-level target.
         /// </para>
@@ -1038,8 +1035,7 @@ namespace OutlookAI.Core.Services
         /// <para>
         /// COST, measured rather than assumed (2026-08-18, this machine, OleDb over the live
         /// SystemIndex): a scoped frontier probe is 14-21 ms, so two stores cost
-        /// 33-39 ms median per unscoped search - against a sweep budget of 30 s and a
-        /// per-query index timeout of 15 s. The same runs measured the
+        /// 33-39 ms median per unscoped search. The same runs measured the
         /// reason it is worth paying: the two stores' frontiers sat 11 min 19 s apart, so the
         /// single profile-wide window was eleven minutes short for one of them, silently.
         /// That is the cost of the completeness, stated so it is known, not so it can be
@@ -6601,8 +6597,8 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Adds one <see cref="StoreStaleness"/> row per store OUTLOOK reports that the index
         /// does not know, and raises a problem naming them. The report held both lists and
-        /// compared neither, so the disagreement between them - the single condition that
-        /// makes searches of a store fall back to a fixed window - had no field anywhere.
+        /// compared neither, so the disagreement between them - a store of which the index can
+        /// say nothing - had no field anywhere.
         /// <para>
         /// This is the report without a store map (<see cref="AddPerStoreFromMap"/> is the one with), and then a "no" is
         /// known of one case only: the index lists no mailbox of this user at all. Absence from the catalog is none: the

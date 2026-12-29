@@ -81,8 +81,8 @@ namespace OutlookAI.Core.Mapi
 
         /// <summary>
         /// Parses the <c>($hash)</c> digits of a store segment. Compared as a NUMBER, never as
-        /// text: Microsoft documents the digits "without any leading zeros" (mapi15), mapi16 has
-        /// only been seen with eight, and the two spellings of one value must compare equal.
+        /// text: Microsoft documents the digits "without any leading zeros", mapi16 was measured
+        /// that way too, and the two spellings of one value must compare equal.
         /// </summary>
         public static bool TryParseUrlHash(string? digits, out uint value)
         {
