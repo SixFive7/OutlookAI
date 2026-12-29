@@ -135,7 +135,7 @@ public sealed class MoveArchiveValidationTests
     {
         Assert.Contains("newEntryId", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
         Assert.Contains("fromFolder", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
-        Assert.Contains("not its old id or its hit id", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
+        Assert.Contains("not the old one", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
         Assert.Contains("move_mail", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
     }
 
