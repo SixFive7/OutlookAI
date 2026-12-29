@@ -48,12 +48,11 @@ namespace OutlookAI.Core.Services
         /// <summary>What new_draft, reply_draft, replyall_draft and forward_draft say. Pure, so T1 pins it.</summary>
         internal static string DescribeCreated(string parts, IReadOnlyList<string> refusedFiles, string? entryId)
         {
-            bool onlyFiles = refusedFiles.Count > 0 && parts == DraftPart.Attachments;
             return "The draft was saved, but reading it back showed that it is NOT WHAT WAS ASKED. What differs: " + parts + "."
                 + (refusedFiles.Count == 0 ? string.Empty : " Outlook refused to attach: " + string.Join(", ", refusedFiles) + ".")
                 + " It is in Drafts" + (entryId == null ? string.Empty : ", with entryId " + entryId)
                 + ", and it was not opened for the user. Read it, then put it right with update_draft or remove it with "
-                + "discard_draft. Making a new one without that leaves two." + (onlyFiles ? string.Empty : WhyClause);
+                + "discard_draft. Making a new one without that leaves two." + NotAThirdTime;
         }
 
         /// <summary>What update_draft says. Pure, so T1 pins it.</summary>
@@ -61,11 +60,10 @@ namespace OutlookAI.Core.Services
         {
             return "The draft was changed and saved, but reading it back showed that it is NOT WHAT WAS ASKED. What differs: "
                 + parts + ". Read it, then repeat update_draft with what is missing or wrong; the body and the lists of "
-                + "recipients are replaced whole, so giving those again doubles nothing." + WhyClause;
+                + "recipients are replaced whole, so giving those again doubles nothing." + NotAThirdTime;
         }
 
-        private const string WhyClause =
-            " The usual cause is that somebody was typing in Outlook at that moment, so ask the user before trying a third time.";
+        private const string NotAThirdTime = " Ask the user before trying a third time.";
 
         private static void Log(string operation, string parts, int refusedFiles, string? entryId)
         {

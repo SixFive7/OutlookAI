@@ -80,7 +80,6 @@ public sealed class RefusedAttachmentTests : IDisposable
         Assert.Equal(MutationOutcome.Applied, error.Outcome);
         Assert.Contains("What differs: attachments. Outlook refused to attach: " + Refused + ".", error.Message, StringComparison.Ordinal);
         Assert.Contains(DraftId, error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("typing", error.Message, StringComparison.Ordinal);
         AuditLogEntry line = Assert.Single(AuditLogReader.Read(
             AuditLog.EffectiveLogPath, new AuditLogFilter(null, null, new[] { tool + "_refused" }, DraftId), 1).Entries);
         Assert.Contains(line.Fields, f => f.Key == "attachmentsFailed" && f.Value == "1");

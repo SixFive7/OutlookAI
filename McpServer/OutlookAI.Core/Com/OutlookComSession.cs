@@ -4892,16 +4892,13 @@ namespace OutlookAI.Core.Com
                     // stays in the source's thread (MailTitle): the child index Reply()/Forward()
                     // produced and the SOURCE topic are written back before Save().
                     bool? topicPreserved = null;
-                    string? subjectToWrite = string.IsNullOrWhiteSpace(options?.SubjectOverride)
-                        ? SubjectChangedWhileComposing(before, draft)
-                        : options!.SubjectOverride;
-                    if (subjectToWrite != null)
+                    string? subjectOverride = string.IsNullOrWhiteSpace(options?.SubjectOverride) ? null : options!.SubjectOverride;
+                    if (subjectOverride != null)
                     {
                         string? sourceTopic = TryGetString(() => (string?)sourceItem.ConversationTopic)
                             ?? TryGetPropertyString(sourceItem, MailTitle.ConversationTopicProperty);
                         string? childIndex = TryGetString(() => (string?)draft.ConversationIndex);
-                        bool? kept = MailTitle.Set((object)draft, subjectToWrite, sourceTopic, childIndex, answers: true);
-                        topicPreserved = string.IsNullOrWhiteSpace(options?.SubjectOverride) ? null : kept;
+                        topicPreserved = MailTitle.Set((object)draft, subjectOverride, sourceTopic, childIndex, answers: true);
                     }
 
                     // Attachments AFTER the composition closed the inspector (D46/C3).
@@ -4954,7 +4951,7 @@ namespace OutlookAI.Core.Com
                         Text = CharactersOf(body),
                         Signature = wordPlaced && (signatureInjected || overrideApplied),
                         Quote = before.Everything,
-                        Subject = subjectToWrite ?? before.Subject,
+                        Subject = subjectOverride ?? before.Subject,
                         Recipients = before.CountsWith(
                             kind == ComDerivedDraftKind.Forward ? toRecipients.Count : 0,
                             options?.CcRecipients?.Count ?? 0,
@@ -6917,8 +6914,7 @@ namespace OutlookAI.Core.Com
                     // index and topic, and a new mail keeps nothing of its earlier title
                     // (MailTitle).
                     bool? topicPreserved = null;
-                    string? subjectToWrite = subject ?? SubjectChangedWhileComposing(before, draft);
-                    if (subjectToWrite != null)
+                    if (subject != null)
                     {
                         // On a REPEAT the live values are worthless: if the interrupted
                         // attempt got as far as assigning Subject, Outlook has already
@@ -6932,12 +6928,8 @@ namespace OutlookAI.Core.Com
                         string? currentIndex = ComDraftUpdateResume.ThreadIndexFor(
                             resume, TryGetString(() => (string?)draft.ConversationIndex));
 
-                        bool? kept = MailTitle.Set((object)draft, subjectToWrite, currentTopic, currentIndex);
-                        if (subject != null)
-                        {
-                            topicPreserved = kept;
-                            changed.Add("subject");
-                        }
+                        topicPreserved = MailTitle.Set((object)draft, subject, currentTopic, currentIndex);
+                        changed.Add("subject");
                     }
 
                     // Plain item properties.
@@ -6967,7 +6959,7 @@ namespace OutlookAI.Core.Com
 
                     draft.Save();
 
-                    expected.Subject = subjectToWrite ?? before.Subject;
+                    expected.Subject = subject ?? before.Subject;
                     expected.Recipients = before.CountsReplacing(toRecipients?.Count, ccRecipients?.Count, bccRecipients?.Count);
                     expected.Attachments = added.Count;
                     capturedError = ReadBack(ref fresh, entryIdHex, storeId, expected);
@@ -7845,8 +7837,10 @@ namespace OutlookAI.Core.Com
                         attachment = collection.Add(path);
                         added.Add(Path.GetFileName(path));
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex))
+                    catch (Exception ex) when (IsComCallFailure(ex) || ex is IOException)
                     {
+                        // IOException: .NET makes a FileNotFoundException of Outlook's "Cannot find this file", its answer for
+                        // a file it cannot read to the end, such as one that another program has locked a part of.
                         // A COM refusal here is rare (every path was existence- and
                         // readability-checked pre-COM), but it must NOT abort a draft that
                         // already exists - that would leave the caller with a saved draft
@@ -8472,18 +8466,6 @@ namespace OutlookAI.Core.Com
             // What a text calls the draft's own pictures and tables by is not written.
             return body.IsHtml ? DraftCharacters.OfHtml(body.Html)
                 : DraftCharacters.Of(body.Options.ReadsTokens ? ObjectTokens.Any.Replace(body.Text, string.Empty) : body.Text);
-        }
-
-        /// <summary>
-        /// The subject to write back when it changed while the text was written - keys a person typed in Outlook went into
-        /// the hidden mail - or null when it is as it was.
-        /// </summary>
-        private static string? SubjectChangedWhileComposing(DraftBefore before, object draft)
-        {
-            string? now = TryGetString(() => (string?)((dynamic)draft).Subject);
-            return before.Subject == null || now == null || string.Equals(before.Subject, now, StringComparison.Ordinal)
-                ? null
-                : before.Subject;
         }
 
         /// <summary>The pauses before a draft that read back differently is read again, in milliseconds.</summary>
