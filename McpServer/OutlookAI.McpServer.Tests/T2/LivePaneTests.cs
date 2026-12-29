@@ -706,7 +706,7 @@ public sealed partial class LivePaneTests
             PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
 
             // 1. A request that takes its time, begun with a double click, whose second click must not land on Stop: the pane
-            // counts, Stop has the keyboard, and Stop ends it and what it started.
+            // counts, Stop has the keyboard, and Stop ends it: Claude Code does not listen here, so it goes, with what it started.
             // A screen reader hears what the pane says, and not every second how long it has been.
             using ScreenReaderEar ear = new(PaneControls.PaneOf(edit));
             standIn.Behave(StandInBehaviour.Silent);
