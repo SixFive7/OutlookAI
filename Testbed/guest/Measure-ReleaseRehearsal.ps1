@@ -578,8 +578,10 @@ public static class OaiRehearsalDesk {
     public static void Move(int x, int y) { SetCursorPos(x, y); }
     public static void Click(int x, int y) {
         SetCursorPos(x, y); System.Threading.Thread.Sleep(150);
-        mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+        Press();
     }
+    // The left button, where the pointer is.
+    public static void Press() { mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
     // Every window a person can see, the ones another window owns too, the front one first.
     public static IntPtr[] Visible() {
         List<IntPtr> found = new List<IntPtr>();
@@ -601,10 +603,11 @@ public static class OaiRehearsalDesk {
         EnumChildWindows(parent, delegate(IntPtr h, IntPtr l) { if (OutlookAI.Core.AddIn.NativeWindows.IsWindowVisible(h)) { found.Add(h); } return true; }, IntPtr.Zero);
         return found.ToArray();
     }
-    public static void ClickOn(IntPtr h) {
+    public static void PointAt(IntPtr h) {
         OutlookAI.Core.AddIn.NativeWindows.RECT r;
-        if (OutlookAI.Core.AddIn.NativeWindows.GetWindowRect(h, out r)) { Click((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2); }
+        if (OutlookAI.Core.AddIn.NativeWindows.GetWindowRect(h, out r)) { Move((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2); System.Threading.Thread.Sleep(150); }
     }
+    public static void ClickOn(IntPtr h) { PointAt(h); Press(); }
     [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO { public int Size, Flags; public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret; public OutlookAI.Core.AddIn.NativeWindows.RECT Rect; }
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
     // The control the next key goes to.
@@ -1032,16 +1035,17 @@ function Invoke-Answer([string] $Of, [string] $Having, [string] $Click, [string]
     return $said
 }
 
-# The candidate's own setup by hand, up to the moment it has set the installed version aside and writes its own files.
-# Returns its process and its Cancel button.
-function Start-SetupUntilItWrites([string] $Picture) {
+# The candidate's own setup by hand, up to the moment it has set the installed version aside and writes its own files, which
+# takes it about 0.6 s: so the pointer waits on its Cancel button.
+function Start-SetupUntilItWrites {
     $p = Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -PassThru
     $w = Wait-Until 120 { @(Get-Windows | Where-Object { $_.Process -match $SetupProgram } | Where-Object { Find-Control $_ 'Install' }) | Select-Object -First 1 }
     $cancel = Find-Control $w 'Cancel'
     [OaiRehearsalDesk]::ClickOn((Find-Control $w 'Install'))
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    [OaiRehearsalDesk]::PointAt($cancel)
     while (-not (Test-Path -LiteralPath "$SetupDir.previous") -and $clock.Elapsed.TotalSeconds -lt 120) { [System.Threading.Thread]::Sleep(5) }
-    return [pscustomobject]@{ Process = $p; Cancel = $cancel; Writes = (Test-Path -LiteralPath "$SetupDir.previous") }
+    return [pscustomobject]@{ Process = $p; Writes = (Test-Path -LiteralPath "$SetupDir.previous") }
 }
 
 # The updater's own setup from its start to its end, with every window it shows.
@@ -1327,7 +1331,7 @@ try {
         [System.IO.File]::WriteAllText((Join-Path $SetupDir 'McpServer\the-version-before.txt'), 'before')
         $before = @(Get-ProgramLines)
         $s = Start-SetupUntilItWrites
-        [OaiRehearsalDesk]::ClickOn($s.Cancel)
+        [OaiRehearsalDesk]::Press()
         $asked = Invoke-Answer $SetupProgram 'Yes' 'Yes' 'cancel-while-it-writes' 60
         $ended = $s.Process.WaitForExit(120000)
         Add-Check 'a person cancels setup while it writes its files' ($s.Writes -and $asked -match 'Exit Setup' -and $ended -and $s.Process.ExitCode -ne 0) "it had set the version aside: $($s.Writes); it asked: $asked; ended $ended, exit $(if ($ended) { $s.Process.ExitCode })"
@@ -1341,7 +1345,7 @@ try {
 
         # The same, ended by force, as by a power cut.
         $s = Start-SetupUntilItWrites
-        Start-Sleep -Milliseconds 300
+        Start-Sleep -Milliseconds 150
         $ended = @(Get-SetupProcesses | ForEach-Object { $_.Kill(); $_.ProcessName })
         [void](Wait-Until 20 { @(Get-SetupProcesses).Count -eq 0 })
         $half = @(Get-ProgramLines).Count
