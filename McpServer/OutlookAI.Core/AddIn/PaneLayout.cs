@@ -39,7 +39,10 @@ namespace OutlookAI.Core.AddIn
         public const int GroupTopInset = 22;
 
         /// <summary>The top of the group of quick buttons.</summary>
-        public const int QuickActionsTop = 40;
+        public const int QuickActionsTop = 10;
+
+        /// <summary>The height of the group with the instruction, which the pane reads its scale off.</summary>
+        public const int InstructionHeight = 170;
 
         /// <summary>The height of the status line while its text needs no more: two lines.</summary>
         public const int StatusHeight = 32;

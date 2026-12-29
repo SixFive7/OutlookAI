@@ -85,20 +85,6 @@ public sealed class SweepScopeShapeTests
         Assert.Equal((expected, MailService.DescribeSweepScope(expected)), (outcome.Sweep!.ScopeShape, outcome.Sweep.Scope));
     }
 
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void ACheckThatDidNotRun_SaysNowhere()
-    {
-        // Only the index has an attachment's text, so a search of attachments alone reads no new mail.
-        SearchRequest request = SearchWorld.Request();
-        request.AttachmentHitsOnly = true;
-        using MailService service = SearchWorld.OneDataFile(out _).Service();
-
-        SweepInfo sweep = service.Search(request).Sweep!;
-
-        Assert.Equal((false, null, null), (sweep.Performed, sweep.Scope, sweep.ScopeShape));
-    }
-
     // ===================================================================== fixtures
 
     private static IReadOnlyList<string> AllSweepScopeShapes()

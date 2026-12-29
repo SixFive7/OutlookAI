@@ -88,8 +88,7 @@ namespace OutlookAI.Core.IndexSearch
         /// Rows the statement offered and <see cref="IndexRowFilter"/> refused: rows outside
         /// the mapi namespace (only reachable without a SCOPE), and rows of the wrong SHAPE
         /// for the requested <see cref="KindFilter"/> - an attachment row under
-        /// <see cref="KindFilter.MessagesOnly"/>, a message row under
-        /// <see cref="KindFilter.AttachmentsOnly"/> - plus the rows its caller does not admit
+        /// <see cref="KindFilter.MessagesOnly"/> - plus the rows its caller does not admit
         /// (<see cref="IndexQuery.Admits"/>).
         /// <para>
         /// It no longer counts message rows dropped for their item class, because no search
@@ -223,19 +222,15 @@ namespace OutlookAI.Core.IndexSearch
     public sealed class IndexSearchService
     {
         private readonly IIndexClient _client;
-        private readonly IIndexClient _countingClient;
         private readonly Func<int> _wordLanguage;
 
         /// <summary>
-        /// Creates a service over an explicit client (tests inject fakes here). <paramref name="countingClient"/> runs
-        /// the statement that counts per folder, and is the same client when it is null.
-        /// <paramref name="wordLanguage"/> says in which language words are asked, <see cref="SearchLanguage.OfThisPc"/>
-        /// when it is null.
+        /// Creates a service over an explicit client (tests inject fakes here). <paramref name="wordLanguage"/> says in which language
+        /// words are asked, <see cref="SearchLanguage.OfThisPc"/> when it is null.
         /// </summary>
-        public IndexSearchService(IIndexClient client, IIndexClient? countingClient = null, Func<int>? wordLanguage = null)
+        public IndexSearchService(IIndexClient client, Func<int>? wordLanguage = null)
         {
             _client = client ?? throw new ArgumentNullException(nameof(client));
-            _countingClient = countingClient ?? client;
             _wordLanguage = wordLanguage ?? SearchLanguage.OfThisPc;
         }
 
@@ -243,13 +238,12 @@ namespace OutlookAI.Core.IndexSearch
         public IndexProviderKind Provider => _client.Provider;
 
         /// <summary>
-        /// Creates a service on the auto-selected provider (OleDb primary, ADODB COM
-        /// fallback); <paramref name="providerReport"/> records the choice. The count per folder always
-        /// goes through ADODB, the one of the two that can read it (<see cref="AdodbIndexClient"/>).
+        /// The same service as the server's, with the index asked for one row at once; <paramref name="providerReport"/>
+        /// says by which way it answered.
         /// </summary>
         public static IndexSearchService CreateDefault(out string providerReport)
         {
-            return new IndexSearchService(IndexClientFactory.CreateAuto(out providerReport), new AdodbIndexClient());
+            return new IndexSearchService(IndexClientFactory.CreateAuto(out providerReport));
         }
 
         /// <summary>
@@ -514,7 +508,7 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
-                _countingClient.ExecuteRows(WsSqlBuilder.BuildFolderCounts(scope, arrivedBeforeUtc), maxFolders + 1, commandTimeoutSeconds);
+                _client.ExecuteRows(WsSqlBuilder.BuildFolderCounts(scope, arrivedBeforeUtc), maxFolders + 1, commandTimeoutSeconds);
             cut = rows.Count > maxFolders;
             List<IndexFolderCount> counts = new List<IndexFolderCount>(rows.Count);
             foreach (IReadOnlyDictionary<string, object?> row in rows)

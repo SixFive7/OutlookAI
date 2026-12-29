@@ -532,6 +532,13 @@ public sealed class SearchRefusalTextsTests
         Assert.Equal(("notChecked", InTime), (index.Refusal.Reason, SearchWorld.WaitsFor(index.Refusal)));
         Assert.Contains("the index's count per folder did not come. The catalog is broken.", index.Message, StringComparison.Ordinal);
 
+        // A statement that ran into its time limit: the library's own words for it are "IErrorInfo.GetDescription failed with E_FAIL(0x80004005)."
+        SearchRefusedException brokenOff = Of(
+            "the index's count per folder", new ExternalException("IErrorInfo.GetDescription failed with E_FAIL(0x80004005).", unchecked((int)0x80040E31)));
+        Reads(brokenOff, null);
+        Assert.Contains(
+            "the index's count per folder did not come. Windows Search broke it off and gave no reason, only the number 0x80040E31. ", brokenOff.Message, StringComparison.Ordinal);
+
         // The index does not answer and neither does its service, which can be busy: that is said, and nothing is restarted for it.
         SearchRefusedException service = Of("the index's count per folder", new InvalidOperationException("No connection."), WindowsSearchCondition.NoAnswer);
         Reads(service, SearchRemedies.ForWindowsSearch(WindowsSearchCondition.NoAnswer, null));

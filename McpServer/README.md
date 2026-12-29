@@ -52,7 +52,7 @@ Design rules, binding:
 
 - **One STA thread owns all Outlook COM, in the child process.** It pumps messages, and a call that a busy Outlook rejects is tried again (fact 6). Queries to the index run in the server, side by side.
 - **Every COM call has a deadline, and at the deadline the child process is ended** (`Process.Kill`): 300 s for most, 600 s for the new-mail check and for `thread`, 5 s for the question whether Outlook answers (`ComOperationBudgets`). The caller gets the error `Timeout`, and the next call a new child. Outlook gets one request at a time, and the others wait in the server for their turn. After two such ends in a row every COM request is refused for 30 s. The child itself puts no limit on a call: it need not survive an Outlook that hangs. All of this is in [The COM host](Docs/com-host.md).
-- **`outlook_health` never joins the failure it reports.** It is asked when Outlook hangs, so its question to Outlook has 5 s, and what does not answer costs its own block and not the report ([Health & diagnostics](#health--diagnostics)).
+- **`outlook_health` never joins the failure it reports.** It is asked when Outlook hangs, so its question to Outlook has 5 s, and what does not answer costs its own block and not the report. The lists it shares with the other tools are locked only while one is stored, never while Outlook or the index is asked for one ([Health & diagnostics](#health--diagnostics)).
 - **Nothing outlives its parent.** The COM host is in a Windows job object with `KILL_ON_JOB_CLOSE` and also watches the server's process ID, because a server that is killed runs no clean-up.
 - **Core knows no host.** What several processes share stands under `%LOCALAPPDATA%\OutlookAI\`.
 - **The server never kills or restarts Outlook.** It may start Outlook for a tool that needs it, but not while OutlookAI's setup runs (the mutex `OutlookAISetup`): such a call is refused as `OutlookUnavailable`. Never run the server elevated: COM does not connect two processes at different levels.
@@ -522,8 +522,13 @@ the Startup folder. Any other folder is refused with nothing written (`SaveFolde
 `AttachmentFileWriter` does all of it. It judges a folder by the final path Windows gives, so that
 no junction, link or 8.3 name leads out, and never replaces a file: a taken name gets ` (2)`. The
 server checks the folder, the COM host again before it opens the mail, and the writer before and
-after it makes the folder. `WindowsFileNames` has the rules for names, which `attachments` and
-`manage_signature` share.
+after it makes the folder. Each gets the folder as it was asked, not the final path of the one before:
+the download folder may stand on a network share, and a share is refused in what a caller asks.
+`WindowsFileNames` has the rules for names, which `attachments` and `manage_signature` share.
+
+Outlook itself marks each file as one from the internet - the stream `Zone.Identifier`, with
+`ZoneId=3` - so that Office opens it protected, and the writer leaves that mark on it. Measured on
+the unindexed guest on 2026-12-29 for a mail from outside, one the mailbox sent itself and a draft.
 
 ### Sending
 
@@ -735,8 +740,9 @@ answer is left alone for five minutes, and the answer says that this was not che
 
 **The offline period**, where the server does not answer. When it becomes All, Outlook fetches the older mail
 only after a restart, and not always then (`T2/LiveOlderMailTests`, Exchange VM, 2026-12-29: of 12 mails of 10
-to 300 days old all were here 155 seconds after the restart in one run, and none after 45 minutes in the next, with
-Outlook connected; the server's number said so all the time). That mail comes in while both
+to 300 days old all were here 155 seconds after the restart in one run, and none after 45 and after 15 minutes in the
+next two, with Outlook connected; the server's number said so all the time. In the last run their folder was then shown
+in Outlook, and 11 seconds later all twelve were here, so the refusal says that). That mail comes in while both
 sides agree on what is here, so no number shows that it is missing. `AddIn/OfflinePeriodHistory` keeps notes
 in the registry for that: which Outlook ran while the period was shorter. While that Outlook runs, searches
 refuse (`outlookNotRestarted`). For three days after a check first sees another Outlook, and for the first three
@@ -1367,7 +1373,10 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
    to be caught too, as after a change.
 6. **A busy Outlook rejects calls** (`RPC_E_CALL_REJECTED`), for example right after `Explorer.Search`. The
    STA thread registers an `IMessageFilter` that tries again every 250 ms for up to 30 s
-   (`PumpedStaRunner`), so every call of the gateway has that.
+   (`PumpedStaRunner`), so every call of the gateway has that. **An STA thread never waits in `Thread.Join`:**
+   under .NET 11 it serves no calls to its own COM objects there, and under .NET 10 it did (measured
+   2026-12-29). A garbage collection in that wait then keeps every other thread from ending. An event, a lock
+   and a task are safe to wait for.
 7. **`MailItem.SendUsingAccount` is a PROPERTYPUTREF property.** An ordinary late-bound assignment does
    nothing and says nothing, and the DEFAULT account would send. Set it with
    `OutlookComSession.SetSendUsingAccount` and read it back **in the same session**, before any `Send()`. In
@@ -1706,8 +1715,8 @@ of them, in this order:
 
 - The index answers one statement for all mail of the user (`WsSqlBuilder.BuildFolderCounts`): 180,418 mails
   in 78 to 102 ms on the indexed guest. It counts by folder path, which has the store's name and not its hash,
-  so index stores of one name each get a statement of their own. It goes through ADODB, because
-  `System.Data.OleDb` fails on a `GROUP ON` answer (the comment on `AdodbIndexClient`).
+  so index stores of one name each get a statement of their own. `WorkingIndexClient` hands it to ADODB,
+  because `System.Data.OleDb` fails on a `GROUP ON` answer (the comment on `AdodbIndexClient`).
 - The index files a shared mailbox's folders flat (fact 3). Those of one name are added up and compared as one.
 - Outlook's side is one table per mailbox, read by a MAPI session of the COM host's own (`MailboxTables`,
   `MapiQuestions`). A mailbox that gives none, or that the profile lists twice, is asked folder by folder

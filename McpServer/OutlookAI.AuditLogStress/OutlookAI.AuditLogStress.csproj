@@ -34,6 +34,7 @@
     -->
     <Compile Include="..\..\TaskPane\SettingsDialog*.cs;..\..\TaskPane\ThemedTabControl.cs;..\..\TaskPane\UiThread.cs;..\..\Services\*.cs;..\..\Properties\LanguageFeatureStandIns.cs"
              Link="AddIn\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\OutlookAI.ico" LogicalName="OutlookAI.ico" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Net.Http" />

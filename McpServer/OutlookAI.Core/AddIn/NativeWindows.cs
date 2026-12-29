@@ -24,6 +24,15 @@ namespace OutlookAI.Core.AddIn
         /// <summary><c>SetWindowPos</c>: keep the window's place in the Z order.</summary>
         public const uint SWP_NOZORDER = 0x0004;
 
+        /// <summary><c>RedrawWindow</c>: the window has to be painted again.</summary>
+        public const uint RDW_INVALIDATE = 0x0001;
+
+        /// <summary><c>RedrawWindow</c>: its background too.</summary>
+        public const uint RDW_ERASE = 0x0004;
+
+        /// <summary><c>RedrawWindow</c>: the edge Windows draws around it too.</summary>
+        public const uint RDW_FRAME = 0x0400;
+
         /// <summary><c>SetWindowPos</c>: do not activate the window.</summary>
         public const uint SWP_NOACTIVATE = 0x0010;
 
@@ -118,6 +127,11 @@ namespace OutlookAI.Core.AddIn
             /// <summary>The window's place when it is restored, in workspace coordinates.</summary>
             public RECT NormalPosition;
         }
+
+        /// <summary>Has a window painted again, whole when both <paramref name="area"/> and <paramref name="region"/> are zero.</summary>
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool RedrawWindow(IntPtr hWnd, IntPtr area, IntPtr region, uint flags);
 
         /// <summary>Calls <paramref name="callback"/> for every top-level window.</summary>
         [DllImport("user32.dll")]

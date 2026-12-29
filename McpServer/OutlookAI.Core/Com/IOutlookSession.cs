@@ -120,17 +120,17 @@ namespace OutlookAI.Core.Com
         IReadOnlyList<ComAttachmentInfo> SnapshotAttachmentsById(string entryId, string? storeId);
 
         /// <summary>Saves one attachment to disk; reports the written path and its size.</summary>
-        /// <param name="attemptedPath">
-        /// Where the write was aimed, reported on the failure path too: a save that throws
-        /// part-way leaves a partial file at a name the caller cannot predict.
+        /// <param name="targetDirectory">The folder as the caller asked for it, null for the download folder itself.</param>
+        /// <param name="leftPath">
+        /// The file that a save that failed left behind, at a name the caller cannot predict; null when it left none.
         /// </param>
         string? TrySaveAttachment(
             string entryIdHex,
             string? storeId,
             int attachmentIndex,
-            string targetDirectory,
+            string? targetDirectory,
             out long sizeBytes,
-            out string? attemptedPath,
+            out string? leftPath,
             out string? error);
 
         /// <summary>Opens an item by its entry id and reads what it is, without showing it; null with the reason when it does not open.</summary>

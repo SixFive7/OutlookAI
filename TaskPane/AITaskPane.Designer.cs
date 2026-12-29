@@ -22,7 +22,6 @@ namespace OutlookAI.TaskPane
 
         private void InitializeComponent()
         {
-            this.lblTitle = new System.Windows.Forms.Label();
             this.grpQuickActions = new System.Windows.Forms.GroupBox();
             this.pnlQuickButtons = new System.Windows.Forms.Panel();
             this.btnSelectSignature = new System.Windows.Forms.Button();
@@ -46,16 +45,6 @@ namespace OutlookAI.TaskPane
             // are anchored to the right all the same, because Windows Forms does not count such a control when it decides
             // on a horizontal scroll bar; no width comes from the anchor (PaneLayout says why).
 
-            // lblTitle
-            this.lblTitle.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-            this.lblTitle.AutoEllipsis = true;
-            this.lblTitle.Font = new System.Drawing.Font("Segoe UI", 12F, System.Drawing.FontStyle.Bold);
-            this.lblTitle.ForeColor = Services.ThemeService.Accent;
-            this.lblTitle.Location = new System.Drawing.Point(10, 10);
-            this.lblTitle.Name = "lblTitle";
-            this.lblTitle.Size = new System.Drawing.Size(240, 21);
-            this.lblTitle.Text = "AI Writing Assistant";
-
             // grpQuickActions
             // The height is whatever the buttons inside end up needing and is computed by
             // LayoutPane(), which also places everything below this group. The 56 below is what
@@ -64,8 +53,6 @@ namespace OutlookAI.TaskPane
             this.grpQuickActions.Controls.Add(this.pnlQuickButtons);
             this.grpQuickActions.Controls.Add(this.btnSelectSignature);
             this.grpQuickActions.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
-            // Named, not a literal: UiScale reads this back to recover the factor
-            // AutoScaleMode.Font applied, so the two have to be the same number.
             this.grpQuickActions.Location = new System.Drawing.Point(PaneLayout.Margin, PaneLayout.QuickActionsTop);
             this.grpQuickActions.Name = "grpQuickActions";
             this.grpQuickActions.Size = new System.Drawing.Size(240, 56);
@@ -104,7 +91,9 @@ namespace OutlookAI.TaskPane
             // seventh button clipped and a taller group overlapped this one.
             this.grpInstruction.Location = new System.Drawing.Point(PaneLayout.Margin, 0);
             this.grpInstruction.Name = "grpInstruction";
-            this.grpInstruction.Size = new System.Drawing.Size(240, 170);
+            // Named, not a literal: UiScale reads the height back to recover the factor
+            // AutoScaleMode.Font applied, so the two have to be the same number.
+            this.grpInstruction.Size = new System.Drawing.Size(240, PaneLayout.InstructionHeight);
             this.grpInstruction.TabIndex = 1;
             this.grpInstruction.TabStop = false;
             this.grpInstruction.Text = "Instruction";
@@ -216,7 +205,6 @@ namespace OutlookAI.TaskPane
             this.Controls.Add(this.lnkUpdateError);
             this.Controls.Add(this.lnkCheckUpdates);
             this.Controls.Add(this.lblVersion);
-            this.Controls.Add(this.lblTitle);
             this.Controls.Add(this.grpQuickActions);
             this.Controls.Add(this.grpInstruction);
             this.Controls.Add(this.lblStatus);
@@ -236,7 +224,6 @@ namespace OutlookAI.TaskPane
 
         #endregion
 
-        private System.Windows.Forms.Label lblTitle;
         private System.Windows.Forms.GroupBox grpQuickActions;
         private System.Windows.Forms.Panel pnlQuickButtons;
         private System.Windows.Forms.Button btnSelectSignature;

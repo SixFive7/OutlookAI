@@ -102,6 +102,7 @@ public sealed class KeepAllMailTests
         Assert.StartsWith("The account of 'alice@example.com' would be set to keep all its mail on this PC", would, StringComparison.Ordinal);
         Assert.Contains("The user then has to restart Outlook. Until Outlook has been restarted, every search that covers this mailbox still refuses.", would, StringComparison.Ordinal);
         Assert.Contains("but it does not always start on it by itself.", would, StringComparison.Ordinal);
+        Assert.Contains("Outlook fetches them when that folder is shown in it.", would, StringComparison.Ordinal);
         Assert.Contains("Where the server cannot be asked, every answer says for three days after the restart that older mail can still be missing from it.", would, StringComparison.Ordinal);
         Assert.Equal(TimeSpan.FromDays(3), OfflinePeriodHistory.OlderMailComesFor);
         scene.NothingHappened();

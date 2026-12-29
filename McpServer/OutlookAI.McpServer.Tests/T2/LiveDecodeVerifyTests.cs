@@ -291,7 +291,7 @@ public sealed class LiveDecodeVerifyTests
             IndexSearchResult result = _fixture.Service.Search(new IndexQuery
             {
                 Scope = scope.StorePrefix,
-                Kinds = KindFilter.AttachmentsOnly,
+                Admits = h => h.IsAttachmentHit,
                 Top = 25,
             });
             attachmentHits.AddRange(result.Hits.Where(h =>

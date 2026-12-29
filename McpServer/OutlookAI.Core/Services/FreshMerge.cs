@@ -16,34 +16,6 @@ namespace OutlookAI.Core.Services
     /// </summary>
     public static class FreshMerge
     {
-        /// <summary>Sweep refusal: attachment CONTENT is matched by the index tier alone (D47).</summary>
-        public const string AttachmentContentNotSweepable = "AttachmentContentNotSweepable";
-
-        /// <summary>
-        /// Why the freshness sweep cannot answer this request at all, or null when it can
-        /// (D47 - the rule stated in ONE place, and pinned in T1).
-        /// <para>
-        /// The sweep reads the fields of the mail itself through COM. It
-        /// never opens an attachment, so every row it can produce is a MESSAGE row. That
-        /// makes the two attachment flags asymmetric on purpose, and the asymmetry is the
-        /// whole rule:
-        /// </para>
-        /// <list type="bullet">
-        /// <item><description><b>attachment hits ONLY</b> - the caller asked for rows the
-        /// sweep can never produce, so merging its message rows would return exactly what
-        /// the filter excludes. The sweep is refused (and reported).</description></item>
-        /// <item><description><b>attachment hits EXCLUDED</b> - the caller asked for
-        /// message rows, which is all the sweep produces. It runs normally; nothing to
-        /// filter.</description></item>
-        /// <item><description><b>attachment hits INCLUDED</b> (the default) - the sweep
-        /// contributes its message rows and simply adds no attachment ones.</description></item>
-        /// </list>
-        /// </summary>
-        public static string? SweepRefusalReason(bool attachmentHitsOnly)
-        {
-            return attachmentHitsOnly ? AttachmentContentNotSweepable : null;
-        }
-
         /// <summary>
         /// Whether a mail read through Outlook holds the words searched for, by the same rule and in the same fields
         /// as the index (<see cref="SearchWords"/>, <see cref="WsSqlBuilder.SearchedColumns"/>) - so a hit does not vanish once the
