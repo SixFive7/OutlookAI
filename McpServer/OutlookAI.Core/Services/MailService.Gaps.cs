@@ -29,16 +29,26 @@ namespace OutlookAI.Core.Services
             mailbox.Gaps = found.Where(MailboxReadiness.IsGap).ToList();
             if (MailboxReadiness.IsConnected(facts.ConnectionMode))
             {
-                // That gap is closed, and the next one is another.
-                bool IsClosed(string told) => told.StartsWith(GapOf(mailbox, MailboxObstacle.NotConnected), StringComparison.Ordinal);
-                _heldBack.Forget(IsClosed);
-                foreach (string answered in _answered.Keys.Where(IsClosed))
-                {
-                    _answered.TryRemove(answered, out _);
-                }
+                Close(mailbox, MailboxObstacle.NotConnected);
+            }
+
+            if (facts.OnServerOnly == 0)
+            {
+                Close(mailbox, MailboxObstacle.NotAllHereYet);
             }
 
             return found.Except(mailbox.Gaps).ToList();
+        }
+
+        /// <summary>That gap is closed, and the next one is another.</summary>
+        private void Close(MailboxToJudge mailbox, MailboxObstacle gap)
+        {
+            bool IsClosed(string told) => told.StartsWith(GapOf(mailbox, gap), StringComparison.Ordinal);
+            _heldBack.Forget(IsClosed);
+            foreach (string answered in _answered.Keys.Where(IsClosed))
+            {
+                _answered.TryRemove(answered, out _);
+            }
         }
 
         private static string GapOf(MailboxToJudge mailbox, MailboxObstacle gap) => gap + " " + mailbox.StoreEntryId + " ";

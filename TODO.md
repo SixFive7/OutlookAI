@@ -5,9 +5,8 @@
   built, missing a mail or missing a mailbox has to get a refusal each time, and a healthy one answers. (2) The
   restart of Windows Search has to be seen on a test machine: a service that is off, one that is stuck, the question
   for administrator rights, a service that depends on it. (3) Whether Outlook fetches the older mail after
-  `keep_all_mail` is not measured, and until it has it all every answer says for three days that older mail may be
-  missing (`OfflinePeriodHistory`). The server's own number of mails per folder, which can be read (measured
-  2026-12-28), takes the place of the three days. Done when (1) to (3) have been seen on a machine.
+  `keep_all_mail` is not measured; the server's own number of mails per folder shows it. Done when (1) to (3) have been
+  seen on a machine.
 
 - [ ] **Two faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only"
   writes the whole draft anew, as its tooltip says since this release, where only the selection should change. (2)

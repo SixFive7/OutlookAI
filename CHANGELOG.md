@@ -84,17 +84,16 @@ published under the MIT License and stay under it.
   Search service is started when it is off, as a rule without a question from Windows, and stopped
   and started again when it is stuck, for which Windows may ask you for administrator rights. An
   account that keeps only the last months of mail on the PC is set to keep all of it. Searches of it
-  then refuse until you have restarted Outlook, and for three days after that every answer says that
-  Outlook may still be fetching older mail, because Outlook does not tell when it has it all; the
-  same goes when you change that setting yourself. And a mailbox that nothing helps can be left out
-  of searches. The assistant first says what would happen and asks, or does it at once when you told
-  it so in your own words, exactly as with sending. Such words cover only mails you were told of one
-  by one: a refusal names 10 at most, and to move more it always asks first, with the number,
-  because so many can also mean that the index lost a part of the folder. A yes holds for what you
-  were shown and is used up once it is carried out. A repair is not offered where it cannot help,
-  such as for a Windows Search that somebody disabled or a period that a policy sets. Every repair
-  is in the audit log. None of them promises a cure: the next search shows it. Whether Outlook then
-  downloads the older mail was not measured (question 260).
+  then refuse until you have restarted Outlook, and after that say how many of its mails are still
+  on the server only; the same goes when you change that setting yourself. And a mailbox that
+  nothing helps can be left out of searches. The assistant first says what would happen and asks, or
+  does it at once when you told it so in your own words, exactly as with sending. Such words cover
+  only mails you were told of one by one: a refusal names 10 at most, and to move more it always
+  asks first, with the number, because so many can also mean that the index lost a part of the
+  folder. A yes holds for what you were shown and is used up once it is carried out. A repair is not
+  offered where it cannot help, such as for a Windows Search that somebody disabled or a period that
+  a policy sets. Every repair is in the audit log. None of them promises a cure: the next search
+  shows it. Whether Outlook then downloads the older mail was not measured (question 260).
 
 - ✨ **A mailbox that cannot be searched can be left out, and comes back by itself.**
   A search refuses when it cannot find every mail, so one mailbox that Windows Search cannot index
@@ -117,23 +116,29 @@ published under the MIT License and stay under it.
   they are missing from; `moreInIndex`, when the index still lists mail that is gone from a folder
   that holds other mail, which can go on for weeks and is no sign that any is missing; or
   `cannotJudge`, with the reason: a mailbox kept on this PC only in part, one read from its server,
-  an Exchange mailbox of which no mail is here yet, an IMAP or Outlook.com mailbox, of which Outlook
-  does not say how much is here, one that is not connected, one that Windows Search leaves out or
-  has not taken in yet, a data file that was moved after it was indexed, or a count that failed or
-  was not done in the 8 seconds health has for it. Only folders for mail are compared, and a data
-  file without a single mail, one that holds only contacts say, is complete whether or not the index
-  knows it. Windows Search calls itself idle until Outlook has told it of a change, so missing mail
-  is final only once the numbers have stood still for 40 seconds; until then the answer says when to
-  ask again, first after 20 seconds, by when every change that was measured had come through. No
-  mail is opened for it: the index counts every folder in one query and Outlook reads each folder's
-  own count. A search makes the same comparison for the folders it covers, with the mail it read
-  from Outlook itself counted in, before it answers. `status` does not change with it. An Online
-  Archive or another mailbox that is read from its server is asked for its first mail once, not at
-  every check. The check compares how many mails there are and reads none of their words, so it does
-  not prove that Windows read the text of every mail and attachment; the answer says so. Outlook
-  does not say whether an Exchange mailbox has finished downloading, so the answer names the
-  mailboxes of which this was not checked. Which mails are missing from a folder is found by pairing
-  Outlook's list of it with the index's; a refused search and `fix_search` name them.
+  an Exchange mailbox of which no mail is here yet, one that Windows Search leaves out or has not
+  taken in yet, a data file that was moved after it was indexed, or a count that failed or was not
+  done in the 8 seconds health has for it. Of a mailbox Outlook is not connected for, an IMAP or
+  Outlook.com mailbox, and an Exchange mailbox whose server holds mail that is not on this PC yet,
+  it compares the mail that is here and says beside that what is not. Only folders for mail are
+  compared, and a data file without a single mail, one that holds only contacts say, is complete
+  whether or not the index knows it. Windows Search calls itself idle until Outlook has told it of a
+  change, so missing mail is final only once the numbers have stood still for 40 seconds; until then
+  the answer says when to ask again, first after 20 seconds, by when every change that was measured
+  had come through. No mail is opened for it: the index counts every folder in one query and Outlook
+  reads each folder's own count. A search makes the same comparison for the folders it covers, with
+  the mail it read from Outlook itself counted in, before it answers. `status` does not change with
+  it. An Online Archive or another mailbox that is read from its server is asked for its first mail
+  once, not at every check. The check compares how many mails there are and reads none of their
+  words, so it does not prove that Windows read the text of every mail and attachment; the answer
+  says so. Outlook does not say whether an Exchange mailbox has finished downloading, so OutlookAI
+  asks its server how many mails each folder holds and names the number that is not here, with the
+  folder most of them are in. It asks in a session of its own, which shows no window and changes
+  nothing, and which took 0.8 seconds for one mailbox (measured 2026-12-28). A mailbox that is whole
+  is not asked again for a day. Where the server gives no answer, the answer names the mailbox as
+  one of which this was not checked, and OutlookAI asks again after five minutes. Which mails are
+  missing from a folder is found by pairing Outlook's list of it with the index's; a refused search
+  and `fix_search` name them.
 
 - ✨ **Every tool answers within 45 seconds, and slow work goes on behind the answer.**
   Decided by the maintainer: "make everything either fast or async for slow calls so they become
@@ -1775,18 +1780,31 @@ published under the MIT License and stay under it.
   being sent. The text of attachments is not read in mail that came in seconds ago. A draft that
   could not be read whole is searched as Windows Search last read it. The folder "Not searchable" is
   left out, and so is Outlook's own folder "Sync Issues", its logs and copies of conflicts, which
-  only a search of that folder covers. And of an account that is new on this PC, or was just set to
-  keep all its mail, the answer says for three days that Outlook may still be fetching older mail.
-  Every search asks Outlook anew: v3.1.0.325 kept what its check for new mail had read for ten
-  seconds, and a mail that came in between two searches could be missing. A search over everything
-  asks Outlook for the number of every folder, which takes 2 to 3 seconds for 320 folders (computed
-  from the measured 6 to 9 ms a folder); one with `folder_id` or `store_id` counts those folders
-  alone. Unless you name a folder, new mail is read from the Inbox, Sent Items, Deleted Items, Junk
-  Email, Drafts and the Outbox, so for some 20 seconds after a rule files mail elsewhere a search
-  can refuse, because Windows Search needs that time. A folder of more than 10,000 mails whose
-  numbers do not tell whether a mail is missing is compared beside the searches, in steps of a
-  second, and the refusal says when to ask again. This is the maintainer's decision 260 of
-  2026-12-26: "a simple system that always works perfectly or clearly refuses an answer".
+  only a search of that folder covers. When the server of an Exchange mailbox holds
+  mail that is not on this PC yet, the first search is held back with how many mails that are, and
+  the same search again is answered with that in front. And of an account that is new on this PC, or was just set to
+  keep all its mail, and whose server cannot be asked how much it holds, the answer
+  says for three days that Outlook may still be fetching older mail.
+  Every search asks Outlook anew:
+  v3.1.0.325 kept what its check for new mail had read for ten
+  seconds, and a mail that came in
+  between two searches could be missing. A search over everything
+  asks Outlook for the number of
+  every folder, which takes 2 to 3 seconds for 320 folders (computed
+  from the measured 6 to 9 ms a
+  folder); one with `folder_id` or `store_id` counts those folders
+  alone. Unless you name a folder,
+  new mail is read from the Inbox, Sent Items, Deleted Items, Junk
+  Email, Drafts and the Outbox, so
+  for some 20 seconds after a rule files mail elsewhere a search
+  can refuse, because Windows Search
+  needs that time. A folder of more than 10,000 mails whose
+  numbers do not tell whether a mail is
+  missing is compared beside the searches, in steps of a
+  second, and the refusal says when to ask
+  again. This is the maintainer's decision 260 of
+  2026-12-26: "a simple system that always works
+  perfectly or clearly refuses an answer".
 
 - 🔧 **`thread` gives the whole conversation, or says which mailbox is not complete.**
   v3.1.0.325 gave what the index held of a conversation as soon as that was one mail, and asked
