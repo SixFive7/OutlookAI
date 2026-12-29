@@ -629,8 +629,8 @@ the indexed guest and the two live tests on a guest installed this way.
 Group Policy only to show a value an organization sets - or one an earlier OutlookAI wrote, told apart
 by `Tuning\Applied` (Q151 (a)) - and leaves such a value alone. So the reconcile above lists nothing in
 `Tuning\NeedsAdministrator`, and the walk is 11 values, not 13. An existing account's own offline period
-lives in its Outlook profile, which OutlookAI does not write yet: the settings dialog says how to set it
-in Account Settings (`McpServer/OutlookAI.Core/AddIn/CachedModeSettings.cs`, `McpServer/OutlookAI.Core/AddIn/AccountOfflinePeriods.cs`). Run on a
+lives in its Outlook profile, which OutlookAI did not write then; since 2026-12-28 the settings dialog does
+(`McpServer/OutlookAI.Core/AddIn/ExistingAccounts.cs`). Run on a
 guest on 2026-11-18 (the next record). The record above stays as what was measured then.
 
 **The add-in with OutlookAI.Core beside it (Q167 (a), the code-sharing refactor's first stage), against
@@ -3874,6 +3874,10 @@ only):
   Outlook RAN - the add-in's own case - was not overwritten when Outlook quit, and the next start showed
   3 months; whether a running session applies it before a restart was not measured. The test account
   only; the real mailbox's 0x6649 stayed 12 throughout; the VM went back to its checkpoint afterwards.
+  Since 2026-12-28 OutlookAI Settings writes this pair and the box "Download shared folders" (bit 0x800 of
+  0x6601, read as 0x984 on the test account) for accounts that exist. `T2/LiveAccountCachedModeTests` measures
+  both on the test account: written while Outlook runs, read back after its restart in the profile and in
+  Outlook's own dialogs, and put back.
 
 - **Q147 R3** (2026-11-17, under Q161 (c); Q194 still open, so option (a): the testbed's
   connected-experience policies left as they are). The test account signed in to Outlook on the web in
@@ -6812,6 +6816,23 @@ page, and its layout walked, and the plain leg's inspector with Word's editor le
 Outlook gives everything back when it ends: when the user exits it, when Windows restarts, and, without a window,
 when the last OutlookAI session ends and closes the product's pin (Q118 (a)).
 
+**What a draft with the AI pane leaves of Outlook's window objects** (2026-12-29, `TwoHundredDraftsShownAndClosed`).
+Windows allows a program 10,000 GDI and 10,000 USER objects. 200 drafts, each shown for two seconds and closed, in one
+Outlook on an unindexed guest, commit `acece15d`:
+
+| 200 drafts | GDI | USER | Ten idle minutes later | Windows, hidden ones and children included |
+|---|---|---|---|---|
+| With the add-in, its pane in all 200 (`20261229-032749-unindexed-acece15d5499`) | 371 to 812 | 354 to 409 | GDI 812, USER 397 | 235 to 289 |
+| Without the add-in (`20261229-033241-unindexed-acece15d5499`) | 362 to 365 | 348 to 347 | GDI 365, USER 333 | 230 to 230 |
+
+Without the add-in Outlook's GDI count climbs by one a draft and drops back after some 60 drafts, so the 20 drafts of
+2026-12-21, which left 6.7 GDI and 21.8 USER objects each, were too few to judge by. With it about 2.2 GDI and 0.3 USER
+objects a draft stay. The windows among them are three sets of a compose window's own, all of Outlook's classes; none is
+the pane's. What the GDI objects are was not measured. At that rate, if it holds, one run of Outlook reaches the limit
+after some 4,400 drafts shown, and nobody comes near that, so nothing was repaired. Disposing the pane's control in
+`ThisAddIn.RemovePaneForWindow` was looked at and left out: `Control.Dispose` of the .NET Framework does not free a
+control's font, which waits for a garbage collection (read in its code, not measured).
+
 **What OutlookAI could do**, each with its price. Chosen on the maintainer's behalf on 2026-12-28: leave it. One
 run of Outlook would need some 4,500 drafts before a draft takes half a second longer, and Outlook gives everything
 back when it ends:
@@ -6855,11 +6876,14 @@ it is the same code under another signature.
 | `Update` | the released version installed, started, closed; it updates itself; then the new version, its uninstall and an install after that | the table below |
 | `BrokenUninstall` | after the update, an uninstall ended by force while the settings have their other name, then the candidate's setup | every setting is back under its own name |
 | `FreshInstall` | the candidate double-clicked on a PC that never had OutlookAI and has no AI app, and its uninstall | Settings and the pane say what is not on this PC; the uninstall keeps the settings and takes the rest |
+| `AbortedUpdate` | an update that finds a file of OutlookAI's in use, taken up again at the next Outlook start; a setup by hand with Outlook open; one cancelled and one ended by force while it writes; an uninstall with Outlook open, by hand and silent | every setup that does not finish leaves the version that was there, file for file, and Outlook and the mail server run on it; the uninstaller asks before its first change, and nothing of the program is left after it |
 | `RuntimeRefused` | the update while Microsoft's .NET runtime cannot be had; after that it can, and Outlook is started again | setup ends; Settings names the missing runtime; the next start brings it, and the mail server works with nobody doing anything |
 | `RuntimeStalls` | the same, while the download stops half-way with its connection open, and Outlook is opened meanwhile | Outlook opens; setup ends within its own limit; that Outlook starts OutlookAI once setup is done, without being closed; then as above |
 
-A sixth, `-Cases PaneOnly`, runs only when it is named: the candidate installed at once, and the pane alone at every scale,
-in seven minutes. It is for a second look at the pane.
+Two more run only when they are named. `-Cases PaneOnly`: the candidate installed at once, and the pane alone at every
+scale, in seven minutes, for a second look at the pane. `-Cases NoCertificate`: the candidate on a PC that never had
+OutlookAI, with its certificate taken out of the trusted publishers before Outlook first starts, for what setup says when
+it could not put it there.
 
 **The case `Update`**, a phase at a time (`guest/Measure-ReleaseRehearsal.ps1`):
 
@@ -6868,12 +6892,12 @@ in seven minutes. It is for a second look at the pane.
 | Prepare | the add-in of the checkpoint taken out with every trace of it, and the .NET the new server could find machine-wide; a server on the guest that answers for GitHub and Microsoft; Claude Code and Codex, never logged in, each with another program's server; the copy of Claude Code's configuration that 3.1.0.325 makes when it changes that file | OutlookAI was never here; the clock held (4.5c) |
 | Install | the installer of the latest release, as GitHub publishes it, double-clicked | that version is installed |
 | FirstStart | Outlook as a person starts it, VSTO's question answered with Install; a tuning choice made | it polls, downloads the candidate and accepts it; its pane says "ready - installs on close" |
-| Update | an agent's mail server connected to Outlook, then Outlook's window closed with its X | Outlook ends; setup starts by itself, asks nothing and ends; the new version, its .NET runtime and VSTO's trust are there; the program files of the version before it and the five values it noted for itself are gone; every setting is as it was; the old mail server is gone; Claude Code and Codex hold the new entry and keep what is not OutlookAI's; the copy of Claude Code's configuration is gone, or still there where Claude Code is switched off (question 289 (a)) |
+| Update | an agent's mail server connected to Outlook, then Outlook's window closed with its X | Outlook ends; setup starts by itself, asks nothing and ends; the new version, its .NET runtime and VSTO's trust are there; the program files of the version before it, the folder they waited in and the five values it noted for itself are gone; every setting is as it was; the old mail server is gone; Claude Code and Codex hold the new entry and keep what is not OutlookAI's; the copy of Claude Code's configuration is gone, or still there where Claude Code is switched off (question 289 (a)) |
 | SecondStart | Outlook again; the Settings button; the Updates and AI apps pages; Claude Code's switch off and on, and once with the window closed right after the click | nothing asked; the group on the Home tab; one poll, no download; the switch takes the entry out and puts it back; the new mail server answers |
 | Pane | a new mail, an instruction typed, "Draft new email"; the pane dragged wider and narrower | the stand-in's answer is in the draft; the pane's parts stand inside it; Outlook ends, and no second setup starts |
 | QuickPane | Outlook started and the pane asked at once, with the real Claude Code, not logged in | the request ends with its reason, to be read on screen to its last words; the start's pass over the AI apps and the request leave their settings whole |
 | Scaled | the pane at 125, 150 and 200 %, asked with the real Claude Code, not logged in; then the mail's window made so low that the pane scrolls | the same as at 100 %; the error stands there to its last words, also scrolled down |
-| Uninstall | the uninstaller, with RegisterAI's file held as a running program's is until it says that it waits | every setting stays but setup's own, with the audit log, signature backups and saved attachments; nothing else is left; OutlookAI's entries in the AI apps go, the others stay |
+| Uninstall | the uninstaller, with RegisterAI's file held as a running program's is until it says that it waits | every setting stays but setup's own, with the audit log, signature backups and saved attachments; nothing else is left, a copy of a changed contact neither; OutlookAI's entries in the AI apps go, the others stay |
 | InstallAgain | the candidate's own setup, double-clicked | the prompt and the choices from before the uninstall are in use |
 
 **Where it differs from a person's PC**, and so what it does not prove:

@@ -53,6 +53,10 @@ public sealed class LeaveMailboxOutTests
                 mailbox = Holding(world, world.DataFile(Name));
                 world.InWindowsSearchScope = url => !url.Contains(Name, StringComparison.Ordinal);
                 break;
+            case "Windows Search is told to leave it out, and has dropped it":
+                mailbox = Holding(world, world.DataFile(Name, indexed: false));
+                world.InWindowsSearchScope = url => !url.Contains("/" + Name + "($", StringComparison.Ordinal);
+                break;
             case "nothing says whether Windows Search is to take it in":
                 mailbox = Holding(world, world.DataFile(Name));
                 world.InWindowsSearchScope = url => url.Contains(Name, StringComparison.Ordinal) ? null : true;
@@ -92,7 +96,7 @@ public sealed class LeaveMailboxOutTests
                 break;
             case "kept only partly, by a policy":
                 mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
-                world.Periods = new MailboxOfflinePeriods(Array.Empty<ProfileSection>(), 12, 0, false);
+                world.Periods = new MailboxOfflinePeriods(Array.Empty<ProfileRegistryEntry>(), 12, 0, false);
                 break;
             case "an IMAP account":
                 mailbox = Holding(world, world.Imap(Address));
@@ -207,6 +211,7 @@ public sealed class LeaveMailboxOutTests
     [InlineData("not in the index", "notInTheIndex", false)]
     [InlineData("indexed where it was before", "indexedAtAnotherPlace", false)]
     [InlineData("Windows Search is told to leave it out", "leftOutOfWindowsSearch", false)]
+    [InlineData("Windows Search is told to leave it out, and has dropped it", "leftOutOfWindowsSearch", false)]
     [InlineData("read from its server", "notKeptOnThisPc", false)]
     [InlineData("a shared mailbox the index holds nothing of", "sharedNotInTheIndex", false)]
     [InlineData("only its headers are here", "headersOnly", false)]

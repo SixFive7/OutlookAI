@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Services;
 
 namespace OutlookAI.TaskPane
 {
@@ -53,10 +54,10 @@ namespace OutlookAI.TaskPane
 
         private Control BuildLeftOutControls()
         {
-            lblLeftOut = NewLabel("Left out of Claude's searches:", LabelRole.Body, wrap: true);
+            lblLeftOut = NewLabel("Left out of the AI's searches:", LabelRole.Body, wrap: true);
             lblLeftOut.Name = "lblLeftOut";
             lblLeftOutHelp = NewLabel(
-                "Every answer names these mailboxes as not searched. " + LeftOutTexts.BackByItself
+                "Every answer says that a mailbox in this list was not searched. " + LeftOutTexts.BackByItself
                 + ". Search again takes it back now. If it still cannot be searched, the next search says so.",
                 LabelRole.Secondary, wrap: true);
             lblLeftOutHelp.Name = "lblLeftOutHelp";
@@ -175,7 +176,7 @@ namespace OutlookAI.TaskPane
                     _leftOut.Add(row);
                 }
 
-                ApplyThemeTo(_leftOutRows);
+                ThemeService.Paint(_leftOutRows);
             }
             finally
             {

@@ -85,6 +85,7 @@ internal sealed class LiveContactSamples
     /// </summary>
     internal string MakeFull(LiveContacts contacts, string store, params (string Field, string Value)[] own)
     {
+        LiveStoreWriteGuard.Assert(store, StoreWriteKind.Contact, "make a contact with every field");
         Dictionary<string, string> values = Filled();
         values[ContactFields.Photo] = Picture("full.png", 90);
         foreach ((string field, string value) in own)

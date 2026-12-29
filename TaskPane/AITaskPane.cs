@@ -310,7 +310,7 @@ namespace OutlookAI.TaskPane
                             string text = range.Text ?? "";
                             ThisAddIn.ReleaseCom(range);
                             ThisAddIn.ReleaseCom(bmk);
-                            text = Excerpt(text, DebugBookmarkExcerptChars);
+                            text = TextCut.Start(text, DebugBookmarkExcerptChars, "...");
                             _debugLog.AppendLine($"  {bmName}: [{start}, {end}] = {text}");
                         }
                         else
@@ -324,7 +324,7 @@ namespace OutlookAI.TaskPane
                     var draftRange = doc.Range(0, draftEnd);
                     string draft = draftRange.Text ?? "";
                     ThisAddIn.ReleaseCom(draftRange);
-                    draft = Excerpt(draft, DebugTextExcerptChars);
+                    draft = TextCut.Start(draft, DebugTextExcerptChars, "...");
                     _debugLog.AppendLine($"  Draft [0, {draftEnd}]: {draft}");
                 }
 
@@ -476,7 +476,7 @@ namespace OutlookAI.TaskPane
 
             // New buttons start with the Designer's light-mode look, so they need the current
             // palette before they are ever painted.
-            ApplyThemeToButtons(grpQuickActions);
+            ThemeService.Paint(grpQuickActions);
             LayoutPane();
             if (_isProcessing)
                 SetUIEnabled(false);
@@ -598,19 +598,6 @@ namespace OutlookAI.TaskPane
         {
             using (var ruler = new Label { AutoEllipsis = true, UseMnemonic = false, Font = control.Font, Text = control.Text })
                 return ruler.GetPreferredSize(new Size(availableWidth, 0));
-        }
-
-        /// <summary>
-        /// Text cut to a limit, with an ellipsis marking that it was cut. One helper rather than
-        /// four hand-written <c>Substring</c> expressions with four different literals in them:
-        /// the limits are now named constants at the top of the file, and the "..." that says a
-        /// cut happened cannot be forgotten at one site and not another.
-        /// </summary>
-        private static string Excerpt(string text, int maxLength)
-        {
-            if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
-                return text ?? string.Empty;
-            return text.Substring(0, maxLength) + "...";
         }
 
         /// <summary>
@@ -814,7 +801,7 @@ namespace OutlookAI.TaskPane
                             chosen = SignatureAutoChoice.FindNamed(signatures, answer);
                             if (chosen == null)
                             {
-                                string shown = Excerpt(answer ?? "", AnswerExcerptChars);
+                                string shown = TextCut.Start(answer ?? "", AnswerExcerptChars, "...");
                                 InvokeOnUI(() =>
                                 {
                                     _requestTimer.Stop();
@@ -1298,7 +1285,7 @@ namespace OutlookAI.TaskPane
             _requestNotice = run.FileNotice ?? _requestNotice;
             string result = run.Answer.Text;
 
-            DebugLog("Claude returned", extra: $"result ({result.Length} chars): {Excerpt(result, DebugTextExcerptChars)}");
+            DebugLog("Claude returned", extra: $"result ({result.Length} chars): {TextCut.Start(result, DebugTextExcerptChars, "...")}");
             return result;
         }
 
@@ -1771,44 +1758,7 @@ namespace OutlookAI.TaskPane
             if (lblStatus.Visible)
                 lblStatus.ForeColor = _lastStatusError ? ThemeService.StatusError : ThemeService.StatusSuccess;
 
-            foreach (var grp in new[] { grpQuickActions, grpInstruction })
-            {
-                grp.ForeColor = ThemeService.Text;
-            }
-
-            foreach (var txt in new[] { txtPrompt })
-            {
-                txt.BackColor = ThemeService.TextBoxBackground;
-                txt.ForeColor = ThemeService.Text;
-            }
-
-            ApplyThemeToButtons(this);
-        }
-
-        private void ApplyThemeToButtons(Control parent)
-        {
-            foreach (Control ctrl in parent.Controls)
-            {
-                if (ctrl is Button btn)
-                {
-                    if (ThemeService.IsDarkMode)
-                    {
-                        btn.FlatStyle = FlatStyle.Flat;
-                        btn.FlatAppearance.BorderColor = ThemeService.Border;
-                        btn.BackColor = ThemeService.ButtonFace;
-                        btn.ForeColor = ThemeService.ButtonText;
-                    }
-                    else
-                    {
-                        // Restore the native visual-styled light appearance (Designer default).
-                        btn.FlatStyle = FlatStyle.Standard;
-                        btn.UseVisualStyleBackColor = true;
-                        btn.ForeColor = ThemeService.ButtonText;
-                    }
-                }
-                if (ctrl.HasChildren)
-                    ApplyThemeToButtons(ctrl);
-            }
+            ThemeService.Paint(this);
         }
 
         private void ShowStatus(string message, bool isError)

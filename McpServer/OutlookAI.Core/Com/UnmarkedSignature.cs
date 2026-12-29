@@ -17,16 +17,19 @@ namespace OutlookAI.Core.Com
         /// Every signature's characters, read from the folder. One that cannot be read is left out, and so is one with no
         /// words at all, a picture alone: there is nothing to know it by.
         /// </summary>
-        internal static IReadOnlyCollection<string> ReadInstalled()
+        internal static IReadOnlyCollection<string> ReadInstalled() => CharactersOf(SignatureEnvironment.ReadCurrent().Signatures);
+
+        /// <summary>The characters of each of <paramref name="signatures"/>: of its HTML, else of its .txt, else of its .rtf.</summary>
+        internal static IReadOnlyCollection<string> CharactersOf(IEnumerable<SignatureInfo> signatures)
         {
             HashSet<string> known = new HashSet<string>(StringComparer.Ordinal);
-            foreach (SignatureInfo signature in SignatureEnvironment.ReadCurrent().Signatures)
+            foreach (SignatureInfo signature in signatures)
             {
                 try
                 {
                     string characters = signature.HtmlPath != null
                         ? DraftCharacters.OfHtml(SignatureText.ReadHtml(signature.HtmlPath).Text)
-                        : signature.TextPath != null ? DraftCharacters.WithoutLinkAddresses(SignatureText.ReadText(signature.TextPath).Text) : string.Empty;
+                        : DraftCharacters.WithoutLinkAddresses(SignatureCatalog.TryReadPlainText(signature.TextPath ?? signature.RtfPath));
                     if (characters.Length > 0)
                     {
                         _ = known.Add(characters);

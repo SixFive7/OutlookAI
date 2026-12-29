@@ -68,8 +68,8 @@ namespace OutlookAI.Core.Services.SearchFixes
     }
 
     /// <summary>
-    /// The service of this PC. What runs with administrator rights is Windows' own and nothing else: the command processor and
-    /// net.exe, both from System32, native programs that load nothing a user can put in their way. A .NET program, Windows
+    /// The service of this PC. What runs with administrator rights is Windows' own and nothing else: the command processor,
+    /// net.exe and taskkill.exe, all from System32, native programs that load nothing a user can put in their way. A .NET program, Windows
     /// PowerShell among them, takes over the user's environment, and a profiler named there would run with those rights.
     /// </summary>
     internal sealed class WindowsSearchService : IWindowsSearchService
@@ -130,25 +130,30 @@ namespace OutlookAI.Core.Services.SearchFixes
 
         /// <summary>
         /// The program and what it does: stop the service with those that depend on it, start it, and start those that ran - each
-        /// step whatever became of the one before, so that no way it can go leaves out a start. /d keeps the user's own AutoRun
+        /// step whatever became of the one before, so that no way it can go leaves out a start. A stop that fails ends the service's
+        /// program with the programs it started: while one that reads mail for it stands still, the service does not stop, and
+        /// net.exe gave it up within 102 s (measured 2026-12-29). A shutdown of the PC ends it the same way. /d keeps the user's own AutoRun
         /// command out. The window is hidden from the start. It is the same for somebody who has administrator rights already: then
         /// Windows does not ask.
         /// </summary>
         internal static ProcessStartInfo StartInfo(IReadOnlyList<string> dependants)
         {
-            string net = "\"" + Path.Combine(Environment.SystemDirectory, "net.exe") + "\" ";
-            IEnumerable<string> steps = new[] { "stop " + ServiceName + " /y", "start " + ServiceName }
-                .Concat(dependants.Where(IsPlainName).Select(name => "start \"" + name + "\""));
+            string net = Quoted("net.exe");
+            string end = Quoted("taskkill.exe") + "/f /t /im " + LiveWindowsSearch.IndexerProcessName + ".exe";
+            IEnumerable<string> steps = new[] { net + "stop " + ServiceName + " /y || " + end, net + "start " + ServiceName }
+                .Concat(dependants.Where(IsPlainName).Select(name => net + "start \"" + name + "\""));
             return new ProcessStartInfo
             {
                 FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
-                Arguments = "/d /s /c \"" + string.Join(" & ", steps.Select(step => net + step)) + "\"",
+                Arguments = "/d /s /c \"" + string.Join(" & ", steps) + "\"",
                 WorkingDirectory = Environment.SystemDirectory,
                 UseShellExecute = true,
                 Verb = "runas",
                 WindowStyle = ProcessWindowStyle.Hidden,
             };
         }
+
+        private static string Quoted(string program) => "\"" + Path.Combine(Environment.SystemDirectory, program) + "\" ";
 
         /// <summary>
         /// Whether a service's name goes into the command. Only an administrator gives a service its name; all the same nothing goes

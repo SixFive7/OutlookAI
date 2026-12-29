@@ -337,7 +337,7 @@ internal sealed class SearchWorld
         signature ??= SignatureOf(hash);
         Mailbox account = Add(new Mailbox(
             new ComStoreDetail(address, storeEntryId, 0, true, filePath: @"C:\Data\" + address + ".ost", mappingSignatureHex: signature), IndexSearchService.CurrentUserMapiRoot() + address + "($" + hash + ")", address, null));
-        Periods = new MailboxOfflinePeriods(Array.Empty<ProfileSection>(), 0, 0, false);
+        Periods = new MailboxOfflinePeriods(Array.Empty<ProfileRegistryEntry>(), 0, 0, false);
         Connect(700);
         return account;
     }

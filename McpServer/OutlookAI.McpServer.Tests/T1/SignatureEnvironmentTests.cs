@@ -307,6 +307,28 @@ public sealed class SignatureEnvironmentTests
         Assert.Contains(temporaryToggle ? "TemporaryToggle" : "DisableRoamingSignatures", roaming.SwitchedOffAt, StringComparison.Ordinal);
     }
 
+    /// <summary>Like every setting: a policy decides before the user's own, and the cloud's before Group Policy.</summary>
+    [Theory]
+    [InlineData(1, null, null, true)]
+    [InlineData(0, 1, 1, false)]
+    [InlineData(null, 0, 1, false)]
+    [InlineData(null, 1, 0, true)]
+    [InlineData(null, null, 0, false)]
+    public void Roaming_TheSwitch_TheStrongestKeyThatHoldsItDecides(int? cloud, int? group, int? user, bool off)
+    {
+        var settings = new FakeSignatureSettings().Microsoft365();
+        int?[] values = { cloud, group, user };
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i].HasValue)
+            {
+                settings.Set(SignatureRegistryHive.CurrentUser, SignatureRoaming.SwitchKeyPaths("16.0")[i], SignatureRoaming.DisableValueName, values[i]!.Value);
+            }
+        }
+
+        Assert.Equal(off ? SignatureRoamingState.Off : SignatureRoamingState.Possible, SignatureRoaming.Read(settings, "16.0").State);
+    }
+
     [Fact]
     public void Roaming_Outlook2013_AndAnUnreadableBuild()
     {

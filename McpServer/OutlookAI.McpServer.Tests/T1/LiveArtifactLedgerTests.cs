@@ -318,31 +318,55 @@ public sealed class LiveArtifactLedgerTests
     }
 
     /// <summary>
-    /// Every helper of the mailer that saves, sends, moves or deletes an item or a folder, itself or through a private member,
-    /// asks <see cref="LiveStoreWriteGuard"/> before it does (mailbox-safety rule 3). Two that save an open draft did not, until
-    /// 2026-12-28.
+    /// Whatever a live test's class saves, sends, moves or deletes in Outlook itself, it asks <see cref="LiveStoreWriteGuard"/>
+    /// first, itself or through a private member (mailbox-safety rule 3). Two helpers that save an open draft did not, until
+    /// 2026-12-28, nor did four classes of tests, until 2026-12-29. What goes through the product or an MCP tool is not read
+    /// here: that is asked where the draft is made.
     /// </summary>
     [Fact]
-    public void EveryHelperThatChangesMail_AsksTheWriteGuardFirst()
+    public void WhateverChangesMailInOutlook_AsksTheWriteGuardFirst()
     {
-        string source = SourceText.LiveSource("LiveOutlookTestMailer.cs");
+        (string Class, string Source)[] classes = Directory.GetFiles(Path.Combine(RepoPaths.TestProjectDir(), "T2"), "*.cs")
+            .GroupBy(f => Path.GetFileName(f).Split('.')[0], StringComparer.Ordinal)
+            .Select(g => (g.Key, string.Join("\n", g.Order(StringComparer.Ordinal).Select(f => File.ReadAllText(f).ReplaceLineEndings("\n")))))
+            .ToArray();
+
+        // Handed an open mailbox, because T1 runs it on a made-up one. Its one live caller asks the guard first.
+        const string onAnOpenStore = "LiveOutlookTestMailer: DeleteTaggedContacts";
 
         // The one deletion in the real mailbox the maintainer decided (Q138 (c)), of one confirmed id, has a check of its own.
-        Assert.Equal(new[] { "RemoveConfirmedLeftover > PurgeFromDeletedItems" }, ChangesWithoutTheGuard(source));
+        const string confirmed = "LiveOutlookTestMailer: RemoveConfirmedLeftover > PurgeFromDeletedItems";
+        Assert.Equal(new[] { onAnOpenStore, confirmed }, ChangesWithoutTheGuard(classes, AsksTheGuard).Order(StringComparer.Ordinal));
 
-        int without = ChangesWithoutTheGuard(source.Replace("LiveStoreWriteGuard.Assert(", "Nothing(", StringComparison.Ordinal)).Count;
-        Assert.True(without >= 15, "without a guard anywhere the rule finds only " + without + " helpers that change mail");
+        string mailer = classes.Single(c => c.Class == nameof(LiveOutlookTestMailer)).Source;
+        Assert.Equal(2, classes.Sum(c => Regex.Matches(SourceText.CodeOnly(c.Source), @"\bDeleteTaggedContacts\(").Count));
+        string caller = SourceText.CodeOnly(MailerBody(SourceText.Lines(mailer), "DeleteTaggedArtifacts"));
+        int asked = caller.IndexOf("LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Contact,", StringComparison.Ordinal);
+        Assert.True(asked >= 0 && asked < caller.IndexOf("DeleteTaggedContacts(", StringComparison.Ordinal), "the sweep of contacts deletes before it asks the write guard");
+
+        int without = ChangesWithoutTheGuard(classes, new Regex("(?!)")).Count;
+        Assert.True(without >= 40, "with no guard anywhere the rule finds only " + without + " members that change mail");
     }
 
-    private static readonly Regex MemberOfTheMailer = new(
+    private static readonly Regex MemberOfAClass = new(
         @"^    (?<access>public|internal|private) (?:static |async |unsafe )*(?:\([^)]*\)\??|[\w.<>\[\]?, ]+?) (?<name>\w+)(?:<\w+>)?\(", RegexOptions.Multiline);
 
-    private static readonly Regex ChangesMail = new(@"(?<!\b(File|Directory))\.(Save|SaveAs|Send|Delete|PermanentlyDelete|Move|MoveTo|Copy|CopyTo)\(|\.Close\([02]\)");
+    private static readonly Regex AsksTheGuard = new(@"\bLiveStoreWriteGuard\.(?:Assert|Writable)\(|\bRequireOwnUnsentDraft\(");
 
-    /// <summary>The members others can call from which a change of mail is reached without the guard, each with the way there.</summary>
-    private static IReadOnlyList<string> ChangesWithoutTheGuard(string source)
+    /// <summary>
+    /// Outlook's own calls. The contacts' helper has a <c>Move</c> that asks the guard; a range or a drawing is deleted from a
+    /// draft's text.
+    /// </summary>
+    private static readonly Regex ChangesMail = new(
+        @"(?<!\brange|\bshape!\))\.(?:Save|Send|Delete|PermanentlyDelete|Copy)\(\)|(?<!\b(?:File|Directory|contacts))\.(?:Move|MoveTo)\(|\.Close\((?:[02]\)|[^()]*\.OlSave\b)");
+
+    /// <summary>The members others can call, a test among them, from which a change of mail is reached without the guard, each with the way there.</summary>
+    private static IReadOnlyList<string> ChangesWithoutTheGuard(IEnumerable<(string Class, string Source)> classes, Regex guard) =>
+        classes.SelectMany(c => ChangesWithoutTheGuard(c.Source, guard).Select(way => c.Class + ": " + way)).ToArray();
+
+    private static IReadOnlyList<string> ChangesWithoutTheGuard(string source, Regex guard)
     {
-        Match[] starts = MemberOfTheMailer.Matches(source).ToArray();
+        Match[] starts = MemberOfAClass.Matches(source).ToArray();
         (string Name, bool Private, string Body)[] members = starts.Select((m, i) => (
             m.Groups["name"].Value,
             m.Groups["access"].Value == "private",
@@ -353,14 +377,14 @@ public sealed class LiveArtifactLedgerTests
         {
             foreach (string body in seen.Add(name) ? bodies[name] : Array.Empty<string>())
             {
-                int guard = body.IndexOf("LiveStoreWriteGuard.Assert(", StringComparison.Ordinal);
+                Match asks = guard.Match(body);
                 Match change = ChangesMail.Match(body);
-                if (change.Success && (guard < 0 || guard > change.Index))
+                if (change.Success && (!asks.Success || asks.Index > change.Index))
                 {
                     return name;
                 }
 
-                foreach (Match call in guard < 0 ? Regex.Matches(body, @"(?<![\w.])(\w+)(?:<\w+>)?\(") : Enumerable.Empty<Match>())
+                foreach (Match call in asks.Success ? Enumerable.Empty<Match>() : Regex.Matches(body, @"(?<![\w.])(\w+)(?:<\w+>)?\("))
                 {
                     if (Unguarded(call.Groups[1].Value, seen) is string way)
                     {

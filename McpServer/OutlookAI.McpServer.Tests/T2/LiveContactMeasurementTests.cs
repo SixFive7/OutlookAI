@@ -917,6 +917,7 @@ public sealed class LiveContactMeasurementTests
     [Trait("Requires", "PstStore")]
     public void J_NamesShownWithAddresses_AndPictures() => Measure("J names and pictures", 8, contacts =>
     {
+        LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Contact, "save a contact twice");
         void Both(object i, string address, string name)
         {
             LiveContacts.SetProperty(i, "Email1Address", address);
