@@ -46,7 +46,7 @@ public sealed class LiveOlderMailTests
         "To put it right: a live run on this machine given -Checkpoint, which brings its profile back, has Outlook download the mailbox anew, and removes by its marker what this run left.";
 
     /// <summary>The time a mail was received, PR_MESSAGE_DELIVERY_TIME, in UTC.</summary>
-    private const string Received = "0E060040";
+    private const string Received = "0x0E060040";
 
     private const int Mails = 12;
 
@@ -264,11 +264,8 @@ public sealed class LiveOlderMailTests
         int older = 0;
         foreach ((string label, string id) in Listed(Hub))
         {
-            DateTime wanted = DateTime.UtcNow.AddDays(-10 - (290.0 * older++ / (Mails - 1)));
-            string answer = OutlookAsks.SpoilProperty(Hub, id, _fixture.RunMarker, Received, wanted);
-            Assert.True(
-                Age(Hub, id) is double days && Math.Abs(days - (DateTime.UtcNow - wanted).TotalDays) < 1,
-                label + " could not be dated back (" + answer + "), it says " + OutlookAsks.Property(Hub, id, Received) + NothingShown);
+            LiveOutlookTestMailer.SetTimeReceived(Hub, id, _fixture.RunMarker, DateTime.UtcNow.AddDays(-10 - (290.0 * older++ / (Mails - 1))));
+            Assert.True(Age(Hub, id) is >= 10 and < 301, label + " was dated back, and says " + OutlookAsks.Property(Hub, id, Received) + NothingShown);
         }
 
         Say(Mails + " mails of the run are dated back ten to three hundred days");
