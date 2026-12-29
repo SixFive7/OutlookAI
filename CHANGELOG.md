@@ -285,10 +285,11 @@ published under the MIT License and stay under it.
 - ✨ **The AI pane shows how long Claude has been working, and has a Stop button.**
   Until now it said "Processing..." until the answer came, and nothing could end a request but its
   time limit. The status line now counts - "Working... 3 min 20 s" - and says what Claude Code last
-  reported: waiting, thinking, writing, or trying again after an error. Stop ends Claude Code and
-  every program it started, and the draft stays as you have it. A request also ends when its draft
-  closes, and in the reading pane when its reply closes or the next one opens, so a late answer no
-  longer reaches the wrong mail. The pane then says so: in the window the reply was popped out into,
+  reported: waiting, thinking, writing, or trying again after an error. Stop has Claude Code break off
+  its answer, and the draft stays as you have it. A Claude Code that has not done so after 10 seconds
+  is ended, with every program it started. A request also ends when its draft closes, and in the
+  reading pane when its reply closes or the next one opens, so a late answer no longer reaches the
+  wrong mail. The pane then says so: in the window the reply was popped out into,
   else when a reply is in the reading pane again. Windows ends a request too when Outlook closes or
   crashes. None of that ended one before. Stop takes no press in the first half second, or the time
   set in Windows for a double-click: a double-click on the button that begins a request could land
@@ -1266,7 +1267,19 @@ published under the MIT License and stay under it.
   no process was left 1.0 s after that Stop. Where a test reads a signature the pane put in, it
   first waits for the pane's own word, "The AI chose the signature" or "Applied signature", which
   comes after the pictures are embedded: a run on 2026-11-20 read in between and found the picture
-  still a link.
+  still a link. Until 2026-12-29 the tests sent a button its own press, which misses what happens to
+  a click of the mouse. Two of them now click with the mouse, on a test machine whose mail window is
+  too low for the whole pane, and that is how three faults of the clicks were found, each named under
+  Fixed or at the Stop button. The request test double-clicks "Edit current draft", which has to
+  start one request and leave it running, goes to Stop and back with the keyboard, listens to the
+  pane as a screen reader does, and clicks a button and the instruction box with another program in
+  front. The test of "Edit selection only" clicks that button, and "Done!" has to be in view after
+  it. A new one switches the add-in off and on with a mail window open, which has to get its pane.
+  All three passed on `OutlookAI-Unindexed`: on 2026-12-30 the request test, with the add-in of
+  `792a0eea`, and the day before the other two, with those of `c75f5d30` and `e87b7570`. The program
+  that listens heard "Working... 0 s", "Stopping..." and "Stopped. Your draft stays as you have it.",
+  and no other running time. No process was left 11.1 s after Stop: the pane now first asks Claude Code to break
+  off its answer, and the silent stand-in lets the 10 seconds for that go by.
 
 - ✅ **A live run can set a signature policy before Outlook starts, and measure what Outlook inserts.**
   Outlook reads an administrator's signature policy, a default deployed in its general mail settings
@@ -4020,10 +4033,11 @@ published under the MIT License and stay under it.
   When the mail's window is too low for the whole pane, the pane scrolled to the button you pressed
   while you held the mouse down. The button then no longer stood under the pointer when you let go, so
   nothing happened, and nothing said so. Measured on 2026-12-29: v3.1.0.325 loses a click on the middle
-  of "Edit current draft" where the pane is 290 to 305 pixels high, and the buttons above and below it
-  have heights of their own. The pane now stays as it is while you hold the mouse down, and no click is
-  lost at any height from 200 to 440 pixels. What the pane says stands under the buttons, which in such
-  a window was out of sight as well; the pane now scrolls to it.
+  of "Edit current draft" where the pane is 290 to 305 pixels high, which is a mail window of about 460
+  to 475 on a display at 100%, and the buttons above and below it have heights of their own. The pane
+  now stays as it is while you hold the mouse down, and no click is lost at any height from 200 to 440
+  pixels. What the pane says stands under the buttons, which in such a window was out of sight as
+  well; the pane now scrolls to it.
 
 - 🐛 **A screen reader says what the AI pane says.**
   The line under the buttons says when an answer is in, what went wrong and what to do, and a screen

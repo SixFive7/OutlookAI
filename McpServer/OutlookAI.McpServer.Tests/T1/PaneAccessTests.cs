@@ -89,13 +89,20 @@ public sealed class PaneAccessTests
             SourceText.CodeOnly(SourceText.MemberBody(Pane, "private async Task<bool> RunDocumentActionAsync(", "        ", PaneFile)));
     }
 
-    /// <summary>The second click of a double click on the button that begins a request must not end it.</summary>
+    /// <summary>
+    /// The second click of a double click on the button that begins a request must not end it, nor answer a question the first
+    /// one asked. What tells is when the clicks came: the second is handled once the first is done with, which can take longer.
+    /// </summary>
     [Fact]
-    public void Stop_TakesNoPressWithinADoubleClickOfTheOneThatBegan()
+    public void ADoubleClick_IsToldByWhenItsClicksCame_AndItsSecondStopsNothing()
     {
-        Assert.Contains("_sincePressed.Restart();", SourceText.MemberBody(Pane, "private async Task<bool> RunDocumentActionAsync(", "        ", PaneFile), StringComparison.Ordinal);
+        string code = SourceText.CodeOnly(string.Join("\n", Pane));
+        Assert.Contains("_draftClock.Elapsed - TimeSpan.FromMilliseconds(unchecked(Environment.TickCount - NativeWindows.GetMessageTime()));", code, StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(code, @"_draftClock\.Elapsed"));
+        Assert.Equal(3, Regex.Matches(code, @"Replacement\.Press\(PressedAt, ").Count);
+        Assert.Contains("_beganAt = PressedAt;", SourceText.MemberBody(Pane, "private async Task<bool> RunDocumentActionAsync(", "        ", PaneFile), StringComparison.Ordinal);
         Assert.Matches(
-            @"^\s*if \(_sincePressed\.ElapsedMilliseconds < SystemInformation\.DoubleClickTime\)\s*return;",
+            @"^\s*if \(PressedAt - _beganAt <= TimeSpan\.FromMilliseconds\(SystemInformation\.DoubleClickTime\)\)\s*return;",
             SourceText.CodeOnly(SourceText.MemberBody(Pane, "private void btnStop_Click(", "        ", PaneFile)));
     }
 
