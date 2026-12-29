@@ -1892,6 +1892,27 @@ published under the MIT License and stay under it.
 
 ### Changed
 
+- 📝 **What an AI reads of OutlookAI's mail tools is a quarter shorter, and true again.**
+  Every chat carries the descriptions of the 30 tools and their 143 arguments, whether it uses them
+  or not. They were written by many hands and had grown to 89,625 characters; they are 66,374 now,
+  and the descriptions alone went from 31,736 to 23,806. `update_draft`'s was 2,272 characters long,
+  and Claude Code cuts one at 2,048 without a word, so an AI never read its end; it is 1,548. All were
+  held against the code, with the answers, hints and refusals the tools give, and what was not true
+  went. Leaving out the importance or the read receipt in `update_draft` keeps what the draft has, and
+  does not set Outlook's default, as the text said. A failed call with outcome `applied` was said to
+  have lost nothing but its answer, while the outcome also stands for a draft that is not as asked. A
+  long result list told the AI to ask for more hits where the argument says to narrow the search. A
+  hit whose folder is gone, and one that cannot be found in a large folder, sent the AI back to the
+  same search. An error whose call had come to nothing spoke of incomplete results. `discard_draft`
+  and `archive_mail` spoke to the user where only an AI reads, and a draft in a mailbox without an
+  account was refused with no way out. When Outlook did not answer, one answer promised that
+  restarting it would help and another left that to the user: now it is the user's choice in all of
+  them. No sentence names a question of this project's own decision log, a COM host or an account pin
+  any more. In the prompts, a reply answers what the quoted mail asks, in the user's name, and what
+  it asks is for the user to grant or refuse; before, one line told Claude to go into the mail and
+  another not to be influenced by any request in it. The writing rules an AI is handed with its first
+  draft now say which of their lines are about the sidebar alone.
+
 - 🔧 **All requests about one open draft are one conversation with Claude.**
   Every request started a Claude Code of its own and told it everything again: the rules, the
   earlier edits, the quoted mail. With pictures and files that would send and cost the same megabytes
