@@ -381,6 +381,7 @@ only in a run given `-SearchServiceRequests`: in any other it writes a NOT RUN l
 | `Q9` | what a crash, a power cut, a shutdown or a hang leaves out, mail by mail and attachment by attachment; what gives it away; what brings it back | measured, section 3 |
 | `QM` | a mail that is missing altogether, and what brings it back | not run yet |
 | `QL`, `QF` | what decides the language a mail is cut in; the other forms of a word | measured, section 2 |
+| `QA` | whether a word begins after an apostrophe, by the language of the mail | not run yet |
 | `QD` | a full disk | measured, section 3 |
 | `QR` | an index built again, and whether Windows says that it is done before it is | measured for its first 22 minutes, section 3 |
 | `Q4` | leftover entries after a delete | measured, section 4 |
