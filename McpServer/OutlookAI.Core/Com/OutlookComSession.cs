@@ -5747,10 +5747,8 @@ namespace OutlookAI.Core.Com
                     // A draft the person has open is changed in his window, through the mail in it, and the window stays open.
                     // It is a window of the draft's own, or the main one with the draft in its reading pane.
                     object? inWindow = OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow, out mainWindow);
-                    DraftBefore? stored = null;
                     if (inWindow != null)
                     {
-                        stored = DraftBefore.Read(item!);
                         Release(item);
                         item = inWindow;
                     }
@@ -5765,7 +5763,6 @@ namespace OutlookAI.Core.Com
 
                     // What the draft holds now, for the read-back at the end.
                     DraftBefore before = DraftBefore.Read(item!);
-                    before.QuotedByAnotherProgram |= stored?.QuotedByAnotherProgram == true;
                     DraftExpectation expected = new DraftExpectation();
                     DraftAsOpened? opened = null;
                     bool bodyReplaced = false;

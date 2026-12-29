@@ -59,14 +59,23 @@ public sealed class UnmarkedDraftTests : IDisposable
     [InlineData("<hr><div id=\"divRplyFwdMsg\" dir=\"ltr\">Quoted</div>", true)]
     [InlineData("<div class=\"gmail_quote\">Quoted</div>", true)]
     [InlineData("<blockquote type=\"cite\">Quoted</blockquote>", true)]
+    [InlineData("<blockquote style='border:none;border-left:solid #CCCCCC 1.0pt'>Quoted</blockquote>", true)] // Gmail's, once Word wrote it
+    [InlineData("<blockquote>Quoted</blockquote>", true, "Antw : The question")]
+    [InlineData("<blockquote>Quoted</blockquote>", false, "The question: when?")] // a new mail with a quotation in it
+    [InlineData("<blockquote>Quoted</blockquote>", false, null)]
+    [InlineData("<p><a name=\"_MailOriginal\">From</a></p><blockquote>Quoted</blockquote>", false)]
     [InlineData("<p>Quoted</p>", false)] // a new mail, as far as anybody can tell
     [InlineData("<p><a name=\"_MailOriginal\">From</a></p><div class=\"gmail_quote\">Quoted</div>", false)] // a reply of Outlook's, its quoted mail taken out in the window
-    public void AnHtmlReplyOfAnotherProgram_IsTold_ByWhatIsStored(string quoted, bool notTold)
+    public void AnHtmlReplyOfAnotherProgram_IsTold_ByWhatIsStored(string quoted, bool notTold, string? title = "Re: The question")
     {
         FakeWordDocument document = FakeWordDocument.Draft("Mine||Quoted|");
-        StandInDraft draft = new() { BodyFormat = 2, EntryID = "A1", Stored = "<html><body><p>Mine</p>" + quoted + "</body></html>" };
+        StandInDraft draft = new() { BodyFormat = 2, EntryID = "A1", Stored = "<html><body><p>Mine</p>" + quoted + "</body></html>", Subject = title };
 
         Assert.Equal(notTold, UnmarkedDraft.QuoteIsNotTold(document, draft));
+
+        // update_draft goes by the same.
+        StandInDraft stored = new() { BodyFormat = 2, HTMLBody = draft.Stored, Subject = title };
+        Assert.Equal(notTold, OutlookAI.Core.Com.DraftBefore.Read(stored).QuotedByAnotherProgram);
 
         // One that was never saved was begun here, and one Outlook marked shows where its quoted mail begins.
         Assert.False(UnmarkedDraft.QuoteIsNotTold(document, new StandInDraft { BodyFormat = 2, Stored = draft.Stored }));
@@ -124,7 +133,9 @@ public sealed class StandInDraft
     public string? Stored { get; set; }
 
     /// <summary>What Word makes of the open document, which has none of the marks of other programs.</summary>
-    public string HTMLBody => "<html><body><p class=\"MsoNormal\">Mine</p></body></html>";
+    public string HTMLBody { get; set; } = "<html><body><p class=\"MsoNormal\">Mine</p></body></html>";
+
+    public string? Subject { get; set; }
 
     public StandInDraft Parent => this;
 

@@ -6513,6 +6513,31 @@ process id, had read and changed signed drafts in their windows through Word: th
 the product. The same test passed on Office LTSC 2021, 18 calls. Since then each test of that class that looks into a
 window leaves the next one another Outlook.
 
+**Three that write in one signed draft at once crashed nothing in 42 rounds - 2026-12-29.** What that test did before the
+crash OutlookAI can do too. `update_draft` on a signed draft that a window shows makes the same calls from outside Outlook:
+it finds the window, reads the mail in it through Word and puts a text there. Two AI chats are two such programs, and the
+pane writes in the same document from inside Outlook. Only the test left its change unsaved and closed the person's window
+with `Inspector.Close(olDiscard)`; the server saves each change and closes no window of a person's. So
+`20261229-082219-indexed-83c3950418c8` (`OutlookAI-Indexed`, Office LTSC 2024, with the add-in, PASS; the measuring code is
+commit 83c39504, never merged) let three write in the same signed draft at once: a mail server's `update_draft`, a second
+one's, and the pane's "Edit current draft". Beside the 42 rounds of that it made 42 replies and 41 forwards. No crash, no
+dump, and no .NET exception in Outlook. The pane finished 42 of 42. The first server finished 38 and answered the other 4
+with "NOT WHAT WAS ASKED", because the text of another was in the draft. The second finished 38 and answered 4 with
+"NOTHING OF THIS CALL WAS SAVED": Word refused it 40 to 150 ms after the first one's text (0x800A16C1, 0x800A1735). The two
+servers were two mail services in one test process, each with a COM thread of its own, and not two programs. At one crash
+in 79 calls, 42 rounds say little: the longer loop is commit 2d213d4f, for a night.
+
+**Another crash, not this one: Outlook closing after 34 minutes of tests - 2026-12-29.** In
+`20261229-085148-indexed-44e9dd5757ab` (`OutlookAI-Indexed3`, Office LTSC 2024) OUTLOOK.EXE, pid 8592, crashed at
+`combase.dll+0x19DA08`, an access violation reading address 0x10, and left a dump. It had served 80 tests, of which many
+let another program use Word's document in a window. The test that ran had just closed its last window
+(`LiveOutlookRestart.Stop`), about ten seconds before. The stack is Outlook's main thread in its own message loop, with no
+call from another program on it: Outlook has Word (`WWLIB.DLL`) take down its window, and there Word calls
+`CoLockObjectExternal`, by which a program holds or lets go of an object it gave to others, and `combase` meets a null
+pointer. This section's crash is in another module (`mso40uiwin32client.dll`), on another pointer (0x40000), and while
+Outlook serves a call. Whether both come from other programs that used Word's objects is not known. Nothing was lost: no
+folder of any store had an item fewer. It has come once.
+
 ### 4.16 The VMs' folders - every testbed VM, 2026-11-30
 
 **What changed.** All ten testbed VMs were moved with Hyper-V's `Move-VMStorage`, run elevated (it refuses
@@ -7179,8 +7204,9 @@ every 40 ms while twelve drafts were made. With the plain read, which the produc
 window and no key went into a draft (6 of 6). With the page the hidden compose window took the keyboard for 777 to
 1,221 ms, and what he typed became a recipient of the draft (6 of 6).
 
-**Not measured:** an Exchange account; the thrown-away mail and the typing on Office LTSC 2021; and what an edit that changes no text (a picture alone) looks like to the
-product's own look at the draft, which cannot see one.
+**Not measured:** an Exchange account; the thrown-away mail on Office LTSC 2021, where the page was measured on the saved
+draft that the product puts it on, and the typing with it (section 4.22, "The runs"); and what an edit that changes no text
+(a picture alone) looks like to the product's own look at the draft, which cannot see one.
 
 ### 4.21 A mailbox that is not one of the user's own accounts - `OutlookAI-Exchange` (Q109, Q160, Q203 (d))
 
@@ -7328,7 +7354,8 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
     before in the window, and the signature stays below it, whole and once.
   * A mail written in Outlook has Outlook's marks in it, over its sender's signature and over what he quoted: replies to
     one and forwards of one, with a signature and without, updated and given another, keep all of it.
-  * A reply with another program's mark on the quoted mail keeps that mail: a new text is refused.
+  * A reply begun in another mail program keeps the mail it quotes, for the way Outlook's apps write one, Gmail's and Apple
+    Mail's: a new text is refused as the draft came, open in its window, typed in, saved, and closed again.
   * 18 calls with a person typing in Outlook's own window, a key every 40 ms: every draft goes to whom it was asked for,
     with none of the keys in its text.
 * `T2/LivePlainTextDraftTests`, with Outlook's window open: replies and forwards of a plain-text and of a rich-text
@@ -7341,16 +7368,40 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
 * `T2/LivePaneTests`, in `LivePaneTests.Unmarked.cs`: beside a reply begun in another mail program the pane refuses before it
   calls Claude, and beside a saved plain-text reply another signature takes the place of the one that is there.
 
-**The runs.** Not yet.
+**The runs**, 2026-12-29. What has run on Office LTSC 2024 (`OutlookAI-Indexed` and its clone) and on LTSC 2021
+(`OutlookAI-Unindexed3`, at its checkpoint `CP-18B-OFFICE2021`), counted over the runs in which the test passed:
+
+| | Office LTSC 2024 | Office LTSC 2021 |
+| --- | --- | --- |
+| The first draft in an Outlook with no window, four fresh starts a run: windows shown; the person's program not in front | 3 runs: 0; 0 ms | 2 runs: 0; 0 ms |
+| 18 drafts and updates while somebody types in Outlook's window | 2 runs, 1,233 keys, none in a draft | 2 runs, 1,108 keys, none in a draft |
+| An update of a draft that is open, in its window, which stays | 3 runs | 2 runs |
+| What a person typed in the draft's window stays there; replies to a mail written in Outlook keep all of it | 2 and 3 runs | 1 and 2 runs |
+| Plain-text and rich-text mail keeps its quoted mail (`LivePlainTextDraftTests`) | 2 runs | 2 runs |
+| Every kind of draft leaves as normal mail, without a winmail.dat (`LiveDraftsLeaveAsNormalMailTests`) | 2 runs | 2 runs |
+
+The runs are `20261229-034221-indexed-73b67ff54c3c`, `20261229-055642-indexed-d20a57c91554`,
+`20261229-085148-indexed-44e9dd5757ab` and `20261229-121901-indexed-7c49bea94884` on LTSC 2024, and
+`20261229-034231-unindexed-73b67ff54c3c`, `20261229-055644-unindexed-d20a57c91554`,
+`20261229-092633-unindexed-40c41410adfb` and `20261229-121901-unindexed-7c49bea94884` on LTSC 2021. What was red in one of
+them was a fault of the product or of a test, and is repaired. Since then a refused update leaves the draft's window with what
+was typed there on both versions, and a file Outlook does not take comes back as the error on LTSC 2021. The crash of the first
+run is in section 4.15. Not measured: an Exchange account, and an Office in another display language than the guests have.
 
 **What it does not do.** The read-back counts recipients and does not compare them. A reply started in another mail
-program has that program's mark on the quoted mail and not Outlook's, so `update_draft` and the pane refuse a new text there;
-in a draft whose quoted mail has neither - no mark of Outlook on the web, Gmail, Thunderbird or Apple Mail, and in plain text
-no line that begins with ">" - a new text still takes its place. That is so too once a person changed such a draft in its
-window and Outlook saved it: Word writes the HTML then, and keeps `divRplyFwdMsg`, the mark of Outlook's apps, but neither
-`gmail_quote` nor `type="cite"`. While the change is not saved, the mailbox's copy still has the mark, and `update_draft`
-asks that one (`DraftBefore.QuotedByAnotherProgram`). The read-back opens the saved draft in Outlook and says nothing
-about the form in which the mail leaves it.
+program has that program's mark on the quoted mail and not Outlook's, so `update_draft` and the pane refuse a new text there.
+Once a person typed in such a draft, saved or not, its HTML is Word's: `divRplyFwdMsg`, the mark of Outlook's apps, is still
+in it, and `gmail_quote` and `type="cite"` are gone, but the `<blockquote>` of Gmail, Thunderbird and Apple Mail is there
+(`20261229-121901-indexed-7c49bea94884` and `20261229-121901-unindexed-7c49bea94884`, LTSC 2024 and 2021, measuring code
+7c49bea9, never merged; the mailbox's copy and the window answered the same at every step). So under a title like "Re:" or
+"Fwd:" a `<blockquote>` counts as the quoted mail (`UnmarkedDraft.IsQuotedByAnotherProgram`). What is left:
+
+* A new text takes the place of the quoted mail where nothing shows it: no mark, no `<blockquote>`, and in plain text no line
+  that begins with ">". That is a Gmail forward too, which has no `<blockquote>`, once somebody typed in it.
+* A reply of Outlook's own from which the quoted mail was taken out, and whose text has a quotation, is refused although
+  nothing would be lost.
+
+The read-back opens the saved draft in Outlook and says nothing about the form in which the mail leaves it.
 
 **What Outlook does with a file it refuses** (`20261229-083124-unindexed-adea3da6eb50` on LTSC 2021 and
 `20261229-083109-indexed-adea3da6eb50` on LTSC 2024, measuring code adea3da6, never merged; each file tried on a mail with

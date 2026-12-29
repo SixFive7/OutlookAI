@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -10,14 +11,17 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public static class UnmarkedDraft
     {
+        /// <summary>The title of a reply or a forward: a word of at most four letters and a colon, in any language.</summary>
+        private static readonly Regex AnswersOrForwards = new Regex(@"^\s*\p{L}{1,4}\s?:", RegexOptions.CultureInvariant);
+
         /// <summary>What the pane says when a new text would take the place of the mail the draft answers.</summary>
         public const string NoNewText =
-            "This reply was begun in another mail program, and Outlook does not show where the mail it answers begins. Select "
+            "Outlook does not show where the mail this reply answers begins, as in a reply begun in another mail program. Select "
             + "the text to change and use \"Edit selection only\", or start the reply again with Outlook's own Reply. The draft is as it was.";
 
         /// <summary>What the pane says when a signature would go below the mail the draft answers.</summary>
         public const string NoSignature =
-            "This reply was begun in another mail program, and Outlook does not show where the mail it answers begins, so the "
+            "Outlook does not show where the mail this reply answers begins, as in a reply begun in another mail program, so the "
             + "signature would go below that. Start the reply again with Outlook's own Reply. The draft is as it was.";
 
         /// <summary>
@@ -42,7 +46,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Whether the draft answers a mail that nothing in its open <paramref name="document"/> shows the start of, after
         /// <see cref="Mark"/>: a reply that was begun on a phone, in a browser or in another mail program. What shows it is what
-        /// is stored of <paramref name="item"/>, because Word keeps none of the marks other programs put on a quoted mail.
+        /// is stored of <paramref name="item"/>, because Word keeps few of the marks other programs put on a quoted mail.
         /// </summary>
         public static bool QuoteIsNotTold(object document, object? item)
         {
@@ -55,13 +59,23 @@ namespace OutlookAI.Core.AddIn
             {
                 case DraftFormat.Html:
                     string? html = StoredHtml(item);
-                    return html != null && StoredBody.OfHtml(html).QuotedByAnotherProgram;
+                    return html != null && IsQuotedByAnotherProgram(StoredBody.OfHtml(html), ComObjects.TryGetString(() => MailTitle.Read(item)));
                 case DraftFormat.Plain:
                     return UnmarkedQuote.HasQuotedLines(ComposeDocument.ReadWholeText(document));
                 default:
                     return false;
             }
         }
+
+        /// <summary>
+        /// Whether another mail program put the mail it answers in <paramref name="body"/>, the HTML of a draft with this
+        /// <paramref name="title"/>: by that program's mark, or by the <c>&lt;blockquote&gt;</c> round it, which is what is left
+        /// once Word wrote the HTML. That counts only under a title that begins as a reply's or a forward's: "Re:", "Fwd:". A
+        /// reply of Outlook's own from which the quoted mail is gone and whose text has a quotation is taken for one too:
+        /// refusing that one costs a new draft, and not refusing the others their mail.
+        /// </summary>
+        internal static bool IsQuotedByAnotherProgram(StoredBody body, string? title) =>
+            body.QuotedByAnotherProgram || (body.Blockquote && AnswersOrForwards.IsMatch(title ?? ""));
 
         /// <summary>
         /// The HTML the draft was last saved with, null for one that was never saved. The open mail itself answers with what

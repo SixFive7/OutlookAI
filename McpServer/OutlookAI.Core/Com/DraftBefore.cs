@@ -32,8 +32,9 @@ namespace OutlookAI.Core.Com
             _plainSignature = plainText == null
                 ? null
                 : UnmarkedSignature.Find(plainText, _plainQuote < 0 ? plainText.Length : _plainQuote, signatures);
-            QuotedByAnotherProgram = Html?.QuotedByAnotherProgram
-                ?? (format == DraftFormat.Plain && _plainQuote < 0 && UnmarkedQuote.HasQuotedLines(plainText));
+            QuotedByAnotherProgram = Html != null
+                ? UnmarkedDraft.IsQuotedByAnotherProgram(Html, subject)
+                : format == DraftFormat.Plain && _plainQuote < 0 && UnmarkedQuote.HasQuotedLines(plainText);
         }
 
         /// <summary>How many recipients To, Cc and Bcc have, or null when Outlook would not say: then none is checked.</summary>
@@ -49,11 +50,10 @@ namespace OutlookAI.Core.Com
         internal StoredBody? Html { get; }
 
         /// <summary>
-        /// Whether another mail program marked the quoted mail: in HTML by a name of its own, in plain text by a "&gt;" before
-        /// each line. The mail in an open window answers with the HTML Word makes of its document, where no such name is left,
-        /// so there the mailbox is asked too.
+        /// Whether another mail program put the quoted mail there: in HTML as <see cref="UnmarkedDraft.IsQuotedByAnotherProgram"/>
+        /// tells it, in plain text by a "&gt;" before each line.
         /// </summary>
-        internal bool QuotedByAnotherProgram { get; set; }
+        internal bool QuotedByAnotherProgram { get; }
 
         /// <summary>
         /// The text of a plain-text or rich-text draft; null for an HTML one. Outlook makes HTML of a rich-text draft too when
