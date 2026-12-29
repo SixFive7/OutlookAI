@@ -169,27 +169,48 @@ if ($legacyFlat.Count -gt 0) {
     Write-Host ''
 }
 
+# What the guest lists: each file with its hash, taken there before anything is copied - for EVERY file, not only for
+# manifests - so that the host can refuse BEFORE the copy: a measurement whose machine has moved on is as
+# unrepeatable as a manifest is unrecoverable.
+#
+# A FILE STILL HELD OPEN FOR WRITING has no hash, and Copy-Item cannot open it either, which ended the whole pull: on
+# 2026-12-29 one log of a hung test host kept a live run's results on its guest for half an hour. What such a file
+# holds now is copied beside with shared reading, and that copy is fetched (InUse); one that lets nobody read it is
+# left out (LeftOut). Both are said. A manifest is neither: half of one names half of what may be removed from a
+# store, so that pull fails as it did.
+$ListGuestFiles = {
+    param($root, $patterns, $manifests)
+    if (-not (Test-Path -LiteralPath $root)) { return @() }
+    Get-ChildItem -LiteralPath $root -File |
+        Where-Object { $n = $_.Name; ($patterns | Where-Object { $n -like $_ }).Count -gt 0 } |
+        ForEach-Object {
+            $file = [pscustomobject]@{ FullName = $_.FullName; Name = $_.Name; Length = $_.Length; Sha256 = $null; InUse = $false; LeftOut = '' }
+            try { $file.Sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 -ErrorAction Stop).Hash }
+            catch { }
+            if (-not $file.Sha256 -and $file.Name -notlike $manifests) {
+                try {
+                    $beside = Join-Path ([System.IO.Path]::GetTempPath()) 'copy-from-guest'
+                    New-Item -ItemType Directory -Force -Path $beside | Out-Null
+                    $beside = Join-Path $beside $file.Name
+                    $from = [System.IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite, Delete')
+                    try {
+                        $to = [System.IO.File]::Create($beside)
+                        try { $from.CopyTo($to); $file.Length = $to.Length } finally { $to.Dispose() }
+                    }
+                    finally { $from.Dispose() }
+                    $file.FullName = $beside
+                    $file.InUse = $true
+                }
+                catch { $file.LeftOut = $_.Exception.GetBaseException().Message }
+            }
+            $file
+        }
+}
+
 $cred = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoot -VMName $VMName
 $session = Open-TestbedSession -VMName $VMName -Credential $cred -Say { param($line) Write-Host "  $line" }
 try {
-    $files = Invoke-Command -Session $session -ScriptBlock {
-        param($root, $patterns)
-        if (-not (Test-Path -LiteralPath $root)) { return @() }
-        Get-ChildItem -LiteralPath $root -File |
-            Where-Object { $n = $_.Name; ($patterns | Where-Object { $n -like $_ }).Count -gt 0 } |
-            ForEach-Object {
-                # Hashed on the guest, and now for EVERY file rather than only manifests:
-                # comparing hashes is what lets the host refuse BEFORE the copy rather than after
-                # it, and a measurement transcript whose machine has moved on is as unrepeatable
-                # as a manifest is unrecoverable. A file that cannot be read - a log still held
-                # open by a running build - yields a null hash rather than failing the pull; the
-                # host then refuses only if something is actually at risk of being replaced.
-                $sha = $null
-                try { $sha = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 -ErrorAction Stop).Hash }
-                catch { $sha = $null }
-                [pscustomobject]@{ FullName = $_.FullName; Name = $_.Name; Length = $_.Length; Sha256 = $sha }
-            }
-    } -ArgumentList $GuestPath, $Include
+    $files = Invoke-Command -Session $session -ScriptBlock $ListGuestFiles -ArgumentList $GuestPath, $Include, $ManifestPattern
 
     if (-not $files -or $files.Count -eq 0) {
         Write-Warning "Nothing matched $($Include -join ', ') under $GuestPath on $VMName."
@@ -206,6 +227,8 @@ try {
     }
 
     foreach ($f in $files) {
+        if ($f.LeftOut) { Write-Host "  LEFT OUT: $($f.Name) - $($f.LeftOut)"; continue }
+        if ($f.InUse) { Write-Host "  IN USE: $($f.Name) - what it held at this moment" }
         $isManifest = $f.Name -like $ManifestPattern
         if ($isManifest) { $targetDir = $Destination } else { $targetDir = $GuestDestination }
         $target = Join-Path $targetDir $f.Name
