@@ -822,6 +822,7 @@ public sealed class LiveDraftOnTheWireTests
     /// </summary>
     private string SendFromTheWindow(object nameSpace, string entryId)
     {
+        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Send, "wire send from the window");
         dynamic ns = nameSpace;
         dynamic? item = null;
         dynamic? inspector = null;
@@ -1267,7 +1268,6 @@ public sealed class LiveDraftOnTheWireTests
     /// <summary>A reply or forward a person started in Outlook's window, typed in and maybe put a picture in, saved as a draft.</summary>
     private string StartedByHand(string source, string typed, bool forward = false, string? picture = null)
     {
-        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire reply by hand");
         string entryId = (string)InAFreshWindow(source, forward, document =>
         {
             dynamic windows = ((dynamic)document).Windows;
@@ -1297,6 +1297,7 @@ public sealed class LiveDraftOnTheWireTests
     private object? InAFreshWindow(string source, bool forward, Func<object, object?> work)
     {
         Q149Drafts.Refuse(Q149ProbeGuards.RefuseEntryId(source, Run.Created));
+        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire reply by hand");
         return _client!.Run((_, ns) =>
         {
             dynamic? item = null;

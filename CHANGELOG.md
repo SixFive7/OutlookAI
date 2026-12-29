@@ -611,6 +611,13 @@ published under the MIT License and stay under it.
   indicators now take their wording from one place, so they cannot disagree, and both show a change
   the moment it happens, where the sidebar used to look once a second.
 
+- ✅ **Every live test that changes mail in Outlook itself first asks whether it may write there.**
+  The live tests write in the test mailbox alone, and one check in code refuses every other mailbox.
+  Two helpers that save an open draft did not ask it, nor did one that deletes an empty test folder,
+  nor four classes of tests that save, send or copy an item with Outlook's own calls. All of them
+  wrote in the test mailbox only. A test that needs no Outlook now reads every live test's source and
+  fails on a save, a send, a move or a delete that comes before that question.
+
 - ✅ **A test opens the whole OutlookAI Settings window, without Outlook.**
   The tests on that window read its source, so none of them saw a control that was used before it was
   made, and in one build of 2026-12-28 the window opened in no Outlook at all. The test program for

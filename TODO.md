@@ -77,11 +77,8 @@
 - [ ] **One copy of code, piece E: one way into a store for the live test mailer (Q154).** (1) 36 helpers each open
   Outlook, find the store and let go of it; one `WithStore` does it, as `ComCorpusMailbox` has `WithCorpusStore`. Every
   marker and tag check stays in its helper. (2) The sweep looks in Junk too, once it is known that counting it costs
-  little: a test mail that Outlook files as junk is now found only by the whole-store census. (3) The write guard on
-  `SaveOpenDraft` and `WorkInOpenDraft`, and the T1 test that asks it of every helper that saves, moves, sends or
-  deletes, come with `stream/e-embedded-objects`; look then whether a helper from another branch goes past it.
-  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. After: `stream/w-word-message-page`,
-  `stream/e-embedded-objects`, `stream/s4-b5-words` and `stream/c-contacts`, which all have the mailer open. Held by: T1
+  little: a test mail that Outlook files as junk is now found only by the whole-store census.
+  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. Held by: T1
   `LiveArtifactLedgerTests`, `ReadOnlyLiveTestTests` and `StoreWriteAllowlistTests`, and the live tier on both Outlook
   guests, ending with no tagged item.
 
