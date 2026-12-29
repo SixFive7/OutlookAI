@@ -298,10 +298,11 @@ function Show-Chat($Chat) {
     try { (New-Object -ComObject WScript.Shell).AppActivate($Chat.Process.Id) | Out-Null } catch { }
     Start-Sleep -Milliseconds 700
 }
-# Asked until it reads mail, three times at most: a chat's first question can come before its mail server is there.
-function Invoke-QuestionUntilOk($Chat) {
+# Asked until it reads mail: a chat's first question can come before its mail server is there, whose first start after an
+# update has taken 19 s here.
+function Invoke-QuestionUntilOk($Chat, [int] $Most = 3, [int] $Pause = 0) {
     $tries = @()
-    do { $o = Invoke-Question $Chat; $tries += $o.Text } while (-not $o.Ok -and $tries.Count -lt 3)
+    do { if ($tries.Count) { Start-Sleep -Seconds $Pause }; $o = Invoke-Question $Chat; $tries += $o.Text } while (-not $o.Ok -and $tries.Count -lt $Most)
     return [pscustomobject]@{ Ok = $o.Ok; Text = ($tries -join '; ') }
 }
 function Stop-Chats {
@@ -581,12 +582,13 @@ function Invoke-Meanwhile {
         Add-Check 'setup is held while its folder is empty, and ends well once it goes on' ($s.Writes -and -not $there -and $ended -and $s.Process.ExitCode -eq 0) "the server's file was there: $there; ended $ended, exit $(if ($ended) { $s.Process.ExitCode })"
         Add-WholeCheck 'OutlookAI is whole after that' $config.candidateVersion
         Add-Check 'a question in that moment is answered, with a reason or that there are no mail tools' ($during.Answered -and -not $during.Ok) $during.Text
+        # Claude Code does not try again after a start that failed, so both chats may stay without mail: a new one has it.
         $after = Invoke-Question $open
-        Add-Check 'the chat that was asked in that moment reads mail again afterwards' $after.Ok $after.Text
+        Add-Check 'the chat that was asked in that moment is answered afterwards, with mail or with a reason' $after.Answered $after.Text
         $lateAfter = Invoke-Question $late
-        Add-Check 'and so does the chat that was opened in that moment' $lateAfter.Ok "in that moment: $($lateDuring.Text); afterwards: $($lateAfter.Text)"
+        Add-Check 'and so is the chat that was opened in that moment' $lateAfter.Answered "in that moment: $($lateDuring.Text); afterwards: $($lateAfter.Text)"
         $new = Start-Chat 'editor' 'fresh'
-        $o = Invoke-QuestionUntilOk $new
+        $o = Invoke-QuestionUntilOk $new -Most 6 -Pause 8
         Add-Check 'a chat opened afterwards reads mail' $o.Ok $o.Text
     }
     finally { Stop-Chats }
@@ -867,6 +869,8 @@ function Invoke-BusyOutlook {
 # =================================================================================================
 
 # A file that takes the disk but for -Bytes, made in a moment: nothing is written into it. It takes what comes free later too.
+# What Windows says is free then is what setup reads. It is not where writing ends: on 2026-12-29 the updater's 49 MB went onto
+# a disk with 20 MB free, and setup's 22 MB onto one with 1 MB. So the checks below take either end, and none in between.
 function Set-FreeSpace([long] $Bytes) {
     Add-PracticeType
     [OaiPractice]::LetGo()
@@ -892,12 +896,19 @@ function Invoke-FullDiskUpdate {
         $line = ''
         if ($mail) { $line = Get-VersionLine $mail; Move-PointerAway; Save-Picture 'update-on-a-full-disk'; Close-WithoutSaving $mail }
         $now = @(Read-ServerLog | Where-Object { $_.host -eq 'release-assets.githubusercontent.com' } | ForEach-Object { "$($_.status) $($_.bytes) bytes" })
-        Add-Check 'the pane says that the disk has no room for the update' ([bool]$tried -and $line -match $NamesTheDisk) "'$line'; the download: $($now -join '; ')"
+        $came = $line -match 'installs on close|close Outlook to install'
+        Add-Check 'the pane says that the update is ready, or that the disk has no room for it' ([bool]$tried -and ($came -or $line -match $NamesTheDisk)) "'$line'; the download: $($now -join '; ')"
         $c = Close-OutlookAsAPerson
-        Start-Sleep -Seconds 5
-        Add-Check 'Outlook ends, and nothing installs itself' ($c.Closed -and @(Get-SetupProcesses).Count -eq 0) "$($c.Seconds) s $($c.Left)"
+        if (-not $came) { Start-Sleep -Seconds 5 }
+        Add-Check 'Outlook ends, and nothing installs itself that did not come whole' ($c.Closed -and ($came -or @(Get-SetupProcesses).Count -eq 0)) "$($c.Seconds) s $($c.Left)"
     }
     finally { [void](Set-FreeSpace -1) }
+    if ($came) {
+        [void](Wait-Until 60 { @(Get-SetupProcesses).Count -gt 0 })
+        [void](Wait-Until 240 { @(Get-SetupProcesses).Count -eq 0 })
+        Add-WholeCheck 'the update that came is whole' $config.candidateVersion
+        return
+    }
     Add-WholeCheck 'the version that was there is whole' $config.releasedVersion
     $left = @(Get-ChildItem -Path (Join-Path $env:TEMP 'OutlookAI-*.exe') -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Length)" })
     Add-Check 'half a download does not stay behind' ($left.Count -eq 0) ($left -join ', ')
@@ -960,10 +971,12 @@ function Invoke-FullDisk {
     try { $free = Set-FreeSpace 1MB } finally { foreach ($x in $setups) { [void][OaiRehearsalDesk]::NtResumeProcess($x.Handle) } }
     try { $r = Invoke-SetupToItsEnd $s.Process 'full-disk-half-way' @('Cancel', 'Yes', 'OK') } finally { [void](Set-FreeSpace -1) }
     if (-not $r.Ended) { Stop-Setups }
-    Add-Check 'a disk that fills up while setup copies: it says so, and ends when it is cancelled' ($s.Writes -and $r.Ended -and $r.ExitCode -ne 0 -and ($r.Messages -join ' ') -match $NamesTheDisk) "$free; $($r.Text)"
-    Add-UntouchedCheck 'and nothing is half installed: the version that was there is back' $before $config.candidateVersion -Refused:($kept -contains $SetupCopy)
+    $came = $r.Ended -and $r.ExitCode -eq 0
+    Add-Check 'a disk that fills up while setup copies: setup ends well, or says so and ends when it is cancelled' ($s.Writes -and $r.Ended -and ($came -or ($r.Messages -join ' ') -match $NamesTheDisk)) "$free; $($r.Text)"
+    if ($came) { Add-WholeCheck 'and nothing is half installed' $config.candidateVersion; $before = @(Get-ProgramLines) }
+    else { Add-UntouchedCheck 'and nothing is half installed: the version that was there is back' $before $config.candidateVersion -Refused:($kept -contains $SetupCopy) }
 
-    # No room at all: setup cannot even unpack itself.
+    # No room at all.
     $free = Set-FreeSpace 1MB
     try {
         $p = Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -PassThru
