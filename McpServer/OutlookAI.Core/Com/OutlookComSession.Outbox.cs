@@ -37,43 +37,68 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The columns of such a folder, in the order <see cref="WaitingMailOf"/> reads them; those of <see cref="WaitingMailTexts"/>
-        /// come after them. Internal for the live test of the Outbox.
+        /// The columns of such a folder. One that Outlook does not give costs what it says and no mail: without one of the texts a mail
+        /// counts as not wholly read, and without its conversation's ID nobody can say which conversation it belongs to. Only the first
+        /// is needed. Internal for the live test of the Outbox, which asks Outlook for these and no list of its own.
         /// </summary>
-        internal static readonly string[] WaitingMailColumns =
+        internal static readonly IReadOnlyList<string> WaitingMailColumns = new[]
         {
-            "EntryID", "Subject", "MessageClass", MessageSizeColumn, LastChangeColumn,
-            "http://schemas.microsoft.com/mapi/proptag/0x0C1A001F", // PR_SENDER_NAME_W
-            "http://schemas.microsoft.com/mapi/proptag/0x5D01001F", // PR_SENDER_SMTP_ADDRESS_W
-            "http://schemas.microsoft.com/mapi/proptag/0x0E04001F", // PR_DISPLAY_TO_W
-            "http://schemas.microsoft.com/mapi/proptag/0x0E03001F", // PR_DISPLAY_CC_W
-            "http://schemas.microsoft.com/mapi/proptag/0x0E02001F", // PR_DISPLAY_BCC_W
-            "http://schemas.microsoft.com/mapi/proptag/0x0E1B000B", // PR_HASATTACH
-            "http://schemas.microsoft.com/mapi/proptag/0x0042001F", // PR_SENT_REPRESENTING_NAME_W: From, where somebody sends on another's behalf
-            "http://schemas.microsoft.com/mapi/proptag/0x5D02001F", // PR_SENT_REPRESENTING_SMTP_ADDRESS_W
-        };
-
-        /// <summary>
-        /// The columns that come after the fixed ones, each where Outlook gives it. Without one of the texts a mail counts as not
-        /// wholly read, and without its conversation's ID nobody can say which conversation it belongs to.
-        /// </summary>
-        internal static readonly IReadOnlyList<string> WaitingMailTexts = new[]
-        {
+            "EntryID", "Subject", "MessageClass", MessageSizeColumn, LastChangeColumn, SenderNameColumn, SenderAddressColumn,
+            ToColumn, CcColumn, BccColumn, HasAttachmentsColumn, FromNameColumn, FromAddressColumn,
             WaitingMailText, CategoriesProperty, PlaceProperty, ToDoTitleProperty, WaitingMailConversation, WaitingMailMade,
         };
 
-        private const string WaitingMailText = "Body";
+        private const string SenderNameColumn = "http://schemas.microsoft.com/mapi/proptag/0x0C1A001F"; // PR_SENDER_NAME_W
+        private const string SenderAddressColumn = "http://schemas.microsoft.com/mapi/proptag/0x5D01001F"; // PR_SENDER_SMTP_ADDRESS_W
+        private const string ToColumn = "http://schemas.microsoft.com/mapi/proptag/0x0E04001F"; // PR_DISPLAY_TO_W
+        private const string CcColumn = "http://schemas.microsoft.com/mapi/proptag/0x0E03001F"; // PR_DISPLAY_CC_W
+        private const string BccColumn = "http://schemas.microsoft.com/mapi/proptag/0x0E02001F"; // PR_DISPLAY_BCC_W
+        private const string HasAttachmentsColumn = "http://schemas.microsoft.com/mapi/proptag/0x0E1B000B"; // PR_HASATTACH
+
+        // From, where somebody sends on another's behalf.
+        private const string FromNameColumn = "http://schemas.microsoft.com/mapi/proptag/0x0042001F"; // PR_SENT_REPRESENTING_NAME_W
+        private const string FromAddressColumn = "http://schemas.microsoft.com/mapi/proptag/0x5D02001F"; // PR_SENT_REPRESENTING_SMTP_ADDRESS_W
+
+        /// <summary>
+        /// PR_BODY_W. Not by the name "Body": a table takes that column and then refuses every row with 0x80070057 (measured
+        /// 2026-12-29), though Microsoft's list of what a table supports names it.
+        /// </summary>
+        internal const string WaitingMailText = "http://schemas.microsoft.com/mapi/proptag/0x1000001F";
+
         internal const string WaitingMailConversation = "http://schemas.microsoft.com/mapi/proptag/0x30130102"; // PR_CONVERSATION_ID
         private const string WaitingMailMade = "http://schemas.microsoft.com/mapi/proptag/0x30070040"; // PR_CREATION_TIME
 
         /// <summary>
         /// STA-side: every item of the Outbox or of Drafts, from the folder's table alone, the one that changed last first. No
         /// item is opened, because a program that touches a mail in the Outbox can stop it from being sent. The table gives the
-        /// first <see cref="TableTextLimit"/> characters of a text, so a longer one counts as cut.
+        /// first <see cref="TableTextLimit"/> characters of a text, so a longer one counts as cut. Where Outlook refuses the list,
+        /// the folder is read once more without the columns it is refused for. Internal so T1 can hand it a folder.
         /// </summary>
-        private static SweepOutcome ReadWaitingMail(
+        internal static SweepOutcome ReadWaitingMail(
             object folder, string folderKind, string storeName, string storeId, string? folderEntryId, string? folderPath, List<ComMailBrief> results,
             SweepTally tally, out int rowsUnreadable)
+        {
+            int readBefore = results.Count;
+            SweepOutcome outcome = ReadWaitingMail(
+                folder, WaitingMailColumns, folderKind, storeName, storeId, folderEntryId, folderPath, results, tally, out rowsUnreadable);
+            if (outcome != SweepOutcome.Failed)
+            {
+                return outcome;
+            }
+
+            List<string> given = WaitingMailColumns.Where(name => GivesTableColumn(folder, name)).ToList();
+            if (given.Count == WaitingMailColumns.Count || !given.Contains(WaitingMailColumns[0]))
+            {
+                return outcome;
+            }
+
+            results.RemoveRange(readBefore, results.Count - readBefore);
+            return ReadWaitingMail(folder, given, folderKind, storeName, storeId, folderEntryId, folderPath, results, tally, out rowsUnreadable);
+        }
+
+        private static SweepOutcome ReadWaitingMail(
+            object folder, IReadOnlyList<string> columns, string folderKind, string storeName, string storeId, string? folderEntryId, string? folderPath,
+            List<ComMailBrief> results, SweepTally tally, out int rowsUnreadable)
         {
             rowsUnreadable = 0;
             string? folderName = TryGetString(() => (string?)((dynamic)folder).Name);
@@ -82,8 +107,7 @@ namespace OutlookAI.Core.Com
             {
                 table = ((dynamic)folder).GetTable();
                 dynamic t = table!;
-                SetTableColumns(table!, WaitingMailColumns);
-                List<string> texts = WaitingMailTexts.Where(name => TryAddTableColumn(table!, name)).ToList();
+                SetTableColumns(table!, columns);
                 TryOrderSweptTable(t, LastChangeSortProperties, out bool _, out bool sorted);
                 int readBefore = results.Count;
                 int taken = 0;
@@ -95,7 +119,7 @@ namespace OutlookAI.Core.Com
                     }
 
                     Array page = ReadTableRows(t, Math.Min(WholeFolderCap - taken, WaitingRowsPerCall));
-                    foreach (ComMailBrief? mail in WaitingMailOf(page, texts, folderKind, storeName, storeId, folderName, folderEntryId, folderPath))
+                    foreach (ComMailBrief? mail in WaitingMailOf(page, columns, folderKind, storeName, storeId, folderName, folderEntryId, folderPath))
                     {
                         taken++;
                         if (mail == null)
@@ -116,6 +140,34 @@ namespace OutlookAI.Core.Com
             catch (Exception ex) when (IsComCallFailure(ex) || ex is InvalidOperationException)
             {
                 return SweepOutcome.Failed;
+            }
+            finally
+            {
+                Release(table);
+            }
+        }
+
+        /// <summary>
+        /// STA-side: whether a list of this folder with this one column gives its first row. Adding the column says too little: Outlook
+        /// can take one and refuse the rows for it.
+        /// </summary>
+        private static bool GivesTableColumn(object folder, string name)
+        {
+            object? table = null;
+            try
+            {
+                table = ((dynamic)folder).GetTable();
+                SetTableColumns(table!, new[] { name });
+                if (!(bool)((dynamic)table!).EndOfTable)
+                {
+                    _ = ReadTableRows((dynamic)table!, 1);
+                }
+
+                return true;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex) || ex is InvalidOperationException)
+            {
+                return false;
             }
             finally
             {
@@ -197,17 +249,17 @@ namespace OutlookAI.Core.Com
         /// the table, and neither are the addresses of the people it goes to. Its time is its last change, as it was not sent
         /// yet. Pure; internal so T1 can hand it a page.
         /// </summary>
-        /// <param name="page">The rows, by the fixed columns and then <paramref name="texts"/>.</param>
-        /// <param name="texts">Which of <see cref="WaitingMailTexts"/> Outlook gave a column for, in that order.</param>
+        /// <param name="page">The rows, by <paramref name="columns"/>.</param>
+        /// <param name="columns">Those of <see cref="WaitingMailColumns"/> the table has, in the table's order.</param>
         internal static List<ComMailBrief?> WaitingMailOf(
-            Array page, List<string> texts, string folderKind, string storeName, string storeId, string? folderName, string? folderEntryId, string? folderPath)
+            Array page, IReadOnlyList<string> columns, string folderKind, string storeName, string storeId, string? folderName, string? folderEntryId, string? folderPath)
         {
             List<ComMailBrief?> mails = new List<ComMailBrief?>(page.GetLength(0));
-            int first = page.GetLowerBound(1);
+            Dictionary<string, int> places = columns.Select((name, place) => (name, place)).ToDictionary(c => c.name, c => page.GetLowerBound(1) + c.place);
             for (int r = page.GetLowerBound(0); r <= page.GetUpperBound(0); r++)
             {
-                object? At(int column) => page.GetValue(r, first + column);
-                string? entryId = IdText(At(0));
+                object? At(string column) => places.TryGetValue(column, out int place) ? page.GetValue(r, place) : null;
+                string? entryId = IdText(At("EntryID"));
                 if (entryId == null)
                 {
                     mails.Add(null);
@@ -215,9 +267,9 @@ namespace OutlookAI.Core.Com
                 }
 
                 // The table cuts a long text off without a word, so one of that length is not read whole.
-                bool ReadWhole(int column, List<string> into)
+                bool ReadWhole(string column, List<string> into)
                 {
-                    if (column < 0 || !TryReadTexts(At(column), out IReadOnlyList<string> found))
+                    if (!places.ContainsKey(column) || !TryReadTexts(At(column), out IReadOnlyList<string> found))
                     {
                         return false;
                     }
@@ -226,18 +278,18 @@ namespace OutlookAI.Core.Com
                     return found.All(text => text.Length < TableTextLimit);
                 }
 
-                int ColumnOf(string name) => texts.IndexOf(name) is int place && place >= 0 ? WaitingMailColumns.Length + place : -1;
-                object? Given(string name) => ColumnOf(name) is int column && column >= 0 ? At(column) : null;
                 List<string> shownRecipients = new List<string>();
                 List<string> senderNames = new List<string>();
                 List<string> senderAddresses = new List<string>();
                 List<string> others = new List<string>();
-                bool recipientsRead = ReadWhole(7, shownRecipients) & ReadWhole(8, shownRecipients) & ReadWhole(9, shownRecipients);
-                bool othersRead = ReadWhole(1, new List<string>()) & ReadWhole(5, senderNames) & ReadWhole(11, senderNames)
-                    & ReadWhole(6, senderAddresses) & ReadWhole(12, senderAddresses)
-                    & ReadWhole(ColumnOf(CategoriesProperty), others) & ReadWhole(ColumnOf(PlaceProperty), others) & ReadWhole(ColumnOf(ToDoTitleProperty), others);
-                string? body = Given(WaitingMailText) as string;
-                bool? hasAttachments = At(10) as bool?;
+                bool recipientsRead = ReadWhole(ToColumn, shownRecipients) & ReadWhole(CcColumn, shownRecipients) & ReadWhole(BccColumn, shownRecipients);
+                bool othersRead = ReadWhole("Subject", new List<string>()) & ReadWhole(SenderNameColumn, senderNames) & ReadWhole(FromNameColumn, senderNames)
+                    & ReadWhole(SenderAddressColumn, senderAddresses) & ReadWhole(FromAddressColumn, senderAddresses)
+                    & ReadWhole(CategoriesProperty, others) & ReadWhole(PlaceProperty, others) & ReadWhole(ToDoTitleProperty, others);
+                string? body = At(WaitingMailText) as string; // An empty one can be a text that stands in the mail's HTML alone.
+                bool? hasAttachments = At(HasAttachmentsColumn) as bool?;
+                string? senderName = At(SenderNameColumn) as string;
+                string? senderAddress = At(SenderAddressColumn) as string;
                 List<string> recipients = shownRecipients.SelectMany(ShownNames).ToList();
                 mails.Add(new ComMailBrief(
                     entryId,
@@ -245,50 +297,28 @@ namespace OutlookAI.Core.Com
                     storeId,
                     folderName,
                     folderKind,
-                    At(1) as string,
-                    At(5) as string,
-                    At(6) as string,
-                    WallClock(ComDateValue.FromTableValue(At(4))),
+                    At("Subject") as string,
+                    senderName,
+                    senderAddress,
+                    WallClock(ComDateValue.FromTableValue(At(LastChangeColumn))),
                     isRead: true,
                     hasAttachments,
-                    At(3) is int size ? size : (long?)null,
+                    At(MessageSizeColumn) is int size ? size : (long?)null,
                     body,
-                    At(2) as string,
-                    bodyTruncated: body == null || body.Length >= TableTextLimit ? true : (bool?)null,
+                    At("MessageClass") as string,
+                    bodyTruncated: string.IsNullOrEmpty(body) || body!.Length >= TableTextLimit ? true : (bool?)null,
                     folderEntryId,
                     folderPath,
                     new ComSearchFields(
                         senderNames, senderAddresses.Where(MailRecipients.IsSmtpAddress).ToList(), recipients,
                         recipients.Where(MailRecipients.IsSmtpAddress).ToList(), others,
-                        AllHaveAnAddress((At(5) as string, At(6) as string, null), (At(11) as string, At(12) as string, null)),
+                        AllHaveAnAddress((senderName, senderAddress, null), (At(FromNameColumn) as string, At(FromAddressColumn) as string, null)),
                         recipientsRead, recipientAddressesKnown: recipients.All(MailRecipients.IsSmtpAddress), attachmentsComplete: hasAttachments == false, othersRead),
-                    conversationId: IdText(Given(WaitingMailConversation)),
-                    createdTime: WallClock(ComDateValue.FromTableValue(Given(WaitingMailMade)))));
+                    conversationId: IdText(At(WaitingMailConversation)),
+                    createdTime: WallClock(ComDateValue.FromTableValue(At(WaitingMailMade)))));
             }
 
             return mails;
-        }
-
-        /// <summary>STA-side: adds one column at the end; false when Outlook does not give it.</summary>
-        private static bool TryAddTableColumn(object table, string name)
-        {
-            object? columns = null;
-            object? column = null;
-            try
-            {
-                columns = ((dynamic)table).Columns;
-                column = ((dynamic)columns!).Add(name);
-                return true;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return false;
-            }
-            finally
-            {
-                Release(column);
-                Release(columns);
-            }
         }
     }
 }
