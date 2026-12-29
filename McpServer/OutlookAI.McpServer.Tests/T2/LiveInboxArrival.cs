@@ -82,8 +82,14 @@ internal static class LiveInboxArrival
     /// <paramref name="folderKind"/> names as the sweep does, such as "sent" - sweeping through
     /// <paramref name="session"/>. READ-ONLY: it sweeps, it never mutates.
     /// </summary>
+    /// <param name="otherThan">
+    /// The entry id of a mail with the same subject that is there already. Setting back the time it came in does not take it out of the sweep, which
+    /// goes by the time a mail was sent as well.
+    /// </param>
     /// <exception cref="TimeoutException">The mail did not arrive inside the deadline.</exception>
-    internal static ComMailBrief WaitFor(OutlookComSession session, string hubStore, string subject, DateTime sentUtc, string folderKind = "inbox")
+    internal static ComMailBrief WaitFor(
+        OutlookComSession session, string hubStore, string subject, DateTime sentUtc, string folderKind = "inbox",
+        string? otherThan = null)
     {
         bool realServer = !LiveMailSink.NudgeWhileWaiting;
         int deadline = realServer ? RealServerDeadlineSeconds : DeadlineSeconds;
@@ -106,7 +112,8 @@ internal static class LiveInboxArrival
                 includeBodies: false,
                 onlyStore: new(hubStoreId));
             ComMailBrief? hit = sweep.Items.FirstOrDefault(
-                i => i.FolderKind == folderKind && string.Equals(i.Subject, subject, StringComparison.Ordinal));
+                i => i.FolderKind == folderKind && string.Equals(i.Subject, subject, StringComparison.Ordinal)
+                    && !string.Equals(i.EntryId, otherThan, StringComparison.OrdinalIgnoreCase));
             if (hit != null)
             {
                 Console.WriteLine($"[arrival] a mail this run sent itself was found in the hub's {folderKind} folder after a wait of {wait.Elapsed.TotalSeconds:F1} s");

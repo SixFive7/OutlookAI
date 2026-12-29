@@ -379,15 +379,12 @@ public sealed class LiveMoveArchiveTests
             ComMailBrief earlier = LiveInboxArrival.WaitFor(
                 _fixture.VerifySession, Hub, subject, LiveOutlookTestMailer.SendSelfMail(Hub, subject, "The report " + Marker, null));
             mails.Add(earlier.EntryId);
-            double hours = Math.Abs(TimeZoneInfo.Local.GetUtcOffset(earlier.ReceivedTime!.Value).TotalHours);
-            DateTime earlierUtc = earlier.ReceivedTime.Value.AddHours(-Math.Max(1, hours));
-            LiveOutlookTestMailer.SetTimeReceived(Hub, earlier.EntryId, Marker, earlierUtc);
-
             ComMailBrief later = LiveInboxArrival.WaitFor(
-                _fixture.VerifySession, Hub, subject, LiveOutlookTestMailer.SendSelfMail(Hub, subject, "The report " + Marker, null));
+                _fixture.VerifySession, Hub, subject, LiveOutlookTestMailer.SendSelfMail(Hub, subject, "The report " + Marker, null),
+                otherThan: earlier.EntryId);
             mails.Add(later.EntryId);
-            Assert.NotEqual(earlier.EntryId, later.EntryId);
-            earlierUtc = later.ReceivedTime!.Value.AddHours(-Math.Max(1, hours));
+            double hours = Math.Max(1, Math.Abs(TimeZoneInfo.Local.GetUtcOffset(later.ReceivedTime!.Value).TotalHours));
+            DateTime earlierUtc = later.ReceivedTime.Value.AddHours(-hours);
             LiveOutlookTestMailer.SetTimeReceived(Hub, earlier.EntryId, Marker, earlierUtc);
 
             IReadOnlyList<HitSummary> hits = BothFromTheIndex(subject, earlierUtc, later.ReceivedTime.Value);
