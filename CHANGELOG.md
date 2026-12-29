@@ -3190,7 +3190,9 @@ published under the MIT License and stay under it.
   `SignatureText` for a Windows code page, where each registered them itself, one stand-in for a
   profile's account registry serves both files that had one, the two tests of the compromised
   certificate read the installer through `InstallerScript`, three live tests delete a draft through
-  `LiveDraftCleanup`, and the pointer moves through `TestWin32`. No test changed what it checks: the
+  `LiveDraftCleanup`, and the pointer moves through `TestWin32`. Since 2026-12-29 the live test
+  mailer opens Outlook, finds a mailbox in it and lets go of both in one place, `WithStore`, where 35
+  helpers each wrote that out. No test changed what it checks: the
   build machine ran the same tests, by name, before and after each step, and the 164 live test
   methods are the same 164.
 
