@@ -1,7 +1,7 @@
 # Manual checks before a release
 
-**For the maintainer, by hand, on his own PC and mailbox: about 48 minutes** (an estimate, not measured),
-the first five checks about 28 of them. These checks show what no test machine can: his Office, which is not
+**For the maintainer, by hand, on his own PC and mailbox: about 51 minutes** (an estimate, not measured),
+the first five checks about 31 of them. These checks show what no test machine can: his Office, which is not
 the Office LTSC 2021 and 2024 of the test machines, and an Exchange mailbox shared with him, which none of
 them has. Decided 2026-10-03 (Q74, "D1 + D2"); the decisions behind checks 6 to 8 are also held by
 `T1/ExchangeWritePathTests`.
@@ -35,7 +35,7 @@ A check that fails holds the release until it is understood. Write down what the
    the app holds, or that it is not on this PC. Turn one off: the line changes with it, and a new conversation
    in that app has no mail tools. Turn it on again: the tools are back in the next new conversation. A
    conversation that was open keeps what it had.
-3. **The pane** (10 minutes). Open a reply to a long mail and write three sentences with a spelling mistake.
+3. **The pane** (13 minutes). Open a reply to a long mail and write three sentences with a spelling mistake.
    - Press **Proofread** and type another sentence while Claude works. *See:* the running time counts; then
      "Incorporating changes since the last AI call..."; in the end the draft has the correction AND your new
      sentence, and the signature and the quoted mail are whole. Then press Ctrl+Z, twice when the AI also chose
@@ -51,6 +51,14 @@ A check that fails holds the release until it is understood. Write down what the
      Press again: "1 picture and <the PDF's name> were already sent".
      *Why by hand:* the test machines never ask the real Claude, and how Outlook hands out the bytes of an
      attachment was measured on a mailbox without Exchange.
+   - Select a mail to yourself in the list and press **Reply** in the reading pane, so that the reply opens there and
+     not in a window of its own. Type two sentences and press **Edit current draft**. *See:* the pane stands beside
+     that window; the new text stands in the reading pane, above the signature and the quoted mail; Ctrl+Z puts yours
+     back. Press **Edit current draft** again, and **Pop Out** while Claude works. *See:* the reply is in a window of its
+     own with your text as it was, and the pane there says that the request ended with it. Close it, and answer No when
+     Outlook asks to save it.
+     *Why by hand:* the Outlook of every test machine opens a reply in a window of its own, whatever was changed on it,
+     so no test has seen OutlookAI write in the reading pane.
 
 ## The mail server
 

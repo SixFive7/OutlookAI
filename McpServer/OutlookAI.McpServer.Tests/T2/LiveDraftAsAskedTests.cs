@@ -610,7 +610,13 @@ public sealed class LiveDraftAsAskedTests
         {
             string source = AMailToMyself("reading pane");
             _lookedIntoAWindow = true;
-            begun = LiveOutlookTestMailer.ReplyInReadingPane(Hub, source, _fixture.RunMarker);
+            begun = LiveOutlookTestMailer.ReplyInReadingPane(Hub, source, _fixture.RunMarker, out string tried);
+            if (begun == null)
+            {
+                _output.WriteLine(LiveOutlookTestMailer.NoReplyInReadingPane + tried);
+                return;
+            }
+
             _output.WriteLine("begun by " + begun.Begun);
             InTheReadingPane((_, document) => ((dynamic)document).Range(0, 0).InsertBefore("Zelf getypt. "));
             string open = LiveOutlookTestMailer.SaveReadingPaneReply(Hub, _fixture.RunMarker);

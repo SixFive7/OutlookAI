@@ -223,7 +223,7 @@ namespace OutlookAI.Core.AddIn
         /// Goes over the drawings that float beside the text of <c>[start, end)</c>, each with the position of its anchor, and
         /// returns how many there are. The document is asked for them: a range's own list, <c>ShapeRange</c>, is empty in the
         /// document of a draft that is opened unseen, where <c>Shapes</c> has them all (Office LTSC 2024, 2026-12-29), and an
-        /// update that went by it lost them.
+        /// update that went by it lost them. Where they are anchored Word says there only once it has laid the text out.
         /// </summary>
         internal static int EachFloating(object document, int start, int end, Action<object, int>? look = null)
         {
@@ -236,12 +236,20 @@ namespace OutlookAI.Core.AddIn
                 for (int i = 1; i <= count; i++)
                 {
                     object? shape = null;
-                    object? anchor = null;
                     try
                     {
                         shape = ((dynamic)all)[i];
-                        anchor = ((dynamic)shape!).Anchor;
-                        int at = (int)((dynamic)anchor!).Start;
+                        int at;
+                        try
+                        {
+                            at = AnchorOf(shape!);
+                        }
+                        catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+                        {
+                            ((dynamic)document).Repaginate();
+                            at = AnchorOf(shape!);
+                        }
+
                         if (at >= start && at < end)
                         {
                             found++;
@@ -250,7 +258,6 @@ namespace OutlookAI.Core.AddIn
                     }
                     finally
                     {
-                        ComObjects.Release(anchor);
                         ComObjects.Release(shape);
                     }
                 }
@@ -260,6 +267,20 @@ namespace OutlookAI.Core.AddIn
             finally
             {
                 ComObjects.Release(all);
+            }
+        }
+
+        private static int AnchorOf(object shape)
+        {
+            object? anchor = null;
+            try
+            {
+                anchor = ((dynamic)shape).Anchor;
+                return (int)((dynamic)anchor!).Start;
+            }
+            finally
+            {
+                ComObjects.Release(anchor);
             }
         }
 
