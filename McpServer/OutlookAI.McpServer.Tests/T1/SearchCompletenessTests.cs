@@ -205,6 +205,24 @@ public sealed class SearchCompletenessTests
     }
 
     [Fact]
+    public void WhatTheIndexHoldsOfAMailboxItself_IsNoFolderThatIsGone()
+    {
+        // A shared mailbox has a blank entry there for about each of its folders.
+        MailboxToJudge shared = Mailbox("Sales", Alice, Folder("Inbox", 4));
+        shared.FiledAs = "Sales";
+        MailboxToJudge account = Mailbox("alice@example.com", Alice, Folder("Inbox", 1));
+        account.SharedMailboxes = new[] { "Sales" };
+        IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
+            new[] { account, shared },
+            Index(("/alice@example.com", 2), ("/alice@example.com/Inbox", 1), ("/alice@example.com/Sales", 58), ("/alice@example.com/Sales/Inbox", 4), ("/alice@example.com/Sales/Old", 3)),
+            WindowsSearchCondition.Done, AtRest);
+
+        Assert.Equal(new[] { SearchVerdict.Complete, SearchVerdict.Complete }, verdicts.Select(v => v.Verdict));
+        Assert.Equal(new[] { 0L, 3L }, verdicts.Select(v => v.Leftover));
+        Assert.Equal(new[] { 1L, 7L }, verdicts.Select(v => v.InIndex));
+    }
+
+    [Fact]
     public void AFolderTheIndexStillHolds_AndOutlookDoesNot_IsALeftoverThatHidesNoMail_UnlessItIsOutOfScope()
     {
         IndexFolderCounts index = Index(("/Archive/Inbox", 2), ("/Archive/Old", 9));

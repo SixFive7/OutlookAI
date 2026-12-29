@@ -450,7 +450,7 @@ namespace OutlookAI.Core.SearchCheck
                 {
                     foreach (KeyValuePair<string, long> gone in held.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
                     {
-                        if (BelongsTo(mailbox, gone.Key) && !mailbox.LeavesOut(gone.Key) && !sums.ContainsKey(KeyOf(mailbox, gone.Key)))
+                        if (BelongsTo(mailbox, gone.Key) && !IsTheTopOf(mailbox, gone.Key) && !mailbox.LeavesOut(gone.Key) && !sums.ContainsKey(KeyOf(mailbox, gone.Key)))
                         {
                             folders.Add(Compare(KeyOf(mailbox, gone.Key), gone.Key, gone.Key, Array.Empty<string>(), 0, gone.Value, null, false));
                         }
@@ -470,7 +470,7 @@ namespace OutlookAI.Core.SearchCheck
         /// One folder's verdict from its two numbers, what Windows Search is doing, and how long the two have stood apart
         /// while it was idle: until <see cref="DifferenceWatch.AnnouncementTime"/> has passed it may not have heard of
         /// the change, so an idle Windows Search is not yet a finished one. What the index holds too much of says nothing
-        /// about Windows Search: such an entry can stay for weeks (measured 2026-12-28: 59 where Outlook held 3). While
+        /// about Windows Search: such an entry can stay for weeks (measured 2026-12-29: 110 where Outlook held 87). While
         /// Windows Search stands still, or does not say what it does, no two numbers say anything.
         /// </summary>
         public static SearchVerdict Judge(long? inOutlook, long inIndex, WindowsSearchCondition windows, TimeSpan stood)
@@ -517,6 +517,16 @@ namespace OutlookAI.Core.SearchCheck
         internal static bool BelongsTo(MailboxToJudge mailbox, string indexPath)
         {
             return mailbox.FiledAs != null ? IsBelow(indexPath, mailbox.FiledAs) : !mailbox.SharedMailboxes.Any(shared => IsBelow(indexPath, shared));
+        }
+
+        /// <summary>
+        /// Whether this is the mailbox itself, which is no folder that can be gone. The index keeps blank entries there for a shared
+        /// mailbox, without subject, sender or time, about one for each of its folders (58 beside 57 folders, 60 beside 59, measured
+        /// on 2026-12-29 on a working PC).
+        /// </summary>
+        private static bool IsTheTopOf(MailboxToJudge mailbox, string indexPath)
+        {
+            return string.Equals(indexPath, mailbox.FiledAs ?? string.Empty, StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool IsBelow(string path, string top)
