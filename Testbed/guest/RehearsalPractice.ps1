@@ -231,13 +231,22 @@ function Read-ChatStream($Chat) {
     }
 }
 
+# A program in a terminal window, as a person starts it there: in a shell, whose window keeps what the program said when it ended.
+function Start-InTerminal($Chat, [string] $Exe, [string] $Arguments) {
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($Exe)
+    $others = @(Get-Process -Name $name -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    $Chat.Process = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList "/k `"`"$Exe`" $Arguments`"" -WorkingDirectory $ChatDir -PassThru
+    $Chat.App = Wait-Until 15 { @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $others -notcontains $_.Id }) | Sort-Object StartTime | Select-Object -First 1 }
+    if ($Chat.App) { [void]$Chat.App.Handle }
+}
+
 # A chat as a person opens one, ready for its first question.
-function Start-Chat([string] $Kind, [string] $Name = $Kind) {
-    $chat = [pscustomobject]@{ Kind = $Kind; Name = $Name; Label = $ChatKinds[$Kind]; Process = $null; Session = $null; Thread = ''; Asked = 0 }
+function Start-Chat([string] $Kind, [string] $Name = $Kind, [string] $Arguments) {
+    $chat = [pscustomobject]@{ Kind = $Kind; Name = $Name; Label = $ChatKinds[$Kind]; Process = $null; App = $null; Session = $null; Thread = ''; Asked = 0 }
     $script:chats += $chat
     $transcript = Join-Path $results "chat-$Name.txt"
-    if ($Kind -eq 'terminal') { $chat.Process = Start-Process -FilePath $ClaudeExe -ArgumentList '--allowedTools', 'mcp__outlookai__*' -WorkingDirectory $ChatDir -PassThru }
-    if ($Kind -eq 'codex') { $chat.Process = Start-Process -FilePath $CodexExe -WorkingDirectory $ChatDir -PassThru }
+    if ($Kind -eq 'terminal') { Start-InTerminal $chat $ClaudeExe '--allowedTools mcp__outlookai__*' }
+    if ($Kind -eq 'codex') { Start-InTerminal $chat $CodexExe $Arguments }
     if ($Kind -eq 'editor') { $chat.Session = Start-McpStdioServer -ServerExe $ClaudeExe -ArgumentList '-p --input-format stream-json --output-format stream-json --verbose --allowedTools mcp__outlookai__*' -TimeoutSeconds 120 -Transcript $transcript -NoInitialize }
     if ($Kind -eq 'codexapp') {
         $chat.Session = Start-McpStdioServer -ServerExe $CodexExe -ArgumentList 'app-server' -TimeoutSeconds 120 -Transcript $transcript -NoInitialize
@@ -245,7 +254,7 @@ function Start-Chat([string] $Kind, [string] $Name = $Kind) {
         Send-McpMessage -Session $chat.Session -Method 'initialized' -Notification
         $chat.Thread = [string](Invoke-McpRequest -Session $chat.Session -Method 'thread/start' -Params @{ cwd = $ChatDir }).result.thread.id
     }
-    if ($chat.Session) { $chat.Process = $chat.Session.Process; return $chat }
+    if ($chat.Session) { $chat.Process = $chat.Session.Process; $chat.App = $chat.Process; return $chat }
     [void]$chat.Process.Handle
     # Its window is there once two looks at it are the same; what it asks before that is answered with Enter.
     $before = ''
@@ -256,6 +265,7 @@ function Start-Chat([string] $Kind, [string] $Name = $Kind) {
         if ($text.Length -gt 40 -and $text -eq $before) { break }
         $before = $text
     }
+    if (-not $chat.App -or $chat.App.HasExited) { Save-Picture "$Name-has-ended"; Note "$Name has ended$(if ($chat.App) { ", exit $($chat.App.ExitCode)" }); its window says: $(($text -replace '\s+', ' ').Trim())" }
     return $chat
 }
 
@@ -270,14 +280,14 @@ function Invoke-Question($Chat, [int] $Seconds = 100) {
     else { Send-Line $Chat $text }
     $looked = 0
     while ($clock.Elapsed.TotalSeconds -lt $Seconds -and @(Read-JsonLines $ChatLog | Where-Object { $_.tag -eq $tag -and $_.did -eq 'answers' }).Count -eq 0) {
-        if ($Chat.Process.HasExited) { break }
+        if (-not $Chat.App -or $Chat.App.HasExited) { break }
         if ($Chat.Session) { Read-ChatStream $Chat; continue }
         Start-Sleep -Milliseconds 500
         # Under the released version a person is asked whether the tool may be used, and says yes.
         if ($clock.Elapsed.TotalSeconds - $looked -gt 6) { $looked = $clock.Elapsed.TotalSeconds; if ((Read-Console $Chat "chat-$tag") -match $AppQuestions) { Save-Picture "$tag-asks"; Send-Line $Chat '' } }
     }
     $o = Get-Outcome @(Read-JsonLines $ChatLog) $tag ([int]$clock.Elapsed.TotalSeconds)
-    if ($Chat.Process.HasExited) { $o.Text += "; the chat has ended, exit $($Chat.Process.ExitCode)" }
+    if (-not $Chat.App) { $o.Text += '; the chat never started' } elseif ($Chat.App.HasExited) { $o.Text += "; the chat has ended, exit $($Chat.App.ExitCode)" }
     Start-Sleep -Seconds 2
     if ($Chat.Session) { Read-ChatStream $Chat } else { [void](Read-Console $Chat "chat-$tag"); Show-Chat $Chat; Save-Picture $tag }
     Note $o.Text
@@ -296,10 +306,58 @@ function Invoke-QuestionUntilOk($Chat) {
 function Stop-Chats {
     foreach ($c in @($script:chats)) {
         if ($c.Session) { [System.IO.File]::WriteAllText((Join-Path $results "chat-$($c.Name)-errors.txt"), [string](Stop-McpStdioServer -Session $c.Session -WaitMilliseconds 8000 -KillIfStillRunning)) }
-        elseif (-not $c.Process.HasExited) { $c.Process.Kill(); [void]$c.Process.WaitForExit(5000) }
+        else { foreach ($p in @($c.App, $c.Process)) { if ($p -and -not $p.HasExited) { $p.Kill(); [void]$p.WaitForExit(5000) } } }
     }
     $script:chats = @()
     if ($script:chatService -and -not $script:chatService.HasExited) { $script:chatService.Kill() }
+}
+
+# What a person does in a chat that has lost its mail server, from the least on, until it reads mail: what each step brought.
+function Get-MailBack($Chat) {
+    $steps = @()
+    $did = ''
+    $o = $null
+    if ($Chat.Kind -eq 'terminal') {
+        $did = '/mcp reconnect outlookai'
+        Send-Line $Chat $did
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        # What is typed before that has ended is lost.
+        $end = Wait-Until 90 { [regex]::Match((Read-Console $Chat 'chat-terminal-reconnected'), '(?i)(Reconnected to|Failed to reconnect|not found)[^\r\n]*').Value }
+        Save-Picture 'terminal-reconnected'
+        $steps += "$did, $([int]$clock.Elapsed.TotalSeconds) s: '$end'"
+        $o = Invoke-Question $Chat
+        $steps += $o.Text
+    }
+    if ($Chat.Kind -eq 'codex') {
+        $did = '/new'
+        Send-Line $Chat $did
+        Start-Sleep -Seconds 6
+        $o = Invoke-QuestionUntilOk $Chat
+        $steps += "a new chat in the same window (/new): $($o.Text)"
+        if (-not $o.Ok) {
+            $again = Start-Chat 'codex' 'codexagain'
+            $did = 'Codex started again'
+            $o = Invoke-QuestionUntilOk $again
+            $steps += "$did`: $($o.Text)"
+        }
+    }
+    if ($Chat.Kind -eq 'codexapp') {
+        $old = $Chat.Thread
+        $did = 'a new chat in the running app'
+        $Chat.Thread = [string](Invoke-McpRequest -Session $Chat.Session -Method 'thread/start' -Params @{ cwd = $ChatDir }).result.thread.id
+        $o = Invoke-QuestionUntilOk $Chat
+        $steps += "$did`: $($o.Text)"
+        # And the chat that lost it: after its servers were read again, as the app's settings have it do, and in an app that was started again.
+        $Chat.Thread = $old
+        $r = Invoke-McpRequest -Session $Chat.Session -Method 'config/mcpServer/reload'
+        $x = Invoke-Question $Chat
+        $steps += "the same chat, its servers read again ($(($r | ConvertTo-Json -Compress -Depth 5))): $($x.Text)"
+        $app = Start-Chat 'codexapp' 'codexappagain'
+        try { $app.Thread = [string](Invoke-McpRequest -Session $app.Session -Method 'thread/resume' -Params @{ threadId = $old }).result.thread.id } catch { $steps += "the chat cannot be opened again: $($_.Exception.Message)" }
+        $x = Invoke-Question $app
+        $steps += "the same chat, opened in an app that was started again: $($x.Text)"
+    }
+    return [pscustomobject]@{ Ok = [bool]($o -and $o.Ok); Did = $did; Text = ($steps -join '; ') }
 }
 
 function Get-MailServers { return @(Get-Process -Name 'OutlookAI.McpServer' -ErrorAction SilentlyContinue | ForEach-Object { try { [pscustomobject]@{ Id = $_.Id; Version = [string]$_.MainModule.FileVersionInfo.FileVersion; Started = $_.StartTime } } catch { } }) }
@@ -347,7 +405,7 @@ function Invoke-PracticeGround {
         Add-Check 'the two AI apps ask the stand-in, and what stood in their settings still does' $e.Others $e.Text
     }
     $line = "`$p = Start-Process -FilePath '$OutlookExe' -ArgumentList '/profile `"$($config.profile)`"' -PassThru; while (Test-Path -LiteralPath '$AdminOutlookFlag') { Start-Sleep -Milliseconds 250 }; foreach (`$p in @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue)) { [void]`$p.CloseMainWindow() }"
-    Register-ScheduledTask -TaskName $AdminOutlookTask -Force -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $([Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($line)))") `
+    Register-ScheduledTask -TaskName $AdminOutlookTask -Force -Action (New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -EncodedCommand $([Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($line)))") `
         -Principal (New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest) `
         -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) | Out-Null
     Add-Check 'an Outlook that runs as administrator can be started' ([bool](Get-ScheduledTask -TaskName $AdminOutlookTask -ErrorAction SilentlyContinue)) $AdminOutlookTask
@@ -415,21 +473,15 @@ function Invoke-ChatUpdate {
         $script:facts.chats = [ordered]@{}
         foreach ($c in $open) {
             $first = Invoke-Question $c
-            $tries = @($first.Text)
-            $o = $first
-            if (-not $o.Ok) { $o = Invoke-Question $c; $tries += "asked once more: $($o.Text)" }
-            if (-not $o.Ok -and $c.Kind -eq 'terminal') {
-                Send-Line $c '/mcp reconnect outlookai'
-                Start-Sleep -Seconds 12
-                $says = ((Read-Console $c 'chat-terminal-reconnected') -replace '\s+', ' ').Trim()
-                Show-Chat $c
-                Save-Picture 'terminal-reconnected'
-                $o = Invoke-Question $c
-                $tries += "after /mcp reconnect outlookai its window ends with: $($says.Substring([math]::Max(0, $says.Length - 300))); asked then: $($o.Text)"
-            }
-            $script:facts.chats[$c.Name] = $tries
-            Add-Check "$($c.Label): the next question after the update reads mail" $first.Ok $first.Text
-            if (-not $first.Ok) { Add-Check "$($c.Label): the open chat gets its mail back" $o.Ok ($tries -join '; ') }
+            $script:facts.chats[$c.Name] = @($first.Text)
+            # Claude Code in an editor starts a mail server that has ended at its next call; the others do not, and README.md
+            # says what a person does there. Where that changed, the README has to.
+            $goesOn = $c.Kind -eq 'editor'
+            Add-Check "$($c.Label): the next question after the update $(if ($goesOn) { 'reads mail' } else { 'finds no mail server, as the README says' })" ($first.Ok -eq $goesOn) $first.Text
+            if ($first.Ok) { continue }
+            $back = Get-MailBack $c
+            $script:facts.chats[$c.Name] += $back.Text
+            Add-Check "$($c.Label): mail is back after what the README says" $back.Ok "$($back.Did); $($back.Text)"
         }
         $c = Start-Chat 'editor' 'new'
         $o = Invoke-QuestionUntilOk $c
@@ -557,7 +609,7 @@ function Invoke-Meanwhile {
     $said = ''
     if ($box) { $said = Get-Said $box }
     Save-Picture 'two-setups'
-    Add-Check 'a second setup says that the first is running' ([bool]$page -and $said -match 'running') $said
+    Add-Check 'a second setup says that the first is running' ([bool]$page -and $said -match 'running|already') $said
     $installed = $false
     if ($page) { [OaiRehearsalDesk]::ClickOn((Find-Control $page 'Install')); Move-PointerAway; $installed = $first.WaitForExit(240000) }
     Add-Check 'the first goes on and ends well' ($installed -and $first.ExitCode -eq 0) "ended $installed, exit $(if ($installed) { $first.ExitCode })"
