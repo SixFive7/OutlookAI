@@ -7219,13 +7219,31 @@ kept as asked was reported as made. `McpServer/README.md` says how each repair w
 
 **Word is loaded unseen, on a draft and not on a new mail.** Section 4.20 has the page on a new mail that is thrown away:
 it loads Word, and nothing is seen. The product puts the page on the stored draft instead, opened by its EntryID for that
-alone, closed with `olDiscard`, and opened again to be written (`ComposeSurface.LoadWordUnseen`). The reason is section
-4.6: closing an inspector on an object that Outlook had just made crashed Outlook about once in 40, saved or thrown away,
-and closing one on an item opened by its EntryID never did. Eight closes would not show a fault that rare.
+alone, closed with `olDiscard`, and opened again to be written (`ComposeSurface.LoadWordUnseen`). So Outlook gets no mail
+besides the draft that was asked for. The other reason was section 4.6: closing an inspector on an object that Outlook had
+just made crashed Outlook about once in 40, and eight closes would not show a fault that rare.
+`20261228-180911-unindexed-4e2d960a7205` (`OutlookAI-Unindexed`, Office LTSC 2024, no add-in, PASS, no crash; the measuring
+code is commit 4e2d960a, never merged) did both many times over, in seven fresh starts without a window:
+
+| | The page on a saved draft, opened by its EntryID | The page on a new mail |
+|---|---|---|
+| fresh starts | 5, three with the foreground lock run out | 2 |
+| the first load | 5 of 5, after 576 to 906 ms; a plain read before it gave no editor (5 of 5), one after it did (5 of 5) | 2 of 2 |
+| a window was shown; the person's program was not in front | 0 of 5; 0 ms, 5 of 5, looked at every 10 ms | not looked at |
+| 500 times in one Outlook | twice: the editor 1,000 of 1,000, no crash | twice: the editor 1,000 of 1,000, no crash |
+| the draft afterwards | no custom form, and what `update_draft` wrote in it left as normal mail, 5 of 5 | - |
+| the 20 drafts made after it | editor by the plain read, no window, left as normal mail, 20 of 20 | - |
+
+The crash of section 4.6 did not come on the new mails either; what those had there and these do not was not looked into.
+Windows did announce Outlook as the foreground three times at each first load, with none of its windows visible, and each
+look in between found the person's program in front.
 
 **A draft that is open is changed in its window.** On a saved draft Outlook gives the window a mail object of its own, so a
 second object, opened by the EntryID and saved, leaves the window with the old text, which its next save puts back.
-`update_draft` therefore looks for a window that shows the draft and works on the mail in it (`OpenDraftWindow`).
+`update_draft` therefore looks for a window that shows the draft and works on the mail in it (`OpenDraftWindow`). The same
+run changed a draft in its open window, in an Outlook with a main window and in one without: a text written there and saved
+through the window's own mail was in the stored draft and the window stayed (4 of 4), and one `Undo` took back a text that
+was not saved yet (4 of 4), which is what a failed update does.
 
 **T1.** `UnmarkedQuoteTests`, `UnmarkedSignatureTests`, `RefusedDraftWriteTests`, `DraftAsOpenedTests` and
 `DraftReadBackTests` hold the repairs and the comparison to made-up drafts; `DraftEditTests` holds the loading of Word to

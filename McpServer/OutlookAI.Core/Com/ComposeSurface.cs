@@ -478,9 +478,9 @@ namespace OutlookAI.Core.Com
         /// Has Outlook load Word with nothing shown, where it shows no window and has not loaded it yet: after that a draft's
         /// editor is read directly (<see cref="ObtainWordEditor"/>), and no compose window is ever activated. The page is put
         /// on <paramref name="openDraft"/>'s inspector, a stored draft opened by its id, which is closed without saving; the
-        /// caller opens the draft again for its text. Never on a mail Outlook has just made: closing an inspector of one crashed
-        /// Outlook about once in 40 (runbook 4.6). Under the registry's lock, so that sessions drafting at the same moment
-        /// load Word once. True when the draft was opened for it, whatever came of it: without an editor the promotion follows.
+        /// caller opens the draft again for its text. 1,005 times out of 1,005 it gave the editor and left the draft as it was
+        /// (runbook 4.21). Under the registry's lock, so that sessions drafting at the same moment load Word once. True when
+        /// the draft was opened for it, whatever came of it: without an editor the promotion follows.
         /// </summary>
         internal static bool LoadWordUnseen(DraftEditorGate gate, Func<object?> openDraft)
         {

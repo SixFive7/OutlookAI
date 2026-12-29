@@ -1812,18 +1812,19 @@ published under the MIT License and stay under it.
   nothing shown, so the first draft after each start of such an Outlook is opened once with that
   page, closed without saving, and opened again to be written. Every later draft in that Outlook has
   its editor straight away, from every chat, and while Outlook has a window open nothing of this is
-  needed. Measured on Office LTSC 2024 with the page on a mail that was thrown away: Word loaded in
-  8 of 8 fresh starts, after 0.4 to 8.1 seconds, no window showed, and a person's own program stayed
-  in front all the time, also where Windows let any program come forward; the activated window took
-  his keyboard for 1.3 and 1.5 seconds there. Somebody typing in Outlook's own window while drafts
-  were made lost no key to them, in 6 of 6. The page never stays in a draft that is kept: Outlook
-  sends such a mail as plain text with a `winmail.dat`, 72 of 72 read at the test machine's mail
-  server, so that everyone without Outlook would have missed the formatting, the links and the
-  signature's picture. Outlook does not notice an edit made in a window it never activated, so
-  OutlookAI changes the open mail before it saves and closes it: the mail's importance is set to
-  another value and back. When the page gives no editor, or Outlook refuses one later, that one
-  draft's window is activated after all. Which Outlook has loaded Word is recorded for all of a
-  user's chats under a shared lock, so those that draft at the same moment load it once.
+  needed. Measured on Office LTSC 2024: Word loaded in 5 of 5 fresh starts, after 0.6 to 0.9
+  seconds, no window showed, and a person's own program stayed in front all the time, also where
+  Windows let any program come forward; the activated window took his keyboard for 1.3 and 1.5
+  seconds there. The draft was as before, also after 500 times, and all 25 drafts written after it
+  left as normal mail. Somebody typing in Outlook's own window while drafts were made lost no key to
+  them, in 6 of 6. The page never stays in a draft that is kept: Outlook sends such a mail as plain
+  text with a `winmail.dat`, 72 of 72 read at the test machine's mail server, so that everyone
+  without Outlook would have missed the formatting, the links and the signature's picture. Outlook
+  does not notice an edit made in a window it never activated, so OutlookAI changes the open mail
+  before it saves and closes it: the mail's importance is set to another value and back. When the
+  page gives no editor, or Outlook refuses one later, that one draft's window is activated after
+  all. Which Outlook has loaded Word is recorded for all of a user's chats under a shared lock, so
+  those that draft at the same moment load it once.
 
 - 🔧 **Connecting to Outlook adds no hidden window; the first draft that needs one does.**
   A session that found Outlook with no window used to add a hidden Outlook window of its own, the
