@@ -3843,6 +3843,14 @@ published under the MIT License and stay under it.
   go to the window. Found by reading the code; v3.1.0.325 has the same fault for an add-in that is
   turned on.
 
+- 🐛 **A click on the AI pane counts when you come from another program.**
+  With another program in front, a click on a button of the pane only brought the mail's window to
+  the front, and nothing said that the button had done nothing: you had to click again. Office
+  answers for the pane that such a click is to be dropped, and the pane now lets it through. It is
+  the same for a click in the box for your instruction, after which what you typed would have gone
+  into the mail. Measured on a test machine on 2026-12-29: of 24 clicks the 4 that came from another
+  program were lost, and one more in a mail that had just opened. v3.1.0.325 has the same fault.
+
 - 🐛 **A screen reader says what the AI pane says.**
   The line under the buttons says when an answer is in, what went wrong and what to do, and a screen
   reader said none of it. It now says each new message, and not the running time, which changes every

@@ -49,7 +49,7 @@ internal static class TestInput
             .ToArray());
     }
 
-    /// <summary>Moves the pointer to a point of the screen and clicks the left button there.</summary>
+    /// <summary>Moves the pointer to a point of the screen and clicks the left button there, held as long as a person holds it.</summary>
     internal static bool Click(int x, int y)
     {
         if (!TestWin32.SetCursorPos(x, y))
@@ -58,9 +58,9 @@ internal static class TestInput
         }
 
         Thread.Sleep(150);
-        return Send(
-            new INPUT { Type = Mouse, Data = new InputUnion { Mouse = new MOUSEINPUT { Flags = MouseLeftDown } } },
-            new INPUT { Type = Mouse, Data = new InputUnion { Mouse = new MOUSEINPUT { Flags = MouseLeftUp } } });
+        bool down = Send(new INPUT { Type = Mouse, Data = new InputUnion { Mouse = new MOUSEINPUT { Flags = MouseLeftDown } } });
+        Thread.Sleep(100);
+        return Send(new INPUT { Type = Mouse, Data = new InputUnion { Mouse = new MOUSEINPUT { Flags = MouseLeftUp } } }) && down;
     }
 
     private static uint FlagsOf(ushort key)
