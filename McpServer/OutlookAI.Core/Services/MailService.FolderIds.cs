@@ -1193,11 +1193,18 @@ namespace OutlookAI.Core.Services
 
         private MoveItemView MoveOne(string id, string targetEntryId, string targetEcho, bool anyClass, int itemBudgetMs, out bool auditFailed)
         {
+            Stopwatch itemClock = Stopwatch.StartNew();
             auditFailed = false;
-            MoveItemView? unresolved = ResolveMoveId(id, out string entryId, out string? storeId, out string? hitId);
+            MoveItemView? unresolved = ResolveMoveId(id, itemBudgetMs, out string entryId, out string? storeId, out string? hitId);
             if (unresolved != null)
             {
                 return unresolved;
+            }
+
+            int timeLeft = (int)Math.Max(0, itemBudgetMs - itemClock.ElapsedMilliseconds);
+            if (timeLeft < MinimumItemBudgetMs)
+            {
+                return FailedItem(id, BatchBudgetExhaustedMessage);
             }
 
             try
@@ -1220,7 +1227,7 @@ namespace OutlookAI.Core.Services
 
                     return (r, e);
                 },
-                    itemBudgetMs,
+                    timeLeft,
                     allowConnectFloor: true);
 
                 if (moved == null)

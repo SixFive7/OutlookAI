@@ -4100,7 +4100,9 @@ published under the MIT License and stay under it.
   was saved before such a refusal was not named, so `discard_draft` could not reach it, and one
   folder that refused ended the check for new mail in every mailbox. It counts as a failed call now,
   and whatever else goes wrong with one mail of a batch, Outlook's helper program ending included,
-  is that mail's own result. Read in the code, not seen with a person's mail; v3.1.0.325 has the
+  is that mail's own result. That holds from the moment the mail of a search hit is looked for in
+  Outlook: a hang or an error there ended the whole call too, and that search took none of the time
+  the call has. Read in the code, not seen with a person's mail; v3.1.0.325 has the
   same fault. The tests hold it for both tools, and for two cases that had none: a mail that moved
   while its audit line could not be written is reported as moved and the rest as not attempted.
 

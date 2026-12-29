@@ -4478,14 +4478,19 @@ namespace OutlookAI.Core.Services
             int itemBudgetMs,
             out bool auditFailed)
         {
-            // Up to three calls share the item's budget, so each gets what the ones before it left.
+            // Up to four calls share the item's budget, so each gets what the ones before it left.
             Stopwatch itemClock = Stopwatch.StartNew();
             int TimeLeft() => (int)Math.Max(0, itemBudgetMs - itemClock.ElapsedMilliseconds);
             auditFailed = false;
-            MoveItemView? unresolved = ResolveMoveId(id, out string entryId, out string? storeId, out string? hitId);
+            MoveItemView? unresolved = ResolveMoveId(id, itemBudgetMs, out string entryId, out string? storeId, out string? hitId);
             if (unresolved != null)
             {
                 return unresolved;
+            }
+
+            if (TimeLeft() < MinimumItemBudgetMs)
+            {
+                return FailedItem(id, BatchBudgetExhaustedMessage);
             }
 
             bool archiveFolderAsked = false;
@@ -4671,20 +4676,25 @@ namespace OutlookAI.Core.Services
         /// audited" and "nobody knows", and a boolean has room for two of those.
         /// </summary>
         /// <summary>
-        /// The EntryID, store and hit id one id of a move batch names - or, when it names no item, that id's
-        /// failed result. move_mail and archive_mail start each item here.
+        /// The EntryID, store and hit id one id of a move batch names - or, when it names no item or Outlook did not find it,
+        /// that id's failed result: nothing was asked to move yet, and the mails before it keep theirs. move_mail and archive_mail
+        /// start each item here, and finding the mail of a hit takes from the item's time.
         /// </summary>
-        private MoveItemView? ResolveMoveId(string id, out string entryId, out string? storeId, out string? hitId)
+        private MoveItemView? ResolveMoveId(string id, int itemBudgetMs, out string entryId, out string? storeId, out string? hitId)
         {
             entryId = string.Empty;
             storeId = null;
             hitId = null;
             try
             {
-                (entryId, storeId, _, _, hitId) = ResolveToEntryId(id);
+                (entryId, storeId, _, _, hitId) = ResolveToEntryId(id, itemBudgetMs);
                 return null;
             }
-            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+            catch (TimeoutException ex) when (ex is not OutlookNotReadyException)
+            {
+                return FailedItem(id, NotMovedInTimeMessage(ex.Message, archiveFolderAsked: false));
+            }
+            catch (Exception ex) when (ex is not OutlookUnavailableException && ex is not OperationCanceledException && ex is not OutOfMemoryException)
             {
                 return FailedItem(id, ex.Message);
             }
@@ -6407,7 +6417,8 @@ namespace OutlookAI.Core.Services
             return mail;
         }
 
-        private (string EntryId, string? StoreId, string? LocatedVia, long LocateMs, string? HitId) ResolveToEntryId(string id)
+        /// <param name="budgetMs">The time finding the mail of a hit may take, for a caller with a time of its own; null for that of any call.</param>
+        private (string EntryId, string? StoreId, string? LocatedVia, long LocateMs, string? HitId) ResolveToEntryId(string id, int? budgetMs = null)
         {
             if (_hits.TryGetValue(id, out CachedHit? cached))
             {
@@ -6423,7 +6434,10 @@ namespace OutlookAI.Core.Services
                 IndexHit hit = cached.IndexHit
                     ?? throw new InvalidOperationException("Hit cache entry is unlocatable.");
                 Stopwatch stopwatch = Stopwatch.StartNew();
-                HitLocationResult location = _gateway.Run(s => HitLocator.Locate(s, hit, () => MailOf(hit)));
+                HitLocationResult Locate(IOutlookSession s) => HitLocator.Locate(s, hit, () => MailOf(hit));
+                HitLocationResult location = budgetMs.HasValue
+                    ? _gateway.Run(Locate, budgetMs.Value, allowConnectFloor: true)
+                    : _gateway.Run(Locate);
                 stopwatch.Stop();
                 if (location.EntryId == null)
                 {

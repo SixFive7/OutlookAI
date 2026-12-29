@@ -212,8 +212,8 @@ internal sealed class SearchWorld
     /// <c>folders</c> (a mailbox's folders counted in Outlook), <c>places</c> (the index's list of the mailboxes it holds),
     /// <c>count</c> (the index counted per folder), <c>search</c>,
     /// <c>mails</c> and <c>entries</c> (one folder read mail by mail, from Outlook and from the index), <c>open</c> (some drafts
-    /// opened), <c>conversation</c> (a mail's conversation read by Outlook), <c>make</c> (a folder made) and <c>move</c> (one mail
-    /// moved).
+    /// opened), <c>conversation</c> (a mail's conversation read by Outlook), <c>find</c> (the mail of a hit looked for),
+    /// <c>make</c> (a folder made) and <c>move</c> (one mail moved).
     /// </summary>
     internal Action<string, int>? Before { get; set; }
 
@@ -264,6 +264,9 @@ internal sealed class SearchWorld
 
     /// <summary>The names of the profiles that repair wrote to.</summary>
     internal List<string> WrittenProfiles { get; } = new();
+
+    /// <summary>The way to Outlook of the last <see cref="Service"/>, which tells how much time each call was given.</summary>
+    internal DirectGateway? Gateway { get; private set; }
 
     /// <summary>How often each step was taken.</summary>
     internal Dictionary<string, int> Steps { get; } = new();
@@ -487,7 +490,8 @@ internal sealed class SearchWorld
     /// <summary>The product over this profile: a server that has just started, with nothing remembered.</summary>
     internal MailService Service(ILeftOutMailboxes? leftOut = null)
     {
-        MailService service = new(new DirectGateway(Session()), null, new Entries(this))
+        Gateway = new DirectGateway(Session());
+        MailService service = new(Gateway, null, new Entries(this))
         {
             WindowsSearch = new Indexer(this),
             ReadOfflinePeriods = _ => Periods,
@@ -595,7 +599,10 @@ internal sealed class SearchWorld
                     folder != null && IsOutbox(folder) ? SpecialFolderGuards.TargetIsOutbox : null);
             });
             s.Answering(nameof(IOutlookSession.TryCreateFolder), args => MakeFolder(args!));
-            s.Answering(nameof(IOutlookSession.TryMoveItemToFolder), args => Move(args!));
+            s.Answering(nameof(IOutlookSession.TryMoveItemToFolder), args => Move((string)args![0]!, (string)args[2]!, (bool)args[4]!, out args[3]));
+            s.Answering(nameof(IOutlookSession.TryMoveItemToFolderId), args => Move((string)args![0]!, (string)args[2]!, anyClass: false, out args[4]));
+            s.Answering(nameof(IOutlookSession.TryGetMailInfo), args => InfoOf((string)args![0]!));
+            s.Answering(nameof(IOutlookSession.TryResolveOrCreateArchiveFolder), args => ArchiveOf(_mailboxes.First(m => m.Name == (string)args![0]!), out args![1]));
             s.Answering(nameof(IOutlookSession.ListFolderPaths), args => new ComFolderPathList(
                 _mailboxes.Where(m => m.Name == (string?)args![0]).SelectMany(m => m.Folders).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList()));
             s.Answering(nameof(IOutlookSession.CountFolders), args => Count((string)args![0]!, (string?)args[2], (bool)args[3]!, (bool)args[5]!));
@@ -689,29 +696,49 @@ internal sealed class SearchWorld
     }
 
     /// <summary>One mail to another folder, where it has another id, as in Outlook. The index knows nothing of it.</summary>
-    private ComMoveItemResult? Move(object?[] args)
+    private ComMoveItemResult? Move(string entryId, string targetFolderEntryId, bool anyClass, out object? error)
     {
         Step("move");
         List<Folder> folders = _mailboxes.SelectMany(m => m.Folders).ToList();
-        Folder? from = folders.FirstOrDefault(f => f.InOutlook.Any(m => m.EntryId == (string)args[0]!));
+        Folder? from = FolderOf(entryId);
         if (from == null)
         {
-            args[3] = "ItemNotFound";
+            error = "ItemNotFound";
             return null;
         }
 
-        Mail mail = from.InOutlook.Single(m => m.EntryId == (string)args[0]!);
-        args[3] = mail.NoMail && !(bool)args[4]! ? "NotAMailItem" : MoveRefused(mail);
-        if (args[3] != null)
+        Mail mail = from.InOutlook.Single(m => m.EntryId == entryId);
+        Folder to = folders.Single(f => f.EntryId == targetFolderEntryId);
+        error = mail.NoMail && !anyClass ? "NotAMailItem" : from.Mailbox != to.Mailbox ? "CrossStoreTarget:" + from.Mailbox.Name : MoveRefused(mail);
+        if (error != null)
         {
             return null;
         }
 
-        Folder to = folders.Single(f => f.EntryId == (string)args[2]!);
         from.InOutlook.Remove(mail);
         Mail moved = Put(to, mail.Subject, mail.ReceivedUtc, mail.Body, size: mail.Size, noMail: mail.NoMail);
         return new ComMoveItemResult(
             mail.EntryId, moved.EntryId, from.Mailbox.Name, from.Path, to.Path, Array.Empty<string>(), from.EntryId, to.EntryId);
+    }
+
+    private Folder? FolderOf(string entryId) =>
+        _mailboxes.SelectMany(m => m.Folders).FirstOrDefault(f => f.InOutlook.Any(m => m.EntryId == entryId));
+
+    private ComDraftInfo? InfoOf(string entryId)
+    {
+        Folder? folder = FolderOf(entryId);
+        return folder == null ? null : new ComDraftInfo(
+            entryId, folder.Mailbox.Name, folder.Mailbox.StoreEntryId, folder.Name, folder.EntryId, folder.InOutlook.Single(m => m.EntryId == entryId).Subject,
+            null, null, null, Array.Empty<ComRecipientInfo>());
+    }
+
+    /// <summary>A mailbox's Archive folder, made where there is none.</summary>
+    private ComArchiveFolderInfo ArchiveOf(Mailbox mailbox, out object? created)
+    {
+        Folder? archive = mailbox.Folders.FirstOrDefault(f => f.Path == "Archive");
+        created = archive == null ? "Archive" : null;
+        archive ??= mailbox.Holding(this, "Archive", 0);
+        return new ComArchiveFolderInfo(mailbox.Name, mailbox.StoreEntryId, archive.EntryId, "Archive", "Archive", "designated");
     }
 
     /// <summary>The check of new mail: the default folders of the mailboxes asked for, or one folder with what is below it, the top of a mailbox too.</summary>
@@ -808,6 +835,7 @@ internal sealed class SearchWorld
 
     private ComOpenResult? OpenById(string entryId, out object? error)
     {
+        Step("find");
         Mail? mail = !TakesTheIdsOfTheIndex ? null : _mailboxes.SelectMany(m => m.Folders).SelectMany(f => f.InOutlook)
             .SingleOrDefault(m => string.Equals(m.EntryId, entryId, StringComparison.OrdinalIgnoreCase));
         error = mail != null ? null : TakesTheIdsOfTheIndex ? "COMException 0x8004010F" : "COMException 0x80040107";
