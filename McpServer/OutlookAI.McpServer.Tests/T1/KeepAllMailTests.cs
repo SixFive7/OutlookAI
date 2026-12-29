@@ -131,7 +131,7 @@ public sealed class KeepAllMailTests
         Assert.Equal("outlookNotRestarted", again.Reason);
         Assert.Contains("The user has to restart Outlook.", again.Message, StringComparison.Ordinal);
         Assert.Null(again.Instead);
-        Assert.Equal(2, scene.World.Profile.Writes.Count);
+        Assert.Single(scene.World.Profile.Writes); // the months: the days of a year are 0 already
 
         scene.World.Now += TimeSpan.FromHours(1);
         scene.World.RestartOutlook();
