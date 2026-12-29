@@ -311,7 +311,7 @@ namespace OutlookAI.Core.Services
                 if (query.FolderPathsAnyOf != null)
                 {
                     query.FolderPathsAnyOf = FoldersCompared(standing);
-                    _index.Value.MakeItFit(query);
+                    _index.MakeItFit(query);
                 }
 
                 IndexSearchResult found = OrRefuse("the index's answer to the search", () => SearchIndex(query, standing, folderScope));
@@ -358,11 +358,11 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private IndexSearchResult SearchIndex(IndexQuery query, SearchStanding standing, FolderScopeResolution? folderScope)
         {
-            IndexSearchResult found = _index.Value.Search(query, SearchIndexTimeoutSeconds);
+            IndexSearchResult found = _index.Search(query, SearchIndexTimeoutSeconds);
             MailboxVerdict? searched = folderScope?.RequestedFolder == null || found.RowsScanned > 0
                 ? null
                 : standing.Mailboxes.Select(m => m.Compared).FirstOrDefault(m => m.Mailbox.IndexStore != null && m.Searched.Any(f => f.Held > 0 && f.InOutlook != 0));
-            if (searched == null || _index.Value.FolderScopeHasAnyItem(query.Scope, query.FolderPathsAnyOf, SearchIndexTimeoutSeconds))
+            if (searched == null || _index.FolderScopeHasAnyItem(query.Scope, query.FolderPathsAnyOf, SearchIndexTimeoutSeconds))
             {
                 return found;
             }
@@ -371,12 +371,12 @@ namespace OutlookAI.Core.Services
             query.FolderPathsAnyOf = FoldersCompared(standing);
 
             // Without the paths another folder with such an address would count as this one.
-            if (query.FolderPathsAnyOf == null || !_index.Value.Fits(query))
+            if (query.FolderPathsAnyOf == null || !_index.Fits(query))
             {
                 throw SearchRefusalTexts.AddressLeadsNowhere(searched.Mailbox.Name, searched.Mailbox.StoreId, folderScope!.RequestedFolder!);
             }
 
-            return _index.Value.Search(query, SearchIndexTimeoutSeconds);
+            return _index.Search(query, SearchIndexTimeoutSeconds);
         }
 
         /// <summary>

@@ -614,7 +614,7 @@ internal static class IndexAsks
 
     /// <summary>
     /// Per folder path, the mails the index holds in <paramref name="scope"/>: one row a mail, counted here. The index's
-    /// own GROUP ON answered 0x80040E25 (DB_E_ROWSNOTRELEASED) through this client in the run of 2026-12-26;
+    /// own GROUP ON answered 0x80040E25 (DB_E_ROWSNOTRELEASED) through System.Data.OleDb in the run of 2026-12-26;
     /// <see cref="CountWays"/> holds the ways that were tried after it.
     /// </summary>
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",

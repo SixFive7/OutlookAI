@@ -153,8 +153,8 @@ namespace OutlookAI.Core.Services
                     ReceivedBeforeUtc = now,
                     Top = 1,
                 };
-                _index.Value.MakeItFit(newest);
-                inTheIndex = OrRefuse("the index's newest mail", () => _index.Value.Search(newest, SearchIndexTimeoutSeconds)).Hits.FirstOrDefault()?.DateReceivedUtc;
+                _index.MakeItFit(newest);
+                inTheIndex = OrRefuse("the index's newest mail", () => _index.Search(newest, SearchIndexTimeoutSeconds)).Hits.FirstOrDefault()?.DateReceivedUtc;
             }
 
             return (newMail?.Seen ?? new List<ComMailBrief>())

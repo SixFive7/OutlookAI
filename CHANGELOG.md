@@ -2742,7 +2742,9 @@ published under the MIT License and stay under it.
   took a second at most. Outlook was closed and its start held off, so the time went to Windows Search,
   and the logs did not say to which question. The test's service now runs over the product's own index
   client with a clock on it (`TimedIndexClient`), which prints every question of half a second or more
-  by its shape, without what stood between quotes, because that is where mailbox names stand. And when
+  by its shape, without what stood between quotes, because that is where mailbox names stand. The product's
+  client itself chooses what reads the count per folder, so a client around it counts right too: chosen a
+  step higher, that count failed under the clock, and every search of these tests was refused. And when
   Outlook does not end, the test names every window Outlook shows, a dialog by its buttons. On
   2026-12-29 it had counted only the main and the mail windows, so its message said that no window was
   there, though Outlook had refused a call for 30 seconds, as it does behind a dialog.
@@ -3807,6 +3809,16 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **`outlook_health` answers in seconds when Outlook hangs, also while a search waits for it.**
+  OutlookAI keeps Outlook's list of mailboxes for five minutes at most, and whoever asked for a new one
+  kept every other call away from it until Outlook had answered. With an Outlook that hung and a search
+  that waited for it, `outlook_health` stood behind that search, for minutes, though its own question to
+  Outlook has 5 seconds. Outlook is now asked without keeping anyone else waiting. Calls of the same
+  moment still share one list: the second waits up to a second for the first one's, and then asks for
+  itself. And a list that was asked for before Outlook closed is no longer taken for a new one when it
+  comes in afterwards. v3.1.0.325 has the same fault, and there `outlook_health` had no time limit at all.
+  Found by reading the code. Tests with an Outlook whose list never comes hold it.
+
 - 🐛 **A search hit whose mail has left its folder never opens or moves another mail in its place.**
   A hit was found again in its folder by its title and the time its mail came in, and a time of
   Outlook's was read in two ways: as the clock on this PC, and as if that clock showed UTC. So of a
@@ -4467,6 +4479,16 @@ published under the MIT License and stay under it.
   arrived and was refused, for its signature or its size, is not fetched again every ten minutes.
   v3.1.0.325 has the fault, so an update to this version can still need a restart of Outlook. Found by
   reading the code before the release; a test holds the two places.
+
+- 🐛 **Searches work again once Windows Search runs, also in a chat that began without it.**
+  OutlookAI has two ways to ask the Windows Search index, and the first question of a chat decided which
+  one it uses. When that question failed, the failure was kept: a chat whose first search came while
+  Windows Search was stopped had every later search refused, until the chat was closed and opened again.
+  Now the first question that is answered decides, and one that fails decides nothing. v3.1.0.325 has the
+  same fault. Found by reading the code: a stopped Windows Search fails every question, as measured on a
+  test machine, and a test holds that such a failure is not kept. That first question also had 60 seconds
+  for the one way and 30 for the other, whatever the caller allowed, so `outlook_health`, which allows 4,
+  could wait 90. Both ways now share the time the caller gives.
 
 - 🐛 **The spare way into the Windows Search index keeps each question's own time limit.**
   When the usual way into the index does not open, OutlookAI asks Windows Search through ADO, an older

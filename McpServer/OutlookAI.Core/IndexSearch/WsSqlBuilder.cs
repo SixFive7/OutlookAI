@@ -495,6 +495,11 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The column <see cref="BuildFolderCounts"/> returns each folder's number of items in.</summary>
         public const string FolderCountColumn = "Total";
 
+        private const string GroupOn = "GROUP ON ";
+
+        /// <summary>Whether the answer to a statement holds a column of rows, each group's own: only that of <see cref="BuildFolderCounts"/> does.</summary>
+        internal static bool AnswersInGroups(string sql) => sql.StartsWith(GroupOn, StringComparison.Ordinal);
+
         /// <summary>
         /// Statement counting the items under a scope per folder, one row per folder path
         /// (<c>System.ItemFolderPathDisplay</c>), in one pass over the index: measured at 0.16 to 0.30 s for
@@ -508,7 +513,7 @@ namespace OutlookAI.Core.IndexSearch
             string older = arrivedBeforeUtc == null
                 ? string.Empty
                 : " AND (" + DateReceivedColumn + " < '" + DaslDateLiteral.FormatUtc(arrivedBeforeUtc.Value) + "' OR " + DateReceivedColumn + " IS NULL)";
-            return "GROUP ON " + FolderPathColumn + " AGGREGATE COUNT() AS '" + FolderCountColumn + "' OVER (SELECT " + FolderPathColumn
+            return GroupOn + FolderPathColumn + " AGGREGATE COUNT() AS '" + FolderCountColumn + "' OVER (SELECT " + FolderPathColumn
                 + ", System.ItemUrl FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + MessageClassPresent + older + ")";
         }
 
