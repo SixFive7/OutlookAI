@@ -159,6 +159,43 @@ public sealed class EarlierPolicyRemovalTests
         Assert.All(Names, n => Assert.True(store.Has(GroupPolicyKey, n)));
     }
 
+    /// <summary>What the person has set by himself holds once the policy is gone, unless OutlookAI looks after it: then it writes On there.</summary>
+    [Theory]
+    [InlineData("CacheOthersMail", "CachingEnabled", true)]
+    [InlineData("CacheOthersMail", "Enabled", true)]
+    [InlineData("DownloadSharedFolders", "CachingEnabled", true)]
+    [InlineData("CacheOthersMail", null, false)]
+    [InlineData("SyncWindowSetting", "CachingEnabled", false)] // reaches only accounts that are added later
+    public void WhereThePersonsOwnSettingWouldTakeOtherPeoplesMailOffThePc_NothingIsRemoved(string offByHand, string? switchedOff, bool refused)
+    {
+        FakeTuningStore store = WithEarlierValues();
+        store.Set(UserKey, offByHand, 0);
+        if (switchedOff != null)
+        {
+            store.Set(TuningReconciler.TuningKeyPath, switchedOff, 0);
+        }
+
+        var profiles = new Profiles();
+
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, profiles.All());
+
+        Assert.Equal(refused ? 0 : Names.Length, result.Removed.Count);
+        if (!refused)
+        {
+            return;
+        }
+
+        Assert.Empty(store.DeleteAttempts);
+        Assert.Equal((12, 0, false), profiles.Of(profiles.Work, profiles.Ann));
+        Assert.StartsWith("Nothing was unlocked, because mail would then leave your PC", result.Describe(), StringComparison.Ordinal);
+
+        // What it says to tick is there under that name.
+        string window = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "SettingsDialog.cs"));
+        Assert.Contains("Tick \"Let OutlookAI keep these Outlook settings\" and \"Keep the settings below in place\"", result.Describe(), StringComparison.Ordinal);
+        Assert.Contains("NewCheck(\"chkMaster\", \"Let OutlookAI keep these Outlook settings\")", window, StringComparison.Ordinal);
+        Assert.Contains("NewCheck(\"chkCaching\", \"Keep the settings below in place\")", window, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WithoutThePeriodAmongThem_ThePeriodsAreNotTouched_AndTheRestGoes()
     {

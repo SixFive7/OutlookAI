@@ -559,9 +559,11 @@ published under the MIT License and stay under it.
   earlier OutlookAI", and Outlook greys its own setting out. The button "Unlock these settings"
   stands below the rows for as long as one of them is locked that way. It asks first and names what
   it unlocks. No mail leaves your PC: every Exchange account, in every Outlook profile, is first set
-  to keep its mail and shared folders, and when one cannot be set, nothing is unlocked. The lists
-  can then be changed at once, and Outlook follows when you restart it. What Windows lets only an
-  administrator unlock stays locked, and the window says what to do about it (Q151 (a)).
+  to keep its mail and shared folders, and when one cannot be set, nothing is unlocked. Nor is it
+  when your own Outlook setting would then drop other people's folders and OutlookAI may not look
+  after it: the window says which boxes to tick first. The lists can be changed at once, and Outlook
+  follows when you restart it. What Windows lets only an administrator unlock stays locked, and the
+  window says what to do about it (Q151 (a)).
 
 - ✨ **OutlookAI Settings shows Outlook's Cached Mode settings and who sets them, and can change them.**
   There are four: how much mail Outlook keeps offline in accounts you add later, caching shared

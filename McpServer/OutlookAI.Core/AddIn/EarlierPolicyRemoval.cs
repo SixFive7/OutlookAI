@@ -28,7 +28,8 @@ namespace OutlookAI.Core.AddIn
     /// and leaves the account's own unchanged (measured on the maintainer's workstation: a policy of All over an account set to 12
     /// months). Removing the policy hands each account back its own - and a shorter period makes Outlook delete the older mail from
     /// the offline file (KB 2733062, "a local-only deletion"), out of OutlookAI's search. When one account cannot be set
-    /// (<see cref="ExistingAccounts.Set"/>), the removal is REFUSED, whole.
+    /// (<see cref="ExistingAccounts.Set"/>), the removal is REFUSED, whole. So it is where the user's own setting for other people's
+    /// folders is off and OutlookAI is not to look after it: that setting reaches a profile that exists too.
     /// </para>
     ///
     /// <para>
@@ -84,6 +85,17 @@ namespace OutlookAI.Core.AddIn
                 if (plan.Count == 0)
                 {
                     result.Refusal = "An earlier OutlookAI locks no setting here any more, so there is nothing to unlock.";
+                    return result;
+                }
+
+                // The user's own values hold afterwards. OutlookAI sets them to keep all this, but not where it was told to leave them alone.
+                bool isKept = TuningReconciler.IsToggleOn(store, AddInServerContract.TuningEnabledValueName)
+                    && TuningReconciler.IsToggleOn(store, TuningReconciler.ToggleName(TuningReconciler.GroupCaching));
+                if (!isKept && new[] { CachedModeSettings.DownloadSharedFolders, CachedModeSettings.CacheOthersMail }
+                    .Any(name => plan.Contains(name) && CachedModeSettings.Read(store, name).User == 0))
+                {
+                    result.Refusal = "Nothing was unlocked, because mail would then leave your PC: your own Outlook settings do not keep other people's folders on it. "
+                                     + "Tick \"Let OutlookAI keep these Outlook settings\" and \"Keep the settings below in place\", and choose \"" + UnlockButton + "\" again.";
                     return result;
                 }
 
