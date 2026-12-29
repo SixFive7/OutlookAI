@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
@@ -256,6 +257,7 @@ public sealed class LiveSearchRepairTests
             int mails = PassOver(scope);
 
             AskedSearch asked = AskUntil(service, ofTheRun, SaysReadAgain, TimeSpan.FromMinutes(4));
+            Say("the index writes " + InFrontOfTheIds(EntriesOf(scope, "again*")) + " in front of a mail's id");
             Assert.True(SaysReadAgain(asked), asked.Describe());
             Assert.Equal(mails, MailsIn(asked.Answer!).Count);
             var clock = Stopwatch.StartNew();
@@ -284,6 +286,11 @@ public sealed class LiveSearchRepairTests
         static bool SaysReadAgain(AskedSearch asked) =>
             SaysNotSearched(asked) && asked.Answer!.Advice!.Any(a => a.Contains(" Windows Search passed over ", StringComparison.Ordinal));
     }
+
+    /// <summary>The first four bytes of the last part of these addresses, each once.</summary>
+    private static string InFrontOfTheIds(IReadOnlyList<string> urls) => string.Join(" and ", urls
+        .Select(url => EntryIdCodec.TryDecodeEncodedBytes(url[(url.LastIndexOf('/') + 1)..], out byte[] tail) ? Convert.ToHexString(tail[..4]) : "no id")
+        .Distinct());
 
     /// <summary>
     /// Has Windows Search pass over new mails: the program that fetches them is ended again and again while they come in, which left out five or six of
@@ -407,7 +414,9 @@ public sealed class LiveSearchRepairTests
         SearchRequest everywhere = new() { Query = _fixture.Settings.ProbeTerm, Top = 10 };
         AtRest();
         Assert.True(Healthy(service, everywhere).NotSearched is not { Count: > 0 }, "a mailbox was left out of searches before this test" + NothingShown);
-        string large = Largest(scope);
+        SearchRequest inTheHub = InTheHub(service, _fixture.Settings.ProbeTerm);
+        int hits = Healthy(service, inTheHub).Hits.Count;
+        string large = Largest();
         try
         {
             Say(SearchGuest.LeaveOut(scope));
@@ -440,7 +449,6 @@ public sealed class LiveSearchRepairTests
             }
 
             Say(SearchGuest.TakeIn(scope));
-            SearchRequest inTheHub = InTheHub(service, _fixture.Settings.ProbeTerm);
             refused = AskUntil(service, inTheHub, a => a.Answer != null || a.Reason != "behind", TimeSpan.FromMinutes(6));
             Assert.True(refused.Reason == "notInTheIndex", refused.Describe());
             Assert.Contains("A rebuild of the index brings it in: ", refused.Refused!.Message, StringComparison.Ordinal);
@@ -454,18 +462,7 @@ public sealed class LiveSearchRepairTests
 
             // The rebuild that was named, without the largest mailbox: with that one it takes hours here.
             Say("the largest: " + SearchGuest.LeaveOut(large));
-            CrawlScope.ResetCatalog();
-            Say("the index was thrown away, as Rebuild in Indexing Options does");
-            AskedSearch back = AskUntil(service, inTheHub, a => a.Answer != null, TimeSpan.FromMinutes(20));
-            if (back.Answer == null)
-            {
-                throw new XunitException(
-                    "the mailbox did not take part again. Outlook counts " + OutlookAsks.FolderCounts(Hub).Values.Sum() + " mails in the hub and the index holds "
-                    + IndexAsks.MailsPerFolder(scope).Values.Sum() + ": where the index holds fewer, Windows Search did not come to it in the time given, and this says nothing about OutlookAI. "
-                    + back.Describe());
-            }
-
-            Assert.Contains(back.Answer.Hits, h => string.Equals(h.Store, Hub, StringComparison.OrdinalIgnoreCase));
+            Assert.True(BuildAgain(service, inTheHub, hits, exceptAt: large, TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(20)), "the rebuild did not bring every mailbox back");
             Assert.DoesNotContain(service.LeftOut.Read(), m => string.Equals(m.Name, Hub, StringComparison.OrdinalIgnoreCase));
         }
         finally
@@ -481,21 +478,101 @@ public sealed class LiveSearchRepairTests
     }
 
     /// <summary>Where the index holds the most mail beside the hub's.</summary>
-    private string Largest(string hub)
+    private string Largest() => Whole().Where(m => !string.Equals(m.Key, Hub, StringComparison.OrdinalIgnoreCase)).MaxBy(m => m.Value.Mails).Value.Place;
+
+    /// <summary>
+    /// Throws the index away, as Rebuild in Indexing Options does, and watches it until it holds as many mails of each mailbox as before and
+    /// <paramref name="question"/> is answered. The mailbox at <paramref name="exceptAt"/> is not waited for. Outlook is started anew once, when one of them
+    /// has nothing after <paramref name="patience"/>. An answer has all its <paramref name="hits"/>, or it came too early. Whether the index was whole
+    /// again within <paramref name="atMost"/>.
+    /// </summary>
+    private bool BuildAgain(
+        MailService service, SearchRequest question, int hits, string? exceptAt, TimeSpan patience, TimeSpan atMost, List<SearchRefusal>? refusals = null)
     {
-        IndexSearchService index = IndexSearchService.CreateDefault(out _);
-        string largest = _fixture.Settings.ExpectedStoreDisplayNames
-            .Select(name => LiveIndexScopes.Find(index, name)?.StorePrefix)
-            .OfType<string>()
-            .Where(place => !string.Equals(place, hub, StringComparison.OrdinalIgnoreCase))
-            .MaxBy(place => IndexAsks.CountedByTheIndex(place).Values.Sum())!;
-        Assert.NotNull(largest);
-        return largest;
+        Dictionary<string, (string Place, int Mails)> whole = Whole();
+        List<string> awaited = whole.Where(m => m.Value.Place != exceptAt).Select(m => m.Key).ToList();
+        CrawlScope.ResetCatalog();
+        Say("the index was thrown away, as Rebuild in Indexing Options does");
+        var clock = Stopwatch.StartNew();
+        var fewer = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        TimeSpan said = -TimeSpan.FromMinutes(1);
+        string last = string.Empty;
+        bool startedAnew = false;
+        while (true)
+        {
+            Dictionary<string, int?> held = whole.ToDictionary(m => m.Key, m => MailsAt(m.Value.Place), StringComparer.OrdinalIgnoreCase);
+            fewer.UnionWith(held.Where(h => h.Value < whole[h.Key].Mails).Select(h => h.Key));
+            AskedSearch asked = AskedSearch.Of(service, question);
+            if (asked.Refused != null)
+            {
+                refusals?.Add(asked.Refused.Refusal);
+            }
+
+            string now = string.Join(", ", held.Select(h => h.Key + " " + (h.Value?.ToString(CultureInfo.InvariantCulture) ?? "?") + " of " + whole[h.Key].Mails))
+                + " | " + StateOfWindowsSearch() + " | a search " + (asked.Refused == null ? "answers, " + asked.Answer!.Hits.Count + " hit(s)" : "is refused, " + asked.Reason);
+            if (clock.Elapsed - said >= TimeSpan.FromSeconds(now == last ? 60 : 5))
+            {
+                Say("  +" + clock.Elapsed.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " s | " + now + " | Outlook took "
+                    + OutlookProcesses.InThisSession().Sum(p => p.TotalProcessorTime.TotalSeconds).ToString("0.0", CultureInfo.InvariantCulture) + " s of processor");
+                (last, said) = (now, clock.Elapsed);
+            }
+
+            // The old entries can be there for a moment longer, and an answer from them is one of before.
+            Assert.True(asked.Answer == null || asked.Answer.Hits.Count == hits, "an answer lacks hits: " + asked.Describe());
+            bool all = awaited.All(name => fewer.Contains(name) && held[name] >= whole[name].Mails);
+            if ((all && asked.Answer != null) || clock.Elapsed > atMost)
+            {
+                Say("every mailbox that was waited for is " + (all ? string.Empty : "NOT ") + "whole again after "
+                    + clock.Elapsed.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " s, " + (startedAnew ? "with a new start of Outlook" : "with Outlook running on"));
+                return all && asked.Answer != null;
+            }
+
+            if (!startedAnew && clock.Elapsed > patience && awaited.Any(name => held[name] is null or 0))
+            {
+                startedAnew = true;
+                Say("a mailbox still has nothing in the index; Outlook closed and started again: "
+                    + (LiveOutlookRestart.Restart(_fixture.Settings, "question 260's rebuilt index", Say)?.Describe() ?? "IT STOOD ASIDE"));
+            }
+
+            Thread.Sleep(TimeSpan.FromSeconds(3));
+        }
+    }
+
+    /// <summary>Each mailbox the index holds, with its place there and its number of mails, as the first test that asks finds them.</summary>
+    private Dictionary<string, (string Place, int Mails)> Whole()
+    {
+        if (_whole == null)
+        {
+            IndexSearchService index = IndexSearchService.CreateDefault(out _);
+            _whole = _fixture.Settings.ExpectedStoreDisplayNames
+                .Select(name => (Name: name, Place: LiveIndexScopes.Find(index, name)?.StorePrefix))
+                .Where(m => m.Place != null)
+                .ToDictionary(m => m.Name, m => (m.Place!, MailsAt(m.Place!) ?? 0), StringComparer.OrdinalIgnoreCase);
+            Say("the index holds " + string.Join(", ", _whole.Select(m => m.Key + " " + m.Value.Mails)));
+            Assert.True(_whole.Count > 1 && _whole.Values.All(m => m.Mails > 0), "the index does not hold every mailbox" + NothingShown);
+        }
+
+        return _whole;
+    }
+
+    private static Dictionary<string, (string Place, int Mails)>? _whole;
+
+    /// <summary>How many mails the index holds there; null when it does not say, as in the moment it is thrown away.</summary>
+    private static int? MailsAt(string place)
+    {
+        try
+        {
+            return IndexAsks.CountedByTheIndex(place).Values.Sum();
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or OleDbException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
-    /// The last one, because the index stays unfinished after it: built again, as a refusal tells the user to have it where nothing else brings a mailbox
-    /// back, it takes hours here. Until it holds the hub a search gives no hits, and says that time is what helps.
+    /// Built again, as a refusal tells the user to have it where nothing else brings a mailbox back, without the largest mailbox. Until the index holds the
+    /// hub a search gives no hits, and says that time is what helps; then it gives every hit of before.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -512,21 +589,41 @@ public sealed class LiveSearchRepairTests
         SearchRequest question = InTheHub(service, _fixture.Settings.ProbeTerm);
         int hits = Healthy(service, question).Hits.Count;
         Assert.True(hits > 0, "the search found nothing before the index was thrown away" + NothingShown);
+        string large = Largest();
+        try
+        {
+            Say("the largest: " + SearchGuest.LeaveOut(large));
+            var refusals = new List<SearchRefusal>();
+            Assert.True(
+                BuildAgain(service, question, hits, exceptAt: large, TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(20), refusals), "the rebuild did not bring every mailbox back");
+            Assert.NotEmpty(refusals);
+            Assert.All(refusals, r => Assert.Equal((true, null, null), (r.TimeHelps, r.Repair, r.LeaveOut)));
+        }
+        finally
+        {
+            Say("the largest: " + SearchGuest.TakeIn(large));
+        }
+    }
 
-        CrawlScope.ResetCatalog();
-        Say("the index was thrown away, as Rebuild in Indexing Options does");
+    /// <summary>
+    /// The last one, because the index stays unfinished after it: the same with every mailbox, as a user has it. The largest is listed first and takes some
+    /// 22 minutes to list here (measured, <c>Docs/research/q260-search-truth</c>, section 3), so it is the others that are waited for.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "PstStore")]
+    [Trait("Requires", "GeneratedPopulation")]
+    public void R7_AnIndexWithEveryMailbox_IsBuiltAgain()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
 
-        // The old entries can be there for a moment longer, and an answer from them has every hit.
-        AskedSearch first = AskUntil(service, question, a => a.Answer?.Hits.Count != hits, TimeSpan.FromMinutes(3));
-        Assert.True(first.Refused != null, first.Describe());
-        SearchRefusal refusal = first.Refused!.Refusal;
-        Assert.StartsWith(SearchRefusalTexts.Opening, first.Refused.Message, StringComparison.Ordinal);
-        Assert.True(refusal.TimeHelps, first.Describe());
-        Assert.Equal((null, null), (refusal.Repair, refusal.LeaveOut));
-
-        AskedSearch last = AskUntil(service, question, a => a.Answer != null, TimeSpan.FromMinutes(8));
-        Assert.Equal(hits, last.Answer?.Hits.Count ?? hits);
-        Say(last.Answer == null ? "still refused after eight minutes" : "answered again, with every hit of before");
+        using MailService service = LiveMailServices.CreateDefault();
+        SearchRequest question = InTheHub(service, _fixture.Settings.ProbeTerm);
+        int hits = Healthy(service, question).Hits.Count;
+        _ = BuildAgain(service, question, hits, exceptAt: Largest(), TimeSpan.FromMinutes(35), TimeSpan.FromMinutes(60));
     }
 
     /// <summary>The mailbox as an answer names it, and no hit of it.</summary>
