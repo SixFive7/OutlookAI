@@ -32,15 +32,6 @@
   first call. If it comes back, put two things to the maintainer: Outlook started in a visible window, as he does it,
   and a reproduction with a stand-in add-in on the Exchange VM. Gone after a month without a hang.
 
-- [ ] **Remove the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote, when the maintainer says so
-  (Q151 (a)).** He wants to see them first, labelled "Set by an earlier OutlookAI" in OutlookAI Settings; the
-  installed 3.1.0.325 does not have that label, the next release does. The removal is built and tested and nothing
-  calls it (`EarlierPolicyRemoval`, `OutlookTuningService.RemoveEarlierPolicyValues`). It first gives
-  every account in every profile the offline period All and the box "Download shared folders" as its own, or Outlook
-  would drop that mail from the PC when the policy goes, and removes nothing when one account cannot be set. It waits
-  for his word on how it runs: a button in OutlookAI Settings beside those rows, or a step at Outlook's start. That
-  Outlook goes by both was measured on the Exchange VM on 2026-12-29 (runbook section 4.4a, Q145).
-
 - [ ] **Reset Office's grace on the Exchange VM for the last time between 2027-01-10 and 2027-01-13, and ask the
   maintainer then for the volume key (Q220).** Its Office is not activated, and once the grace ends, about 13:37 on
   2027-01-14, Outlook there creates no item, so every test that writes fails. The reset gives 30 days more; not

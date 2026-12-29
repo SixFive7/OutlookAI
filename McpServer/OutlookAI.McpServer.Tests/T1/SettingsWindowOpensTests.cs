@@ -9,7 +9,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// Framework process (<c>OutlookAI.AuditLogStress</c>, mode settings-window). On 2026-12-28 one line that stood two lines too
 /// early kept the window away in every Outlook, and no test saw it, because the tests on the window read its source.
 /// The mouse wheel then changes no list, because every list stores its choice at once, and what is typed is kept when Outlook
-/// closes the window.
+/// closes the window. Settings that an earlier OutlookAI locked have a button that unlocks them, and without one it is not there.
 /// </summary>
 public sealed class SettingsWindowOpensTests
 {
@@ -26,7 +26,35 @@ public sealed class SettingsWindowOpensTests
     [InlineData(1, "shown, 1, room for them yes")]
     public async Task EveryTabOfIt_AndNoPartFailsUnseen(int leftOut, string rows)
     {
-        using Process window = StressProgram.Start(StressProgram.Net48, "settings-window", leftOut.ToString());
+        string[] lines = await Open(rows, leftOut.ToString());
+
+        Assert.Equal("unlock button: hidden", lines[1]);
+        Assert.DoesNotContain(lines, l => l.StartsWith("box: ", StringComparison.Ordinal));
+    }
+
+    /// <summary>The lists that <see cref="Open"/> turns the wheel over afterwards are the unlocked ones.</summary>
+    [Fact]
+    public async Task WhatAnEarlierOutlookAILocked_IsUnlockedWithItsButton_AfterAYes()
+    {
+        string[] lines = await Open("hidden, room for them no", "0", "locked");
+
+        string[] said = lines.Skip(1).TakeWhile(l => !l.StartsWith("tab: ", StringComparison.Ordinal)).ToArray();
+        Assert.Collection(said,
+            l => Assert.Equal("unlock button: shown", l),
+            l => Assert.Equal("unlock button: the Tab key reaches it, its text fits", l),
+            l => Assert.StartsWith("box: An earlier OutlookAI locked these settings, here and in Outlook: |  | Offline period for new accounts | ", l, StringComparison.Ordinal),
+            l => Assert.Equal("after no: the button is shown, 0 of the settings can be changed, the line on a restart is hidden", l),
+            l => Assert.StartsWith("box: An earlier OutlookAI locked", l, StringComparison.Ordinal),
+            l => Assert.StartsWith("box: Windows lets only an administrator unlock \"Offline period for new accounts\"", l, StringComparison.Ordinal),
+            l => Assert.Equal("after yes, and Windows refuses: the button is shown, 0 of the settings can be changed, the line on a restart is hidden", l),
+            l => Assert.StartsWith("box: An earlier OutlookAI locked", l, StringComparison.Ordinal),
+            l => Assert.Equal("box: These settings are unlocked. Restart Outlook, so that it goes by them too.", l),
+            l => Assert.Equal("after yes: the button is hidden, 4 of the settings can be changed, the line on a restart is shown", l));
+    }
+
+    private async Task<string[]> Open(string rows, params string[] with)
+    {
+        using Process window = StressProgram.Start(StressProgram.Net48, ["settings-window", .. with]);
         Task<string> reading = window.StandardOutput.ReadToEndAsync();
         bool ended = window.WaitForExit(120_000);
         if (!ended)
@@ -47,5 +75,6 @@ public sealed class SettingsWindowOpensTests
         Assert.Contains("typed and closed: kept", lines);
         Assert.DoesNotContain(lines, l => l.StartsWith("written to the debugger: ", StringComparison.Ordinal));
         Assert.Equal("closed: yes", lines[^1]);
+        return lines;
     }
 }

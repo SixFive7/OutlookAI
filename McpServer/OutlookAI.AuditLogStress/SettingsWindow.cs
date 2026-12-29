@@ -5,8 +5,12 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -38,10 +42,15 @@ namespace OutlookAI.AuditLogStress
     {
         private const int WheelTurned = 0x020A;
         private const int KeyDown = 0x0100;
+        private const int Command = 0x0111;
+        private const int Close = 0x0010;
+        private const int Yes = 6;
+        private const int No = 7;
+        private const int TextOfABox = 0xFFFF;
         private static readonly IntPtr CurrentUser = new IntPtr(unchecked((int)0x80000001));
 
         /// <summary>Says "opened" with what it shows, or why it did not open; 0 when it opened.</summary>
-        internal static int Open(int leftOut, Action<string> say)
+        internal static int Open(int leftOut, bool locked, Action<string> say)
         {
             string name = @"Software\OutlookAI-SettingsWindow-" + Guid.NewGuid().ToString("N");
             using (RegistryKey own = Registry.CurrentUser.CreateSubKey(name))
@@ -62,7 +71,16 @@ namespace OutlookAI.AuditLogStress
                     });
                 }
 
-                return OnAThreadForWindows(() => Show(say));
+                if (locked)
+                {
+                    foreach (TuningEntry entry in CachedModeSettings.CatalogEntries())
+                    {
+                        Registry.SetValue(@"HKEY_CURRENT_USER\" + CachedModeSettings.Keys().GroupPolicy, entry.ValueName, entry.DefaultDesired);
+                        Registry.SetValue(@"HKEY_CURRENT_USER\" + TuningReconciler.AppliedKeyPath, CachedModeSettings.EarlierPolicyEntryIdPrefix + entry.ValueName, entry.DefaultDesired);
+                    }
+                }
+
+                return OnAThreadForWindows(() => Show(locked, say));
             }
             finally
             {
@@ -75,7 +93,7 @@ namespace OutlookAI.AuditLogStress
             }
         }
 
-        private static int Show(Action<string> say)
+        private static int Show(bool locked, Action<string> say)
         {
             Swallowed swallowed = new Swallowed();
             Debug.Listeners.Add(swallowed);
@@ -88,6 +106,13 @@ namespace OutlookAI.AuditLogStress
                 Application.DoEvents();
                 say("opened: rows of mailboxes left out " + (rows.Visible ? "shown, " + rows.Controls[0].Controls.OfType<TableLayoutPanel>().Count() : "hidden")
                     + ", room for them " + (rows.Visible && rows.Height > 0 ? "yes" : "no"));
+                Button unlock = (Button)Find(window, "unlock button", c => c.Name == "btnUnlock");
+                say("unlock button: " + (unlock.Visible ? "shown" : "hidden"));
+                if (locked)
+                {
+                    Unlock(window, unlock, say);
+                }
+
                 foreach (TabPage page in tabs.TabPages)
                 {
                     tabs.SelectedTab = page;
@@ -106,6 +131,64 @@ namespace OutlookAI.AuditLogStress
 
             say(problem ?? "closed: " + (SettingsDialog.IsOpen ? "no" : "yes"));
             return problem == null ? 0 : 1;
+        }
+
+        /// <summary>The button under the locked settings, reached with the Tab key: a No, a Yes that Windows does not allow, and a Yes.</summary>
+        private static void Unlock(Form window, Button unlock, Action<string> say)
+        {
+            // Windows Forms refuses to show a box where nobody sees the screen, as in the session the build VM tests in. Windows
+            // itself shows it there as it does the window.
+            if (!SystemInformation.UserInteractive)
+            {
+                typeof(SystemInformation).GetField("isUserInteractive", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, true);
+            }
+
+            window.SelectNextControl(Find(window, "tick box", c => c.Name == "chkCaching"), true, true, true, false);
+            say("unlock button: the Tab key " + (window.ActiveControl == unlock ? "reaches it" : "goes to " + window.ActiveControl?.Name)
+                + ", its text " + (unlock.Width >= unlock.GetPreferredSize(Size.Empty).Width ? "fits" : "is cut off"));
+            Press(window, unlock, No, "no", say);
+            using (RegistryKey policy = Registry.CurrentUser.OpenSubKey(CachedModeSettings.Keys().GroupPolicy, RegistryKeyPermissionCheck.ReadWriteSubTree,
+                RegistryRights.ReadPermissions | RegistryRights.ChangePermissions) ?? throw new InvalidOperationException("the policy key is gone after a No"))
+            {
+                RegistryAccessRule noChange = new RegistryAccessRule(WindowsIdentity.GetCurrent().User, RegistryRights.SetValue, AccessControlType.Deny);
+                RegistrySecurity rights = policy.GetAccessControl();
+                rights.AddAccessRule(noChange);
+                policy.SetAccessControl(rights);
+                Press(window, unlock, Yes, "yes, and Windows refuses", say);
+                rights.RemoveAccessRule(noChange);
+                policy.SetAccessControl(rights);
+            }
+
+            Press(window, unlock, Yes, "yes", say);
+        }
+
+        /// <summary>Presses it, answers its question, closes the box that may follow, and says what both said and what the window shows then.</summary>
+        private static void Press(Form window, Button unlock, int answer, string named, Action<string> say)
+        {
+            // A box runs its own message loop, which this timer goes on in.
+            using (System.Windows.Forms.Timer boxes = new System.Windows.Forms.Timer { Interval = 50 })
+            {
+                boxes.Tick += (sender, e) =>
+                {
+                    IntPtr box = GetLastActivePopup(window.Handle);
+                    if (box == window.Handle)
+                    {
+                        return;
+                    }
+
+                    StringBuilder text = new StringBuilder(4096);
+                    GetDlgItemText(box, TextOfABox, text, text.Capacity);
+                    say("box: " + text.ToString().Replace("\r\n", " | "));
+                    bool asks = GetDlgItem(box, Yes) != IntPtr.Zero;
+                    SendMessage(box, asks ? Command : Close, asks ? new IntPtr(answer) : IntPtr.Zero, IntPtr.Zero);
+                };
+                boxes.Start();
+                unlock.PerformClick();
+            }
+
+            say("after " + named + ": the button is " + (unlock.Visible ? "shown" : "hidden") + ", "
+                + Below(window).OfType<ComboBox>().Count(c => c.Name.StartsWith("cmbCachedMode", StringComparison.Ordinal) && c.Enabled) + " of the settings can be changed, "
+                + "the line on a restart is " + (Find(window, "restart line", c => c.Name == "lblRestart").Visible ? "shown" : "hidden"));
         }
 
         /// <summary>One notch of the mouse wheel over every list there is, as Windows sends it, and then the arrow key.</summary>
@@ -200,6 +283,15 @@ namespace OutlookAI.AuditLogStress
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetLastActivePopup(IntPtr window);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDlgItem(IntPtr dialog, int item);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetDlgItemText(IntPtr dialog, int item, StringBuilder text, int length);
 
         [DllImport("advapi32.dll")]
         private static extern int RegOverridePredefKey(IntPtr key, SafeRegistryHandle newKey);

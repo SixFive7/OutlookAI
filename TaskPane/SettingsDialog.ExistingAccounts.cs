@@ -87,13 +87,12 @@ namespace OutlookAI.TaskPane
             RefreshFromState();
         }
 
-        /// <summary>Whether to go on: yes when no mail leaves this PC by it, and else the person's answer, with No as the one a stray Enter gives.</summary>
+        /// <summary>Whether to go on: yes when no mail leaves this PC by it, and else the person's answer.</summary>
         private bool MayTakeMailOffThisPc(OfflinePeriod period, bool? sharedFolders)
         {
             IReadOnlyList<ExistingAccount> accounts = ExistingAccounts.Of(_profile).Read();
             string question = accounts == null ? null : ExistingAccounts.QuestionBefore(accounts, period, sharedFolders);
-            return question == null
-                || MessageBox.Show(this, question, "OutlookAI", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            return question == null || SaysYes(question, MessageBoxIcon.Warning);
         }
 
         /// <summary>Sets them, and says below which could not be set. Nothing to set leaves the accounts unread.</summary>

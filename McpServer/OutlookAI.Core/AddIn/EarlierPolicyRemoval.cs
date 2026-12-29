@@ -5,17 +5,13 @@ using System.Linq;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// ===================================================================================
-    /// REMOVES THE CACHED MODE POLICY VALUES AN EARLIER OUTLOOKAI WROTE. NOTHING CALLS IT.
-    /// ===================================================================================
+    /// Removes the Cached Mode policy values an earlier OutlookAI wrote, when a person asks for it, and only then.
     ///
     /// <para>
-    /// Q151 (a), decided by the maintainer: the policy values OutlookAI 3.0.0.319 to 3.1.0.325 wrote
-    /// under <c>HKCU\Software\Policies\Microsoft\Office\16.0\Outlook\Cached Mode</c> - where
-    /// the user's token could write them - STAY, labelled "Set by an earlier OutlookAI" in OutlookAI
-    /// Settings, until he asks for their removal. This is that removal, built and tested so it is
-    /// ready, and run nowhere: no startup, no reconcile, no button calls it. Wiring it to something
-    /// is the change his request will be.
+    /// OutlookAI 3.0.0.319 to 3.1.0.325 wrote them under <c>HKCU\Software\Policies\Microsoft\Office\16.0\Outlook\Cached Mode</c>,
+    /// where the user's token could. They stay, labelled "Set by an earlier OutlookAI" in OutlookAI Settings (Q151 (a)), until the
+    /// person chooses <see cref="UnlockButton"/> beside them and says Yes to <see cref="QuestionBefore"/>: no startup and no
+    /// reconcile removes them.
     /// </para>
     ///
     /// <para>
@@ -47,6 +43,22 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public static class EarlierPolicyRemoval
     {
+        /// <summary>The button beside the settings these values lock.</summary>
+        public const string UnlockButton = "Unlock these settings";
+
+        /// <summary>
+        /// What the person agrees to before <see cref="Remove"/>. Null when an earlier OutlookAI locks none of these settings, and
+        /// then the button is not there.
+        /// </summary>
+        public static string? QuestionBefore(IEnumerable<CachedModeSettingState> states)
+        {
+            List<string> locked = states.Where(state => state.Source == CachedModeSource.EarlierOutlookAI).Select(state => state.Setting.Caption).ToList();
+            return locked.Count == 0 ? null
+                : "An earlier OutlookAI locked these settings, here and in Outlook:\r\n\r\n" + string.Join("\r\n", locked)
+                    + "\r\n\r\nWhen you unlock them, you can change them again. No mail leaves your PC, because OutlookAI first sets your Exchange "
+                    + "accounts to keep it here. Restart Outlook afterwards; OutlookAI does not restart it for you.\r\n\r\nDo you want to unlock them?";
+        }
+
         /// <summary>The values an earlier OutlookAI wrote as Group Policy and that still hold its number, in catalog order.</summary>
         public static List<string> Plan(ITuningStore store)
         {
@@ -71,7 +83,7 @@ namespace OutlookAI.Core.AddIn
                 List<string> plan = Plan(store);
                 if (plan.Count == 0)
                 {
-                    result.Refusal = "No Cached Mode policy value here holds what an earlier OutlookAI wrote, so there is nothing to remove.";
+                    result.Refusal = "An earlier OutlookAI locks no setting here any more, so there is nothing to unlock.";
                     return result;
                 }
 
@@ -87,8 +99,8 @@ namespace OutlookAI.Core.AddIn
                     List<string> notDone = everyProfile.SelectMany(accounts => accounts.Set(period, sharedFolders, isHereAlready).NotDone).ToList();
                     if (notDone.Count > 0)
                     {
-                        result.Refusal = "No policy value was removed, because Outlook would then drop mail from this PC: not every account could "
-                                         + "be set to keep it. " + string.Join(" ", notDone);
+                        result.Refusal = "Nothing was unlocked, because mail could then leave your PC: OutlookAI could not set every account to keep it. "
+                                         + string.Join(" ", notDone) + "\r\n\r\nRestart Outlook and try again.";
                         return result;
                     }
                 }
@@ -171,7 +183,42 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The values whose deletion failed for any other reason.</summary>
         public List<string> Failed { get; } = new List<string>();
 
-        /// <summary>The first thing that went wrong, for the debugger; empty when nothing did.</summary>
+        /// <summary>The first thing that went wrong; empty when nothing did.</summary>
         public string Problem { get; internal set; } = string.Empty;
+
+        /// <summary>Everything an earlier OutlookAI locked is unlocked.</summary>
+        public bool AllUnlocked => Removed.Count > 0 && Denied.Count == 0 && Failed.Count == 0;
+
+        /// <summary>What the person reads afterwards: what became of it, and what is theirs to do.</summary>
+        public string Describe()
+        {
+            if (Refusal.Length > 0)
+                return Refusal;
+
+            var said = new List<string>();
+            if (Denied.Count > 0)
+            {
+                said.Add("Windows lets only an administrator unlock " + Captions(Denied) + ". Close Outlook, start it once with \"Run as "
+                         + "administrator\", choose \"" + EarlierPolicyRemoval.UnlockButton + "\" again, and then start Outlook as you always do.\r\n\r\n"
+                         + "If somebody else manages this PC, ask them to delete " + string.Join(", ", Denied) + " from the registry key HKEY_CURRENT_USER\\"
+                         + CachedModeSettings.Keys().GroupPolicy + ".");
+            }
+
+            if (Failed.Count > 0 || (Denied.Count == 0 && Removed.Count == 0))
+            {
+                said.Add("OutlookAI could not unlock " + (Failed.Count > 0 ? Captions(Failed) : "these settings") + " (" + Problem.TrimEnd('.', ' ')
+                         + "). Restart Outlook and try again.");
+            }
+
+            if (Removed.Count > 0)
+                said.Add((said.Count == 0 ? "These settings are unlocked." : "The others are unlocked.") + " Restart Outlook, so that it goes by them too.");
+            return string.Join("\r\n\r\n", said);
+        }
+
+        /// <summary>The settings these values belong to, as the window calls them.</summary>
+        private static string Captions(List<string> names)
+        {
+            return string.Join(", ", CachedModeSettings.AllSettings.Where(setting => setting.ValueNames.Any(names.Contains)).Select(setting => "\"" + setting.Caption + "\""));
+        }
     }
 }

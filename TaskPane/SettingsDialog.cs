@@ -110,6 +110,7 @@ namespace OutlookAI.TaskPane
         private readonly Label[] lblCachedModeInEffect;
         private readonly ComboBox[] cmbCachedModeChoice;
         private readonly Label[] lblCachedModeState;
+        private readonly Button btnUnlock;
         private readonly Label lblCachedModeStatus;
         // As long as Windows keeps one up: the text of a setting takes longer to read than the five seconds it gets by itself.
         private readonly ToolTip _cachedModeTips = new ToolTip { AutoPopDelay = 32000 };
@@ -344,14 +345,19 @@ namespace OutlookAI.TaskPane
                 AddCachedModeRow(lblCachedModeName[i], lblCachedModeInEffect[i], cmbCachedModeChoice[i], lblCachedModeState[i]);
             }
 
+            // There only while an earlier OutlookAI locks a row above it.
+            btnUnlock = NewButton(EarlierPolicyRemoval.UnlockButton, "btnUnlock");
+            btnUnlock.AccessibleDescription = "An earlier OutlookAI locked settings above. OutlookAI asks you before it changes anything.";
+            btnUnlock.Click += OnUnlockEarlier;
+
             // Hidden until a choice could not be stored, or did not reach an account.
             lblCachedModeStatus = NewLabel("", LabelRole.Warning, wrap: true);
             lblCachedModeStatus.Name = "lblCachedModeStatus";
             lblCachedModeStatus.Visible = false;
 
             grpCaching = NewGroup("grpCaching", "Mail kept on this PC",
-                                  chkCaching, lblCachedModeIntro, tblCachedMode, BuildExistingAccountsControls(),
-                                  lblCachedModeStatus);
+                                  chkCaching, lblCachedModeIntro, tblCachedMode, NewButtonRow("unlockButtons", btnUnlock),
+                                  BuildExistingAccountsControls(), lblCachedModeStatus);
 
             // The cap is read from the tuning service rather than typed in here: the desired
             // numbers live in the registry and are meant to be tunable, so a hand-written
@@ -966,6 +972,8 @@ namespace OutlookAI.TaskPane
                     combo.Size = new Size(Scaled(110), combo.PreferredHeight);
                     combo.DropDownWidth = Scaled(140);
                 }
+                SizeButton(btnUnlock, Scaled(176), rowHeight);
+                btnUnlock.Margin = new Padding(0, gap, gap, 0);
                 lblCachedModeStatus.Margin = new Padding(0, gap, 0, 0);
 
                 lblUpdateError.Margin = new Padding(0, gap, 0, 0);
@@ -1302,6 +1310,34 @@ namespace OutlookAI.TaskPane
             RefreshFromState();
         }
 
+        /// <summary>
+        /// Takes away what an earlier OutlookAI wrote as policy, after a Yes. The rows are read again before the outcome is said, so
+        /// they stand unlocked behind it.
+        /// </summary>
+        private void OnUnlockEarlier(object sender, EventArgs e)
+        {
+            EarlierPolicyRemovalResult result = null;
+            try
+            {
+                string question = EarlierPolicyRemoval.QuestionBefore(OutlookTuningService.GetCachedModeStates(OutlookTuningService.GetSnapshot()));
+                if (question != null && SaysYes(question, MessageBoxIcon.Question))
+                    result = OutlookTuningService.RemoveEarlierPolicyValues();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Settings unlock: " + ex.Message);
+            }
+            RefreshFromState();
+            if (result != null)
+                MessageBox.Show(this, result.Describe(), "OutlookAI", MessageBoxButtons.OK, result.AllUnlocked ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+
+        /// <summary>The person's answer, with No as the one a stray Enter gives.</summary>
+        private bool SaysYes(string question, MessageBoxIcon icon)
+        {
+            return MessageBox.Show(this, question, "OutlookAI", MessageBoxButtons.YesNo, icon, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        }
+
         /// <summary>The line under the settings: shown only when a choice could not be stored, or did not reach an account.</summary>
         private void ShowCachedModeStatus(string message)
         {
@@ -1313,8 +1349,8 @@ namespace OutlookAI.TaskPane
         /// <summary>
         /// One row per setting: what Outlook uses, the value OutlookAI sets selected in its list, and
         /// the state. A list is live only where OutlookAI manages the value and no policy sets it: a
-        /// value the organization - or an earlier OutlookAI - set as policy is shown, never changed
-        /// here. Under the rows, the accounts that exist already.
+        /// value the organization set as policy is shown, never changed here, and one an earlier
+        /// OutlookAI set waits for the button. Under them, the accounts that exist already.
         /// </summary>
         private void RefreshCachedModeGrid(TuningSnapshot snap)
         {
@@ -1349,6 +1385,7 @@ namespace OutlookAI.TaskPane
                 lblCachedModeState[i].Text = state.State;
             }
 
+            btnUnlock.Visible = EarlierPolicyRemoval.QuestionBefore(states) != null;
             ShowExistingAccounts(periodSource);
         }
 

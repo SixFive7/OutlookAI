@@ -27,12 +27,11 @@ namespace OutlookAI.Core.AddIn
     /// A value under either policy key is shown as "Set by your organization" and left alone - except
     /// a Group Policy value an earlier OutlookAI wrote, recognised by the same number in
     /// <c>Tuning\Applied\caching.policy.&lt;name&gt;</c>, which is shown as "Set by an earlier
-    /// OutlookAI" and also left alone (Q151 (a): those values stay until the maintainer asks for them
-    /// to go; <see cref="EarlierPolicyRemoval"/> is the way they go, and nothing runs it yet). The
-    /// number cannot prove who wrote it: an organization's policy holding the very number the earlier
-    /// OutlookAI applied reads the same, and on a machine where any process of the user can write the
-    /// policy key - the maintainer's own, measured 2026-10-11 - "under Policies" does not prove an
-    /// administrator either.
+    /// OutlookAI" and also left alone (Q151 (a)) until the person unlocks them with the button there
+    /// (<see cref="EarlierPolicyRemoval"/>). The number cannot prove who wrote it: an organization's
+    /// policy holding the very number the earlier OutlookAI applied reads the same, and on a machine
+    /// where any process of the user can write the policy key - the maintainer's own, measured
+    /// 2026-10-11 - "under Policies" does not prove an administrator either.
     /// </para>
     ///
     /// <para>
@@ -123,8 +122,8 @@ namespace OutlookAI.Core.AddIn
             + "Account Settings shows that setting greyed out.";
 
         public const string ExistingAccountPeriodSetByEarlierOutlookAI =
-            "An earlier OutlookAI set how much mail Outlook keeps offline as a policy, for every account, "
-            + "so Outlook's Account Settings shows that setting greyed out. OutlookAI leaves it in place.";
+            "An earlier OutlookAI locked how much mail Outlook keeps offline, for every account, so Outlook's "
+            + "Account Settings shows that setting greyed out. \"" + EarlierPolicyRemoval.UnlockButton + "\" gives it back to you.";
 
         // ===== The eleven offline periods (Q143) live in OfflinePeriods.cs beside this file. =====
 

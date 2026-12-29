@@ -34,8 +34,9 @@ namespace OutlookAI.AuditLogStress
     ///     what a fresh mail server does when manage_signature is its first call, and what no test in
     ///     the test host can be, because another test there has set the process up already
     ///     (T1/SignatureCodePageTests).
-    /// settings-window &lt;mailboxes left out&gt;
-    ///     the .NET Framework build only: opens OutlookAI Settings and says what it shows (<c>SettingsWindow</c>).
+    /// settings-window &lt;mailboxes left out&gt; [locked]
+    ///     the .NET Framework build only: opens OutlookAI Settings and says what it shows (<c>SettingsWindow</c>); locked: with
+    ///     Outlook settings that an earlier OutlookAI locked, which it unlocks.
     /// </code>
     /// It refuses any directory outside %TEMP%, so it can never be pointed at the real log.
     /// </summary>
@@ -67,13 +68,13 @@ namespace OutlookAI.AuditLogStress
                 }
 
 #if NETFRAMEWORK
-                if (args.Length == 2 && args[0] == "settings-window")
+                if ((args.Length == 2 || (args.Length == 3 && args[2] == "locked")) && args[0] == "settings-window")
                 {
-                    return SettingsWindow.Open(int.Parse(args[1], CultureInfo.InvariantCulture), Say);
+                    return SettingsWindow.Open(int.Parse(args[1], CultureInfo.InvariantCulture), args.Length == 3, Say);
                 }
 #endif
 
-                Console.Error.WriteLine("usage: write <dir> <writer> <lines|-1> <seed> <on|off> <event> | tear <dir> <event> | bench <dir> <count> <bytes> | signature <dir> <text|html|rtf> <body> | settings-window <mailboxes left out>");
+                Console.Error.WriteLine("usage: write <dir> <writer> <lines|-1> <seed> <on|off> <event> | tear <dir> <event> | bench <dir> <count> <bytes> | signature <dir> <text|html|rtf> <body> | settings-window <mailboxes left out> [locked]");
                 return 2;
             }
             catch (Exception ex)

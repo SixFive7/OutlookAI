@@ -553,6 +553,16 @@ published under the MIT License and stay under it.
   period on 2026-11-17 and the box on 2026-12-29: what is written while Outlook runs is what it goes
   by from its next start on, and what its own Account Settings show (Q145 (a)).
 
+- ✨ **One button gives you back the Outlook settings that an earlier OutlookAI locked.**
+  Versions 3.0.0.319 to 3.1.0.325 could lock how much mail Outlook keeps on your PC, and whether
+  shared folders and mailboxes are kept there. OutlookAI Settings shows such a row as "Set by an
+  earlier OutlookAI", and Outlook greys its own setting out. The button "Unlock these settings"
+  stands below the rows for as long as one of them is locked that way. It asks first and names what
+  it unlocks. No mail leaves your PC: every Exchange account, in every Outlook profile, is first set
+  to keep its mail and shared folders, and when one cannot be set, nothing is unlocked. The lists
+  can then be changed at once, and Outlook follows when you restart it. What Windows lets only an
+  administrator unlock stays locked, and the window says what to do about it (Q151 (a)).
+
 - ✨ **OutlookAI Settings shows Outlook's Cached Mode settings and who sets them, and can change them.**
   There are four: how much mail Outlook keeps offline in accounts you add later, caching shared
   folders and other people's mail in new profiles, and keeping shared mailboxes fully cached. Each
@@ -2341,9 +2351,9 @@ published under the MIT License and stay under it.
   your own Outlook settings live, and only reads the two policy keys, Microsoft 365 Cloud Policy's
   and Group Policy's, to show and leave alone a value your organization sets. Cloud Policy comes
   first, as it does in Outlook; it used to be ignored. Values an earlier OutlookAI wrote as policy
-  stay where they are, shown as "Set by an earlier OutlookAI". The health report's policyConflicts
-  names every tuning value a policy sets, found by reading both keys, where it used to name only a
-  value OutlookAI had applied and then seen changed.
+  stay where they are, shown as "Set by an earlier OutlookAI", until you unlock them there. The
+  health report's policyConflicts names every tuning value a policy sets, found by reading both
+  keys, where it used to name only a value OutlookAI had applied and then seen changed.
 
 - 🔧 **Drafts use the signature defaults of the profile Outlook is running, and every profile is listed.**
   OutlookAI read only the profile recorded as Outlook's default, and when none was recorded it merged

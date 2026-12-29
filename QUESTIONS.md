@@ -1989,7 +1989,7 @@ approving the prompt with an administrator's password works - never tested.
   "Set by an earlier OutlookAI", and are removed on his word. Before they are, each account's own
   period is set to All: one account on his workstation reads 12 months under the policy's All, and
   removing the policy alone would make Outlook drop its offline mail older than that (inferred from
-  Microsoft's KB 2733062). `TODO.md` holds the removal.
+  Microsoft's KB 2733062). The removal is the button "Unlock these settings" beside them.
 
 #### Pins, and how drafts are written - Q118, Q149, Q150
 

@@ -8,12 +8,12 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// Core's <c>AddIn\EarlierPolicyRemoval.cs</c>, the copy the add-in loads, against a fabricated registry.
 ///
 /// <para>
-/// Q151 (a), decided by the maintainer: the values OutlookAI 3.0.0.319 to 3.1.0.325 wrote as Group
-/// Policy stay, labelled "Set by an earlier OutlookAI", until he asks for their removal - and when
-/// that comes, every account's own offline period is set to All first and its box for shared folders
-/// goes on, so no mail drops out of the offline copy. So this pins three things: what counts as the
-/// earlier OutlookAI's (and nothing else is ever removed), that the removal REFUSES, whole, when one
-/// account in any profile cannot be set first, and that nothing in the add-in calls it.
+/// The values OutlookAI 3.0.0.319 to 3.1.0.325 wrote as Group Policy stay, labelled "Set by an earlier OutlookAI"
+/// (Q151 (a)), until a person unlocks them in OutlookAI Settings. Every account's own offline period is set to All first and
+/// its box for shared folders goes on, so no mail drops out of the offline copy. So this pins what counts as the earlier
+/// OutlookAI's (and nothing else is ever removed), that the removal REFUSES, whole, when one account in any profile cannot be
+/// set first, that only the one button calls it, after its question, and what the person reads before and after. The button in
+/// the real window is <see cref="SettingsWindowOpensTests"/>'s.
 /// </para>
 /// </summary>
 public sealed class EarlierPolicyRemovalTests
@@ -149,8 +149,11 @@ public sealed class EarlierPolicyRemovalTests
 
         EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, profiles.All());
 
-        Assert.Contains("No policy value was removed", result.Refusal, StringComparison.Ordinal);
+        Assert.StartsWith("Nothing was unlocked, because mail could then leave your PC", result.Refusal, StringComparison.Ordinal);
         Assert.Contains("bob@example.com", result.Refusal, StringComparison.Ordinal);
+        Assert.EndsWith("Restart Outlook and try again.", result.Refusal, StringComparison.Ordinal);
+        Assert.Equal(result.Refusal, result.Describe());
+        Assert.False(result.AllUnlocked);
         Assert.Empty(store.DeleteAttempts);
         Assert.Empty(result.Removed);
         Assert.All(Names, n => Assert.True(store.Has(GroupPolicyKey, n)));
@@ -199,16 +202,92 @@ public sealed class EarlierPolicyRemovalTests
 
         EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, new Profiles().All());
 
-        Assert.Contains("nothing to remove", result.Refusal, StringComparison.Ordinal);
+        Assert.Contains("nothing to unlock", result.Refusal, StringComparison.Ordinal);
         Assert.Empty(store.DeleteAttempts);
     }
 
+    // ===== What the person sees: the button, its question and the outcome =====
+
+    private static string? Question(FakeTuningStore store) =>
+        EarlierPolicyRemoval.QuestionBefore(CachedModeSettings.ReadStates(store, managed: true, refusedIds: Array.Empty<string>()));
+
     [Fact]
-    public void NothingInTheAddInCallsTheRemoval()
+    public void WithoutAnEarlierOutlookAIsValue_ThereIsNoButton()
     {
-        // Q151 (a): built, and run nowhere. The one way in is OutlookTuningService's
-        // RemoveEarlierPolicyValues, and nothing calls that - wiring it to a button or a startup is
-        // the maintainer's request, and this test changes with it.
+        var store = new FakeTuningStore();
+        Assert.Null(Question(store));
+
+        store.Set(UserKey, "SyncWindowSetting", 12);
+        store.Set(GroupPolicyKey, "DownloadSharedFolders", 1);
+        store.Set(CloudPolicyKey, "CacheOthersMail", 1);
+        Assert.Null(Question(store));
+
+        // Under an organization's own value there is nothing to unlock, though the earlier one still stands there.
+        store = WithEarlierValues();
+        Assert.All(Names, name => store.Set(CloudPolicyKey, name, 1));
+        Assert.Null(Question(store));
+    }
+
+    [Fact]
+    public void TheQuestion_NamesWhatUnlocks_AndWhatBecomesOfTheMail_InPlainWords()
+    {
+        FakeTuningStore store = WithEarlierValues();
+        store.Set(GroupPolicyKey, "CacheOthersMail", 0); // the organization's now, which stays locked
+
+        string question = Question(store)!;
+
+        Assert.Contains("\r\nOffline period for new accounts\r\nCache shared folders in new profiles\r\nKeep shared mailboxes fully cached\r\n", question, StringComparison.Ordinal);
+        Assert.Contains("No mail leaves your PC", question, StringComparison.Ordinal);
+        Assert.Contains("Restart Outlook afterwards; OutlookAI does not restart it for you.", question, StringComparison.Ordinal);
+        Assert.DoesNotContain("policy", question, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Unlocked_SaysToRestartOutlook_AndTheButtonIsGone()
+    {
+        FakeTuningStore store = WithEarlierValues();
+
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, new Profiles().All());
+
+        Assert.True(result.AllUnlocked);
+        Assert.Equal("These settings are unlocked. Restart Outlook, so that it goes by them too.", result.Describe());
+        Assert.Null(Question(store));
+    }
+
+    [Fact]
+    public void WhatWindowsKeepsLocked_IsNamed_WithBothWaysOut()
+    {
+        FakeTuningStore store = WithEarlierValues();
+        store.DeniedPrefixes.Add(@"Software\Policies");
+
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, new Profiles().All());
+
+        Assert.False(result.AllUnlocked);
+        string said = result.Describe();
+        Assert.StartsWith("Windows lets only an administrator unlock \"Offline period for new accounts\", \"Cache shared folders in new profiles\", "
+            + "\"Cache other people's mail in new profiles\", \"Keep shared mailboxes fully cached\". ", said, StringComparison.Ordinal);
+        Assert.Contains("start it once with \"Run as administrator\", choose \"Unlock these settings\" again", said, StringComparison.Ordinal);
+        Assert.EndsWith("delete " + string.Join(", ", Names) + " from the registry key HKEY_CURRENT_USER\\" + GroupPolicyKey + ".", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("are unlocked", said, StringComparison.Ordinal);
+        Assert.NotNull(Question(store));
+    }
+
+    [Fact]
+    public void WhatFailedOtherwise_IsNamed_AndTheRestIsUnlocked()
+    {
+        FakeTuningStore store = WithEarlierValues();
+        store.BrokenValueNames.Add("CacheOthersMail");
+
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, new Profiles().All());
+
+        Assert.False(result.AllUnlocked);
+        Assert.StartsWith("OutlookAI could not unlock \"Cache other people's mail in new profiles\" (", result.Describe(), StringComparison.Ordinal);
+        Assert.EndsWith("). Restart Outlook and try again.\r\n\r\nThe others are unlocked. Restart Outlook, so that it goes by them too.", result.Describe(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnlyTheButtonCallsTheRemoval_AfterAYes()
+    {
         string root = RepoPaths.RepoRoot();
         var sources = Directory.GetFiles(root, "*.cs", SearchOption.TopDirectoryOnly)
             .Concat(Directory.GetFiles(Path.Combine(root, "Services"), "*.cs", SearchOption.AllDirectories))
@@ -219,7 +298,11 @@ public sealed class EarlierPolicyRemovalTests
         Assert.Equal(new[] { "OutlookTuningService.cs" }, callsOfRemove);
 
         int mentions = sources.Sum(f => CountOf(File.ReadAllText(f), "RemoveEarlierPolicyValues("));
-        Assert.Equal(1, mentions); // its own declaration
+        Assert.Equal(2, mentions); // its own declaration, and the button
+
+        string button = SourceText.CodeOnly(SourceText.MemberBody(
+            SourceText.Lines(File.ReadAllText(Path.Combine(root, "TaskPane", "SettingsDialog.cs"))), "private void OnUnlockEarlier(", "        ", "TaskPane/SettingsDialog.cs"));
+        Assert.Matches(@"if \(question != null && SaysYes\(question, MessageBoxIcon\.Question\)\)\s*result = OutlookTuningService\.RemoveEarlierPolicyValues\(\);", button);
     }
 
     private static int CountOf(string text, string needle)

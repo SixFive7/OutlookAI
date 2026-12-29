@@ -214,11 +214,10 @@ namespace OutlookAI.Services
         }
 
         /// <summary>
-        /// REMOVES THE CACHED MODE POLICY VALUES AN EARLIER OUTLOOKAI WROTE - and NOTHING CALLS IT
-        /// (Q151 (a)): those values stay until the maintainer asks for their removal, and wiring this
-        /// to a button or a startup is that request's change. <see cref="EarlierPolicyRemoval"/> first gives every
-        /// account in every profile as its own what the policy gave it, and removes nothing when one cannot be set.
-        /// Reconciles afterwards, so the user's own settings the policy values stood over are written at once.
+        /// Removes the Cached Mode policy values an earlier OutlookAI wrote, for the one button in the settings dialog that asks
+        /// first. <see cref="EarlierPolicyRemoval"/> first gives every account in every profile as its own what the policy gave
+        /// it, and removes nothing when one cannot be set. Reconciles afterwards, so the user's own settings the policy values
+        /// stood over are written at once. The registry alone, so the dialog's own thread waits on nothing.
         /// </summary>
         public static EarlierPolicyRemovalResult RemoveEarlierPolicyValues()
         {
