@@ -248,7 +248,10 @@ published under the MIT License and stay under it.
   mail, under the name the draft's text has for it, and every attachment, those of a forwarded mail
   too: pictures, PDFs as they are, and the text of Word, Excel, PowerPoint and text files. Of
   anything else, an attached mail and a file with a password among them, Claude gets the name and
-  the size. The pictures of your own signature and 1x1 tracking pictures stay out. Each picture is
+  the size. The pictures of your own signature and 1x1 tracking pictures stay out. A picture on the
+  web that Outlook did not download goes by name, and none is fetched for Claude: in a reply or a
+  forward Outlook itself puts a white picture in its place, with "Image removed by sender", and
+  reading such a draft asked nothing of the web (counted on a test guest, 2026-12-29). Each picture is
   drawn anew on your PC first, in memory and at most 1,568 pixels wide or high, so what you cropped
   away, where a photo was taken and with which camera never leave it. The pane says what goes along -
   "3 pictures and offerte.pdf go to Claude" - and names what went by name only, with the reason.
