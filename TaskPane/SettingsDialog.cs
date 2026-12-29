@@ -2013,22 +2013,7 @@ namespace OutlookAI.TaskPane
 
                 var button = control as Button;
                 if (button != null)
-                {
-                    if (ThemeService.IsDarkMode)
-                    {
-                        button.FlatStyle = FlatStyle.Flat;
-                        button.FlatAppearance.BorderColor = ThemeService.Border;
-                        button.BackColor = ThemeService.ButtonFace;
-                        button.ForeColor = ThemeService.ButtonText;
-                        button.UseVisualStyleBackColor = false;
-                    }
-                    else
-                    {
-                        button.FlatStyle = FlatStyle.Standard;
-                        button.UseVisualStyleBackColor = true;
-                        button.ForeColor = ThemeService.ButtonText;
-                    }
-                }
+                    ThemeService.Paint(button);
 
                 ApplyThemeTo(control);
             }

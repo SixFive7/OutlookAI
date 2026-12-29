@@ -3440,12 +3440,13 @@ published under the MIT License and stay under it.
 
 - 🐛 **OutlookAI can be read in a contrast theme of Windows, and its grey text is darker.**
   In a dark contrast theme the AI pane and OutlookAI Settings wrote Windows' own white text on a light
-  background of OutlookAI's. In such a theme every colour is now the theme's own. In the light look
-  the grey of all explanations stood out from its background by 3.76 to 1 and the links by 4.31 and
-  3.78, where WCAG 2.1, the standard for readable text, asks for 4.5. They are darker now, and
-  `T1/ThemePaletteTests` holds every text to that number, the tabs of OutlookAI Settings too. The
-  tabs that are not selected are written in the colour of any other text: in grey they looked
-  switched off.
+  background of OutlookAI's. In such a theme every colour is now the theme's own, and the buttons
+  are plain areas in those colours: on Windows' own, the one with the keyboard showed white text on
+  light blue. In the light look the grey of all explanations stood out from its background by 3.76
+  to 1 and the links by 4.31 and 3.78, where WCAG 2.1, the standard for readable text, asks for 4.5.
+  They are darker now, and `T1/ThemePaletteTests` holds every text to that number, the tabs of
+  OutlookAI Settings too. The tabs that are not selected are written in the colour of any other
+  text: in grey they looked switched off.
 
 - 🐛 **The AI pane no longer asks for Node.js when Claude Code fails.**
   Only a Claude Code installed with npm needs Node.js, and OutlookAI starts the native program and no

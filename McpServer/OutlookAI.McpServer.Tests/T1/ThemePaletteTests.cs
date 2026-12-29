@@ -44,7 +44,8 @@ public sealed class ThemePaletteTests
     public void AContrastThemeOfWindowsKeepsItsOwnColours(bool dark)
     {
         ThemePalette palette = ThemePalette.For(contrastTheme: true, dark);
-        Assert.False(palette.IsDark); // Windows draws the buttons and the boxes itself then
+        Assert.False(palette.IsDark); // Windows draws the boxes itself then, but not the buttons: it lights up the one with the keyboard
+        Assert.True(palette.PlainButtons);
         Color[] colours =
         [
             palette.Background, palette.TextBoxBackground, palette.Text, palette.SecondaryText, palette.Accent, palette.Border,

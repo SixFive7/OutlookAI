@@ -15,6 +15,13 @@ namespace OutlookAI.Core.AddIn
         }
 
         public bool IsDark { get; private set; }
+
+        /// <summary>
+        /// Buttons are plain areas in this palette's colours, not Windows' own. Its own are light in the dark look; and in a
+        /// contrast theme it lights up the one with the keyboard, on which the text we colour ourselves was white on light blue.
+        /// </summary>
+        public bool PlainButtons { get; private set; }
+
         public Color Background { get; private set; }
         public Color TextBoxBackground { get; private set; }
         public Color Text { get; private set; }
@@ -55,6 +62,7 @@ namespace OutlookAI.Core.AddIn
         public static readonly ThemePalette Dark = new ThemePalette
         {
             IsDark = true,
+            PlainButtons = true,
             Background = Color.FromArgb(32, 32, 32),
             TextBoxBackground = Color.FromArgb(51, 51, 55),
             Text = Color.FromArgb(230, 230, 230),
@@ -74,6 +82,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static readonly ThemePalette Contrast = new ThemePalette
         {
+            PlainButtons = true,
             Background = SystemColors.Window,
             TextBoxBackground = SystemColors.Window,
             Text = SystemColors.WindowText,

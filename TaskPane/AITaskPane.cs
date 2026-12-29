@@ -1692,22 +1692,7 @@ namespace OutlookAI.TaskPane
             foreach (Control ctrl in parent.Controls)
             {
                 if (ctrl is Button btn)
-                {
-                    if (ThemeService.IsDarkMode)
-                    {
-                        btn.FlatStyle = FlatStyle.Flat;
-                        btn.FlatAppearance.BorderColor = ThemeService.Border;
-                        btn.BackColor = ThemeService.ButtonFace;
-                        btn.ForeColor = ThemeService.ButtonText;
-                    }
-                    else
-                    {
-                        // Restore the native visual-styled light appearance (Designer default).
-                        btn.FlatStyle = FlatStyle.Standard;
-                        btn.UseVisualStyleBackColor = true;
-                        btn.ForeColor = ThemeService.ButtonText;
-                    }
-                }
+                    ThemeService.Paint(btn);
                 if (ctrl.HasChildren)
                     ApplyThemeToButtons(ctrl);
             }

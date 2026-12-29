@@ -27,6 +27,23 @@ namespace OutlookAI.Services
         public static Color ButtonText { get { return _palette.ButtonText; } }
         public static Color RestingTab { get { return _palette.RestingTab; } }
 
+        /// <summary>A button of the pane and of OutlookAI Settings: Windows' own in the light look, and elsewhere one in our colours.</summary>
+        public static void Paint(Button button)
+        {
+            button.ForeColor = ButtonText;
+            if (_palette.PlainButtons)
+            {
+                button.FlatStyle = FlatStyle.Flat;
+                button.FlatAppearance.BorderColor = Border;
+                button.BackColor = ButtonFace;
+            }
+            else
+            {
+                button.FlatStyle = FlatStyle.Standard;
+                button.UseVisualStyleBackColor = true;
+            }
+        }
+
         static ThemeService()
         {
             try { Detect(); } catch { }
