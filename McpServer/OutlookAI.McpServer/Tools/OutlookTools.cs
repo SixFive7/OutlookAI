@@ -75,7 +75,8 @@ internal static class ServerRuntime
     /// client's references down. What the same measurement DID show outliving the kill is the
     /// pin Explorer itself (<c>explorers=1</c> against a live Outlook afterwards), which this
     /// repo has already measured the consequence of: an Explorer left in Outlook's collection
-    /// stops a later Application.Quit ending the process, and they accumulate. That - plus
+    /// stops a later Application.Quit ending the process. The last session out closes it since
+    /// (Q118 (a)), and an orderly exit is what lets this session be that one. That - plus
     /// the advise registration, which is the one reference only we can retract and which
     /// nobody has been able to test - is what an orderly exit actually buys.
     /// </para>
@@ -462,9 +463,9 @@ public static partial class OutlookTools
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.Health());
     }
 
-    // audit_log (Q93) reads back the log every write tool appends to. It is one of the two tools
-    // that carry MCP tool annotations - find_folder (Q136 (ii)) is the other, both new tools that
-    // change nothing - and they are the read-only mark for anything that classifies tools from
+    // audit_log (Q93) reads back the log every write tool appends to. It is one of the three tools
+    // that carry MCP tool annotations - find_folder (Q136 (ii)) and wait_for_result are the others,
+    // all new tools that change nothing - and they are the read-only mark for anything that classifies tools from
     // metadata - a client, or the test client's classification of write-capable tools: ReadOnly
     // (readOnlyHint), not Destructive, Idempotent, and closed-world. T1 pins all four on the
     // attribute and T3 pins them on the wire. The description says the same in words.
@@ -788,7 +789,8 @@ public static partial class OutlookTools
         + "attach the copy. Every path is checked BEFORE anything is written: if even one is missing, unreadable, empty, a "
         + "directory or refused, NOTHING is attached and no draft is created/changed, and the error names each bad path with "
         + "its own reason, so fix them and call again. Max 20 files and 150 MB per call. The result reports the files that "
-        + "ended up on the saved draft with their names and sizes. A send confirm_token given for the draft "
+        + "ended up on the saved draft with their names and sizes, and in attachmentsFailed any that Outlook itself refused. "
+        + "A send confirm_token given for the draft "
         + "before a file was attached no longer fits it.";
 
     // The conversationId sentence is a decision (2026-10-03, QUESTIONS.md decision log): measured on a
@@ -960,7 +962,8 @@ public static partial class OutlookTools
         [Description("File names to REMOVE from the draft, exactly as reported in the attachments list (e.g. "
             + "\"offer.pdf\"). Listing a name here and attaching a new file with the same name REPLACES it - the new file "
             + "goes on first and the old copy is deleted after, so an interruption leaves a duplicate rather than losing "
-            + "the file. Names that match nothing come back in attachmentsNotFound instead of failing.")]
+            + "the file. When Outlook refuses the new file, the old one stays and is named in attachmentsKept. Names that "
+            + "match nothing come back in attachmentsNotFound instead of failing.")]
         string[]? remove_attachments = null,
         [Description("Re-open the revised draft in an Outlook window for the user (default true, like the draft tools). "
             + "Pass false when the user is not watching or the draft is already open and you do not want it refocused.")]

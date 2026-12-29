@@ -489,7 +489,7 @@ namespace OutlookAI.Core.Services
         /// sweep at ~12 s with the per-folder cap engaged, extrapolated to ~60 s over the
         /// maintainer's five stores, times three for headroom. THAT MEASUREMENT NO LONGER
         /// STANDS: it was taken while the sweep's sort was silently failing (fixed in
-        /// <c>bea7fc9</c>), so it describes broken behaviour doing different work, and a
+        /// <c>03a0857</c>), so it describes broken behaviour doing different work, and a
         /// budget derived from it describes nothing.
         /// </para>
         /// <para>
@@ -4617,6 +4617,9 @@ namespace OutlookAI.Core.Services
                     ("attachmentBytes", attachments.Count > 0
                         ? DraftAttachments.TotalBytes(attachments).ToString(CultureInfo.InvariantCulture)
                         : null),
+                    ("attachmentsFailed", created.AttachmentsFailed.Count > 0
+                        ? created.AttachmentsFailed.Count.ToString(CultureInfo.InvariantCulture)
+                        : null),
                     ("entryId", created.Draft.EntryId),
                     ("store", created.Draft.StoreDisplayName),
                     ("account", created.Draft.SendUsingAccountSmtp ?? requestedAccount),
@@ -4678,6 +4681,7 @@ namespace OutlookAI.Core.Services
                     ? attachmentViews.Sum(a => a.SizeBytes ?? 0)
                     : (long?)null,
                 AttachmentsRequested = attachments.Count > 0 ? attachments.Count : (int?)null,
+                AttachmentsFailed = created.AttachmentsFailed.Count > 0 ? created.AttachmentsFailed : null,
                 Kind = kind,
                 Id = hitId,
                 SourceEntryId = sourceEntryId,
@@ -4772,8 +4776,8 @@ namespace OutlookAI.Core.Services
         /// <para>
         /// ATTACHMENTS ARE ADD, plus an explicit <paramref name="removeAttachments"/> name
         /// list - the simplest surface that can express add, remove and replace without a
-        /// mode flag: remove+add of the same name in one call IS a replace, and the
-        /// removals run first so that works.
+        /// mode flag: remove+add of the same name in one call IS a replace. The additions
+        /// run first; the removals then take only the copies the draft already had.
         /// </para>
         /// </summary>
         public UpdateDraftOutcome UpdateDraft(
@@ -5457,9 +5461,14 @@ namespace OutlookAI.Core.Services
                 updated.UnresolvedRecipients, out int unresolvedTotal, out bool unresolvedTruncated);
             IReadOnlyList<AttachmentView> attachmentViews = CapAttachments(
                 VerifiedAttachments(updated.Draft, updated.Attachments), out int _, out bool _);
-            IReadOnlyList<string>? notRemoved = requestedRemovals
+            IReadOnlyList<string> notRemoved = requestedRemovals
                 .Where(n => !updated.AttachmentsRemoved.Any(r => string.Equals(r, n, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
+            IReadOnlyList<string> kept = notRemoved
+                .Where(n => updated.AttachmentsFailed.Contains(n, StringComparer.OrdinalIgnoreCase)
+                    && updated.Attachments.Any(a => string.Equals(a.FileName, n, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+            IReadOnlyList<string> notFound = notRemoved.Except(kept).ToList();
 
             return new UpdateDraftOutcome
             {
@@ -5499,8 +5508,9 @@ namespace OutlookAI.Core.Services
                 AttachmentsTotalBytes = attachmentViews.Count > 0 ? attachmentViews.Sum(a => a.SizeBytes ?? 0) : (long?)null,
                 AttachmentsAdded = updated.AttachmentsAdded.Count > 0 ? updated.AttachmentsAdded : null,
                 AttachmentsRemoved = updated.AttachmentsRemoved.Count > 0 ? updated.AttachmentsRemoved : null,
-                AttachmentsNotFound = notRemoved.Count > 0 ? notRemoved : null,
+                AttachmentsNotFound = notFound.Count > 0 ? notFound : null,
                 AttachmentsFailed = updated.AttachmentsFailed.Count > 0 ? updated.AttachmentsFailed : null,
+                AttachmentsKept = kept.Count > 0 ? kept : null,
                 InlineImagesDropped = updated.InlineImagesDropped > 0 ? updated.InlineImagesDropped : (int?)null,
                 InlineImagesAdvice = updated.InlineImagesDropped > 0 ? InlineImagesDroppedAdvice : null,
             };
@@ -5645,7 +5655,7 @@ namespace OutlookAI.Core.Services
             {
                 if (earlier != null && string.Equals(openError, ItemNotFoundToken, StringComparison.Ordinal))
                 {
-                    AuditSendRepeat(entryId, null, null, hitId, "earlier_send_unconfirmed");
+                    AuditSendNotDone(entryId, null, null, hitId, "earlier_send_unconfirmed");
                     throw new OperationOutcomeException(Com.MutationOutcome.Unchanged, DescribeEarlierSendUnconfirmed(earlier));
                 }
 
@@ -5718,14 +5728,22 @@ namespace OutlookAI.Core.Services
             string heldBackAs = HeldBackAs(state, contentHash);
             if (thrownAway != null && !codeApproved && !_heldBack.WasTold(heldBackAs))
             {
-                Audit.AuditLog.Append(
-                    "send_held_back",
-                    ("entryId", state.EntryId),
-                    ("store", state.StoreDisplayName),
-                    ("account", state.ResolvedAccountSmtp),
-                    ("reason", "in_deleted_items"),
-                    ("hitId", hitId),
-                    ("userDirection", direction));
+                try
+                {
+                    Audit.AuditLog.Append(
+                        "send_held_back",
+                        ("entryId", state.EntryId),
+                        ("store", state.StoreDisplayName),
+                        ("account", state.ResolvedAccountSmtp),
+                        ("reason", "in_deleted_items"),
+                        ("hitId", hitId),
+                        ("userDirection", direction));
+                }
+                catch (InvalidOperationException)
+                {
+                    // Nothing was sent, and the same call goes through next time: this answer must reach the agent.
+                }
+
                 throw new HeldBackException(
                     "the mail was not sent, because the draft " + thrownAway + " Find out why it was thrown away, and ask "
                     + "the user if their words do not clearly mean this mail.");
@@ -5760,7 +5778,7 @@ namespace OutlookAI.Core.Services
                 // gone, a refusal of the arguments, a client that cancelled: once the send is with Outlook it is
                 // waited for, whoever has left. Nothing was sent; the line says so, so that a call repeated later
                 // does not read the start above as a mail that may be on its way.
-                AuditSendRepeat(
+                AuditSendNotDone(
                     state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp, hitId, "send_not_dispatched", sendStarted: true);
                 throw;
             }
@@ -5947,7 +5965,7 @@ namespace OutlookAI.Core.Services
         private static SendOutcome AlreadySent(
             string entryId, string? store, string? account, ComSendableDraftState? state, string? hitId, SendHistoryEntry earlier)
         {
-            AuditSendRepeat(entryId, store, account, hitId, "already_sent");
+            AuditSendNotDone(entryId, store, account, hitId, "already_sent");
             int total = 0;
             bool truncated = false;
             string when = UtcText(earlier.TimestampUtc);
@@ -5980,13 +5998,7 @@ namespace OutlookAI.Core.Services
         private static SendRefusedException RefuseSend(
             string reason, string? entryId, string? store, string? account, string message, bool sendStarted = false)
         {
-            Audit.AuditLog.Append(
-                SendHistory.Refused,
-                ("entryId", entryId),
-                ("store", store),
-                ("account", account),
-                ("reason", reason),
-                (SendHistory.SendStartedField, sendStarted ? "true" : null));
+            AuditSendNotDone(entryId, store, account, hitId: null, reason, sendStarted);
             return new SendRefusedException(reason, message);
         }
 
@@ -6003,11 +6015,11 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The line a call that sent nothing leaves when it is no refusal of the request: best effort.
+        /// The line of a call that sent nothing, a refusal or not: best effort.
         /// <paramref name="sendStarted"/> as for <see cref="RefuseSend"/>.
         /// </summary>
-        private static void AuditSendRepeat(
-            string entryId, string? store, string? account, string? hitId, string reason, bool sendStarted = false)
+        private static void AuditSendNotDone(
+            string? entryId, string? store, string? account, string? hitId, string reason, bool sendStarted = false)
         {
             try
             {
@@ -6137,7 +6149,7 @@ namespace OutlookAI.Core.Services
             // open and the moment before Send(). "Nothing was sent" survives the audit
             // unchanged and is why the outcome is unchanged - Send() has its own catch above,
             // which is what makes the negative provable here rather than hoped for.
-            AuditSendRepeat(entryId, store, account, hitId, "send_abandoned", sendStarted: true);
+            AuditSendNotDone(entryId, store, account, hitId, "send_abandoned", sendStarted: true);
             return new OperationOutcomeException(
                 Com.MutationOutcome.Unchanged,
                 "The send was abandoned before Outlook was asked to send (" + (sendError ?? "unknown")
@@ -6302,17 +6314,6 @@ namespace OutlookAI.Core.Services
             return store + "/" + storeRelativePath;
         }
 
-        /// <summary>
-        /// What is left of <see cref="MoveBatchBudgetMs"/>, which is the budget the NEXT
-        /// item is dispatched with.
-        /// <para>
-        /// Handing it to the item is what makes the batch budget an aggregate rather than a
-        /// label. Without it the check before each item was the only bound, and each item
-        /// then ran under a full operation deadline of its own - so a batch sitting one
-        /// millisecond inside the budget could start one more item and run to the budget
-        /// plus a whole extra deadline.
-        /// </para>
-        /// </summary>
         /// <summary>One id of a move_mail or archive_mail batch moved: its result, and whether its audit write failed.</summary>
         private delegate MoveItemView MoveOneItem(string id, int itemBudgetMs, out bool auditFailed);
 
@@ -6361,6 +6362,17 @@ namespace OutlookAI.Core.Services
             return items;
         }
 
+        /// <summary>
+        /// What is left of <see cref="MoveBatchBudgetMs"/>, which is the budget the NEXT
+        /// item is dispatched with.
+        /// <para>
+        /// Handing it to the item is what makes the batch budget an aggregate rather than a
+        /// label. Without it the check before each item was the only bound, and each item
+        /// then ran under a full operation deadline of its own - so a batch sitting one
+        /// millisecond inside the budget could start one more item and run to the budget
+        /// plus a whole extra deadline.
+        /// </para>
+        /// </summary>
         private static int RemainingBatchBudgetMs(Stopwatch batchClock)
         {
             long remaining = MoveBatchBudgetMs - batchClock.ElapsedMilliseconds;
@@ -6386,6 +6398,9 @@ namespace OutlookAI.Core.Services
             int itemBudgetMs,
             out bool auditFailed)
         {
+            // Up to three calls share the item's budget, so each gets what the ones before it left.
+            Stopwatch itemClock = Stopwatch.StartNew();
+            int TimeLeft() => (int)Math.Max(0, itemBudgetMs - itemClock.ElapsedMilliseconds);
             auditFailed = false;
             MoveItemView? unresolved = ResolveMoveId(id, out string entryId, out string? storeId, out string? hitId);
             if (unresolved != null)
@@ -6419,7 +6434,7 @@ namespace OutlookAI.Core.Services
 
                     return r;
                 },
-                    itemBudgetMs,
+                    TimeLeft(),
                     allowConnectFloor: true);
                 if (info?.StoreDisplayName == null)
                 {
@@ -6429,6 +6444,11 @@ namespace OutlookAI.Core.Services
                 if (!archiveByStore.TryGetValue(
                     info.StoreDisplayName, out (ComArchiveFolderInfo? Info, string? Error, string? CreatedPath) archive))
                 {
+                    if (TimeLeft() < MinimumItemBudgetMs)
+                    {
+                        return FailedItem(id, BatchBudgetExhaustedMessage);
+                    }
+
                     // The create-allowed resolution (Q84 (c)): the one lookup that may make the
                     // Archive folder, because this call is moving mail into it.
                     archive = _gateway.Run(
@@ -6438,7 +6458,7 @@ namespace OutlookAI.Core.Services
                                 info.StoreDisplayName, out string? createdPath, out string? resolveError);
                             return (resolvedInfo, resolveError, createdPath);
                         },
-                        itemBudgetMs,
+                        TimeLeft(),
                         allowConnectFloor: true);
                     archiveByStore[info.StoreDisplayName] = archive;
                 }
@@ -6452,6 +6472,11 @@ namespace OutlookAI.Core.Services
                                 archive.CreatedPath == null ? null : new[] { archive.CreatedPath }));
                 }
 
+                if (TimeLeft() < MinimumItemBudgetMs)
+                {
+                    return FailedItem(id, BatchBudgetExhaustedMessage);
+                }
+
                 ComArchiveFolderInfo target = archive.Info;
                 (ComMoveItemResult? moved, string? moveError) = _gateway.Run(
                     s =>
@@ -6459,7 +6484,7 @@ namespace OutlookAI.Core.Services
                         ComMoveItemResult? r = s.TryMoveItemToFolderId(entryId, info.StoreId ?? storeId, target.EntryId, target.StoreId, out string? e);
                         return (r, e);
                     },
-                    itemBudgetMs,
+                    TimeLeft(),
                     allowConnectFloor: true);
                 if (moved == null)
                 {

@@ -316,11 +316,9 @@ guest 2026-11-18, `Docs/live-tier-on-the-vm.md` section 4.11):
   an ordinary file and pass, the second not when the name ends in a dot or a space.
 
 **A file that passes all this and that Outlook then refuses** does not undo the draft: that is saved
-by then, with its text and signature, the other files still go on, and the call succeeds.
-`update_draft` names the file in `attachmentsFailed`; its other changes stand, so a file that was to
-be replaced is gone. The four tools that make a draft name nothing. There only
-`attachmentsRequested` against the list in `attachments` shows it, and that list, read from the
-saved draft, also holds a signature's pictures and the files of a forwarded mail.
+by then, with its text and signature, the other files still go on, and the call succeeds. All five
+tools name the file in `attachmentsFailed`. A file it was to replace stays on the draft, and
+`update_draft` names that in `attachmentsKept` (`ApplyAttachments`).
 
 **The confirm code of `send` covers the files too** (`SendContentHash`), by name and size, and the
 HTML, because a link can be pointed elsewhere without a change in the plain text.
@@ -675,7 +673,8 @@ A comment that says "Phase-2 fact 9" or the like counts by an old plan that is n
     something does the same. `send` goes further: it writes `send_started` before it asks Outlook, and
     without that line sends nothing. Right before it sends, it hashes the draft again on the COM thread
     and refuses when it changed. Best effort are only the lines about nothing that changed (a refused draft
-    call, a repeated `send`, `open_in_outlook`) and those about an outcome that is already unknown.
+    call, a refused, held-back or repeated `send`, `open_in_outlook`) and those about an outcome that is
+    already unknown.
     [The audit log](#the-audit-log) has how a line is written; the remark on `MailService.Send` how a send
     is approved and what protects it, and `SendHistory` what a repeated call reads in the log (Q257).
 12. **Deleted items keep index rows** (with `IncludeDeletedItems=1`) — live samplers must exclude the test tag; agents should expect the occasional just-deleted hit to fail location with a re-run-search error.
