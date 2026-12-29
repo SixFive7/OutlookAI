@@ -9,31 +9,28 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// How a live test asks search and thread (question 260). Windows Search takes a mail into the index some time after
-/// Outlook filed, moved or deleted it, and until then a search that could miss it is refused with the number of seconds
-/// after which it is worth asking again. A live run changes mail all the time, so a test asks again as the refusal says, a
-/// few times, and fails with the words of the last refusal. A refusal without a number is final: waiting does not end it.
+/// Outlook filed, moved or deleted it, and a search that could miss it waits for that by itself. A live run changes mail
+/// all the time, so it can be refused all the same, with "Search again later.": then a test asks again, a few times, and
+/// fails with the words of the last refusal. A refusal without that sentence is final: time does not end it.
 /// </summary>
 internal static class LiveSearches
 {
-    /// <summary>
-    /// How often one question is asked. Refused for mail that has just changed, a search comes back every 20 seconds or
-    /// sooner, and after 40 seconds in which Windows Search had nothing to do the refusal is final.
-    /// </summary>
-    internal const int MostAsks = 6;
+    /// <summary>How often one question is asked. Each time the search itself waits for what has just changed, 40 seconds as a rule.</summary>
+    internal const int MostAsks = 4;
 
-    /// <summary>Longest wait between two asks: five minutes, which a refusal may name for an index that is being built, are not spent on one test.</summary>
-    internal const int LongestWaitSeconds = 60;
+    /// <summary>Between two asks, for what a search does not wait for: a longer piece of work of Windows Search.</summary>
+    internal const int SecondsBetween = 20;
 
     /// <summary>What a refusal calls it: Windows Search says that Outlook is outside what it indexes, or only that it holds nothing of the mailbox.</summary>
     private static readonly string[] ReasonsWithoutAnIndex = { "notInTheIndex", "leftOutOfWindowsSearch" };
 
-    /// <summary><see cref="MailService.Search"/>, asked again while the index takes in what has just changed.</summary>
+    /// <summary><see cref="MailService.Search"/>, asked again while time is what helps.</summary>
     internal static SearchOutcome SearchWhenReady(this MailService service, SearchRequest request)
     {
         return WhenReady(() => service.Search(request), Thread.Sleep);
     }
 
-    /// <summary>What <paramref name="ask"/> answers, asked again while it is refused with a time to ask again.</summary>
+    /// <summary>What <paramref name="ask"/> answers, asked again while it is refused and time is what helps.</summary>
     internal static T WhenReady<T>(Func<T> ask, Action<TimeSpan> wait, Action<string>? write = null)
     {
         using Question question = new(write);
@@ -45,8 +42,7 @@ internal static class LiveSearches
             }
             catch (SearchRefusedException refused)
             {
-                wait(question.WaitOrFail(
-                    refused.Refusal.Reason, refused.Refusal.AskAgainInSeconds, refused.Message, refused.Refusal.Mails?.Select(m => m.Subject)));
+                wait(question.WaitOrFail(refused.Refusal.Reason, refused.Message, refused.Refusal.Mails?.Select(m => m.Subject)));
             }
         }
     }
@@ -63,12 +59,11 @@ internal static class LiveSearches
                 return answer;
             }
 
-            int? again = refused.TryGetProperty("askAgainInSeconds", out JsonElement seconds) ? seconds.GetInt32() : null;
             IEnumerable<string?>? subjects = refused.TryGetProperty("mails", out JsonElement mails)
                 ? mails.EnumerateArray().Select(m => m.TryGetProperty("subject", out JsonElement subject) ? subject.GetString() : null)
                 : null;
             await Task.Delay(question.WaitOrFail(
-                refused.GetProperty("reason").GetString()!, again, answer.GetProperty("error").GetProperty("message").GetString()!, subjects));
+                refused.GetProperty("reason").GetString()!, answer.GetProperty("error").GetProperty("message").GetString()!, subjects));
         }
     }
 
@@ -145,10 +140,10 @@ internal static class LiveSearches
         }
 
         /// <summary>How long to wait after this refusal, or the end of the test where asking again does not help.</summary>
-        internal TimeSpan WaitOrFail(string reason, int? againInSeconds, string refusal, IEnumerable<string?>? subjects)
+        internal TimeSpan WaitOrFail(string reason, string refusal, IEnumerable<string?>? subjects)
         {
-            bool last = againInSeconds == null || _refusals.Count + 1 >= MostAsks;
-            double seconds = last ? 0 : Math.Min(againInSeconds!.Value, LongestWaitSeconds);
+            bool last = !refusal.Contains(SearchRefusalTexts.Later, StringComparison.Ordinal) || _refusals.Count + 1 >= MostAsks;
+            double seconds = last ? 0 : SecondsBetween;
             _refusals.Add((reason, seconds));
             if (last)
             {

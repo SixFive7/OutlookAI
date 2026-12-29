@@ -398,13 +398,14 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Statement for the staleness probe: newest indexed DateReceived, optionally scoped.
+        /// Statement for the staleness probe: newest indexed DateReceived, optionally scoped. Up to <paramref name="nowUtc"/>: new mail is
+        /// read from Outlook from that moment on, so that one mail with a date to come would have none read any more.
         /// </summary>
-        public static string BuildNewestReceivedProbe(string? scope)
+        public static string BuildNewestReceivedProbe(string? scope, DateTime nowUtc)
         {
             string where = scope != null ? "SCOPE='" + ValidateScope(scope) + "' AND " : string.Empty;
             return "SELECT TOP 1 System.Message.DateReceived FROM SystemIndex WHERE " + where
-                + "System.Kind='email' ORDER BY System.Message.DateReceived DESC";
+                + "System.Kind='email' AND " + DateReceivedColumn + " < '" + DaslDateLiteral.FormatUtc(nowUtc) + "' ORDER BY System.Message.DateReceived DESC";
         }
 
         /// <summary>

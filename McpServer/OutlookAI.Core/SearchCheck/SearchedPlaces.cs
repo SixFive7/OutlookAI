@@ -10,7 +10,7 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>
     /// Which entries of the index may be hits of a search: those of the mailboxes that were compared with Outlook, from the
     /// very place in the index that was counted. Left out are index stores no open mailbox owns, mailboxes the user left out,
-    /// <see cref="NotSearchableFolder"/>, Outlook's own "Sync Issues", folders that are gone or empty in Outlook, the entries of mail
+    /// Outlook's own "Sync Issues", folders that are gone or empty in Outlook, the entries of mail
     /// that is gone, the Outbox, and Drafts where the new-mail check read it whole, but for the drafts the index was shown to hold as they are. The index can
     /// name a folder in its address in a way the count does not know; such an entry stays, because a mail must not be dropped without a
     /// word. Pure.
@@ -77,17 +77,20 @@ namespace OutlookAI.Core.SearchCheck
                 return true;
             }
 
-            // A mail that stands in no folder, at the very top of its mailbox, was not counted, so nothing is known against it.
+            // A mail that stands in no folder, at the very top of its mailbox, was not counted, so nothing is known against it. Windows
+            // Search also keeps blank entries there, some 60 for a shared mailbox (seen 2026-12-29), and those are no mail.
             string path = FolderScopeResolver.JoinNames(hit.FolderSegments);
             List<Place> here = _places
                 .Where(p => string.Equals(p.Mailbox.IndexStore!.StorePrefix, hit.StorePrefix, StringComparison.OrdinalIgnoreCase)
                     && SearchCompleteness.BelongsTo(p.Mailbox, path))
                 .ToList();
-            return here.Any(p => path.Length == 0
-                || string.Equals(path, p.Mailbox.FiledAs, StringComparison.OrdinalIgnoreCase)
+            return here.Any(p => ((path.Length == 0 || string.Equals(path, p.Mailbox.FiledAs, StringComparison.OrdinalIgnoreCase)) && !IsBlank(hit))
                 || (p.Searched.Contains(path) && (!_everywhere || !p.NotForMail.Contains(path) || hit.Kinds.Any(IndexRowFilter.UnscopedKinds.Contains)))
                 || (!p.InIndex.ContainsKey(path) && !p.Mailbox.LeavesOut(path)));
         }
+
+        private static bool IsBlank(IndexHit hit) => !hit.IsAttachmentHit && hit.DateReceivedUtc == null
+            && string.IsNullOrEmpty(hit.Subject) && string.IsNullOrEmpty(hit.FromName) && string.IsNullOrEmpty(hit.FromAddress);
 
         private sealed class Place
         {

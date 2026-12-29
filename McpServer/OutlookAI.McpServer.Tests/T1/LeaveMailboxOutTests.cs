@@ -144,7 +144,7 @@ public sealed class LeaveMailboxOutTests
         switch (wrong)
         {
             case "an unreadable mail":
-                later = DifferenceWatch.AnnouncementTime;
+                world.StaysOut(service);
                 break;
             case "a mail Windows Search is still to take in":
                 world.Windows = Working();
@@ -297,12 +297,12 @@ public sealed class LeaveMailboxOutTests
     }
 
     [Fact]
-    public void ARefusal_SaysWhatIsWrong_AndWhenToAskAgain()
+    public void ARefusal_SaysWhatIsWrong_AndThatTimeHelps()
     {
         using MailService service = Scene("not in the index, Windows Search works", out _, out Mailbox mailbox);
         Assert.Equal(
             "'Archive' was not left out of searches: that is only for a mailbox that neither time nor a repair helps. 'Archive' holds mail on "
-            + "this PC, and Windows Search has not taken it into the index yet. Search again in 5 minutes.",
+            + "this PC, and Windows Search has not taken it into the index yet. Search again later.",
             Refused(service, Asked(mailbox)).Message);
     }
 
@@ -326,8 +326,7 @@ public sealed class LeaveMailboxOutTests
 
         // One more mail that cannot be read: the user said yes to a mailbox with one.
         world.Put(mailbox["Inbox"], "Another damaged offer", Noon.AddDays(-8));
-        service.CheckSearch();
-        world.Now += DifferenceWatch.AnnouncementTime;
+        world.StaysOut(service);
         HeldBack(service, Offered());
         Assert.Empty(service.LeftOut.Read());
 

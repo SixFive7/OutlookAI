@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 using Microsoft.Office.Tools;
 using Office = Microsoft.Office.Core;
 using Outlook = Microsoft.Office.Interop.Outlook;
@@ -58,7 +59,9 @@ namespace OutlookAI
 
         public void OnOpenSettings(Office.IRibbonControl control)
         {
-            TaskPane.SettingsDialog.ShowSettings();
+            string problem = TaskPane.SettingsDialog.ShowSettings();
+            if (problem != null)
+                MessageBox.Show(problem, "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         private static string GetResourceText(string resourceName)

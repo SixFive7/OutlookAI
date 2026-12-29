@@ -39,20 +39,25 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>How many of its mails a search would miss, over all its folders and without the entries of mail that is gone.</summary>
         internal long MailsMissing { get; set; }
 
+        /// <summary>How many mails a search would miss in <see cref="MailboxVerdict.SetAside"/>. They are not among <see cref="MailsMissing"/>.</summary>
+        internal long MissingSetAside { get; set; }
+
         /// <summary>How many of those stand in <see cref="Folder"/>.</summary>
         internal long FolderMissing { get; set; }
-
-        /// <summary>How long its two numbers have stood apart, without the entries of mail that is gone, while Windows Search was idle.</summary>
-        internal TimeSpan FolderStood { get; set; }
 
         /// <summary>The folders whose numbers do not come out, by Outlook's id.</summary>
         internal IReadOnlyCollection<string> FoldersNotComplete { get; set; } = Array.Empty<string>();
 
         /// <summary>
-        /// When <see cref="Folder"/> is being looked at mail by mail beside the search: in how many seconds that is done, as far
-        /// as is known. Null otherwise.
+        /// When <see cref="Folder"/> is being looked at mail by mail beside the search: that look. Null otherwise.
         /// </summary>
-        internal int? LookedAtInSeconds { get; set; }
+        internal LookUnderWay? LookedAt { get; set; }
+
+        /// <summary>
+        /// When Windows Search was asked to read the mails missing in <see cref="Folder"/> again: in how many seconds the time it has for
+        /// that is over. Null otherwise.
+        /// </summary>
+        internal int? ReadAgainInSeconds { get; set; }
 
         /// <summary>Whether it can answer.</summary>
         internal bool CanAnswer => Remedy == null;

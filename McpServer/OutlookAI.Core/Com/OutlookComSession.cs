@@ -3005,7 +3005,7 @@ namespace OutlookAI.Core.Com
         /// Mutable counters a sweep collects so the caller can report partial coverage
         /// instead of implying complete coverage (section-12 no-silent-caps discipline).
         /// </summary>
-        private sealed class SweepTally
+        internal sealed class SweepTally
         {
             private readonly Stopwatch _clock = Stopwatch.StartNew();
             private readonly int _timeBudgetMs;
@@ -3128,7 +3128,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>Why a single-folder sweep stopped.</summary>
-        private enum SweepOutcome
+        internal enum SweepOutcome
         {
             /// <summary>Every item in the window was collected.</summary>
             Complete = 0,
@@ -3234,7 +3234,7 @@ namespace OutlookAI.Core.Com
             ref int skipped,
             SweepTally tally)
         {
-            // The mail Windows Search cannot read is left out of searches, by its place, and so is it here.
+            // Of this folder a search says how many mails the index lacks. A mail that was read in part here would make it refuse.
             if (SearchCheck.NotSearchableFolder.Holds(hitFolderPath))
             {
                 return;
