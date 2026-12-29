@@ -195,7 +195,7 @@ everything except publishing; `-Execute` publishes. In order, it:
 8. builds through `Testbed/host/Publish-AddInPayload.ps1 -ReleaseSigningThumbprint` - so the Q81
    guards hold for a release too - with the MCP server, RegisterAI and the VSTO runtime in the
    installer; it refuses a program file of another maker that `THIRD-PARTY-NOTICES.txt` does not
-   name (Q218 (a));
+   name (Q218 (a)), or names at another version;
 9. signs the installer by thumbprint with an RFC 3161 timestamp, reads the signature back, and
    refuses an installer over the updater's 50 MB cap;
 10. runs the whole non-live suite and every self-test of HEAD on the build VM - anything but exit 0
