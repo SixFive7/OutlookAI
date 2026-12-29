@@ -749,7 +749,8 @@ published under the MIT License and stay under it.
   account shows the test account's mailbox as somebody else's (Q109). Two runs of the live runner use that. The
   first, `-SharedMailboxSeeds`, puts eight tagged mails in the test account and leaves them for the second. The
   second, `-SharedMailboxName`, makes the second profile, signs the real mailbox in on it, sets that account's two
-  default signatures, and runs the six tests that need a delegate mailbox with a measurement of what Outlook puts
+  default signatures and OutlookAI's "Keep shared mailboxes fully cached", without which a search of that mailbox
+  refuses, and runs the six tests that need a delegate mailbox with a measurement of what Outlook puts
   in a new mail, a reply and a forward there and what OutlookAI decides for the same mail. Nothing is written in either
   mailbox in that run: its settings refuse every write, each compose window is closed unsaved within seconds, and
   the drafts of both mailboxes are counted before and after. The next run in the first profile removes the eight
