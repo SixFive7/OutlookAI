@@ -644,10 +644,10 @@ namespace OutlookAI.Core.Com
                     formatted);
             }
 
-            /// <summary>The hash of notes that have formatting; null for plain ones and for none.</summary>
+            /// <summary>The hash of notes that have formatting, which RTF says in ASCII alone; null for plain ones and for none.</summary>
             private static string? HashOfFormatting(byte[]? notes)
             {
-                return notes != null && SignatureRtf.HasFormatting(Encoding.GetEncoding("iso-8859-1").GetString(notes)) ? Hex.Sha256Lower(notes) : null;
+                return notes != null && SignatureRtf.HasFormatting(Encoding.ASCII.GetString(notes)) ? Hex.Sha256Lower(notes) : null;
             }
 
             private static void Keep(Dictionary<string, string> values, string name, string? text)
