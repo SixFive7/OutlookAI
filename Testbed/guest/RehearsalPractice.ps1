@@ -776,6 +776,7 @@ function Invoke-BusyRound([string] $What, [string] $Label, [scriptblock] $CloseB
     }
     $script:facts["round-$Label"] = [ordered]@{ windows = $windows; said = $r.Said; helped = $r.Helped }
     Add-Check "$What`: setup ends well, with what it asked for done" ($r.Ended -and $r.ExitCode -eq 0) "Outlook had $windows; it asked a person to close something: $($r.Helped); $($r.Text)"
+    Add-Check "$What`: its page says that this Outlook goes on without it until it is opened again" (($r.Said -join ' ') -match 'Outlook is open\. Close it and open it again afterwards') "asked to close something: $($r.Helped)"
     Add-WholeCheck "$What`: OutlookAI is whole" $config.candidateVersion
     return $r
 }
@@ -790,8 +791,8 @@ function Close-EveryOutlookWindow {
         [void](Wait-Until 15 { @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0 -or (Get-ExplorerWindow) })
     }
 }
-# After a round: an Outlook that setup left open goes on with OutlookAI in it; then it is closed, a setup that its updater
-# had waiting is let done, and the next Outlook has the new version.
+# After a round: an Outlook that setup left open goes on with OutlookAI in it; then it is closed, the installer its updater
+# had waiting has nothing to do any more, and the next Outlook has the new version.
 function Complete-BusyRound([string] $What) {
     foreach ($w in @(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Title -and $_.Class -ne 'rctrl_renwnd32' })) { [OaiRehearsalDesk]::Close($w.Handle); Start-Sleep -Seconds 1 }
     if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0) {
@@ -804,7 +805,7 @@ function Complete-BusyRound([string] $What) {
     Add-Check "$What`: Outlook ends" (Wait-Until 60 { @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0 }) (Get-OutlookWindows)
     $again = Wait-Until 20 { @(Get-SetupProcesses).Count -gt 0 }
     if ($again) { [void](Wait-Until 240 { @(Get-SetupProcesses).Count -eq 0 }) }
-    Note "a setup of the updater's own once Outlook was closed: $([bool]$again)"
+    Add-Check "$What`: the updater does not install the same version once more" (-not $again) "a setup started: $([bool]$again)"
     $o = Start-OutlookAsAPerson -AnswerTrust
     $mail = $null
     if ($o.Window) { $mail = Open-NewMail }
