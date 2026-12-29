@@ -3840,6 +3840,19 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A web picture in the mail you answer or forward stays the link it was.**
+  The mail server puts linked pictures into a draft as pictures, because a signature's picture would
+  otherwise stay a link to a file on your PC. It did that in the whole mail, so where Outlook shows
+  web pictures, those of the quoted mail became part of your mail too, and it grew with each of them.
+  Now only what stands above the quoted mail is put in. v3.1.0.325 has the same fault, read in its code.
+  Fetching a web picture tells its sender that his mail was opened, so on a test machine the requests
+  to a web server of its own were counted, on 2026-12-29. With Outlook as it comes, which does not
+  fetch such pictures, OutlookAI's replies, forwards and changes to them fetched none, and neither did
+  "Edit draft" when it gave Claude the draft's pictures. With Outlook set to fetch them, it does so
+  itself each time a reply is made or opened, also one that OutlookAI makes, and nothing OutlookAI does
+  with the pictures adds a request. A web picture in your signature, or in your own text in a draft
+  that the mail server changes, is fetched and put into the mail, so that who gets it sees it.
+
 - 🐛 **With two mailboxes of one name, a reply and a sent draft use the account of their own mailbox.**
   The account that a reply is written from, whose signature a draft gets and that `send` sends from
   is the one that delivers into the mail's mailbox. It was the first account whose mailbox had the
