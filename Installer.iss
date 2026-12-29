@@ -199,7 +199,7 @@ Type: filesandordirs; Name: "{localappdata}\OutlookAI\contacts"
 ; What a setup that was ended by force left: the version it was replacing, and what was on its way out (NewAppFolder).
 Type: filesandordirs; Name: "{app}.previous"
 Type: filesandordirs; Name: "{app}.unwanted"
-; The copy of itself that a setup left for the updater, or for the next sign-in.
+; The copy of itself that a refused update left for the updater.
 Type: files; Name: "{app}.update.exe"
 
 [UninstallRun]
@@ -893,26 +893,26 @@ end;
 // {app}.previous is there while an update is at work, and it is whole. {app} is whole once its last file is there, the mail
 // server's program. {app}.unwanted holds what nobody needs any more; it goes whenever setup or the uninstaller sees it.
 //
-// A SETUP THAT IS ENDED BY FORCE - a power cut, Task Manager - IS RUN AGAIN BY WINDOWS AT THE USER'S NEXT SIGN-IN. OutlookAI
-// itself cannot see to that: the updater is in the add-in, and Outlook cannot load half an add-in. So before its first change
-// setup puts a copy of itself at {app}.update.exe and names it in RunOnce, whose commands Windows runs once each; both go
-// when setup ends in any other way. Only the user can write to the two, and Windows starts nothing, without a word, when the
-// file is gone.
+// ONLY A SETUP ENDED BY FORCE IN THE SECONDS OF THE COPYING - a power cut, Task Manager - leaves {app} half laid down. Outlook
+// then shows no OutlookAI and nothing says why, until the person runs the installer again, which finishes it (README.md,
+// "Troubleshooting"). From the rename to the registration in Outlook took 0.6 to 2.3 seconds in the twelve setups measured on
+// the test machines on 2026-12-28 and 29. Everything slow comes after that, and Windows does not shut down while setup runs
+// unless the person tells it to. On 2026-12-29 setup had Windows run it again at the next sign-in for this, through RunOnce.
+// That went the same day: it brought more ways to go wrong than it closed.
 //
-// A SILENT UPDATE THAT IS REFUSED LEAVES ITS COPY THERE, for the updater, which then downloads nothing
+// The slow steps stay last. Before the rename, an Outlook that is opened again while the runtime downloads would hold the
+// folder, and the update would not take place.
+//
+// A SILENT UPDATE THAT IS REFUSED LEAVES A COPY OF ITSELF AT {app}.update.exe, for the updater, which then downloads nothing
 // (McpServer/OutlookAI.Core/AddIn/UpdateInstaller.cs). The copy also tells the next one that this is not the first time:
 // that one says what is in its way.
 const
   AtNextSignIn = 'Software\Microsoft\Windows\CurrentVersion\RunOnce';
   AtNextSignInName = 'OutlookAI leftovers';
-  AtNextSignInSetup = 'OutlookAI setup';
   AddInKey = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI';
   AddInIsOn = 3;
 
 var
-  IsAtWork: Boolean;
-  WasRefusedBefore: Boolean;
-  IsRefused: Boolean;
   PreviousIsAside: Boolean;
   LoadBehaviorBefore: Cardinal;
 
@@ -927,11 +927,12 @@ external 'RmGetList@{#RestartManagerDll} stdcall setuponly delayload';
 function RmEndSession(Session: DWORD): DWORD;
 external 'RmEndSession@{#RestartManagerDll} stdcall setuponly delayload';
 
-function RegFlushKey(RootKey: Integer): Integer;
-external 'RegFlushKey@{#RegistryFunctionsDll} stdcall setuponly delayload';
-#define KernelDll "kernel32.dll"
-function FlushFileBuffers(FileHandle: THandle): Boolean;
-external 'FlushFileBuffers@{#KernelDll} stdcall setuponly delayload';
+// A message that ends by itself. Windows has it in every version since XP, without documenting it.
+#define UserDll "user32.dll"
+#define MB_ICONINFORMATION "$40"
+#define MB_SETFOREGROUND "$10000"
+function MessageBoxTimeout(Owner: HWND; Text, Caption: String; Kind: UINT; Language: Word; Milliseconds: DWORD): Integer;
+external 'MessageBoxTimeoutW@{#UserDll} stdcall setuponly delayload';
 
 function PreviousFolder: String;
 begin
@@ -972,70 +973,9 @@ begin
       Log(UnwantedFolder + ' stays, and can be deleted once Outlook is closed.');
 end;
 
-function OwnCopy: String;
+function RefusedCopy: String;
 begin
   Result := ExpandConstant('{app}.update.exe');
-end;
-
-function RunsFromOwnCopy: Boolean;
-begin
-  Result := CompareText(ExpandConstant('{srcexe}'), OwnCopy) = 0;
-end;
-
-procedure CancelNextSignIn;
-begin
-  RegDeleteValue(HKCU, AtNextSignIn, AtNextSignInSetup);
-end;
-
-// Out of Windows' memory onto the disk. A virus scanner can have a new file to itself for a moment; then it is written a
-// little later, as any file is.
-procedure WriteThrough(const FileName: String);
-begin
-  try
-    with TFileStream.Create(FileName, fmOpenReadWrite or fmShareDenyNone) do
-    try
-      FlushFileBuffers(Handle);
-    finally
-      Free;
-    end;
-  except
-    Log(GetExceptionMessage);
-  end;
-end;
-
-// Before the first change. The copy, because a downloads folder is emptied, a USB stick is taken along, and the updater
-// deletes its file. Both are written through to the disk, or a power cut a second later could leave half of them. Without
-// /NOCLOSEAPPLICATIONS Windows would close an Outlook that opened at the same sign-in.
-procedure FinishAtNextSignIn;
-begin
-  WasRefusedBefore := FileExists(OwnCopy) and not RunsFromOwnCopy;
-  IsAtWork := True;
-  CancelNextSignIn;
-  if RunsFromOwnCopy or CopyFile(ExpandConstant('{srcexe}'), OwnCopy, False) then
-  begin
-    WriteThrough(OwnCopy);
-    RegWriteStringValue(HKCU, AtNextSignIn, AtNextSignInSetup, '"' + OwnCopy + '" /SILENT /NORESTART /NOCLOSEAPPLICATIONS');
-    RegFlushKey(HKCU);
-  end
-  else
-    Log('This setup could not copy itself to ' + OwnCopy + '. Ended by force, it is not run again by itself.');
-end;
-
-// This setup is done, or has given up and left everything as it was. After a sign-in the copy is the program that runs, which
-// Windows deletes only once it has ended: a hidden command waits for that.
-procedure NothingLeftToFinish;
-var
-  ResultCode: Integer;
-begin
-  IsAtWork := False;
-  CancelNextSignIn;
-  if RunsFromOwnCopy then
-    Exec('powershell.exe',
-      '-NoProfile -ExecutionPolicy Bypass -Command "$f = ' + ForPowerShell(OwnCopy) + '; '
-      + 'for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $f); $i++) { Start-Sleep -Seconds 1; Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue }"',
-      '', SW_HIDE, ewNoWait, ResultCode)
-  else
-    DeleteFile(OwnCopy);
 end;
 
 // What to do about a program that has OutlookAI's files open, for the two messages that ask for it.
@@ -1094,6 +1034,21 @@ begin
       'An AI app that runs as administrator keeps them open too, and so does a window that shows a folder of ' + ExpandConstant('{app}') + '.';
 end;
 
+// Nobody may be at the PC when an update by itself asks, and until setup ends OutlookAI opens no Outlook for an AI app. So that
+// message ends by itself, with the answer Cancel gives.
+function RetryIsWanted: Boolean;
+var
+  Text: String;
+begin
+  Text := 'OutlookAI cannot be updated yet. ' + InUseText + #13#10 + #13#10;
+  if not WizardSilent then
+    Result := MsgBox(Text + 'Cancel ends this update, and OutlookAI stays as it was.', mbInformation, MB_RETRYCANCEL) = IDRETRY
+  else
+    Result := (Pos('/SUPPRESSMSGBOXES', Uppercase(GetCmdTail)) = 0) and
+      (MessageBoxTimeout(WizardForm.Handle, Text + 'Cancel ends this update, and OutlookAI stays as it was. Without an answer it ends by itself after five minutes.',
+        WizardForm.Caption, {#MB_ICONINFORMATION} or MB_RETRYCANCEL or {#MB_SETFOREGROUND}, 0, 5 * 60 * 1000) = IDRETRY);
+end;
+
 // Ten seconds, because an Outlook that was just closed, or Windows' virus scanner, lets go of a file a little later. A mail
 // server that an AI app started after setup stopped the others is stopped too.
 function MoveFolder(const Source, Target: String): Boolean;
@@ -1115,14 +1070,39 @@ begin
   Log(Source + ' cannot be renamed: a program runs from it, has a file in it open, or works in it.');
 end;
 
+// What Target has no namesake of goes there. The uninstaller's own files stay where they are: it may be running.
+procedure MoveAcross(const Source, Target: String);
+var
+  Found: TFindRec;
+begin
+  ForceDirectories(Target);
+  if FindFirst(Source + '\*', Found) then
+  try
+    repeat
+      if (Found.Name <> '.') and (Found.Name <> '..') and (Pos('unins0', Found.Name) <> 1) and RenameFile(Source + '\' + Found.Name, Target + '\' + Found.Name) then
+        Log('Moved from ' + Source + ' to ' + Target + ': ' + Found.Name);
+    until not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+end;
+
+function IsWhole(const App: String): Boolean;
+begin
+  Result := FileExists(App + '\McpServer\OutlookAI.McpServer.exe');
+end;
+
 // {app}.previous is there when the setup before this one was ended by force, or could not get rid of it. With {app} whole it
 // is the older of two versions, and goes; otherwise it is the one that is whole, and stays until this setup is done.
 function SetAside(const App: String): Boolean;
 begin
   if not DirExists(PreviousFolder) then
     Result := MoveFolder(App, PreviousFolder)
-  else if FileExists(App + '\McpServer\OutlookAI.McpServer.exe') then
-    Result := MoveFolder(PreviousFolder, UnwantedPlace) and MoveFolder(App, PreviousFolder)
+  else if IsWhole(App) then
+  begin
+    MoveAcross(PreviousFolder, App);
+    Result := MoveFolder(PreviousFolder, UnwantedPlace) and MoveFolder(App, PreviousFolder);
+  end
   else
   begin
     Log('The setup before this one was ended half-way. ' + PreviousFolder + ' holds the version from before it, and stays until this setup is done.');
@@ -1136,9 +1116,9 @@ end;
 function NewAppFolder(App: String): String;
 var
   Found: TFindRec;
+  WasRefusedBefore: Boolean;
 begin
   Result := App;
-  FinishAtNextSignIn;
   DeleteUnwanted;
   if not RegQueryDWordValue(HKCU, AddInKey, 'LoadBehavior', LoadBehaviorBefore) or DirExists(PreviousFolder) then
     LoadBehaviorBefore := AddInIsOn;
@@ -1147,16 +1127,18 @@ begin
   if not RemoveDir(App) then
     while not SetAside(App) do
     begin
-      IsRefused := WizardSilent;
-      if WizardSilent and not WasRefusedBefore then
+      if WizardSilent then
       begin
-        Log('So this update does not start, and OutlookAI stays as it was.');
-        Abort;
+        WasRefusedBefore := FileExists(RefusedCopy);
+        CopyFile(ExpandConstant('{srcexe}'), RefusedCopy, False);
+        if not WasRefusedBefore then
+        begin
+          Log('So this update does not start, and OutlookAI stays as it was.');
+          Abort;
+        end;
       end;
-      if SuppressibleMsgBox('OutlookAI cannot be updated yet. ' + InUseText + #13#10 + #13#10 +
-          'Cancel ends this update, and OutlookAI stays as it was.', mbInformation, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then
+      if not RetryIsWanted then
         Abort;
-      IsRefused := False;
     end;
 
   PreviousIsAside := DirExists(PreviousFolder);
@@ -1179,28 +1161,23 @@ begin
   WizardForm.CancelButton.Enabled := False;
 end;
 
-// The new version is complete. What stood in the folder and has no namesake in the new version goes back into it: a file of
-// the person's own, which setup never deleted, and a file only an earlier version had, which the uninstaller still knows.
+// The new version is complete, so an installer that a refused update left goes too. What stood in the folder and has no
+// namesake in the new version goes back into it: a file of the person's own, which setup never deleted, and a file only an
+// earlier version had, which the uninstaller still knows.
 procedure DropPreviousVersion;
 var
   Old: String;
-  Found: TFindRec;
 begin
+  DeleteFile(RefusedCopy);
   if not PreviousIsAside then
     exit;
   PreviousIsAside := False;
   Old := UnwantedPlace;
   if not MoveFolder(PreviousFolder, Old) then
     exit;
-  if FindFirst(Old + '\*', Found) then
-  try
-    repeat
-      if (Found.Name <> '.') and (Found.Name <> '..') and RenameFile(Old + '\' + Found.Name, ExpandConstant('{app}\') + Found.Name) then
-        Log('Not part of this version, and kept: ' + Found.Name);
-    until not FindNext(Found);
-  finally
-    FindClose(Found);
-  end;
+  // What a first install that was ended by force was writing at that moment.
+  DelTree(Old + '\is-*.tmp', False, True, False);
+  MoveAcross(Old, ExpandConstant('{app}'));
   DeleteUnwanted;
 end;
 
@@ -1223,8 +1200,14 @@ begin
   end;
 end;
 
+function IsProgram(const FileName: String): Boolean;
+begin
+  Result := (CompareText(ExtractFileExt(FileName), '.dll') = 0) or (CompareText(ExtractFileExt(FileName), '.exe') = 0);
+end;
+
 // Windows does not delete a file that a program has loaded or runs from, and it does let the file be moved. So what is still
-// in use leaves the folder, for the one of what nobody needs any more.
+// in use leaves the folder, for the one of what nobody needs any more. Only programs: a document that is open there is
+// somebody's own.
 procedure MoveHeldFiles(const Folder: String);
 var
   Found: TFindRec;
@@ -1239,7 +1222,7 @@ begin
         if (Found.Name <> '.') and (Found.Name <> '..') then
           MoveHeldFiles(Path);
       end
-      else if IsHeld(Path) and RenameFile(Path, UnwantedPlace) then
+      else if IsProgram(Found.Name) and IsHeld(Path) and RenameFile(Path, UnwantedPlace) then
         Log('In use, and moved to ' + UnwantedFolder + ': ' + Path);
     until not FindNext(Found);
   finally
@@ -1249,7 +1232,7 @@ end;
 
 // This setup ends without a complete version of its own. InstallDir is the first value setup writes in the registry, and Inno
 // Setup takes it away again when it undoes a setup that ended after that.
-function PreviousVersionIsBack: Boolean;
+procedure PutPreviousVersionBack;
 var
   App: String;
   Now: Cardinal;
@@ -1258,8 +1241,7 @@ begin
   App := ExpandConstant('{app}');
   MoveHeldFiles(App);
   DelTree(App, True, True, True);
-  Result := (not DirExists(App)) and MoveFolder(PreviousFolder, App) and ((not WasInstalled) or RegValueExists(HKCU, 'Software\OutlookAI', 'InstallDir'));
-  if Result then
+  if (not DirExists(App)) and MoveFolder(PreviousFolder, App) and ((not WasInstalled) or RegValueExists(HKCU, 'Software\OutlookAI', 'InstallDir')) then
   begin
     Log('This setup did not finish, and the version from before is back.');
     // As in SwitchAddInOnAgain.
@@ -1275,20 +1257,11 @@ begin
   DeleteUnwanted;
 end;
 
-// Inno Setup's last event, which every end of setup reaches but one by force. What is still half laid down here is finished
-// at the next sign-in: by this setup's command, or by that of the one before it, when this one was refused.
+// Inno Setup's last event, which every end of setup reaches but one by force.
 procedure DeinitializeSetup;
 begin
-  if not IsAtWork then
-    exit;
-  if PreviousIsAside and not PreviousVersionIsBack then
-    exit;
-  if DirExists(PreviousFolder) and not FileExists(ExpandConstant('{app}\McpServer\OutlookAI.McpServer.exe')) then
-    exit;
-  if IsRefused then
-    CancelNextSignIn
-  else
-    NothingLeftToFinish;
+  if PreviousIsAside then
+    PutPreviousVersionBack;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -1347,7 +1320,6 @@ begin
 
     // Last of all: an Outlook that opened meanwhile has found its add-in, or has not, by now.
     SwitchAddInOnAgain;
-    NothingLeftToFinish;
   end;
 end;
 
@@ -1401,6 +1373,20 @@ begin
   end;
 end;
 
+// After a setup that was ended by force, the uninstaller's list is that of the version in {app}.previous, and the person's own
+// files are there too. So that version goes back into its place, and what the setup laid down goes.
+procedure TakeBackPreviousVersion;
+var
+  App: String;
+begin
+  App := ExpandConstant('{app}');
+  if not DirExists(PreviousFolder) then
+    exit;
+  if not IsWhole(App) then
+    MoveAcross(App, UnwantedPlace);
+  MoveAcross(PreviousFolder, App);
+end;
+
 // What was in use when its turn came: by an Outlook that a silent uninstall found open or that was opened meanwhile, or by a
 // mail server that Windows does not let this uninstaller stop.
 procedure ClearUpAfterUninstall;
@@ -1430,8 +1416,7 @@ begin
     // First of all, what an uninstall broken off before this one had set aside: which AI apps are
     // switched off is in it.
     PutSettingsBack;
-    // And what a setup that was ended by force had left to do: Windows would install OutlookAI again at the next sign-in.
-    CancelNextSignIn;
+    TakeBackPreviousVersion;
     RemoveCompromisedTrustEntries;
     RemoveCompromisedCertificate;
     UnregisterFromClients;
