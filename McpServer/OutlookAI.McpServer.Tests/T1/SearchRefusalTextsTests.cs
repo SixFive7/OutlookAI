@@ -515,7 +515,11 @@ public sealed class SearchRefusalTextsTests
         SearchRefusedException cut = SearchRefusalTexts.NewMailNotRead(Mailbox, null, "Inbox", FolderId, 2);
         Reads(cut, null);
         Assert.Equal(("newMailNotRead", "a change", FolderId), (cut.Refusal.Reason, SearchWorld.WaitsFor(cut.Refusal), cut.Refusal.FolderId));
-        Assert.Contains("2 mails in 'Inbox' of 'alice@example.com' are not in the index yet", cut.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "2 mails in 'Inbox' of 'alice@example.com' are not in the index yet, and only the index can say whether they match.", cut.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "1 mail in 'alice@example.com' is not in the index yet, and only the index can say whether it matches.",
+            SearchRefusalTexts.NewMailNotRead(Mailbox, null, null, null, 1).Message, StringComparison.Ordinal);
 
         SearchRefusedException failed = SearchRefusalTexts.NewMailCheckFailed(new TimeoutException("Outlook took too long"));
         Reads(failed, null);
