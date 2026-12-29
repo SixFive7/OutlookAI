@@ -54,9 +54,6 @@ namespace OutlookAI.Core.Com
         /// <summary>What stands below the quoted mail; empty without one.</summary>
         internal string BelowQuote { get; }
 
-        /// <summary>How many drawings float beside the text of the whole document, as Word counts them.</summary>
-        internal int Floating { get; private set; }
-
         /// <summary>Reads <paramref name="document"/>, whose signature and quoted mail are marked already.</summary>
         internal static DraftAsOpened Read(object document, bool onScreen)
         {
@@ -94,7 +91,6 @@ namespace OutlookAI.Core.Com
                 quote == null ? string.Empty : TextOf(document, quote.Value.End, end))
             {
                 TextAsStored = WithoutEquations(document, textEnd, text),
-                Floating = DraftObjectScan.CountFloating(document),
             };
         }
 

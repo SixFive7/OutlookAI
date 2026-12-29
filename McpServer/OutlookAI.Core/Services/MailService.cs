@@ -3296,11 +3296,6 @@ namespace OutlookAI.Core.Services
                     return RefuseDraft("compose_surface_unavailable", operation, entryId,
                         "Outlook's editor does not show where the draft's " + part + " begins, so a new text would have taken its place. "
                         + "The draft is unchanged. It can only be changed in Outlook itself: ask the user to do it, or make a new draft.");
-                case string without when Com.ComErrorTokens.TryRead(without, Com.ComErrorTokens.DrawingsNotInEditor, out string drawings):
-                    return RefuseDraft("compose_surface_unavailable", operation, entryId,
-                        "Outlook's editor does not show what floats beside this draft's text (" + drawings + "), so this change would have "
-                        + "taken it out. The draft is unchanged. Open it with open_in_outlook and call again while its window is open: it "
-                        + "stays there.");
                 case Com.ComErrorTokens.EditNotKept:
                     return RefuseDraft("edit_not_kept", operation, entryId,
                         "The new text was written in Outlook's editor, but the saved draft, opened again, still holds what it held "

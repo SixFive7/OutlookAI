@@ -107,13 +107,6 @@ namespace OutlookAI.Core.Com
         public const string PartNotInEditor = "PartNotInEditor";
 
         /// <summary>
-        /// update_draft wrote nothing, because the stored draft has drawings beside its text that its editor does not show: a
-        /// change would have taken them out (2026-12-29). Written as <c>DrawingsNotInEditor:&lt;names&gt;</c>, the names Word
-        /// gave them, such as "Text Box 1".
-        /// </summary>
-        public const string DrawingsNotInEditor = "DrawingsNotInEditor";
-
-        /// <summary>
         /// A draft was written and saved, and reading it back showed that it is not what was asked (question 223 (a),
         /// 2026-12-28). Written as <c>DraftNotAsAsked:&lt;parts&gt;</c>, the parts being names such as "text, recipients"
         /// (<c>DraftPart</c>), never mail content. The draft exists.

@@ -104,16 +104,6 @@ namespace OutlookAI.Core.Com
                 : null;
         }
 
-        /// <summary>
-        /// The drawings that float beside the draft's own text in the stored draft, by name, when its open document does not
-        /// show as many in all; null when it does. Whatever is written there then goes without them, and so does the draft
-        /// when it is saved (runbook 4.22). In his own window a person may have taken one out. Pure.
-        /// </summary>
-        internal string? DrawingsNotShownIn(DraftAsOpened opened)
-        {
-            return opened.OnScreen || Html == null || opened.Floating >= Html.Drawings.Count ? null : string.Join(", ", Html.Drawings);
-        }
-
         /// <summary>Reads what <paramref name="item"/> holds.</summary>
         internal static DraftBefore Read(object item)
         {
