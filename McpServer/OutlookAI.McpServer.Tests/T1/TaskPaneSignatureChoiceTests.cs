@@ -109,7 +109,7 @@ public sealed class TaskPaneSignatureChoiceTests
             .Select(at => EnclosingMethod(source, at))
             .ToList();
         Assert.Equal(new[] { "ProcessAction" }, callers);
-        Assert.Matches(@"if \(bodyWritten && !selectionOnly\)\s*await ChooseSignatureAutomaticallyAsync\(signatureText, said\);", MethodText(source, "ProcessAction"));
+        Assert.Matches(@"if \(bodyWritten && !selectionOnly\)\s*await ChooseSignatureAutomaticallyAsync\(first\.Draft\.Signature, said\);", MethodText(source, "ProcessAction"));
 
         // And ReadSignatureCandidates, which reads the sending account and its signatures, serves the choice alone.
         List<string> candidateReaders = IndexesOf(source, "ReadSignatureCandidates(")

@@ -51,10 +51,15 @@ public sealed class ClaudeServiceProcessTests
         string pane = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
         Assert.Contains("withFiles = !freshDraft && ClaudeService.GiveDraftFiles;", pane, StringComparison.Ordinal);
         Assert.Equal(1, Occurrences(pane, "ClaudeService.GiveDraftFiles"));
-        Assert.Equal(2, Occurrences(pane, "ReadDraftVersion(doc, selection, withFiles ? session : null)"));
+        Assert.Equal(1, Occurrences(pane, "ReadDraftVersion(doc, selection, withFiles ? session : null)"));
+        Assert.Matches(@"if \(!withFiles\)\s*first = DraftRound\.First\(ReadDraftVersion\(doc, selection, null\), startsOver: freshDraft\);", pane);
         Assert.Equal(3, Occurrences(pane, "ReadDraftVersion("));
-        Assert.Contains("filesFor == null ? null : ReadDraftFiles(doc, filesFor)", pane, StringComparison.Ordinal);
-        Assert.Equal(1, Occurrences(pane, "session.ReadFiles("));
+        Assert.Contains("filesFor == null ? null : WithTheMail(item => filesFor.ReadFiles(doc, item))", pane, StringComparison.Ordinal);
+        Assert.Equal(1, Occurrences(pane, ".ReadFiles("));
+
+        // And what is read ahead of a request is asked for by one with files alone.
+        Assert.Equal(1, Occurrences(pane, ".ReadFilesAhead("));
+        Assert.True(pane.IndexOf("if (first == null)", StringComparison.Ordinal) < pane.IndexOf(".ReadFilesAhead(", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -75,7 +80,8 @@ public sealed class ClaudeServiceProcessTests
         Assert.True(asks >= 0 && asks < clears && clears < marks && marks < click.IndexOf("await ProcessAction(", StringComparison.Ordinal), click);
 
         string action = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task ProcessAction(", "        ", panePath));
-        Assert.Contains("first = DraftRound.First(draft, startsOver: freshDraft);", action, StringComparison.Ordinal);
+        Assert.Contains("first = DraftRound.First(ReadDraftVersion(doc, selection, null), startsOver: freshDraft);", action, StringComparison.Ordinal);
+        Assert.Contains("withFiles = !freshDraft && ", action, StringComparison.Ordinal); // so the other First, which says false, is no new draft's
         Assert.Matches(@"DraftRound\.RunAsync\(\s*first,\s*ask: round => AskForDraftAsync\(session, actionLabel, round, stop, progress\),\s*onOutlooksThread: InvokeOnUI,\s*isFree: MailIsFree,", action);
         string ask = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task<string> AskForDraftAsync(", "        ", panePath));
         Assert.Contains("ClaudeService.EditAsync(session, actionLabel, round, stop, progress, ", ask, StringComparison.Ordinal);
@@ -94,7 +100,8 @@ public sealed class ClaudeServiceProcessTests
         Assert.Equal(1, Occurrences(pane, "put: (round, answer) => PutAnswerIntoDraft("));
         Assert.Equal(2, Occurrences(pane, "PutAnswerIntoDraft("));
         Assert.Equal(2, Occurrences(pane, "WriteAnswerToDocument("));
-        Assert.Matches(@"read: \(\) =>\s*\{\s*selection\?\.ReadAgain\(doc\);\s*return ReadDraftVersion\(doc, selection, withFiles \? session : null\);\s*\}", pane);
+        Assert.Matches(@"read = \(\) =>\s*\{\s*selection\?\.ReadAgain\(doc\);\s*return ReadDraftVersion\(doc, selection, withFiles \? session : null\);\s*\};", pane);
+        Assert.Equal(1, Occurrences(pane, "read: read,"));
 
         // Whether an answer can go in at all is asked before the AI is, and a new draft is written as one.
         Assert.True(pane.IndexOf("ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver: freshDraft)", StringComparison.Ordinal)
