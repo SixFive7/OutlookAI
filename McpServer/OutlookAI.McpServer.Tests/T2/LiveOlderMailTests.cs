@@ -149,7 +149,10 @@ public sealed class LiveOlderMailTests
             {
                 AskedSearch asked = Ask(service, a => a.Answer != null && !SaysMailIsMissing(a));
                 Assert.True(asked.Answer != null && !SaysMailIsMissing(asked), "a search still says that mail is missing once the older mail is here: " + asked.Describe());
-                Assert.Equal(Mails, asked.Answer!.Hits.Count);
+
+                // Beside them the marker finds each mail's copy among the sent mails, and the attachments, which are hits of their own.
+                Say("the hits: " + ByPlace(asked.Answer!));
+                Assert.Equal(Mails, asked.Answer!.Hits.Count(h => !h.IsAttachmentHit && h.ReceivedUtc < DateTime.UtcNow.AddDays(-5)));
             });
         }
         finally
@@ -173,13 +176,19 @@ public sealed class LiveOlderMailTests
         {
             AskedSearch asked = Ask(service, _ => true);
             int here = InboxOf(Hub);
-            Say("with " + here + " of " + Mails + " older mails here: " + (asked.Answer?.NotOnThisPc ?? asked.Reason ?? "answered without a word about the server"));
+            Say("with " + here + " of " + Mails + " older mails here: " + (asked.Answer?.NotOnThisPc ?? asked.Reason ?? "answered without a word about the server")
+                + (asked.Answer == null ? string.Empty : " The hits: " + ByPlace(asked.Answer)));
             Assert.True(here == Mails || SaysMailIsMissing(asked), "a search answered as if all mail were here: " + asked.Describe());
             seen++;
         }
 
         Say(seen == 0 ? "NOT SHOWN: a search while older mail was still on the server alone. It was here before the first one." : seen + " search(es) while older mail was on the server alone");
     }
+
+    /// <summary>How many hits there are in each folder, by what they are and what found them.</summary>
+    private static string ByPlace(SearchOutcome answer) => string.Join(", ", answer.Hits
+        .GroupBy(h => (h.IsAttachmentHit ? "attachment" : h.ItemClass ?? "mail") + " in " + h.Folder + " from " + h.Source + (h.ReceivedUtc < DateTime.UtcNow.AddDays(-5) ? ", older" : string.Empty))
+        .Select(g => g.Count() + " " + g.Key));
 
     /// <summary>Whether it was refused, or its answer says that mail is on the server alone or may be.</summary>
     private bool SaysMailIsMissing(AskedSearch asked) => asked.Refused != null || asked.Answer!.NotOnThisPc != null

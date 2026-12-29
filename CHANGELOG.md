@@ -696,7 +696,8 @@ published under the MIT License and stay under it.
   dates them back ten to three hundred days, lets Outlook drop them under the shortest period, sets
   the account to keep everything and restarts Outlook. It writes down how long the mails take to
   come and what the folder counts show meanwhile, here and on the server, then puts the old period
-  back and removes its mails.
+  back and removes its mails. Without a restart nothing came in two minutes. After it all twelve
+  were there within three minutes, and until then every search said how many mails it did not cover.
 
 - ✅ **Two live tests check what only a real Outlook shows: a replaced attachment, a stopped sweep.**
   `update_draft` promises that attaching a file and naming one of the same name in

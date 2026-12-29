@@ -1470,8 +1470,8 @@ add-in's tests run: it is installed (E14). Before the baseline census the tripwi
 and that the automapped online entry of the same mailbox is neither watched nor a bystander
 (`T2/LiveMailboxIdentity.cs`). The runbook's §4.4a records what it found.
 
-**`T2/LiveOlderMailTests` measures what the repair `keep_all_mail` leads to** (2026-12-28, question 260; not yet
-run): after an account is set to keep all its mail and Outlook was restarted, does the older mail come, how long does
+**`T2/LiveOlderMailTests` measures what the repair `keep_all_mail` leads to** (question 260; on 2026-12-29 all twelve
+mails were here within three minutes of the restart, and none before it): after an account is set to keep all its mail and Outlook was restarted, does the older mail come, how long does
 that take, and what do Outlook's folder counts show meanwhile. The test account keeps no mail, so the test sends itself
 twelve mails, dates them back ten to three hundred days, has Outlook drop them from the PC by the shortest period, and
 then writes "All", as the repair does and by the same writer. It asks the server itself what is there, because the
