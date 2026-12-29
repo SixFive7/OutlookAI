@@ -62,9 +62,14 @@
                        and an install after that
       BrokenUninstall  an uninstall ended half-way, made good by the next setup
       FreshInstall     the candidate on a PC that never had OutlookAI and has no AI app, and its uninstall
+      AbortedUpdate    an update that finds a file in use and is taken up again at the next start of Outlook, a
+                       setup that is cancelled and one that is ended by force while it writes its files, and an
+                       uninstall while Outlook is open
       RuntimeRefused   the update while Microsoft's .NET runtime cannot be had, and what the next start does
       RuntimeStalls    the update while that download stops half-way: as long as setup's own limit
       PaneOnly         only when it is named here: the pane of the candidate at each scale, about five minutes
+      NoCertificate    only when it is named here: what Outlook does with an OutlookAI whose certificate could not
+                       be installed
 
 .PARAMETER Execute
     Without it the script checks and gathers, says what it would do and touches no guest.
@@ -102,10 +107,13 @@ $AllCases = [ordered]@{
     Update          = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain'); Runtime = 'served'; Apps = $true }
     BrokenUninstall = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'BrokenUninstall'); Runtime = 'served'; Apps = $true }
     FreshInstall    = @{ Phases = @('Prepare', 'FreshInstall'); Runtime = 'served'; Apps = $false }
+    AbortedUpdate   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'HeldUpdate', 'Update', 'AbortedSetup', 'OpenUninstall'); Runtime = 'served'; Apps = $true }
     RuntimeRefused  = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'RuntimeLater'); Runtime = 'refused'; Apps = $true }
     RuntimeStalls   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'UpdateStalls', 'RuntimeLater'); Runtime = 'stalls'; Apps = $true }
     # Runs only when -Cases names it: the pane alone, for a repair of it. The case Update has all of it.
     PaneOnly        = @{ Phases = @('Prepare', 'InstallCandidate', 'Scaled'); Runtime = 'served'; Apps = $true; Extra = $true }
+    # The same: what setup's message about a certificate it cannot install says of Outlook.
+    NoCertificate   = @{ Phases = @('Prepare', 'NoCertificate'); Runtime = 'served'; Apps = $false; Extra = $true }
 }
 $PhaseTimeoutSeconds = 1500
 $InstallerCapBytes = 50MB

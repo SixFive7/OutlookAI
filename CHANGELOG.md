@@ -541,9 +541,10 @@ published under the MIT License and stay under it.
   and install it once Outlook is closed; then it opens OutlookAI Settings from the Home tab, turns
   Claude Code's switch off and on, has the pane write a mail with the live pane tests' stand-in for
   Claude Code, looks at the pane at 125 and 150 % scaling and reads its error from the screen,
-  uninstalls, and installs again. Four more cases follow on the restored guest: an uninstall broken
-  off halfway, the candidate on a PC that never had OutlookAI, and an update while Microsoft's .NET
-  runtime is refused or its download hangs. The guest has no network: a server inside it answers for
+  uninstalls, and installs again. Five more cases follow on the restored guest: an uninstall broken
+  off halfway, the candidate on a PC that never had OutlookAI, an update that finds a file in use, is
+  cancelled or is ended by force, with an uninstall while Outlook is open, and an update while
+  Microsoft's .NET runtime is refused or its download hangs. The guest has no network: a server inside it answers for
   GitHub and Microsoft, with GitHub's own answer for the latest release and the candidate in its
   place, under a certificate only that guest trusts, so the installed version is unchanged. Every
   step has its checks and a picture. On 2026-12-28 v3.1.0.325 updated itself to five candidates:
@@ -3437,6 +3438,26 @@ published under the MIT License and stay under it.
   a mix of two versions. An uninstall also stops the servers that still run, and the download of the
   .NET runtime. An Outlook that starts during an uninstall no longer puts the mail server back in
   your AI apps. All of this comes from reading the code; nobody has reported it.
+
+- 🐛 **An update that stops half-way leaves the version you had, with its mail server.**
+  Setup wrote the new files over the old ones, so an update that you cancelled, or that met a file in
+  use, ended with files of two versions. It now gives the installed version's folder another name
+  before it writes its first file, and that folder goes only when the new version is complete. A setup
+  that ends earlier puts it back; one that is ended by force, by a power cut for example, is made good
+  by the next setup. Windows refuses to rename the folder while a program has OutlookAI open, so setup
+  knows that before it has changed anything: an update that installs by itself then ends without a
+  message, and the next start of Outlook fetches it again; a setup you run yourself asks you to close
+  Outlook and click Retry. While setup writes, the disk holds both versions, about 18 MB each.
+  v3.1.0.325 has the same fault.
+
+- 🐛 **The uninstaller asks you to close Outlook first, so that every program file goes.**
+  While Outlook is open Windows does not delete the add-in's files. The uninstaller took everything
+  else, said that some elements could not be removed, and left them. It now looks before its first
+  step, says that Outlook is open, and waits: Retry goes on once Outlook is closed, Cancel ends the
+  uninstall with nothing changed. It never closes Outlook itself. An uninstall without windows
+  (`/SILENT`, `/VERYSILENT`) asks nothing; what Outlook still holds goes into a folder beside
+  OutlookAI's, and Windows deletes that the next time you sign in, without an administrator.
+  v3.1.0.325 has the same fault.
 
 - 🐛 **An update no longer leaves its 48 MB installer in your temp folder.**
   Every update left the installer it had downloaded in `%TEMP%`, and another one each time Windows was

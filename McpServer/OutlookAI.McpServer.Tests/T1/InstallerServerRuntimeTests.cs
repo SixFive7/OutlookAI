@@ -103,6 +103,9 @@ public sealed class InstallerServerRuntimeTests
                 "Type: filesandordirs; Name: \"" + Own + "tmp\"",
                 "Type: dirifempty; Name: \"" + Own + "claude-work*\"",
                 "Type: files; Name: \"" + Own + OutlookSessionRegistry.FileName + "\"",
+                // What a setup that was ended by force left of its own folders (InstallerKeepsThePreviousVersionTests).
+                "Type: filesandordirs; Name: \"{app}.previous\"",
+                "Type: filesandordirs; Name: \"{app}.unwanted\"",
             },
             deletes);
     }
