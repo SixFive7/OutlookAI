@@ -634,7 +634,20 @@ public static class OaiRehearsalDesk {
         OutlookAI.Core.AddIn.NativeWindows.RECT r;
         if (OutlookAI.Core.AddIn.NativeWindows.GetWindowRect(h, out r)) { Move((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2); System.Threading.Thread.Sleep(150); }
     }
-    public static void ClickOn(IntPtr h) { PointAt(h); Press(); }
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out OutlookAI.Core.AddIn.NativeWindows.POINT p);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(OutlookAI.Core.AddIn.NativeWindows.POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint which);
+    // Another program's window can lie over this one, and the click would answer that: seen on 2026-12-29 with two setups that
+    // asked at once. So the window comes to the top first, for which a script needs the always-on-top of a moment.
+    public static void ClickOn(IntPtr h) {
+        PointAt(h);
+        OutlookAI.Core.AddIn.NativeWindows.POINT p; IntPtr window = GetAncestor(h, 2);
+        if (GetCursorPos(out p) && GetAncestor(WindowFromPoint(p), 2) != window) {
+            foreach (int place in new int[] { -1, -2 }) { OutlookAI.Core.AddIn.NativeWindows.SetWindowPos(window, (IntPtr)place, 0, 0, 0, 0, 0x13); }
+            System.Threading.Thread.Sleep(300);
+        }
+        Press();
+    }
     [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO { public int Size, Flags; public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret; public OutlookAI.Core.AddIn.NativeWindows.RECT Rect; }
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
     // The control the next key goes to.

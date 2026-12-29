@@ -41,6 +41,7 @@ public sealed class UnopenedStoreReportingTests
     // ============================================================== list_accounts
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void ListAccounts_ListsAStoreThatWouldNotOpen_WithWhatItAnswered_AndWhoseMailboxItIs()
     {
         IOutlookSession session = StandInSession.Create(

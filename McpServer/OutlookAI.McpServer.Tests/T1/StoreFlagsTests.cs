@@ -25,6 +25,7 @@ public sealed class StoreFlagsTests
         => Assert.Equal(expected, MailService.IsOnlineOnly(exchangeStoreType, isCachedExchange, inLocalIndex));
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void ASharedMailboxOfTheNameOfAnAccountsOwn_IsStillADelegate()
     {
         ComStoreDetail[] stores =
@@ -39,6 +40,7 @@ public sealed class StoreFlagsTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void AStoreOnThisPcThatTheIndexDoesNotHold_IsNotOnlineOnly_AndStillNotSearchable()
     {
         ComStoreDetail[] stores =
