@@ -290,7 +290,9 @@ published under the MIT License and stay under it.
   closes, and in the reading pane when its reply closes or the next one opens, so a late answer no
   longer reaches the wrong mail. The pane then says so: in the window the reply was popped out into,
   else when a reply is in the reading pane again. Windows ends a request too when Outlook closes or
-  crashes. None of that ended one before.
+  crashes. None of that ended one before. Stop takes no press in the first half second, or the time
+  set in Windows for a double-click: a double-click on the button that begins a request could land
+  its second click there, and end what the first had begun.
 
 - ✨ **"Draft new email" asks before it replaces a draft that holds something.**
   It starts over from your instruction and sends Claude neither the draft nor the earlier turns,
@@ -625,7 +627,8 @@ published under the MIT License and stay under it.
   improves with updates, while anything you edit stays exactly as you wrote it. Changes apply to
   your next action without restarting Outlook, and every open compose window picks them up at once.
   Closing the window with changes you did not apply asks you first. When Outlook or Windows closes it,
-  the changes are saved.
+  the changes are saved. A click in a prompt that the window's edge cuts off puts the cursor there and
+  selects nothing.
   The sidebar gives the buttons as many rows as they need. Everything in it now takes its width from
   the sidebar's own width of that moment, at any display scale and beside a scroll bar. While this
   was being built, Windows could remember a distance from before Outlook had given the sidebar its
@@ -3999,7 +4002,17 @@ published under the MIT License and stay under it.
   answers for the pane that such a click is to be dropped, and the pane now lets it through. It is
   the same for a click in the box for your instruction, after which what you typed would have gone
   into the mail. Measured on a test machine on 2026-12-29: of 24 clicks the 4 that came from another
-  program were lost, and one more in a mail that had just opened. v3.1.0.325 has the same fault.
+  program were lost, and one more in a mail that had just opened. With the repair 12 of 12 such clicks
+  counted. v3.1.0.325 has the same fault.
+
+- 🐛 **A click on a button of the AI pane counts in a low window too.**
+  When the mail's window is too low for the whole pane, the pane scrolled to the button you pressed
+  while you held the mouse down. The button then no longer stood under the pointer when you let go, so
+  nothing happened, and nothing said so. Measured on 2026-12-29: v3.1.0.325 loses a click on the middle
+  of "Edit current draft" where the pane is 290 to 305 pixels high, and the buttons above and below it
+  have heights of their own. The pane now stays as it is while you hold the mouse down, and no click is
+  lost at any height from 200 to 440 pixels. What the pane says stands under the buttons, which in such
+  a window was out of sight as well; the pane now scrolls to it.
 
 - 🐛 **A screen reader says what the AI pane says.**
   The line under the buttons says when an answer is in, what went wrong and what to do, and a screen

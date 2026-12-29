@@ -362,9 +362,12 @@ public sealed partial class LivePaneTests
             Select(draft, "two");
             _output.WriteLine("before:    " + before);
 
+            // In a window as low as a test machine's, the pane once moved the button from under the pointer at the press.
             PaneControls.SetText(prompt, "Say how many. " + Marker);
-            PaneControls.Click(selection);
+            PaneControls.ClickWithTheMouse(selection);
+            PaneControls.ParkPointer();
             WaitForThePanesWord(opened.Window, standIn, "Done!");
+            Assert.True(PaneControls.IsOnTop(PaneControls.Find(opened.Window, "WindowsForms10.STATIC", "Done!")), "what the pane says must be in view");
             string after = string.Empty;
             InTheDraft(draft, document => after = OpenDraftDocument.Whole(document));
             _output.WriteLine("selection: " + after);
@@ -702,11 +705,12 @@ public sealed partial class LivePaneTests
             IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
             PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
 
-            // 1. A request that takes its time: the pane counts, Stop has the keyboard, and Stop ends it and what it started.
+            // 1. A request that takes its time, begun with a double click, whose second click must not land on Stop: the pane
+            // counts, Stop has the keyboard, and Stop ends it and what it started.
             // A screen reader hears what the pane says, and not every second how long it has been.
             using ScreenReaderEar ear = new(PaneControls.PaneOf(edit));
             standIn.Behave(StandInBehaviour.Silent);
-            string counted = WaitForAWorkingRequest(standIn, opened.Window, edit, PaneControls.ClickWithTheMouse);
+            string counted = WaitForAWorkingRequest(standIn, opened.Window, edit, PaneControls.DoubleClickWithTheMouse);
             IntPtr stop = WaitForWindow("the pane's Stop button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Stop"));
             WaitForTheKeyboardOn(stop);
             PaneControls.ParkPointer();
@@ -1581,6 +1585,14 @@ public sealed partial class LivePaneTests
             Thread.Sleep(500);
             Assert.True(IsOnTop(button), "another window lies over the button");
             PressTheMouse(button);
+        }
+
+        /// <summary>Two such clicks on one place, whatever stands there at the second.</summary>
+        public static void DoubleClickWithTheMouse(IntPtr button)
+        {
+            NativeWindows.POINT middle = MiddleOf(button);
+            ClickWithTheMouse(button);
+            Assert.True(TestInput.Click(middle.X, middle.Y), "Windows did not take the second click");
         }
 
         /// <summary>The click alone, wherever the button's window stands.</summary>
