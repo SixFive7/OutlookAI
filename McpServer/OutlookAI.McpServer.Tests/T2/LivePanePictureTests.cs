@@ -161,6 +161,17 @@ public sealed class LivePanePictureTests
         }, IntPtr.Zero);
         pane.Height = Math.Min(pane.Bottom, bottom + 12) - pane.Top;
 
+        Assert.True(Q149ForegroundHolder.BringForward(window), "the draft's window did not come to the front: a "
+            + NativeWindows.ClassNameOf(TestWin32.GetForegroundWindow()) + " has the foreground");
+        for (int y = pane.Top + 5; y < pane.Bottom; y += 20)
+        {
+            for (int x = pane.Left + 5; x < pane.Right; x += 20)
+            {
+                IntPtr top = LivePaneTests.PaneControls.TopLevelAt(x, y);
+                Assert.True(top == window, "a " + NativeWindows.ClassNameOf(top) + " lies over the pane");
+            }
+        }
+
         string folder = Path.Combine(Path.GetTempPath(), Run.Marker);
         string path = ScreenCapture.CapturePart(window, pane, folder, name + ".png");
         _output.WriteLine("PNG " + name + " " + pane.Width + "x" + pane.Height + " " + Convert.ToBase64String(File.ReadAllBytes(path)));
