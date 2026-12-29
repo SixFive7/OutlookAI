@@ -197,38 +197,25 @@ public sealed class LiveDisconnectRecoveryTests
                 () => WindowProbe.VisibleOutlookWindows().Count == 0,
                 TimeSpan.FromSeconds(60));
 
-            // ...but on Office LTSC 2024 closing the last visible window quits Outlook outright
-            // (D49's second finding): the Quit event drops the session, and a Run here would
-            // RECONNECT - which on OutlookAI-Indexed (2026-10-03) was a CoCreateInstance into an
-            // Outlook already shutting down, failing with RPC_S_SERVER_UNAVAILABLE, and against
-            // one that had finished would START Outlook again (D17), the opposite of this step. So
-            // the pin is released only on a session that is still alive. With none there is no pin
-            // left to release, and the wait below is what proves Outlook exited.
-            if (independentGateway.ProbeConnected() == true)
+            // ...but on Office LTSC 2024 closing the last visible window quits Outlook outright (D49's
+            // second finding), 1 to 7 s after the window is gone (2026-12-29). A call of the gateway in
+            // that time reconnects and so STARTS a new Outlook, unseen (D17): until 2026-12-29 one here did,
+            // though a probe right before it said that the session was alive, and the wait below then saw
+            // that new Outlook for its 120 s. So first Outlook gets the time to end by itself.
+            if (clock.TryWaitUntil(
+                "Outlook to end by itself, now that its last window has gone",
+                () => Process.GetProcessesByName("OUTLOOK").Length == 0,
+                TimeSpan.FromSeconds(20)))
             {
-                try
-                {
-                    int closed = clock.Step(
-                        "release the lifetime pin on the pre-existing instance",
-                        () => independentGateway.Run(s => ((OutlookComSession)s).TryCloseInvisibleExplorers()));
-
-                    // A call that takes about 30 s here is one Outlook refused until the call filter gave up
-                    // (PumpedStaRunner): something of its own stands on the screen, and what is named here.
-                    _output.WriteLine(closed.ToString(System.Globalization.CultureInfo.InvariantCulture) + " hidden Explorer(s) closed; Outlook shows: "
-                        + string.Join(" / ", Q149Native.DescribeVisibleOutlookWindows()));
-                }
-                catch (Exception ex) when (LiveOutlookRestart.IsSessionGone(ex))
-                {
-                    // The session died between the probe and the call: Outlook was quitting already. On the
-                    // Exchange VM (2026-11-18) the session's own exit watcher got there first, and the call
-                    // met a disposed session instead of a COM disconnect.
-                    _output.WriteLine($"the session died under the pin release ({LiveOutlookRestart.DescribeGone(ex)}) - Outlook was already quitting, so there is no pin left to release");
-                }
+                _output.WriteLine($"Outlook ended by itself (gone signal: {independentGateway.LastSessionGoneSignal ?? "none recorded"})");
             }
             else
             {
-                _output.WriteLine("no live session left to release a pin on - Outlook quit as its last visible window closed "
-                    + $"(gone signal: {independentGateway.LastSessionGoneSignal ?? "none recorded"})");
+                int closed = clock.Step(
+                    "release the lifetime pin on the pre-existing instance",
+                    () => LiveOutlookRestart.CloseHiddenExplorers(_output.WriteLine));
+                _output.WriteLine(closed.ToString(System.Globalization.CultureInfo.InvariantCulture) + " hidden Explorer(s) closed; Outlook shows: "
+                    + string.Join(" / ", Q149Native.DescribeVisibleOutlookWindows()));
             }
 
             clock.WaitUntil(
