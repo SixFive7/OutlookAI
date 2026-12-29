@@ -1,7 +1,7 @@
 # Contacts: what was asked and what was met
 
-Asked for on 2026-12-27 by the chat that cleaned up the maintainer's contacts and had to script all of this itself. `TODO.md` holds
-the item; the design goes to the maintainer before anything is built.
+Asked for on 2026-12-27 by the chat that cleaned up the maintainer's contacts and had to script all of this itself. He chose plain
+tools (questions 271 to 274, `QUESTIONS.md` decision log): the merging and the other judgements below are the calling AI's.
 
 **Reading.** The contacts folders per mailbox with their counts, real ones apart from hidden ones (Recipient Cache, GAL Contacts,
 Companies); contacts with all their fields, photo and dates included; doubles inside a book and between books, by normalised number,
