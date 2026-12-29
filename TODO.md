@@ -46,13 +46,6 @@
   and pieces B and C. Held by: T1 on drafts, folder walks and `AtomicityClaimsTests`, new T1 tests for a folder that
   does not open and for an Outlook that goes in the middle of a read, and a live run on both Outlook guests.
 
-- [ ] **The tests' last small copies (Q154).** Each of these stands twice or more: the search for a seed mail
-  (`T3/MoveArchiveLiveMcpToolTests`, `T3/Phase4LiveMcpToolShapeTests`); the clean-up loop (`T3/Phase4...` and
-  `T3/Phase5LiveMcpToolShapeTests`); and `WindowOf` in `T2/LiveComposeProbe` with the window interface it uses, which
-  `NativeWindows` in Core has, and which `T2/LiveOutlookTestMailer` declares once more. After: `stream/s4-b5-words`,
-  `stream/n-offline` and `stream/n-pane`, which have these files open. Done when each has one copy and the build VM's
-  suite passes.
-
 - [ ] **Remove the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote, when the maintainer says so
   (Q151 (a)).** He wants to see them first, labelled "Set by an earlier OutlookAI" in OutlookAI Settings; the
   installed 3.1.0.325 does not have that label, the next release does. The removal is built and tested and nothing

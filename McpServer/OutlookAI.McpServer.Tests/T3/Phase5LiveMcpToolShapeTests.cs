@@ -165,23 +165,7 @@ public sealed class Phase5LiveMcpToolShapeTests
         }
         finally
         {
-            // Inbox/Sent copies can materialize AFTER a one-shot cleanup pass
-            // (Phase-4 live finding) - loop delete+count until stable zero.
-            int deleted = 0;
-            for (int attempt = 0; attempt < 3; attempt++)
-            {
-                try
-                {
-                    deleted = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-                    break;
-                }
-                catch (Exception) when (attempt < 2)
-                {
-                    await Task.Delay(1000);
-                }
-            }
-
-            _output.WriteLine($"cleanup: taggedArtifactsDeleted={deleted} (stable zero)");
+            LiveDraftCleanup.DeleteUntilStableZero(Hub, Marker, _output);
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
@@ -242,8 +226,7 @@ public sealed class Phase5LiveMcpToolShapeTests
         }
         finally
         {
-            int deleted = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-            _output.WriteLine($"cleanup: taggedArtifactsDeleted={deleted} (stable zero)");
+            LiveDraftCleanup.DeleteUntilStableZero(Hub, Marker, _output);
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));

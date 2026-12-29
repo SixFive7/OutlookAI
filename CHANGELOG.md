@@ -3230,8 +3230,11 @@ published under the MIT License and stay under it.
   certificate read the installer through `InstallerScript`, three live tests delete a draft through
   `LiveDraftCleanup`, and the pointer moves through `TestWin32`. Since 2026-12-29 the live test
   mailer opens Outlook, finds a mailbox in it and lets go of both in one place, `WithStore`, where 35
-  helpers each wrote that out. No test changed what it checks: the build machine ran the same tests,
-  by name, before and after each step, and the 164 live test methods are the same 164.
+  helpers each wrote that out. Five tests that clear away the mail they sent, two of them with the
+  same loop of three tries, do it through `LiveDraftCleanup`, and the live tests find the window of
+  an Outlook object through `NativeWindows.WindowOf`, as the product does, where two files declared
+  the interface for it once more. No test changed what it checks: the build machine ran the same
+  tests, by name, before and after each step, and the 164 live test methods are the same 164.
 
 - ✅ **The draft tests read where Word lays out a reply's text, and check no draft became a form.**
   The reply, reply-all and forward tests now read Word's own layout of each draft and fail when its

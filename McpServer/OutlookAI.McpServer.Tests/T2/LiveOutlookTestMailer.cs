@@ -4222,25 +4222,8 @@ public static partial class LiveOutlookTestMailer
     /// <summary>True or false when the Explorer's window could be read, null when it could not.</summary>
     private static bool? WindowVisibility(object explorer)
     {
-        if (explorer is not IOleWindowForPins window)
-        {
-            return null;
-        }
-
-        return window.GetWindow(out IntPtr hwnd) == 0 && hwnd != IntPtr.Zero ? NativeWindows.IsWindowVisible(hwnd) : null;
-    }
-
-    /// <summary>The OLE window interface every Outlook Explorer implements; the one way from it to its HWND.</summary>
-    [ComImport]
-    [Guid("00000114-0000-0000-C000-000000000046")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IOleWindowForPins
-    {
-        [PreserveSig]
-        int GetWindow(out IntPtr phwnd);
-
-        [PreserveSig]
-        int ContextSensitiveHelp([MarshalAs(UnmanagedType.Bool)] bool fEnterMode);
+        IntPtr window = NativeWindows.WindowOf(explorer);
+        return window == IntPtr.Zero ? null : NativeWindows.IsWindowVisible(window);
     }
 
     /// <summary>
@@ -4834,12 +4817,7 @@ public static partial class LiveOutlookTestMailer
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadOpenDraft));
         return RunSta<OpenDraftReading?>(() => WithOpenDraft(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
         {
-            IntPtr window = IntPtr.Zero;
-            if (inspector is NativeWindows.IOleWindow ole && ole.GetWindow(out IntPtr handle) == 0)
-            {
-                window = handle;
-            }
-
+            IntPtr window = NativeWindows.WindowOf(inspector);
             int draftEnd = ComposeDocument.FindDraftEnd(document);
             int paragraphs = 0;
             object? range = null;
