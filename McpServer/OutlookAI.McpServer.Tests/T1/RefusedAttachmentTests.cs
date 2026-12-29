@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
