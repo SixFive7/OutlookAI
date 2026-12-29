@@ -100,8 +100,9 @@ public sealed class LiveServerCountTests
     private void InTheHelper(Action<RemoteComGateway> work)
     {
         int[] before = Outlooks();
+        Assert.NotEmpty(before); // the helper would start one
         Process helper;
-        using (RemoteComGateway outlook = new(allowStartingOutlook: false))
+        using (RemoteComGateway outlook = new())
         {
             _ = outlook.Run(s => s.GetStoreDetails());
             int process = outlook.ChildProcessId!.Value;
