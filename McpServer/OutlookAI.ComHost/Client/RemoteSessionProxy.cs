@@ -67,8 +67,7 @@ namespace OutlookAI.ComHost.Client
                 // says so: the earlier round trips of this same operation spent it.
                 throw new TimeoutException(
                     $"The Outlook operation ran out of its overall time budget before '{targetMethod.Name}' could be sent "
-                    + "to the COM host - earlier steps of the same operation used it up. Results are incomplete; narrow "
-                    + "the request (fewer ids, a smaller folder scope) and try again.");
+                    + "to Outlook - earlier steps of the same call used it up. Ask for less (fewer ids, one folder) and call again.");
             }
 
             // Recorded BEFORE the round trip, because the failure this serves is one that

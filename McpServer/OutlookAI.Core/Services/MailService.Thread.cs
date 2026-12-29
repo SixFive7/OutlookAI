@@ -224,7 +224,7 @@ namespace OutlookAI.Core.Services
                 askedFor = entryId;
                 ComConversation walk = _gateway.Run(
                     s => s.TryGetConversationItems(entryId, storeId, top, out string? error)
-                        ?? throw new InvalidOperationException("Conversation walk failed (" + (error ?? "unknown") + ")."),
+                        ?? throw new InvalidOperationException("Outlook did not give the conversation of this mail (" + (error ?? "unknown") + ")."),
                     ThreadWalkBudgetMs,
                     allowConnectFloor: true);
                 live.Performed = true;

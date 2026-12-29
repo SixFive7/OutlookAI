@@ -596,7 +596,7 @@ namespace OutlookAI.ComHost.Supervision
                     _ = _pending.TryRemove(id, out _);
                     pending.Dispose();
                     throw new ComHostUnavailableException(
-                        "Could not send the request to the COM host.", MutationOutcome.ForInterrupted(operation), ex);
+                        "The request could not be sent to the helper process that drives Outlook.", MutationOutcome.ForInterrupted(operation), ex);
                 }
 
                 ComHostResponse response;
@@ -649,7 +649,7 @@ namespace OutlookAI.ComHost.Supervision
                 {
                     throw ComHostErrorMapper.ToException(
                         response.Error
-                            ?? new ComHostError { Type = "Exception", Message = "The COM host reported a failure with no detail." },
+                            ?? new ComHostError { Type = "Exception", Message = "The helper process that drives Outlook reported a failure with no detail." },
                         operation);
                 }
 
@@ -768,9 +768,9 @@ namespace OutlookAI.ComHost.Supervision
                         }
 
                         BeginReplacement(pending.CountsTowardUnresponsive
-                            ? $"'{pending.Operation}' exceeded its {pending.DeadlineMilliseconds} ms budget; the COM host was restarted."
+                            ? $"'{pending.Operation}' exceeded its {pending.DeadlineMilliseconds} ms budget; the helper process was restarted."
                             : $"'{pending.Operation}' ran past the {pending.DeadlineMilliseconds} ms budget its caller set for it, so the "
-                              + "COM host was restarted to reclaim the call. Outlook was not judged unresponsive by this.");
+                              + "helper process was restarted. That alone does not mean that Outlook is not responding.");
                         pending.Completion.TrySetException(
                             new ComHostTimeoutException(pending.Operation, pending.DeadlineMilliseconds));
                         KillChild($"deadline exceeded on '{pending.Operation}'", generation);
@@ -795,7 +795,7 @@ namespace OutlookAI.ComHost.Supervision
 
                 case DispatchVerdict.RefuseBackoff:
                     throw new ComHostUnavailableException(
-                        $"The Outlook COM host failed to start {Volatile.Read(ref _consecutiveStartFailures)} times in a row; "
+                        $"The helper process that drives Outlook failed to start {Volatile.Read(ref _consecutiveStartFailures)} times in a row; "
                         + "further attempts are paused briefly. Check outlook_health.");
 
                 case DispatchVerdict.RefuseUnavailable:
@@ -872,7 +872,7 @@ namespace OutlookAI.ComHost.Supervision
             {
                 pipe.Dispose();
                 NoteStartFailure(ex.Message);
-                throw new ComHostUnavailableException($"Could not start the Outlook COM host at {exePath}.", ex);
+                throw new ComHostUnavailableException($"The helper process that drives Outlook could not be started: {exePath}.", ex);
             }
 
             ChildJobObject job = ChildJobObject.CreateOrInert();
@@ -913,11 +913,11 @@ namespace OutlookAI.ComHost.Supervision
                 // once masked a disposed-pipe race for several test runs, because the
                 // message asserted a cause rather than reporting one.
                 string reason = ex is OperationCanceledException
-                    ? $"the COM host did not connect within {handshakeBudgetMilliseconds} ms"
-                    : $"the COM host connection failed to establish ({ex.GetType().Name}: {ex.Message})";
+                    ? $"the helper process that drives Outlook did not connect within {handshakeBudgetMilliseconds} ms"
+                    : $"the connection to the helper process that drives Outlook failed ({ex.GetType().Name}: {ex.Message})";
                 NoteStartFailure(reason);
                 TearDownChild();
-                throw new ComHostUnavailableException("The Outlook COM host did not connect.", ex);
+                throw new ComHostUnavailableException("The helper process that drives Outlook did not connect.", ex);
             }
 
             _ = Task.Run(() => ReadLoopAsync(pipe, generation, childCts.Token), CancellationToken.None);
@@ -934,9 +934,9 @@ namespace OutlookAI.ComHost.Supervision
             }
             catch (Exception ex)
             {
-                NoteStartFailure("the COM host connected but never reported ready");
+                NoteStartFailure("the helper process that drives Outlook connected but never reported ready");
                 TearDownChild();
-                throw new ComHostUnavailableException("The Outlook COM host never reported ready.", ex);
+                throw new ComHostUnavailableException("The helper process that drives Outlook never reported ready.", ex);
             }
 
             lock (_stateLock)
@@ -999,7 +999,7 @@ namespace OutlookAI.ComHost.Supervision
             }
             catch (Exception ex)
             {
-                RecordFailure($"The COM host connection failed: {ex.Message}");
+                RecordFailure($"The connection to the helper process that drives Outlook failed: {ex.Message}");
             }
             finally
             {
@@ -1082,12 +1082,12 @@ namespace OutlookAI.ComHost.Supervision
         internal static string DescribeInterruption(string operation, string? cause)
         {
             string opening = string.IsNullOrEmpty(cause)
-                ? $"The Outlook COM host stopped before '{operation}' completed."
-                : $"'{operation}' was interrupted because the Outlook COM host was restarted: {cause}";
+                ? $"The helper process that drives Outlook stopped before '{operation}' completed."
+                : $"'{operation}' was interrupted because the helper process that drives Outlook was restarted: {cause}";
 
             return ComSessionOperations.IsRetryable(operation)
                 ? opening + " This request itself was not at fault, and it only READ - retrying it is safe."
-                : opening + " This request itself was not at fault, but it CHANGES mail and the COM host ended before it "
+                : opening + " This request itself was not at fault, but it CHANGES mail and that process ended before it "
                     + "answered, so whether it took effect is UNKNOWN. Do not simply retry it: check the current state "
                     + "first (read the item, or search for it) and decide from what you find.";
         }
@@ -1102,7 +1102,7 @@ namespace OutlookAI.ComHost.Supervision
 
             if (pipe == null || !pipe.IsConnected)
             {
-                throw new ComHostUnavailableException("The Outlook COM host is not connected.");
+                throw new ComHostUnavailableException("The helper process that drives Outlook is not connected.");
             }
 
             byte[] frame = ComHostProtocol.EncodeFrame(request);
@@ -1410,8 +1410,8 @@ namespace OutlookAI.ComHost.Supervision
             if (!File.Exists(path))
             {
                 throw new ComHostUnavailableException(
-                    $"The Outlook COM host executable is missing. Expected it at: {path}. "
-                    + "This indicates an incomplete installation.");
+                    $"The program that drives Outlook for OutlookAI is missing: {path}. "
+                    + "OutlookAI has to be installed again: tell the user.");
             }
 
             return path;

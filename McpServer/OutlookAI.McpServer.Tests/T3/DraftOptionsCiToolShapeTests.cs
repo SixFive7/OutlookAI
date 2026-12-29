@@ -80,7 +80,7 @@ public sealed class DraftOptionsCiToolShapeTests
         string hint = subject.GetProperty("description").GetString()!;
         Assert.Contains("RE:/FW:", hint, StringComparison.Ordinal);
         Assert.Contains("threading", hint, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("ConversationIndex", hint, StringComparison.Ordinal);
+        Assert.Contains("keeps its threading either way", hint, StringComparison.Ordinal);
         Assert.Contains("conversationTopicPreserved", hint, StringComparison.Ordinal);
         // From the WIRE, and derived: the cap in the hint is the one the service enforces.
         Assert.Contains(

@@ -445,7 +445,7 @@ namespace OutlookAI.Core.AddIn
             {
                 return new Effective(null, SignatureDecision.SourceNone,
                     "the mail is in a delegate or shared mailbox that no account of the profile delivers to, so no account's default "
-                    + "applies and OutlookAI adds none for now (Q160) - name one with signature to add it");
+                    + "applies and none was added - name one with signature to add it");
             }
 
             if (profile == null)
