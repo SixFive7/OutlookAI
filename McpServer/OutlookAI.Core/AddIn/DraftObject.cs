@@ -206,8 +206,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The object of <paramref name="objects"/> that <paramref name="name"/> names - <c>table:2</c>, <c>[[table:2]]</c>
-        /// or a whole token - or null. The kind has to be right, and a note has to be the one the token has now
-        /// (<paramref name="noteOf"/>), so that a draft that changed since it was read does not lose the wrong one.
+        /// or a whole token - or null. The kind has to be right (<see cref="IndexOf"/>), and a note has to be the one the token
+        /// has now (<paramref name="noteOf"/>), so that a draft that changed since it was read does not lose the wrong one.
         /// <paramref name="byNumberAlone"/> says that the name had no note though the token has one.
         /// </summary>
         internal static DraftObject? Find(
@@ -220,17 +220,52 @@ namespace OutlookAI.Core.AddIn
                 return null;
             }
 
-            int number = int.Parse(match.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture);
-            DraftObject? found = objects.FirstOrDefault(o => o.Number == number && WordFor(o.Kind) == match.Groups["kind"].Value);
+            int index = IndexOf(objects, match);
+            DraftObject? found = index < 0 ? null : objects[index];
             string note = match.Groups["note"].Value.Trim();
             string whole = found == null ? string.Empty : noteOf(found).Trim();
             byNumberAlone = found != null && note.Length == 0 && whole.Length > 0;
             return found != null && (note.Length == 0 || IsNoteOf(note, whole)) ? found : null;
         }
 
+        /// <summary>
+        /// Where in <paramref name="objects"/> the one is that <paramref name="token"/>, a match of <see cref="Any"/>, names by its
+        /// number and its kind; -1 when none is. One that floats is named by its size as well. Word gives the drawings of one
+        /// paragraph another order when it saves them, and says what one is only in a draft that is open in a window: what an
+        /// answer calls <c>[[drawing:1 80x40]]</c> can be <c>[[picture:2 80x40]]</c> to the next call.
+        /// </summary>
+        internal static int IndexOf(IReadOnlyList<DraftObject> objects, Match token)
+        {
+            if (!int.TryParse(token.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int number))
+            {
+                return -1;
+            }
+
+            List<int> all = Enumerable.Range(0, objects.Count).ToList();
+            int at = all.FindIndex(i => objects[i].Number == number);
+            if (at < 0)
+            {
+                return -1;
+            }
+
+            string word = token.Groups["kind"].Value;
+            string size = token.Groups["note"].Value.Trim();
+            bool CanBe(DraftObject found) => found.Floats
+                && (word == WordFor(found.Kind) || word == WordFor(DraftObjectKind.Drawing) || found.Kind == DraftObjectKind.Drawing);
+            if (CanBe(objects[at]) && (size.Length == 0 || objects[at].Size == size))
+            {
+                return at;
+            }
+
+            List<int> ofThatSize = objects[at].Floats && size.Length > 0
+                ? all.FindAll(i => CanBe(objects[i]) && objects[i].Size == size)
+                : new List<int>();
+            return ofThatSize.Count == 1 ? ofThatSize[0] : word == WordFor(objects[at].Kind) ? at : -1;
+        }
+
         /// <summary>The pattern of the tokens whose word is one of <paramref name="words"/>, separated by <c>|</c>.</summary>
         internal static Regex For(string words) => new Regex(
-            @"\[\[(?<kind>" + words + @"):(?<n>\d+)(?:[^\]]*)\]\]", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+            @"\[\[(?<kind>" + words + @"):(?<n>\d+)(?<note>[^\]]*)\]\]", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
         /// <summary>The longest table text a token carries in the draft's own text: all of it, as with any text there.</summary>
         internal const int WholeNote = int.MaxValue;

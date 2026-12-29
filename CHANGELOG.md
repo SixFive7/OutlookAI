@@ -583,7 +583,8 @@ published under the MIT License and stay under it.
   nothing else (Q143). A value your organization sets by policy, through Microsoft 365 Cloud Policy
   or Group Policy, comes first in Outlook, so the row says "Set by your organization" and cannot be
   changed. None of it needs administrator rights (Q145 (a)). A choice is stored at once, so the mouse
-  wheel leaves a closed list as it is and scrolls the page; the list of Claude models does the same.
+  wheel leaves a closed list as it is and scrolls the page; the list of Claude models does the same,
+  and so does the box of a prompt that has nothing to scroll.
 
 - ✨ **Your AI assistant can read OutlookAI's audit log, so it can tell you what it did.**
   The new `audit_log` tool returns the record OutlookAI keeps of every change it makes - drafts
@@ -3905,6 +3906,16 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **The mouse wheel scrolls the AI pane also while the pointer is over the instruction box.**
+  In a low window the pane is taller than the room it has, and the wheel brings its lower buttons into
+  view. Over the buttons and over the pane's edge it did. Over the box nothing moved: Windows gives the
+  wheel to the box, which keeps it when it has nothing to scroll. The box passes it on now, and scrolls
+  its own text once that has more lines than the box shows. Office LTSC 2021 opens a mail on a screen of
+  1024x768 in a window of 768x519, where "Edit selection only" is below the edge. A real wheel, turned
+  there on 2026-12-30 with the pointer over a button, the pane's edge, the empty box and the box with one
+  line, brings that button into view each time. The Tab key did so already. v3.1.0.325 has the same box
+  in the same pane, read in its code.
+
 - 🐛 **A web picture in the mail you answer or forward stays the link it was.**
   The mail server puts linked pictures into a draft as pictures, because a signature's picture would
   otherwise stay a link to a file on your PC. It did that in the whole mail, so where Outlook shows
@@ -4132,9 +4143,11 @@ published under the MIT License and stay under it.
   earlier `body_html` brought goes when a new body replaces that one, unless somebody has changed its
   text or put a picture in it since; after a restart of the server such a table counts as yours, and
   stays. A picture, drawing or text box that floats beside the text stays as well: it has a marker
-  like the others and moves with the line it belongs to. A draft with a table that runs on into the
-  signature is not rewritten, nor is one with a floating drawing that Outlook gives no place in the
-  text. The message says why, and the pane says it before Claude starts.
+  like the others and moves with the line it belongs to. `update_draft` may call such a picture a
+  drawing, and knows each by its size as well as its number, because Word gives those of one line
+  another order when it saves them. A draft with a table that runs on into the signature is not
+  rewritten, nor is one with a floating drawing that Outlook gives no place in the text. The message
+  says why, and the pane says it before Claude starts.
   `update_draft` then says that nothing of the call was saved, where any failed edit used to be
   reported as "whether it was applied is unknown", also one that ended before anything was saved.
   When Outlook does not say what the draft holds, nothing is written. The kinds are counted again

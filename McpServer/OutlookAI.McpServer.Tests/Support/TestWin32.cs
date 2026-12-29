@@ -34,6 +34,13 @@ internal static class TestWin32
     internal static extern bool SetCursorPos(int x, int y);
 
     /// <summary>
+    /// The count by which Windows keeps the time of the last key or click. <c>Environment.TickCount</c> is another one: up to
+    /// 16 ms ahead of it (.NET 11.0.1, 2026-12-30), and without the time the machine slept.
+    /// </summary>
+    [DllImport("kernel32.dll")]
+    internal static extern int GetTickCount();
+
+    /// <summary>
     /// Asks for the foreground for a window the way a program a person clicked would have it: attached to the input of
     /// whatever has it now, so Windows' foreground lock lets the window have it. Whether it got it is
     /// <see cref="GetForegroundWindow"/>'s to say.

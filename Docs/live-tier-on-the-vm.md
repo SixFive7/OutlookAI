@@ -7414,7 +7414,8 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
     Word answers "This command is not available", on Office LTSC 2021 and 2024.)
   * A reply begun in the reading pane with the ribbon's own Reply, with a line typed in it and saved as Outlook saves it by
     itself: an update of its text is made in the pane, one `Undo` there takes it back, and an update that is to be shown
-    leaves it in the pane too. Closed without saving, the stored draft has both changes.
+    leaves it in the pane too. Closed without saving, the stored draft has both changes. No test guest opens a reply there, so
+    the test says NOT RUN on them (below).
   * Letters typed key by key in the text of the draft's own window: `discard_draft` refuses while they are not saved, `send`
     without a code shows them and says that the window held changes, a second one gives the same code, and then the
     draft may go and its window goes with it.
@@ -7455,6 +7456,49 @@ The runs are `20261229-034221-indexed-73b67ff54c3c`, `20261229-055642-indexed-d2
 them was a fault of the product or of a test, and is repaired. Since then a refused update leaves the draft's window with what
 was typed there on both versions, and a file Outlook does not take comes back as the error on LTSC 2021. The crash of the first
 run is in section 4.15. Not measured: an Exchange account, and an Office in another display language than the guests have.
+
+Every live test of drafts and of the pane ran with the add-in loaded in `20261229-085148-indexed-44e9dd5757ab` and
+`20261229-130551-unindexed-f21f271c0d61`, both on LTSC 2024. On LTSC 2021 `20261230-004027-unindexed-5c1a9363f7af` ran those of
+the text, the objects, the files, the format, the update and the pane: 69 tests, 4 red. After the repairs every test of the
+draft edits (`LiveDraftEditTests`) passed in `20261230-013420-indexed-5190f868db83` on LTSC 2024 and in
+`20261230-013424-unindexed-5190f868db83` on LTSC 2021, and every one of the pane (`LivePaneTests`) in
+`20261230-030401-indexed-f8dd399624f0`, its low window in `20261230-032518-indexed-0e60d068695b`, and in
+`20261230-030401-unindexed-f8dd399624f0`, but for the replies in the reading pane (below). What the red ones showed, on LTSC
+2024 where no other is named, most of it measured with code that was never merged:
+
+* **Drawings that float beside the text** (`20261229-162348-indexed-c9a177258f16`, `20261229-201339-indexed-6e0cc11056ed` and
+  `20261229-201340-unindexed-6e0cc11056ed`). `update_draft` opens the draft unseen. Word has the drawings there, and says how
+  many there are, where each is anchored and how large it is. A range's own list of them, `ShapeRange`, is empty, though, and
+  by that list every update lost them. And their `Type` is refused, with 0x80004005, so to `update_draft` a picture that floats
+  is a drawing, `[[drawing:1]]`, where the pane says `[[picture:1]]`; on LTSC 2021 too (`20261230-013424-unindexed-5190f868db83`).
+* **Their order** (`20261230-004022-indexed-5c1a9363f7af`, and on LTSC 2021 `20261230-004027-unindexed-5c1a9363f7af`). An arrow and
+  a text box, in that order in one paragraph, came back from the saved mail the other way round, on both versions. So the
+  `[[drawing:1 80x40]]` of one answer was `[[drawing:2 80x40]]` to the next call. A floating drawing is found by its size too
+  since then (`ObjectTokens.IndexOf`), which the live test of a drawing and that of a picture hold.
+* **Two tables that touch** (`20261229-162348-indexed-c9a177258f16`). Word keeps them apart with a paragraph that
+  is hidden and that `Range.Text` leaves out. Text written there is hidden too, unless it is made visible, which OutlookAI now
+  does. Seven kinds of rewrite, each written as the pane does and as `update_draft` does, all came out right.
+* **A reply in the reading pane** (the same run, `20261229-130037-indexed-4150399a775b`,
+  `20261229-184543-indexed-9196324281ba` and `20261229-184544-unindexed-9196324281ba`). On both kinds of test guest Outlook opens a
+  reply in a window of its own: for a plain and an HTML mail, with the ribbon's Reply, with Ctrl+R and with the button pressed
+  as a screen reader presses it; with the window small, large and without its folder list; on 1024x768 and on 1920x1080;
+  without the add-ins that a user can switch off, OutlookAI's among them; and with `DisableReadingPaneCompose` at 0, which
+  neither the user's settings nor a policy holds; on LTSC 2021 with the ribbon's Reply
+  (`20261230-004027-unindexed-5c1a9363f7af`). Why is not known. So the two tests of such a reply say NOT RUN there, and check 3
+  of `Docs/release-manual-checks.md` has it.
+* **An Outlook that ends** needs 1 to 7 s after its last window has gone (10 of 10 in `20261229-130037-indexed-4150399a775b`).
+  A call in that time starts a new Outlook, unseen, because a tool that needs Outlook starts it. `OutlookExit_...` waited 120
+  s for one that it had started so; it now gives Outlook the time first.
+* **A low window** (`20261230-013424-unindexed-5190f868db83`). On the guest's 1024x768 screen Outlook LTSC 2021 opens a mail in a
+  window of 768x519, and "Edit selection only" is then below the edge of a pane 305 pixels high, which scrolls. The test
+  scrolls to a button before it clicks it, by the message of the pane's scroll bar. What a person has there was tried with a real
+  wheel and the Tab key (`InALowWindow_TheWheelAndTheTabKeyReachWhatIsBelowThePanesEdge`). Tab brings the button into view, and
+  so did the wheel over a button and over the pane's edge. Over the empty instruction box nothing moved
+  (`20261230-024901-unindexed-53c19e90c436`): the box kept the wheel. That was a fault of the product; the box passes it on now,
+  on both versions in the runs above. A box with more lines than it shows scrolls itself.
+* **The run's own keys.** Windows keeps the time of the last key by `GetTickCount`, and .NET 11's `Environment.TickCount` is up to
+  16 ms ahead of that (measured on .NET 11.0.1, 2026-12-30). So a key the run sent looked like a person's, and
+  `OutlookExit_...` stood aside for somebody who was not there. `TestInput` times what it sends by Windows' clock now.
 
 **What it does not do.** The read-back counts recipients and does not compare them. A reply started in another mail
 program has that program's mark on the quoted mail and not Outlook's, so `update_draft` and the pane refuse a new text there.

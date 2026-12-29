@@ -182,6 +182,7 @@ namespace OutlookAI.TaskPane
             PromptStore.Changed += OnPromptsChanged;
             this.FontChanged += AITaskPane_FontChanged;
             RefreshSignatureAvailability();
+            PageWheel.PassOnFrom(this);
             lblVersion.Click += lblVersion_Click;
             lblVersion.DoubleClick += lblVersion_Click;
 
