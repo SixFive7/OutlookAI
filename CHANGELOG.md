@@ -3897,7 +3897,8 @@ published under the MIT License and stay under it.
   Now only the text between those things is written, so nothing writes over them. The AI reads each
   of them as a marker such as `[[picture:1 320x200]]`, with its size in pixels, a table or an
   equation with its text, and its answer can put text above and below a marker, also above a table
-  the draft starts with. A thing the answer leaves out stays, and one it names in another order
+  the draft starts with and between two tables that touch, where Word has a hidden line that would
+  hide it. A thing the answer leaves out stays, and one it names in another order
   stays where it was, which the pane then says. The pane's AI is told what the markers are, and takes
   one out only by saying so; the pane then names what went, and its status line grows with what it
   has to say instead of ending in three dots. `update_draft` lists what stayed, in `objectsKept`, and
