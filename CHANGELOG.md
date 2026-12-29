@@ -523,6 +523,13 @@ published under the MIT License and stay under it.
   indicators now take their wording from one place, so they cannot disagree, and both show a change
   the moment it happens, where the sidebar used to look once a second.
 
+- ✅ **A test opens the whole OutlookAI Settings window, without Outlook.**
+  The tests on that window read its source, so none of them saw a control that was used before it was
+  made, and in one build of 2026-12-28 the window opened in no Outlook at all. The test program for
+  what needs a process of its own now compiles the window from the add-in's files, opens it with an
+  empty registry and goes through its six tabs, once with a mailbox that searches leave out and once
+  without. It also fails on what the window catches and only tells a debugger.
+
 - ✅ **Live tests break Windows Search on a test machine and repair it with `fix_search`.**
   For question 260: a service that is off, an index that stands still with two services depending on
   Windows Search, a mail the index lacks, and a mailbox Windows Search leaves out. Each test goes
