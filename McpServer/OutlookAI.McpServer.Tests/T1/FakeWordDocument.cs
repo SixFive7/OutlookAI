@@ -329,7 +329,8 @@ public sealed class FakeWordDocument
 
     public WordList InlineShapes => Content.InlineShapes;
 
-    public WordList Shapes => new(Floating(0, _now.Marks.Count));
+    /// <summary>A range has no list of its own here: in the document of a draft opened unseen Word's is empty.</summary>
+    public WordList Shapes => new(_now.Marks.Select((mark, i) => (mark, i)).Where(m => m.mark.Floating).Select(m => (object)new WordFloatingShape(this, m.i)));
 
     public WordList Paragraphs => Content.Paragraphs;
 
@@ -467,9 +468,6 @@ public sealed class FakeWordDocument
     /// <summary>A line feed is a paragraph to Word as well.</summary>
     private static IReadOnlyList<Mark> Marks(string text) =>
         text.Replace("\r\n", "\r", StringComparison.Ordinal).Replace('\n', '\r').Select(c => new Mark(c.ToString())).ToList();
-
-    private IEnumerable<object> Floating(int start, int end) =>
-        Enumerable.Range(start, end - start).Where(i => _now.Marks[i].Floating).Select(i => (object)new WordFloatingShape(this, i));
 
     private IEnumerable<(int Start, int End, int Value)> Runs(int start, int end, Func<Mark, int> of)
     {
@@ -722,8 +720,6 @@ public sealed class FakeWordDocument
 
         public WordList Fields => new(Enumerable.Range(Start, End - Start).Where(i => _document._now.Marks[i].Code == "\u0013")
             .Select(i => (object)new WordField(_document, i)));
-
-        public WordList ShapeRange => new(_document.Floating(Start, End));
 
         public WordList Tables
         {

@@ -213,7 +213,7 @@ namespace OutlookAI.Core.AddIn
                 dynamic draft = (dynamic)range!;
                 return new DraftContent(
                     (string?)draft.Text,
-                    CountOf((object)draft.InlineShapes) + CountOf((object)draft.ShapeRange),
+                    CountOf((object)draft.InlineShapes) + DraftObjectScan.EachFloating(document, 0, draftEnd),
                     CountOf((object)draft.Tables));
             }
             finally
