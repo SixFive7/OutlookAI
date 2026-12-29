@@ -486,6 +486,16 @@ published under the MIT License and stay under it.
   the RTF version the pictures are embedded, and they show as [[picture:1]] tokens: each token left
   in place becomes the same picture again, byte for byte, and [[picture-file:logo.png]] embeds a new
   one. A new signature can be made with pictures, and its RTF version then embeds them too.
+  Word names the picture folder in the language of Office, such as `Work-Dateien` for a signature
+  called Work, so its name is read from the signature itself. A replace edit looks for the text as a
+  person reads it: a line break, a tab or a no-break space in the file counts as a space, and letters
+  an RTF writes as bare bytes are found too. The answer says where the text stayed: in a version that
+  does not have it, in a place where formatting splits it, and in a link that still goes to the old
+  address, because a replace changes what you read and never the link under it. A picture folder that
+  misses a file already does not stand in the way of another edit; a reference the edit itself adds
+  has to work, and an address such as `//server/logo.png` is refused, because Outlook reads that as a
+  file on another computer. Two changes at the same moment, in one chat or in two, go one after the
+  other, so the second starts from what the first made.
   Making a signature works as the very first thing a mail server does, too. In builds since
   2026-11-17, none of them released, it did not on an Office that keeps no signatures in a mailbox,
   such as Office LTSC 2021: the server answered "No data is available for encoding 1252", in 60 of 60
@@ -4718,11 +4728,30 @@ published under the MIT License and stay under it.
   remains true - but the attempt writes the sending account onto the draft first and does not put it
   back. The message now says so, instead of implying the draft is as you left it.
 
-- 🐛 **A failed signature change names the half-written backup it can leave behind.**
+- 🐛 **A signature change that fails says what it did and where the backup is.**
   Every signature update or delete copies the whole signature aside first, and if that copy fails
   the operation is abandoned with your signatures untouched - that part was already true. What it
   did not say is that the backup folder itself may already have been created and partly filled. It
   is now named in the message when one exists, so there is nothing to discover later.
+  A change can also stop after the backup, half-way through the signature's files, when Outlook or
+  another program holds one of them. The answer was then the bare message of Windows: not which files
+  were new already, nor that there was a backup, and the audit log had no line for it. It now names
+  the files that are done, those that are not and the backup, and the audit log records it. Deleting
+  a signature also takes it away as the default of every account that had it. When one account's
+  could not be taken away, the answer named none of the others either; it now names both.
+
+- 🐛 **Deleting a signature takes its pictures along on an Office in any language.**
+  Word names the folder with a signature's pictures in the language of Office: `Work_files` in
+  English, `Work-Dateien` in German, `Work_bestanden` in Dutch. OutlookAI knew only the English name.
+  On any other Office a delete left the pictures behind, and the backup made before a change did not
+  hold them. The folder is now found by what the signature itself says, in its HTML and in the list of
+  files Word keeps in the folder, so no list of languages has to be kept up to date. A folder with a
+  name of its own, such as one somebody made for the pictures of several signatures, stays.
+
+- 🐛 **A signature with a long name, or one that ends in a dot, can be changed and deleted.**
+  A signature called "Work B.V." stood in OutlookAI's list, and every change of it was refused with
+  "name must not end with a dot". A name of more than 128 characters was refused in the same way.
+  Both limits now hold only for a signature OutlookAI makes.
 
 - 🐛 **Revising a draft is safe to retry when Outlook is interrupted.**
   Editing a draft is not one instruction to Outlook but about twenty in a row, and when Outlook went

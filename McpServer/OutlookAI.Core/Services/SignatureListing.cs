@@ -198,17 +198,19 @@ namespace OutlookAI.Core.Services
             DecodedSignatureText? text = signature.TextPath != null ? SignatureText.ReadText(signature.TextPath) : null;
             string? rtfSource = signature.RtfPath != null ? SignatureText.ReadRtf(signature.RtfPath).Text : null;
 
+            string anyFile = signature.PreferredFilePath ?? throw new ArgumentException("The signature has no file.", nameof(signature));
+            SignaturePictureFolder folder = SignaturePictureFolder.Of(Path.GetDirectoryName(anyFile)!, signature.Name, signature.HtmlPath);
             IReadOnlyList<SignatureHtmlReference> references = html != null
-                ? SignatureHtml.References(html.Text, signature.Name)
+                ? SignatureHtml.References(html.Text, folder.Name)
                 : Array.Empty<SignatureHtmlReference>();
             HashSet<string> referenced = new HashSet<string>(
                 references.Where(r => r.FileName != null).Select(r => r.FileName!), StringComparer.OrdinalIgnoreCase);
 
             List<SignaturePictureView> pictures = new List<SignaturePictureView>();
             List<string> others = new List<string>();
-            if (signature.ResourceDirectory != null && Directory.Exists(signature.ResourceDirectory))
+            if (Directory.Exists(folder.Path))
             {
-                foreach (string file in Directory.GetFiles(signature.ResourceDirectory).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                foreach (string file in Directory.GetFiles(folder.Path).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                 {
                     string fileName = Path.GetFileName(file);
                     if (!SignatureCatalog.IsPictureFile(fileName))
@@ -259,7 +261,7 @@ namespace OutlookAI.Core.Services
                 Rtf = Cap(rtfSource == null ? null : SignatureRtf.Elide(rtfSource), SignatureFormats.Rtf, truncated),
                 Text = Cap(text?.Text, SignatureFormats.Text, truncated),
                 TextEncoding = text?.EncodingName,
-                PictureReference = SignatureHtml.ReferenceFor(signature.Name, string.Empty),
+                PictureReference = SignatureHtml.ReferenceFor(folder.Name, string.Empty),
                 Pictures = pictures.Count > 0 ? pictures : null,
                 OtherFiles = others.Count > 0 ? others : null,
                 MissingPictures = missing.Count > 0 ? missing : null,

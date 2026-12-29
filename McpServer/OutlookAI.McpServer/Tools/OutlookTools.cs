@@ -539,9 +539,9 @@ public static partial class OutlookTools
         string name,
         [Description("The plain-text version. For update: with every other version the signature has.")]
         string? body_text = null,
-        [Description("The HTML version, a fragment or a whole document. A picture is <name>_files/<file>; "
-            + "list_signatures(name) gives that prefix as pictureReference. For update: the whole document, edited, with "
-            + "every other version the signature has.")]
+        [Description("The HTML version, a fragment or a whole document. A picture is <name>_files/<file>, or for a "
+            + "signature that exists the pictureReference of list_signatures(name) and <file>. For update: the whole "
+            + "document, edited, with every other version the signature has.")]
         string? body_html = null,
         [Description("The RTF version: a whole document starting with {\\rtf1, as list_signatures(name) returns it. A "
             + "[[picture:N]] token keeps that picture where it stands; delete the token to remove it. "
@@ -549,8 +549,9 @@ public static partial class OutlookTools
             + "signature's picture folder or an absolute path. For update: with every other version the signature has.")]
         string? body_rtf = null,
         [Description("For update: [{\"find\": \"old text\", \"replace\": \"new text\"}], done in every version that has "
-            + "the text (as it reads, capitals included). Refused with nothing written when no version has it, or when "
-            + "formatting splits it: then send that version whole.")]
+            + "the text (as it reads, capitals included). A link under the text stays as it is; advice names one that "
+            + "still goes to the old address. Refused with nothing written when no version has it, or when formatting "
+            + "splits it: then send that version whole.")]
         TextEditArg[]? replace = null,
         [Description("{\"file\": \"logo.png\", \"path\": \"C:\\\\pictures\\\\logo.png\"} adds or replaces a picture file, "
             + "{\"file\": \"image002.png\", \"remove\": true} removes one. PNG, JPEG, GIF or BMP, at most 2 MB, named after "
