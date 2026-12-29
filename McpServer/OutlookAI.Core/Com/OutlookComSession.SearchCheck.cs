@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.Com
 {
@@ -221,7 +222,9 @@ namespace OutlookAI.Core.Com
                     {
                         store = OpenStore(storeEntryId, storePosition);
                         start = ((dynamic)store!).GetRootFolder();
-                        ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, storeEntryId);
+                        // Counting makes no folder, in a shared mailbox least of all. Where the store does not show which folder is its
+                        // Outbox or "Sync Issues", every folder is counted.
+                        ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, storeEntryId, provenOnly: true);
                         syncIssues = LeftOutOfAWholeMailbox(special);
                         SpecialFolderGuards.ResolveEntryId(special, SpecialFolders.OlFolderOutbox, out outbox);
                     }
@@ -243,6 +246,23 @@ namespace OutlookAI.Core.Com
                     Release(store);
                 }
             });
+        }
+
+        /// <inheritdoc />
+        public IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComServerQuestion> mailboxes, int timeLimitMs)
+        {
+            if (mailboxes == null)
+            {
+                throw new ArgumentNullException(nameof(mailboxes));
+            }
+
+            if (timeLimitMs < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(timeLimitMs));
+            }
+
+            // Off Outlook's own thread: only the profile's name is asked there.
+            return ServerMailbox.Read(GetProfileName(), mailboxes, timeLimitMs);
         }
 
         /// <summary>

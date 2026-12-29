@@ -67,13 +67,12 @@ public enum CensusCountReason
 /// 30 s later would clear, which is how it has been hiding behind the retry ladder.
 /// </para>
 /// <para>
-/// <b>What is fixed here and what is not.</b> This is option (2) of the three the TODO records:
-/// carry the reason, and say which reading was the weak one. It does not stop the false failure -
-/// that is option (1), re-walking the degraded folder, which needs a COM call and therefore a live
-/// run to land - and it does not refuse the comparison, which is option (3) and noisier by a lot.
-/// What it removes is the wrong sentence and the silence: a degraded pair now SAYS it is degraded,
-/// so a reader can tell "this folder lost items" from "this reading was weaker than the one it is
-/// being compared against", which are different claims and used to print identically.
+/// <b>What is done about it.</b> A folder whose list did not read is read once more
+/// (<c>LiveOutlookTestMailer.CaptureFolder</c>, since 2026-12-28), which leaves the folders that fail twice, grew
+/// too large or met the clock. Those carry the reason, and a degraded pair SAYS it is degraded, so a reader can
+/// tell "this folder lost items" from "this reading was weaker than the one it is being compared against", which
+/// are different claims and used to print identically. The comparison is not refused: that would fail runs over a
+/// slow folder.
 /// </para>
 /// <para>
 /// Pure - two censuses in, a sentence out. The caller is behind a COM census no CI test can

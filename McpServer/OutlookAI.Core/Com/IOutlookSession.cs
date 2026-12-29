@@ -331,6 +331,15 @@ namespace OutlookAI.Core.Com
             string storeEntryId, int? storePosition, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs);
 
         /// <summary>
+        /// How many items the server holds in each folder of these mailboxes, which Outlook keeps a copy of on this PC: what the copy
+        /// lacks is on the server alone. Outlook itself has no word for that, so this is a session with the server of its own on the
+        /// profile that runs, for which Outlook is not used and no window is shown. The answers stand in the order of the mailboxes, and one that
+        /// was not read says why (<see cref="ComServerFolders.NotReadBecause"/>). After <paramref name="timeLimitMs"/> the question is
+        /// given up, with the answers there are.
+        /// </summary>
+        IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComServerQuestion> mailboxes, int timeLimitMs);
+
+        /// <summary>
         /// One page of a folder's own table, for the lookup that names a folder's missing mails (question 260):
         /// <paramref name="skipRows"/> rows are passed over, and the page ends with the folder, after about a second
         /// (<see cref="FolderReading.StepMilliseconds"/>), or where the answer would come near the largest one the Outlook helper

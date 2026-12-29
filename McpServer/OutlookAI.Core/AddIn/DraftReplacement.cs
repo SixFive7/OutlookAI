@@ -52,7 +52,8 @@ namespace OutlookAI.Core.AddIn
     /// <summary>
     /// "Draft new email" starts over, so on a draft that holds something its first press only asks, and a second press
     /// within <see cref="Window"/> runs it. An empty draft runs at once; a draft that changed in between is asked about
-    /// again. A double-click is one press: its second half answers no question. Pure: the caller brings the clock.
+    /// again. A double-click is one press: its second half answers no question. "Select the best signature" asks the same
+    /// way before it replaces a signature that holds something of the person's own. Pure: the caller brings the clock.
     /// </summary>
     public sealed class DraftReplacement
     {
@@ -62,14 +63,22 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What the button says while it stands.</summary>
         public const string Question = "Replace the draft? Press again";
 
+        /// <summary>What the status line says when the signature holds something that is in none of the installed ones.</summary>
+        public const string SignatureQuestion =
+            "The signature in this email holds something that is in none of your installed signatures, such as words you typed. "
+            + "Press the button again to replace all of it.";
+
         private readonly TimeSpan _doubleClick;
+        private readonly TimeSpan _stands;
         private DraftContent _asked;
         private TimeSpan _askedAt;
 
         /// <param name="doubleClick">How far apart Windows takes two clicks for one double-click, as the person has it set.</param>
-        public DraftReplacement(TimeSpan doubleClick)
+        /// <param name="stands">How long the question stands: <see cref="Window"/> when not said.</param>
+        public DraftReplacement(TimeSpan doubleClick, TimeSpan? stands = null)
         {
             _doubleClick = doubleClick;
+            _stands = stands ?? Window;
         }
 
         /// <summary>Whether the question stands.</summary>
@@ -78,7 +87,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>One press; true when the action may run.</summary>
         public bool Press(TimeSpan now, DraftContent draft)
         {
-            bool confirmed = IsAsking && now - _askedAt <= Window && _asked.Equals(draft);
+            bool confirmed = IsAsking && now - _askedAt <= _stands && _asked.Equals(draft);
             if (confirmed && now - _askedAt <= _doubleClick)
                 return false;
             if (confirmed || !draft.HasSomethingToLose)

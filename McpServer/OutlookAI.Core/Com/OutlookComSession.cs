@@ -5912,7 +5912,7 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
-                    return ReadSendable(item!, info, isSent, accountSmtp);
+                    return ReadSendable(item!, info, isSent, accountSmtp, !isSent && IsInDeletedItems(item!, _namespace!));
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -5934,7 +5934,8 @@ namespace OutlookAI.Core.Com
         /// What a send shows and what its content hash covers, read from a draft: the one read behind the preview
         /// and the send itself, which also says what Outlook did not give (<see cref="ComSendableDraftState.UnreadPart"/>).
         /// </summary>
-        internal static ComSendableDraftState ReadSendable(object item, ComDraftInfo info, bool isSent, string? accountSmtp)
+        internal static ComSendableDraftState ReadSendable(
+            object item, ComDraftInfo info, bool isSent, string? accountSmtp, bool inDeletedItems = false)
         {
             // Not SnapshotDraft's subject: that reads a refused one as none. The text is what the preview shows and the
             // HTML the hash covers, and a refusal of either is the text's.
@@ -5957,7 +5958,8 @@ namespace OutlookAI.Core.Com
                 info.RecipientsComplete,
                 attachmentsComplete,
                 subjectRead,
-                textRead);
+                textRead,
+                inDeletedItems);
         }
 
         /// <summary>
@@ -6754,6 +6756,24 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private static string? CheckInDraftsFolder(object itemObject, object session)
         {
+            return AskOfItemFolder<string?>(
+                itemObject, session, (store, isOrIsUnder) => SpecialFolderGuards.DraftsFolderRefusal(store, isOrIsUnder),
+                noFolder: SpecialFolderGuards.ItemFolderUnreadable, unreadable: SpecialFolderGuards.DraftsFolderUnreadable);
+        }
+
+        /// <summary>Whether the item lies in its store's Deleted Items or in a folder under it (<see cref="SpecialFolderGuards.IsInDeletedItems"/>).</summary>
+        private static bool IsInDeletedItems(object itemObject, object session)
+        {
+            return AskOfItemFolder(itemObject, session, SpecialFolderGuards.IsInDeletedItems, noFolder: false, unreadable: false);
+        }
+
+        /// <summary>
+        /// Asks one question of the store an item lives in and of the folders above it: the store, and whether the
+        /// item's folder, or any folder above it, has a given EntryID, null when that is not known.
+        /// </summary>
+        private static T AskOfItemFolder<T>(
+            object itemObject, object session, Func<ISpecialFolderStore, Func<string, bool?>, T> question, T noFolder, T unreadable)
+        {
             object? folder = null;
             object? store = null;
             try
@@ -6761,28 +6781,24 @@ namespace OutlookAI.Core.Com
                 folder = ((dynamic)itemObject).Parent;
                 if (folder == null)
                 {
-                    return SpecialFolderGuards.ItemFolderUnreadable;
+                    return noFolder;
                 }
 
                 store = ((dynamic)folder!).Store;
                 if (store == null)
                 {
-                    return SpecialFolderGuards.DraftsFolderUnreadable;
+                    return unreadable;
                 }
 
                 object storeObject = store;
                 object itemFolder = folder;
                 string? storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID);
                 ComSpecialFolderStore special = new ComSpecialFolderStore(storeObject, session, storeId);
-
-                // Walk up from the item's folder: Drafts itself, or any folder below it.
-                return SpecialFolderGuards.DraftsFolderRefusal(
-                    special,
-                    draftsEntryId => SpecialFolderGuards.IsOrIsUnder(special, itemFolder, null, draftsEntryId));
+                return question(special, entryId => SpecialFolderGuards.IsOrIsUnder(special, itemFolder, null, entryId));
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
-                return SpecialFolderGuards.DraftsFolderUnreadable;
+                return unreadable;
             }
             finally
             {
@@ -7974,11 +7990,7 @@ namespace OutlookAI.Core.Com
                 ((dynamic)accessor!).SetProperty(schemaName, value);
                 return true;
             }
-            catch (COMException)
-            {
-                return false;
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+            catch (Exception ex) when (IsComCallFailure(ex))
             {
                 return false;
             }

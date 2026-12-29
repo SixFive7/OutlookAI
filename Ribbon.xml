@@ -9,7 +9,7 @@
 							size="large"
 							onAction="OnAIAssistantToggle"
 							getPressed="GetAIAssistantPressed"
-							supertip="Toggle the AI Writing Assistant sidebar."
+							supertip="Show or hide the AI Assistant sidebar beside this mail."
 							imageMso="SmartArtInsert" />
 				</group>
 			</tab>
@@ -23,7 +23,7 @@
 								size="large"
 								onAction="OnAIAssistantToggle"
 								getPressed="GetAIAssistantPressed"
-								supertip="Toggle the AI Writing Assistant sidebar."
+								supertip="Show or hide the AI Assistant sidebar beside this mail."
 								imageMso="SmartArtInsert" />
 					</group>
 				</tab>

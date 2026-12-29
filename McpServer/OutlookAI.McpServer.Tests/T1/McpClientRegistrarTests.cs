@@ -188,6 +188,8 @@ public sealed class McpClientRegistrarTests
         Assert.Equal(found, text.Contains("Look at its settings.", StringComparison.Ordinal));
         Assert.Equal(problem, McpClientRegistrar.IsProblem(result, wanted));
         Assert.DoesNotContain("on PATH", text, StringComparison.Ordinal);
+        // Where all is well, the path says nothing to a person.
+        Assert.Equal(state is "ours-stale" or "foreign", text.Contains(Docs.Server, StringComparison.Ordinal));
     }
 
     /// <summary>OutlookAI gives no argument and no variable, so one on its entry is a person's. RegisterAI's register says so in an advice; a status does not.</summary>
@@ -210,6 +212,33 @@ public sealed class McpClientRegistrarTests
         McpClientPassReport report = McpClientRegistrar.RegistrationReport(McpClientPass.Launch, register, Now);
         Assert.Equal(McpClientOutcome.AlreadyRegistered, report.Outcome);
         Assert.Contains("other arguments.", report.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>The entry v3.1.0.325 wrote in Claude Code names its program with a variable. RegisterAI puts a new entry in its place, without what a person had added.</summary>
+    [Fact]
+    public void WhatAPersonAddedToTheOldEntryIsSaidToBeGone()
+    {
+        var tool = new SimulatedRegisterAi();
+        tool.Claude.Command = McpConfigEditor.PortableInstalledCommand;
+        tool.Claude.Added = new[] { "--verbose" };
+        tool.Codex.Command = McpConfigEditor.PortableInstalledCommand;
+
+        RegisterAiDocument document = RegisterAiDocument.TryRead(tool.Run(McpClientRegistrar.RegisterArguments(Docs.InstallDir, Array.Empty<string>()), TimeSpan.Zero),
+            out RegisterAiDocument? read, out _) ? read! : throw new InvalidOperationException();
+
+        const string gone = "The arguments or variables somebody had added to the old entry were not carried over.";
+        RegisterAiResult claude = document.For("claude-code")!;
+        Assert.Equal(("replaced", Docs.Server), (claude.Action, claude.After.Command));
+        McpClientPassReport report = McpClientRegistrar.RegistrationReport(McpClientPass.Update, claude, Now);
+        Assert.Equal(McpClientOutcome.Registered, report.Outcome);
+        Assert.Contains(gone, report.Detail, StringComparison.Ordinal);
+        Assert.Contains(gone, McpClientRegistrar.Describe(claude, true), StringComparison.Ordinal);
+
+        // Nothing was added there, so nothing is lost.
+        RegisterAiResult codex = document.For("codex")!;
+        Assert.Equal("replaced", codex.Action);
+        Assert.DoesNotContain("carried over", McpClientRegistrar.RegistrationReport(McpClientPass.Update, codex, Now).Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("carried over", McpClientRegistrar.Describe(codex, true), StringComparison.Ordinal);
     }
 
     // ===== The window's line per app =====
@@ -294,13 +323,13 @@ public sealed class McpClientRegistrarTests
     [Theory]
     [InlineData("approve", "It runs OutlookAI's tools without asking.")]
     [InlineData("none", "Its entry says nothing about asking, so the app decides.")]
-    [InlineData("prompt", "\"prompt\"")]
-    [InlineData(null, null)]
-    public void WhetherTheAppAsksIsSaidInWords(string? word, string? said)
+    [InlineData("prompt", "\"prompt\".")]
+    [InlineData(null, "has OutlookAI's mail server registered.")]
+    public void WhetherTheAppAsksIsSaidInWords(string? word, string said)
     {
         string text = McpClientRegistrar.Describe(Result(null, Entry("ours", Docs.Server, word)), true);
 
-        Assert.EndsWith(said == null ? Docs.Server + "." : said + (word == "prompt" ? "." : ""), text, StringComparison.Ordinal);
+        Assert.EndsWith(said, text, StringComparison.Ordinal);
     }
 
     // ===== Asking RegisterAI =====
@@ -321,7 +350,6 @@ public sealed class McpClientRegistrarTests
 
             Assert.Null(reading.Document);
             Assert.Contains(why, reading.Problem, StringComparison.Ordinal);
-            Assert.Equal(Docs.Tool, reading.RegisterAi);
         }
     }
 

@@ -4,13 +4,14 @@ using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;
 using Xunit;
+using static OutlookAI.McpServer.Tests.RepairAsks;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// <c>fix_search</c> around the repairs (question 260): nothing is changed without the user's yes to what they were shown or
-/// their own words beforehand, exactly as <c>send</c> has it, and the audit log says which of the two it was. The repairs here
-/// do nothing; the real ones have tests of their own.
+/// <c>fix_search</c> around the repairs (question 260): a repair is held back once and says what it would do, the same call sent
+/// again does it, the user's own words do it at once, and the audit log says which of the two it was. The repairs here do nothing;
+/// the real ones have tests of their own.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class SearchFixFrameTests
@@ -24,7 +25,7 @@ public sealed class SearchFixFrameTests
 
         public string Name { get; }
 
-        internal string Target { get; } = Guid.NewGuid().ToString("N");
+        internal string Target { get; set; } = Guid.NewGuid().ToString("N");
 
         /// <summary>The state a look finds.</summary>
         internal string State { get; set; } = "one mail";
@@ -52,7 +53,7 @@ public sealed class SearchFixFrameTests
             Looks++;
             LastRequest = request;
             return LookFails == null
-                ? new SearchFixPlan { Target = Target, State = State, WhatHappens = "One mail would be moved.", Mails = new[] { new MissingMailView { EntryId = "AA" } }, NeedsYes = NeedsYes, AlwaysAsks = AlwaysAsks }
+                ? new SearchFixPlan { Target = Target, State = State, WhatHappens = "One mail would be moved.", NeedsYes = NeedsYes, AlwaysAsks = AlwaysAsks }
                 : throw LookFails;
         }
 
@@ -78,8 +79,8 @@ public sealed class SearchFixFrameTests
         return service;
     }
 
-    private static SearchFixRequest Ask(Repair repair, string? token = null, string? words = null) =>
-        new() { Fix = repair.Name, StoreId = repair.Target, ConfirmToken = token, UserDirection = words };
+    private static SearchFixRequest Ask(Repair repair, string? words = null) =>
+        new() { Fix = repair.Name, StoreId = repair.Target, UserDirection = words };
 
     private static SearchFixRefusedException Refused(MailService service, SearchFixRequest request) =>
         Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(request));
@@ -87,122 +88,103 @@ public sealed class SearchFixFrameTests
     /// <summary>The operations in the audit log about this repair, oldest first.</summary>
     private static IEnumerable<string> Audited(Repair repair) => repair.AuditLines.Select(l => Regex.Match(l, " op=(\\S+)").Groups[1].Value);
 
-    // ================================================================ the user's yes
+    // ================================================================ held back once
 
     [Theory]
-    [InlineData(null, null)]
-    [InlineData("  ", "\t \n")]
-    [InlineData(null, "\u200B")]
-    public void WithoutACodeAndWithoutWords_NothingIsChanged_AndTheAnswerSaysWhatWouldHappen(string? token, string? words)
+    [InlineData(null)]
+    [InlineData("\t \n")]
+    [InlineData("\u200B")]
+    public void ARepair_IsHeldBackOnce_AndTheSameCallCarriesItOut(string? words)
     {
         Repair repair = new();
         using MailService service = Over(repair);
 
-        SearchFixOutcome shown = service.FixSearch(Ask(repair, token, words));
+        HeldBackException held = Assert.Throws<HeldBackException>(() => service.FixSearch(Ask(repair, words)));
 
-        Assert.Equal((repair.Name, "needs_yes"), (shown.Fix, shown.Status));
-        Assert.Equal("Nothing was changed yet. One mail would be moved.", shown.Message);
-        Assert.StartsWith(UserApproval.CodePrefix, shown.ConfirmToken, StringComparison.Ordinal);
-        Assert.Equal("AA", Assert.Single(shown.Mails!).EntryId);
-        Assert.Contains("after their yes", Assert.Single(shown.Advice!), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(
+            "Held back once, and the call is valid: nothing was changed yet, because a repair of the search is the user's to decide. One mail would be moved. "
+            + "Tell the user this and ask whether to do it, unless they already asked for it. If you meant it, send exactly the same call again and it will go through.",
+            held.Message);
+        Assert.Equal(MutationOutcome.Unchanged, held.Outcome);
         Assert.Equal((1, 0), (repair.Looks, repair.Applied));
-        Assert.Empty(repair.AuditLines);
-    }
+        string line = Assert.Single(repair.AuditLines);
+        Assert.Contains(" op=" + MailService.FixHeldBackOperation + " fix=\"" + repair.Name + "\" target=\"" + repair.Target + "\" pid=", line, StringComparison.Ordinal);
 
-    [Fact]
-    public void AfterTheYes_TheCodeCarriesItOut_AlsoInAServerThatWasRestarted()
-    {
-        Repair repair = new();
-        string? token;
-        using (MailService before = Over(repair))
-        {
-            token = before.FixSearch(Ask(repair)).ConfirmToken;
-        }
+        SearchFixOutcome done = service.FixSearch(Ask(repair, words));
 
-        using MailService service = Over(repair);
-        SearchFixOutcome done = service.FixSearch(Ask(repair, "  " + token!.ToUpperInvariant() + " "));
-
-        Assert.Equal(("done", 1), (done.Status, repair.Applied));
-        Assert.Equal((null, null, null), (done.UserDirection, done.ConfirmTokenIgnored, done.ConfirmToken));
-        Assert.Equal(new[] { MailService.FixStartedOperation, MailService.FixOperation }, Audited(repair));
-        Assert.All(repair.AuditLines, l => Assert.Contains("fix=\"" + repair.Name + "\" target=\"" + repair.Target + "\" approvedBy=\"confirm_token\"", l, StringComparison.Ordinal));
+        Assert.Equal(("done", null, 1), (done.Status, done.UserDirection, repair.Applied));
+        Assert.Equal(new[] { MailService.FixHeldBackOperation, MailService.FixStartedOperation, MailService.FixOperation }, Audited(repair));
+        Assert.All(repair.AuditLines.Skip(1), l => Assert.Contains("fix=\"" + repair.Name + "\" target=\"" + repair.Target + "\" approvedBy=\"same_call_again\"", l, StringComparison.Ordinal));
         Assert.All(repair.AuditLines, l => Assert.DoesNotContain("userDirection=", l, StringComparison.Ordinal));
-        Assert.Contains("status=\"done\" moved=\"1\" notMoved=\"1\" result=\"One mail was moved.\"", repair.AuditLines[1], StringComparison.Ordinal);
+        Assert.Contains("status=\"done\" moved=\"1\" notMoved=\"1\" result=\"One mail was moved.\"", repair.AuditLines[2], StringComparison.Ordinal);
     }
 
+    /// <summary>What the repair finds is part of the call: the user was told of one mail and not of two.</summary>
     [Fact]
-    public void ACodeFromBeforeThingsChanged_IsRefused_AndANewLookGivesOneThatFits()
+    public void WhenWhatItFindsHasChanged_ItIsHeldBackAnew()
     {
         Repair repair = new();
         using MailService service = Over(repair);
-        string? token = service.FixSearch(Ask(repair)).ConfirmToken;
+        HeldBack(service, Ask(repair));
 
         repair.State = "two mails";
-        SearchFixRefusedException refused = Refused(service, Ask(repair, token));
-        Assert.Equal("stateChanged", refused.Reason);
-        Assert.Contains("Nothing was changed. Call fix_search with the same arguments and without confirm_token", refused.Message, StringComparison.Ordinal);
+        HeldBack(service, Ask(repair));
         Assert.Equal(0, repair.Applied);
-        Assert.Equal(MailService.FixRefusedOperation, Assert.Single(Audited(repair)));
-        Assert.Contains("reason=\"stateChanged\"", repair.AuditLines[0], StringComparison.Ordinal);
+        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
 
-        string? again = service.FixSearch(Ask(repair)).ConfirmToken;
-        Assert.NotEqual(token, again);
-        Assert.Equal("done", service.FixSearch(Ask(repair, again)).Status);
+        // The first was told and never carried out, and is remembered.
+        repair.State = "one mail";
+        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
     }
 
     [Fact]
-    public void ACodeOfSomethingElse_IsRefused()
+    public void AnotherRepairOrAnotherMailbox_IsAnotherCall()
     {
         Repair repair = new();
-        Repair ofAnotherMailbox = new();
-        using MailService other = Over(ofAnotherMailbox);
-        using MailService service = Over(repair);
-        string[] codes =
-        {
-            other.FixSearch(Ask(ofAnotherMailbox)).ConfirmToken!,
-            UserApproval.CodeFor(SearchFixNames.KeepAllMail + "|" + repair.Target, repair.State),
-            UserApproval.CodeFor(repair.Target, repair.State),
-            "confirm-", "yes",
-        };
+        Repair another = new(SearchFixNames.KeepAllMail) { Target = repair.Target };
+        using MailService service = Over(repair, another);
+        HeldBack(service, Ask(repair));
 
-        foreach (string code in codes)
-        {
-            SearchFixRefusedException refused = Refused(service, Ask(repair, code));
-            Assert.Equal("wrongConfirmToken", refused.Reason);
-            Assert.Contains("was not given for this repair. Nothing was changed.", refused.Message, StringComparison.Ordinal);
-        }
+        HeldBack(service, Ask(another));
+        string mailbox = repair.Target;
+        repair.Target = Guid.NewGuid().ToString("N");
+        HeldBack(service, Ask(repair));
+        Assert.Equal((0, 0), (repair.Applied, another.Applied));
 
-        Assert.Equal(0, repair.Applied);
-        Assert.Equal(codes.Length, Audited(repair).Count(o => o == MailService.FixRefusedOperation));
+        repair.Target = mailbox;
+        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
+        Assert.Equal(0, another.Applied);
     }
 
     /// <summary>The same thing wrong once more is a new occasion: the user said yes to one repair and not to every one like it.</summary>
-    [Fact]
-    public void ACodeThatCarriedARepairOut_IsUsedUp_AlsoWhenEverythingIsAsItWasAgain()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(UserWords)]
+    public void OnceItWentThrough_TheSameCallIsHeldBackAnew_AlsoWhenEverythingIsAsItWasAgain(string? words)
     {
         Repair repair = new();
         using MailService service = Over(repair);
-        string? token = service.FixSearch(Ask(repair)).ConfirmToken;
-        Assert.Equal("done", service.FixSearch(Ask(repair, token)).Status);
+        HeldBack(service, Ask(repair));
+        Assert.Equal("done", service.FixSearch(Ask(repair, words)).Status);
 
-        Assert.Equal("stateChanged", Refused(service, Ask(repair, token)).Reason);
+        HeldBack(service, Ask(repair));
         Assert.Equal(1, repair.Applied);
-
-        string? again = service.FixSearch(Ask(repair)).ConfirmToken;
-        Assert.NotEqual(token, again);
-        Assert.Equal("done", service.FixSearch(Ask(repair, again)).Status);
+        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
     }
 
-    [Fact]
-    public void ARepairThatWasRefusedOnTheWay_DoesNotUseTheYesUp()
+    /// <summary>A repeat that comes to nothing for another reason was asked about already, and is not held back again.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARepairThatFailedOnTheWay_IsNotHeldBackAgain(bool refused)
     {
-        Repair repair = new() { RepairFails = new SearchFixRefusedException("promptRefused", "The prompt was refused.") };
+        Repair repair = new() { RepairFails = refused ? new SearchFixRefusedException("promptRefused", "The prompt was refused.") : new InvalidOperationException("Outlook went away") };
         using MailService service = Over(repair);
-        string? token = service.FixSearch(Ask(repair)).ConfirmToken;
-        Assert.Equal("promptRefused", Refused(service, Ask(repair, token)).Reason);
+        HeldBack(service, Ask(repair));
+        Assert.Same(repair.RepairFails, Assert.ThrowsAny<Exception>(() => service.FixSearch(Ask(repair))));
 
         repair.RepairFails = null;
-        Assert.Equal("done", service.FixSearch(Ask(repair, token)).Status);
+        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
     }
 
     // ================================================================ the user's words
@@ -229,55 +211,41 @@ public sealed class SearchFixFrameTests
 
         string? kept = service.FixSearch(Ask(repair, words: new string('w', 600))).UserDirection;
 
-        Assert.Equal(new string('w', UserApproval.UserDirectionMaxChars - 3) + "...", kept);
+        Assert.Equal(new string('w', SendApproval.UserDirectionMaxChars - 3) + "...", kept);
         Assert.Contains("userDirection=\"" + kept + "\"", repair.AuditLines[0], StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("fits", "confirm_token+user_direction", null)]
-    [InlineData("older", "user_direction", "stateChanged")]
-    [InlineData("another", "user_direction", "wrongConfirmToken")]
-    public void WithBoth_TheWordsDecide_AndACodeThatDoesNotFitIsSetAsideAndNamed(string code, string approvedBy, string? setAside)
-    {
-        Repair repair = new();
-        using MailService service = Over(repair);
-        string? token = code == "another" ? "confirm-of-another" : service.FixSearch(Ask(repair)).ConfirmToken;
-        if (code == "older")
-        {
-            repair.State = "two mails";
-        }
-
-        SearchFixOutcome done = service.FixSearch(Ask(repair, token, UserWords));
-
-        Assert.Equal(("done", UserWords, setAside), (done.Status, done.UserDirection, done.ConfirmTokenIgnored));
-        Assert.Equal(1, repair.Applied);
-        Assert.All(repair.AuditLines, l => Assert.Contains("approvedBy=\"" + approvedBy + "\"", l, StringComparison.Ordinal));
-        Assert.All(repair.AuditLines, l => Assert.Equal(setAside != null, l.Contains("confirmTokenIgnored=\"" + setAside + "\"", StringComparison.Ordinal)));
-    }
-
-    /// <summary>A repair that reaches further than the words can have meant: they show it, and only the yes to that carries it out.</summary>
+    /// <summary>A repair that reaches further than the words can have meant: they do not carry it out at once, and the same call does.</summary>
     [Fact]
-    public void WhereTheWordsAreNotEnough_TheyShowWhatWouldHappen_AndTheCodeCarriesItOut()
+    public void WhereTheWordsAreNotEnough_ItIsHeldBackOnceAllTheSame()
     {
         Repair repair = new() { AlwaysAsks = true };
         using MailService service = Over(repair);
 
-        SearchFixOutcome shown = service.FixSearch(Ask(repair, words: UserWords));
+        Assert.Equal("One mail would be moved. " + MailService.FixAskAllTheSame, HeldBack(service, Ask(repair, words: UserWords)));
 
-        Assert.Equal(("needs_yes", 0), (shown.Status, repair.Applied));
-        Assert.Equal(MailService.FixAlwaysAsksAdvice, Assert.Single(shown.Advice!));
-        Assert.Contains("also when they told you before to repair without asking", MailService.FixAlwaysAsksAdvice, StringComparison.Ordinal);
-        Assert.Empty(repair.AuditLines);
+        Assert.Contains("also when they told you before to repair without asking", MailService.FixAskAllTheSame, StringComparison.Ordinal);
+        Assert.Equal(0, repair.Applied);
+        string line = Assert.Single(repair.AuditLines);
+        Assert.Contains(" op=" + MailService.FixHeldBackOperation + " ", line, StringComparison.Ordinal);
+        Assert.Contains(" userDirection=\"" + UserWords + "\"", line, StringComparison.Ordinal);
 
-        // Here the words do not stand in for a code that does not fit.
-        SearchFixRefusedException refused = Refused(service, Ask(repair, "confirm-of-another", UserWords));
-        Assert.Equal(("wrongConfirmToken", 0), (refused.Reason, repair.Applied));
-        Assert.Contains("userDirection=\"" + UserWords + "\"", Assert.Single(repair.AuditLines), StringComparison.Ordinal);
+        SearchFixOutcome done = service.FixSearch(Ask(repair, words: UserWords));
 
-        SearchFixOutcome done = service.FixSearch(Ask(repair, shown.ConfirmToken, UserWords));
         Assert.Equal(("done", UserWords), (done.Status, done.UserDirection));
-        Assert.All(repair.AuditLines.Skip(1), l => Assert.Contains("approvedBy=\"confirm_token\" userDirection=\"" + UserWords + "\"", l, StringComparison.Ordinal));
+        Assert.All(repair.AuditLines.Skip(1), l => Assert.Contains("approvedBy=\"same_call_again\" userDirection=\"" + UserWords + "\"", l, StringComparison.Ordinal));
         Assert.Equal(3, repair.AuditLines.Count);
+    }
+
+    /// <summary>The words only say why, so the call is the same one with them and without.</summary>
+    [Fact]
+    public void TheWords_AreNoPartOfTheCall()
+    {
+        Repair repair = new() { AlwaysAsks = true };
+        using MailService service = Over(repair);
+        HeldBack(service, Ask(repair, words: UserWords));
+
+        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
     }
 
     // ================================================================ which repair
@@ -337,26 +305,26 @@ public sealed class SearchFixFrameTests
         Repair repair = new();
         using MailService service = Over(new Repair(SearchFixNames.KeepAllMail), repair);
 
-        Assert.Equal(repair.Name, service.FixSearch(new SearchFixRequest { Fix = " Restart_Windows_SEARCH " }).Fix);
-        Assert.Equal(1, repair.Looks);
+        HeldBack(service, new SearchFixRequest { Fix = " Restart_Windows_SEARCH " });
+        Assert.Equal(repair.Name, service.FixSearch(new SearchFixRequest { Fix = "restart_windows_search" }).Fix);
+        Assert.Equal((2, 1), (repair.Looks, repair.Applied));
     }
 
     // ================================================================ when it does not come to it
 
     [Fact]
-    public void ARefusalAtTheLook_IsAuditedOnlyWhenTheCallHadTheUsersYes()
+    public void ARefusalAtTheLook_IsAudited_WithTheUsersWordsWhereThereWereAny()
     {
         Repair repair = new() { LookFails = new SearchFixRefusedException("nothingToRepair", "Nothing is wrong.") };
         using MailService service = Over(repair);
 
         Assert.Equal("nothingToRepair", Refused(service, Ask(repair)).Reason);
-        Assert.Empty(repair.AuditLines);
-
         Assert.Equal("nothingToRepair", Refused(service, Ask(repair, words: UserWords)).Reason);
-        string line = Assert.Single(repair.AuditLines);
-        Assert.Contains(
-            " op=" + MailService.FixRefusedOperation + " fix=\"" + repair.Name + "\" target=\"" + repair.Target + "\" reason=\"nothingToRepair\" userDirection=\"" + UserWords + "\"",
-            line, StringComparison.Ordinal);
+
+        string line = " op=" + MailService.FixRefusedOperation + " fix=\"" + repair.Name + "\" target=\"" + repair.Target + "\" reason=\"nothingToRepair\"";
+        Assert.Equal(2, repair.AuditLines.Count);
+        Assert.Contains(line + " pid=", repair.AuditLines[0], StringComparison.Ordinal);
+        Assert.Contains(line + " userDirection=\"" + UserWords + "\" pid=", repair.AuditLines[1], StringComparison.Ordinal);
         Assert.Equal(0, repair.Applied);
     }
 
@@ -396,23 +364,25 @@ public sealed class SearchFixFrameTests
     {
         Repair repair = new();
         using MailService service = Over(repair);
-        string? token = service.FixSearch(Ask(repair)).ConfirmToken;
+        Repair other = new(SearchFixNames.KeepAllMail);
+        service.SearchFixes = new[] { repair, other };
+        HeldBack(service, Ask(repair));
 
         using (AuditLines.Lock())
         {
-            foreach (SearchFixRequest request in new[] { Ask(repair, token), Ask(repair, words: UserWords) })
+            foreach (SearchFixRequest request in new[] { Ask(repair), Ask(repair, words: UserWords) })
             {
                 OperationOutcomeException refused = Assert.Throws<OperationOutcomeException>(() => service.FixSearch(request));
                 Assert.Equal(MutationOutcome.Unchanged, refused.Outcome);
                 Assert.Contains("The repair could not be audit-logged, so it was not started", refused.Message, StringComparison.Ordinal);
             }
 
-            // To look takes no line.
-            Assert.Equal("needs_yes", service.FixSearch(Ask(repair)).Status);
+            // What changes nothing is answered all the same.
+            HeldBack(service, Ask(other));
         }
 
         Assert.Equal(0, repair.Applied);
-        Assert.Equal("done", service.FixSearch(Ask(repair, token)).Status);
+        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
     }
 
     /// <summary>What was moved stands in the answer and nowhere else, so an audit log that broke down in between does not throw it away.</summary>
@@ -438,7 +408,7 @@ public sealed class SearchFixFrameTests
     }
 
     [Fact]
-    public async Task OneRepairAtATime_WhileALookIsAlwaysAnswered()
+    public async Task OneRepairAtATime_WhileACallIsHeldBackAllTheSame()
     {
         using ManualResetEventSlim started = new();
         using ManualResetEventSlim goOn = new();
@@ -452,14 +422,16 @@ public sealed class SearchFixFrameTests
             Assert.True(started.Wait(patience));
             SearchFixRefusedException refused = Refused(service, Ask(other, words: UserWords));
             Assert.Equal(("fixRunning", 0), (refused.Reason, other.Applied));
-            Assert.Equal("needs_yes", service.FixSearch(Ask(other)).Status);
+            HeldBack(service, Ask(other));
+            Assert.Equal("fixRunning", Refused(service, Ask(other)).Reason);
         }
         finally
         {
             goOn.Set();
         }
 
+        // Refused for another reason, it is not held back again.
         Assert.Equal("done", (await first).Status);
-        Assert.Equal("done", service.FixSearch(Ask(other, words: UserWords)).Status);
+        Assert.Equal("done", service.FixSearch(Ask(other)).Status);
     }
 }

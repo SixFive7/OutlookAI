@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using OutlookAI.ComHost.Client;
+using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tools;
@@ -130,6 +131,37 @@ public sealed class LostSessionReportTests
 
         Assert.Null(OutcomeOf(error));
         Assert.Equal(OutlookTools.ComFailureAdvice(null), error.GetProperty("advice").GetString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailureNoArmNames_StillSaysWhatBecameOfTheMail(bool overThePipe)
+    {
+        Exception failure = overThePipe
+            ? new ComHostRemoteException("UnauthorizedAccessException", "No rights.")
+            : new UnauthorizedAccessException("No rights.");
+
+        JsonElement error = await ErrorOf(failure, nameof(IOutlookSession.TryCreateFolder));
+        Assert.Equal("UnauthorizedAccessException", error.GetProperty("type").GetString());
+        Assert.Equal(MutationOutcome.Unknown, OutcomeOf(error));
+
+        Assert.Equal(MutationOutcome.Unchanged, OutcomeOf(await ErrorOf(failure, nameof(IOutlookSession.ListFolders))));
+        Assert.Null(OutcomeOf(await ErrorOf(failure, null)));
+    }
+
+    [Fact]
+    public async Task AReadAfterAChange_DoesNotHideTheChange()
+    {
+        CallToolResult result = await OutlookTools.GuardAsync<int>(CancellationToken.None, () =>
+        {
+            ComHostRequestContext.NoteOperation(nameof(IOutlookSession.TryCreateFolder));
+            ComHostRequestContext.NoteOperation(nameof(IOutlookSession.GetStoreDetails));
+            throw new COMException("gone", RpcDisconnected);
+        });
+
+        using JsonDocument parsed = JsonDocument.Parse(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        Assert.Equal(MutationOutcome.Unknown, OutcomeOf(parsed.RootElement.GetProperty("error")));
     }
 
     [Fact]

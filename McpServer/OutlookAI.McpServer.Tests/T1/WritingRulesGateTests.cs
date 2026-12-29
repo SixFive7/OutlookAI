@@ -1,3 +1,4 @@
+using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tools;
 using Xunit;
 
@@ -17,8 +18,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </para>
 /// <para>
 /// So the property this file pins is a cost, and it is the user's accepted cost: ONE rejection
-/// per session, and one more per edit. Not two, not one per call, and never one for a call
-/// that was not writing anything - each of those would be a tax on every draft the agent makes.
+/// per session, and one more per edit, for the calls that were sent before the rules had gone out.
+/// Not one per call, and never one for a call that was not writing anything - each of those would be
+/// a tax on every draft the agent makes.
 /// </para>
 /// </summary>
 public sealed class WritingRulesGateTests
@@ -130,36 +132,29 @@ public sealed class WritingRulesGateTests
     }
 
     [Fact]
-    public async Task ConcurrentFirstCalls_GateExactlyOneOfThem()
+    public async Task EveryCallThatCameInBeforeTheRulesWentOut_GetsThem_AndNoneAfter()
     {
-        // Tool calls overlap; two agents' first drafts could arrive at once. Both being let
-        // through is the failure that matters (nobody sees the rules), and both being
-        // rejected is a wasted call, so the answer has to be exactly one.
-        for (int attempt = 0; attempt < 25; attempt++)
+        // An agent sends three replies in one message: all three were written without the rules, so letting two of
+        // them through leaves the user with two mails the rules never reached.
+        var gate = new WritingRulesGate(new FakeRules(Rules).Source);
+        ServedCall first = new(), second = new(), third = new();
+
+        Assert.All(
+            await Task.WhenAll(DeliveredTo(gate, first), DeliveredTo(gate, second)),
+            delivered => Assert.Equal(Rules, delivered));
+        first.Answered();
+        Assert.Equal(Rules, await DeliveredTo(gate, third));
+
+        Assert.Null(await DeliveredTo(gate, new ServedCall()));
+    }
+
+    private static Task<string?> DeliveredTo(WritingRulesGate gate, ServedCall call)
+    {
+        return Task.Run(() =>
         {
-            var rules = new FakeRules(Rules);
-            var gate = new WritingRulesGate(rules.Source);
-
-            const int Callers = 16;
-            using var start = new ManualResetEventSlim(false);
-            var claims = new bool[Callers];
-            var callers = new Task[Callers];
-
-            for (int i = 0; i < Callers; i++)
-            {
-                int index = i;
-                callers[i] = Task.Run(() =>
-                {
-                    start.Wait();
-                    claims[index] = gate.TryClaimDelivery(composesBody: true, out _);
-                });
-            }
-
-            start.Set();
-            await Task.WhenAll(callers);
-
-            Assert.Equal(1, claims.Count(claimed => claimed));
-        }
+            ServedCall.Current = call;
+            return gate.TryClaimDelivery(composesBody: true, out string rules) ? rules : null;
+        });
     }
 
     [Theory]

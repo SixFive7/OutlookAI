@@ -753,7 +753,7 @@ namespace OutlookAI.Core.Services
             {
                 // That it downloads headers only is what Outlook says while it is connected, and only then.
                 here.Add(mark, store!, standing.Mailboxes.Any(m =>
-                    m.CanAnswer && m.Compared.Mailbox.StillComing == null
+                    m.CanAnswer && m.Compared.Mailbox.StillComing == null && !m.Compared.Mailbox.Gaps.Contains(MailboxObstacle.NotAllHereYet)
                     && !(mark.Reason == SearchRemedies.HeadersOnly && m.Compared.Mailbox.Gaps.Contains(MailboxObstacle.NotConnected))
                     && string.Equals(m.Compared.Mailbox.StoreEntryId, mark.StoreEntryId, StringComparison.OrdinalIgnoreCase)));
             }

@@ -614,6 +614,7 @@ namespace OutlookAI.Core.Services
             MailboxOfflinePeriods? periods = anyExchange ? ReadOfflinePeriods(RunningProfile()) : null;
             OfflinePeriodHistory? history = periods == null ? null : PeriodHistory();
             List<MailboxToJudge> mailboxes = new List<MailboxToJudge>();
+            List<ServerCandidate> counted = new List<ServerCandidate>();
             foreach (ComStoreDetail store in listing)
             {
                 MailboxFacts facts = new MailboxFacts
@@ -668,8 +669,10 @@ namespace OutlookAI.Core.Services
 
                 ReadFacts(store, mailbox, facts, match, map, counts, connection, periods, history, windowsSearch);
                 mailbox.Obstacles = ObstaclesOf(mailbox, facts);
+                counted.Add(new ServerCandidate(store, mailbox, facts));
             }
 
+            AskServers(counted, timeLeftMs);
             return mailboxes;
         }
 
@@ -1058,8 +1061,10 @@ namespace OutlookAI.Core.Services
                 Verdict = NameOf(verdict.Verdict),
                 Obstacles = verdict.Mailbox.Obstacles.Count == 0
                     ? null
-                    : verdict.Mailbox.Obstacles.Select(o => MailboxReadiness.Describe(o, verdict.Mailbox.Name, verdict.Mailbox.FoldersNotReadBecause)).ToList(),
-                NotEstablished = verdict.Mailbox.Gaps.Count > 0 ? MailboxReadiness.Describe(verdict.Mailbox.Gaps[0], verdict.Mailbox.Name) : verdict.Mailbox.NotEstablished,
+                    : verdict.Mailbox.Obstacles.Select(o => MailboxReadiness.Describe(o, verdict.Mailbox.Name, verdict.Mailbox.BecauseOf(o))).ToList(),
+                NotEstablished = verdict.Mailbox.Gaps.Count > 0
+                    ? MailboxReadiness.Describe(verdict.Mailbox.Gaps[0], verdict.Mailbox.Name, verdict.Mailbox.BecauseOf(verdict.Mailbox.Gaps[0]))
+                    : verdict.Mailbox.NotEstablished,
                 FoldersCompared = verdict.Folders.Count,
                 InOutlook = judged || verdict.Folders.Count > 0 ? verdict.InOutlook : (long?)null,
                 InIndex = judged || verdict.Folders.Count > 0 ? verdict.InIndex : (long?)null,

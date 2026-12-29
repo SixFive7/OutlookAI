@@ -39,6 +39,30 @@ public sealed class HeldBackOnceTests
     }
 
     [Fact]
+    public async Task ACallSentBeforeTheAnswerWentOut_IsHeldBackToo()
+    {
+        HeldBackOnce held = new HeldBackOnce();
+        ServedCall first = new(), beside = new(), alsoBeside = new();
+
+        Assert.False(await WasTold(held, first));
+        Assert.False(await WasTold(held, beside));
+
+        // Whichever answer goes out first has been read by whoever calls after it, also when another never goes out.
+        beside.Answered();
+        Assert.False(await WasTold(held, alsoBeside));
+        Assert.True(await WasTold(held, new ServedCall()));
+    }
+
+    private static Task<bool> WasTold(HeldBackOnce held, ServedCall by)
+    {
+        return Task.Run(() =>
+        {
+            ServedCall.Current = by;
+            return held.WasTold("search a");
+        });
+    }
+
+    [Fact]
     public void WhatCallsWereHeldBackFor_CanBeOver_ForThoseAlone()
     {
         HeldBackOnce held = new HeldBackOnce();

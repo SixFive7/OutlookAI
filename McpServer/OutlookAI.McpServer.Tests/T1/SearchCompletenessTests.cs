@@ -267,6 +267,8 @@ public sealed class SearchCompletenessTests
         { "imap", MailboxObstacle.SyncedWithItsServer },
         { "accountsUnread", MailboxObstacle.OfflinePeriodUnknown },
         { "nothingHereYet", MailboxObstacle.NoMailHereYet },
+        { "moreOnTheServer", MailboxObstacle.NotAllHereYet },
+        { "allOnTheServer", MailboxObstacle.NotAllHereYet },
         { "sharedAndEmpty", MailboxObstacle.NoMailHereYet },
     };
 
@@ -297,6 +299,8 @@ public sealed class SearchCompletenessTests
             case "walkCut": facts.FoldersAllRead = false; break;
             case "notOpened": facts.Opened = false; break;
             case "imap": (facts.IsExchange, facts.IsServerCopy) = (false, true); break;
+            case "moreOnTheServer": (facts.OnServerOnly, facts.KeepsAllMail) = (3, null); break;
+            case "allOnTheServer": (facts.OnServerOnly, facts.IsEmpty, facts.HoldsMail) = (3, true, false); break;
             case "accountsUnread": (facts.IsExchange, facts.IsServerCopy) = (false, null); break;
             case "nothingHereYet": (facts.HoldsMail, facts.IsEmpty) = (false, true); break;
             case "sharedAndEmpty": (facts.IsShared, facts.IsCached, facts.InTheIndex, facts.HoldsMail, facts.IsEmpty) = (true, false, false, false, true); break;

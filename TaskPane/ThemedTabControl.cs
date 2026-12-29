@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Services;
 
 namespace OutlookAI.TaskPane
@@ -53,9 +54,8 @@ namespace OutlookAI.TaskPane
     /// bottom edge, and runs a couple of pixels past the page border so the two are visibly
     /// one surface; it also carries an accent bar along its top, because fill-versus-fill is
     /// a contrast cue and a high-contrast theme can flatten it. Every other tab starts lower,
-    /// is filled with a shaded button face (see <see cref="RestingFill"/>), is bounded on all
-    /// four sides, and is written in secondary text - it sits behind the page rather than
-    /// on it.
+    /// is filled with a shaded button face (see <see cref="ThemePalette.RestingTab"/>) and is bounded
+    /// on all four sides - it sits behind the page rather than on it.
     ///
     /// SIZING IS THE NATIVE CONTROL'S, DELIBERATELY. <see cref="TabControl.ItemSize"/> is never
     /// set, so WinForms never sends TCM_SETITEMSIZE and each tab is exactly as wide as its own
@@ -239,7 +239,6 @@ namespace OutlookAI.TaskPane
         private void PaintStrip(Graphics g)
         {
             Color body = ThemeService.Background;
-            Color face = ThemeService.ButtonFace;
             Color edge = ThemeService.Border;
 
             using (var brush = new SolidBrush(body))
@@ -270,29 +269,30 @@ namespace OutlookAI.TaskPane
             for (int i = 0; i < count; i++)
             {
                 if (i != selected)
-                    PaintUnselectedTab(g, rects[i], pageTop, i, face, edge);
+                    PaintUnselectedTab(g, rects[i], pageTop, i, edge);
             }
 
             if (selected >= 0 && selected < count)
                 PaintSelectedTab(g, rects[selected], pageTop, body, edge);
         }
 
-        private void PaintUnselectedTab(Graphics g, Rectangle rect, int pageTop, int index,
-                                        Color face, Color edge)
+        private void PaintUnselectedTab(Graphics g, Rectangle rect, int pageTop, int index, Color edge)
         {
             Rectangle tab = Rectangle.FromLTRB(
                 rect.Left, rect.Top + Scale(3), rect.Right, Math.Max(rect.Bottom, pageTop));
             if (tab.Width < 2 || tab.Height < 2)
                 return;
 
-            Color resting = RestingFill(face);
-            Color fill = index == _hot ? Blend(resting, ThemeService.Accent, HoverAccentBlend) : resting;
+            Color resting = ThemeService.RestingTab;
+            Color fill = index == _hot
+                ? ThemePalette.Blend(resting, ThemeService.Accent, HoverAccentBlend) : resting;
             using (var brush = new SolidBrush(fill))
                 g.FillRectangle(brush, tab);
             using (var pen = new Pen(edge))
                 g.DrawRectangle(pen, new Rectangle(tab.X, tab.Y, tab.Width - 1, tab.Height - 1));
 
-            DrawCaption(g, index, tab, ThemeService.SecondaryText);
+            // The colour of any text: in the grey of explanations a tab reads as one that is switched off.
+            DrawCaption(g, index, tab, ThemeService.Text);
         }
 
         private void PaintSelectedTab(Graphics g, Rectangle rect, int pageTop, Color body, Color edge)
@@ -353,7 +353,7 @@ namespace OutlookAI.TaskPane
         /// BY EYE. That is the whole justification, and saying so is the point of this comment.
         ///
         /// <para>
-        /// Its sibling <see cref="RestingFill"/> carries measured colour distances because it
+        /// Its sibling <see cref="ThemePalette.RestingTab"/> carries measured colour distances because it
         /// had to: that one answers a question with a right answer - "is this tab visibly
         /// behind the page in BOTH themes?" - and the light palette's ten-unit gap is what
         /// forced the number. Hover has no such question. It has to read as a response to the
@@ -371,29 +371,6 @@ namespace OutlookAI.TaskPane
         /// </para>
         /// </summary>
         private const double HoverAccentBlend = 0.22;
-
-        /// <summary>
-        /// What an unselected tab is filled with: the button face pushed towards the border
-        /// colour. Measured reason for the push - in the light palette Background is
-        /// (250,249,248) and ButtonFace is (240,240,240), ten units apart, which is not
-        /// enough on its own to say "this tab is behind the page". In dark they are 23 apart
-        /// and the push only helps. Both themes therefore go through the same rule rather
-        /// than through two hand-picked colours.
-        /// </summary>
-        private static Color RestingFill(Color face)
-        {
-            return Blend(face, ThemeService.Border, 0.35);
-        }
-
-        /// <summary>A step from one colour towards another, 0 to 1. Theme-agnostic.</summary>
-        private static Color Blend(Color from, Color to, double amount)
-        {
-            double a = amount < 0 ? 0 : (amount > 1 ? 1 : amount);
-            return Color.FromArgb(
-                (int)Math.Round(from.R + (to.R - from.R) * a),
-                (int)Math.Round(from.G + (to.G - from.G) * a),
-                (int)Math.Round(from.B + (to.B - from.B) * a));
-        }
 
         protected override void OnSelectedIndexChanged(EventArgs e)
         {

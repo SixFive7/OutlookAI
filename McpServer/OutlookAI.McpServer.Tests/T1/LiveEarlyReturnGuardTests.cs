@@ -356,7 +356,7 @@ public sealed class LiveEarlyReturnGuardTests
         yield return new object[]
         {
             OutlookAvailabilityLiveTests.TransientStatePopulation, "the retry-guidance check",
-            OutlookAvailabilityLiveTests.TransientStateRemedy, "straight after Outlook was closed",
+            OutlookAvailabilityLiveTests.TransientStateRemedy, "while it is not responding",
         };
         yield return new object[]
         {

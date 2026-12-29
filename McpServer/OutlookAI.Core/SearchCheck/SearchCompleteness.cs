@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using OutlookAI.Core.IndexSearch;
@@ -193,6 +194,35 @@ namespace OutlookAI.Core.SearchCheck
         /// open answered (<see cref="MailboxObstacle.NotOpened"/>); null when they were.
         /// </summary>
         public string? FoldersNotReadBecause { get; set; }
+
+        /// <summary>The folders in scope of which its server holds mail that is not on this PC (<see cref="ServerCounts"/>).</summary>
+        internal IReadOnlyList<ServerShortFolder> OnServerOnly { get; set; } = Array.Empty<ServerShortFolder>();
+
+        /// <summary>
+        /// The reason that goes with an obstacle: why not all folders were read or the mailbox did not open, or how many mails its
+        /// server alone has, and where most of them are; null for the others.
+        /// </summary>
+        internal string? BecauseOf(MailboxObstacle obstacle)
+        {
+            if (obstacle != MailboxObstacle.NotAllHereYet)
+            {
+                return FoldersNotReadBecause;
+            }
+
+            ServerShortFolder most = MostOnServer;
+            return "its server holds " + Count(OnServerOnly.Sum(f => f.Missing)) + " more, " + MostlyIn + " (" + Number(most.Here) + " of " + Number(most.OnServer) + " are here)";
+        }
+
+        /// <summary>How many of its mails are on the server alone, and where most of them are: "1,254 mails of 'Name', most of them in 'Inbox'".</summary>
+        internal string MailOnServerOnly => Count(OnServerOnly.Sum(f => f.Missing)) + " of '" + Name + "', " + MostlyIn;
+
+        private ServerShortFolder MostOnServer => OnServerOnly.OrderByDescending(f => f.Missing).First();
+
+        private string MostlyIn => (OnServerOnly.Count == 1 ? string.Empty : "most of them ") + "in '" + MostOnServer.Path + "'";
+
+        private static string Number(long mails) => mails.ToString("N0", CultureInfo.InvariantCulture);
+
+        private static string Count(long mails) => Number(mails) + (mails == 1 ? " mail" : " mails");
 
         /// <summary>What could not be established of it and is no obstacle; null when there is nothing to say.</summary>
         public string? NotEstablished { get; set; }

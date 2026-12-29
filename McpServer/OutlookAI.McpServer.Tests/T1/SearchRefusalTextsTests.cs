@@ -210,6 +210,7 @@ public sealed class SearchRefusalTextsTests
     [Theory]
     [InlineData(MailboxObstacle.NotConnected, "notConnected")]
     [InlineData(MailboxObstacle.SyncedWithItsServer, "syncedWithItsServer")]
+    [InlineData(MailboxObstacle.NotAllHereYet, "notAllHereYet")]
     public void AMailboxOfWhichMailCanBeOnTheServerAlone_IsNotOfferedToBeLeftOut_AndNothingRepairsIt(MailboxObstacle obstacle, string reason)
     {
         SearchRemedy remedy = SearchRemedies.For(SearchVerdict.CannotJudge, obstacle, WindowsSearchCondition.Done)!;

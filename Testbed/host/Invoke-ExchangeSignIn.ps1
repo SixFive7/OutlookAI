@@ -25,7 +25,9 @@
       -Mode NewProfile (Outlook's first start, no profile yet; -StartOutlook starts it, NOT elevated):
         1. Address   the "Email Account Setup" box gets the focus; the HOST types the address, Enter.
         2. Password  the Microsoft sign-in page's password field (IsPassword) gets the focus and is held;
-                     the host types the password, then Enter.
+                     the host types the password, then Enter. When Outlook's own dialog says the account is
+                     added before any password page came - Windows still held the account's sign-in, as for a
+                     second profile of one account - steps 2 to 4 have nothing to do and are skipped (2026-12-28).
         3. Code      only if the sign-in asks: the code field gets the focus; the host makes a TOTP code
                      with at least 12 s left on it and types it, then Enter.
         4. Choose "No, this app only" when Windows offers to sign in to all apps and register the
@@ -76,7 +78,8 @@
     its address. The script refuses any other. The record names no address (Q189 (b)): each account's is
     the "account" field of its own gitignored credential file, which Get-ExchangeCredential.ps1
     -AddressOf reads at run time. Mandatory with -Mode AddAccount; elsewhere the default is the VM's
-    first account, the bystander, and -Mode Preflight checks EVERY listed account.
+    first account, the bystander, and -Mode Preflight checks EVERY listed account - or, given one, that one
+    alone: the Exchange VM's second profile holds only the bystander's (Docs/live-tier-on-the-vm.md section 4.21).
 
 .PARAMETER Mode
     NewProfile, AddAccount, Reauth or Preflight. Preflight types nothing: before every live run it brings Defender's
@@ -240,6 +243,27 @@ function Get-AfterPasswordAction {
     }
 }
 
+# What the run does with the page that follows the address, read until it says something: PASSWORD, type it; ADDED,
+# Outlook has the account already, with no sign-in page; STOP-MAINTAINER (exit 5); FAIL; or WAIT, read it again.
+function Get-AfterAddressAction {
+    param([string] $Kind)
+    switch ($Kind) {
+        'PASSWORD' { return 'PASSWORD' }
+        'SETUP-ADDED' { return 'ADDED' }
+        'MFA' { return 'STOP-MAINTAINER' }
+        'SETUP-FAILED' { return 'FAIL' }
+        'ERROR' { return 'FAIL' }
+        default { return 'WAIT' }
+    }
+}
+
+# The accounts a preflight asks about: every one on record, or the one -Account named. Pure.
+function Get-PreflightAccounts {
+    param([object[]] $Known, [bool] $OneNamed, [string] $Address)
+    if (-not $OneNamed) { return @($Known) }
+    return @($Known | Where-Object { [string]::Equals([string]$_.Address, $Address, [StringComparison]::OrdinalIgnoreCase) })
+}
+
 # Whether an Office alert is the one Outlook raises when it refuses a data file as older than the mailbox on
 # the server: OAlerts event 300, recorded on OutlookAI-Exchange on 2026-11-18 as "Outlook is using an old copy
 # of your Outlook data file (.ost). Exit Outlook, delete the file, and restart Outlook." English Office only: a
@@ -347,6 +371,13 @@ if ($SelfTest) {
     Assert-SelfTestEqual 'an error page fails' 'FAIL' (Get-AfterPasswordAction 'ERROR' $true)
     Assert-SelfTestEqual 'the device offer continues' 'CONTINUE' (Get-AfterPasswordAction 'DEVICE' $false)
     Assert-SelfTestEqual 'no page continues' 'CONTINUE' (Get-AfterPasswordAction 'NONE' $false)
+    Assert-SelfTestEqual 'after the address, a password page is typed into' 'PASSWORD' (Get-AfterAddressAction 'PASSWORD')
+    Assert-SelfTestEqual 'and an account added without one is taken as it is' 'ADDED' (Get-AfterAddressAction 'SETUP-ADDED')
+    Assert-SelfTestEqual 'a second factor there stops for the maintainer' 'STOP-MAINTAINER' (Get-AfterAddressAction 'MFA')
+    Assert-SelfTestEqual 'and Outlook''s own failure, or an error page, fails' @('FAIL', 'FAIL') @((Get-AfterAddressAction 'SETUP-FAILED'), (Get-AfterAddressAction 'ERROR'))
+    Assert-SelfTestEqual 'anything else is read again' @('WAIT', 'WAIT', 'WAIT', 'WAIT') @((Get-AfterAddressAction 'NONE'), (Get-AfterAddressAction 'SETUP-START'), (Get-AfterAddressAction 'SETUP-BUSY'), (Get-AfterAddressAction 'UNREAD'))
+    Assert-SelfTestEqual 'a preflight asks about every account' 'bystander|hub' (@(Get-PreflightAccounts $known $false $known[0].Address | ForEach-Object { $_.Role }) -join '|')
+    Assert-SelfTestEqual 'and given one, about that one alone' 'hub' (@(Get-PreflightAccounts $known $true 'SECOND@example.invalid' | ForEach-Object { $_.Role }) -join '|')
     Assert-SelfTestEqual 'Outlook on the web signs in the hub' $true ($null -eq (Get-OwaAccountProblem 'hub' (Resolve-ExchangeAccount 'hub' $known)))
     Assert-SelfTestEqual 'given by its address too' $true ($null -eq (Get-OwaAccountProblem 'second@example.invalid' (Resolve-ExchangeAccount 'second@example.invalid' $known)))
     Assert-SelfTestEqual 'and never the bystander' $true ([string](Get-OwaAccountProblem 'first@example.invalid' (Resolve-ExchangeAccount 'first@example.invalid' $known))).StartsWith('REFUSING')
@@ -426,6 +457,8 @@ if ($owa) { $GuestFlags = ' -Browser' }
 if ($null -ne $resolved.Problem) { Write-Host $resolved.Problem; exit 4 }
 $guestCred = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoot -VMName $VMName
 $credential = & (Join-Path $PSScriptRoot 'Get-ExchangeCredential.ps1') -RepoRoot $RepoRoot -Account $resolved.Account
+# Read before the line below: $account and the parameter -Account are one variable to PowerShell.
+$oneNamed = -not [string]::IsNullOrWhiteSpace($Account)
 $account = $credential.Account
 $hasTotp = [bool]$credential.HasTotp
 $credential = $null
@@ -575,7 +608,7 @@ try {
         if ($DefenderOnly) { exit 0 }
         $allSignedIn = $true
         $alerts = $null
-        foreach ($recordedAccount in $known) {
+        foreach ($recordedAccount in @(Get-PreflightAccounts $known $oneNamed $account)) {
             $recorded = $recordedAccount.Address
             Say "preflight 2: is the $($recordedAccount.Role) ($recorded) still signed in?"
             $v = Invoke-GuestStep "-Step Verify -Account '$recorded' -WaitSeconds $connectWaitSeconds" ($connectWaitSeconds + 240)
@@ -644,6 +677,25 @@ try {
         if (-not $r.Typed) { Say "  stopped: $($r.Status.State) $($r.Status.Detail -join ' | ')"; exit 1 }
     }
 
+    # What follows the address: a sign-in page, or nothing but Outlook's own dialog when Windows still holds this account's
+    # sign-in. Read until one of them says so; a page that says nothing in that time is left to step 2, which waits for
+    # the password field and reports what stands there instead.
+    $added = $false
+    if ($Mode -eq 'NewProfile' -or $Mode -eq 'AddAccount') {
+        $after = 'WAIT'
+        $afterDeadline = (Get-Date).AddSeconds($PageWaitSeconds)
+        while ($after -eq 'WAIT' -and (Get-Date) -lt $afterDeadline) {
+            $page = Invoke-GuestStep "-Step Page -WaitSeconds 5"
+            $after = Get-AfterAddressAction (Get-PageKind $page)
+            if ($after -eq 'WAIT') { Start-Sleep -Seconds 2 }
+        }
+        if ($after -eq 'STOP-MAINTAINER') { Say "  STOPPED FOR THE MAINTAINER: Microsoft asks for a second factor before the password page - $($page.Detail -join ' | ')"; exit 5 }
+        if ($after -eq 'FAIL') { Say "  stopped: the address did not lead to a sign-in - $($page.Detail -join ' | ')"; exit 1 }
+        $added = ($after -eq 'ADDED')
+        if ($added) { Say 'steps 2 to 4: no sign-in page - Windows still held this account''s sign-in, and Outlook says the account is added' }
+    }
+
+    if (-not $added) {
     Say 'step 2: the password (typed from the host; never shown)'
     $r = Invoke-TypedStep -Step 'Password' -WaitSeconds $PageWaitSeconds -GetText {
         $secure = (& (Join-Path $PSScriptRoot 'Get-ExchangeCredential.ps1') -RepoRoot $RepoRoot -Account $account).Password
@@ -692,6 +744,7 @@ try {
     Say "step 4: decline signing in to all apps and registering the device"
     $c = Invoke-GuestStep "-Step Choose -ControlName 'No, this app only' -WaitSeconds 40"
     Say "  $($c.State) $($c.Detail -join ' | ')"
+    }
 
     if ($Mode -eq 'NewProfile' -or $Mode -eq 'AddAccount') {
         # Outlook now finds and configures the mailbox, a page or two of its own setup dialog. Read

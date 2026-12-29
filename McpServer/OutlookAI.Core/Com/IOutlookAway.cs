@@ -5,9 +5,6 @@ namespace OutlookAI.Core.Com
     {
         /// <summary>The one next step of the user, as sentences; null when it passes by itself.</summary>
         string? NextStep { get; }
-
-        /// <summary>After how many seconds the same call is worth trying again; null when that alone does not help.</summary>
-        int? RetryAfterSeconds { get; }
     }
 
     /// <summary>What the user does when Outlook is not there, once for every failure and text that says it.</summary>

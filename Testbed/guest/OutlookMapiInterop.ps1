@@ -23,9 +23,8 @@
 
     `MAPIInitialize` SUCCEEDED and `MAPIAdminProfiles` SUCCEEDED. What failed is the
     QueryInterface the CLR performs when it marshals that call's out-parameter into a
-    `[ComImport]` interface. THE CAUSE WAS NOT ESTABLISHED and is not established now - see
-    'IF SOMEBODY WANTS TO REOPEN IT' at the bottom, which names the one cheap experiment that
-    would settle it and says plainly that nobody has run it.
+    `[ComImport]` interface. THE CAUSE WAS THIS PROJECT'S OWN DECLARATION, which carried a wrong
+    interface id: measured 2026-09-24, see 'IF SOMEBODY WANTS TO REOPEN THE E_NOINTERFACE' below.
 
     WHAT REPLACED IT, per capability. Every one of these is either documented by Microsoft or
     measured on a guest; none of them needs `IProfAdmin`:

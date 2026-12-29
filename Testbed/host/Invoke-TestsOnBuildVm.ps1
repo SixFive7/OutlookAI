@@ -194,7 +194,9 @@
 
 .PARAMETER QueueTimeoutMinutes
     How long to wait for a build VM: for runs already holding them, and for the gate - the pause
-    switch and the load limit (THE GATE). Default 120.
+    switch and the load limit (THE GATE). Default 480: a run that gives up its place starts again at
+    the end of the line, and tested nothing. On 2026-12-28 a run gave up after 120 minutes in the
+    minute it became the first.
 
 .PARAMETER RunTimeoutMinutes
     How long the guest half may take before the run is abandoned as INFRA. Default 60.
@@ -249,7 +251,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [string[]] $SelfTestInclude = @(),
     [Parameter(ParameterSetName = 'Run')] [string]   $ResultsRoot,
     [Parameter(ParameterSetName = 'Run')] [string]   $CredentialRepoRoot,
-    [Parameter(ParameterSetName = 'Run')] [int]      $QueueTimeoutMinutes = 120,
+    [Parameter(ParameterSetName = 'Run')] [int]      $QueueTimeoutMinutes = 480,
     [Parameter(ParameterSetName = 'Run')] [int]      $RunTimeoutMinutes = 60,
     [Parameter(ParameterSetName = 'Run')] [switch]   $KeepVmRunning,
     [Parameter(ParameterSetName = 'Run')] [string]   $VMName,
@@ -285,8 +287,8 @@ $BuildVmName = ''
 $BuildVmComputerName = 'OAI-BUILD'
 $BuildVmUser = 'vmadmin'
 # The base every run restores: since 2026-11-18 (Q172) the .NET 11 SDK 11.0.100 beside .NET 10's
-# 10.0.404, on CP-03-SDK-TEST-READY-UTC, which stays for the branches whose runner still names it
-# (Testbed/README.md section 1c, B11). Each member of the pool made its own, by the same steps.
+# 10.0.404 (Testbed/README.md section 1c, B11). Each member of the pool made its own, by the same
+# steps. The base before it, CP-03-SDK-TEST-READY-UTC, was removed on 2026-12-28 (question 279 (a)).
 $BaseCheckpointName = 'CP-04-SDK11-TEST-READY-UTC'
 # The guest's time zone: UTC, decided by the maintainer 2026-10-03 (Q126 (a)), so the suite runs in a
 # zone other than the workstation's W. Europe - GitHub's UTC runner, which caught Q95's zone bug, is
@@ -615,13 +617,6 @@ function Get-ZonePassFailure {
     if ($bad -gt 0) { return "$bad test(s) did not pass in $zone" }
     if ([string]$ZonePass.state -ne 'passed') { return "the zone pass in $zone ended '$($ZonePass.state)'" }
     return ''
-}
-
-# -SelfTestInclude's patterns, one each: every value split on commas, trimmed, empties dropped.
-# `pwsh -File` hands a list written 'a','b' over as the one string "a,b" (the parameter's help).
-function Split-IncludeList {
-    param([string[]] $Values)
-    return @($Values | ForEach-Object { ([string]$_) -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
 
 # What summary.json says, for a caller that reads it rather than summary.txt. EVERY LIST IS A JSON
@@ -990,9 +985,9 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'PASS alone exits 0' 'PASS' (@($ExitCodes.Keys | Where-Object { $ExitCodes[$_] -eq 0 }) -join ',')
     Assert-SelfTestEqual 'durations read as minutes and seconds' '4 m 05 s' (Format-Seconds 245)
     Assert-SelfTestEqual 'a duration never reads 60 seconds' '59 s|1 m 59 s' ((Format-Seconds 59.6), (Format-Seconds 119.6) -join '|')
-    Assert-SelfTestEqual 'an include list arriving as one comma-joined string is split' @('Testbed/host/a.ps1', 'Testbed/guest/*') (Split-IncludeList @('Testbed/host/a.ps1,Testbed/guest/*'))
-    Assert-SelfTestEqual 'a real list is kept, spaces and empties dropped' @('x', 'y', 'z') (Split-IncludeList @('x', ' y ,', 'z'))
-    Assert-SelfTestEqual 'no list stays no list' 0 @(Split-IncludeList @()).Count
+    Assert-SelfTestEqual 'an include list arriving as one comma-joined string is split' @('Testbed/host/a.ps1', 'Testbed/guest/*') (Split-CommaList @('Testbed/host/a.ps1,Testbed/guest/*'))
+    Assert-SelfTestEqual 'a real list is kept, spaces and empties dropped' @('x', 'y', 'z') (Split-CommaList @('x', ' y ,', 'z'))
+    Assert-SelfTestEqual 'no list stays no list' 0 @(Split-CommaList @()).Count
 
     Write-Host ''
     Write-Host '== summary.json: every list is a JSON array at every length (2026-10-03: one failure came out as an object) =='
@@ -1974,7 +1969,7 @@ $filterShown = 'Category!=Live'
 if ($requestFilter) { $filterShown = "Category!=Live&($requestFilter)" }
 if ($SkipSuite) { Say '  suite     skipped (-SkipSuite)' } else { Say "  suite     dotnet test --filter $filterShown" }
 if (-not $SkipSuite) { Say "  zone pass the tests that can read the machine's zone, again in $ZonePassTimeZone (Q144)" }
-$SelfTestInclude = @(Split-IncludeList $SelfTestInclude)
+$SelfTestInclude = @(Split-CommaList $SelfTestInclude)
 if ($SkipSelfTests) { Say '  selftests skipped (-SkipSelfTests)' }
 elseif (@($SelfTestInclude).Count -gt 0) { Say "  selftests only $(@($SelfTestInclude) -join ', ')" }
 else { Say '  selftests every script under Testbed\ and Tools\ that has -SelfTest' }
@@ -2043,7 +2038,9 @@ Measure-Phase 'queue' $t0
 $timings['gate'] = [math]::Round($script:gateSeconds, 1)
 $timings['queue'] = [math]::Round([Math]::Max(0.0, $timings['queue'] - $script:gateSeconds), 1)
 if ($null -eq $lock) {
-    Say "INFRA: no build VM could be taken in $QueueTimeoutMinutes minute(s) - $($script:queueWhy). This run did not start; nothing on a VM was touched."
+    $gaveUp = Format-TestbedGaveUp $QueueTimeoutMinutes $script:queueWhy
+    [System.IO.File]::WriteAllText((Join-Path $runDir 'summary.txt'), "== $runId - INFRA (exit $($ExitCodes['INFRA'])) - $gaveUp ==`r`n")
+    Say "$gaveUp (INFRA, exit $($ExitCodes['INFRA']))"
     exit $ExitCodes['INFRA']
 }
 # The owner file the run before this one left, when its process ended without removing it: runs.log

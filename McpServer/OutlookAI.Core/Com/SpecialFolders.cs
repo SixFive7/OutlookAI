@@ -1055,12 +1055,18 @@ namespace OutlookAI.Core.Com
         private bool _exchangeStoreTypeRead;
         private int? _exchangeStoreType;
 
-        /// <summary>Wraps one store. <paramref name="storeId"/> scopes <c>GetFolderFromID</c>; null or empty uses the one-argument form.</summary>
-        public ComSpecialFolderStore(object store, object session, string? storeId)
+        /// <summary>
+        /// Wraps one store. <paramref name="storeId"/> scopes <c>GetFolderFromID</c>; null or empty uses the one-argument form.
+        /// <paramref name="provenOnly"/> has an Exchange store looked up as every other store is: a folder is asked for only once the
+        /// store itself has shown that it is there, so that nothing is made.
+        /// </summary>
+        public ComSpecialFolderStore(object store, object session, string? storeId, bool provenOnly = false)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _storeId = storeId;
+            _exchangeStoreTypeRead = provenOnly;
+            _exchangeStoreType = provenOnly ? SpecialFolders.OlNotExchange : (int?)null;
         }
 
         /// <inheritdoc />

@@ -5,14 +5,16 @@ using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;
 using Xunit;
+using static OutlookAI.McpServer.Tests.RepairAsks;
 using static OutlookAI.McpServer.Tests.SearchWorld;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The repair that sets an account to keep all its mail (question 260). It writes the account's own offline period and nothing
-/// else. Searches go on refusing until Outlook has been restarted, because only then does Outlook read it, and say for three days
-/// after that that older mail can still be missing - whoever made the change.
+/// else. Searches go on refusing until Outlook has been restarted, because only then does Outlook read it. After that the server's
+/// own number of mails says what is still to come, and where it cannot be asked every answer says for three days that older mail can
+/// still be missing - whoever made the change.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class KeepAllMailTests
@@ -59,8 +61,10 @@ public sealed class KeepAllMailTests
         internal string? StillComing(Mailbox? of = null) =>
             Service.Search(Request((of ?? Account).Id)).Advice?.SingleOrDefault(a => a.Contains("still be fetching", StringComparison.Ordinal));
 
-        internal SearchFixOutcome Fix(string? token = null, string? words = null, Mailbox? of = null) =>
-            Service.FixSearch(new SearchFixRequest { Fix = SearchFixNames.KeepAllMail, StoreId = (of ?? Account).Id, ConfirmToken = token, UserDirection = words });
+        internal SearchFixRequest Ask(string? words = null, Mailbox? of = null) =>
+            new() { Fix = SearchFixNames.KeepAllMail, StoreId = (of ?? Account).Id, UserDirection = words };
+
+        internal SearchFixOutcome Fix(string? words = null, Mailbox? of = null) => Service.FixSearch(Ask(words, of));
 
         internal SearchFixRefusedException NotSet(string? words = Words, Mailbox? of = null) =>
             Assert.Throws<SearchFixRefusedException>(() => Fix(words: words, of: of));
@@ -86,20 +90,19 @@ public sealed class KeepAllMailTests
     // ================================================================ what it does
 
     [Fact]
-    public void TheLook_SaysWhatTheUserHasToDoAndWhatIsNotKnown_AndWritesNothing()
+    public void HeldBack_ItSaysWhatTheUserHasToDoAndWhatIsNotKnown_AndWritesNothing()
     {
         using Scene scene = new();
         SearchRefusal refusal = Refused(scene.Service).Refusal;
         Assert.Equal("keptOnlyPartly", refusal.Reason);
         Assert.Equal((SearchFixNames.KeepAllMail, scene.Account.Id), (refusal.Repair!.Arguments["fix"], refusal.Repair.Arguments["store_id"]));
 
-        SearchFixOutcome shown = scene.Fix();
+        string would = HeldBack(scene.Service, scene.Ask());
 
-        Assert.Equal("needs_yes", shown.Status);
-        Assert.StartsWith("Nothing was changed yet. The account of 'alice@example.com' would be set to keep all its mail on this PC", shown.Message, StringComparison.Ordinal);
-        Assert.Contains("The user then has to restart Outlook. Until Outlook has been restarted, every search that covers this mailbox still refuses.", shown.Message, StringComparison.Ordinal);
-        Assert.Contains(KeepAllMail.NotMeasured, shown.Message, StringComparison.Ordinal);
-        Assert.Contains("for three days after the restart every answer says that older mail can still be missing from it.", shown.Message, StringComparison.Ordinal);
+        Assert.StartsWith("The account of 'alice@example.com' would be set to keep all its mail on this PC", would, StringComparison.Ordinal);
+        Assert.Contains("The user then has to restart Outlook. Until Outlook has been restarted, every search that covers this mailbox still refuses.", would, StringComparison.Ordinal);
+        Assert.Contains(KeepAllMail.NotMeasured, would, StringComparison.Ordinal);
+        Assert.Contains("Where the server cannot be asked, every answer says for three days after the restart that older mail can still be missing from it.", would, StringComparison.Ordinal);
         Assert.Equal(TimeSpan.FromDays(3), OfflinePeriodHistory.OlderMailComesFor);
         scene.NothingHappened();
     }
@@ -111,13 +114,13 @@ public sealed class KeepAllMailTests
 
         // Another server that looks between the two steps must not find a whole mailbox.
         scene.World.PeriodNotes.WhenWritten = () => Assert.Empty(scene.World.Profile.Writes);
-        SearchFixOutcome done = scene.Fix(scene.Fix().ConfirmToken);
+        SearchFixOutcome done = AfterTheYes(scene.Service, scene.Ask());
         scene.World.PeriodNotes.WhenWritten = null;
 
         Assert.Equal("done", done.Status);
         Assert.StartsWith("The account of 'alice@example.com' is set to keep all its mail on this PC (it was 1 year). The user has to restart Outlook now. ", done.Message, StringComparison.Ordinal);
         Assert.Contains(SearchRefusalTexts.CanRunUnseen, done.Message, StringComparison.Ordinal);
-        Assert.Contains("for three days after the restart every answer says that older mail can still be missing from it.", done.Message, StringComparison.Ordinal);
+        Assert.Contains("Where the server cannot be asked, every answer says for three days after the restart that older mail can still be missing from it.", done.Message, StringComparison.Ordinal);
         Assert.StartsWith("Do not restart Outlook yourself", Assert.Single(done.Advice!), StringComparison.Ordinal);
         Assert.Equal((0, 0), scene.World.Profile.PeriodOf(scene.Section));
         Assert.Equal(Alice, Assert.Single(scene.World.PeriodNotes.Notes).Key);
@@ -141,6 +144,111 @@ public sealed class KeepAllMailTests
     }
 
     // ================================================================ what is still to come after it
+
+    /// <summary>The server holds what this PC holds: all of it is here, whatever the days say. It is asked once, and not at every search.</summary>
+    [Fact]
+    public void WhenItsServerHoldsNoMore_NothingIsStillToCome_AndItIsNotAskedAgainThatDay()
+    {
+        using Scene scene = new();
+        scene.Fix(words: Words);
+        scene.World.RestartOutlook();
+        scene.World.Servers[Alice] = new() { ["Inbox"] = scene.Account["Inbox"].InOutlook.Count, ["Sync Issues"] = 0 };
+
+        Assert.Null(scene.StillComing());
+        Assert.Equal(new[] { "invoice one" }, Subjects(scene.Service.Search(Request())));
+        Assert.Equal(1, scene.World.ServersAsked);
+
+        // The next mail is on the server first, and says nothing of older mail.
+        scene.World.Servers[Alice]["Inbox"]++;
+        Assert.Null(scene.StillComing());
+
+        scene.World.Now += TimeSpan.FromDays(1);
+        SearchRefusal refusal = Refused(scene.Service).Refusal;
+        Assert.Equal(("notAllHereYet", 2), (refusal.Reason, scene.World.ServersAsked));
+    }
+
+    /// <summary>
+    /// What is on the server alone is named with its number and the folder most of it stands in, a folder this PC does not have among them.
+    /// Such a search is held back once, like one of a mailbox Outlook is not connected for, and the same one again is answered.
+    /// </summary>
+    [Fact]
+    public void WhileItsServerHoldsMore_TheSearchSaysHowManyMailsThatAre_UntilTheyAreHere()
+    {
+        using Scene scene = new();
+        scene.Fix(words: Words);
+        scene.World.RestartOutlook();
+        int here = scene.Account["Inbox"].InOutlook.Count;
+        scene.World.Servers[Alice] = new() { ["Inbox"] = here + 1_234, ["Older/2019"] = 20 };
+
+        SearchRefusedException held = Refused(scene.Service);
+        Assert.Equal(("notAllHereYet", null, null), (held.Refusal.Reason, held.Refusal.Repair, held.Refusal.LeaveOut));
+        Assert.StartsWith(
+            "Held back once, and the call is valid: Mail that is on the server and not on this PC yet is not searched: 1,254 mails of 'alice@example.com', most of them in 'Inbox'. "
+            + "Outlook fetches it by itself while it is open and connected",
+            held.Message, StringComparison.Ordinal);
+
+        // Some of it came in between the two calls: it is the same search all the same.
+        scene.World.Servers[Alice]["Inbox"] = here + 1_000;
+        SearchOutcome answer = scene.Service.Search(Request());
+        Assert.Equal(new[] { "invoice one" }, Subjects(answer));
+        Assert.Equal("Mail that is on the server and not on this PC yet is not searched: 1,020 mails of 'alice@example.com', most of them in 'Inbox'.", answer.NotOnThisPc);
+        Assert.Null(answer.Advice);
+
+        // outlook_health compares what is here, and says beside it what is not.
+        MailboxCheckView checkedOne = Assert.Single(scene.Service.CheckSearch(new SearchCheckScope()).Mailboxes!);
+        Assert.Equal(
+            ("complete", $"Not all mail of 'alice@example.com' is on this PC yet: its server holds 1,020 mails more, most of them in 'Inbox' ({here} of {here + 1_000:N0} are here)."),
+            (checkedOne.Verdict, checkedOne.NotEstablished));
+
+        // One folder that is whole by itself is searched without a word.
+        scene.World.Servers[Alice] = new() { ["Inbox"] = here, ["Older/2019"] = 1 };
+        Assert.Null(scene.Service.Search(Request(folderId: scene.Account["Inbox"].Id)).NotOnThisPc);
+        Assert.Contains(": 1 mail of 'alice@example.com', in 'Older/2019'.", Refused(scene.Service).Message, StringComparison.Ordinal);
+
+        scene.World.Servers[Alice].Remove("Older/2019");
+        answer = scene.Service.Search(Request());
+        Assert.Equal((null, null), (answer.NotOnThisPc, answer.Advice));
+    }
+
+    /// <summary>A server that gives no answer changes nothing, and is not asked again at every search.</summary>
+    [Fact]
+    public void WhenItsServerGivesNoAnswer_TheDaysCount_AndItIsAskedAgainAfterAWhile()
+    {
+        using Scene scene = new();
+        scene.Fix(words: Words);
+        scene.World.RestartOutlook();
+
+        Assert.Equal(StillFetching, scene.StillComing());
+        Assert.Equal(StillFetching, scene.StillComing());
+        Assert.Equal(1, scene.World.ServersAsked);
+
+        scene.World.Now += ServerCounts.AskAgainAfter;
+        scene.World.Servers[Alice] = new() { ["Inbox"] = scene.Account["Inbox"].InOutlook.Count };
+        Assert.Null(scene.StillComing());
+        Assert.Equal(2, scene.World.ServersAsked);
+    }
+
+    /// <summary>
+    /// A mailbox whose period is too short is refused for that, whatever its server holds, and one whose period does not read answers
+    /// when its server says that all of it is here.
+    /// </summary>
+    [Fact]
+    public void ItsServerIsNotAskedOfAMailboxThatIsKeptInPart_AndSettlesOneWhosePeriodIsNotKnown()
+    {
+        using Scene scene = new();
+        int here = scene.Account["Inbox"].InOutlook.Count;
+        scene.World.Servers[Alice] = new() { ["Inbox"] = here };
+        Assert.Equal("keptOnlyPartly", Refused(scene.Service).Refusal.Reason);
+        Assert.Equal(0, scene.World.ServersAsked);
+
+        scene.World.PeriodNotes.ReadRefusedBecause = "Access is denied.";
+        Assert.Single(scene.Service.Search(Request()).Hits);
+
+        // Its mail can leave this PC again, so it is asked each time.
+        scene.World.Servers[Alice]["Older"] = 7;
+        Assert.Equal("notAllHereYet", Refused(scene.Service).Refusal.Reason);
+        Assert.Equal(2, scene.World.ServersAsked);
+    }
 
     /// <summary>From the restart and not from the change, and to the end of the third day: then the note goes, and no answer says it any more.</summary>
     [Fact]
@@ -423,15 +531,14 @@ public sealed class KeepAllMailTests
     public void AYes_IsForThePeriodThatWasSetThen_AndForOnce()
     {
         using Scene scene = new();
-        string? token = scene.Fix().ConfirmToken;
+        HeldBack(scene.Service, scene.Ask());
         scene.SetByHand(3);
-        Assert.Equal("stateChanged", Assert.Throws<SearchFixRefusedException>(() => scene.Fix(token)).Reason);
+        HeldBack(scene.Service, scene.Ask());
         scene.NothingHappened();
 
-        token = scene.Fix().ConfirmToken;
-        Assert.Equal("done", scene.Fix(token).Status);
+        Assert.Equal("done", scene.Fix().Status);
         scene.SetByHand(3);
-        Assert.Equal("stateChanged", Assert.Throws<SearchFixRefusedException>(() => scene.Fix(token)).Reason);
+        HeldBack(scene.Service, scene.Ask());
         Assert.Single(scene.World.WrittenProfiles);
     }
 

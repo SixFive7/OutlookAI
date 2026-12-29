@@ -43,7 +43,8 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Most unreadable mails a refusal names; it says how many there are. With more than these, words the user gave up front
-        /// cannot have been about each of them, and the index itself can be at fault: nothing is moved before they saw the number.
+        /// cannot have been about each of them, and the index itself can be at fault: such a move is held back once, with the number,
+        /// whatever the user said before.
         /// </summary>
         internal const int MailsNamed = 10;
 
@@ -136,7 +137,7 @@ namespace OutlookAI.Core.SearchCheck
             return Refuse(
                 new SearchRefusal
                 {
-                    Reason = NewMailNotReadReason, AskAgainInSeconds = failure is IOutlookAway away ? away.RetryAfterSeconds : SoonSeconds, ByHand = byHand,
+                    Reason = NewMailNotReadReason, AskAgainInSeconds = failure is IOutlookAway ? (int?)null : SoonSeconds, ByHand = byHand,
                 },
                 "Outlook did not give the mail that came in or was changed just now. " + Why(failure),
                 byHand,
@@ -355,7 +356,9 @@ namespace OutlookAI.Core.SearchCheck
                 return all.Count == 0 ? null : before + Listed(all, named, "and") + after + done + ".";
             }
 
+            List<MailboxToJudge> onServer = mailboxes.Where(m => m.Gaps.Contains(MailboxObstacle.NotAllHereYet)).ToList();
             string said = Join(
+                onServer.Count == 0 ? null : "Mail that is on the server and not on this PC yet is not " + done + ": " + Listed(onServer, m => m.MailOnServerOnly, "and") + ".",
                 Of(
                     MailboxObstacle.NotConnected, "Outlook is not connected for ",
                     m => Quote(m.Name) + (newest?.Invoke(m) is DateTime moment ? " (newest mail " + done + ": " + Minute(moment) + ")" : string.Empty),
@@ -405,7 +408,7 @@ namespace OutlookAI.Core.SearchCheck
                         Reason = OutlookDoesNotAnswerReason,
 
                         // An Outlook that does not run and does not start is not helped by asking again.
-                        AskAgainInSeconds = failure is IOutlookAway away ? away.RetryAfterSeconds : SoonSeconds,
+                        AskAgainInSeconds = failure is IOutlookAway ? (int?)null : SoonSeconds,
                         ByHand = byHand,
                     },
                     "Outlook could not be asked, so nothing shows that the index holds every mail. " + why,
@@ -531,7 +534,7 @@ namespace OutlookAI.Core.SearchCheck
                         ? (tooManyFolders
                             ? "the index has more folders than one search can count, so nothing shows that it holds every mail of " + Quote(mailbox.Name) + "."
                             : "Outlook did not give its number of mails for every folder of " + Quote(mailbox.Name) + ".")
-                        : MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.FoldersNotReadBecause);
+                        : MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.BecauseOf(obstacle.Value));
                     help = Join(
                         notTakenIn
                             ? (working ? "Windows Search is working and has not come to it: " + Waiting(judged.Reading) + "." : "Windows Search has nothing more to do, so that does not change by itself.")
@@ -583,6 +586,9 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.NoMailHereYet:
                     return "The mail of an account that was just added comes in over minutes to hours. A search answers from the first of it on, and says that older mail can still "
                         + "be missing.";
+                case MailboxObstacle.NotAllHereYet:
+                    return "Outlook fetches it by itself while it is open and connected, which can take hours. When the number does not go down, the user can select that "
+                        + "folder in Outlook and choose Send/Receive > Update Folder.";
                 case MailboxObstacle.KeptOnlyPartly when byPolicy:
                     return "A policy on this PC sets how much mail Outlook keeps, for every account, so the account's own setting does nothing. An organization sets such a "
                         + "policy, and an earlier version of OutlookAI did. Whoever manages this PC can change it.";
