@@ -197,7 +197,7 @@ public sealed class KeepAllMailTests
         // outlook_health compares what is here, and says beside it what is not.
         MailboxCheckView checkedOne = Assert.Single(scene.Service.CheckSearch(new SearchCheckScope()).Mailboxes!);
         Assert.Equal(
-            ("complete", $"Not all mail of 'alice@example.com' is on this PC yet: its server holds 1,020 mails more, most of them in 'Inbox' ({here} of {here + 1_000:N0} are here)."),
+            ("complete", FormattableString.Invariant($"Not all mail of 'alice@example.com' is on this PC yet: its server holds 1,020 mails more, most of them in 'Inbox' ({here} of {here + 1_000:N0} are here).")),
             (checkedOne.Verdict, checkedOne.NotEstablished));
 
         // One folder that is whole by itself is searched without a word.
