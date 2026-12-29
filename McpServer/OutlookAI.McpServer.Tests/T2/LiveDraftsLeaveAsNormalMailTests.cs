@@ -35,6 +35,7 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "LocalSignatures")]
     public void EachKindOfDraft_AndTwoRevisedByUpdateDraft_LeaveWithTheirTextTheirPictureAndNoWinmailDat()
     {
         if (_fixture.Settings.MailSink == null)
@@ -78,9 +79,7 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
                 LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Draft, "wire update_draft");
                 UpdateDraftOutcome update = Service.UpdateDraft(first.EntryId, body: text, bodyHtml: markup, display: false);
                 made.Add(update.EntryId);
-
-                // The plain-text one has DraftsOnTheWire.KnownFault: held to all but the signature, and the output says so.
-                Look(wire, update, kind, kind + ", revised", token, wrong, signed: !plainReply);
+                Look(wire, update, kind, kind + ", revised", token, wrong);
             }
 
             _output.WriteLine("wire: " + wire.SinkFacts);
@@ -98,7 +97,7 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
     }
 
     /// <summary>Sends a draft, waits until it is in the Inbox, and holds it to the rule. The mail as it left, null when it was not caught.</summary>
-    private MailOnTheWire? Look(DraftsOnTheWire wire, DraftOutcomeBase draft, string kind, string what, string token, List<string> wrong, bool signed = true)
+    private MailOnTheWire? Look(DraftsOnTheWire wire, DraftOutcomeBase draft, string kind, string what, string token, List<string> wrong)
     {
         DateTime sentUtc = DateTime.UtcNow;
         SinkMail? mail = wire.Send(Service, draft.EntryId);
@@ -113,12 +112,7 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
 
         MailOnTheWire left = MailOnTheWire.Parse(mail.Raw);
         _output.WriteLine("wire " + what + ": " + left.Root.Describe());
-        if (!signed)
-        {
-            _output.WriteLine("wire " + what + ": " + DraftsOnTheWire.KnownFault(left));
-        }
-
-        if (DraftsOnTheWire.WhatIsWrong(left, kind, token, signed) is string problem)
+        if (DraftsOnTheWire.WhatIsWrong(left, kind, token) is string problem)
         {
             wrong.Add(what + ": " + problem);
         }

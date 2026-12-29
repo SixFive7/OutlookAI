@@ -69,7 +69,13 @@ measurement records.
 >    nothing there is left to measure or to test, and the release pass in section 6 no longer asks for
 >    a scan's time. What took the scan's place for a mailbox the index does not hold is one answer that
 >    says so, covered on both guests by
->    `LiveFolderScopeTests.ASearchOfAMailboxTheIndexDoesNotHold_SaysSoFirst_AndStillFindsItsRecentMail`.
+>    `LiveFolderScopeTests.ASearchOfAMailboxTheIndexDoesNotHold_SaysSoFirst_AndStillFindsItsRecentMail`,
+>    since 2026-12-28 `ASearchFindsWhatWasJustFiled_OrIsRefusedWhereTheIndexDoesNotHoldTheMailbox`.
+> 11. **A search over a mailbox the index does not hold whole is refused since 2026-12-28 (question 260).**
+>    On the guest without an index every search over a mailbox with mail in it is therefore a refusal, and
+>    its live tests assert that; "degraded", `freshness` and `coverageGaps` below are the answers of before.
+>    `SearchAlwaysAnswers_AndSaysWhetherItIsComplete` is `SearchAnswersOrIsRefused_AndNeverAnythingElse`
+>    now, and `StoreIndexProbeBudgetMs` and `VeryStaleAdviceMinutes` are gone.
 
 **How to read the evidence markers.** `[V]` = verified this session by reading the code or by
 parsing it mechanically. `[R]` = recorded in this repository as a past measurement (I did not

@@ -59,7 +59,11 @@ namespace OutlookAI
 
         public void OpenSettings()
         {
-            OnUiThread(() => TaskPane.SettingsDialog.ShowSettings());
+            string problem = null;
+            OnUiThread(() => problem = TaskPane.SettingsDialog.ShowSettings());
+            // The caller is a program, so it is told and no box waits for a click.
+            if (problem != null)
+                throw new InvalidOperationException(problem);
         }
 
         public void CloseSettings()

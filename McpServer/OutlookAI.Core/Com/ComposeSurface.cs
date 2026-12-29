@@ -27,8 +27,7 @@ namespace OutlookAI.Core.Com
     /// <c>CurrentItem.Save()</c> (W6, 0 of 60). What does keep them is in <see cref="DraftEdit"/>.
     /// </para>
     /// <para>
-    /// So this class does exactly two things, and they fix two DIFFERENT problems that
-    /// D48 conflated:
+    /// So this class does three things: the first is about Outlook's life, the other two are the two ways to an editor.
     /// </para>
     /// <list type="number">
     /// <item><description>
@@ -43,7 +42,14 @@ namespace OutlookAI.Core.Com
     /// launching outlook.exe with the pin held still gives the user a normal window).
     /// </description></item>
     /// <item><description>
-    /// <b>The editor promotion</b> (<see cref="PromoteForWordEditor"/>) - <c>Activate()</c> the inspector,
+    /// <b>Word loaded with nothing shown</b> (<see cref="LoadWordUnseen"/>, 2026-12-28, question 223). What an Outlook that
+    /// shows no window lacks is Word, and Outlook's "Message" form page loads it without showing a window or taking the
+    /// keyboard. The page may never be in a mail that is kept (below), so the first draft is opened once for it, closed
+    /// without saving, and opened again for its text. Once per Outlook process.
+    /// </description></item>
+    /// <item><description>
+    /// <b>The editor promotion</b> (<see cref="PromoteForWordEditor"/>), for when the page gives no editor or a direct read
+    /// is refused - <c>Activate()</c> the inspector,
     /// whose window exists already and is hidden, then <c>ShowWindow(SW_HIDE)</c> that one window again.
     /// Measured on Office LTSC 2021 (2 runs): 53-79 ms from the <c>Activate()</c> to a live WordEditor -
     /// the activation itself took 314-611 ms - with the window ending <c>IsWindowVisible == false</c>: absent
@@ -63,7 +69,7 @@ namespace OutlookAI.Core.Com
     /// </description></item>
     /// </list>
     /// <para>
-    /// <b>Since 2026-11-18 (Q208 B) a promotion happens once per Outlook process, not once per draft</b>
+    /// <b>Since 2026-11-18 (Q208 B) this happens once per Outlook process, not once per draft</b>
     /// (<see cref="ObtainWordEditor"/>). Every later draft in that process, and every draft while Outlook shows a
     /// window a person could see, reads its editor straight from an inspector that is never activated, and keeps
     /// the edit by changing the open mail before <c>Close(olSave)</c> (<see cref="DraftEdit.MarkChanged"/>). A read
@@ -74,12 +80,13 @@ namespace OutlookAI.Core.Com
     /// every session, and the last session out closes it (Q118 (a)).
     /// </para>
     /// <para>
-    /// ⚠ <b>NO FORM PAGE, EVER</b> (2026-12-28). From 2026-11-18 until then this class added Outlook's "Message" page to
-    /// the draft's inspector (<c>Inspector.ModifiedFormPages</c>), which also makes <c>Close(olSave)</c> keep the edit. The
+    /// ⚠ <b>NO FORM PAGE IN A MAIL THAT IS KEPT</b> (2026-12-28). From 2026-11-18 until then this class wrote the draft in an
+    /// inspector with Outlook's "Message" page (<c>Inspector.ModifiedFormPages</c>), which also makes <c>Close(olSave)</c> keep the edit. The
     /// page stays in the saved draft as a custom form (<c>PidLidFormStorage</c>, <c>PidLidCustomFlag</c>), and Outlook sends
     /// such a mail as plain text with a winmail.dat: 72 of 72 read as they left, with the HTML, the links and the signature's
     /// picture gone for every reader but Outlook. Nothing set on the draft afterwards undid it. Without the page 21 of
-    /// 21 left as normal mail (<c>T2/LiveDraftOnTheWireTests</c>). <c>T1/DraftEditTests</c> keeps the page out of the product.
+    /// 21 left as normal mail (<c>T2/LiveDraftOnTheWireTests</c>). So <see cref="LoadWordUnseen"/> alone names the pages, and it
+    /// closes what it opened without saving (<c>T1/DraftEditTests</c>).
     /// </para>
     /// <para>
     /// SAFETY RULE, and the reason the window selection is a pure function
@@ -454,6 +461,93 @@ namespace OutlookAI.Core.Com
         private const int DirectReadIntervalMilliseconds = 250;
 
         /// <summary>
+        /// Has Outlook load Word with nothing shown, where it shows no window and has not loaded it yet: after that a draft's
+        /// editor is read directly (<see cref="ObtainWordEditor"/>), and no compose window is ever activated. The page is put
+        /// on <paramref name="openDraft"/>'s inspector, a stored draft opened by its id, which is closed without saving; the
+        /// caller opens the draft again for its text. 1,005 times out of 1,005 it gave the editor and left the draft as it was
+        /// (runbook 4.22). Under the registry's lock, so that sessions drafting at the same moment load Word once. True when
+        /// the draft was opened for it, whatever came of it: without an editor the promotion follows.
+        /// </summary>
+        internal static bool LoadWordUnseen(DraftEditorGate gate, Func<object?> openDraft)
+        {
+            if (!(gate?.Outlook is ProcessStamp outlook) || OutlookShowsAWindow())
+            {
+                return false;
+            }
+
+            return gate.Registry.Update(
+                state =>
+                {
+                    RegisteredOutlook? record = state.Find(outlook);
+                    if (record != null && (record.PromotedUtcTicks != 0 || record.DirectRefused))
+                    {
+                        return false;
+                    }
+
+                    if (ThePageGivesAnEditor(openDraft))
+                    {
+                        SessionRegistryRules.EditorOutcome(state, outlook, DraftEditorRoute.Promote, editorObtained: true, DateTime.UtcNow.Ticks);
+                    }
+
+                    return true;
+                },
+                out _);
+        }
+
+        private static bool ThePageGivesAnEditor(Func<object?> openDraft)
+        {
+            object? draft = null;
+            object? inspector = null;
+            object? document = null;
+            try
+            {
+                draft = openDraft();
+                inspector = ((dynamic)draft!).GetInspector;
+                AddTheMessagePage(inspector!);
+                document = ReadEditorDirectly(inspector!, out _);
+                return document != null;
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                return false;
+            }
+            finally
+            {
+                if (inspector != null)
+                {
+                    try
+                    {
+                        // Never saved: what is stored of the draft never gets the page.
+                        ((dynamic)inspector).Close(OlDiscard);
+                    }
+                    catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                    {
+                    }
+                }
+
+                OutlookComSession.Release(document);
+                OutlookComSession.Release(inspector);
+                OutlookComSession.Release(draft);
+            }
+        }
+
+        private static void AddTheMessagePage(object inspector)
+        {
+            object? pages = null;
+            object? page = null;
+            try
+            {
+                pages = ((dynamic)inspector).ModifiedFormPages;
+                page = ((dynamic)pages!).Add("Message");
+            }
+            finally
+            {
+                OutlookComSession.Release(page);
+                OutlookComSession.Release(pages);
+            }
+        }
+
+        /// <summary>
         /// Q208 B: the draft's Word editor, by the route <see cref="SessionRegistryRules.DecideEditorRoute"/> picks -
         /// directly, or through the one promotion of this Outlook process - and what came of it recorded in the
         /// registry. The decision, the promotion and its record are made under the registry's lock, so a second
@@ -750,7 +844,10 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>Every top-level window owned by the OUTLOOK.EXE processes.</summary>
+        /// <summary>
+        /// Every top-level window owned by the OUTLOOK.EXE processes. Throws when Windows did not list them all: half a list
+        /// would call a window of the person's a new one.
+        /// </summary>
         public static IReadOnlyList<WindowState> SnapshotOutlookWindows()
         {
             HashSet<int> pids = new HashSet<int>();
@@ -772,7 +869,7 @@ namespace OutlookAI.Core.Com
                 return windows;
             }
 
-            _ = NativeWindows.EnumWindows(
+            bool listedAll = NativeWindows.EnumWindows(
                 (h, l) =>
                 {
                     _ = NativeWindows.GetWindowThreadProcessId(h, out uint pid);
@@ -785,7 +882,7 @@ namespace OutlookAI.Core.Com
                 },
                 IntPtr.Zero);
 
-            return windows;
+            return listedAll ? windows : throw new InvalidOperationException("Windows did not list every window.");
         }
 
         /// <summary>

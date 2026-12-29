@@ -8,8 +8,9 @@ namespace OutlookAI.Core.Com
     public sealed class ComAttachmentInfo
     {
         /// <summary>Creates an attachment snapshot.</summary>
-        public ComAttachmentInfo(int index, string? fileName, long? sizeBytes)
+        public ComAttachmentInfo(int index, string? fileName, long? sizeBytes, string? displayName = null)
         {
+            DisplayName = displayName;
             Index = index;
             FileName = fileName;
             SizeBytes = sizeBytes;
@@ -23,6 +24,12 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Size in bytes as reported by Outlook.</summary>
         public long? SizeBytes { get; }
+
+        /// <summary>
+        /// The name it is shown by, asked for only where it has no file name, as an attached mail has none: empty when it
+        /// has no such name either, null when it was not asked for or did not read.
+        /// </summary>
+        public string? DisplayName { get; }
     }
 
     /// <summary>
@@ -232,12 +239,11 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Store display name - <c>Store.DisplayName</c>, the name the PROFILE gives the store. NOT
-        /// necessarily the name in the store's index URL: that one is the store's own
+        /// necessarily the name in a data file's index URL: that one is the store's own
         /// <c>PR_DISPLAY_NAME</c> (its root folder's name), and the two differ for a store named in
         /// the profile only, and for an ANSI PST, whose <c>Store.DisplayName</c> Outlook reports one
-        /// character short (both measured, Q92/Q99). The index is matched by hash
-        /// (<see cref="OutlookAI.Core.IndexSearch.StoreIndexMatcher"/>); this name is used only
-        /// where the hash does not decide, by the name rule that preceded it.
+        /// character short (both measured, Q92/Q99). An Exchange mailbox stands in the index under this
+        /// name (measured, Q113 (b); <see cref="OutlookAI.Core.IndexSearch.StoreIndexIdentity.NamesInIndex"/>).
         /// </summary>
         public string DisplayName { get; }
 
@@ -260,15 +266,14 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// <c>Store.FilePath</c> - the .pst, or the .ost of a cached Exchange, IMAP or Outlook.com
-        /// store; null when the store has no file or the path would not read. A <c>.pst</c> is what
-        /// makes a store's index hash authoritative (the measured case), and a cached Exchange
+        /// store; null when the store has no file or the path would not read. A cached Exchange
         /// store's entry-ID hash variant hashes its .ost path in.
         /// </summary>
         public string? FilePath { get; }
 
         /// <summary>
         /// The Exchange store's own <c>PR_MAPPING_SIGNATURE</c> as hex - one route to the input
-        /// Microsoft documents for a cached Exchange store's index hash. Null for every
+        /// of a cached Exchange store's index hash. Null for every
         /// non-Exchange store (whose hash input is <see cref="StoreId"/>) and when it would not read.
         /// </summary>
         public string? MappingSignatureHex { get; }
@@ -282,10 +287,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// The store's OWN name - its root folder's (<c>Store.GetRootFolder().Name</c>), which is the
-        /// name the search index files the store under and which need not be <see cref="DisplayName"/>
-        /// (measured, Q92/Q99). Read for every store Outlook reports as not Exchange, the stores the
-        /// index is matched by name AND hash for (Q113 (a)); null for an Exchange store, which keeps
-        /// its pre-Q113 match until Q113 (b) is measured, and when it would not read.
+        /// name the search index files a data file under and which need not be <see cref="DisplayName"/>
+        /// (measured, Q92/Q99). Null when it would not read.
         /// </summary>
         public string? OwnName { get; }
 
@@ -504,8 +507,10 @@ namespace OutlookAI.Core.Com
             bool isStoreRoot,
             string? refusedAsTarget,
             bool pathComplete = true,
-            bool pathShared = false)
+            bool pathShared = false,
+            bool? holdsMailToSend = false)
         {
+            HoldsMailToSend = holdsMailToSend;
             PathShared = pathShared;
             EntryId = entryId;
             Name = name;
@@ -574,6 +579,12 @@ namespace OutlookAI.Core.Com
         /// under one path, so an index scope of this folder covers the other's mail too.
         /// </summary>
         public bool PathShared { get; }
+
+        /// <summary>
+        /// True for the Outbox and for Drafts and what lies under it: a mail that a repair moved out of the Outbox would never
+        /// be sent. Null when Outlook would not say which folders those are, or did not give every folder above this one.
+        /// </summary>
+        public bool? HoldsMailToSend { get; }
     }
 
     /// <summary>
@@ -602,8 +613,14 @@ namespace OutlookAI.Core.Com
             string? messageClass = null,
             bool? bodyTruncated = null,
             string? folderEntryId = null,
-            string? folderPath = null)
+            string? folderPath = null,
+            ComSearchFields? searchFields = null,
+            string? conversationId = null,
+            DateTime? createdTime = null)
         {
+            CreatedTime = createdTime;
+            ConversationId = conversationId;
+            SearchFields = searchFields;
             BodyTruncated = bodyTruncated;
             FolderEntryId = folderEntryId;
             FolderPath = folderPath;
@@ -676,6 +693,18 @@ namespace OutlookAI.Core.Com
         public string? Body { get; }
 
         /// <summary>
+        /// <c>ConversationID</c>, which tells whether a new mail belongs to a conversation. Of a mail in the Outbox or in Drafts it
+        /// comes from the folder's list. Null where Outlook gives none.
+        /// </summary>
+        public string? ConversationId { get; }
+
+        /// <summary>When it was made (local wall time), for a mail read from the list of the Outbox or of Drafts; null for any other.</summary>
+        public DateTime? CreatedTime { get; }
+
+        /// <summary>What a search looks in besides the subject, the body and the sender shown; read with the body, null without it.</summary>
+        public ComSearchFields? SearchFields { get; }
+
+        /// <summary>
         /// True when <see cref="Body"/> is a PREFIX of the item's real body because the
         /// sweep's body bounds cut it (<see cref="OutlookComSession.SweepBodyCharsCap"/> or
         /// <see cref="OutlookComSession.SweepBodyBytesBudget"/>); null when the body arrived
@@ -684,7 +713,7 @@ namespace OutlookAI.Core.Com
         /// It rides on the ITEM rather than only on the sweep because the loss it describes
         /// is per item and the thing that decides whether the loss cost anything - did this
         /// item match the query terms - is decided per item too, one layer up
-        /// (<see cref="OutlookAI.Core.Services.FreshMerge.MatchesTerms"/>). A whole-sweep
+        /// (<see cref="OutlookAI.Core.Services.FreshMerge.MatchesWords"/>). A whole-sweep
         /// counter could say "some body was cut" and could never say "and THAT is why you got
         /// fewer hits".
         /// </para>
@@ -710,6 +739,77 @@ namespace OutlookAI.Core.Com
         /// </para>
         /// </summary>
         public string? MessageClass { get; }
+    }
+
+    /// <summary>
+    /// The texts of a mail that a search looks in besides its subject and body, one string per value, as far as
+    /// Outlook gives them: the properties of <see cref="OutlookAI.Core.IndexSearch.WsSqlBuilder.SearchedColumns"/> without
+    /// the text inside attachments, which only the index has (COM-free data). What Outlook did not give is said beside them,
+    /// for a word that may stand there is not a word that is missing.
+    /// </summary>
+    public sealed class ComSearchFields
+    {
+        /// <summary>Creates the snapshot. Whether it is whole is always said, so none of the five has a default.</summary>
+        public ComSearchFields(
+            IReadOnlyList<string>? senderNames,
+            IReadOnlyList<string>? senderAddresses,
+            IReadOnlyList<string>? recipientNames,
+            IReadOnlyList<string>? recipientAddresses,
+            IReadOnlyList<string>? others,
+            bool senderAddressesKnown,
+            bool recipientsComplete,
+            bool recipientAddressesKnown,
+            bool attachmentsComplete,
+            bool othersComplete)
+        {
+            SenderAddressesKnown = senderAddressesKnown;
+            RecipientsComplete = recipientsComplete;
+            RecipientAddressesKnown = recipientAddressesKnown;
+            AttachmentsComplete = attachmentsComplete;
+            OthersComplete = othersComplete;
+            SenderNames = senderNames ?? Array.Empty<string>();
+            SenderAddresses = senderAddresses ?? Array.Empty<string>();
+            RecipientNames = recipientNames ?? Array.Empty<string>();
+            RecipientAddresses = recipientAddresses ?? Array.Empty<string>();
+            Others = others ?? Array.Empty<string>();
+        }
+
+        /// <summary>The name of From and, where somebody sent on another's behalf, of Sender.</summary>
+        public IReadOnlyList<string> SenderNames { get; }
+
+        /// <summary>The addresses of the same.</summary>
+        public IReadOnlyList<string> SenderAddresses { get; }
+
+        /// <summary>The names in To, Cc and Bcc.</summary>
+        public IReadOnlyList<string> RecipientNames { get; }
+
+        /// <summary>The addresses in To, Cc and Bcc.</summary>
+        public IReadOnlyList<string> RecipientAddresses { get; }
+
+        /// <summary>Attachment names, categories, a meeting's place and a flagged mail's to-do title.</summary>
+        public IReadOnlyList<string> Others { get; }
+
+        /// <summary>
+        /// Whether everybody in <see cref="SenderNames"/> has an address in <see cref="SenderAddresses"/>: of somebody in Exchange
+        /// Outlook can give the name alone.
+        /// </summary>
+        public bool SenderAddressesKnown { get; }
+
+        /// <summary>Whether these are all the names in To, Cc and Bcc.</summary>
+        public bool RecipientsComplete { get; }
+
+        /// <summary>
+        /// Whether everybody among them who has an address is in <see cref="RecipientAddresses"/>. A bounce and the table of the
+        /// Outbox and Drafts show names alone, and for an Exchange recipient Outlook can lack the address a person knows. A name
+        /// in a draft that was not resolved yet has no address, which is known.
+        /// </summary>
+        public bool RecipientAddressesKnown { get; }
+
+        /// <summary>Whether <see cref="Others"/> has the name of every attachment.</summary>
+        public bool AttachmentsComplete { get; }
+
+        /// <summary>Whether everything else was read: the subject, the text, the sender, the categories, the place and the to-do title.</summary>
+        public bool OthersComplete { get; }
     }
 
     /// <summary>State snapshot of the active Outlook Explorer window (COM-free data).</summary>
@@ -1060,24 +1160,44 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public sealed class ComDraftBody
     {
-        private ComDraftBody(bool isHtml, string text, string html)
+        private ComDraftBody(bool isHtml, string text, string html, bool leavesText, AddIn.DraftWriteOptions options)
         {
             IsHtml = isHtml;
             Text = text;
             Html = html;
+            LeavesText = leavesText;
+            Options = options;
         }
 
         /// <summary>Plain-text body (line breaks preserved, everything escaped on the way in).</summary>
         public static ComDraftBody FromText(string text)
         {
-            return new ComDraftBody(false, text ?? string.Empty, string.Empty);
+            return new ComDraftBody(false, text ?? string.Empty, string.Empty, false, AddIn.DraftWriteOptions.KeepEverything);
         }
 
         /// <summary>HTML body - the fragment MUST already have passed <c>HtmlFragmentNormalizer</c>.</summary>
         public static ComDraftBody FromHtml(string normalizedHtml)
         {
-            return new ComDraftBody(true, string.Empty, normalizedHtml ?? string.Empty);
+            return new ComDraftBody(true, string.Empty, normalizedHtml ?? string.Empty, false, AddIn.DraftWriteOptions.KeepEverything);
         }
+
+        /// <summary>No new text: a revision that only takes out of the draft what <paramref name="options"/> names.</summary>
+        public static ComDraftBody NoText(AddIn.DraftWriteOptions options)
+        {
+            return new ComDraftBody(false, string.Empty, string.Empty, true, options);
+        }
+
+        /// <summary>This body, taking out of the draft what <paramref name="options"/> names.</summary>
+        public ComDraftBody With(AddIn.DraftWriteOptions options)
+        {
+            return new ComDraftBody(IsHtml, Text, Html, LeavesText, options);
+        }
+
+        /// <summary>True when the draft's text stays as it is (<see cref="NoText"/>).</summary>
+        public bool LeavesText { get; }
+
+        /// <summary>What a revision may take out of the draft beside its text. A new draft holds nothing it could name.</summary>
+        public AddIn.DraftWriteOptions Options { get; }
 
         /// <summary>True when the body is HTML and must be inserted as markup, not as characters.</summary>
         public bool IsHtml { get; }
@@ -1332,10 +1452,8 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<ComAttachmentInfo>? attachments = null,
             bool composeSurfacePromoted = false,
             string? composeSurfaceError = null,
-            ComSignatureOutcome? signatureOutcome = null,
-            IReadOnlyList<string>? attachmentsFailed = null)
+            ComSignatureOutcome? signatureOutcome = null)
         {
-            AttachmentsFailed = attachmentsFailed ?? Array.Empty<string>();
             SignatureOutcome = signatureOutcome;
             ComposeSurfacePromoted = composeSurfacePromoted;
             ComposeSurfaceError = composeSurfaceError;
@@ -1361,9 +1479,6 @@ namespace OutlookAI.Core.Com
         /// echo of the requested paths, so what the agent is told is what Outlook holds.
         /// </summary>
         public IReadOnlyList<ComAttachmentInfo> Attachments { get; }
-
-        /// <summary>File names Outlook refused at <c>Attachments.Add</c> despite passing the pre-COM checks; the draft is made without them.</summary>
-        public IReadOnlyList<string> AttachmentsFailed { get; }
 
         /// <summary>The created draft (EntryID is final - post-move when a move happened).</summary>
         public ComDraftInfo Draft { get; }
@@ -1737,59 +1852,6 @@ namespace OutlookAI.Core.Com
         public string? ToFolderEntryId { get; }
     }
 
-    /// <summary>
-    /// One store's share of a sweep's folder counters.
-    /// <para>
-    /// The swept-folder LIST has always been attributable (its entries are
-    /// <c>store/path</c>), the counters were not - and a cached all-stores sweep may serve
-    /// a store-scoped search (SweepCache), which then reported another store's unreadable
-    /// folder as this search's coverage gap. Since those counters drive the coverage codes
-    /// they also drive <c>degraded</c>, the one field the search tool tells an agent to
-    /// relay, so the mis-attribution was visible to the user.
-    /// </para>
-    /// </summary>
-    public sealed class ComStoreSweepCounters
-    {
-        /// <summary>Creates one store's counters.</summary>
-        public ComStoreSweepCounters(
-            string storeDisplayName,
-            int foldersSwept,
-            int foldersSkipped,
-            int foldersFailed,
-            int foldersAbsent,
-            int rowsUnreadable = 0)
-        {
-            StoreDisplayName = storeDisplayName;
-            FoldersSwept = foldersSwept;
-            FoldersSkipped = foldersSkipped;
-            FoldersFailed = foldersFailed;
-            FoldersAbsent = foldersAbsent;
-            RowsUnreadable = rowsUnreadable;
-        }
-
-        /// <summary>The store these counters belong to.</summary>
-        public string StoreDisplayName { get; }
-
-        /// <summary>Folders of this store that were swept.</summary>
-        public int FoldersSwept { get; }
-
-        /// <summary>Folders of this store that could not be resolved or enumerated.</summary>
-        public int FoldersSkipped { get; }
-
-        /// <summary>Folders of this store whose item enumeration failed.</summary>
-        public int FoldersFailed { get; }
-
-        /// <summary>Default folders this store does not have at all.</summary>
-        public int FoldersAbsent { get; }
-
-        /// <summary>
-        /// Rows in this store's swept folders that could not be turned into items. A hole
-        /// INSIDE a folder that was successfully enumerated, so no folder counter here can
-        /// express it (gap H1).
-        /// </summary>
-        public int RowsUnreadable { get; }
-    }
-
     /// <summary>Result of one gap sweep (COM-free data).</summary>
     public sealed class ComSweepResult
     {
@@ -1801,39 +1863,27 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<string>? sweptFolders = null,
             int foldersFailed = 0,
             IReadOnlyList<string>? itemCappedFolders = null,
-            bool folderCapReached = false,
-            bool depthLimitReached = false,
-            bool timeBudgetExceeded = false,
             int foldersAbsent = 0,
-            IReadOnlyList<ComStoreSweepCounters>? perStore = null,
+            IReadOnlyList<string>? storesRead = null,
             int rowsUnreadable = 0,
-            int storesUnnamed = 0,
-            IReadOnlyList<string>? itemCappedFoldersUnsorted = null,
-            int bodiesTruncated = 0,
-            bool bodyBudgetExhausted = false,
-            bool sweepBudgetExpired = false,
             int sortRefusedFolders = 0,
-            IReadOnlyList<string>? storesUnopened = null)
+            IReadOnlyList<string>? foldersStoppedEarly = null,
+            IReadOnlyList<string>? foldersReadWhole = null,
+            IReadOnlyList<string>? draftsNotRead = null)
         {
-            StoresUnopened = storesUnopened ?? Array.Empty<string>();
+            DraftsNotRead = draftsNotRead ?? Array.Empty<string>();
+            FoldersReadWhole = foldersReadWhole ?? Array.Empty<string>();
+            FoldersStoppedEarly = foldersStoppedEarly ?? Array.Empty<string>();
             SortRefusedFolders = sortRefusedFolders;
-            SweepBudgetExpired = sweepBudgetExpired;
-            BodiesTruncated = bodiesTruncated;
-            BodyBudgetExhausted = bodyBudgetExhausted;
             Items = items;
             FoldersSwept = foldersSwept;
             FoldersSkipped = foldersSkipped;
             SweptFolders = sweptFolders ?? Array.Empty<string>();
             FoldersFailed = foldersFailed;
             ItemCappedFolders = itemCappedFolders ?? Array.Empty<string>();
-            FolderCapReached = folderCapReached;
-            DepthLimitReached = depthLimitReached;
-            TimeBudgetExceeded = timeBudgetExceeded;
             FoldersAbsent = foldersAbsent;
-            PerStore = perStore ?? Array.Empty<ComStoreSweepCounters>();
+            StoresRead = storesRead ?? Array.Empty<string>();
             RowsUnreadable = rowsUnreadable;
-            StoresUnnamed = storesUnnamed;
-            ItemCappedFoldersUnsorted = itemCappedFoldersUnsorted ?? Array.Empty<string>();
         }
 
         /// <summary>
@@ -1854,55 +1904,24 @@ namespace OutlookAI.Core.Com
         public int SortRefusedFolders { get; }
 
         /// <summary>
-        /// Stores this sweep reached whose display name Outlook would not report, so they
-        /// were swept under a <see cref="StoreNaming"/> label (gap G2).
-        /// <para>
-        /// Before the label existed, such a store was abandoned at the name read: its four
-        /// default folders were added to <see cref="FoldersSkipped"/> and to no per-store
-        /// bucket, so an unscoped search lost that store's fresh mail entirely and the only
-        /// trace was four skips nobody could attribute. It is swept now, which is the
-        /// coverage half; this counter is the reporting half, because a store the caller
-        /// cannot NAME is one it cannot scope a follow-up search to.
-        /// </para>
+        /// The entry ids of the folders that were read from their first item to their last, whenever each was written - the Outbox and
+        /// Drafts (<see cref="OutlookComSession.IsReadWhole"/>). An empty one is here too: that it holds nothing is then Outlook's own word.
         /// </summary>
-        public int StoresUnnamed { get; }
+        public IReadOnlyList<string> FoldersReadWhole { get; }
 
         /// <summary>
-        /// The stores an all-stores sweep could not sweep because they would not open (question 243), each as its
-        /// <see cref="StoreNaming"/> label, a colon and what it answered in words. Their default folders are in
-        /// <see cref="FoldersSkipped"/> and in a <see cref="PerStore"/> entry under the label, so the coverage
-        /// arithmetic still adds up; this list is what lets the answer say which store and why. A scoped sweep
-        /// leaves such a store alone, as it leaves an unnamed one, and lists none.
+        /// The mailboxes of which nothing was read of Drafts, by entry id: Outlook did not open it or give its list, or the time was up
+        /// before. Not one that has no Drafts, nor a shared one that does not let the user in there: nobody sees those drafts, nor
+        /// counts them.
         /// </summary>
-        public IReadOnlyList<string> StoresUnopened { get; }
+        public IReadOnlyList<string> DraftsNotRead { get; }
 
         /// <summary>
-        /// Items whose <see cref="ComMailBrief.Body"/> was cut to keep this answer inside the
-        /// frame the COM host can send. The whole-sweep total; the per-item flag is
-        /// <see cref="ComMailBrief.BodyTruncated"/> and it is the one that can be attributed.
-        /// <para>
-        /// Deliberately NOT attributed per store, unlike every counter beside it. The budget
-        /// is spent against ONE frame carrying every store the sweep visited, so an item cut
-        /// in store B was cut because store A's mail was already in the frame - the loss has
-        /// no single owner. What IS attributable is the per-item flag, and the payload's
-        /// store-scoped counters are built from that instead
-        /// (<c>MailService.RunGapSweep</c>).
-        /// </para>
+        /// The folders whose reading stopped before their last mail, at the limit or because the time was up, by entry id: read
+        /// newest first, so whole from the oldest of their <see cref="Items"/> on and not before it. One that Outlook would not sort is
+        /// among <see cref="FoldersFailed"/> then, and gave no items.
         /// </summary>
-        public int BodiesTruncated { get; }
-
-        /// <summary>
-        /// True when the whole-sweep body budget ran out, so items swept AFTER that point
-        /// carry little or none of their body. Distinct from the per-item ceiling, which cuts
-        /// one enormous mail and leaves every other item whole.
-        /// <para>
-        /// It is a separate fact because the remedies differ: a per-item cut means one mail is
-        /// bigger than the sweep will move and the remedy is to read that mail, while an
-        /// exhausted budget means the sweep as a whole carried more text than a frame holds
-        /// and the remedy is a narrower window, store or folder.
-        /// </para>
-        /// </summary>
-        public bool BodyBudgetExhausted { get; }
+        public IReadOnlyList<string> FoldersStoppedEarly { get; }
 
         /// <summary>Items received/sent at or after the sweep start.</summary>
         public IReadOnlyList<ComMailBrief> Items { get; }
@@ -1935,20 +1954,14 @@ namespace OutlookAI.Core.Com
         public IReadOnlyList<string> SweptFolders { get; }
 
         /// <summary>
-        /// The same counters attributed per store, so a search scoped to one store can
-        /// report ITS coverage instead of the whole sweep's.
-        /// <para>
-        /// One entry per store the sweep actually visited; empty only when it visited none.
-        /// The scalar counters above stay whole-sweep totals - they are what an unscoped
-        /// search reports - and the two agree by construction except for a store whose very
-        /// DisplayName could not be read: those skips belong to no nameable store, so they
-        /// count in the total and in no entry here.
-        /// </para>
+        /// The mailboxes of which a folder was read, by entry id: one the check did not come to, or that opened none of its
+        /// folders, is not here. One whose id does not read stands here as an empty text.
         /// </summary>
-        public IReadOnlyList<ComStoreSweepCounters> PerStore { get; }
+        public IReadOnlyList<string> StoresRead { get; }
 
         /// <summary>
-        /// Folders whose item enumeration FAILED through COM. Before soak fix 15 such a
+        /// Folders whose item enumeration FAILED through COM, or stopped before its end in a table without an order, where nobody can
+        /// say which mails are missing (gap H2). Before soak fix 15 such a
         /// folder was counted as successfully swept with zero rows, which reported a hole
         /// in freshness coverage as full coverage.
         /// </summary>
@@ -1957,12 +1970,9 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Table rows the sweep could not turn into items, over the whole sweep: the row
         /// carried no usable EntryID column, or <c>GetItemFromID</c> refused to open it.
-        /// The per-store split is on <see cref="PerStore"/>.
         /// <para>
-        /// A row-level counter is the only thing that can report this. Such a row was
-        /// skipped AND did not count toward the per-folder cap, so a folder where every row
-        /// failed came back as a COMPLETE sweep with zero items and was counted in
-        /// <see cref="FoldersSwept"/> - full coverage, having produced nothing (gap H1).
+        /// A row-level counter is the only thing that can report this: a folder where every row
+        /// failed is counted in <see cref="FoldersSwept"/>, having produced nothing (gap H1).
         /// </para>
         /// </summary>
         public int RowsUnreadable { get; }
@@ -1972,79 +1982,8 @@ namespace OutlookAI.Core.Com
         /// newest-first, so the OLDEST items in the freshness window are the ones that
         /// vanish. Named so the caller can say which coverage is partial (section-12
         /// no-silent-caps discipline).
-        /// <para>
-        /// "Newest-first" holds only for the folders NOT in
-        /// <see cref="ItemCappedFoldersUnsorted"/>; this list stays the complete set of
-        /// capped folders, and the subset is what splits the claim from the exception.
-        /// </para>
         /// </summary>
         public IReadOnlyList<string> ItemCappedFolders { get; }
-
-        /// <summary>
-        /// The subset of <see cref="ItemCappedFolders"/> whose table Outlook refused to sort
-        /// by received time, so the cap kept an ARBITRARY slice of the window instead of its
-        /// newest end (gap H2).
-        /// <para>
-        /// The sort failure alone was already survivable and was treated as such - an
-        /// unsorted sweep still reads the whole window, and only the cap can turn the order
-        /// into a loss. What did not survive it was the SENTENCE the cap emits, which tells
-        /// the caller the oldest mail in the window is the part that is missing. Over an
-        /// unsorted folder that is not merely imprecise, it points at the wrong mail: the
-        /// hole is arbitrary, so narrowing with 'after' recovers no particular item and the
-        /// caller cannot reason about what it did not get.
-        /// </para>
-        /// <para>
-        /// Empty on every healthy sweep, which is why it is a SUBSET rather than a flag on
-        /// the sweep: one folder in a store may refuse the sort while its siblings sort
-        /// fine, and a whole-sweep boolean would then either overstate the damage or hide it.
-        /// </para>
-        /// </summary>
-        public IReadOnlyList<string> ItemCappedFoldersUnsorted { get; }
-
-        /// <summary>
-        /// True when the scoped sweep's FOLDER cap stopped the subtree walk, so folders
-        /// below the cut-off were never visited (and are therefore not even counted in
-        /// <see cref="FoldersSkipped"/> beyond the first refusal).
-        /// </summary>
-        public bool FolderCapReached { get; }
-
-        /// <summary>
-        /// True when the scoped sweep's subtree walk refused a folder deeper than
-        /// <c>OutlookComSession.FolderWalkDepthGuard</c>. A real tree is a handful of
-        /// levels deep, so this means the tree is pathological (or cyclic) - and the
-        /// guard is what keeps a recursive walk from taking the process down with an
-        /// uncatchable StackOverflowException.
-        /// </summary>
-        public bool DepthLimitReached { get; }
-
-        /// <summary>
-        /// True when the scoped sweep's subtree walk ran out of
-        /// <c>OutlookComSession.ScopedSweepTimeBudgetMs</c>, so the folders it had not
-        /// reached yet were never swept. Reported for the same reason as
-        /// <see cref="FolderCapReached"/>: a bound that stops the walk must never be
-        /// invisible (section-12 no-silent-caps discipline).
-        /// </summary>
-        public bool TimeBudgetExceeded { get; }
-
-        /// <summary>
-        /// True when the WHOLE sweep's own soft budget ran out, so it stopped at a store or
-        /// folder boundary and the folders it had not reached were never swept.
-        /// <para>
-        /// A separate fact from <see cref="TimeBudgetExceeded"/>, which belongs to the
-        /// folder-scoped subtree walk, for the reason the payload's vocabulary always
-        /// splits on: the remedies differ. That one means the SUBTREE is wide - scope
-        /// narrower, or pass <c>include_subfolders: false</c>. This one means the PROFILE is
-        /// big - name a store, or a folder, so the sweep has less ground to cover.
-        /// </para>
-        /// <para>
-        /// The alternative to reporting it is what used to happen: the sweep had no budget
-        /// of its own, the gateway deadline expired instead, the supervisor read that as an
-        /// unresponsive host, killed the child - and every folder already swept was thrown
-        /// away, so a big mailbox lost its whole freshness tier rather than getting a
-        /// partial one.
-        /// </para>
-        /// </summary>
-        public bool SweepBudgetExpired { get; }
     }
 
     /// <summary>
@@ -2071,9 +2010,11 @@ namespace OutlookAI.Core.Com
             string? signatureOverrideError,
             bool? conversationTopicPreserved,
             int inlineImagesDropped = 0,
-            ComSignatureOutcome? signatureOutcome = null)
+            ComSignatureOutcome? signatureOutcome = null,
+            AddIn.DraftWriteReport? objects = null)
         {
             SignatureOutcome = signatureOutcome;
+            Objects = objects;
             InlineImagesDropped = inlineImagesDropped;
             Draft = draft;
             ChangedFields = changedFields;
@@ -2093,10 +2034,10 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// How many <c>&lt;img&gt;</c> elements the stored body LOST across this revision
-        /// (D47). Non-zero only for a draft whose inline image was still a
-        /// <c>file:///</c> LINK rather than an embedded <c>cid:</c> resource - Word cannot
-        /// re-serialize such a link and replaces it with a placeholder shape. Never
-        /// silent: the outcome reports it and names the remedy.
+        /// (D47), as a net count over the whole body. The usual cause is an inline image
+        /// that was still a <c>file:///</c> LINK rather than an embedded <c>cid:</c>
+        /// resource - Word cannot re-serialize such a link and replaces it with a
+        /// placeholder shape. Never silent: the outcome reports it and says what helps.
         /// </summary>
         public int InlineImagesDropped { get; }
 
@@ -2145,6 +2086,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Which signature the revision put in or took out, and why (null when the signature was left alone).</summary>
         public ComSignatureOutcome? SignatureOutcome { get; }
+
+        /// <summary>What became of the draft's pictures, tables and other objects; null when neither text nor objects were asked for.</summary>
+        public AddIn.DraftWriteReport? Objects { get; }
 
         /// <summary>Only set when the subject was replaced: whether threading survived it (A3).</summary>
         public bool? ConversationTopicPreserved { get; }

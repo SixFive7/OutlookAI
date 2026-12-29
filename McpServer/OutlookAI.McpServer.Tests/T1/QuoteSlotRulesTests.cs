@@ -43,19 +43,24 @@ public sealed class QuoteSlotRulesTests
     public void AFreshReplyOrForward_UsesTheEmptyParagraphAboveTheHeaderBlock()
     {
         // Reply() and Forward() with no inspector: two empty paragraphs, then the bordered header block (C4, 6 of 6).
-        Assert.Equal(QuoteSlotAction.UseLastParagraph, QuoteSlotRules.Decide(headerParagraphStart: 2, paragraphAboveIsBlank: true));
+        Assert.Equal(QuoteSlotAction.UseLastParagraph, QuoteSlotRules.Decide(headerParagraphStart: 2, paragraphAbove: "\u00A0\r"));
     }
 
     [Fact]
     public void TextRightAboveTheHeaderBlock_GetsAnEmptyParagraphSplitOffItsEnd()
     {
-        Assert.Equal(QuoteSlotAction.SplitLastParagraph, QuoteSlotRules.Decide(headerParagraphStart: 40, paragraphAboveIsBlank: false));
+        Assert.Equal(QuoteSlotAction.SplitLastParagraph, QuoteSlotRules.Decide(headerParagraphStart: 40, paragraphAbove: "Agreed.\r"));
     }
 
     [Fact]
     public void AHeaderBlockAtTheTop_GetsAnUnformattedParagraphPutBeforeIt()
     {
-        Assert.Equal(QuoteSlotAction.InsertAtTop, QuoteSlotRules.Decide(headerParagraphStart: 0, paragraphAboveIsBlank: false));
-        Assert.Equal(QuoteSlotAction.InsertAtTop, QuoteSlotRules.Decide(headerParagraphStart: 0, paragraphAboveIsBlank: true));
+        Assert.Equal(QuoteSlotAction.InsertAboveTheBlock, QuoteSlotRules.Decide(headerParagraphStart: 0, paragraphAbove: null));
+    }
+
+    [Fact]
+    public void ATableRightAboveTheHeaderBlock_GetsAnUnformattedParagraphPutBehindIt()
+    {
+        Assert.Equal(QuoteSlotAction.InsertAboveTheBlock, QuoteSlotRules.Decide(headerParagraphStart: 12, paragraphAbove: "\r\a"));
     }
 }

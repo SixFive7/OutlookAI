@@ -79,6 +79,22 @@ namespace OutlookAI.Core.AddIn
             return text.Trim();
         }
 
+        /// <summary>
+        /// The characters of an HTML fragment without its tags, a space where each stood: no line breaks and no list
+        /// marks are made up, as <see cref="Convert"/> does for a reader.
+        /// </summary>
+        internal static string Characters(string html)
+        {
+            try
+            {
+                return DecodeEntities(AnyTag.Replace(html, " "));
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return string.Empty;
+            }
+        }
+
         private static string TrimLineEnds(string text)
         {
             string[] lines = text.Split('\n');

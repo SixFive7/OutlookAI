@@ -1,0 +1,9 @@
+cell	iteration	regime	uiLanguage	formPages	editorOk	failure
+W223-2d	1	RunOut	1033	1	True	
+W223-2e	1	RunOut	1033	1	True	
+W223-2d	2	Machine	1033	1	True	
+W223-2e	2	Machine	1033	1	True	
+W223-2d	3	RunOut	1033	1	True	
+W223-2e	3	RunOut	1033	1	True	
+W223-2d	4	Machine	1033	1	True	
+W223-2e	4	Machine	1033	1	True	

@@ -275,11 +275,11 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
         // Pinned to a value computed outside OutlookAI, not to the product's own code, so that folding its hex
         // writers together (the code-sharing refactor, Q154) cannot change its case unseen: the SHA-256, in
         // lowercase hex, of the canonical text KeyFor builds for this request - "entry=00000000AABBCCDD\n",
-        // "bodyKind=none\n", "body=0\n", "subject=1|Plan\n", "to=1|1\n", "to=a@example.com\n", "cc=0\n",
+        // "bodyKind=none\n", "body=0\n", "removeObjects=0\n", "subject=1|Plan\n", "to=1|1\n", "to=a@example.com\n", "cc=0\n",
         // "bcc=0\n", "importance=0\n", "readReceipt=0\n", "signature=0\n", "signaturePath=0\n",
         // "signatureNone=0\n", "attach=1|0\n", "remove=1|0\n", "display=1\n".
         Assert.Equal(
-            "697f75c2bc35753fcbc93ac8dfdd8118997d6451b135de9a225dc9caab389777",
+            "852a070f97c680a22f0aec6a5d271cee4b22eaa10c62a53c05f8819b0fc275ea",
             DraftUpdateIntents.KeyFor(
                 "00000000AABBCCDD", null, "Plan", new[] { "a@example.com" }, null, null, null, null, null,
                 Array.Empty<string>(), Array.Empty<string>(), true));
@@ -516,6 +516,42 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
         _ = service.UpdateDraft(DraftId, subject: "New subject");
 
         Assert.Null(session.LastResume);
+    }
+
+    [Fact]
+    public void ARefusalBeforeAnythingWasSaved_SaysThisCallChangedNothing_AndWhy()
+    {
+        // The night of 2026-12-26: a draft with a floating drawing was refused with "nothing was changed", and the
+        // catch-all wrapped that in "WHETHER IT WAS APPLIED IS UNKNOWN - re-issue this exact call".
+        RecordingSession session = new RecordingSession
+        {
+            UpdateRefusal = OutlookComSession.RevisionFailure(saveStarted: false, ComposeDocument.FloatingDrawingRefusal),
+        };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        DraftRefusedException refusal = Assert.Throws<DraftRefusedException>(
+            () => service.UpdateDraft(DraftId, subject: "New subject"));
+        Assert.Equal("revision_not_applied", refusal.Reason);
+        Assert.StartsWith("NOTHING OF THIS CALL WAS SAVED", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("floats beside the text", refusal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("UNKNOWN", refusal.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(refusal.Reason));
+
+        session.UpdateRefusal = null;
+        _ = service.UpdateDraft(DraftId, subject: "New subject");
+        Assert.Null(session.LastResume);
+    }
+
+    [Theory]
+    [InlineData(false, "COMException 0x80004005", "RevisionNotSaved:COMException 0x80004005")]
+    [InlineData(true, "COMException 0x80004005", "COMException 0x80004005")]
+    [InlineData(false, "NoWordEditor:COMException 0x80004005", "NoWordEditor:COMException 0x80004005")]
+    [InlineData(false, "ActivateFailed:COMException 0x80004005", "ActivateFailed:COMException 0x80004005")]
+    [InlineData(false, "SignatureFileMissing", "SignatureFileMissing")]
+    [InlineData(false, "NoInspector", "NoInspector")]
+    public void AFailedRevision_IsUnknownOnlyFromTheSaveOn(bool saveStarted, string error, string expected)
+    {
+        Assert.Equal(expected, OutlookComSession.RevisionFailure(saveStarted, error));
     }
 
     [Fact]

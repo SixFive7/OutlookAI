@@ -1,0 +1,332 @@
+using System.Runtime.InteropServices;
+
+namespace OutlookAI.McpServer.Tests;
+
+/// <summary>
+/// A mailbox in memory that answers what the live tests' helpers ask of Outlook late-bound: folders with subfolders,
+/// their tables, items that can be opened, moved and deleted. Its classes are public because the product's own
+/// late-bound calls reach into them too. It answers as an Exchange mailbox, whose default folders are asked for by number.
+/// </summary>
+public sealed class StandInStore
+{
+    private int _next;
+
+    /// <summary>A mailbox with the named folders every test here needs.</summary>
+    public StandInStore(string displayName)
+    {
+        DisplayName = displayName;
+        Session = new StandInNameSpace(this);
+        Root = new StandInFolder(this, string.Empty, 0);
+        Inbox = Root.Add("Inbox", 0);
+        DeletedItems = Root.Add("Deleted Items", 0);
+        Calendar = Root.Add("Calendar", 1);
+        Contacts = Root.Add("Contacts", 2);
+    }
+
+    public string DisplayName { get; }
+
+    public string StoreID => "store of " + DisplayName;
+
+    public int ExchangeStoreType { get; set; }
+
+    public StandInNameSpace Session { get; }
+
+    public StandInFolder Root { get; }
+
+    public StandInFolder Inbox { get; }
+
+    public StandInFolder DeletedItems { get; }
+
+    public StandInFolder Calendar { get; }
+
+    public StandInFolder Contacts { get; }
+
+    public StandInProperties PropertyAccessor { get; } = new();
+
+    public StandInFolder GetRootFolder() => Root;
+
+    /// <summary>Default folders that are there and do not open.</summary>
+    internal HashSet<int> DoNotOpen { get; } = new();
+
+    /// <summary>The default folders asked for by number, which a data file makes when it lacks them.</summary>
+    internal List<int> AskedFor { get; } = new();
+
+    public StandInFolder GetDefaultFolder(int id)
+    {
+        AskedFor.Add(id);
+        if (DoNotOpen.Contains(id))
+        {
+            throw Failed();
+        }
+
+        return id switch
+        {
+            3 => DeletedItems,
+            6 => Inbox,
+            9 => Calendar,
+            10 => Contacts,
+            _ => throw NotFound(),
+        };
+    }
+
+    /// <summary>An id of 24 bytes, in hex.</summary>
+    internal string NextId() => (++_next).ToString("X48", System.Globalization.CultureInfo.InvariantCulture);
+
+    internal static COMException NotFound() => new("not found", unchecked((int)0x8004010F));
+
+    internal static COMException Failed() => new("The operation failed.", unchecked((int)0x80004005));
+}
+
+/// <summary>The NameSpace of a <see cref="StandInStore"/>: opens its items and folders by their ids.</summary>
+public sealed class StandInNameSpace
+{
+    private readonly StandInStore _store;
+
+    internal StandInNameSpace(StandInStore store) => _store = store;
+
+    public StandInItem GetItemFromID(string id, string storeId)
+    {
+        return storeId == _store.StoreID && _store.Root.Find(id) is { } item ? item : throw StandInStore.NotFound();
+    }
+
+    public StandInFolder GetFolderFromID(string id, string storeId)
+    {
+        return storeId == _store.StoreID && _store.Root.FindFolder(id) is { } folder ? folder : throw StandInStore.NotFound();
+    }
+}
+
+/// <summary>One folder of a <see cref="StandInStore"/>.</summary>
+public sealed class StandInFolder
+{
+    private readonly int _itemType;
+
+    internal StandInFolder(StandInStore store, string name, int itemType)
+    {
+        Store = store;
+        Name = name;
+        _itemType = itemType;
+        EntryID = store.NextId();
+    }
+
+    internal StandInStore Store { get; }
+
+    /// <summary>The items it holds, to change between two readings.</summary>
+    internal List<StandInItem> Held { get; } = new();
+
+    /// <summary>How many times its table fails before it answers.</summary>
+    internal int TableFailures { get; set; }
+
+    /// <summary>How many times its table was asked for.</summary>
+    internal int TablesAsked { get; private set; }
+
+    /// <summary>A column its table does not take.</summary>
+    internal string? RefusedColumn { get; set; }
+
+    /// <summary>Rows the table leaves out, as one that is not whole does.</summary>
+    internal int RowsLeftOut { get; set; }
+
+    /// <summary>Whether it does not say what it holds.</summary>
+    internal bool TypeFails { get; set; }
+
+    public string Name { get; }
+
+    public string EntryID { get; }
+
+    public int DefaultItemType => TypeFails ? throw StandInStore.Failed() : _itemType;
+
+    public StandInList<StandInFolder> Folders { get; } = new(new List<StandInFolder>());
+
+    public StandInList<StandInItem> Items => new(Held);
+
+    public StandInProperties PropertyAccessor { get; } = new();
+
+    public StandInTable GetTable()
+    {
+        TablesAsked++;
+        if (TableFailures > 0)
+        {
+            TableFailures--;
+            throw StandInStore.Failed();
+        }
+
+        return new StandInTable(Held.Skip(RowsLeftOut).ToList(), RefusedColumn);
+    }
+
+    internal StandInFolder Add(string name, int itemType)
+    {
+        StandInFolder child = new(Store, name, itemType);
+        Folders.All.Add(child);
+        return child;
+    }
+
+    /// <summary>A contact, unless <paramref name="messageClass"/> says otherwise.</summary>
+    internal StandInItem Put(string? subject, string messageClass = "IPM.Contact", string? fullName = null, string? company = null, string? body = null)
+    {
+        StandInItem item = new(this, Store.NextId())
+        {
+            Subject = subject,
+            MessageClass = messageClass,
+            FullName = fullName,
+            CompanyName = company,
+            Body = body,
+        };
+        Held.Add(item);
+        return item;
+    }
+
+    internal StandInItem? Find(string id)
+    {
+        return Held.FirstOrDefault(i => i.EntryID == id)
+            ?? Folders.All.Select(f => f.Find(id)).FirstOrDefault(i => i != null);
+    }
+
+    internal StandInFolder? FindFolder(string id)
+    {
+        return EntryID == id ? this : Folders.All.Select(f => f.FindFolder(id)).FirstOrDefault(f => f != null);
+    }
+}
+
+/// <summary>One contact, contact group, appointment or mail.</summary>
+public sealed class StandInItem
+{
+    private StandInFolder? _folder;
+
+    internal StandInItem(StandInFolder folder, string entryId)
+    {
+        _folder = folder;
+        EntryID = entryId;
+    }
+
+    public string EntryID { get; }
+
+    public string? Subject { get; set; }
+
+    public string? MessageClass { get; set; }
+
+    public string? FullName { get; set; }
+
+    public string? CompanyName { get; set; }
+
+    public string? Body { get; set; }
+
+    internal DateTime LastChange { get; set; } = new(2026, 12, 28, 9, 0, 0, DateTimeKind.Unspecified);
+
+    internal int Size { get; set; } = 100;
+
+    /// <summary>The folder it is in now, null once it is gone for good.</summary>
+    internal StandInFolder? Folder => _folder;
+
+    /// <summary>To Deleted Items, and from there for good.</summary>
+    public void Delete()
+    {
+        StandInStore store = _folder!.Store;
+        StandInFolder? target = _folder == store.DeletedItems ? null : store.DeletedItems;
+        _folder.Held.Remove(this);
+        target?.Held.Add(this);
+        _folder = target;
+    }
+
+    public StandInItem Move(StandInFolder target)
+    {
+        _folder!.Held.Remove(this);
+        target.Held.Add(this);
+        _folder = target;
+        return this;
+    }
+}
+
+/// <summary>A collection numbered from 1.</summary>
+public sealed class StandInList<T>
+{
+    internal StandInList(List<T> all) => All = all;
+
+    internal List<T> All { get; }
+
+    public int Count => All.Count;
+
+    public T this[int position] => All[position - 1];
+}
+
+/// <summary>MAPI properties by their names; one that is not there is not found.</summary>
+public sealed class StandInProperties
+{
+    internal Dictionary<string, object> All { get; } = new(StringComparer.Ordinal);
+
+    public object GetProperty(string name) => All.TryGetValue(name, out object? value) ? value : throw StandInStore.NotFound();
+}
+
+/// <summary>A folder's table, with the columns Outlook gives it until others are asked for.</summary>
+public sealed class StandInTable
+{
+    private const string Proptag = "http://schemas.microsoft.com/mapi/proptag/";
+    private readonly List<StandInItem> _rows;
+    private int _next;
+
+    internal StandInTable(List<StandInItem> rows, string? refusedColumn)
+    {
+        _rows = rows;
+        Columns = new StandInColumns(refusedColumn);
+    }
+
+    public StandInColumns Columns { get; }
+
+    public bool EndOfTable => _next >= _rows.Count;
+
+    public object?[,] GetArray(int rows)
+    {
+        int count = Math.Min(rows, _rows.Count - _next);
+        object?[,] block = new object?[count, Columns.Count];
+        for (int r = 0; r < count; r++)
+        {
+            for (int c = 0; c < Columns.Count; c++)
+            {
+                block[r, c] = Value(_rows[_next + r], Columns[c + 1].Name);
+            }
+        }
+
+        _next += count;
+        return block;
+    }
+
+    private static object? Value(StandInItem item, string column) => column switch
+    {
+        "EntryID" => item.EntryID,
+        "Subject" => item.Subject,
+        "MessageClass" => item.MessageClass,
+        "Size" => item.Size,
+        Proptag + "0x30080040" => item.LastChange,
+        "FullName" or Proptag + "0x3001001F" => item.FullName,
+        "CompanyName" or Proptag + "0x3A16001F" => item.CompanyName,
+        "Body" or Proptag + "0x1000001F" => item.Body,
+        _ => null,
+    };
+}
+
+/// <summary>The columns of a <see cref="StandInTable"/>.</summary>
+public sealed class StandInColumns
+{
+    private readonly List<string> _names = new() { "EntryID", "Subject", "CreationTime", "LastModificationTime", "MessageClass" };
+    private readonly string? _refused;
+
+    internal StandInColumns(string? refused) => _refused = refused;
+
+    public int Count => _names.Count;
+
+    public StandInColumn this[int position] => new(_names[position - 1]);
+
+    public void RemoveAll() => _names.Clear();
+
+    public StandInColumn Add(string name)
+    {
+        if (name == _refused)
+        {
+            throw new ArgumentException("the table does not take this column", nameof(name));
+        }
+
+        _names.Add(name);
+        return new StandInColumn(name);
+    }
+}
+
+/// <summary>One column.</summary>
+public sealed record StandInColumn(string Name);

@@ -49,6 +49,30 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// Saves the inspector's own item, which is the one Word's editor writes in: a save of the same draft opened beside it
+        /// would write the old text. Null when that was done, else why not; a COM failure is the caller's.
+        /// </summary>
+        internal static string? Save(object inspector)
+        {
+            object? item = null;
+            try
+            {
+                item = ((dynamic)inspector).CurrentItem;
+                if (item == null)
+                {
+                    return "NoCurrentItem";
+                }
+
+                ((dynamic)item).Save();
+                return null;
+            }
+            finally
+            {
+                OutlookComSession.Release(item);
+            }
+        }
+
+        /// <summary>
         /// Whether the edit reached the saved draft: false when Word's text changed and the saved draft's did not. Each text is
         /// compared with the same reader's earlier one, never Word's with Outlook's, which write the same mail differently.
         /// An edit that changed no text - the same words again, or a picture alone - cannot be told this way and counts as kept.

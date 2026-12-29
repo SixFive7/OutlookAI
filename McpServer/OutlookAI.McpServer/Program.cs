@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Hosting;
+using OutlookAI.Core.Services;
 using OutlookAI.McpServer;
 using OutlookAI.McpServer.Tools;
 
@@ -7,6 +8,10 @@ using OutlookAI.McpServer.Tools;
 // host: its content root is the server's own folder, never the directory a client starts it in,
 // and nothing in it watches a file - ServerHost says why.
 HostApplicationBuilder builder = ServerHost.CreateBuilder(args);
+
+// The copies of contacts that are past their 90 days go on a thread of their own: the start does not wait for the disk, and
+// nothing that goes wrong there reaches it.
+_ = Task.Run(MailService.RemoveOldContactCopies);
 
 // WHY THE try/finally, AND WHAT IT DOES NOT COVER.
 //

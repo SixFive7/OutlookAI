@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Microsoft.CSharp.RuntimeBinder;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
+using OutlookAI.RemediationTools;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
@@ -14,7 +15,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// Deliberately lives in the test project - the shipped Phase-2 server has zero
 /// send/delete surface (S1). Each call runs on its own short-lived STA thread.
 /// </summary>
-public static class LiveOutlookTestMailer
+public static partial class LiveOutlookTestMailer
 {
     /// <summary>
     /// The live tier's tag without its brackets, and its one spelling (Q154): <see cref="SubjectTag"/> and
@@ -62,7 +63,8 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// Default-folder ids swept for tagged artifacts: Drafts, Inbox, Sent Items, the
-    /// OUTBOX, the SYNC ISSUES subtree, then Deleted Items LAST so the final pass
+    /// OUTBOX, the SYNC ISSUES subtree, in the hub also Contacts and then the Calendar
+    /// (<see cref="FoldersToSweep"/>), then Deleted Items LAST so the final pass
     /// purges what Delete() moved there.
     /// <para>
     /// The Sync Issues subtree (20 Sync Issues, 19 Conflicts, 21 Local Failures,
@@ -85,14 +87,14 @@ public static class LiveOutlookTestMailer
     /// cleanups pass <see cref="HubSweepFolderIdsWithArchive"/> explicitly instead.
     /// </para>
     /// </summary>
-    private static readonly int[] SweepFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 3 };
+    private static readonly int[] SweepFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 10, 9, 3 };
 
     /// <summary>
     /// Sweep set for the TINY test hub only (D39): includes the designated Archive
     /// folder (39) so archive_mail artifacts are counted and purged. Never use
     /// against business stores (their archives are huge - see SweepFolderIds).
     /// </summary>
-    public static readonly int[] HubSweepFolderIdsWithArchive = { 16, 6, 5, 39, 4, 20, 19, 21, 22, 3 };
+    public static readonly int[] HubSweepFolderIdsWithArchive = { 16, 6, 5, 39, 4, 20, 19, 21, 22, 10, 9, 3 };
 
     /// <summary>
     /// The Sync Issues subtree ids, exposed so a targeted purge can name them
@@ -144,20 +146,27 @@ public static class LiveOutlookTestMailer
     /// Sends a mail from <paramref name="smtpAddress"/> to itself (refuses to run when
     /// that account is not in the profile - the D20 grant is hub-to-hub
     /// only). Returns the UTC send timestamp. With <paramref name="plainText"/> the mail is a plain-text one; without it
-    /// Outlook makes it in the format it writes new mail in, HTML on every test guest.
+    /// Outlook makes it in the format it writes new mail in, HTML on every test guest. With <paramref name="heldFor"/> Outlook
+    /// is told to deliver it no sooner than that from now, so it waits in the Outbox and the caller takes it back from there.
     /// </summary>
-    public static DateTime SendSelfMail(string smtpAddress, string subject, string body, string? attachmentPath, bool plainText = false)
+    public static DateTime SendSelfMail(
+        string smtpAddress, string subject, string body, string? attachmentPath, bool plainText = false, TimeSpan? heldFor = null)
     {
         return SendSelfMailWithAttachments(
-            smtpAddress, subject, body, attachmentPath == null ? null : new[] { attachmentPath }, plainText);
+            smtpAddress, subject, body, attachmentPath == null ? null : new[] { attachmentPath }, plainText ? 1 : null, heldFor: heldFor);
     }
 
     /// <summary>
     /// As above with SEVERAL attachments - the attachment-recall proof needs a mail
     /// carrying more than one attachment type at once (soak fix 16).
     /// </summary>
+    /// <param name="bodyFormat">
+    /// Outlook's <c>BodyFormat</c> for the mail - 1 plain text, 3 rich text - or null for what this Outlook writes by itself.
+    /// </param>
+    /// <param name="html">Whether <paramref name="body"/> is HTML, which a body format given then turns into that format.</param>
     public static DateTime SendSelfMailWithAttachments(
-        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths, bool plainText = false)
+        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths, int? bodyFormat = null, bool html = false,
+        TimeSpan? heldFor = null)
     {
         LiveStoreWriteGuard.Assert(smtpAddress, StoreWriteKind.Send, nameof(SendSelfMail));
         if (!CarriesSubjectTag(subject))
@@ -191,13 +200,27 @@ public static class LiveOutlookTestMailer
                 {
                     mail = app.CreateItem(0); // olMailItem
                     mail.Subject = subject;
-                    if (plainText)
+                    if (html)
                     {
-                        mail.BodyFormat = 1; // olFormatPlain
+                        mail.HTMLBody = body;
                     }
 
-                    mail.Body = body;
+                    if (bodyFormat != null)
+                    {
+                        mail.BodyFormat = bodyFormat.Value;
+                    }
+
+                    if (!html)
+                    {
+                        mail.Body = body;
+                    }
+
                     mail.To = smtpAddress;
+                    if (heldFor != null)
+                    {
+                        mail.DeferredDeliveryTime = DateTime.Now + heldFor.Value; // Outlook reads it as the machine's own time
+                    }
+
                     if (attachmentPaths != null && attachmentPaths.Count > 0)
                     {
                         dynamic attachments = mail.Attachments;
@@ -323,7 +346,13 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe delete filter (S3).", nameof(uniqueMarker));
         }
 
-        int[] folders = folderIds ?? SweepFolderIds;
+        bool isHub = LiveStoreWriteGuard.Allowlist.IsHub(storeDisplayName);
+        if (isHub)
+        {
+            LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Contact, nameof(DeleteTaggedArtifacts));
+        }
+
+        IReadOnlyList<int> folders = FoldersToSweep(folderIds, isHub);
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -340,7 +369,15 @@ public static class LiveOutlookTestMailer
                 {
                     foreach (int folderId in folders)
                     {
-                        deleted += DeleteMatchingInFolder((object)ns, store, folderId, uniqueMarker);
+                        if (folderId != ContactsFolderId && folderId != CalendarFolderId)
+                        {
+                            deleted += DeleteMatchingInFolder((object)ns, store, folderId, uniqueMarker);
+                        }
+
+                        if (isHub && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
+                        {
+                            deleted += DeleteTaggedContacts((object)ns, (object)store, folderId, uniqueMarker);
+                        }
                     }
                 }
                 finally
@@ -436,7 +473,8 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Deletes ONE item by EntryID from the given store, refusing unless its subject
+    /// Deletes ONE item by EntryID from the given store, refusing unless its subject -
+    /// or for a contact another of its texts (<see cref="TagTexts"/>) -
     /// carries BOTH the tag and <paramref name="uniqueMarker"/> (the S3 double-match:
     /// created-this-run id AND tag). Delete() moves it to the store's Deleted Items;
     /// call <see cref="DeleteTaggedArtifacts"/> (or rely on the caller's final cleanup)
@@ -481,15 +519,7 @@ public static class LiveOutlookTestMailer
                     return false; // already gone
                 }
 
-                string? subject = null;
-                try
-                {
-                    subject = (string?)item.Subject;
-                }
-                catch (COMException)
-                {
-                }
-
+                string? subject = TagCarrier((object)item);
                 if (!CarriesSubjectTag(subject)
                     || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                 {
@@ -951,54 +981,12 @@ public static class LiveOutlookTestMailer
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(AppendToDraftBody));
-        RunSta<object?>(() =>
+        ChangeTaggedItem(storeDisplayName, entryIdHex, uniqueMarker, item =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
-            dynamic? item = null;
-            try
-            {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for draft modification.");
-                item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
-
-                string? subject = null;
-                try
-                {
-                    subject = (string?)item.Subject;
-                }
-                catch (COMException)
-                {
-                }
-
-                if (!CarriesSubjectTag(subject)
-                    || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidOperationException(
-                        "Refusing to modify: the item's subject does not carry both the test tag and this run's marker (S3).");
-                }
-
-                if ((bool)item.Sent)
-                {
-                    throw new InvalidOperationException("Refusing to modify: the item is not an unsent draft.");
-                }
-
-                item.Body = (string)item.Body + textToAppend;
-                item.Save();
-                return null;
-            }
-            finally
-            {
-                Release(item);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
-            }
+            RefuseSentItem(item);
+            item.Body = (string)item.Body + textToAppend;
+            item.Save();
+            return true;
         });
     }
 
@@ -1024,7 +1012,81 @@ public static class LiveOutlookTestMailer
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SetDraftHtmlBody));
-        RunSta<object?>(() =>
+        ChangeTaggedItem(storeDisplayName, entryIdHex, uniqueMarker, item =>
+        {
+            RefuseSentItem(item);
+            item.HTMLBody = html;
+            item.Save();
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// Gives one mail this run received what a self-mail does not have and a search looks in: a category, a flag with a title
+    /// of its own, and in From another name than its sender's, as a mail sent on somebody's behalf has. The same S3
+    /// double-match guard as <see cref="AppendToDraftBody"/>. Returns whether Outlook took the name; the rest has to succeed.
+    /// </summary>
+    public static bool LabelTaggedMail(
+        string storeDisplayName, string entryIdHex, string uniqueMarker, string category, string toDoTitle, string fromName)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(LabelTaggedMail));
+        if (string.IsNullOrWhiteSpace(entryIdHex))
+        {
+            throw new ArgumentException("EntryID required.", nameof(entryIdHex));
+        }
+
+        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
+        {
+            throw new ArgumentException("Marker too weak for a safe modify filter (S3).", nameof(uniqueMarker));
+        }
+
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(LabelTaggedMail));
+        return ChangeTaggedItem(storeDisplayName, entryIdHex, uniqueMarker, item =>
+        {
+            const string FromNameProperty = "http://schemas.microsoft.com/mapi/proptag/0x0042001F"; // PR_SENT_REPRESENTING_NAME
+            bool taken = false;
+            dynamic? accessor = null;
+            try
+            {
+                accessor = item.PropertyAccessor;
+                accessor.SetProperty(FromNameProperty, fromName);
+                item.Save();
+                taken = string.Equals((string?)accessor.GetProperty(FromNameProperty), fromName, StringComparison.Ordinal);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                // Outlook need not let anybody write who a received mail is from.
+            }
+            finally
+            {
+                Release(accessor);
+            }
+
+            // Last, so that an index that holds the category holds the name as well.
+            item.Categories = category;
+            item.MarkAsTask(4); // olMarkNoDate
+            item.TaskSubject = toDoTitle;
+            item.Save();
+            return taken;
+        });
+    }
+
+    private static void RefuseSentItem(dynamic item)
+    {
+        if ((bool)item.Sent)
+        {
+            throw new InvalidOperationException("Refusing to modify: the item is not an unsent draft.");
+        }
+    }
+
+    /// <summary>
+    /// Opens one item by its EntryID and hands it to <paramref name="change"/>, but only when its subject carries BOTH the tag
+    /// and <paramref name="uniqueMarker"/> (S3 double-match: only artifacts of this run are ever touched). The caller asserts the
+    /// write guard, checks the marker and records the item before it comes here.
+    /// </summary>
+    private static T ChangeTaggedItem<T>(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<dynamic, T> change)
+    {
+        return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
             dynamic? ns = null;
@@ -1036,7 +1098,7 @@ public static class LiveOutlookTestMailer
                 ns = app.GetNamespace("MAPI");
                 stores = ns.Stores;
                 store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for draft modification.");
+                    ?? throw new InvalidOperationException("Store not found for the change of an item.");
                 item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
 
                 string? subject = null;
@@ -1055,14 +1117,7 @@ public static class LiveOutlookTestMailer
                         "Refusing to modify: the item's subject does not carry both the test tag and this run's marker (S3).");
                 }
 
-                if ((bool)item.Sent)
-                {
-                    throw new InvalidOperationException("Refusing to modify: the item is not an unsent draft.");
-                }
-
-                item.HTMLBody = html;
-                item.Save();
-                return null;
+                return (T)change(item);
             }
             finally
             {
@@ -1083,7 +1138,6 @@ public static class LiveOutlookTestMailer
     /// </summary>
     public static MailboxIdentityReading ReadMailboxIdentities()
     {
-        const string RecordKey = "http://schemas.microsoft.com/mapi/proptag/0x0FFA0102";
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -1114,7 +1168,7 @@ public static class LiveOutlookTestMailer
                     bool? cached = null;
                     try { type = (int)store.ExchangeStoreType; } catch (COMException) { } catch (RuntimeBinderException) { }
                     try { cached = (bool)store.IsCachedExchange; } catch (COMException) { } catch (RuntimeBinderException) { }
-                    storeList.Add(new MailboxStoreEntry(name, type, cached, ReadHexProperty(store, RecordKey)));
+                    storeList.Add(new MailboxStoreEntry(name, type, cached, ReadHexProperty(store, StoreRecordKeyTag)));
                 }
 
                 accounts = ns.Accounts;
@@ -1135,7 +1189,7 @@ public static class LiveOutlookTestMailer
                             if (delivery != null)
                             {
                                 deliveryName = (string?)delivery.DisplayName;
-                                deliveryKey = ReadHexProperty(delivery, RecordKey);
+                                deliveryKey = ReadHexProperty(delivery, StoreRecordKeyTag);
                             }
                         }
                         catch (COMException) { }
@@ -1192,17 +1246,22 @@ public static class LiveOutlookTestMailer
     /// <summary>A binary MAPI property of a store, in upper-case hex, or null when it cannot be read.</summary>
     private static string? ReadHexProperty(dynamic store, string tag)
     {
+        return (object?)ReadProperty(store, tag) switch
+        {
+            byte[] bytes when bytes.Length > 0 => Convert.ToHexString(bytes),
+            string text when text.Length > 0 => text.ToUpperInvariant(),
+            _ => null,
+        };
+    }
+
+    /// <summary>A MAPI property of a store or a folder, or null when it has none or it cannot be read.</summary>
+    private static object? ReadProperty(dynamic owner, string tag)
+    {
         dynamic? accessor = null;
         try
         {
-            accessor = store.PropertyAccessor;
-            object? value = accessor.GetProperty(tag);
-            return value switch
-            {
-                byte[] bytes when bytes.Length > 0 => Convert.ToHexString(bytes),
-                string text when text.Length > 0 => text.ToUpperInvariant(),
-                _ => null,
-            };
+            accessor = owner.PropertyAccessor;
+            return accessor.GetProperty(tag);
         }
         catch (COMException)
         {
@@ -1229,7 +1288,8 @@ public static class LiveOutlookTestMailer
     public static int CountTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
         RequireTagFragment(subjectFragment, "sweep");
-        int[] folders = folderIds ?? SweepFolderIds;
+        bool isHub = LiveStoreWriteGuard.Allowlist.IsHub(storeDisplayName);
+        IReadOnlyList<int> folders = FoldersToSweep(folderIds, isHub);
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -1245,7 +1305,15 @@ public static class LiveOutlookTestMailer
                     ?? throw new InvalidOperationException("Store not found for artifact sweep.");
                 foreach (int folderId in folders)
                 {
-                    total += CountMatchingInFolder((object)ns, store, folderId, subjectFragment);
+                    if (folderId != ContactsFolderId && folderId != CalendarFolderId)
+                    {
+                        total += CountMatchingInFolder((object)ns, store, folderId, subjectFragment);
+                    }
+
+                    if (isHub && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
+                    {
+                        total += CountTaggedContacts((object)ns, (object)store, folderId, subjectFragment);
+                    }
                 }
 
                 return total;
@@ -1372,7 +1440,7 @@ public static class LiveOutlookTestMailer
     public static IReadOnlyList<(string Text, int Tagged)> CensusTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
         RequireTagFragment(subjectFragment, "census");
-        int[] folders = folderIds ?? SweepFolderIds;
+        IReadOnlyList<int> folders = FoldersToSweep(folderIds, LiveStoreWriteGuard.Allowlist.IsHub(storeDisplayName));
         return RunSta<IReadOnlyList<(string Text, int Tagged)>>(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -1497,6 +1565,139 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
+    /// What the one mail in a store's Outbox with exactly <paramref name="subject"/>, a mail of this suite, gives itself: its
+    /// conversation's ID and its whole text; null where the mail is not there. Read-only, but it opens the mail, so only for one
+    /// the test takes back.
+    /// </summary>
+    public static (string? ConversationId, string? Text)? OpenInTheOutbox(string storeDisplayName, string subject)
+    {
+        if (!CarriesSubjectTag(subject))
+        {
+            throw new ArgumentException($"Only a mail that carries the {SubjectTag} tag is opened in the Outbox.", nameof(subject));
+        }
+
+        return InTheOutboxOf<(string?, string?)?>(storeDisplayName, (ns, store, folder) =>
+        {
+            if (RowInTheOutbox(folder, subject).EntryId is not string entryId)
+            {
+                return null;
+            }
+
+            dynamic? mail = null;
+            try
+            {
+                mail = ns.GetItemFromID(entryId, (string)store.StoreID);
+                return ((string?)mail.ConversationID, (string?)mail.Body);
+            }
+            finally
+            {
+                Release((object?)mail);
+            }
+        });
+    }
+
+    /// <summary>
+    /// What Outlook answers a list of the store's Outbox with each of <paramref name="columns"/> by itself, and with all of them
+    /// together: what is wrong with it, or null where it gives the row of the one mail with exactly <paramref name="subject"/>.
+    /// Opens no mail. A column that Outlook refuses takes the whole list with it.
+    /// </summary>
+    public static IReadOnlyList<(string Columns, string? Wrong)> TheListOfTheOutbox(string storeDisplayName, string subject, IReadOnlyList<string> columns)
+    {
+        return InTheOutboxOf<IReadOnlyList<(string, string?)>>(storeDisplayName, (_, _, folder) =>
+        {
+            List<(string, string?)> lists = new() { ("the ID and the subject alone", Wrong(RowInTheOutbox(folder, subject))) };
+            lists.AddRange(columns.Select(column => (column, Wrong(RowInTheOutbox(folder, subject, column)))));
+            lists.Add(("all of them together", Wrong(RowInTheOutbox(folder, subject, columns.ToArray()))));
+            return lists;
+        });
+
+        static string? Wrong((string? Refused, string? EntryId) row) => row.Refused ?? (row.EntryId == null ? "the mail is not in it" : null);
+    }
+
+    /// <summary>
+    /// The row of the one mail with exactly this subject in a list of the folder with <paramref name="columns"/>: the failure where
+    /// Outlook refuses such a list or its rows, and the mail's id, null where it is not in it.
+    /// </summary>
+    private static (string? Refused, string? EntryId) RowInTheOutbox(object folder, string subject, params string[] columns)
+    {
+        dynamic? table = null;
+        dynamic? given = null;
+        try
+        {
+            table = ((dynamic)folder).GetTable();
+            given = table.Columns;
+            given.RemoveAll();
+            foreach (string column in new[] { "EntryID", "Subject" }.Concat(columns.Where(c => c is not ("EntryID" or "Subject"))))
+            {
+                Release((object?)given.Add(column));
+            }
+
+            while (!(bool)table.EndOfTable)
+            {
+                dynamic? row = null;
+                try
+                {
+                    row = table.GetNextRow();
+                    object?[] values = (object?[])row.GetValues();
+                    if (values[0] is string entryId && string.Equals(values[1] as string, subject, StringComparison.Ordinal))
+                    {
+                        return (null, entryId);
+                    }
+                }
+                finally
+                {
+                    Release((object?)row);
+                }
+            }
+
+            return (null, null);
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        {
+            return ($"{ex.GetType().Name} 0x{ex.HResult:X8}", null);
+        }
+        finally
+        {
+            Release((object?)given);
+            Release((object?)table);
+        }
+    }
+
+    /// <summary>Hands the session, the store and its Outbox, never made by asking for it, to <paramref name="read"/>.</summary>
+    private static T InTheOutboxOf<T>(string storeDisplayName, Func<dynamic, dynamic, object, T> read)
+    {
+        return RunSta(() =>
+        {
+            const int Outbox = 4; // olFolderOutbox
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            object? folder = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName) ?? throw new InvalidOperationException("Store not found for the read of its Outbox.");
+                if (ResolveWithoutCreating((object)ns, (object)store, Outbox, out folder, out _) != OutlookComSession.DefaultFolderResolution.Resolved)
+                {
+                    throw new InvalidOperationException(DescribeUnprovenFolder(Outbox));
+                }
+
+                return read(ns, store, folder!);
+            }
+            finally
+            {
+                Release(folder);
+                Release((object?)store);
+                Release((object?)stores);
+                Release((object?)ns);
+                Release((object?)app);
+            }
+        });
+    }
+
+    /// <summary>
     /// The one check a sweep's or a census's subject fragment passes: long enough to mean something, and free of the
     /// quote and the wildcard a DASL LIKE restriction would read as its own.
     /// </summary>
@@ -1514,7 +1715,7 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>The default folders the whole-store census and an item's whereabouts name by number: the sweep's own and Junk Email.</summary>
-    private static readonly int[] NamedDefaultFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 3, 23 };
+    private static readonly int[] NamedDefaultFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 10, 9, 3, 23 };
 
     /// <summary>
     /// THE WHOLE STORE, LOOKED AT (stream K2, question 7 (a), point 6): every folder of
@@ -1546,7 +1747,7 @@ public static class LiveOutlookTestMailer
                 root = store.GetRootFolder();
                 WholeStoreTally tally = new();
                 List<string> lines = new();
-                CensusOfSubtree(root, 0, named, subjectFragment, tally, lines);
+                CensusOfSubtree(root, 0, named, false, subjectFragment, tally, lines);
                 lines.Add("the whole store: " + tally.Folders.ToString(CultureInfo.InvariantCulture) + " folder(s), "
                     + tally.Items.ToString(CultureInfo.InvariantCulture) + " item(s), " + tally.Tagged.ToString(CultureInfo.InvariantCulture)
                     + " tagged by an ordinal look at each subject, " + tally.TaggedOutsideTheSweep.ToString(CultureInfo.InvariantCulture)
@@ -1580,7 +1781,7 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>One folder of the whole-store census, and every folder beneath it to a depth of 32.</summary>
-    private static void CensusOfSubtree(dynamic folder, int depth, Dictionary<string, int> named, string subjectFragment, WholeStoreTally tally, List<string> lines)
+    private static void CensusOfSubtree(dynamic folder, int depth, Dictionary<string, int> named, bool sweptAbove, string subjectFragment, WholeStoreTally tally, List<string> lines)
     {
         if (depth > 32)
         {
@@ -1649,7 +1850,8 @@ public static class LiveOutlookTestMailer
             tally.Tagged += tagged;
             int number = 0;
             bool isNamed = entryId != null && named.TryGetValue(entryId, out number);
-            bool swept = isNamed && Array.IndexOf(SweepFolderIds, number) >= 0;
+            bool swept = sweptAbove || (isNamed && Array.IndexOf(SweepFolderIds, number) >= 0);
+            bool sweptBeneath = sweptAbove || (isNamed && number is ContactsFolderId or CalendarFolderId);
             if (!swept)
             {
                 tally.TaggedOutsideTheSweep += tagged;
@@ -1672,7 +1874,7 @@ public static class LiveOutlookTestMailer
                 try
                 {
                     child = children[i];
-                    CensusOfSubtree(child, depth + 1, named, subjectFragment, tally, lines);
+                    CensusOfSubtree(child, depth + 1, named, sweptBeneath, subjectFragment, tally, lines);
                 }
                 catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                 {
@@ -1991,7 +2193,7 @@ public static class LiveOutlookTestMailer
                 return (LedgerItemReading.NotFound, null);
             }
 
-            string? subject = TryRead<string>(() => (string?)item.Subject);
+            string? subject = TagCarrier((object)item);
             string? parentId;
             try
             {
@@ -2028,7 +2230,7 @@ public static class LiveOutlookTestMailer
         try
         {
             item = ns.GetItemFromID(entry.EntryId, storeId);
-            string? subject = TryRead<string>(() => (string?)item.Subject);
+            string? subject = TagCarrier((object)item);
             if (!LedgerPurgePlan.CarriesTagAndARecordedMarker(subject, entry.Markers))
             {
                 throw new InvalidOperationException("Refusing the ledger purge: the item no longer carries the tag and a marker it was recorded with (S3).");
@@ -2052,7 +2254,7 @@ public static class LiveOutlookTestMailer
             }
 
             again = ns.GetItemFromID(movedEntryId, storeId);
-            string? movedSubject = TryRead<string>(() => (string?)again.Subject);
+            string? movedSubject = TagCarrier((object)again);
             if (!LedgerPurgePlan.CarriesTagAndARecordedMarker(movedSubject, entry.Markers))
             {
                 throw new InvalidOperationException("Refusing the ledger purge: the moved item does not carry the tag and a marker it was recorded with (S3).");
@@ -3223,11 +3425,12 @@ public static class LiveOutlookTestMailer
     /// <summary>
     /// READ-ONLY census for the per-store tripwire: store-relative path -&gt; what was in
     /// every MAIL folder of <paramref name="storeDisplayName"/> (mail-typed folders plus
-    /// Deleted Items, Outbox and the Sync Issues subtree, which are all mail-typed).
-    /// Calendar/Contacts/Tasks are skipped deliberately - their churn is not mail loss and
-    /// would only add false positives.
+    /// Deleted Items, Outbox and the Sync Issues subtree, which are all mail-typed), every
+    /// contacts folder and every calendar. Tasks, notes and the journal are left out: no test
+    /// and no tool writes there.
     /// <para>
-    /// Every folder is COUNTED. Folders within <paramref name="plan"/>'s budget are also
+    /// Contacts folders and calendars are listed whole (<see cref="CaptureContactsOrCalendar"/>).
+    /// Every mail folder is COUNTED. Folders within <paramref name="plan"/>'s budget are also
     /// WALKED, so the tripwire can say which items left rather than only how many: a count
     /// cannot tell a deletion from a filing, and cannot see an item removed while another
     /// arrives. The walk is a bulk <c>Folder.GetTable</c> read of four columns - EntryID,
@@ -3322,7 +3525,7 @@ public static class LiveOutlookTestMailer
             CensusStaBudget);
     }
 
-    private static void CollectMailFolderCensus(
+    internal static void CollectMailFolderCensus(
         dynamic folder,
         string parentPath,
         Dictionary<string, FolderCensus> census,
@@ -3355,20 +3558,31 @@ public static class LiveOutlookTestMailer
 
             if (depth > 0)
             {
-                bool isMail;
+                CensusFolderKind? kind;
                 try
                 {
-                    isMail = (int)folder.DefaultItemType == 0; // olMailItem
+                    kind = KindOfFolder(folder);
                 }
-                catch (Exception ex) when (ex is COMException or RuntimeBinderException)
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                 {
-                    isMail = false;
+                    if (!isVolatile && !plan.CountsOnly)
+                    {
+                        throw new InvalidOperationException(
+                            "'" + path + "' did not say what it holds, so a change to its contacts or appointments could go unseen.", ex);
+                    }
+
+                    kind = null;
                 }
 
-                if (isMail)
+                isVolatile = isVolatile || (kind == CensusFolderKind.Contacts && IsExchangesOwnContactsFolder(folder));
+                string key = (isVolatile ? StoreCountTripwire.VolatilePrefix : string.Empty) + path;
+                if (kind == CensusFolderKind.Mail)
                 {
-                    string key = (isVolatile ? StoreCountTripwire.VolatilePrefix : string.Empty) + path;
                     census[key] = CaptureFolder(folder, key, isVolatile, plan);
+                }
+                else if (kind != null)
+                {
+                    census[key] = CaptureContactsOrCalendar(folder, key, isVolatile, kind.Value, plan);
                 }
             }
 
@@ -3855,7 +4069,8 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// Moves every item of a to-be-deleted test folder (already verified all-tagged)
-    /// to the Inbox and deletes it THERE - deletions recorded on a permanent folder
+    /// to the Inbox - a contact to Contacts, an appointment to the Calendar - and deletes
+    /// it THERE - deletions recorded on a permanent folder
     /// never wedge the test folder's own sync state (see DeleteTestFolders remarks).
     /// Per-item tag re-check as the last line of defense.
     /// </summary>
@@ -3865,7 +4080,7 @@ public static class LiveOutlookTestMailer
         dynamic? items = null;
         try
         {
-            inbox = store.GetDefaultFolder(6);
+            inbox = PermanentFolderFor((object)store, (object)folder);
             items = folder.Items;
             int count = items.Count;
             for (int i = count; i >= 1; i--)
@@ -3875,16 +4090,7 @@ public static class LiveOutlookTestMailer
                 try
                 {
                     item = items[i];
-                    string? subject = null;
-                    try
-                    {
-                        subject = (string?)item.Subject;
-                    }
-                    catch (COMException)
-                    {
-                    }
-
-                    if (CarriesSubjectTag(subject))
+                    if (CarriesSubjectTag(TagCarrier((object)item)))
                     {
                         moved = item.Move(inbox);
                         moved.Delete(); // recorded on the Inbox, purged by the folder-3 sweep pass
@@ -3912,7 +4118,7 @@ public static class LiveOutlookTestMailer
     /// Folders.Remove (index resolved by EntryID); anywhere else it is soft-deleted
     /// (the next pass hard-removes the Deleted Items copy). Returns actions performed.
     /// </summary>
-    private static int RemoveEmptyTestFolder(dynamic store, dynamic folder, string folderEntryId)
+    internal static int RemoveEmptyTestFolder(dynamic store, dynamic folder, string folderEntryId)
     {
         bool underDeletedItems = false;
         dynamic? parent = null;
@@ -4047,16 +4253,7 @@ public static class LiveOutlookTestMailer
                 try
                 {
                     item = items[i];
-                    string? subject = null;
-                    try
-                    {
-                        subject = (string?)item.Subject;
-                    }
-                    catch (COMException)
-                    {
-                    }
-
-                    if (!CarriesSubjectTag(subject))
+                    if (!CarriesSubjectTag(TagCarrier((object)item)))
                     {
                         throw new InvalidOperationException(
                             "Refusing to delete test folder: it contains an item without the test tag (S3).");
@@ -4074,7 +4271,7 @@ public static class LiveOutlookTestMailer
         }
     }
 
-    private static dynamic? FindStore(dynamic stores, string storeDisplayName) =>
+    internal static dynamic? FindStore(dynamic stores, string storeDisplayName) =>
         OutlookAutomation.FindStore((object)stores, storeDisplayName);
 
     /// <summary>
@@ -4189,7 +4386,9 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// A store's default folder, looked up the way the product's read-only paths look one up
-    /// (Q84): <see cref="SpecialFolders.Resolve"/>, which never creates it. This file used to ask
+    /// (Q84): <see cref="SpecialFolders.Resolve"/>, which never creates it - and Contacts and the
+    /// Calendar of a data file, which that one does not find, the way the corpus tool looks them
+    /// up (<see cref="CorpusDefaultFolders.Resolve"/>, which hands everything else to it). This file used to ask
     /// <c>Store.GetDefaultFolder</c>, which on a PST that lacks the folder MAKES it - measured on a
     /// test guest for Junk Email (23) and Archive (39) - so the census and the artifact sweeps could
     /// add a folder to a store they only meant to read, a bystander included. An Exchange store is
@@ -4215,7 +4414,7 @@ public static class LiveOutlookTestMailer
 
         ComSpecialFolderStore special = new(store, session, storeId);
         exchangeStore = SpecialFolders.IsExchangeStore(special.ExchangeStoreType);
-        return SpecialFolders.Resolve(special, olDefaultFolderId, out folder, out _);
+        return CorpusDefaultFolders.Resolve(special, olDefaultFolderId, out folder);
     }
 
     /// <summary>Content-free: names the folder id, never the store's content.</summary>
@@ -4453,7 +4652,7 @@ public static class LiveOutlookTestMailer
         return null;
     }
 
-    private static dynamic CreateOutlookApplication() => OutlookAutomation.CreateApplication();
+    internal static dynamic CreateOutlookApplication() => OutlookAutomation.CreateApplication();
 
     /// <summary>
     /// Asks Outlook to flush the Outbox and fetch waiting mail, and swallows every refusal.
@@ -4868,11 +5067,11 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// A draft of this run's message class and the form-definition properties it carries (READ-ONLY, tag and marker
-    /// checked first, S3): <see cref="LiveComposeProbe.FormPropertiesPresent"/>. A draft with a form of its own is sent as
-    /// plain text with a winmail.dat.
+    /// A mail of this run's message class, what it carries of a custom form (<see cref="FormProperties"/>) and its body format
+    /// (READ-ONLY, tag and marker checked first, S3). A draft of the product's may carry no form: Outlook sends one that does
+    /// as a <c>winmail.dat</c>.
     /// </summary>
-    public static (string MessageClass, IReadOnlyList<string> FormPropertiesPresent) ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    public static MailFormFacts ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
@@ -4881,7 +5080,7 @@ public static class LiveOutlookTestMailer
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadFormFacts));
 
-        return RunSta<(string, IReadOnlyList<string>)>(() =>
+        return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
             dynamic? ns = null;
@@ -4903,7 +5102,7 @@ public static class LiveOutlookTestMailer
                         "Refusing to read the item: its subject does not carry both the test tag and this run's marker (S3).");
                 }
 
-                return ((string?)item.MessageClass ?? string.Empty, LiveComposeProbe.FormPropertiesPresent((object)item));
+                return new MailFormFacts((string?)item.MessageClass ?? string.Empty, FormProperties.Read((object)item), (int)item.BodyFormat);
             }
             finally
             {
@@ -5125,13 +5324,59 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
+    /// Changes a tagged draft in its OPEN compose window and saves nothing, as a person who is working in it does:
+    /// <paramref name="subjectAddition"/> behind its subject, the test mailbox itself as a Cc recipient, and
+    /// <paramref name="text"/> before its first line. False, with nothing changed, when no open window shows the draft or
+    /// its editor is not there yet.
+    /// </summary>
+    public static bool ChangeOpenDraftWithoutSaving(string storeDisplayName, string entryIdHex, string uniqueMarker, string subjectAddition, string text)
+    {
+        RequireStrongMarker(uniqueMarker);
+        _ = LiveStoreWriteGuard.Writable(storeDisplayName, StoreWriteKind.Draft, nameof(ChangeOpenDraftWithoutSaving));
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ChangeOpenDraftWithoutSaving));
+        return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
+        {
+            if (document == null)
+            {
+                return null;
+            }
+
+            object? item = null;
+            object? recipients = null;
+            object? recipient = null;
+            object? start = null;
+            try
+            {
+                item = ((dynamic)inspector).CurrentItem;
+                ((dynamic)item!).Subject = (string)((dynamic)item).Subject + subjectAddition;
+                recipients = ((dynamic)item).Recipients;
+                recipient = ((dynamic)recipients!).Add(storeDisplayName);
+                ((dynamic)recipient!).Type = 2; // olCC
+                _ = (bool)((dynamic)recipient).Resolve();
+                start = ((dynamic)document).Range(0, 0);
+                ((dynamic)start!).InsertBefore(text);
+                return true;
+            }
+            finally
+            {
+                Release(start);
+                Release(recipient);
+                Release(recipients);
+                Release(item);
+            }
+        }) ?? false);
+    }
+
+    /// <summary>
     /// Runs <paramref name="work"/> on the Word document of a tagged draft's OPEN compose window (the draft-object probe,
-    /// question 262): the same tag and marker check as <see cref="ReadOpenDraft"/>. Nothing it changes is stored unless
-    /// <paramref name="saveAndClose"/> closes the window with olSave. False when no open window shows the draft.
+    /// question 262): the write guard, and the same tag and marker check as <see cref="ReadOpenDraft"/>. Nothing it changes is
+    /// stored unless <paramref name="saveAndClose"/> closes the window with olSave, or Outlook saves the draft by itself. False
+    /// when no open window shows the draft.
     /// </summary>
     internal static bool WorkInOpenDraft(
         string storeDisplayName, string entryIdHex, string uniqueMarker, Action<object> work, bool saveAndClose = false)
     {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(WorkInOpenDraft));
         RequireStrongMarker(uniqueMarker);
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(WorkInOpenDraft));
         return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
@@ -5147,11 +5392,37 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
+    /// Runs <paramref name="work"/> on the mail item of a tagged draft's OPEN compose window, for what a person does there
+    /// outside the text: attach a file, take one off. The same checks as <see cref="WorkInOpenDraft"/>, and nothing is
+    /// saved. False when no open window shows the draft.
+    /// </summary>
+    internal static bool WorkOnOpenDraftItem(string storeDisplayName, string entryIdHex, string uniqueMarker, Action<object, object> work)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(WorkOnOpenDraftItem));
+        RequireStrongMarker(uniqueMarker);
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(WorkOnOpenDraftItem));
+        return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
+        {
+            object item = ((dynamic)inspector).CurrentItem;
+            try
+            {
+                work(item, document);
+                return true;
+            }
+            finally
+            {
+                Release(item);
+            }
+        }) ?? false);
+    }
+
+    /// <summary>
     /// Saves a tagged draft from its open compose window and leaves the window open, as Outlook does by itself every few
     /// minutes (question 264). False when no open window shows the draft.
     /// </summary>
     internal static bool SaveOpenDraft(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(SaveOpenDraft));
         RequireStrongMarker(uniqueMarker);
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SaveOpenDraft));
         return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
@@ -5167,6 +5438,329 @@ public static class LiveOutlookTestMailer
                 Release(item);
             }
         }) ?? false);
+    }
+
+    /// <summary>
+    /// Begins a reply to a tagged mail in the reading pane, as a person does who clicks Reply there: a main window that is on the
+    /// screen shows the mail's folder with its reading pane, the mail is selected, and the ribbon's own Reply is run. Nothing is
+    /// saved or sent; <see cref="LeaveReadingPane"/> takes the reply away again and gives the window back what it showed.
+    /// </summary>
+    internal static ReadingPaneReply ReplyInReadingPane(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(ReplyInReadingPane));
+        RequireStrongMarker(uniqueMarker);
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReplyInReadingPane));
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            object? mail = null;
+            object? folder = null;
+            object? explorer = null;
+            object? shown = null;
+            object? shownIn = null;
+            object? bars = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the mail to reply to.");
+                mail = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
+                RequireTagged((string?)((dynamic)mail!).Subject, uniqueMarker);
+                folder = ((dynamic)mail).Parent;
+                explorer = MainWindow((object)app, _ => true)
+                    ?? throw new InvalidOperationException("Outlook shows no main window, so nobody can reply in its reading pane.");
+                dynamic window = explorer;
+                shown = window.CurrentFolder;
+                shownIn = ((dynamic)shown!).Store;
+                ReadingPaneReply reply = new(
+                    NativeWindows.WindowOf(explorer), (string)((dynamic)shown).EntryID, (string)((dynamic)shownIn!).StoreID, (bool)window.IsPaneVisible(ReadingPane));
+
+                window.CurrentFolder = folder;
+                window.ShowPane(ReadingPane, true);
+                window.Activate();
+                object listed = mail;
+                WaitForOutlook("the mail in the main window's list", () => (bool)window.IsItemSelectableInView(listed));
+                window.ClearSelection();
+                window.AddToSelection(listed);
+                Thread.Sleep(2000); // the pane loads the mail, and the ribbon's Reply is for what it shows
+                bars = window.CommandBars;
+                ((dynamic)bars!).ExecuteMso("Reply");
+                WaitForOutlook("the reply in the reading pane", () =>
+                {
+                    object? begun = window.ActiveInlineResponse;
+                    Release(begun);
+                    return begun != null;
+                });
+                return reply;
+            }
+            finally
+            {
+                Release(bars);
+                Release(shownIn);
+                Release(shown);
+                Release(explorer);
+                Release(folder);
+                Release(mail);
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> on the reply that stands in a main window's reading pane - its mail and its Word document -
+    /// after the same checks as <see cref="WorkInOpenDraft"/>. False when none stands there.
+    /// </summary>
+    internal static bool WorkInReadingPane(string storeDisplayName, string uniqueMarker, Action<object, object> work)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(WorkInReadingPane));
+        RequireStrongMarker(uniqueMarker);
+        return RunSta(() =>
+        {
+            object app = CreateOutlookApplication();
+            object? explorer = null;
+            object? reply = null;
+            object? document = null;
+            try
+            {
+                explorer = MainWindow(app, HoldsAReply);
+                if (explorer == null)
+                {
+                    return false;
+                }
+
+                reply = ((dynamic)explorer).ActiveInlineResponse;
+                RequireTagged((string?)((dynamic)reply!).Subject, uniqueMarker);
+                RequireInStore(reply!, storeDisplayName);
+                document = ((dynamic)explorer).ActiveInlineResponseWordEditor;
+                work(reply!, document!);
+                return true;
+            }
+            finally
+            {
+                Release(document);
+                Release(reply);
+                Release(explorer);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>Saves the reply in the reading pane, as Outlook does by itself, and returns the EntryID the draft has since.</summary>
+    internal static string SaveReadingPaneReply(string storeDisplayName, string uniqueMarker)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(SaveReadingPaneReply));
+        string? saved = null;
+        bool there = WorkInReadingPane(storeDisplayName, uniqueMarker, (reply, _) =>
+        {
+            ((dynamic)reply).Save();
+            saved = (string)((dynamic)reply).EntryID;
+        });
+        if (!there || saved == null)
+        {
+            throw new InvalidOperationException("No reply stands in the reading pane to be saved.");
+        }
+
+        LiveArtifactLedger.Record(storeDisplayName, saved, uniqueMarker, nameof(SaveReadingPaneReply));
+        return saved;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> on every compose window whose mail carries the test tag and this run's marker - the
+    /// inspector, its mail and its window - for a draft that is not known by its EntryID, because nobody saved it or because it
+    /// came out of the reading pane. Returns how many there were.
+    /// </summary>
+    internal static int WorkInTaggedWindows(string storeDisplayName, string uniqueMarker, Action<object, object, IntPtr> work)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(WorkInTaggedWindows));
+        RequireStrongMarker(uniqueMarker);
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            object? inspectors = null;
+            int worked = 0;
+            try
+            {
+                inspectors = app.Inspectors;
+                for (int i = (int)((dynamic)inspectors!).Count; i >= 1; i--)
+                {
+                    object? inspector = null;
+                    object? mail = null;
+                    try
+                    {
+                        inspector = ((dynamic)inspectors).Item(i);
+                        mail = ((dynamic)inspector!).CurrentItem;
+                        object of = mail!;
+                        string? subject = TryRead(() => (string?)((dynamic)of).Subject);
+                        if (CarriesSubjectTag(subject) && subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
+                        {
+                            RequireInStore(of, storeDisplayName);
+                            work(inspector!, of, NativeWindows.WindowOf(inspector));
+                            worked++;
+                        }
+                    }
+                    finally
+                    {
+                        Release(mail);
+                        Release(inspector);
+                    }
+                }
+
+                return worked;
+            }
+            finally
+            {
+                Release(inspectors);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Ends what <see cref="ReplyInReadingPane"/> began: a reply that still stands in the reading pane is taken out of it, every
+    /// compose window with a mail of this run is closed without saving, and the main window shows again what it showed.
+    /// </summary>
+    internal static void LeaveReadingPane(string storeDisplayName, string uniqueMarker, ReadingPaneReply begun)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(LeaveReadingPane));
+        if (WorkInReadingPane(storeDisplayName, uniqueMarker, (reply, _) => ((dynamic)reply).Display()))
+        {
+            Thread.Sleep(2000);
+        }
+
+        _ = WorkInTaggedWindows(storeDisplayName, uniqueMarker, (inspector, _, _) => ((dynamic)inspector).Close(1)); // olDiscard
+        _ = RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            object? explorer = null;
+            object? folder = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                explorer = MainWindow((object)app, window => NativeWindows.WindowOf(window) == begun.Window);
+                if (explorer != null)
+                {
+                    folder = ns.GetFolderFromID(begun.FolderId, begun.FolderStoreId);
+                    ((dynamic)explorer).CurrentFolder = folder;
+                    ((dynamic)explorer).ShowPane(ReadingPane, begun.HadReadingPane);
+                }
+
+                return true;
+            }
+            finally
+            {
+                Release(folder);
+                Release(explorer);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>OlPane.olPreview, the reading pane.</summary>
+    private const int ReadingPane = 3;
+
+    private static bool HoldsAReply(object explorer)
+    {
+        object? reply = ((dynamic)explorer).ActiveInlineResponse;
+        Release(reply);
+        return reply != null;
+    }
+
+    /// <summary>The first main window on the screen that <paramref name="isIt"/>, for the caller to release; null when there is none.</summary>
+    private static object? MainWindow(object app, Func<object, bool> isIt)
+    {
+        object? explorers = null;
+        try
+        {
+            explorers = ((dynamic)app).Explorers;
+            int count = (int)((dynamic)explorers!).Count;
+            for (int i = 1; i <= count; i++)
+            {
+                object explorer = ((dynamic)explorers).Item(i);
+                if (NativeWindows.IsWindowVisible(NativeWindows.WindowOf(explorer)) && isIt(explorer))
+                {
+                    return explorer;
+                }
+
+                Release(explorer);
+            }
+
+            return null;
+        }
+        finally
+        {
+            Release(explorers);
+        }
+    }
+
+    private static void RequireTagged(string? subject, string uniqueMarker)
+    {
+        if (!CarriesSubjectTag(subject) || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Refusing to work on this mail: its subject does not carry both the test tag and this run's marker (S3).");
+        }
+    }
+
+    /// <summary>Refuses a mail that lies in another store. One that was never saved lies nowhere yet, and may say so.</summary>
+    private static void RequireInStore(object mail, string storeDisplayName)
+    {
+        object? folder = null;
+        object? store = null;
+        string? name = null;
+        try
+        {
+            folder = ((dynamic)mail).Parent;
+            store = ((dynamic)folder!).Store;
+            name = (string?)((dynamic)store!).DisplayName;
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex) && string.IsNullOrEmpty(TryRead(() => (string?)((dynamic)mail).EntryID)))
+        {
+            return;
+        }
+        finally
+        {
+            Release(store);
+            Release(folder);
+        }
+
+        if (!string.Equals(name, storeDisplayName, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Refusing to work on this mail: it does not lie in the test mailbox.");
+        }
+    }
+
+    private static void WaitForOutlook(string what, Func<bool> there)
+    {
+        System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
+        Exception? last = null;
+        while (waited.Elapsed < TimeSpan.FromSeconds(60))
+        {
+            try
+            {
+                last = null;
+                if (there())
+                {
+                    return;
+                }
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                last = ex; // a view that is still loading does not answer
+            }
+
+            Thread.Sleep(500);
+        }
+
+        throw new TimeoutException("waited 60 s for " + what, last);
     }
 
     private static void RequireStrongMarker(string uniqueMarker)
@@ -5364,7 +5958,7 @@ public static class LiveOutlookTestMailer
         return result;
     }
 
-    private static void Release(object? comObject) => ComObjects.Release(comObject);
+    internal static void Release(object? comObject) => ComObjects.Release(comObject);
 }
 
 /// <summary>What Outlook's own signature engine reported (<see cref="LiveOutlookTestMailer.ReadSignatureEngine"/>).</summary>
@@ -5501,6 +6095,12 @@ public sealed record FolderListing(
 public sealed record TestFolderChange(
     string EntryIdBefore, string? EntryIdOnSameObject, string? EntryIdAfter, string? Name, string? Error);
 
+/// <summary>What <see cref="LiveOutlookTestMailer.ReadFormFacts"/> reads of a mail.</summary>
+/// <param name="MessageClass">Its message class.</param>
+/// <param name="Form">What it carries of a custom form.</param>
+/// <param name="BodyFormat">Outlook's <c>BodyFormat</c>: 1 plain text, 2 HTML, 3 rich text.</param>
+public sealed record MailFormFacts(string MessageClass, FormPropertyReading Form, int BodyFormat);
+
 /// <summary>What a tagged draft's open compose window holds: see <see cref="LiveOutlookTestMailer.ReadOpenDraft"/>.</summary>
 public sealed record OpenDraftReading(
     IntPtr Window,
@@ -5511,3 +6111,9 @@ public sealed record OpenDraftReading(
     int SignaturePicturesLinked,
     int MailParagraphs,
     int MailPictures);
+
+/// <summary>
+/// Outlook's main window with a reply in its reading pane, and what it showed before
+/// (<see cref="LiveOutlookTestMailer.ReplyInReadingPane"/>).
+/// </summary>
+internal sealed record ReadingPaneReply(IntPtr Window, string FolderId, string FolderStoreId, bool HadReadingPane);

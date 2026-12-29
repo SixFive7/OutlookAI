@@ -1,0 +1,93 @@
+#requires -Version 7
+# MEASUREMENT ONLY (question 223, part A): reads one live run's console capture and prints, per W223 trial, the facts
+# that decide a way; writes them as a TSV beside this script. Read-only on the run directory. Each attempt line stands
+# twice in console.txt (the test's output and its console): lines are counted once.
+param(
+    [Parameter(Mandatory)] [string] $RunDir,
+    [string] $Out = '',
+    [string] $Cell = ''
+)
+$ErrorActionPreference = 'Stop'
+$consoles = @(Get-ChildItem -LiteralPath (Join-Path $RunDir 'results') -Recurse -Filter 'console.txt' -ErrorAction SilentlyContinue)
+if ($consoles.Count -eq 0) { throw "no console.txt under $RunDir\results" }
+$rows = [System.Collections.Generic.List[object]]::new()
+$summaries = [System.Collections.Generic.List[string]]::new()
+$seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+foreach ($console in $consoles) {
+    $bytes = [System.IO.File]::ReadAllBytes($console.FullName)
+    $text = if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { [System.Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2) } else { [System.Text.Encoding]::UTF8.GetString($bytes) }
+    foreach ($line in ($text -split "`r?`n")) {
+        $s = $line.IndexOf('Q149-SUMMARY ')
+        if ($s -ge 0) { $summaries.Add($line.Substring($s).Trim()); continue }
+        $a = $line.IndexOf('Q149-ATTEMPT ')
+        if ($a -lt 0) { continue }
+        $json = $line.Substring($a + 13).Trim()
+        if (-not $seen.Add($json)) { continue }
+        try { $o = $json | ConvertFrom-Json -AsHashtable } catch { continue }
+        if (-not ([string]$o['cell']).StartsWith('W223')) { continue }
+        if ($Cell -and [string]$o['cell'] -ne $Cell) { continue }
+        $rows.Add($o)
+    }
+}
+function Short([object] $v, [int] $n = 90) {
+    if ($null -eq $v) { return '' }
+    if ($v -is [System.Collections.IDictionary]) { $v = ($v.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' ' }
+    elseif ($v -is [System.Collections.IEnumerable] -and $v -isnot [string]) { $v = ($v | ForEach-Object { "$_" }) -join ' | ' }
+    $t = ([string]$v) -replace "[`t`r`n]", ' '
+    if ($t.Length -gt $n) { $t = $t.Substring(0, $n) + '...' }
+    return $t
+}
+# The ring of the person's own window: its shadow changes when it loses or wins the foreground (the box 0,10 400x222 around
+# 40,40 320x120 in every run so far). A desk change wholly inside it is the person's window, not Outlook's.
+function InRing([object] $most) {
+    if ($null -eq $most) { return $false }
+    if ([string]$most -match '(\d+)px (-?\d+),(-?\d+) (\d+)x(\d+)') {
+        $l = [int]$Matches[2]; $t = [int]$Matches[3]; $w = [int]$Matches[4]; $h = [int]$Matches[5]
+        return $l -ge 0 -and $t -ge 0 -and ($l + $w) -le 410 -and ($t + $h) -le 250
+    }
+    return $false
+}
+$cols = 'cell','iteration','regime','kind','lockRunOut','lockMs','start','startedBy','embedding','userVisibleWindowsAtStart','outlookProcessesMost','editorOk','editorIsTheMail','wordEditorFailure','laterEditorOk','laterEditorFailure',
+    'filmSource','filmPictures','filmMissed','filmLongestGapMs','filmDeskPictures','filmDeskMost','filmButtonsPictures','filmButtonsMost','filmTrayPictures','filmPersonPictures','filmShadowPictures','filmDeskAtTheEnd','filmButtonsAtTheEnd',
+    'filmDirtyDeskPictures','filmDirtyDeskMost','filmDirtyButtonsPictures','filmDirtyButtonsMost','filmDirtyPersonPictures','filmDirtyOnlyPictures',
+    'startFilmDeskPictures','startFilmButtonsPictures','startFilmTrayPictures','startFilmDirtyDeskPictures','startFilmDirtyButtonsPictures','laterFilmDeskPictures','laterFilmButtonsPictures','laterFilmDirtyDeskPictures',
+    'actLost','actForegroundAwayMs','actPersonDeactivated','actPersonHasForeground','startLost','startForegroundAwayMs','laterLost','laterForegroundAwayMs',
+    'keysSent','keysToThePerson','keysIntoOutlook','typedKeysInTheDraft','inputClockTouched','lockRaised','lockPutBack',
+    'touchTheInputClock','raiseTheLock','defendFromTheStarter','inputClockTouchedByTheStarter','lockRaisedByTheStarter','lockWhileRaisedMs','lockPutBackByTheStarter','lockAfterTheStartersPutBackMs','lockAfterThePutBackMs','defenceFailure',
+    'idleSecondsBeforeTheWay','quietIdleSeconds','keysSkipped','keysSkippedTo','keysWhileOutlookForeground','actForegroundSamples',
+    'personWindowHasTheForegroundBeforeTheWay','actInOutlookForegroundChanges','actInOutlookForegroundAwayMs','actInOutlookForegroundHiddenMs','laterInOutlookForegroundChanges','laterInOutlookForegroundAwayMs','laterInOutlookForegroundHiddenMs',
+    'foregroundAfterTheUserOpened','pinAfterTheUserOpened','leftBehind','leftBehindPutBack',
+    'userWindow','userWindowNormal','userWindowWhy','userWindowIsThePin','userWindowHasTheForeground','userWindowMs',
+    'windowShows','windowOnScreenShows','windowEvents','userVisibleWindowsAfter','foregroundAfter','framesAtStart','framesAtTheEnd','frameStanding','foregroundStanding',
+    'wayMs','wordEditorMs','actToEditorMs','laterEditorMs','laterMs','connectMs','mainWindowMadeMs','privateMbAtStart','privateMbAfter','beforePlacesChanged','afterPlacesChanged','addInOff',
+    'addInSaid','addInMs','testedAddIn','trialFailure','closeFailure','leaveFailure','inspectorsLeft','endedByItself','exitCodeAtTheEnd','outlookAliveAfter','exitCode','steps','stored','readFailure','flashShownMs','composedWhileShown','filmChanges',
+    'test','reached','twoServers','secondFinished','itemClosedAfterTheFailure','itemCloseFailure','inspectorsWithoutItemClosed','inspectorsCloseFailure','inspectorsStillOpen','testStoppedHere','laterCloseFailure',
+    'keysIntoAnotherOutlookWindow','keysWhileAnotherOutlookForeground','keysWhileFocusInAnotherOutlookWindow','typedKeysInTheRecipients','typedKeysInTheHeaderLines','recipientsStored','startForegroundSamples','userOpens',
+    'route','placement','composeError','promotedByTheProduct','signatureApplied','displayed','draftMs','draftLost','draftForegroundAwayMs','draftPersonHasForeground','updateMs','updateStatus','updatePlacement','updateChanged',
+    'recordSaysPromotedBefore','recordSaysPromotedAfter','recordSaysDirectRefused','shownOnAMonitor','shownWindow','foregroundWhileShown','framesShown','shownClosed','lookDifferences','firstDifferences','unseenClass','todayClass',
+    'rulesOnlyWithoutAPromotion','rulesOnlyToday','rulesCounted','headMarkupOnlyWithoutAPromotion','headMarkupOnlyToday','headMarkupCounted','unseenSent','todaySent','unseenArrivedMs','todayArrivedMs',
+    'userWindowMinimised','userWindowWhenMinimised','userWindowAfterTheWay','userWindowStillMinimised',
+    'keysBeforeTheDraft','waitedForOutlooksAgeMs','idleSecondsBeforeTheDraft','storedHeaderLines','storedRecipients','revisedTextStored','sentFirst','settledMs',
+    'unseenDraftAttachmentFacts','todayDraftAttachmentFacts','unseenAttachmentFacts','todayAttachmentFacts','unseenAttachments','todayAttachments','promotionError','userWindowWhileShown','waitedForTheStopS'
+$table = foreach ($r in $rows) {
+    $o = [ordered]@{}
+    foreach ($c in $cols) { $o[$c] = Short $r[$c] 600 }
+    $o['deskIsTheRing'] = InRing $r['filmDeskMost']
+    [pscustomobject]$o
+}
+if (-not $Out) { $Out = Join-Path $PSScriptRoot ((Split-Path -Leaf $RunDir) + '-attempts.tsv') }
+$table | Export-Csv -LiteralPath $Out -Delimiter "`t" -NoTypeInformation -Encoding utf8
+"attempts (each once): $($rows.Count) -> $Out"
+'--- summaries'
+$summaries | Select-Object -Unique
+'--- per trial (cell it regime | editor mail later | desk(ring?) btn tray pers | dirty desk btn only | missed | lost awayMs | shows on | failure)'
+foreach ($r in $rows) {
+    if (-not $r.ContainsKey('editorOk') -and -not $r.ContainsKey('trialFailure') -and -not $r.ContainsKey('flashShownMs')) { continue }
+    $regime = if ($r['regime']) { $r['regime'] } elseif ($r['lockRunOut']) { 'RunOut' } else { "lock$($r['lockMs'])" }
+    $ring = if ((InRing $r['filmDeskMost']) -and [int]$r['filmDeskPictures'] -gt 0) { 'R' } else { '' }
+    '{0,-9} {1,2} {2,-10}| ed {3,-5} mail {4,-5} later {5,-5} | desk {6}{7} btn {8} tray {9} pers {10} | dirty {11} {12} only {13} | miss {14} | lost {15,-5} {16} | shows {17} on {18} | {19} {20} {21}' -f `
+        $r['cell'], $r['iteration'], (Short $regime 10), $r['editorOk'], $r['editorIsTheMail'], $r['laterEditorOk'],
+        $r['filmDeskPictures'], $ring, $r['filmButtonsPictures'], $r['filmTrayPictures'], $r['filmPersonPictures'],
+        $r['filmDirtyDeskPictures'], $r['filmDirtyButtonsPictures'], $r['filmDirtyOnlyPictures'], $r['filmMissed'],
+        $r['actLost'], $r['actForegroundAwayMs'], $r['windowShows'], $r['windowOnScreenShows'], (Short $r['trialFailure'] 120), (Short $r['wordEditorFailure'] 60), $(if ($r['kind']) { "kind $($r['kind']) shown $($r['flashShownMs']) composed $($r['composedWhileShown'])" })
+}

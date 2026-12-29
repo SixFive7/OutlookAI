@@ -129,7 +129,9 @@
 
     WHAT -Verify ACTUALLY PROVES, AND WHY IT IS NOT `dotnet --info`. `dotnet --info` proves an
     installer exited zero. The thing being enabled is `dotnet test`, so -Verify drives it, in
-    four rungs that get progressively closer to the real question:
+    four rungs that get progressively closer to the real question. Where the suite is staged and
+    the SDK that builds it is the one asked for, rungs 3 and 4 run first and rung 2 only when one of
+    them fails, since they show all it does (2026-12-28):
 
       1. THE SDK ANSWERS.      `--list-sdks` reports an SDK matching -ExpectedSdkVersionPrefix,
                                and `--info` reports a win-x64 RID. Anything else is the wrong
@@ -596,6 +598,87 @@ function Update-SessionPath {
     $env:Path = ($parts -join ';')
 }
 
+# Rung 2: the SDK the prefix names restores, builds and runs a throwaway project offline, with no feed at all.
+# $true when it does; what it says goes to the log, and why it did not into the notes.
+function Test-SdkProbe([string] $DotnetPath) {
+    $ok = $false
+    if (Test-Path -LiteralPath $ProbeDir) { Remove-Item -LiteralPath $ProbeDir -Recurse -Force }
+    New-Item -ItemType Directory -Path $ProbeDir -Force | Out-Null
+
+    $sentinel = 'OUTLOOKAI-SDK-PROBE-OK'
+    $probeProj = Join-Path $ProbeDir 'SdkProbe.csproj'
+    $probeMain = Join-Path $ProbeDir 'Program.cs'
+    $probeTfm = 'net' + $probeMajor + '.0-windows'
+
+    # The SDK the prefix names builds the probe, not merely the newest the guest has: a guest
+    # may hold several (Testbed/MEDIA.md), and the newest builds an older major only with that
+    # major's targeting packs. A full version pins that SDK; a shorter prefix the newest SDK of
+    # its major. Written without a byte-order mark, which global.json does not need.
+    $pinVersion = $probeMajor + '.0.100'
+    $pinRollForward = 'latestFeature'
+    if ($ExpectedSdkVersionPrefix -match '^\d+\.\d+\.\d+$') {
+        $pinVersion = $ExpectedSdkVersionPrefix
+        $pinRollForward = 'disable'
+    }
+    $pinJson = '{ "sdk": { "version": "' + $pinVersion + '", "rollForward": "' + $pinRollForward + '", "allowPrerelease": false } }'
+    [System.IO.File]::WriteAllText((Join-Path $ProbeDir 'global.json'), $pinJson)
+
+    # No PackageReference, deliberately. Everything this needs ships inside the SDK, so it
+    # proves the toolchain WITHOUT the staged feed - which is what separates a broken SDK
+    # from a missing feed on a machine that cannot reach nuget.org either way.
+    Set-Content -LiteralPath $probeProj -Encoding UTF8 -Value @"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$probeTfm</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>
+"@
+    Set-Content -LiteralPath $probeMain -Encoding UTF8 -Value @"
+System.Console.WriteLine("$sentinel " + System.Environment.Version + " " + (System.Environment.Is64BitProcess ? "x64" : "x86"));
+"@
+
+    $probeSdk = Invoke-Dotnet -DotnetPath $DotnetPath -Arguments @('--version') -LogName 'probe-sdk' -TimeoutMinutes 5 -WorkingDirectory $ProbeDir
+    Say ("  rung 2 sdk: " + ($probeSdk.Output.Trim() -split "`r?`n")[0] + "  (global.json: $pinVersion, rollForward $pinRollForward)")
+    $run = Invoke-Dotnet -DotnetPath $DotnetPath -Arguments @('run', '--project', $probeProj, '-c', $Configuration) -LogName 'probe-run' -TimeoutMinutes 15 -WorkingDirectory $ProbeDir
+    $sentinelSeen = $run.Output -match [regex]::Escape($sentinel)
+    if ($sentinelSeen -and (Confirm-DotnetSucceeded $run $sentinelSeen 'dotnet run')) {
+        $sentinelLine = ''
+        foreach ($line in ($run.Output -split "`r?`n")) {
+            if ($line -match [regex]::Escape($sentinel)) {
+                $sentinelLine = $line.Trim()
+                Say ("  rung 2 says: " + $sentinelLine)
+            }
+        }
+        # Read the bitness off the sentinel line only. Build output mentions x86 for its own
+        # reasons, and matching the whole transcript would fail a healthy machine.
+        if ($sentinelLine -match 'x86') {
+            Say '  FAIL rung 2: the probe ran as a 32-bit process.'
+            $script:notes += 'A 32-bit host cannot open Search.CollatorDSO; the index tier would report a missing index on a healthy machine.'
+        }
+        else {
+            Say "  OK   rung 2: the SDK restores, builds and runs $probeTfm offline."
+            $ok = $true
+        }
+    }
+    else {
+        Say "  FAIL rung 2: the throwaway console project did not build and run (exit $(Format-DotnetExit $run), timed out: $($run.TimedOut))."
+        Show-Tail $run.Output
+        $script:notes += 'The SDK itself is not working. Nothing about the staged feed or the source can explain this one.'
+    }
+
+    if (-not $KeepProbe) {
+        Remove-Item -LiteralPath $ProbeDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    else {
+        Say "  probe kept at $ProbeDir"
+    }
+    return $ok
+}
+
 # ---------------------------------------------------------------------------------------------
 # Dry run.
 # ---------------------------------------------------------------------------------------------
@@ -842,85 +925,6 @@ else {
         }
     }
 
-    # --- rung 2: it builds and runs offline, with no feed at all ------------------------------
-    $rung2 = $false
-    if ($rung1) {
-        if (Test-Path -LiteralPath $ProbeDir) { Remove-Item -LiteralPath $ProbeDir -Recurse -Force }
-        New-Item -ItemType Directory -Path $ProbeDir -Force | Out-Null
-
-        $sentinel = 'OUTLOOKAI-SDK-PROBE-OK'
-        $probeProj = Join-Path $ProbeDir 'SdkProbe.csproj'
-        $probeMain = Join-Path $ProbeDir 'Program.cs'
-        $probeTfm = 'net' + $probeMajor + '.0-windows'
-
-        # The SDK the prefix names builds the probe, not merely the newest the guest has: a guest
-        # may hold several (Testbed/MEDIA.md), and the newest builds an older major only with that
-        # major's targeting packs. A full version pins that SDK; a shorter prefix the newest SDK of
-        # its major. Written without a byte-order mark, which global.json does not need.
-        $pinVersion = $probeMajor + '.0.100'
-        $pinRollForward = 'latestFeature'
-        if ($ExpectedSdkVersionPrefix -match '^\d+\.\d+\.\d+$') {
-            $pinVersion = $ExpectedSdkVersionPrefix
-            $pinRollForward = 'disable'
-        }
-        $pinJson = '{ "sdk": { "version": "' + $pinVersion + '", "rollForward": "' + $pinRollForward + '", "allowPrerelease": false } }'
-        [System.IO.File]::WriteAllText((Join-Path $ProbeDir 'global.json'), $pinJson)
-
-        # No PackageReference, deliberately. Everything this needs ships inside the SDK, so it
-        # proves the toolchain WITHOUT the staged feed - which is what separates a broken SDK
-        # from a missing feed on a machine that cannot reach nuget.org either way.
-        Set-Content -LiteralPath $probeProj -Encoding UTF8 -Value @"
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>$probeTfm</TargetFramework>
-    <PlatformTarget>x64</PlatformTarget>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-  </PropertyGroup>
-</Project>
-"@
-        Set-Content -LiteralPath $probeMain -Encoding UTF8 -Value @"
-System.Console.WriteLine("$sentinel " + System.Environment.Version + " " + (System.Environment.Is64BitProcess ? "x64" : "x86"));
-"@
-
-        $probeSdk = Invoke-Dotnet -DotnetPath $dotnet.Path -Arguments @('--version') -LogName 'probe-sdk' -TimeoutMinutes 5 -WorkingDirectory $ProbeDir
-        Say ("  rung 2 sdk: " + ($probeSdk.Output.Trim() -split "`r?`n")[0] + "  (global.json: $pinVersion, rollForward $pinRollForward)")
-        $run = Invoke-Dotnet -DotnetPath $dotnet.Path -Arguments @('run', '--project', $probeProj, '-c', $Configuration) -LogName 'probe-run' -TimeoutMinutes 15 -WorkingDirectory $ProbeDir
-        $sentinelSeen = $run.Output -match [regex]::Escape($sentinel)
-        if ($sentinelSeen -and (Confirm-DotnetSucceeded $run $sentinelSeen 'dotnet run')) {
-            $sentinelLine = ''
-            foreach ($line in ($run.Output -split "`r?`n")) {
-                if ($line -match [regex]::Escape($sentinel)) {
-                    $sentinelLine = $line.Trim()
-                    Say ("  rung 2 says: " + $sentinelLine)
-                }
-            }
-            # Read the bitness off the sentinel line only. Build output mentions x86 for its own
-            # reasons, and matching the whole transcript would fail a healthy machine.
-            if ($sentinelLine -match 'x86') {
-                Say '  FAIL rung 2: the probe ran as a 32-bit process.'
-                $notes += 'A 32-bit host cannot open Search.CollatorDSO; the index tier would report a missing index on a healthy machine.'
-            }
-            else {
-                Say "  OK   rung 2: the SDK restores, builds and runs $probeTfm offline."
-                $rung2 = $true
-            }
-        }
-        else {
-            Say "  FAIL rung 2: the throwaway console project did not build and run (exit $(Format-DotnetExit $run), timed out: $($run.TimedOut))."
-            Show-Tail $run.Output
-            $notes += 'The SDK itself is not working. Nothing about the staged feed or the source can explain this one.'
-        }
-
-        if (-not $KeepProbe) {
-            Remove-Item -LiteralPath $ProbeDir -Recurse -Force -ErrorAction SilentlyContinue
-        }
-        else {
-            Say "  probe kept at $ProbeDir"
-        }
-    }
-
     # --- rungs 3 and 4: the real suite --------------------------------------------------------
     $projectFull = Join-Path $SourceRoot $TestProject
     $configFull = Join-Path $SourceRoot $NuGetConfigName
@@ -930,7 +934,21 @@ System.Console.WriteLine("$sentinel " + System.Environment.Version + " " + (Syst
     if (-not (Test-Path -LiteralPath $OfflineFeed))  { $missing += "package feed at $OfflineFeed" }
     if (-not (Test-Path -LiteralPath $configFull))   { $missing += "$NuGetConfigName at $configFull (written by -Execute)" }
 
-    if ($rung2 -and $missing.Count -eq 0) {
+    # Rungs 3 and 4 first, where the suite is there and the SDK that builds it is the one asked for: it restores
+    # offline, builds and runs a net<major> suite in an x64 process, which is all rung 2 shows and more. Rung 2
+    # then runs only when they fail, to tell an SDK that does not work from a suite that does not build. Until
+    # 2026-12-28 it ran first each time, half a minute of every live run on a full PC.
+    $suiteFirst = $false
+    if ($rung1 -and $missing.Count -eq 0) {
+        $suiteSdk = Invoke-Dotnet -DotnetPath $dotnet.Path -Arguments @('--version') -LogName 'suite-sdk' -TimeoutMinutes 5 -WorkingDirectory $SourceRoot
+        $suiteSdkVersion = ($suiteSdk.Output.Trim() -split "`r?`n")[0]
+        $suiteFirst = $suiteSdkVersion.StartsWith($ExpectedSdkVersionPrefix)
+        Say "  the suite builds with SDK $suiteSdkVersion$(if ($suiteFirst) { ", the one asked for: rung 2's probe runs only if rung 3 or 4 fails" })"
+    }
+    $rung2 = $false
+    if ($rung1 -and -not $suiteFirst) { $rung2 = Test-SdkProbe $dotnet.Path }
+
+    if (($suiteFirst -or $rung2) -and $missing.Count -eq 0) {
         $listTests = Invoke-Dotnet -DotnetPath $dotnet.Path `
             -Arguments @('test', $projectFull, '-c', $Configuration, '--list-tests') `
             -LogName 'list-tests' -TimeoutMinutes $BuildTimeoutMinutes -WorkingDirectory $SourceRoot
@@ -980,6 +998,7 @@ System.Console.WriteLine("$sentinel " + System.Environment.Version + " " + (Syst
                 $notes += "Discovery worked and execution did not. That is a test-host problem, not an SDK one - read $($smoke.OutFile)."
             }
         }
+        if ($suiteFirst -and $verdict -ne $VerdictTestReady) { [void](Test-SdkProbe $dotnet.Path) }
     }
     elseif ($rung2) {
         Say '  SKIP rungs 3 and 4: the suite is not staged on this guest.'
@@ -1019,7 +1038,7 @@ foreach ($n in $notes) { Say "  - $n" }
 
 Say ''
 Say 'REGISTRY AND EXIT CODES ARE NOT THE ANSWER HERE EITHER. The only claim this script makes is'
-Say 'about the four rungs it actually ran. It says nothing about whether the live tier passes,'
+Say 'about the rungs it actually ran, listed above. It says nothing about whether the live tier passes,'
 Say 'whether the tier profile is correct, or whether the mailbox guards are satisfied - those are'
 Say 'the runbook, and they are proven by running it.'
 

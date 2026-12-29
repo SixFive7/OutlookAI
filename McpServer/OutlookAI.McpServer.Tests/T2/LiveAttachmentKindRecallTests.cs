@@ -231,7 +231,7 @@ public sealed class LiveAttachmentKindRecallTests
         string? probeStore = null;
         foreach (string store in Indexed)
         {
-            SearchOutcome outcome = service.Search(new SearchRequest
+            SearchOutcome outcome = service.SearchWhenReady(new SearchRequest
             {
                 StoreId = LiveIds.StoreId(service, store),
                 AttachmentHitsOnly = true,
@@ -518,7 +518,7 @@ public sealed class LiveAttachmentKindRecallTests
     /// </summary>
     private static HitSummary? FindEquivalentHit(MailService service, string store, HitSummary original)
     {
-        SearchOutcome outcome = service.Search(new SearchRequest
+        SearchOutcome outcome = service.SearchWhenReady(new SearchRequest
         {
             StoreId = LiveIds.StoreId(service, store),
             AttachmentHitsOnly = true,

@@ -7,11 +7,16 @@ namespace OutlookAI.Core.Com
     /// <summary>
     /// Thrown when a COM-requiring operation cannot proceed because Outlook is
     /// unavailable and may not be started right now (D17: the OutlookAISetup installer
-    /// mutex is held, or autostart was disabled). The message is a clear retry-later
-    /// instruction for the calling agent.
+    /// mutex is held, or autostart was disabled), or could not be. The message says which.
     /// </summary>
-    public sealed class OutlookUnavailableException : Exception
+    public sealed class OutlookUnavailableException : Exception, IOutlookAway
     {
+        /// <summary>
+        /// After how long a call is worth repeating while setup runs. Nobody measured how long setup takes, and an earlier
+        /// call costs nothing: it is refused before Outlook is asked.
+        /// </summary>
+        private const int SetupRetryAfterSeconds = 30;
+
         /// <summary>Creates the exception.</summary>
         public OutlookUnavailableException(string message)
             : base(message)
@@ -23,6 +28,15 @@ namespace OutlookAI.Core.Com
             : base(message, inner)
         {
         }
+
+        /// <summary>Whether it is setup that keeps Outlook closed: only the message crosses the COM host's pipe, and one text says so.</summary>
+        private bool IsForSetup => Message == OutlookComSession.BeingUpdatedMessage;
+
+        /// <inheritdoc />
+        public string? NextStep => IsForSetup ? null : OutlookNextSteps.StartIt;
+
+        /// <summary>After how many seconds the same call is worth trying again; null when that alone does not help.</summary>
+        public int? RetryAfterSeconds => IsForSetup ? SetupRetryAfterSeconds : (int?)null;
     }
 
     /// <summary>
@@ -214,7 +228,7 @@ namespace OutlookAI.Core.Com
                 throw new ObjectDisposedException(nameof(ComGateway));
             }
 
-            OutlookComSession session = GetOrConnect();
+            OutlookComSession session = GetOrConnect(mayStartOutlook: recovery != ComSessionRecovery.WhileOutlookRuns);
             try
             {
                 return operation(session);
@@ -222,7 +236,7 @@ namespace OutlookAI.Core.Com
             catch (Exception ex) when (IsDisconnectException(ex))
             {
                 Invalidate(session);
-                if (recovery != ComSessionRecovery.RebuildOnce)
+                if (recovery == ComSessionRecovery.None)
                 {
                     throw;
                 }

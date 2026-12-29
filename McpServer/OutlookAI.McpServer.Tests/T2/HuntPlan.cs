@@ -88,7 +88,7 @@ public sealed class HuntPlan
     /// update_draft, which with the signature the draft already carries replaces that region - as an agent passes one.
     /// The suite run that crashed Outlook on 2026-12-15 crashed in the test of a reply and a forward with a signature
     /// (runbook 4.15); the hub has no default signature on the test guests, so without this the loop's drafts carry none.
-    /// ColdStarts names it on each start's reply, which the product promotes, and its forward: a person's account
+    /// ColdStarts names it on each start's reply, its first draft, and its forward: a person's account
     /// usually has a default signature, which the product inserts through the same code (the coordinator's decision of
     /// 2026-12-16).
     /// </summary>
@@ -163,8 +163,8 @@ public sealed class HuntPlan
     public const int MostFailuresInARow = 5;
 
     /// <summary>
-    /// ColdStarts: the product's drafts in each Outlook it starts - its first, which the product promotes in an Outlook
-    /// with no window (Q208 B), and the one after it, a derived draft after a promotion, where every loop's crash struck.
+    /// ColdStarts: the product's drafts in each Outlook it starts - its first, through which the product loads Word in an
+    /// Outlook with no window, and the one after it, a derived draft, where every loop's crash struck.
     /// </summary>
     public const int DraftsPerColdStart = 2;
 
@@ -199,8 +199,8 @@ public sealed class HuntPlan
     public bool Windowless { get; }
 
     /// <summary>
-    /// ColdStarts: the one place the product promotes (Q208 B) - an Outlook with no window, whose first draft it
-    /// promotes. Each cycle ends Outlook through the shared graceful stop, starts one with no window, and has the
+    /// ColdStarts: the one place the product loads Word itself - an Outlook with no window, through its first draft
+    /// (<see cref="ComposeSurface.LoadWordUnseen"/>). Each cycle ends Outlook through the shared graceful stop, starts one with no window, and has the
     /// product make <see cref="DraftsPerColdStart"/> drafts in it, up to <see cref="MostColdStarts"/> starts a leg.
     /// </summary>
     public bool ColdStarts { get; }
@@ -274,7 +274,7 @@ public sealed class HuntPlan
 
                 if (ColdStarts)
                 {
-                    why = PromoteAfterVariable + " re-opens the loop's drafts: ColdStarts measures the product's own promotion, with nothing else around it";
+                    why = PromoteAfterVariable + " re-opens the loop's drafts: ColdStarts measures how the product loads Word, with nothing else around it";
                     return null;
                 }
 
@@ -313,7 +313,7 @@ public sealed class HuntPlan
 
                 if (ColdStarts)
                 {
-                    why = ReadAfterVariable + " re-opens the loop's drafts: ColdStarts measures the product's own promotion, with nothing else around it";
+                    why = ReadAfterVariable + " re-opens the loop's drafts: ColdStarts measures how the product loads Word, with nothing else around it";
                     return null;
                 }
 
