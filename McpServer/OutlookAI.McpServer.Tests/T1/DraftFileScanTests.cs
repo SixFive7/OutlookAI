@@ -104,7 +104,7 @@ public sealed class DraftFileScanTests
     }
 
     /// <summary>
-    /// A chart keeps its number when its text changes, two workbooks have the same one, and Word writes a chart differently
+    /// A chart keeps its number when its text changes, two workbooks may have the same ones, and Word writes a chart differently
     /// every time: only what they look like says whether one changed.
     /// </summary>
     [Fact]
@@ -129,8 +129,8 @@ public sealed class DraftFileScanTests
     }
 
     /// <summary>
-    /// The pictures of a quoted mail, or of a draft that was closed and opened again, have no number that tells them apart. They
-    /// are read once too, and when one of them goes the others keep their own content.
+    /// The pictures of a quoted mail, or of a draft that was closed and opened again, all have the edit number 0. They are read
+    /// once too, and when one of them goes the others keep their own content.
     /// </summary>
     [Fact]
     public void PicturesFromTheHtmlOfAMail_AreReadOnce_AndNeverTakenForEachOther()
@@ -312,9 +312,11 @@ public sealed class DraftFileScanTests
         var mail = new FakeMailWithFiles(
             new FakeAttachment("image001.png", "in the text") { Hidden = true },
             new FakeAttachment("image002.png", "in the text of the forwarded mail") { Flags = 5 },
-            new FakeAttachment("image003.png", "in the text of a mail that was not saved yet") { Mark = "image003.png@01DD5372.8780DF50" },
-            new FakeAttachment("image004.png", "attached by a person") { Mark = "" },
-            new FakeAttachment("image005.txt", "by another program") { Mark = "part1.0601@example.com" },
+            new FakeAttachment("image003.png", "in the text of a mail that was not saved yet") { Mark = "image003.png@01DD5372.8780DF50", Size = 0 },
+            new FakeAttachment("oledata.mso", "beside a chart in such a mail") { Mark = "oledata.mso", Size = 0 },
+            new FakeAttachment("image001.png", "attached by a person") { Mark = "" },
+            new FakeAttachment("part.txt", "with a mark, in a mail that somebody sent") { Mark = "part.txt@01DD5372.8780DF50" },
+            new FakeAttachment("empty.txt", "") { Mark = "" },
             new FakeAttachment("offerte.txt", "the offer") { Hidden = false, Flags = 0 },
             new FakeAttachment("Question.msg", "") { Type = 5, Size = 5000 },
             new FakeAttachment("plan.docx", "") { Type = 7 },
@@ -323,12 +325,13 @@ public sealed class DraftFileScanTests
         Assert.Equal(
             new[]
             {
-                "image004.png [PNG file]: attached by a person",
-                "image005.txt [TXT file]: by another program",
+                "image001.png [PNG file]: attached by a person",
+                "part.txt [TXT file]: with a mark, in a mail that somebody sent",
+                "empty.txt [TXT file]: " + DraftFileReader.Empty,
                 "offerte.txt [TXT file]: the offer",
                 "Question.msg [mail]: an attached mail",
                 "plan.docx [file]: a link to a file, not the file",
-                "attachment 9 [object]: an object in a mail without HTML",
+                "attachment 11 [object]: an object in a mail without HTML",
                 "broken.pdf [file]: " + DraftFileReader.Unreadable,
             },
             Read(FakeWordDocument.Draft("Text|"), mail));

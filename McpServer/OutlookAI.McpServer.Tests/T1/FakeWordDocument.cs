@@ -58,11 +58,12 @@ public sealed class FakeWordDocument
 
     /// <summary>
     /// How often a shape was changed, by its number. As in Word (measured 2026-12-29), a picture gets another edit number every
-    /// time, a chart keeps the one it has, and an Office object has none, and the other number it has is that of every other.
+    /// time, a chart keeps the one it has, and an Office object has none. The other number of an object was the same before and
+    /// after a change; here every object has that one, which is the worst there can be.
     /// </summary>
     public Dictionary<int, int> Edits { get; } = new();
 
-    /// <summary>The shapes that came with the HTML of a mail, by their number: Word has no edit number for them.</summary>
+    /// <summary>The shapes that came with the HTML of a mail, by their number: their edit number is 0.</summary>
     public HashSet<int> FromHtml { get; } = new();
 
     /// <summary>A Word that has other numbers for a shape at every look, which no Word that was measured does.</summary>
