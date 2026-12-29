@@ -543,7 +543,8 @@ public sealed class LiveSearchRepairTests
     /// Does what <see cref="SearchRefusalTexts.RebuildSteps"/> tells the user to do, a rebuild of the index and a restart of Outlook, and waits until the
     /// index holds as many mails of each mailbox as before and <paramref name="question"/> is answered, but for the mailbox at <paramref name="exceptAt"/>.
     /// An answer has all its <paramref name="hits"/>, or it came too early. That took 35 s, and without the restart two mailboxes had nothing after 35
-    /// minutes (measured 2026-12-29). What was refused meanwhile goes into <paramref name="refusals"/>, the search before the restart first.
+    /// minutes (measured 2026-12-29). The first search is asked once the index says that it lacks mail of every mailbox. What was refused goes into
+    /// <paramref name="refusals"/>; that can be nothing, because a search waits inside its call: 36 s that day, and then the index held them all again.
     /// </summary>
     private void BuildAgain(MailService service, SearchRequest question, int hits, string exceptAt, List<SearchRefusal>? refusals = null)
     {
@@ -552,12 +553,13 @@ public sealed class LiveSearchRepairTests
         CrawlScope.ResetCatalog();
         Say("the index was thrown away, as Rebuild in Indexing Options does");
         LiveWaitBudget emptying = LiveWaitBudget.OfSeconds(60);
-        while (awaited.Any(IsWhole))
+        while (!awaited.All(name => MailsAt(whole[name].Place) < whole[name].Mails))
         {
-            Assert.True(emptying.HasTimeLeft, "the index still holds a whole mailbox after it was thrown away" + NothingShown);
+            Assert.True(emptying.HasTimeLeft, "the index does not say that it lost mail of every mailbox after it was thrown away" + NothingShown);
             Thread.Sleep(TimeSpan.FromSeconds(1));
         }
 
+        Holds();
         _ = Answers();
         Say("Outlook closed and started again: " + (LiveOutlookRestart.Restart(_fixture.Settings, "question 260's rebuilt index", Say)?.Describe() ?? "IT STOOD ASIDE"));
         LiveWaitBudget filling = LiveWaitBudget.Of(TimeSpan.FromMinutes(5));
@@ -568,10 +570,11 @@ public sealed class LiveSearchRepairTests
         }
 
         bool IsWhole(string name) => MailsAt(whole[name].Place) >= whole[name].Mails;
+        void Holds() => Say("the index holds " + string.Join(", ", whole.Select(m => m.Key + " " + (MailsAt(m.Value.Place)?.ToString(CultureInfo.InvariantCulture) ?? "?") + " of " + m.Value.Mails)));
         bool Answers()
         {
             AskedSearch asked = Ask(service, question);
-            Say("the index holds " + string.Join(", ", whole.Select(m => m.Key + " " + (MailsAt(m.Value.Place)?.ToString(CultureInfo.InvariantCulture) ?? "?") + " of " + m.Value.Mails)));
+            Holds();
             if (asked.Refused != null)
             {
                 refusals?.Add(asked.Refused.Refusal);
@@ -639,7 +642,6 @@ public sealed class LiveSearchRepairTests
             Say("the largest: " + SearchGuest.LeaveOut(large));
             var refusals = new List<SearchRefusal>();
             BuildAgain(service, question, hits, exceptAt: large, refusals);
-            Assert.True(refusals.Count > 0, "the index held the mailbox again before anything was searched" + NothingShown);
             Assert.All(refusals, r => Assert.True(r.Repair == null && (r.TimeHelps || r.ByHand == SearchRefusalTexts.RestartFirst), r.Reason + ": " + r.ByHand));
         }
         finally

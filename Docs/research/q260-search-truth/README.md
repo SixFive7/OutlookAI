@@ -366,6 +366,8 @@ thrown away three times, and how many mails it held of each mailbox was read eve
   which the index holds nothing is called missing. `T1/ReadAgainTests` holds that with the numbers of this run; it was not run on a guest again.
 - **The new start can come right after the rebuild** (run 20261229-195430, commit `aff1c367`, twice, the largest left out): Outlook was closed some 5 to 20 s
   after the index was thrown away, and all three mailboxes were whole 34 and 35 s after its window was up. A rebuild with Outlook closed was not tried.
+- **An Outlook that has only just started needs no second start** (run 20261229-234313, commit `76d5a085`, once, the largest left out): the index was thrown
+  away 35 s after Outlook's window was up, and 36 s later all three were whole. The search asked in between waited inside its call and gave every hit.
 
 **A mail that is read again, by the product itself** (same run). Of 12 new mails the fetcher passed over 6. Searches answered meanwhile, and named them; 40 s
 after they were missing the product asked for them, and 12 of 12 were in the index a second after the answer that said so. A mail Windows Search

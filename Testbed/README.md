@@ -1192,7 +1192,8 @@ writes a NOT RUN line for each and passes them by.
 the search on purpose, repairs it through `fix_search` and holds that it answers again. The option includes
 `-SearchServiceRequests` and then runs `guest/Set-SearchRepairTestState.ps1`, elevated: two services that depend on
 Windows Search, and administrator rights given to a program that asks for them without the question Windows shows,
-because nobody at a guest can answer it. So the question itself is the one part no run shows. The same guests only, and
+because nobody at a guest can answer it. One test has Windows ask and leaves the question unanswered, so a yes to it is the one
+step no run shows. The same guests only, and
 the same restore undoes it. Select those tests alone - they write NOT RUN beside others:
 
     pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -SearchRepairs -FilterSuffix '&FullyQualifiedName~LiveSearchRepairTests'
