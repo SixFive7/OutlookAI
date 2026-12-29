@@ -927,7 +927,10 @@ public sealed class AtomicityClaimsTests
         JsonElement error = parsed.RootElement.GetProperty("error");
         Assert.Equal("OutlookBusy", error.GetProperty("type").GetString());
         Assert.Equal(MutationOutcome.Unchanged, error.GetProperty("outcome").GetString());
-        Assert.Contains("repeat this call", error.GetProperty("advice").GetString()!, StringComparison.Ordinal);
+        string advice = error.GetProperty("advice").GetString()!;
+        Assert.StartsWith("Nothing was changed.", advice, StringComparison.Ordinal);
+        Assert.Contains("those have to finish first", advice, StringComparison.Ordinal);
+        Assert.Contains("outlook_health", advice, StringComparison.Ordinal);
     }
 
     private static OutlookBusyException Busy(string operation)
