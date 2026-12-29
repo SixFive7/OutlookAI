@@ -679,6 +679,14 @@ namespace OutlookAI.Core.IndexSearch
             return urls;
         }
 
+        /// <summary>The index's entry of the item with this address (<see cref="IndexHit.ItemUrl"/>); null when it has none.</summary>
+        public IndexHit? FindItem(string storeScope, string itemUrl, int? commandTimeoutSeconds = null)
+        {
+            // The index compares without regard to case, and the id at the end of an address is written in letters.
+            return MapRows(_client.ExecuteRows(WsSqlBuilder.BuildItemLookup(storeScope.TrimEnd('/') + "/", itemUrl), int.MaxValue, commandTimeoutSeconds))
+                .FirstOrDefault(hit => string.Equals(hit.ItemUrl, itemUrl, StringComparison.Ordinal));
+        }
+
         /// <summary>Rows sampled per store root to read its store UID: enough to pass the folder rows a root lists first.</summary>
         private const int StoreUidSampleRows = 200;
 

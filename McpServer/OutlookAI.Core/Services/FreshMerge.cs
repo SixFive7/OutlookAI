@@ -164,9 +164,9 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// True when a swept item is the same message as an index hit: same store, same
         /// leaf folder (Sent vs Inbox copies of a self-send must stay distinct), same
-        /// subject, received within <paramref name="toleranceSeconds"/>.
+        /// subject, received at the same time.
         /// </summary>
-        public static bool IsDuplicate(ComMailBrief item, IndexHit hit, int toleranceSeconds)
+        public static bool IsDuplicate(ComMailBrief item, IndexHit hit)
         {
             if (item == null)
             {
@@ -194,17 +194,8 @@ namespace OutlookAI.Core.Services
                 return false;
             }
 
-            if (!string.Equals(item.Subject ?? string.Empty, hit.Subject ?? string.Empty, StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            if (!hit.DateReceivedUtc.HasValue)
-            {
-                return item.ReceivedTime == null;
-            }
-
-            return OutlookComSession.ReceivedTimeMatches(item.ReceivedTime, hit.DateReceivedUtc.Value, toleranceSeconds);
+            return string.Equals(item.Subject ?? string.Empty, hit.Subject ?? string.Empty, StringComparison.Ordinal)
+                && (hit.DateReceivedUtc == null ? item.ReceivedTime == null : SameMail.AtOneTime(item.ReceivedTime, hit.DateReceivedUtc));
         }
 
         /// <summary>
@@ -216,7 +207,6 @@ namespace OutlookAI.Core.Services
         public static IReadOnlyList<ComMailBrief> SelectFreshOnly(
             IReadOnlyList<ComMailBrief> sweptItems,
             IReadOnlyList<IndexHit> indexHits,
-            int toleranceSeconds,
             out int duplicateCount)
         {
             if (sweptItems == null)
@@ -235,11 +225,11 @@ namespace OutlookAI.Core.Services
             // The rows of a mail's attachments are that mail's.
             var pairs = items
                 .SelectMany(item => indexHits
-                    .Where(hit => IsDuplicate(item, hit, toleranceSeconds))
+                    .Where(hit => IsDuplicate(item, hit))
                     .Select(hit => (
                         Item: item,
                         Mail: hit.ParentItemUrl ?? hit.ItemUrl,
-                        Apart: hit.DateReceivedUtc.HasValue ? HitLocator.SecondsApart(item.ReceivedTime, hit.DateReceivedUtc.Value) ?? 0 : 0)))
+                        Apart: SameMail.SecondsApart(item.ReceivedTime, hit.DateReceivedUtc) ?? 0)))
                 .OrderBy(pair => pair.Apart);
             HashSet<ComMailBrief> indexed = new HashSet<ComMailBrief>();
             HashSet<string> taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

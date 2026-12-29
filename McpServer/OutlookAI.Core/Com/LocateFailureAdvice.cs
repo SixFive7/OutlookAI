@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Linq;
 
 namespace OutlookAI.Core.Com
 {
@@ -17,11 +19,30 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public static class LocateFailureAdvice
     {
+        /// <summary>The most ids of mails that a message names.</summary>
+        private const int MostNamed = 5;
+
         /// <summary>Composes the message for a failed locate; never returns null or empty.</summary>
         public static string Describe(string? locateError)
         {
             string token = locateError ?? "unknown";
-            return "The item could not be opened in Outlook (" + token + "). " + Remedy(token);
+            return token.StartsWith(HitLocator.NotCertain + ":", StringComparison.Ordinal)
+                ? NotCertain(token.Substring(HitLocator.NotCertain.Length + 1).Split(','))
+                : "The item could not be opened in Outlook (" + token + "). " + Remedy(token);
+        }
+
+        /// <summary>What a hit is refused with when there are mails that can be the one it stands for, and none that certainly is.</summary>
+        private static string NotCertain(string[] entryIds)
+        {
+            string more = entryIds.Length > MostNamed
+                ? " and " + (entryIds.Length - MostNamed).ToString(CultureInfo.InvariantCulture) + " more"
+                : string.Empty;
+            return "Nothing was done, because it is not certain which mail this hit stands for. "
+                + (entryIds.Length == 1
+                    ? "The mail in its folder with its subject and its time has another size or another sender than the search index has. "
+                        + "Read it by its id, and pass that id if it is the one you mean: "
+                    : "More than one mail in its folder has its subject and its time. Read them by their ids, and pass the id of the one you mean: ")
+                + string.Join(", ", entryIds.Take(MostNamed)) + more + ".";
         }
 
         /// <summary>The actionable half of <see cref="Describe"/>, chosen from the failure token.</summary>
@@ -49,16 +70,15 @@ namespace OutlookAI.Core.Com
                     + "it can never be opened. Ignore this hit, or search the mailbox again without the folder bound.";
             }
 
-            if (Mentions(token, "NoSubjectTimeMatch") || Mentions(token, "NoTimeOnlyMatch"))
+            if (Mentions(token, HitLocator.NoSuchMail))
             {
                 return "Its folder opened but the item is no longer in it - it was moved or deleted after the index "
                     + "recorded it. Re-run the search for fresh ids (EntryIDs change on moves).";
             }
 
-            if (Mentions(token, "FolderTooLargeForTimeOnlyProbe"))
+            if (Mentions(token, HitLocator.MailNotInIndex))
             {
-                return "The item carries no subject, and its folder is too large to identify it by timestamp alone. "
-                    + "Search again with a narrower folder or date bound so the hit can be pinned down.";
+                return "The search index has this attachment, and no longer the mail it is in. Search for the mail itself.";
             }
 
             if (Mentions(token, "RootFolderUnavailable"))

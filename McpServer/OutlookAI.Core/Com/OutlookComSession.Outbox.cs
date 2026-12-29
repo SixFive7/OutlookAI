@@ -45,7 +45,7 @@ namespace OutlookAI.Core.Com
         {
             "EntryID", "Subject", "MessageClass", MessageSizeColumn, LastChangeColumn, SenderNameColumn, SenderAddressColumn,
             ToColumn, CcColumn, BccColumn, HasAttachmentsColumn, FromNameColumn, FromAddressColumn,
-            WaitingMailText, CategoriesProperty, PlaceProperty, ToDoTitleProperty, WaitingMailConversation, WaitingMailMade,
+            WaitingMailText, CategoriesProperty, PlaceProperty, ToDoTitleProperty, WaitingMailConversation, CreationTimeColumn,
         };
 
         private const string SenderNameColumn = "http://schemas.microsoft.com/mapi/proptag/0x0C1A001F"; // PR_SENDER_NAME_W
@@ -66,7 +66,6 @@ namespace OutlookAI.Core.Com
         internal const string WaitingMailText = "http://schemas.microsoft.com/mapi/proptag/0x1000001F";
 
         internal const string WaitingMailConversation = "http://schemas.microsoft.com/mapi/proptag/0x30130102"; // PR_CONVERSATION_ID
-        private const string WaitingMailMade = "http://schemas.microsoft.com/mapi/proptag/0x30070040"; // PR_CREATION_TIME
 
         /// <summary>
         /// STA-side: every item of the Outbox or of Drafts, from the folder's table alone, the one that changed last first. No
@@ -315,7 +314,7 @@ namespace OutlookAI.Core.Com
                         AllHaveAnAddress((senderName, senderAddress, null), (At(FromNameColumn) as string, At(FromAddressColumn) as string, null)),
                         recipientsRead, recipientAddressesKnown: recipients.All(MailRecipients.IsSmtpAddress), attachmentsComplete: hasAttachments == false, othersRead),
                     conversationId: IdText(At(WaitingMailConversation)),
-                    createdTime: ComDateValue.FromTableValue(At(WaitingMailMade))));
+                    createdTime: ComDateValue.FromTableValue(At(CreationTimeColumn))));
             }
 
             return mails;

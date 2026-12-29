@@ -114,7 +114,7 @@ namespace OutlookAI.Core.Services
 
             string? notOnThisPc = GoThrough(request, proven);
 
-            IReadOnlyList<ComMailBrief> added = FreshMerge.SelectFreshOnly(walked.Concat(cameIn).ToList(), indexed, DedupeToleranceSeconds, out _);
+            IReadOnlyList<ComMailBrief> added = FreshMerge.SelectFreshOnly(walked.Concat(cameIn).ToList(), indexed, out _);
             live.MembersAdded = added.Count(walked.Contains);
 
             // proven.AsTheyWere is not passed on: an edit gives a mail new words and no other conversation. The newest survive
@@ -346,7 +346,7 @@ namespace OutlookAI.Core.Services
                 .Where(r => IsSearched(FolderScopeResolver.JoinNames(r.FolderSegments)) && !standing.LeftoverUrls.Contains(r.ItemUrl))
                 .All(r => r.DateReceivedUtc <= oldest
                     || walk.FoldersApart.Any(f => string.Equals(f.Name, r.FolderSegments.ElementAtOrDefault(mailbox.FiledAs == null ? 0 : 1), StringComparison.OrdinalIgnoreCase))
-                    || walk.Members.Any(m => FreshMerge.IsDuplicate(m, r, DedupeToleranceSeconds)));
+                    || walk.Members.Any(m => FreshMerge.IsDuplicate(m, r)));
         }
 
         /// <summary>

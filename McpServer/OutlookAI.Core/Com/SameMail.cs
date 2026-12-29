@@ -68,6 +68,9 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public static class SameMail
     {
+        /// <summary>What rounding alone puts between one time as Outlook and as the index gives it.</summary>
+        private const double ExactSeconds = 0.05;
+
         /// <summary>The marks the index gives of a hit's mail.</summary>
         public static ComMailMarks MarksOf(IndexHit hit)
         {
@@ -82,12 +85,13 @@ namespace OutlookAI.Core.Com
         /// <summary>Whether a mail can be the one asked for: it has its subject and its time, as far as the index gave one.</summary>
         public static bool CanBe(ComMailMarks asked, ComMailMarks there)
         {
-            return MissingMails.SameSubject(there.Subject, asked.Subject) && (asked.TimeUtc == null || SecondsApart(asked.TimeUtc, there.TimeUtc) < 1);
+            return MissingMails.SameSubject(there.Subject, asked.Subject) && (asked.TimeUtc == null || AtOneTime(asked.TimeUtc, there.TimeUtc));
         }
 
         /// <summary>
-        /// The one mail the hit stands for: of those that <see cref="CanBe"/> it, the only one with its size and its sender as well. Null when
-        /// there is none, or more than one.
+        /// The one mail the hit stands for: of those that <see cref="CanBe"/> it, the only one with its size and its sender as well. Where more
+        /// than one has them all, the only one whose time is the same to the last digit: a program that makes many items at once makes them
+        /// tenths of a second apart. Null when there is none, or more than one.
         /// </summary>
         public static ComMailCandidate? Of(ComMailMarks asked, IEnumerable<ComMailCandidate> candidates)
         {
@@ -96,8 +100,15 @@ namespace OutlookAI.Core.Com
                 .GroupBy(c => c.EntryId, StringComparer.OrdinalIgnoreCase)
                 .Select(same => same.First())
                 .ToList();
-            return alike.Count == 1 ? alike[0] : null;
+            List<ComMailCandidate> exact = alike.Where(c => SecondsApart(asked.TimeUtc, c.Marks.TimeUtc) < ExactSeconds).ToList();
+            return alike.Count == 1 ? alike[0] : exact.Count == 1 ? exact[0] : null;
         }
+
+        /// <summary>
+        /// Whether two times in UTC are one mail's: less than a second apart. Outlook and the index have the same time of a mail, and each cuts it
+        /// off somewhere behind the second.
+        /// </summary>
+        public static bool AtOneTime(DateTime? oneUtc, DateTime? otherUtc) => SecondsApart(oneUtc, otherUtc) < 1;
 
         /// <summary>How far two moments lie apart, both in UTC; null when one is not known.</summary>
         public static double? SecondsApart(DateTime? oneUtc, DateTime? otherUtc)

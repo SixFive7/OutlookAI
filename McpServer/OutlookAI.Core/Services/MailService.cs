@@ -25,14 +25,6 @@ namespace OutlookAI.Core.Services
     /// </summary>
     public sealed partial class MailService : IDisposable
     {
-        // Live-verified (Phase 1: 25/25 within 5 s; Phase-2 run 1): a wide tolerance
-        // lets a same-subject sibling mail within the window win the folder probe, so
-        // email hits use a tight 5 s. Attachment (document) rows keep a wide window -
-        // their DateReceived equals the parent's only approximately.
-        private const int EmailLocateToleranceSeconds = 5;
-        private const int AttachmentLocateToleranceSeconds = 120;
-        private const int DedupeToleranceSeconds = 15;
-
         /// <summary>
         /// What a non-folder-scoped sweep covers, echoed in the sweep block so an agent
         /// can see its freshness coverage (soak fix 13). Kept in sync with
@@ -679,7 +671,7 @@ namespace OutlookAI.Core.Services
             }
 
             IReadOnlyList<ComMailBrief> freshOnly = FreshMerge.SelectFreshOnly(
-                proven.NewMail, indexResult.Hits, DedupeToleranceSeconds, out int duplicates);
+                proven.NewMail, indexResult.Hits, out int duplicates);
             foreach (ComMailBrief item in freshOnly)
             {
                 summaries.Add(RegisterLiveHit(item, snippetChars));
@@ -6300,6 +6292,35 @@ namespace OutlookAI.Core.Services
             };
         }
 
+        /// <summary>The index's own entry of the mail an attachment is in; null when it has none, or no longer.</summary>
+        private IndexHit? MailOf(IndexHit attachment)
+        {
+            if (attachment.StorePrefix == null || attachment.ParentItemUrl == null)
+            {
+                return null;
+            }
+
+            IndexHit? mail;
+            try
+            {
+                mail = _index.Value.FindItem(attachment.StorePrefix, attachment.ParentItemUrl, SearchIndexTimeoutSeconds);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // Its own error, and not the index's: this runs inside a call to Outlook, which must not take it for an Outlook that went away.
+                throw new InvalidOperationException(
+                    "The search index did not say which mail this attachment is in (" + ex.GetType().Name + "). Check outlook_health and retry.");
+            }
+
+            if (mail != null)
+            {
+                mail.StoreDisplayName = attachment.StoreDisplayName;
+                mail.StoreEntryId = attachment.StoreEntryId;
+            }
+
+            return mail;
+        }
+
         private (string EntryId, string? StoreId, string? LocatedVia, long LocateMs, string? HitId) ResolveToEntryId(string id)
         {
             if (_hits.TryGetValue(id, out CachedHit? cached))
@@ -6315,11 +6336,10 @@ namespace OutlookAI.Core.Services
                 // Lazy locate (Phase-1: avg ~2 s per hit - cache the result).
                 IndexHit hit = cached.IndexHit
                     ?? throw new InvalidOperationException("Hit cache entry is unlocatable.");
-                int tolerance = hit.IsAttachmentHit ? AttachmentLocateToleranceSeconds : EmailLocateToleranceSeconds;
                 Stopwatch stopwatch = Stopwatch.StartNew();
-                HitLocationResult location = _gateway.Run(s => HitLocator.Locate(s, hit, tolerance));
+                HitLocationResult location = _gateway.Run(s => HitLocator.Locate(s, hit, () => MailOf(hit)));
                 stopwatch.Stop();
-                if (location.Tier == HitLocationTier.Failed || location.Located == null)
+                if (location.EntryId == null)
                 {
                     // The remedy depends on WHY: a stale row for a folder that no longer
                     // exists cannot be fixed by re-running the search (it returns the same
@@ -6327,17 +6347,15 @@ namespace OutlookAI.Core.Services
                     throw new InvalidOperationException(LocateFailureAdvice.Describe(location.Error));
                 }
 
-                // The store the hit was just found in (question 243 (c)): its folder's own StoreID, read where the
-                // item was found. It used to be looked up again by the store's display name in the whole store
-                // list - a second walk, which one store that would not open was enough to fail, and which two
-                // stores of one name made a guess. Null when the folder would not say, and a later open then
-                // searches the stores for the item as it does for a bare EntryID.
-                string? storeId = string.IsNullOrEmpty(location.Located.StoreId) ? null : location.Located.StoreId;
+                // The store the hit was just found in (question 243 (c)). Null when Outlook would not say, and a later
+                // open then searches the stores for the item as it does for a bare EntryID.
+                string? storeId = string.IsNullOrEmpty(location.StoreId) ? null : location.StoreId;
 
-                cached.LocatedEntryId = location.Located.EntryId;
+                cached.LocatedEntryId = location.EntryId;
                 cached.LocatedStoreId = storeId;
                 cached.LocatedVia = location.Tier switch
                 {
+                    HitLocationTier.EntryId => "entryId",
                     HitLocationTier.UrlSegments => "urlSegments",
                     HitLocationTier.DelegateLeafName => "delegateLeafName",
                     _ => "itemPathDisplay",

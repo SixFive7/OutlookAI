@@ -557,7 +557,7 @@ namespace OutlookAI.Core.Services
         /// <summary>What to do instead, when this is no mail but a contact.</summary>
         public string? Advice { get; set; }
 
-        /// <summary>How the hit was located ("cached", "urlSegments", "itemPathDisplay", "directEntryId").</summary>
+        /// <summary>How the hit was located ("cached", "entryId", "urlSegments", "delegateLeafName", "itemPathDisplay", "directEntryId").</summary>
         public string? LocatedVia { get; set; }
 
         /// <summary>Locate cost for this call (0 when served from cache).</summary>

@@ -32,9 +32,8 @@ namespace OutlookAI.Core.Com
     /// <summary>Data snapshot of an opened item (COM-free once returned).</summary>
     public sealed class ComOpenResult
     {
-        public ComOpenResult(string entryId, string? subject, DateTime? receivedTime, int? itemClass, string? storeId = null)
+        public ComOpenResult(string entryId, string? subject, DateTime? receivedTime, int? itemClass)
         {
-            StoreId = storeId;
             EntryId = entryId;
             Subject = subject;
             ReceivedTime = receivedTime;
@@ -52,17 +51,6 @@ namespace OutlookAI.Core.Com
 
         /// <summary>OlObjectClass value (43 = olMail); null when unavailable.</summary>
         public int? ItemClass { get; }
-
-        /// <summary>
-        /// The StoreID of the store the item was found in - the folder's own <c>StoreID</c>, read where the item was
-        /// found - when the open located it in a folder; null otherwise or when it would not read. What a located
-        /// search hit is re-opened with (question 243 (c)): it used to be looked up again by the store's display name
-        /// in the whole store list, a walk one store that would not open was enough to fail.
-        /// </summary>
-        public string? StoreId { get; }
-
-        /// <summary>This result with <see cref="StoreId"/> set.</summary>
-        public ComOpenResult WithStoreId(string? storeId) => new ComOpenResult(EntryId, Subject, ReceivedTime, ItemClass, storeId);
     }
 
     /// <summary>One item captured by a store walk (COM-free once returned).</summary>
@@ -867,236 +855,6 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Narrow folder probe (v3.MD section 4 fallback mapping - on this machine's
-        /// cached Exchange stores it is THE hit-mapping path, see <see cref="HitLocator"/>):
-        /// walks the store's folder tree along <paramref name="folderPath"/>, then probes
-        /// the folder with a DASL subject restriction and (when given) a ReceivedTime
-        /// tolerance - an exact probe, not a scan. An empty subject falls back to a
-        /// bounded time-only enumeration (small folders only). Returns the first matching
-        /// item snapshot carrying the item's REAL EntryID.
-        /// <para>
-        /// EVERY FOLDER AT THE PATH, NOT ONLY THE FIRST (decided 2026-11-18, option (a) of the TODO item
-        /// stream A's finding opened). Two folders of one name can sit side by side - the Exchange guest
-        /// has two top-level <c>Conversation Action Settings</c> - and the index keeps one path for both,
-        /// while <c>Folders[name]</c> answers with the first. So when the folder the name walk reaches does
-        /// not hold the item, or the walk finds no folder of a name, every other folder at that path is
-        /// probed too (<see cref="FolderPathCandidates"/>), reading each child's own name - which also
-        /// reaches a folder whose name holds <c>/</c> (Q99). An ordinary hit pays nothing for it: the
-        /// namesakes are looked for only after the first folder failed.
-        /// </para>
-        /// </summary>
-        public ComOpenResult? TryResolveByPath(
-            string storeDisplayName,
-            IReadOnlyList<string> folderPath,
-            string itemSubject,
-            DateTime? indexReceivedUtc,
-            out string? error,
-            int toleranceSeconds = 120)
-        {
-            EnsureNotDisposed();
-            if (string.IsNullOrWhiteSpace(storeDisplayName))
-            {
-                throw new ArgumentException("Store display name must not be blank.", nameof(storeDisplayName));
-            }
-
-            if (folderPath == null)
-            {
-                throw new ArgumentNullException(nameof(folderPath));
-            }
-
-            if (itemSubject == null)
-            {
-                throw new ArgumentNullException(nameof(itemSubject));
-            }
-
-            string? capturedError = null;
-            ComOpenResult? result = _runner.Run<ComOpenResult?>(() =>
-            {
-                object? first = null;
-                string? firstEntryId = null;
-                string? reason;
-                try
-                {
-                    first = WalkToFolder(storeDisplayName, folderPath, out string? walkError);
-                    if (first == null)
-                    {
-                        reason = walkError;
-                    }
-                    else
-                    {
-                        ComOpenResult? found = ProbeFolderForItem(first, itemSubject, indexReceivedUtc, toleranceSeconds, out reason);
-                        if (found != null)
-                        {
-                            return WithStoreOf(found, first);
-                        }
-
-                        firstEntryId = TryReadFolderEntryId(first);
-                    }
-                }
-                catch (Exception ex) when (IsRefusal(ex))
-                {
-                    reason = DescribeComFailure(ex);
-                }
-                finally
-                {
-                    Release(first);
-                }
-
-                if (MayTryNamesakes(folderPath, reason))
-                {
-                    ComOpenResult? viaNamesake = TryResolveInNamesakes(
-                        storeDisplayName, folderPath, firstEntryId, itemSubject, indexReceivedUtc, toleranceSeconds, ref reason);
-                    if (viaNamesake != null)
-                    {
-                        return viaNamesake;
-                    }
-                }
-
-                capturedError = reason;
-                return null;
-            });
-
-            error = capturedError;
-            return result;
-        }
-
-        /// <summary>
-        /// STA-side: <paramref name="found"/> with the StoreID of <paramref name="folder"/>, the folder it was found in
-        /// (question 243 (c)). Read-only; releases nothing.
-        /// </summary>
-        private static ComOpenResult WithStoreOf(ComOpenResult found, object folder)
-        {
-            return found.WithStoreId(TryGetString(() => (string?)((dynamic)folder).StoreID));
-        }
-
-        /// <summary>
-        /// Whether the other folders at a path are worth probing after the first one failed with
-        /// <paramref name="reason"/>: when it held no such item, could not be probed, or no folder of a
-        /// name was found - never for the store root (an empty path has no namesake), and never when the
-        /// store or its root is out of reach or the hit gives nothing to probe with, which no other folder
-        /// can change. Pure.
-        /// </summary>
-        internal static bool MayTryNamesakes(IReadOnlyList<string> folderPath, string? reason)
-        {
-            if (folderPath == null || folderPath.Count == 0 || reason == null)
-            {
-                return false;
-            }
-
-            switch (reason)
-            {
-                case "FolderNotFound":
-                case "NoSubjectTimeMatch":
-                case "NoTimeOnlyMatch":
-                case "FolderTooLargeForTimeOnlyProbe":
-                    return true;
-                default:
-                    return reason.StartsWith("COMException", StringComparison.Ordinal) || reason.EndsWith("Exception", StringComparison.Ordinal);
-            }
-        }
-
-        /// <summary>
-        /// STA-side: probes every folder at <paramref name="folderPath"/> but the one already probed
-        /// (<paramref name="alreadyProbedEntryId"/>) for the item, and returns the first that holds it.
-        /// Leaves <paramref name="reason"/> as the most informative failure
-        /// (<see cref="HitLocator.MoreInformative"/>): "a folder of that name exists and the item is not in
-        /// it" beats "no folder of that name", which it answers only when it read every folder on the way
-        /// (<see cref="HitLocator.FoldersNotAllRead"/>). A walk that fails as a whole keeps the first folder's answer.
-        /// Every folder it opened is released.
-        /// </summary>
-        private ComOpenResult? TryResolveInNamesakes(
-            string storeDisplayName,
-            IReadOnlyList<string> folderPath,
-            string? alreadyProbedEntryId,
-            string itemSubject,
-            DateTime? indexReceivedUtc,
-            int toleranceSeconds,
-            ref string? reason)
-        {
-            dynamic? store = FindStoreByDisplayName(storeDisplayName);
-            if (store == null)
-            {
-                return null;
-            }
-
-            object? root = null;
-            IReadOnlyList<object> candidates = Array.Empty<object>();
-            bool allRead = true;
-            IReadOnlyList<(string? Name, object Folder)> ChildrenOf(object folder)
-            {
-                IReadOnlyList<(string? Name, object Folder)> children = ReadChildFolders(folder, out bool every);
-                allRead &= every;
-                return children;
-            }
-
-            try
-            {
-                try
-                {
-                    root = store.GetRootFolder();
-                }
-                finally
-                {
-                    Release(store);
-                }
-
-                if (root == null)
-                {
-                    return null;
-                }
-
-                candidates = FolderPathCandidates.FindAll<object>(root, folderPath, ChildrenOf, Release);
-                foreach (object candidate in candidates)
-                {
-                    if (alreadyProbedEntryId != null
-                        && string.Equals(TryReadFolderEntryId(candidate), alreadyProbedEntryId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    ComOpenResult? found;
-                    string? probeError;
-                    try
-                    {
-                        found = ProbeFolderForItem(candidate, itemSubject, indexReceivedUtc, toleranceSeconds, out probeError);
-                    }
-                    catch (Exception ex) when (IsRefusal(ex))
-                    {
-                        found = null;
-                        probeError = DescribeComFailure(ex);
-                    }
-
-                    if (found != null)
-                    {
-                        return WithStoreOf(found, candidate);
-                    }
-
-                    reason = HitLocator.MoreInformative(reason, probeError);
-                }
-
-                if (!allRead && string.Equals(reason, "FolderNotFound", StringComparison.Ordinal))
-                {
-                    reason = HitLocator.FoldersNotAllRead;
-                }
-
-                return null;
-            }
-            catch (Exception ex) when (IsRefusal(ex))
-            {
-                return null;
-            }
-            finally
-            {
-                foreach (object candidate in candidates)
-                {
-                    Release(candidate);
-                }
-
-                Release(root);
-            }
-        }
-
-        /// <summary>
         /// STA-side: a folder's children with their own names - every child the collection hands out, a
         /// name that would not read as null. The CALLER owns every folder returned. <paramref name="allRead"/> is false when a
         /// child did not open, its name did not read, or the children did not enumerate: then a name that is not among them
@@ -1150,150 +908,14 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: the probe of ONE folder for the item an index hit names - subject and received time
-        /// in three tiers, or a bounded time-only enumeration for an item with no subject. The folder stays
-        /// the caller's: nothing here releases it. Null with a content-free reason when the item is not
-        /// there; a COM failure of the probe itself propagates for the caller to report.
-        /// </summary>
-        private ComOpenResult? ProbeFolderForItem(
-            object folderObject, string itemSubject, DateTime? indexReceivedUtc, int toleranceSeconds, out string? reason)
-        {
-            reason = null;
-            object? items = null;
-            object? restricted = null;
-            try
-            {
-                dynamic folder = folderObject;
-
-                if (itemSubject.Length == 0)
-                {
-                    // No subject to restrict on: bounded time-only enumeration,
-                    // acceptable only for small folders (e.g. the tiny test-hub store).
-                    if (!indexReceivedUtc.HasValue)
-                    {
-                        reason = "EmptySubjectAndNoReceivedTime";
-                        return null;
-                    }
-
-                    items = folder.Items;
-                    dynamic itemCollection = (dynamic)items!;
-                    int total = itemCollection.Count;
-                    if (total > TimeOnlyProbeMaxFolderItems)
-                    {
-                        reason = "FolderTooLargeForTimeOnlyProbe";
-                        return null;
-                    }
-
-                    ClosestByTime<ComOpenResult> nearestUntitled = new ClosestByTime<ComOpenResult>(toleranceSeconds);
-                    for (int i = 1; i <= total; i++)
-                    {
-                        object? candidate = null;
-                        try
-                        {
-                            candidate = itemCollection[i];
-                            ComOpenResult snapshot = Snapshot(candidate);
-                            if ((snapshot.Subject == null || snapshot.Subject.Length == 0)
-                                && nearestUntitled.Offer(snapshot, HitLocator.SecondsApart(IndexTimeOf(candidate!, snapshot), indexReceivedUtc.Value)))
-                            {
-                                break;
-                            }
-                        }
-                        finally
-                        {
-                            Release(candidate);
-                        }
-                    }
-
-                    if (nearestUntitled.Best != null)
-                    {
-                        return nearestUntitled.Best;
-                    }
-
-                    reason = "NoTimeOnlyMatch";
-                    return null;
-                }
-
-                string subjectClause = "\"urn:schemas:httpmail:subject\" = '" + EscapeDaslValue(itemSubject) + "'";
-
-                // Tier A (Phase-2 narrowing, v3.MD section 0.8 Phase-1 guidance):
-                // Folder.GetTable with subject + received-time window - lightweight
-                // rows, no item RCWs until the final open. DASL date literals are UTC
-                // and year-first (DaslDateLiteral - Outlook parses them in the machine
-                // locale, so a month-first literal silently swaps day and month).
-                if (indexReceivedUtc.HasValue)
-                {
-                    string windowed = "@SQL=(" + subjectClause + ") AND (\"urn:schemas:httpmail:datereceived\" >= '"
-                        + DaslDateLiteral.FormatUtc(indexReceivedUtc.Value.AddSeconds(-toleranceSeconds - 5)) + "' AND \"urn:schemas:httpmail:datereceived\" <= '"
-                        + DaslDateLiteral.FormatUtc(indexReceivedUtc.Value.AddSeconds(toleranceSeconds + 5)) + "')";
-                    ComOpenResult? viaWindow = TryProbeViaGetTable(folder, windowed, indexReceivedUtc, toleranceSeconds);
-                    if (viaWindow != null)
-                    {
-                        return viaWindow;
-                    }
-                }
-
-                // Tier B: GetTable, subject-only.
-                ComOpenResult? viaSubject = TryProbeViaGetTable(folder, "@SQL=" + subjectClause, indexReceivedUtc, toleranceSeconds);
-                if (viaSubject != null)
-                {
-                    return viaSubject;
-                }
-
-                // Tier C: legacy Items.Restrict (Phase-1 behavior) - correctness net
-                // in case GetTable misbehaves on a folder type.
-                items = folder.Items;
-                dynamic legacyItems = (dynamic)items!;
-                restricted = legacyItems.Restrict("@SQL=" + subjectClause);
-                dynamic restrictedItems = restricted!;
-                int count = restrictedItems.Count;
-                ClosestByTime<ComOpenResult> nearest = new ClosestByTime<ComOpenResult>(toleranceSeconds);
-                for (int i = 1; i <= count && i <= GetTableProbeMaxRows; i++)
-                {
-                    object? candidate = null;
-                    try
-                    {
-                        candidate = restrictedItems[i];
-                        ComOpenResult snapshot = Snapshot(candidate);
-                        if (!indexReceivedUtc.HasValue)
-                        {
-                            return snapshot;
-                        }
-
-                        if (nearest.Offer(snapshot, HitLocator.SecondsApart(IndexTimeOf(candidate!, snapshot), indexReceivedUtc.Value)))
-                        {
-                            break;
-                        }
-                    }
-                    finally
-                    {
-                        Release(candidate);
-                    }
-                }
-
-                if (nearest.Best != null)
-                {
-                    return nearest.Best;
-                }
-
-                reason = "NoSubjectTimeMatch";
-                return null;
-            }
-            finally
-            {
-                Release(restricted);
-                Release(items);
-            }
-        }
-
-        /// <summary>
         /// STA-side folder resolution: walks a store's folder tree along the given
         /// store-relative path segments. Returns the folder RCW (CALLER must Release) or
         /// null with a content-free error. An empty path returns the store root folder.
         /// </summary>
-        private object? WalkToFolder(string storeDisplayName, IReadOnlyList<string> folderPath, out string? error)
+        private object? WalkToFolder(string storeDisplayName, IReadOnlyList<string> folderPath, out string? error, string? storeEntryId = null)
         {
             error = null;
-            dynamic? store = FindStoreByDisplayName(storeDisplayName);
+            dynamic? store = FindStore(storeDisplayName, storeEntryId);
             if (store == null)
             {
                 error = "StoreNotFound";
@@ -2177,27 +1799,6 @@ namespace OutlookAI.Core.Com
         /// counts every folder that is opened (<see cref="ScopedSweepBound"/>).
         /// </summary>
         public const int MaxScopedSweepFolders = 40;
-
-        /// <summary>
-        /// Items a folder may hold before the SUBJECTLESS locate probe refuses it. That probe
-        /// has no subject to <c>Restrict</c> on, so it can only walk the folder item by item
-        /// and compare each ReceivedTime - a linear COM enumeration whose cost is the folder's
-        /// whole size. The cap is what keeps "we could not identify this hit" cheap instead of
-        /// turning it into a full scan of an Inbox: over it, the probe reports
-        /// <c>FolderTooLargeForTimeOnlyProbe</c> and the caller degrades to not locating the
-        /// item. Sized for the small folders a subjectless item realistically turns up in (the
-        /// test hub store); no measurement behind the exact figure.
-        /// </summary>
-        public const int TimeOnlyProbeMaxFolderItems = 1000;
-
-        /// <summary>
-        /// Table rows the <c>GetTable</c> locate fallback reads before giving up. The DASL
-        /// filter has already narrowed the table to candidates, so a match is expected within
-        /// the first handful of rows; this bounds the pathological case where the filter
-        /// matches most of a large folder, since every row costs a COM round trip and an item
-        /// open. Running out of rows returns "not found", which every caller already handles.
-        /// </summary>
-        public const int GetTableProbeMaxRows = 500;
 
         /// <summary>
         /// Longest body a single swept item may carry across the COM-host pipe. Anything past
@@ -8990,19 +8591,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private static DateTime? MomentOf(object item, string property, Func<DateTime> onTheClock)
         {
-            object? accessor = null;
-            try
-            {
-                return ComDateValue.FromTableValue(TryGetDateTime(() =>
-                {
-                    accessor = ((dynamic)item).PropertyAccessor;
-                    return (DateTime)((dynamic)accessor!).GetProperty(property);
-                })) ?? ComDateValue.FromItemValue(TryGetDateTime(onTheClock));
-            }
-            finally
-            {
-                Release(accessor);
-            }
+            return ComDateValue.FromTableValue(TryGetProperty(item, property)) ?? ComDateValue.FromItemValue(TryGetDateTime(onTheClock));
         }
 
         internal static ComItemDetail SnapshotDetail(object itemObject, bool includeHeaders, bool includeBody, bool includeHtml = false)
@@ -9235,93 +8824,6 @@ namespace OutlookAI.Core.Com
         private static object? TryGetProperty(object owner, string schemaName)
         {
             return ComObjects.TryRead(() => ComObjects.GetProperty(owner, schemaName), out object? value) ? value : null;
-        }
-
-        private ComOpenResult? TryProbeViaGetTable(dynamic folder, string daslFilter, DateTime? indexReceivedUtc, int toleranceSeconds)
-        {
-            object? table = null;
-            object? storeObject = null;
-            try
-            {
-                string? storeId = null;
-                try
-                {
-                    storeObject = folder.Store;
-                    if (storeObject != null)
-                    {
-                        storeId = (string)((dynamic)storeObject).StoreID;
-                    }
-                }
-                catch (Exception ex) when (IsRefusal(ex))
-                {
-                }
-
-                table = folder.GetTable(daslFilter);
-                dynamic t = (dynamic)table!;
-                int entryIdIndex = FindTableColumn(t, "EntryID");
-                if (entryIdIndex < 0)
-                {
-                    return null;
-                }
-
-                int scanned = 0;
-                ClosestByTime<ComOpenResult> nearest = new ClosestByTime<ComOpenResult>(toleranceSeconds);
-                while (!(bool)t.EndOfTable && scanned < GetTableProbeMaxRows)
-                {
-                    scanned++;
-                    object? row = null;
-                    object? itemObject = null;
-                    try
-                    {
-                        row = t.GetNextRow();
-                        object[] values = (object[])((dynamic)row!).GetValues();
-                        if (entryIdIndex >= values.Length || values[entryIdIndex] is not string entryId || entryId.Length == 0)
-                        {
-                            continue;
-                        }
-
-                        try
-                        {
-                            itemObject = OpenItem(entryId, storeId);
-                        }
-                        catch (Exception ex) when (IsRefusal(ex))
-                        {
-                            continue;
-                        }
-
-                        ComOpenResult snapshot = Snapshot(itemObject);
-                        if (!indexReceivedUtc.HasValue)
-                        {
-                            return snapshot;
-                        }
-
-                        // The NEAREST within the tolerance, not the first: items of one subject made in one
-                        // batch sit tenths of a second apart (measured on the Exchange guest, 2026-11-18).
-                        if (nearest.Offer(snapshot, HitLocator.SecondsApart(IndexTimeOf(itemObject!, snapshot), indexReceivedUtc.Value)))
-                        {
-                            break;
-                        }
-                    }
-                    finally
-                    {
-                        Release(itemObject);
-                        Release(row);
-                    }
-                }
-
-                return nearest.Best;
-            }
-            catch (Exception ex) when (IsRefusal(ex))
-            {
-                // GetTable unsupported / filter rejected here (late-bound COM maps
-                // E_INVALIDARG to ArgumentException) - the caller falls back.
-                return null;
-            }
-            finally
-            {
-                Release(table);
-                Release(storeObject);
-            }
         }
 
         /// <summary>
@@ -9897,31 +9399,9 @@ namespace OutlookAI.Core.Com
             dynamic item = itemObject;
             string entryId = (string)item.EntryID;
             string? subject = TryGetString(() => (string?)item.Subject);
-            DateTime? received = TryGetDateTime(() => (DateTime)item.ReceivedTime);
+            DateTime? received = ReceivedUtc(itemObject);
             int? itemClass = ComObjects.TryGetValue(() => (int)item.Class);
             return new ComOpenResult(entryId, subject, received, itemClass);
-        }
-
-        /// <summary>
-        /// Compares a COM ReceivedTime (local wall time) against an index UTC timestamp,
-        /// accepting both the UTC interpretation and the raw-local interpretation within
-        /// the tolerance (the live tests record which interpretation actually holds).
-        /// </summary>
-        public static bool ReceivedTimeMatches(DateTime? comReceivedLocal, DateTime indexUtc, int toleranceSeconds)
-        {
-            double? apart = HitLocator.SecondsApart(comReceivedLocal, indexUtc);
-            return apart.HasValue && apart.Value <= toleranceSeconds;
-        }
-
-        /// <summary>
-        /// STA-side: the time an item is matched on against its index row (<see cref="HitLocator.IndexTimeOf"/>) -
-        /// its ReceivedTime from <paramref name="snapshot"/>, else its CreationTime, read only then.
-        /// </summary>
-        private static DateTime? IndexTimeOf(object itemObject, ComOpenResult snapshot)
-        {
-            return HitLocator.IndexTimeOf(
-                snapshot.ReceivedTime,
-                snapshot.ReceivedTime.HasValue ? null : TryGetDateTime(() => (DateTime)((dynamic)itemObject).CreationTime));
         }
 
         /// <summary>

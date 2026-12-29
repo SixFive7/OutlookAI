@@ -184,10 +184,10 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>Whether a mail and an index entry have the same subject, as far as Outlook's table gives one.</summary>
-        internal static bool SameSubject(string? subject, IndexFolderRow entry)
-        {
-            return string.Equals(TextKey(subject), TextKey(entry.Subject), StringComparison.Ordinal);
-        }
+        internal static bool SameSubject(string? subject, IndexFolderRow entry) => SameSubject(subject, entry.Subject);
+
+        /// <summary>The same for a subject from Outlook's table and one from the index.</summary>
+        internal static bool SameSubject(string? inTable, string? inIndex) => string.Equals(TextKey(inTable), TextKey(inIndex), StringComparison.Ordinal);
 
         private static long SecondOf(DateTime? moment)
         {

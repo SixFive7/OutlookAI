@@ -23,6 +23,7 @@ namespace OutlookAI.Core.Com
         private const string DeliveryTimeColumn = "http://schemas.microsoft.com/mapi/proptag/0x0E060040";
         private const string SubmitTimeProperty = "http://schemas.microsoft.com/mapi/proptag/0x00390040"; // PR_CLIENT_SUBMIT_TIME
         private const string MessageSizeColumn = "http://schemas.microsoft.com/mapi/proptag/0x0E080003";
+        private const string CreationTimeColumn = "http://schemas.microsoft.com/mapi/proptag/0x30070040";
         private const string LastChangeColumn = "http://schemas.microsoft.com/mapi/proptag/0x30080040";
 
         /// <inheritdoc />
