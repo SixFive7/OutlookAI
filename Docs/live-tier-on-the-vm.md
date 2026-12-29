@@ -7192,9 +7192,8 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
    signatures to the mailbox are set (section 4.4a, R3). The settings are `machineProfile` `ExchangeGuest`: every write is
    refused in both mailboxes, and both are counted before and after.
    The run takes the six `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
-   mail, a reply and a forward there, HTML and plain text, and one reply in which the other test signature is picked from
-   Outlook's own Signature menu, each window closed unsaved within seconds - Outlook saves an open one by itself after
-   three minutes. Its control is a new mail of the real mailbox's account, which must hold that account's own default.
+   mail, a reply and a forward there, HTML and plain text, each window closed unsaved within seconds - Outlook saves an
+   open one by itself after three minutes. Its control is a new mail of the real mailbox's account, which must hold that account's own default.
    The VM rests on the second profile, so that the same run can be repeated after a change.
 3. **The way back.** The checkpoint restores the first profile, the signature folder and Outlook's settings, and that run
    sweeps the eight mails by the first run's marker. The runner refuses an ordinary run on the second profile that does
@@ -7215,9 +7214,13 @@ So Outlook looks at the account and not at the mailbox: whoever answers from a s
 Outlook names the account in `MailItem.SendUsingAccount` as soon as `Reply()` or `Forward()` returns, before any window is
 open, and `OutlookComSession.SignatureAccountOf` goes by that where no account delivers to the mailbox (Q203 (d)). Until
 then `reply_draft` and `forward_draft` put none in there. The test holds the two together: for each reply and forward it
-writes what `SignatureSelector` decides (`DECIDED`) beside what Outlook put in (`MEASURED`), and fails when they differ.
-What a signature chosen by hand gives there was not read: Outlook said in every window that its Signature button was open
-(enabled and visible), but in that narrow window the button stood behind "More Commands", where the test did not look yet.
+writes what `SignatureSelector` decides (`DECIDED`) beside what Outlook put in (`MEASURED`), and fails when they differ;
+`20261229-100445-exchange-2eb5cc0cbb8f`, the same run with that change, had them equal, 5 of 5, and passed 7 of 7.
+
+Choosing another signature by hand there was not measured. Outlook said in every window that its Signature button was
+enabled and visible, but the compose window's one-line ribbon kept it behind "More Commands", and UI Automation did not
+reach it there, with those buttons opened either. Nothing OutlookAI does hangs on it: a signature somebody names goes in
+(Q203 (a)).
 
 **The top folder of a mailbox Outlook does not cache** (section 4.9's open question) is read between 2 and 3, by hand
 under a lease (`host/Set-TestbedLease.ps1`), on the second profile: Outlook closed by `host/Restart-Guest.ps1 -Execute`,

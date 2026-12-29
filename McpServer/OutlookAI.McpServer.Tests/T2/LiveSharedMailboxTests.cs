@@ -96,8 +96,8 @@ public sealed class LiveSharedMailboxTests
 
     /// <summary>
     /// What Outlook puts in a new mail, a reply and a forward of somebody else's mailbox: which signature, from which account
-    /// and for whom, whether the Signature button is open, and what choosing a signature there by hand gives. A new mail of
-    /// the user's own account is the control: it must carry that account's own default, or the defaults were not in force and
+    /// and for whom, and whether the Signature button is open; and for each reply and forward that OutlookAI decides on the
+    /// same signature. A new mail of the user's own account is the control: it must carry that account's own default, or the defaults were not in force and
     /// the rest says nothing. Every window is closed unsaved, seconds after it opened - long before Outlook saves an open one
     /// by itself - and the Drafts of both mailboxes and the tagged items are counted before and after.
     /// </summary>
@@ -126,10 +126,10 @@ public sealed class LiveSharedMailboxTests
 
         List<string> unread = new();
         List<string> otherwise = new();
-        string Read(string what, string store, string? account, OutlookComposeKind kind, string? source, string? byHand = null)
+        string Read(string what, string store, string? account, OutlookComposeKind kind, string? source)
         {
             OutlookOwnSignatureReading reading = LiveOutlookTestMailer.ReadOutlookOwnSignature(
-                store, account, kind, source, source == null ? unsaved : marker, byHand);
+                store, account, kind, source, source == null ? unsaved : marker);
             string inserted = LiveSignatureSettingsStep.Classify(reading.SignatureRegionText, reading.DocumentText, candidates);
             _output.WriteLine($"MEASURED {what}: Outlook inserted {Role(inserted, ownNew, ownReply)}; signature region {(reading.SignatureRegionFound ? "there" : "not there")}; "
                 + $"sends from {Who(reading.SendingAccount, shared)}, on behalf of {Who(reading.OnBehalfOf, shared)}; "
@@ -151,16 +151,6 @@ public sealed class LiveSharedMailboxTests
                 }
             }
 
-            if (byHand != null)
-            {
-                string after = reading.ByHand == null
-                    ? "not tried"
-                    : reading.ByHand.NotChosen ?? "chosen, and then the mail holds "
-                        + Role(LiveSignatureSettingsStep.Classify(reading.ByHand.SignatureRegionText, reading.ByHand.DocumentText, candidates), ownNew, ownReply)
-                        + (reading.ByHand.SignatureRegionFound ? " in the signature region" : ", no signature region");
-                _output.WriteLine($"MEASURED {what}, '{byHand}' by hand: {after}");
-            }
-
             return inserted;
         }
 
@@ -170,7 +160,6 @@ public sealed class LiveSharedMailboxTests
         Read("a forward of an HTML mail there", shared, null, OutlookComposeKind.Forward, htmlId);
         Read("a reply to a plain-text mail there", shared, null, OutlookComposeKind.Reply, plainId);
         Read("a forward of a plain-text mail there", shared, null, OutlookComposeKind.Forward, plainId);
-        Read("a reply to an HTML mail there", shared, null, OutlookComposeKind.Reply, htmlId, byHand: ownNew);
 
         Counts now = Count(shared, marker);
         _output.WriteLine("after:  " + now);

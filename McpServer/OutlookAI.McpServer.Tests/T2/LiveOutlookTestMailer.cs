@@ -4481,9 +4481,7 @@ public static partial class LiveOutlookTestMailer
     /// from it: the <c>_MailAutoSig</c> region Outlook filled and the document's text, for the caller to tell which
     /// signature went in; whether the compose ribbon's Signature button (<see cref="SignatureMenuControl"/>) is
     /// enabled and visible; the account the item sends from and whom it is sent for; and Word's <c>EmailSignature</c> view.
-    /// With no <paramref name="accountSmtpAddress"/> a new mail keeps the account Outlook gives it. With
-    /// <paramref name="chooseByHand"/> the window is then shown and that test signature chosen from its Signature button's
-    /// menu, as a person does (<see cref="OutlookSignatureMenu"/>), and the region and the text are read again.
+    /// With no <paramref name="accountSmtpAddress"/> a new mail keeps the account Outlook gives it.
     /// <para>
     /// NOTHING IS SAVED: the subject carries the test tag and this run's marker (S3), the item is never saved, and its
     /// inspector is closed DISCARDING. But an inspector opened on a creator's object, and closed, is the shape that
@@ -4493,8 +4491,7 @@ public static partial class LiveOutlookTestMailer
     /// </para>
     /// </summary>
     public static OutlookOwnSignatureReading ReadOutlookOwnSignature(
-        string storeDisplayName, string? accountSmtpAddress, OutlookComposeKind kind, string? sourceEntryIdHex, string uniqueMarker,
-        string? chooseByHand = null)
+        string storeDisplayName, string? accountSmtpAddress, OutlookComposeKind kind, string? sourceEntryIdHex, string uniqueMarker)
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
@@ -4593,19 +4590,9 @@ public static partial class LiveOutlookTestMailer
                 (bool? enabled, string? enabledError) = TryMso(() => (bool)((dynamic)commandBars!).GetEnabledMso(SignatureMenuControl));
                 (bool? visible, string? visibleError) = TryMso(() => (bool)((dynamic)commandBars!).GetVisibleMso(SignatureMenuControl));
                 OutlookSignatureEngineView engine = ReadSignatureEngineOf(document);
-                OutlookSignatureByHand? byHand = null;
-                if (chooseByHand != null)
-                {
-                    ((dynamic)inspector!).Display(false);
-                    string? notChosen = OutlookSignatureMenu.Choose(new IntPtr(ComposeSurface.TryGetWindowHandle(inspector)), chooseByHand);
-                    PumpedStaRunner.PumpedWait(1500);
-                    (bool Found, string? Region, string? Text) after = ReadSignatureRegion(document);
-                    byHand = new OutlookSignatureByHand(chooseByHand, notChosen, after.Found, after.Region, after.Text);
-                }
-
                 return new OutlookOwnSignatureReading(
                     kind, sendingAccount, regionFound, regionText, documentText, enabled, visible, enabledError ?? visibleError,
-                    engine, null, editorAttempts, onBehalfOf, byHand);
+                    engine, null, editorAttempts, onBehalfOf);
             }
             catch (Exception ex) when (ex is COMException or RuntimeBinderException or InvalidCastException)
             {
@@ -5682,16 +5669,10 @@ public enum OutlookComposeKind
 }
 
 /// <summary>
-/// A signature chosen by hand from a compose window's Signature button (<see cref="OutlookSignatureMenu"/>): which, why it
-/// was not chosen or null, and the signature region and the text read afterwards.
-/// </summary>
-public sealed record OutlookSignatureByHand(string Name, string? NotChosen, bool SignatureRegionFound, string? SignatureRegionText, string? DocumentText);
-
-/// <summary>
 /// What Outlook itself put in a compose window it was given to fill (<see cref="LiveOutlookTestMailer.ReadOutlookOwnSignature"/>):
 /// its signature region and text, the account the item sends from, the Signature button's state - null where it could
-/// not be read, with <see cref="SignatureMenuError"/> saying why - and Word's signature engine; whom the item is sent for
-/// (<c>SentOnBehalfOfName</c>), and what choosing a signature by hand gave, when that was asked for.
+/// not be read, with <see cref="SignatureMenuError"/> saying why - and Word's signature engine; and whom the item is sent
+/// for (<c>SentOnBehalfOfName</c>).
 /// </summary>
 public sealed record OutlookOwnSignatureReading(
     OutlookComposeKind Kind,
@@ -5705,8 +5686,7 @@ public sealed record OutlookOwnSignatureReading(
     OutlookSignatureEngineView Engine,
     string? Error,
     int EditorAttempts = 0,
-    string? OnBehalfOf = null,
-    OutlookSignatureByHand? ByHand = null)
+    string? OnBehalfOf = null)
 {
     /// <summary>A reading that could not be taken, and why.</summary>
     public static OutlookOwnSignatureReading Failed(OutlookComposeKind kind, string? sendingAccount, string error)

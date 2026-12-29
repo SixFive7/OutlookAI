@@ -5,8 +5,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The rules of the Exchange VM's shared-mailbox session (<see cref="LiveSharedMailboxTests"/>): whose items may outlive
-/// their run (<see cref="LiveKeptItems"/>), and which signature may be chosen from a compose window by hand
-/// (<see cref="OutlookSignatureMenu"/>).
+/// their run (<see cref="LiveKeptItems"/>), and what the host's scripts share with the tests.
 /// </summary>
 public sealed class LiveSharedMailboxSessionTests
 {
@@ -59,23 +58,5 @@ public sealed class LiveSharedMailboxSessionTests
             StringComparison.Ordinal);
 
         static string Host(string name) => File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Testbed", "host", name));
-    }
-
-    [Fact]
-    public void OnlyATestSignature_IsChosenByHand()
-    {
-        string script = OutlookSignatureMenu.ScriptFor(new IntPtr(0x1234), "OutlookAI-McpTest-Q156-Own-New");
-        Assert.Contains("[IntPtr]4660)", script, StringComparison.Ordinal);
-        Assert.Contains("'OutlookAI-McpTest-Q156-Own-New'", script, StringComparison.Ordinal);
-        Assert.DoesNotContain("{WINDOW}", script, StringComparison.Ordinal);
-        Assert.DoesNotContain("{NAME}", script, StringComparison.Ordinal);
-        Assert.DoesNotContain("{PICKED}", script, StringComparison.Ordinal);
-
-        foreach (string refused in new[] { "My signature", "OutlookAI-McpTest-", "OutlookAI-McpTest-a'; Remove-Item x; '", "OutlookAI-McpTest-a\n" })
-        {
-            Assert.Throws<ArgumentException>(() => OutlookSignatureMenu.ScriptFor(new IntPtr(1), refused));
-        }
-
-        Assert.Throws<ArgumentException>(() => OutlookSignatureMenu.ScriptFor(IntPtr.Zero, "OutlookAI-McpTest-a"));
     }
 }
