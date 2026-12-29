@@ -102,8 +102,10 @@ public sealed class LiveAccountCachedModeTests
             throw new InvalidOperationException("Measure-OfflineWindow.ps1 did not end within 4 minutes");
         }
 
+        // All of it, because a dialog that could not be read is told there: what it held, and its picture in base64.
+        _output.WriteLine(output + errors);
         string Between(string start) => output.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.StartsWith(start, StringComparison.Ordinal))?
-            .TrimEnd('\'').Split('\'').Last() ?? "not read: " + output + errors;
+            .TrimEnd('\'').Split('\'').Last() ?? "not read, see the output";
         return Between("READ: slider position") + ", shared folders " + Between("READ: 'Download shared folders' is ");
     }
 }
