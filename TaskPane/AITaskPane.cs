@@ -1801,6 +1801,22 @@ namespace OutlookAI.TaskPane
             btnStop.Enabled = _stop != null && !_stop.IsCancellationRequested;
         }
 
+        private const int WM_MOUSEACTIVATE = 0x0021;
+        private static readonly IntPtr MA_ACTIVATE = (IntPtr)1;
+        private static readonly IntPtr MA_ACTIVATEANDEAT = (IntPtr)2;
+
+        /// <summary>
+        /// Lets the click through with which a person comes to the pane from another program. Office answers for the pane that
+        /// such a click only brings the window to the front, so the button that was clicked did nothing (measured
+        /// 2026-12-29). Every control in the pane is asked through this one.
+        /// </summary>
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == WM_MOUSEACTIVATE && m.Result == MA_ACTIVATEANDEAT)
+                m.Result = MA_ACTIVATE;
+        }
+
         private void SetInputEnabled(Control parent, bool enabled)
         {
             foreach (Control ctrl in parent.Controls)

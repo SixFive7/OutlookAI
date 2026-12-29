@@ -4,10 +4,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// What a person who works with a screen reader or with the keyboard alone gets of the task pane. That a message really
-/// reaches such a program is the live pane test's to show; this holds what in the source it rests on.
+/// What a screen reader, the keyboard and the mouse get of the task pane. That it works in Outlook is the live pane test's
+/// to show; this holds what in the source it rests on.
 /// </summary>
-public sealed class PaneScreenReaderTests
+public sealed class PaneAccessTests
 {
     private const string PaneFile = "TaskPane/AITaskPane.cs";
 
@@ -40,6 +40,22 @@ public sealed class PaneScreenReaderTests
 
         Assert.Contains("new[] { \"\", \".2\", \".3\" }", first, StringComparison.Ordinal);
         Assert.Contains("AppContext.SetSwitch(\"Switch.UseLegacyAccessibilityFeatures\" + improvements, false);", first, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A click on the pane while another program is in front: Office answers 2, "bring the window to the front and drop the
+    /// click", and the pane makes that 1, which keeps the click.
+    /// </summary>
+    [Fact]
+    public void AClickFromAnotherProgram_IsLetThrough_AfterOfficeHasAnswered()
+    {
+        string code = SourceText.CodeOnly(string.Join("\n", Pane));
+        Assert.Contains("WM_MOUSEACTIVATE = 0x0021;", code, StringComparison.Ordinal);
+        Assert.Contains("MA_ACTIVATE = (IntPtr)1;", code, StringComparison.Ordinal);
+        Assert.Contains("MA_ACTIVATEANDEAT = (IntPtr)2;", code, StringComparison.Ordinal);
+        Assert.Matches(
+            @"base\.WndProc\(ref m\);\s*if \(m\.Msg == WM_MOUSEACTIVATE && m\.Result == MA_ACTIVATEANDEAT\)\s*m\.Result = MA_ACTIVATE;",
+            SourceText.CodeOnly(SourceText.MemberBody(Pane, "protected override void WndProc(", "        ", PaneFile)));
     }
 
     /// <summary>
