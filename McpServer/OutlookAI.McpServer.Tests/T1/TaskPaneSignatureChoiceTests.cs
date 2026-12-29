@@ -150,11 +150,12 @@ public sealed class TaskPaneSignatureChoiceTests
     public void SelectTheBestSignature_AsksBeforeItReplacesAPersonsOwnWords()
     {
         // Until 2026-12-28 the button replaced the whole region, and with it a paragraph typed in front of the signature.
-        // It is asked before the request, and again of a region that changed while the AI chose.
+        // It is asked before the request, with nothing but a refusal before it, and again of a region that changed while
+        // the AI chose.
         string source = PaneSource();
         string pressed = MethodText(source, "ProcessSelectSignature");
 
-        Assert.Matches(@"region = ComposeDocument\.ReadSignatureText\(doc\);\s*if \(!MayReplaceSignature\(region, signatures\)\)\s*return false;", pressed);
+        Assert.Matches(@"region = ComposeDocument\.ReadSignatureText\(doc\);(?:(?!return true;)[\s\S])*if \(!MayReplaceSignature\(region, signatures\)\)\s*return false;", pressed);
         Assert.Matches(
             @"if \(SignatureAutoChoice\.ChangedByPerson\(now, region\) && !MayReplaceSignature\(now, signatures\)\)\s*return;\s*if \(!ApplySignatureToDocument\(",
             pressed);
