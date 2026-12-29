@@ -333,6 +333,7 @@ repaired or is being repaired. These are the choices that came with it. Each can
   stays the default.
 - **An update that a power cut breaks off while it copies its files is made good by running the installer again**, not by itself. The copying took
   0.6 to 2.3 seconds on the test machines. Until then Outlook opens without OutlookAI and nothing says why; the README's troubleshooting does.
+  An Outlook opened in the few seconds in which an update does copy them starts without OutlookAI too, and the next one has it.
 - **When something still holds OutlookAI's files, the second update that is refused names the program**, and ends by itself after five minutes
   without an answer. Setup switches the add-in back on only when it was setup that had switched it off.
 - **The server's helper process keeps the priority of the program that started it.**

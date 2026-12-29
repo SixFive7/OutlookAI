@@ -61,8 +61,9 @@ PrivilegesRequired=lowest
 ; McpServer/OutlookAI.Core/AddIn/InstallerRunning.cs, and Tools/Checks/check-pinned-constants.ps1 holds the name there
 ; to the one here.
 SetupMutex=OutlookAISetup
-CloseApplications=yes
-RestartApplications=no
+; Setup stops OutlookAI's own servers itself, and has the person close Outlook (NewAppFolder). Inno Setup would ask first, on
+; a page that names OutlookAI.McpServer and OutlookAI.ComHost, and an update by itself would close an open Outlook.
+CloseApplications=no
 CreateAppDir=yes
 ; Every Log line below, and what Inno Setup itself says, into a file in %TEMP%: "Setup Log <date> #<n>.txt" and
 ; "Uninstall Log <date> #<n>.txt". Without the two, a log is written only for /LOG, which neither the add-in's updater nor
@@ -248,8 +249,8 @@ begin
 end;
 
 // RegisterAI may still be writing in an app's configuration when setup or the uninstaller arrives: it gives itself 30
-// seconds, and OutlookAI's own programs let it be after that. Windows would end it in the middle of that write at an
-// update, and an uninstall would leave its file and two folders behind. So its program is waited for, up to 35 seconds.
+// seconds, and OutlookAI's own programs let it be after that. An update could not replace its file then, and an uninstall
+// would leave that file and two folders behind. So its program is waited for, up to 35 seconds.
 procedure WaitForRegisterAi;
 var
   Exe: String;
@@ -267,7 +268,7 @@ begin
   Log('RegisterAI is still running.');
 end;
 
-// Before Inno Setup asks Windows which programs hold the files it will replace, which it then ends.
+// Before setup changes anything.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   WaitForRegisterAi;
@@ -291,9 +292,7 @@ end;
 // image file open when an update lands. Each of those may in turn have spawned an
 // OutlookAI.ComHost.exe child, which holds ITS image open the same way - so both names
 // must be stopped, or an update replaces the parent and silently leaves a stale child
-// running the previous build. CloseApplications=yes alone does not reliably
-// deal with them (Restart Manager has no window to ask), so stop them explicitly, BEFORE
-// any file is replaced. Matching is by executable path under {app} - never by image name
+// running the previous build. So they are stopped BEFORE any file is replaced. Matching is by executable path under {app} - never by image name
 // alone, so a developer build running from a source tree is left alone. A Claude Code chat
 // that was open does not get its mail tools back by itself, by Claude Code's documentation:
 // the person chooses Reconnect for outlookai in /mcp or starts a new chat, and only claude -p
@@ -708,10 +707,22 @@ var
 
 function InitializeSetup: Boolean;
 begin
+  Result := True;
+  // Inno Setup looks for the name itself only after this, and its box says "Setup has detected that Setup is currently running".
+  // An update by itself would wait there for an answer; the next Outlook start brings it again.
+  while Result and CheckForMutexes('{#SetupSetting("SetupMutex")}') do
+    if WizardSilent then
+    begin
+      Log('OutlookAI is being installed, updated or uninstalled already, so this setup does not start.');
+      Result := False;
+    end
+    else
+      Result := MsgBox('OutlookAI is being installed, updated or uninstalled already.' + #13#10 + #13#10 +
+        'Please wait until that has finished, or close its window, then click Retry.', mbInformation, MB_RETRYCANCEL) = IDRETRY;
+
   // Read before anything is written: setup's own InstallDir value is there exactly when OutlookAI is,
   // because the uninstaller deletes it.
   WasInstalled := RegValueExists(HKCU, 'Software\OutlookAI', 'InstallDir');
-  Result := True;
 end;
 
 // One line of the helper's, "<app>: <word>: <what happened>", into the log. The app goes on the list when it keeps its entry.
@@ -912,6 +923,7 @@ const
   AtNextSignInName = 'OutlookAI leftovers';
   AddInKey = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI';
   AddInIsOn = 3;
+  AddInIsOff = 2;
   MegabytesNeeded = 64;
 
 var
@@ -1111,7 +1123,7 @@ end;
 
 // {app}.previous is there when the setup before this one was ended by force, or could not get rid of it. With {app} whole it
 // is the older of two versions, and goes; otherwise it is the one that is whole, and stays until this setup is done.
-function SetAside(const App: String): Boolean;
+function EmptyAppFolder(const App: String): Boolean;
 begin
   if not DirExists(PreviousFolder) then
     Result := MoveFolder(App, PreviousFolder)
@@ -1125,6 +1137,25 @@ begin
     Log('The setup before this one was ended half-way. ' + PreviousFolder + ' holds the version from before it, and stays until this setup is done.');
     Result := MoveFolder(App, UnwantedPlace);
   end;
+end;
+
+// With the add-in on, an Outlook that is opened before the new files are there shows Office's error window, and switches the
+// add-in off for good when that is closed. So it is off until they are, and such an Outlook starts without it. One that was
+// about to load it has three seconds to open its files, and then nothing is moved.
+function SetAside(const App: String): Boolean;
+var
+  Before: Cardinal;
+  WasOn: Boolean;
+begin
+  WasOn := RegQueryDWordValue(HKCU, AddInKey, 'LoadBehavior', Before) and (Before = AddInIsOn);
+  if WasOn then
+  begin
+    RegWriteDWordValue(HKCU, AddInKey, 'LoadBehavior', AddInIsOff);
+    Sleep(3000);
+  end;
+  Result := EmptyAppFolder(App);
+  if WasOn and not Result then
+    RegWriteDWordValue(HKCU, AddInKey, 'LoadBehavior', AddInIsOn);
 end;
 
 // [Dirs] reads this constant once, just before the first file is written. Abort ends setup there; out of a Check or a
@@ -1205,18 +1236,6 @@ begin
   Result := (LoadBehaviorBefore = AddInIsOn) or not WizardSilent;
 end;
 
-// An Outlook that was opened in the second in which {app} was empty found no add-in there, and switched it off for good.
-procedure SwitchAddInOnAgain;
-var
-  Now: Cardinal;
-begin
-  if AddInGoesOn and RegQueryDWordValue(HKCU, AddInKey, 'LoadBehavior', Now) and (Now <> AddInIsOn) then
-  begin
-    Log('Outlook switched the add-in off while it was being replaced. It is on again.');
-    RegWriteDWordValue(HKCU, AddInKey, 'LoadBehavior', AddInIsOn);
-  end;
-end;
-
 function IsProgram(const FileName: String): Boolean;
 begin
   Result := (CompareText(ExtractFileExt(FileName), '.dll') = 0) or (CompareText(ExtractFileExt(FileName), '.exe') = 0);
@@ -1261,7 +1280,7 @@ begin
   if (not DirExists(App)) and MoveFolder(PreviousFolder, App) and ((not WasInstalled) or RegValueExists(HKCU, 'Software\OutlookAI', 'InstallDir')) then
   begin
     Log('This setup did not finish, and the version from before is back.');
-    // As in SwitchAddInOnAgain.
+    // SetAside switched it off.
     if RegQueryDWordValue(HKCU, AddInKey, 'LoadBehavior', Now) and (Now <> LoadBehaviorBefore) then
       RegWriteDWordValue(HKCU, AddInKey, 'LoadBehavior', LoadBehaviorBefore);
   end
@@ -1287,8 +1306,6 @@ begin
   begin
     // First of all: what an uninstall that was broken off had set aside.
     PutSettingsBack;
-    // Before Windows closes the programs that have OutlookAI's files open: a server has no window
-    // to ask.
     StopRunningMcpServers;
   end;
 
@@ -1334,9 +1351,6 @@ begin
     // After the runtime, which registering needs: the helper registers no server that could not
     // start (Q246).
     ReconcileClients;
-
-    // Last of all: an Outlook that opened meanwhile has found its add-in, or has not, by now.
-    SwitchAddInOnAgain;
   end;
 end;
 
