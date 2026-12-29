@@ -70,14 +70,6 @@
   for his word on how it runs: a button in OutlookAI Settings beside those rows, or a step at Outlook's start. That the
   box works has to be measured first (the item "Measure on the Exchange VM what OutlookAI Settings writes", below).
 
-- [ ] **Measure whether the add-in's pane uses up Outlook's window objects.** A draft shown and closed left 21.8 USER
-  and 6.7 GDI objects with the add-in, against 5.0 and 1.8 without it (20 in a row, 2026-12-21, with an older add-in
-  than today's), still there a minute later. Windows allows a program 10,000 of each, so after some 450 drafts Outlook
-  could no longer open windows, if they are never given back. Measure on an Outlook guest with the tested commit's
-  add-in (`-WithAddIn`): 200 drafts shown and closed, the counts read at once and an hour later, with and without the
-  add-in. Done when they come back; if they do not, dispose the pane's control in `ThisAddIn.RemovePaneForWindow` and
-  measure again.
-
 - [ ] **Measure on the Exchange VM what OutlookAI Settings writes into an account that exists (Q145 (a)).** Built: the
   window sets the offline period and the box "Download shared folders" of every Exchange account of the running
   profile. Outlook goes by the period after a restart (measured 2026-11-17); the box, bit 0x800 of the config flags,
