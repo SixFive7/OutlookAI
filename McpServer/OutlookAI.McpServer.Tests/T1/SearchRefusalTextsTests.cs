@@ -466,7 +466,8 @@ public sealed class SearchRefusalTextsTests
         { "silent again and again", new ComHostUnresponsiveException(2, 30), Never, OutlookNextSteps.LookAtIt },
         { "hung", new OutlookNotRespondingException("Outlook has stopped responding: end it in Task Manager.", 30), Never, OutlookNextSteps.DecideAboutIt },
         {
-            "not handed over by Windows", new COMException("Server execution failed", unchecked((int)0x80080005)), Never,
+            "not handed over by Windows",
+            OutlookUnavailableException.NotConnected(new COMException("Server execution failed", unchecked((int)0x80080005))), Never,
             OutlookNextSteps.NotAsAdministrator + " If Outlook is closed: Start Outlook, then ask again."
         },
     };

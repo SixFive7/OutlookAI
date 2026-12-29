@@ -210,6 +210,8 @@ published under the MIT License and stay under it.
   1 hour. And can only be fetched once. Once fetched the mem is released." The value is 128 random
   bits, so that no other chat can guess it, and appears nowhere but in the answer to the caller. Two
   agents that ask the same at once each get a value of their own, and each fetches the result by it.
+  Opening an item, going to a folder and showing search results are done again when they are asked
+  again: they change nothing, and you may have closed the window since.
   Of 19,188 answered calls in the logs of one PC on v3.1.0.325, one took longer than 45 seconds.
   BrowserAI is to do the same with the same words and numbers: the contract between the two, in
   eleven points and decided by the maintainer on 2026-12-28 (question 267), stands in
@@ -424,8 +426,12 @@ published under the MIT License and stay under it.
   Outlook does nothing until it is ended. The advice tells the assistant to tell the user and to end
   Outlook only if the user asks; OutlookAI never ends it (Q177 (a)). An Outlook that hangs before it
   has created its windows is reported as stuck past 120 seconds, and so is a connection that has
-  waited that long in one start-up step, while an Outlook that had windows and closed them is
-  shutting down, not stuck (Q176 (c)). `outlook_health` gains an `outlook.start` block: the process
+  waited that long in one start-up step. An Outlook that had windows and closed them is shutting
+  down, and is reported when its process still runs 120 seconds later (Q176 (c)): no new Outlook
+  opens before it has ended. OutlookAI lets go of a closing Outlook at the first call that finds it
+  so, because Outlook, told to quit by another program, waits for whoever still uses it; and it lets
+  go of one that gave no answer as soon as it has said so. The two minutes hold on a PC whose clock
+  is set back, too: they are also counted on a clock nobody can set. `outlook_health` gains an `outlook.start` block: the process
   and its start time, whether OutlookAI started it and for which server, whether it ever showed a
   window, since when it has not responded, the start-up step of the last connection, whether the
   add-in has started, and the start log's path (Q178 (e)). Decided by the maintainer on 2026-11-18,
@@ -435,7 +441,9 @@ published under the MIT License and stay under it.
 - ✨ **A start log records every step of starting Outlook and every hang, with no mail content.**
   `%LOCALAPPDATA%\OutlookAI\outlook-start.log`, beside the audit log, gets a line for each step a
   connection takes into Outlook, each wait for it to settle and why the wait ended, each change of
-  the verdict in front of a request, and each COM host ended at its deadline. Keys are constants and
+  the verdict in front of a request, and each COM host that ended: at its deadline, to let go of
+  Outlook, or by itself, with its exit code and what it was doing. A crash like that is counted in
+  `outlook_health` too, and the call it cut off is told that cause. Keys are constants and
   every value is reduced to a token, so no sentence, subject or store name can be written; a failure
   is logged by exception type and HRESULT, never by its message. About 1 MB is kept. A per-user
   record, `HKCU\Software\OutlookAI\OutlookStart`, holds which server started the running Outlook,
@@ -2503,7 +2511,9 @@ published under the MIT License and stay under it.
   AI never has to make a call again only because Outlook was not ready yet; an answer that takes long
   comes as described under "Every tool answers within 45 seconds". When Outlook cannot be
   started, or hangs while it starts, the answer says why and what has to happen first, and that
-  nothing was changed, for a draft, a send and each mail of a batch of moves alike.
+  nothing was changed, for a draft, a send and each mail of a batch of moves alike. That holds also
+  when Windows does not connect OutlookAI to Outlook, as when only one of the two runs as
+  administrator, and then the answer says that this is what to look at.
   While OutlookAI's setup runs, Outlook stays closed: a tool that needs it says that OutlookAI is
   being updated and to try again when setup has finished, which v3.1.0.325 said in the name of an
   internal lock. When setup begins halfway through a batch of moves, the answer still says which
@@ -3934,6 +3944,17 @@ published under the MIT License and stay under it.
   v3.1.0.325 one mail with a date still to come, in any mailbox, counted as that newest one. The
   check then began in the future, found nothing in any mailbox, and nothing said so. Only mail dated
   up to this moment counts now. Found by reading the code; nobody reported it.
+
+- 🐛 **After Outlook closes, its list of mailboxes is read again from the Outlook that comes next.**
+  The server keeps that list and the lists of a shared mailbox's folders for five minutes. When you
+  closed Outlook and opened it with another profile within that time, a tool still looked in the
+  mailboxes of the first one and did not know those of the second. They are dropped now as soon as
+  Outlook ends, or the process that talks to it does. `T1/StoreListAfterOutlookTests` holds it.
+
+- 🐛 **A maximized Outlook window that was minimized comes back maximized.**
+  When you were shown a folder or search results while Outlook was minimized, its window came back at
+  its smaller size, whatever it was before. Windows itself now puts it back as it stood, which it
+  already did for the window of a draft.
 
 - 🐛 **A search or a thread never returns mail of another Outlook profile.**
   Windows keeps one index for all Outlook profiles of a Windows user, and a search over all mail

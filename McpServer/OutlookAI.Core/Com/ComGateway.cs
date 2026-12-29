@@ -29,11 +29,22 @@ namespace OutlookAI.Core.Com
         {
         }
 
+        /// <summary>What the message begins with when Windows did not connect OutlookAI to Outlook.</summary>
+        private const string NotConnectedMessage = "Windows did not connect OutlookAI to Outlook";
+
+        /// <summary>The exception for a connection that Windows refused, or that broke off before anything was asked of Outlook.</summary>
+        internal static OutlookUnavailableException NotConnected(Exception failure)
+        {
+            return new OutlookUnavailableException(NotConnectedMessage + " (" + OutlookComSession.DescribeComFailure(failure) + ").", failure);
+        }
+
         /// <summary>Whether it is setup that keeps Outlook closed: only the message crosses the COM host's pipe, and one text says so.</summary>
         private bool IsForSetup => Message == OutlookComSession.BeingUpdatedMessage;
 
         /// <inheritdoc />
-        public string? NextStep => IsForSetup ? null : OutlookNextSteps.StartIt;
+        public string? NextStep => IsForSetup
+            ? null
+            : Message.StartsWith(NotConnectedMessage, StringComparison.Ordinal) ? OutlookNextSteps.LetItConnect : OutlookNextSteps.StartIt;
 
         /// <summary>After how many seconds the same call is worth trying again; null when that alone does not help.</summary>
         public int? RetryAfterSeconds => IsForSetup ? SetupRetryAfterSeconds : (int?)null;
@@ -72,6 +83,7 @@ namespace OutlookAI.Core.Com
     {
         private readonly object _lock = new object();
         private readonly bool _allowStartingOutlook;
+        private readonly Func<bool, Action<OutlookComSession>, OutlookComSession> _connect;
         private OutlookComSession? _session;
         private bool _disposed;
 
@@ -84,8 +96,15 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Creates the gateway; connection happens lazily on first use.</summary>
         public ComGateway(bool allowStartingOutlook = true)
+            : this(allowStartingOutlook, (mayStart, onGone) => OutlookComSession.Connect(mayStart, onGone))
+        {
+        }
+
+        /// <summary>Creates the gateway over another way to connect. Test seam.</summary>
+        internal ComGateway(bool allowStartingOutlook, Func<bool, Action<OutlookComSession>, OutlookComSession> connect)
         {
             _allowStartingOutlook = allowStartingOutlook;
+            _connect = connect;
         }
 
         /// <summary>True when an OUTLOOK.EXE process exists for this user.</summary>
@@ -379,11 +398,17 @@ namespace OutlookAI.Core.Com
 
                 try
                 {
-                    _session = OutlookComSession.Connect(_allowStartingOutlook && mayStartOutlook, HandleSessionGone);
+                    _session = _connect(_allowStartingOutlook && mayStartOutlook, HandleSessionGone);
                 }
                 catch (InvalidOperationException ex)
                 {
                     throw new OutlookUnavailableException(ex.Message, ex);
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    // Nothing was asked of Outlook yet, so whatever the caller wanted to change is as it was. This used to come
+                    // out as a failure of the change itself, with "it may have been done".
+                    throw OutlookUnavailableException.NotConnected(ex);
                 }
 
                 return _session;

@@ -41,6 +41,10 @@ namespace OutlookAI.McpServer.Tools;
 /// second is its repeat.
 /// </para>
 /// <para>
+/// A TOOL THAT ONLY SHOWS SOMETHING (<see cref="Shows"/>) joins one that still runs too, and does its work again when that has
+/// ended: the window it opened may be closed since, and to show it twice changes nothing.
+/// </para>
+/// <para>
 /// WHAT IS KEPT, in memory only, because a result holds mail text: the result of a call that answered
 /// still_running, and of a change whose caller went away while Outlook was at work on it. It is let go when it is
 /// handed over, and at the latest <see cref="KeptFor"/> after it was ready (question 269, the maintainer's words
@@ -93,6 +97,10 @@ internal sealed class RunningCalls
         StringComparer.Ordinal,
         "search", "thread", "read", "list_accounts", "list_folders", "find_folder", "list_signatures", "outlook_health", "audit_log",
         "list_contacts", "read_contacts");
+
+    /// <summary>The tools that only put something on the screen: what a second call wants is that it stands there again.</summary>
+    internal static readonly FrozenSet<string> Shows = FrozenSet.Create(
+        StringComparer.Ordinal, "open_in_outlook", "goto_folder", "show_search_results");
 
     /// <summary>The one of this server process.</summary>
     internal static RunningCalls Shared { get; } = new(ConfiguredAnswerWithin(), KeptFor, TimeProvider.System);
@@ -342,7 +350,7 @@ internal sealed class RunningCalls
             bool isItsRepeat;
             lock (_lock)
             {
-                isItsRepeat = before.CallerLeft && !WasStopped(before) && _calls.Contains(before);
+                isItsRepeat = before.CallerLeft && !before.OnlyShows && !WasStopped(before) && _calls.Contains(before);
                 if (isItsRepeat)
                 {
                     LetGo(before);
@@ -397,8 +405,9 @@ internal sealed class RunningCalls
         await ((Task)call.Work).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         lock (_lock)
         {
-            // A stopped one is kept under its values alone: whoever has one is told so.
-            if (WasStopped(call))
+            // Kept under its values alone, and for no repeat: one that was stopped, of which whoever has a value is told so, and one
+            // that only shows something.
+            if (WasStopped(call) || call.OnlyShows)
             {
                 _calls.Remove(call);
             }
@@ -459,6 +468,8 @@ internal sealed class RunningCalls
 
         internal bool IsRead { get; } = Reads.Contains(tool);
 
+        internal bool OnlyShows { get; } = Shows.Contains(tool);
+
         internal string Key { get; } = key;
 
         internal long StartedAt { get; } = startedAt;
@@ -480,7 +491,9 @@ internal sealed class RunningCalls
         internal bool CallerLeft { get; set; }
 
         /// <summary>Whether the same call sent again gets this one's result.</summary>
-        internal bool TakesRepeats => CallerLeft || (SaidStillRunning && !(Work.IsCompleted && CallerWentOn));
+        internal bool TakesRepeats => Work.IsCompleted
+            ? !OnlyShows && (CallerLeft || (SaidStillRunning && !CallerWentOn))
+            : CallerLeft || SaidStillRunning;
 
         /// <summary>Tells the work that nobody wants it any more. Never disposed: it has no timer and no handle of its own.</summary>
         internal CancellationTokenSource Stop { get; } = new();

@@ -4048,16 +4048,7 @@ namespace OutlookAI.Core.Com
             dynamic e = explorer!;
             OpenedWindows.Raise(() =>
             {
-                try
-                {
-                    if ((int)e.WindowState == 1) // olMinimized
-                    {
-                        e.WindowState = 2; // olNormalWindow
-                    }
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
+                ComposeSurface.ShowAgainWhereItStood(NativeWindows.WindowOf(explorer));
 
                 try
                 {
@@ -6721,10 +6712,7 @@ namespace OutlookAI.Core.Com
                             }
                             else
                             {
-                                if (NativeWindows.IsIconic(openWindow))
-                                {
-                                    _ = NativeWindows.ShowWindow(openWindow, NativeWindows.SW_RESTORE);
-                                }
+                                ComposeSurface.ShowAgainWhereItStood(openWindow);
 
                                 // Shown by itself, a reply in the reading pane would leave it for a window of its own.
                                 object? main = mainWindow;
