@@ -470,17 +470,6 @@ function New-PreflightFact {
     }
 }
 
-function New-HiveFact {
-    param([string] $Version, [string[]] $ValueNames = @(), [string[]] $SubKeyNames = @())
-
-    return [pscustomobject]@{
-        Version     = $Version
-        Path        = "$script:OfficeRootKeyPath\$Version\Outlook"
-        ValueNames  = $ValueNames
-        SubKeyNames = $SubKeyNames
-    }
-}
-
 function Invoke-SelfTest {
     Start-SelfTest
 
@@ -498,11 +487,11 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== which hive gets read =='
 
-    $real16 = New-HiveFact -Version '16.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles', 'Resiliency')
-    $real17 = New-HiveFact -Version '17.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
-    $real15 = New-HiveFact -Version '15.0' -ValueNames @() -SubKeyNames @('Profiles')
-    $shell16 = New-HiveFact -Version '16.0' -SubKeyNames @('Resiliency')
-    $shell17 = New-HiveFact -Version '17.0' -SubKeyNames @('Resiliency')
+    $real16 = New-OutlookHiveCandidate -Version '16.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles', 'Resiliency')
+    $real17 = New-OutlookHiveCandidate -Version '17.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
+    $real15 = New-OutlookHiveCandidate -Version '15.0' -ValueNames @() -SubKeyNames @('Profiles')
+    $shell16 = New-OutlookHiveCandidate -Version '16.0' -SubKeyNames @('Resiliency')
+    $shell17 = New-OutlookHiveCandidate -Version '17.0' -SubKeyNames @('Resiliency')
 
     Assert-SelfTestEqual '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' (Select-OutlookHive -Candidates @($real17, $real16)).Chosen.Version
     Assert-SelfTestEqual '17.0 wins when 16.0 is only the footprint' '17.0' (Select-OutlookHive -Candidates @($shell16, $real17)).Chosen.Version
@@ -730,25 +719,7 @@ function Invoke-Corpus {
 function Get-CorpusPreflightFact {
     param([string] $RequestedOfficeVersion, [int] $WarmupSecondsWanted)
 
-    $candidates = @()
-    if (Test-Path -LiteralPath $script:OfficeRootKeyPath) {
-        foreach ($version in (Get-ChildItem -LiteralPath $script:OfficeRootKeyPath -ErrorAction SilentlyContinue)) {
-            if ($version.PSChildName -notmatch '^\d+\.\d+$') { continue }
-
-            $outlookPath = "$script:OfficeRootKeyPath\$($version.PSChildName)\Outlook"
-            if (-not (Test-Path -LiteralPath $outlookPath)) { continue }
-
-            $key = Get-Item -LiteralPath $outlookPath
-            $candidates += [pscustomobject]@{
-                Version     = $version.PSChildName
-                Path        = $outlookPath
-                ValueNames  = @($key.GetValueNames())
-                SubKeyNames = @($key.GetSubKeyNames())
-            }
-        }
-    }
-
-    $hive = (Select-OutlookHive -Candidates $candidates -RequestedVersion $RequestedOfficeVersion).Chosen
+    $hive = (Select-OutlookHive -Candidates (Get-OutlookHiveCandidate) -RequestedVersion $RequestedOfficeVersion).Chosen
 
     $hivePath = ''
     $defaultProfile = ''

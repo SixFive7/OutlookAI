@@ -103,8 +103,12 @@ public sealed class LiveAccountCachedModeTests
         // The guest's scripts stand beside the source the runner puts there.
         string script = Path.GetFullPath(Path.Combine(RepoPaths.RepoRoot(), "..", "Measure-OfflineWindow.ps1"));
         Assert.True(File.Exists(script), "the guest has no " + script);
-        string? problem = LivePowerShell.Run(TimeSpan.FromMinutes(4), out string output, out string errors, "-File", script, "-Step", "Read", "-Hub", Account);
-        Assert.True(problem == null, "Measure-OfflineWindow.ps1: " + problem);
+        string command = $"& '{script.Replace("'", "''", StringComparison.Ordinal)}' -Step Read -Hub '{Account.Replace("'", "''", StringComparison.Ordinal)}'";
+        if (HiddenWindowsPowerShell.Run(command, TimeSpan.FromMinutes(4)) is not (string output, string errors))
+        {
+            throw new InvalidOperationException("Measure-OfflineWindow.ps1 did not end within 4 minutes");
+        }
+
         string Between(string start) => output.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.StartsWith(start, StringComparison.Ordinal))?
             .TrimEnd('\'').Split('\'').Last() ?? "not read: " + output + errors;
         return Between("READ: slider position") + ", shared folders " + Between("READ: 'Download shared folders' is ");

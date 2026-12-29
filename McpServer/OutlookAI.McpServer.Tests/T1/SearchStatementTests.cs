@@ -37,7 +37,7 @@ public sealed class SearchStatementTests
     {
         Empty index = new();
         new IndexSearchService(index, null, () => 1036).Search(Query("invoice"));
-        Assert.Contains("CONTAINS(#G0, '\"invoice*\" OR FORMSOF(INFLECTIONAL,\"invoice\")', 1036)", Assert.Single(index.Asked), StringComparison.Ordinal);
+        Assert.Contains("CONTAINS(#G0, '\"invoice*\"', 1036)", Assert.Single(index.Asked), StringComparison.Ordinal);
     }
 
     /// <summary>The system's language, and never 0: that would make Windows take another one.</summary>
@@ -49,7 +49,7 @@ public sealed class SearchStatementTests
         Empty index = new();
         new IndexSearchService(index).Search(Query("invoice"));
         Assert.Contains(
-            "FORMSOF(INFLECTIONAL,\"invoice\")', " + SearchLanguage.OfThisPc().ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
+            "CONTAINS(#G0, '\"invoice*\"', " + SearchLanguage.OfThisPc().ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
             Assert.Single(index.Asked), StringComparison.Ordinal);
     }
 
@@ -65,8 +65,8 @@ public sealed class SearchStatementTests
     }
 
     /// <summary>
-    /// Windows takes a statement or refuses it whole. One it refuses - for the way the other forms of a word are asked, say -
-    /// makes no short answer: the search says so, and does not ask again for less.
+    /// Windows takes a statement or refuses it whole. One it refuses makes no short answer: the search says so, and does not
+    /// ask again for less.
     /// </summary>
     [Fact]
     public void AStatementThatWindowsRefuses_IsNoAnswer_AndIsNotAskedAgainForLess()

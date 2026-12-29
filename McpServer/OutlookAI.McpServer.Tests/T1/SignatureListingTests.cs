@@ -122,7 +122,7 @@ public sealed class SignatureListingTests : IDisposable
     {
         byte[] logo = TestPictures.Png(120, 40, 4);
         byte[] embedded = TestPictures.Png(2, 2, 6);
-        Encoding w1252 = CodePage(1252);
+        Encoding w1252 = SignatureText.CodePage(1252);
         _folder.Write("My Sig.htm",
             "<html><head><meta charset=windows-1252><link rel=File-List href=\"My%20Sig_files/filelist.xml\"></head>"
             + "<body><p>Café</p><img src=\"My%20Sig_files/image001.png\"><img src=\"My%20Sig_files/gone.png\"></body></html>", w1252);
@@ -195,11 +195,5 @@ public sealed class SignatureListingTests : IDisposable
     private SignatureEnvironment Environment(FakeProfileAccountRegistry accounts, FakeSignatureSettings? settings = null)
     {
         return SignatureEnvironment.Read(settings ?? new FakeSignatureSettings(), accounts, "16.0", _folder.Root, _folder.Directory);
-    }
-
-    private static Encoding CodePage(int codePage)
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        return Encoding.GetEncoding(codePage);
     }
 }

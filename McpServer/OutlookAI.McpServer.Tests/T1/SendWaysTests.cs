@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
+using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;
@@ -160,7 +161,7 @@ public sealed class SendWaysTests
 
         Assert.Equal("confirmation_required", preview.Status);
         Assert.False(preview.Sent);
-        Assert.Equal(UserApproval.CodeFor(draft.EntryId, draft.Hash()), preview.ConfirmToken);
+        Assert.Equal(SendApproval.CodeFor(draft.EntryId, draft.Hash()), preview.ConfirmToken);
         Assert.Equal(draft.Subject, preview.Subject);
         Assert.Equal("supplier@example.com", Assert.Single(preview.Recipients!).Address);
         Assert.Equal(draft.Body, preview.Body);
@@ -275,7 +276,7 @@ public sealed class SendWaysTests
         using MailService service = draft.Service();
 
         SendRefusedException refusal = Assert.Throws<SendRefusedException>(
-            () => service.Send(draft.EntryId, UserApproval.CodeFor(other.EntryId, other.Hash())));
+            () => service.Send(draft.EntryId, SendApproval.CodeFor(other.EntryId, other.Hash())));
 
         Assert.Equal("wrong_confirm_token", refusal.Reason);
         Assert.Contains("Nothing was sent", refusal.Message, StringComparison.Ordinal);
@@ -341,7 +342,7 @@ public sealed class SendWaysTests
 
         // Another draft's code is not a code for this one either.
         using MailService forOther = other.Service();
-        SendOutcome othersCode = forOther.Send(other.EntryId, UserApproval.CodeFor(draft.EntryId, draft.Hash()), userDirection: UserWords);
+        SendOutcome othersCode = forOther.Send(other.EntryId, SendApproval.CodeFor(draft.EntryId, draft.Hash()), userDirection: UserWords);
         Assert.Equal("sent", othersCode.Status);
         Assert.Equal("wrong_confirm_token", othersCode.ConfirmTokenIgnored);
         AssertBothLinesSayTheWordsApproved(other.EntryId, "wrong_confirm_token");
@@ -491,21 +492,6 @@ public sealed class SendWaysTests
     }
 
     [Fact]
-    public void ASendThatNeverGotItsTurn_IsNotReadAsAMailThatWentOut()
-    {
-        // It waited behind an earlier request until its time was up and was never sent, so the draft that is
-        // gone afterwards is a draft somebody deleted.
-        Draft draft = new Draft { SendThrows = () => new OutlookBusyException(nameof(IOutlookSession.TrySendDraft), null, 5_000) };
-        using MailService service = draft.Service();
-        _ = Assert.Throws<OutlookBusyException>(() => service.Send(draft.EntryId, userDirection: UserWords));
-
-        draft.Gone = true;
-        InvalidOperationException repeat = Assert.Throws<InvalidOperationException>(
-            () => service.Send(draft.EntryId, userDirection: UserWords));
-        Assert.DoesNotContain("very probably went out", repeat.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void ARepeat_AfterALostAnswer_WhenTheDraftIsGone_SaysTheMailVeryProbablyWentOut()
     {
         // On Exchange a sent draft's EntryID stops resolving at all. With a send of ours handed to Outlook
@@ -579,24 +565,39 @@ public sealed class SendWaysTests
         Assert.DoesNotContain("very probably went out", repeat.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void AFailureBeforeAnythingWasDispatched_IsReportedAsItself_NotAsAnUnknownOutcome()
+    [Theory]
+    [MemberData(nameof(NotReadyFailures.Names), MemberType = typeof(NotReadyFailures))]
+    public async Task ASendOutlookWasNotReadyFor_SaysNothingChanged_AndADraftGoneLaterIsNoMailThatWentOut(string why)
     {
-        // Outlook not responding is raised by the gate in front of each request: nothing reached Outlook.
-        Draft draft = new Draft { SendThrows = () => new OutlookNotRespondingException("Outlook is not responding.", 30) };
+        Draft draft = new Draft { SendThrows = () => NotReadyFailures.Create(why) };
         using MailService service = draft.Service();
 
-        Assert.Throws<OutlookNotRespondingException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+        JsonElement error = await ErrorOf(() => service.Send(draft.EntryId, userDirection: UserWords));
 
-        // And the record says nothing was dispatched, so a draft deleted afterwards is not taken for a sent one.
-        Assert.True(
-            AuditLines.IndexOf(AuditLines.Of(draft.EntryId), " op=send_refused ", "reason=\"send_not_dispatched\"") >= 0,
-            "a send stopped before dispatch must end its send_started line");
-        draft.SendThrows = null;
+        Assert.Equal("unchanged", error.GetProperty("outcome").GetString());
+        Assert.Equal(NotReadyFailures.Create(why).Message, error.GetProperty("message").GetString());
+        IReadOnlyList<string> lines = AuditLines.Of(draft.EntryId);
+        Assert.True(AuditLines.IndexOf(lines, " op=send_refused ", "reason=\"send_not_dispatched\"") >= 0, "the send_started line was left open");
+        Assert.True(AuditLines.IndexOf(lines, " op=send_outcome_unknown ", string.Empty) < 0);
+
         draft.Gone = true;
         InvalidOperationException repeat = Assert.Throws<InvalidOperationException>(
             () => service.Send(draft.EntryId, userDirection: UserWords));
-        Assert.DoesNotContain("very probably", repeat.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("very probably went out", repeat.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AHostThatDiedOverTheSend_LeavesItsOutcomeUnknown()
+    {
+        Draft draft = new Draft { SendThrows = () => new ComHostUnavailableException("The COM host exited.", MutationOutcome.Unknown) };
+        using MailService service = draft.Service();
+
+        OperationOutcomeException lost = Assert.Throws<OperationOutcomeException>(
+            () => service.Send(draft.EntryId, userDirection: UserWords));
+
+        Assert.Equal(MutationOutcome.Unknown, lost.Outcome);
+        Assert.Contains("Call send again with the SAME id", lost.Message, StringComparison.Ordinal);
+        Assert.True(AuditLines.IndexOf(AuditLines.Of(draft.EntryId), " op=send_outcome_unknown ", string.Empty) >= 0);
     }
 
     [Fact]
@@ -641,7 +642,121 @@ public sealed class SendWaysTests
         Assert.Equal(0, draft.SendCalls);
     }
 
+    private static async Task<JsonElement> ErrorOf(Func<SendOutcome> call)
+    {
+        CallToolResult result = await OutlookTools.GuardAsync(CancellationToken.None, call);
+        Assert.True(result.IsError);
+        using JsonDocument parsed = JsonDocument.Parse(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        return parsed.RootElement.GetProperty("error").Clone();
+    }
+
+    // ---------------------------------------------------------------- a draft in Deleted Items (277, 2026-12-28)
+
+    [Fact]
+    public void ThePreview_OfADraftDiscardDraftThrewAway_SaysWhereItLiesWhoPutItThereAndWhen_AndTheCodeSendsIt()
+    {
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
+        AuditLog.Append("discard_draft", ("entryId", NewEntryId()), ("newEntryId", draft.EntryId));
+        using MailService service = draft.Service();
+
+        SendOutcome preview = service.Send(draft.EntryId);
+
+        Assert.StartsWith(MailService.SendPreviewWarning, preview.Warning, StringComparison.Ordinal);
+        Assert.Matches(
+            "This draft lies in Deleted Items \\(folder 'Deleted Items'\\): discard_draft put it there at "
+            + "[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} UTC\\. "
+            + "Find out why it was thrown away, and tell the user when you ask\\.$",
+            preview.Warning);
+        Assert.Equal("sent", service.Send(draft.EntryId, preview.ConfirmToken).Status);
+        Assert.Equal(1, draft.SendCalls);
+        Assert.DoesNotContain(AuditLines.Of(draft.EntryId), l => l.Contains(" op=send_held_back ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheUsersWords_ForADraftInDeletedItems_AreHeldBackOnce_AndTheSameCallSends()
+    {
+        // No discard_draft line names it, so it was somebody else; and it lies in a folder below Deleted Items.
+        Draft draft = new Draft { ThrownAwayIn = "Old orders" };
+        using MailService service = draft.Service();
+
+        JsonElement error = await ErrorOf(() => service.Send(draft.EntryId, userDirection: UserWords));
+
+        Assert.Equal("HeldBack", error.GetProperty("type").GetString());
+        Assert.Equal("unchanged", error.GetProperty("outcome").GetString());
+        Assert.Equal(
+            "Held back once, and the call is valid: the mail was not sent, because the draft lies in Deleted Items (folder "
+            + "'Old orders'), and OutlookAI has no record of putting it there: most probably the user or another program did. "
+            + "Find out why it was thrown away, and ask the user if their words do not clearly mean this mail. "
+            + "If you meant it, send exactly the same call again and it will go through.",
+            error.GetProperty("message").GetString());
+        Assert.Equal(0, draft.SendCalls);
+        string line = Assert.Single(AuditLines.Of(draft.EntryId));
+        Assert.Contains(" op=send_held_back ", line, StringComparison.Ordinal);
+        Assert.Contains("reason=\"in_deleted_items\"", line, StringComparison.Ordinal);
+        Assert.Contains("userDirection=\"" + UserWords + "\"", line, StringComparison.Ordinal);
+
+        // A repeat that fails for another reason has not gone through, and is not held back a second time.
+        draft.SendThrows = () => NotReadyFailures.Create(nameof(OutlookBusyException));
+        Assert.Throws<OutlookBusyException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+        draft.SendThrows = null;
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords).Status);
+        Assert.Equal(2, draft.SendCalls);
+    }
+
+    [Fact]
+    public void ADraftInDeletedItemsThatChanged_IsHeldBackAgain_AndNewWordsForTheSameMailGoThrough()
+    {
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
+        using MailService service = draft.Service();
+        Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+
+        draft.Body += " And one more line.";
+        Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+        Assert.Equal(0, draft.SendCalls);
+
+        // The user was asked, and answered: their new words are about this mail as it is now.
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: "Yes, send that one after all.").Status);
+        Assert.Equal(1, draft.SendCalls);
+    }
+
+    [Fact]
+    public void ThePreviewOfADraftInDeletedItems_CountsAsTheMomentToThink_SoTheUsersWordsAfterItSend()
+    {
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
+        using MailService service = draft.Service();
+        string code = service.Send(draft.EntryId).ConfirmToken!;
+
+        // The code of a draft that changed since is set aside, and nobody was told about the draft as it is now.
+        draft.Subject = "Order 4712";
+        Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, code, userDirection: UserWords));
+
+        service.Send(draft.EntryId);
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords).Status);
+        Assert.Equal(1, draft.SendCalls);
+    }
+
     // ---------------------------------------------------------------- the history the repeats read
+
+    [Fact]
+    public void ALogWhoseStartCannotBeRead_StopsNeitherThePreviewNorTheSend_AndSaysNothingOfWhoThrewTheDraftAway()
+    {
+        // Another program holds a lock on the log's first byte: a read fails there, while an append, which needs
+        // only the last byte, goes through. So the call keeps its own record and only the look back is missing.
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
+        AuditLog.Append("discard_draft", ("entryId", draft.EntryId));
+        using MailService service = draft.Service();
+        using FileStream held = new FileStream(AuditLog.EffectiveLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        held.Lock(0, 1);
+
+        SendOutcome preview = service.Send(draft.EntryId);
+        Assert.Equal("confirmation_required", preview.Status);
+        Assert.Contains(
+            "This draft lies in Deleted Items (folder 'Deleted Items'). Find out why", preview.Warning, StringComparison.Ordinal);
+        Assert.Equal("sent", service.Send(draft.EntryId, preview.ConfirmToken).Status);
+
+        held.Unlock(0, 1);
+        Assert.True(AuditLines.IndexOf(AuditLines.Of(draft.EntryId), " op=send ", "approvedBy=\"confirm_token\"") >= 0);
+    }
 
     [Fact]
     public void TheHistory_ASendLine_SettlesIt_HoweverManyAnswersCameAfter()
@@ -745,6 +860,9 @@ public sealed class SendWaysTests
 
         internal bool ReadsSent { get; set; }
 
+        /// <summary>The folder under Deleted Items it lies in, or null while it lies in Drafts.</summary>
+        internal string? ThrownAwayIn { get; set; }
+
         internal bool Gone { get; set; }
 
         /// <summary>The draft as Outlook's object model shows it; when set, both calls read it with the product's own read and check.</summary>
@@ -780,7 +898,8 @@ public sealed class SendWaysTests
                     }
 
                     return new ComSendableDraftState(
-                        EntryId, "store-work", "Work", "Drafts", Subject, ReadsSent, Body, Account, Recipients, Attachments, null);
+                        EntryId, "store-work", "Work", ThrownAwayIn ?? "Drafts", Subject, ReadsSent, Body, Account, Recipients,
+                        Attachments, null, inDeletedItems: ThrownAwayIn != null);
 
                 case nameof(IOutlookSession.GetStoreDetails):
                     return Array.Empty<ComStoreDetail>();

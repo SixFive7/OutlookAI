@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -13,8 +12,8 @@ using OutlookAI.Core.Services.SearchFixes;
 
 namespace OutlookAI.Core.Services
 {
-    // fix_search (question 260): the repairs a refused search names. This is the frame around them: it asks for the user's
-    // yes the way send does and writes the audit log. What a repair looks at and changes is in Services/SearchFixes.
+    // fix_search (question 260): the repairs a refused search names. This is the frame around them: it holds each repair back
+    // once, for the user's yes, and writes the audit log. What a repair looks at and changes is in Services/SearchFixes.
     public sealed partial class MailService
     {
         /// <summary>The audit line written before a repair starts, with what approved it.</summary>
@@ -23,37 +22,21 @@ namespace OutlookAI.Core.Services
         /// <summary>The audit line of what a repair came to.</summary>
         internal const string FixOperation = SearchFixNames.Tool;
 
-        /// <summary>The audit line of a repair that was approved and refused: nothing was changed.</summary>
+        /// <summary>The audit line of a call that was refused: nothing was changed.</summary>
         internal const string FixRefusedOperation = "fix_search_refused";
 
-        /// <summary>What a preview tells the model, after what would happen.</summary>
-        internal const string FixPreviewAdvice =
-            "Unless the user has already told you to repair without asking, tell them what would happen, ask whether to do it, "
-            + "and wait for the answer. After their yes call fix_search again with the same arguments and this confirm_token. "
-            + "It has no time limit and fits for as long as things are as they are now.";
+        /// <summary>The audit line of a call that was held back once: nothing was changed, and the same call goes through.</summary>
+        internal const string FixHeldBackOperation = "fix_search_held_back";
 
-        /// <summary>The same for a repair of more mails than a refusal names: words given up front cover mails the user was told of one by one.</summary>
-        internal const string FixAlwaysAsksAdvice =
-            "Tell the user what would happen, with the number of mails and the warning, ask whether to do it, and wait for the "
-            + "answer, also when they told you before to repair without asking: that covers only mails they were told of one by "
-            + "one. After their yes call fix_search again with the same arguments and this confirm_token. It has no time limit and "
-            + "fits for as long as things are as they are now.";
+        /// <summary>What a repair is held back with, after what it would do.</summary>
+        internal const string FixAskFirst = "Tell the user this and ask whether to do it, unless they already asked for it.";
 
-        /// <summary>What a token given for this repair, before things changed, is answered with.</summary>
-        internal const string FixStateChangedMessage =
-            "What this repair would do has changed since this confirm_token was given, so it no longer fits. Nothing was changed. "
-            + "Call fix_search with the same arguments and without confirm_token: that shows what would happen now, with a new "
-            + "confirm_token.";
-
-        /// <summary>What a token that was not given for this repair is answered with.</summary>
-        internal const string WrongFixCodeMessage =
-            "This confirm_token was not given for this repair. Nothing was changed. Call fix_search with the same arguments and "
-            + "without confirm_token: that shows what would happen, with the confirm_token that fits it.";
+        /// <summary>The same for a move of more mails than a refusal names: words given up front cover mails the user was told of one by one.</summary>
+        internal const string FixAskAllTheSame =
+            "Tell the user this, with the number and the warning, and ask whether to do it, also when they told you before to repair "
+            + "without asking: that was about mails they were told of one by one.";
 
         private readonly object _fixGate = new object();
-
-        /// <summary>How often each repair was done in this process, by what it is about: a yes that was carried out is used up, also where nothing else tells.</summary>
-        private readonly ConcurrentDictionary<string, int> _fixesDone = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
         private IReadOnlyList<ISearchFix>? _searchFixes;
 
         /// <summary>
@@ -73,16 +56,16 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Carries out one repair of the search, or says what it would do. Two ways, exactly <see cref="Send"/>'s:
-        /// <list type="number">
-        /// <item>Without a confirm code and without the user's words nothing is changed: the answer says what would happen,
-        /// with the code that carries it out. The repair looks for itself at every call, and the code fits only that repair, of
-        /// that mailbox or folder, in the state it was in.</item>
-        /// <item>With the user's own words, telling the AI to repair without asking, one call carries it out and the words go
-        /// into the audit log. They decide: a code beside them that does not fit is set aside, and the audit log says so.</item>
-        /// </list>
-        /// A repair that only takes an earlier one back needs neither, and one that reaches further than such words can have meant
-        /// (<see cref="SearchFixPlan.AlwaysAsks"/>) goes by the code alone. Refusals throw <see cref="SearchFixRefusedException"/>.
+        /// Carries out one repair of the search. The first call is held back once (<see cref="HeldBackOnce"/>): nothing is changed,
+        /// and the answer says what would happen, to how many mails and where they go, so that the user can be asked. The same call
+        /// sent again carries it out. The repair looks for itself at every call, and what it finds is part of the call: when that
+        /// has changed since, the call is held back anew.
+        /// <para>
+        /// With the user's own words, telling the AI to repair without asking, one call carries it out and the words go into the
+        /// audit log. A repair that reaches further than such words can have meant (<see cref="SearchFixPlan.AlwaysAsks"/>) is held
+        /// back once all the same, and one that only takes an earlier one back never is. Refusals throw
+        /// <see cref="SearchFixRefusedException"/>.
+        /// </para>
         /// </summary>
         public SearchFixOutcome FixSearch(SearchFixRequest request)
         {
@@ -92,20 +75,32 @@ namespace OutlookAI.Core.Services
             }
 
             ISearchFix fix = FixNamed(request);
-            string? code = string.IsNullOrWhiteSpace(request.ConfirmToken) ? null : request.ConfirmToken!.Trim();
-            string? direction = UserApproval.NormaliseUserDirection(request.UserDirection);
-            bool showing = code == null && direction == null;
+            string? direction = SendApproval.NormaliseUserDirection(request.UserDirection);
             try
             {
                 SearchFixPlan plan = fix.Plan(request);
-                showing = plan.NeedsYes && code == null && (direction == null || plan.AlwaysAsks);
-                return showing ? Preview(fix, plan) : CarryOut(fix, request, Approve(fix, plan, code, direction));
+                string call = Key(SearchFixNames.Tool, fix.Name, plan.Target, plan.State);
+                string approvedBy = !plan.NeedsYes ? "not_needed"
+                    : direction != null && !plan.AlwaysAsks ? "user_direction"
+                    : _heldBack.WasTold(call) ? "same_call_again"
+                    : throw HoldBack(fix, plan, direction);
+                SearchFixOutcome outcome = CarryOut(fix, request, new FixApproval(plan, approvedBy, direction));
+                _heldBack.WentThrough(call);
+                return outcome;
             }
-            catch (SearchFixRefusedException ex) when (!showing)
+            catch (SearchFixRefusedException ex)
             {
-                AuditFixRefused(fix, request, ex.Reason, direction);
+                AuditFixNotDone(FixRefusedOperation, fix, request.FolderId ?? request.StoreId, ex.Reason, direction);
                 throw;
             }
+        }
+
+        private static HeldBackException HoldBack(ISearchFix fix, SearchFixPlan plan, string? direction)
+        {
+            AuditFixNotDone(FixHeldBackOperation, fix, plan.Target, null, direction);
+            return new HeldBackException(
+                "nothing was changed yet, because a repair of the search is the user's to decide. " + plan.WhatHappens + " "
+                + (plan.AlwaysAsks ? FixAskAllTheSame : FixAskFirst));
         }
 
         private ISearchFix FixNamed(SearchFixRequest request)
@@ -133,35 +128,6 @@ namespace OutlookAI.Core.Services
             return fix;
         }
 
-        private SearchFixOutcome Preview(ISearchFix fix, SearchFixPlan plan)
-        {
-            return new SearchFixOutcome
-            {
-                Fix = fix.Name,
-                Status = "needs_yes",
-                Message = "Nothing was changed yet. " + plan.WhatHappens,
-                ConfirmToken = UserApproval.CodeFor(ThingOf(fix, plan), StateOf(fix, plan)),
-                Mails = plan.Mails?.Take(SearchRefusalTexts.MailsNamed).ToList(),
-                MailsInAll = plan.Mails?.Count,
-                Advice = new[] { plan.AlwaysAsks ? FixAlwaysAsksAdvice : FixPreviewAdvice },
-            };
-        }
-
-        private FixApproval Approve(ISearchFix fix, SearchFixPlan plan, string? code, string? direction)
-        {
-            if (!plan.NeedsYes)
-            {
-                return new FixApproval(plan, "not_needed", direction, null);
-            }
-
-            UserApproval.Answer answer = UserApproval.Decide(code, plan.AlwaysAsks ? null : direction, ThingOf(fix, plan), StateOf(fix, plan));
-            bool changed = answer.CodeMisfit == ApprovalCodeFit.Changed;
-            string? misfit = answer.CodeMisfit == null ? null : changed ? "stateChanged" : "wrongConfirmToken";
-            return answer.By == null
-                ? throw new SearchFixRefusedException(misfit!, changed ? FixStateChangedMessage : WrongFixCodeMessage)
-                : new FixApproval(plan, answer.By, direction, misfit);
-        }
-
         private SearchFixOutcome CarryOut(ISearchFix fix, SearchFixRequest request, FixApproval approval)
         {
             // One at a time: a second call would put a second prompt on the screen, or move what the first is moving.
@@ -185,9 +151,7 @@ namespace OutlookAI.Core.Services
                     throw;
                 }
 
-                _fixesDone.AddOrUpdate(ThingOf(fix, approval.Plan), 1, (_, times) => times + 1);
                 outcome.UserDirection = approval.Direction;
-                outcome.ConfirmTokenIgnored = approval.CodeSetAside;
                 string? notRecorded = TryAuditFix(fix, approval, outcome.Status, outcome.Message, outcome.Moved);
                 if (notRecorded != null)
                 {
@@ -202,15 +166,6 @@ namespace OutlookAI.Core.Services
             {
                 Monitor.Exit(_fixGate);
             }
-        }
-
-        private static string ThingOf(ISearchFix fix, SearchFixPlan plan) => fix.Name + "|" + plan.Target;
-
-        /// <summary>The state the plan was made in, and which time this is.</summary>
-        private string StateOf(ISearchFix fix, SearchFixPlan plan)
-        {
-            _fixesDone.TryGetValue(ThingOf(fix, plan), out int times);
-            return plan.State + "|" + times.ToString(CultureInfo.InvariantCulture);
         }
 
         /// <summary>Fail closed, as before a send: no repair without the line that says who approved it.</summary>
@@ -254,17 +209,17 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// A refusal of a call that had the user's yes or words. Best effort: nothing was changed, whether or not this line is
-        /// written, and an unwritable audit log is reported by outlook_health.
+        /// A call that changed nothing, because it was refused or held back. Best effort, since nothing was changed whether or not
+        /// this line is written, and an unwritable audit log is reported by outlook_health.
         /// </summary>
-        private static void AuditFixRefused(ISearchFix fix, SearchFixRequest request, string reason, string? direction)
+        private static void AuditFixNotDone(string operation, ISearchFix fix, string? target, string? reason, string? direction)
         {
             try
             {
                 Audit.AuditLog.Append(
-                    FixRefusedOperation,
+                    operation,
                     ("fix", fix.Name),
-                    ("target", request.FolderId ?? request.StoreId),
+                    ("target", target),
                     ("reason", reason),
                     ("userDirection", direction));
             }
@@ -280,7 +235,6 @@ namespace OutlookAI.Core.Services
                 ("fix", fix.Name),
                 ("target", approval.Plan.Target),
                 ("approvedBy", approval.By),
-                ("confirmTokenIgnored", approval.CodeSetAside),
                 ("userDirection", approval.Direction),
             };
         }
@@ -340,12 +294,11 @@ namespace OutlookAI.Core.Services
         /// <summary>A plan and what lets it be carried out.</summary>
         private sealed class FixApproval
         {
-            internal FixApproval(SearchFixPlan plan, string by, string? direction, string? codeSetAside)
+            internal FixApproval(SearchFixPlan plan, string by, string? direction)
             {
                 Plan = plan;
                 By = by;
                 Direction = direction;
-                CodeSetAside = codeSetAside;
             }
 
             internal SearchFixPlan Plan { get; }
@@ -353,9 +306,6 @@ namespace OutlookAI.Core.Services
             internal string By { get; }
 
             internal string? Direction { get; }
-
-            /// <summary>Why a code passed beside the user's words was set aside; null when it fitted or none came.</summary>
-            internal string? CodeSetAside { get; }
         }
     }
 }

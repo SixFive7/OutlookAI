@@ -42,7 +42,7 @@ public sealed class InstallerKeepsSettingsTests
         // Inno Setup carries the list out between usUninstall and usPostUninstall. Everything that reads or
         // writes the settings, the AI apps' step among it, comes before they are set aside.
         Assert.Equal(
-            new[] { "PutSettingsBack", "RemoveCompromisedTrustEntries", "RemoveCompromisedCertificate", "UnregisterFromClients", "SetSettingsAside" },
+            new[] { "PutSettingsBack", "RemoveCompromisedTrustEntries", "RemoveCompromisedCertificate", "UnregisterFromClients", "SetSettingsAside", "StopRunningMcpServers" },
             StepsAt(uninstall, "usUninstall"));
         Assert.Equal(new[] { "PutSettingsBack" }, StepsAt(uninstall, "usPostUninstall"));
 
@@ -77,17 +77,20 @@ public sealed class InstallerKeepsSettingsTests
     }
 
     /// <summary>
-    /// What setup itself wrote goes with it; without it the next setup would take a new install for an update. Only
-    /// once the settings are set aside, because an uninstall that stops there leaves an OutlookAI that needs it.
+    /// What setup itself wrote goes; without that the next setup would take a new install for an update. It goes before the
+    /// AI apps are done, so that an Outlook start's pass waiting behind the uninstaller's finds no OutlookAI to put back in
+    /// them, and it comes back when the uninstall stops at the settings, because the OutlookAI that stays needs it.
     /// </summary>
     [Fact]
-    public void SetupsOwnValueGoesFromTheSettingsThatWereSetAside()
+    public void SetupsOwnValueGoesBeforeTheAiAppsAreDone_AndComesBackWhenTheUninstallStops()
     {
-        string aside = InstallerScript.Routine(InstallerScript.Text(), "procedure", "SetSettingsAside");
+        string iss = InstallerScript.Text();
+        string unregister = InstallerScript.Routine(iss, "procedure", "UnregisterFromClients");
+        string aside = InstallerScript.Routine(iss, "procedure", "SetSettingsAside");
 
-        int rename = aside.IndexOf("if not RenameSettingsKey(SettingsKey, KeptSettingsName) then", StringComparison.Ordinal);
-        int delete = aside.IndexOf("RegDeleteValue(HKCU, KeptSettingsKey, '" + AddInServerContract.InstallDirValueName + "');", StringComparison.Ordinal);
-        Assert.True(rename > 0 && delete > rename, "InstallDir would come back with the settings");
+        int delete = unregister.IndexOf("RegDeleteValue(HKCU, 'Software\\OutlookAI', '" + AddInServerContract.InstallDirValueName + "');", StringComparison.Ordinal);
+        Assert.True(delete > 0 && unregister.IndexOf("RunClientsPass(", StringComparison.Ordinal) > delete, "a pass that waits would register again");
+        Assert.Matches(@"RegWriteStringValue\(HKCU, SettingsKey, '" + AddInServerContract.InstallDirValueName + @"', ExpandConstant\('\{app\}'\)\);\s+Abort;", aside);
     }
 
     /// <summary>With the key still under its name, the uninstall list would delete it: only a person's own yes goes on from there.</summary>
@@ -96,8 +99,8 @@ public sealed class InstallerKeepsSettingsTests
     {
         string aside = InstallerScript.Routine(InstallerScript.Text(), "procedure", "SetSettingsAside");
 
-        string refused = aside[aside.IndexOf("if not RenameSettingsKey(", StringComparison.Ordinal)..aside.IndexOf("RegDeleteValue(", StringComparison.Ordinal)];
-        Assert.Matches(@"(?s)if UninstallSilent or \(MsgBox\(.*mbConfirmation, MB_YESNO or MB_DEFBUTTON2\) <> IDYES\) then\s+begin.*\bAbort;\s+end;\s+exit;", refused);
+        string refused = aside[aside.IndexOf("if not RenameSettingsKey(", StringComparison.Ordinal)..];
+        Assert.Matches(@"(?s)if UninstallSilent or \(MsgBox\(.*mbConfirmation, MB_YESNO or MB_DEFBUTTON2\) <> IDYES\) then\s+begin.*\bAbort;\s+end;\s+end;\s+end;", refused);
     }
 
     /// <summary>An OutlookAI Settings opened between the two renames writes every default of the tuning into the new key.</summary>

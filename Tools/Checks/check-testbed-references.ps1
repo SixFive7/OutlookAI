@@ -862,7 +862,7 @@ $guardWriteCommands = @{
     'Remove-ItemProperty' = 'a registry write'; 'Rename-ItemProperty' = 'a registry write'
     'Clear-ItemProperty' = 'a registry write'; 'Copy-ItemProperty' = 'a registry write'
     'Move-ItemProperty' = 'a registry write'
-    'Invoke-WithOutlookSession' = 'an Outlook COM session'
+    'Invoke-WithOutlookSession' = 'an Outlook COM session'; 'Connect-RunningOutlook' = 'an Outlook COM session'
     'Start-Process' = 'a process launch (Outlook, an installer)'; 'Stop-Process' = 'a process kill'
     'taskkill' = 'a process kill'; 'taskkill.exe' = 'a process kill'
     'Register-ScheduledTask' = 'a scheduled task'; 'Unregister-ScheduledTask' = 'a scheduled task'

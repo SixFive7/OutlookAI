@@ -132,8 +132,7 @@ public sealed class SignatureCatalogTests : IDisposable
     [Fact]
     public void Excerpt_FromAWordHtmlInWindows1252_DecodesItsAccents()
     {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        File.WriteAllBytes(Path.Combine(_dir, "Word.htm"), Encoding.GetEncoding(1252).GetBytes(
+        File.WriteAllBytes(Path.Combine(_dir, "Word.htm"), SignatureText.CodePage(1252).GetBytes(
             "<html><head><meta http-equiv=Content-Type content=\"text/html; charset=windows-1252\"></head><body><p>Caf\u00e9 groet</p></body></html>"));
 
         Assert.Equal("Caf\u00e9 groet", Assert.Single(SignatureCatalog.ListSignatures(_dir)).Excerpt);

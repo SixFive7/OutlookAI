@@ -128,18 +128,19 @@ if ($ExpectedSigningThumbprint) {
 
 # ---------------------------------------------------------------------------------------------
 # 2. Installer mutex.
-#    ThisAddIn.InstallerMutexName == Installer.iss SetupMutex. Rename one side and the add-in
-#    initialises during a silent auto-update, with the installer tearing its processes down
-#    mid-flight - no error, just the failure the mutex exists to prevent.
+#    InstallerRunning.MutexName == Installer.iss SetupMutex, and the name every other line of the
+#    script and the updater's launcher ask for. Rename one side and the add-in starts its work during
+#    a silent auto-update, with the installer tearing its processes down mid-flight - no error, just
+#    the failure the mutex exists to prevent.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
-$csMutex = Get-Pinned 'ThisAddIn.cs' `
-    'InstallerMutexName\s*=\s*"([^"]+)"' 'installer mutex (ThisAddIn.cs)'
+$csMutex = Get-Pinned 'McpServer/OutlookAI.Core/AddIn/InstallerRunning.cs' `
+    'MutexName\s*=\s*"([^"]+)"' 'installer mutex (InstallerRunning.cs)'
 $issMutex = Get-Pinned 'Installer.iss' `
     '(?m)^\s*SetupMutex\s*=\s*(\S+)\s*$' 'installer mutex (Installer.iss)'
 if ($csMutex -and $issMutex) {
     if ($csMutex -cne $issMutex) {
-        Fail "installer mutex name" "ThisAddIn.InstallerMutexName is '$csMutex' but Installer.iss SetupMutex is '$issMutex'. The add-in would no longer detect a running installer."
+        Fail "installer mutex name" "InstallerRunning.MutexName is '$csMutex' but Installer.iss SetupMutex is '$issMutex'. The add-in and the mail server would no longer see a running installer."
     } else {
         Pass "installer mutex name" $csMutex
     }
@@ -187,64 +188,16 @@ if ($supportedRaw -and $issVersions) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 5. .NET runtime download page.
-#    McpRegistrationService.DotnetRuntimeDownloadUrl == Installer.iss ServerRuntimeManualUrl.
-#    Both send a user whose server has no runtime to the same page, one from setup and one from
-#    Settings, when setup could not put the private copy in place (Q172).
+# 5. Retired 2026-12-28. It held the address of the runtime's download page in the add-in to the one in
+#    Installer.iss. The add-in's was used by nothing: the texts that send a person there are setup's. #8
+#    still holds that one to the page of the server's .NET.
 # ---------------------------------------------------------------------------------------------
-$script:Checks++
-$csUrl = Get-Pinned 'Services/McpRegistrationService.cs' `
-    'DotnetRuntimeDownloadUrl\s*=\s*"([^"]+)"' 'runtime download URL (McpRegistrationService.cs)'
-$issUrl = Get-Pinned 'Installer.iss' `
-    '(?m)^\s*#define\s+ServerRuntimeManualUrl\s+"([^"]+)"' 'runtime download URL (Installer.iss)'
-if ($csUrl -and $issUrl) {
-    if ($csUrl -cne $issUrl) {
-        Fail "runtime download URL" "McpRegistrationService.DotnetRuntimeDownloadUrl is '$csUrl' but Installer.iss ServerRuntimeManualUrl is '$issUrl'. One of the two places that tell a user where to get the runtime is now pointing somewhere else."
-    } else {
-        Pass "runtime download URL" $csUrl
-    }
-}
 
 # ---------------------------------------------------------------------------------------------
-# 6. outlook_health's registration.status vocabulary.
-#    HealthReporting.Registration* == the values both READMEs publish for that field. The C#
-#    side is already one definition, and the add-in never sees these strings - it is the DOCS
-#    that are the second copy, and Markdown cannot read a C# constant. This is the field an
-#    agent is told to read to find out whether the server it is talking to is the registered
-#    one, so a renamed status leaves the published vocabulary describing a value the tool no
-#    longer emits, with nothing failing anywhere.
-#
-#    Two directions, deliberately split between the two files: the root README carries a clean
-#    "/"-separated list, so that one is compared as a SET (an ADDED status that nobody
-#    documented fails here); McpServer/README.md spells each value out with its own explanation
-#    in a table cell, so that one is checked for CONTAINMENT (a RENAMED status fails there).
+# 6. Retired 2026-12-28. It held the words of outlook_health's registration.status to the ones both
+#    READMEs published. That field looked at Claude Code's file alone, and said absent to a server
+#    another app had started; registration.registerAi says what every app holds, and the field is gone.
 # ---------------------------------------------------------------------------------------------
-$script:Checks++
-$codeStatuses = Get-PinnedAll 'McpServer/OutlookAI.Core/Services/HealthReporting.cs' `
-    '(?m)^\s*public const string Registration[A-Za-z]+\s*=\s*"([^"]+)"\s*;' 'registration statuses (HealthReporting.cs)'
-$rootList = Get-Pinned 'README.md' `
-    '`status`\s*\(([^)]*)\)' 'registration statuses (README.md)'
-if ($codeStatuses -and $rootList) {
-    $rootStatuses = @([regex]::Matches($rootList, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
-    $left = (@($codeStatuses) | Sort-Object) -join ','
-    $right = (@($rootStatuses) | Sort-Object) -join ','
-    if ($left -cne $right) {
-        Fail "registration status vocabulary (README.md)" "HealthReporting emits {$left} but README.md documents {$right} for outlook_health's registration.status. An agent is told to read that field to learn whether this server is the registered one."
-    } else {
-        Pass "registration status vocabulary (README.md)" $left
-    }
-}
-$script:Checks++
-$serverRow = Get-Pinned 'McpServer/README.md' `
-    '(?m)^\|\s*`status`\s*\|(.+)$' 'registration statuses (McpServer/README.md)'
-if ($codeStatuses -and $serverRow) {
-    $missing = @(@($codeStatuses) | Where-Object { $serverRow -cnotmatch ('`' + [regex]::Escape($_) + '`') })
-    if ($missing.Count -gt 0) {
-        Fail "registration status vocabulary (McpServer/README.md)" "the registration.status row does not document $($missing -join ', ') - HealthReporting emits $((@($codeStatuses) | Sort-Object) -join ','). The field's own reference table has stopped describing what the tool returns."
-    } else {
-        Pass "registration status vocabulary (McpServer/README.md)" "all $(@($codeStatuses).Count) documented"
-    }
-}
 
 # ---------------------------------------------------------------------------------------------
 # 7. Retired 2026-12-15. It held McpRegistrationService's status codes to the list McpServer/README.md
@@ -266,7 +219,7 @@ if ($codeStatuses -and $serverRow) {
 #        ServerDotnetRuntime.FolderName - the folder setup fills, seen from {app}\McpServer - and
 #        AppHostDotNetSearch must look there first;
 #      * Installer.iss's [UninstallDelete] must delete that folder, in {localappdata}\OutlookAI;
-#      * and the manual download page both #5's copies name must be that major's.
+#      * and the manual download page setup names must be that major's.
 #    And that search is the INSTALLED server's alone (2026-11-20). The group that sets it must also say
 #    '$(SelfContained)' != 'true', so that a self-contained publish - the test guests' copy, from
 #    Testbed/host/Publish-GuestPayload.ps1, whose runtime sits beside it - keeps the default search:
@@ -290,8 +243,10 @@ $relativeDotnet = Get-Pinned 'McpServer/Directory.Build.props' `
     '<AppHostRelativeDotNet>([^<]+)</AppHostRelativeDotNet>' 'apphost runtime folder (McpServer/Directory.Build.props)'
 $dotnetSearch = Get-Pinned 'McpServer/Directory.Build.props' `
     '<AppHostDotNetSearch>([^<]+)</AppHostDotNetSearch>' 'apphost runtime search (McpServer/Directory.Build.props)'
+$issUrl = Get-Pinned 'Installer.iss' `
+    '(?m)^\s*#define\s+ServerRuntimeManualUrl\s+"([^"]+)"' 'runtime download URL (Installer.iss)'
 $uninstallText = Read-Source 'Installer.iss'
-if ($runtimeVersion -and $runtimeFolder -and $serverTfm -and $comHostTfm -and $relativeDotnet -and $dotnetSearch -and $null -ne $uninstallText -and $csUrl -and $issUrl) {
+if ($runtimeVersion -and $runtimeFolder -and $serverTfm -and $comHostTfm -and $relativeDotnet -and $dotnetSearch -and $null -ne $uninstallText -and $issUrl) {
     $major = $runtimeVersion.Split('.')[0]
     $problems = @()
     if ($serverTfm -ne $major -or $comHostTfm -ne $major) {
@@ -308,8 +263,8 @@ if ($runtimeVersion -and $runtimeFolder -and $serverTfm -and $comHostTfm -and $r
         $problems += "Installer.iss's [UninstallDelete] does not delete {localappdata}\OutlookAI\${runtimeFolder}: an uninstall would leave the private runtime behind."
     }
     $page = 'https://dotnet.microsoft.com/download/dotnet/' + $major + '.0'
-    if ($csUrl -cne $page) {
-        $problems += "the manual download page is '$csUrl', not '$page', the page of .NET $major."
+    if ($issUrl -cne $page) {
+        $problems += "the manual download page is '$issUrl', not '$page', the page of .NET $major."
     }
     # The one group that sets the search: the server's, and never a self-contained publish's.
     $propsText = Read-Source 'McpServer/Directory.Build.props'

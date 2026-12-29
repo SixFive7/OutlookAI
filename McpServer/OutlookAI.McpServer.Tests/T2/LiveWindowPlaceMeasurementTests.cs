@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
-using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tests.T3;
@@ -413,56 +412,15 @@ public sealed class LiveWindowPlaceMeasurementTests
         using Q149WindowWatch? watch = pids.Count == 1 ? new Q149WindowWatch(pids[0]) : null;
         Stopwatch clock = Stopwatch.StartNew();
         JsonElement answer = await client.CallToolAsync(tool, arguments);
-        int retries = 0;
-        while (StartingFor(answer) is int seconds && retries < 8)
-        {
-            // Outlook was not running and is being started: the answer says when to ask again, and an agent does.
-            retries++;
-            await Task.Delay(TimeSpan.FromSeconds(seconds));
-            clock.Restart();
-            answer = await client.CallToolAsync(tool, arguments);
-        }
-
         long took = clock.ElapsedMilliseconds;
         await Task.Delay(WatchMs);
         Observe(
             step,
             known,
             watch?.Events,
-            Brief(answer) + " in " + took.ToString(CultureInfo.InvariantCulture) + " ms" + (retries == 0 ? string.Empty : ", asked again " + retries.ToString(CultureInfo.InvariantCulture) + " time(s) while Outlook started"));
+            Brief(answer) + " in " + took.ToString(CultureInfo.InvariantCulture) + " ms");
         return answer;
     }
-
-    /// <summary>
-    /// How long to wait before asking again when the answer says that Outlook is only now starting; null otherwise. update_draft
-    /// says it inside an outcome it calls unknown, whose advice is to re-issue the same call; an agent does, and so does this.
-    /// </summary>
-    private static int? StartingFor(JsonElement answer)
-    {
-        if (answer.ValueKind != JsonValueKind.Object
-            || !answer.TryGetProperty("error", out JsonElement error)
-            || error.ValueKind != JsonValueKind.Object
-            || !error.TryGetProperty("type", out JsonElement type))
-        {
-            return null;
-        }
-
-        if (type.GetString() == "OutlookStarting")
-        {
-            return error.TryGetProperty("retryAfterSeconds", out JsonElement seconds) && seconds.TryGetInt32(out int value)
-                ? Math.Clamp(value, 1, 60)
-                : 25;
-        }
-
-        return type.GetString() == "OperationFailed"
-            && error.TryGetProperty("message", out JsonElement message)
-            && (message.GetString() ?? string.Empty).Contains(OutlookStartingWords, StringComparison.Ordinal)
-            ? 25
-            : null;
-    }
-
-    /// <summary>The words a refusal opens with while Outlook starts, as the COM host writes them.</summary>
-    private static readonly string OutlookStartingWords = new ComHostStartingException(1, "-").Message.Split('(')[0];
 
     /// <summary>
     /// Closes every shown window that carries this run's marker, as a person closes it, and reads what is left. When that was

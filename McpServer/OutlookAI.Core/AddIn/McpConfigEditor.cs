@@ -7,21 +7,16 @@ using System.Text;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// Pure text surgery on Claude Code's MCP configuration files, split out of the add-in's
+    /// Pure text surgery on a project's <c>.mcp.json</c>, split out of the add-in's
     /// <c>McpRegistrationService</c> so the paranoid parts can be pinned by the T1 unit suite
     /// (T1 McpConfigEditorTests), which exercises the one compiled copy the add-in loads: this
     /// file is OutlookAI.Core's, in the add-in namespace (Q163 (a)). Nothing here touches the
-    /// filesystem, the registry, Outlook or COM: every entry point takes text and returns text,
-    /// but for <see cref="UserConfigPath()"/>, which asks whether a file is there.
+    /// filesystem, the registry, Outlook or COM: every entry point takes text and returns text.
     ///
-    /// Two files, one shape:
-    ///  - Claude Code's user configuration, <c>~/.claude.json</c> or its <c>.config.json</c> —
-    ///    every project of this user. Only READ here since 2026-12-15, by <c>outlook_health</c>:
-    ///    RegisterAI brings about OutlookAI's entry, with Claude Code's own command (Q250, Q252);
-    ///  - a project's <c>.mcp.json</c> — committed to source control, and approved once
-    ///    per project by Claude Code before it is used; the settings dialog's button writes it.
-    /// Both carry a top-level <c>mcpServers</c> object, and the project file is spliced by the
-    /// discipline the add-in's user-scope writer used for <c>~/.claude.json</c> until that day:
+    /// The file is committed to source control, and Claude Code asks once per project before it uses the
+    /// servers in it; the settings dialog's button writes it. It carries a top-level <c>mcpServers</c>
+    /// object, and is spliced by the discipline the add-in's writer for <c>~/.claude.json</c> used until
+    /// 2026-12-15, when RegisterAI took that entry over (Q250, Q252):
     ///  - a file that does not PARSE is never edited — it is refused and reported, because
     ///    a truncating rewrite would cost the user everything else in that file;
     ///  - only our own member is re-rendered; every other byte is copied through, so no
@@ -35,16 +30,10 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public static class McpConfigEditor
     {
-        /// <summary>
-        /// Server name under <c>mcpServers</c>, in both scopes. From
-        /// <see cref="AddInServerContract"/>: the MCP server reads this same member out of
-        /// <c>~/.claude.json</c> to answer "am I the server Claude Code is configured to spawn?",
-        /// so the write side and the read side share the one definition instead of each spelling
-        /// it out.
-        /// </summary>
+        /// <summary>Server name under <c>mcpServers</c>, the same as in every app RegisterAI registers.</summary>
         public const string ServerName = AddInServerContract.ServerName;
 
-        /// <summary>The top-level container both file shapes share; read by the server too.</summary>
+        /// <summary>The top-level container of the servers.</summary>
         public const string ServersProperty = AddInServerContract.ServersProperty;
 
         /// <summary>Project-scope file name, at the root of the project folder.</summary>
@@ -68,22 +57,12 @@ namespace OutlookAI.Core.AddIn
         /// for <c>command</c>/<c>args</c>/<c>env</c>. Anything else — a bare <c>$</c>, an
         /// unterminated <c>${</c> — is literal text and is copied through untouched, which
         /// is the safe reading for a path we are about to compare against a real file.
-        /// <paramref name="lookup"/> returns null or "" for a variable that is not set; without one
-        /// the process environment is read (<see cref="ProcessEnvironmentLookup"/>).
-        ///
-        /// <para>
-        /// The one rule for both sides: the add-in registers the portable command with it, and
-        /// <c>outlook_health</c> reads the registration back with it. Until stage S3 of the
-        /// code-sharing refactor the server had a copy of its own, held to this one by a T1 parity
-        /// test (Q154).
-        /// </para>
+        /// <paramref name="lookup"/> returns null or "" for a variable that is not set.
         /// </summary>
-        public static string ExpandEnvironmentReferences(string? value, Func<string, string?>? lookup = null)
+        public static string ExpandEnvironmentReferences(string? value, Func<string, string?> lookup)
         {
             if (value == null || value.Length == 0 || value.IndexOf("${", StringComparison.Ordinal) < 0)
                 return value ?? "";
-            if (lookup == null)
-                lookup = ProcessEnvironmentLookup();
 
             var sb = new StringBuilder(value.Length);
             int i = 0;
@@ -139,42 +118,6 @@ namespace OutlookAI.Core.AddIn
         {
             return !string.IsNullOrEmpty(value) && value.IndexOf("${", StringComparison.Ordinal) >= 0;
         }
-
-        /// <summary>
-        /// Claude Code's user-scope configuration file, which <c>outlook_health</c> reports on: the one
-        /// place its path is built. Claude Code keeps its user configuration in <c>.config.json</c>
-        /// inside its configuration folder when that file exists, and otherwise in <c>.claude.json</c> -
-        /// inside <c>CLAUDE_CONFIG_DIR</c> when that is set, beside the profile when it is not. That is
-        /// RegisterAI's rule, read from Claude Code's own code at 2.1.278, and since 2026-12-15 RegisterAI writes the entry, so health reads the file it writes:
-        /// measured that day, with <c>.config.json</c> there, Claude Code put the entry in it and left
-        /// <c>.claude.json</c> without one. It touches no file but to ask whether <c>.config.json</c> is there.
-        /// </summary>
-        public static string UserConfigPath()
-        {
-            return UserConfigPath(ProcessEnvironmentLookup(), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), File.Exists);
-        }
-
-        /// <summary><see cref="UserConfigPath()"/> from its inputs (pure, T1-pinned).</summary>
-        public static string UserConfigPath(Func<string, string> environment, string profile, Func<string, bool> exists)
-        {
-            string configDir = environment?.Invoke("CLAUDE_CONFIG_DIR") ?? "";
-            bool overridden = configDir.Trim().Length > 0;
-            string preferred = Path.Combine(overridden ? configDir : Path.Combine(profile ?? "", ".claude"), ClaudeDotConfigFileName);
-            bool there;
-            try
-            {
-                there = exists != null && exists(preferred);
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
-            {
-                there = false;
-            }
-
-            return there ? preferred : Path.Combine(overridden ? configDir : profile ?? "", AddInServerContract.ClaudeConfigFileName);
-        }
-
-        /// <summary>The file Claude Code prefers for its user configuration, inside its configuration folder.</summary>
-        public const string ClaudeDotConfigFileName = ".config.json";
 
         /// <summary>The process environment as an expansion lookup ("" for anything unset).</summary>
         public static Func<string, string> ProcessEnvironmentLookup()
@@ -233,8 +176,8 @@ namespace OutlookAI.Core.AddIn
         /// Whether a config file that is ON DISK read back with no content at all.
         ///
         /// This is the difference between "there is no configuration yet" and "we failed to
-        /// read the configuration", and everything downstream turns on it. Both files here
-        /// are rewritten by the Claude Code CLI, which truncates and then flushes; reads are
+        /// read the configuration", and everything downstream turns on it. The Claude Code
+        /// CLI rewrites the file too, by truncating and then flushing it; reads are
         /// deliberately opened with <c>FileShare.ReadWrite</c> so the CLI holding the file
         /// open does not fail us, and that is exactly what makes the window between those two
         /// steps observable. A zero-length read taken for "nothing configured yet" would have
@@ -531,23 +474,6 @@ namespace OutlookAI.Core.AddIn
                 return false;
             }
             return true;
-        }
-
-        /// <summary>
-        /// Whether a config file may be read and written at all: false for a file that is there but
-        /// read back empty (<see cref="ExistsButReadsEmpty"/>) and for text that is not one
-        /// well-formed JSON object; true for an ABSENT file, which holds nothing, and for a valid
-        /// object. The one rule the project button writes a <c>.mcp.json</c> by and <c>outlook_health</c>
-        /// reports on Claude Code's user configuration by.
-        /// </summary>
-        public static bool IsReadableConfig(bool fileExists, string? raw)
-        {
-            if (ExistsButReadsEmpty(fileExists, raw ?? ""))
-                return false;
-            if (raw == null || raw.Trim().Length == 0)
-                return true;
-            string error;
-            return TryValidateJsonObject(raw, out error);
         }
 
         /// <summary>Names under <c>mcpServers</c> (empty when absent or not an object).</summary>

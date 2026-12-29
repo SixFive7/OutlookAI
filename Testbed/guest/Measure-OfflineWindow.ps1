@@ -182,6 +182,8 @@ function Invoke-SelfTest {
     $strings = @($ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $x.Value -match '^(Remove|Repair\.\.\.|New\.\.\.|Set as Default)$' }, $true))
     Assert-SelfTestTrue 'no button but Change..., Next, the finish page''s, Close and More Settings is ever looked for' ($strings.Count -eq 0)
     Assert-SelfTestTrue 'and More Settings only to read the box, never to set it' ($fns['Read-SharedFoldersBox'].Contains("'More Settings'") -and -not $fns['Read-SharedFoldersBox'].Contains('Toggle()') -and -not $fns['Read-SharedFoldersBox'].Contains('Invoke()'))
+    $opener = $fns['Open-ChangeDialog']
+    Assert-SelfTestTrue 'the process that opens Account Settings attaches through the shared Connect-RunningOutlook, handed to it as text' ($opener.Contains('(Get-RunningOutlookAttachText) + @') -and $opener.Contains('$attach = Connect-RunningOutlook') -and -not $opener.Contains('GetActiveObject') -and -not $opener.Contains('StartWithNoWindow'))
     exit (Complete-SelfTest)
 }
 
@@ -337,9 +339,18 @@ function Close-Handle([IntPtr] $h, [string] $What) {
 function Open-ChangeDialog {
     Initialize-Ui
     foreach ($stale in @((Find-Window 'Change Account Settings' 'NUIDialog' 1), (Find-Window 'Account Settings' '#32770' 1))) { if ($stale) { Close-Window $stale 'a dialog left open by an earlier run' } }
-    $helper = "`$app = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application'); try { `$app.ActiveExplorer().CommandBars.ExecuteMso('AccountSettings') } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject(`$app) }"
+    # The command returns only when the dialog closes, so a process of its own gives it, handed the shared attach as
+    # text. It exits 3 when it finds no running Outlook.
+    $helper = (Get-RunningOutlookAttachText) + @'
+$attach = Connect-RunningOutlook
+if ($null -eq $attach.App) { exit 3 }
+try { $attach.App.ActiveExplorer().CommandBars.ExecuteMso('AccountSettings') } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($attach.App) }
+'@
     $process = Start-Process powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($helper))) -WindowStyle Hidden -PassThru
+    # Opened now, the process's handle keeps its exit code readable once it has ended.
+    $null = $process.Handle
     $acct = Find-Window 'Account Settings' '#32770' $DialogWaitSeconds
+    if (-not $acct -and $process.HasExited -and $process.ExitCode -eq 3) { throw 'no running Outlook to open Account Settings in' }
     if (-not $acct) { throw "Account Settings did not open within $DialogWaitSeconds s" }
     [void][OaiQ145]::SetForegroundWindow([IntPtr]$acct.Current.NativeWindowHandle)
     $list = [IntPtr](Get-ById $acct '204').Current.NativeWindowHandle

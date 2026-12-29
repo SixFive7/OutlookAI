@@ -109,7 +109,8 @@ $TestbedLoadLimitPercent = 70       # a run starts only while work at normal pri
 # about half the time under load, the banner - so the testbed bounds how many it runs at once instead: the
 # other half of the host never runs a test VM. Three eighths, 12, until 2026-12-28, when four busy normal
 # threads were measured beside test VMs at work, on a full host: they got 92 to 97 % of a processor each
-# (runbook section 4.13). It is given out in the order the runs came (Select-TestbedFirstStarts).
+# (runbook section 4.13). It is given out in the order the runs came, and a run passes one before it only
+# where that costs that one nothing (Select-TestbedFirstStarts).
 $TestbedVmProcessorShare = 0.5
 # THE MEMORY BUDGET (236 (d), decided on the maintainer's behalf 2026-11-30, and how it counts
 # 2026-12-15): before a VM starts, the memory the host has available must cover the
@@ -224,28 +225,89 @@ function Get-TestbedBudgetVerdict {
 # processors another gave back: with three build VMs holding all 12 there were and more build runs queued,
 # no Outlook guest could start - 4 free processors fit a build VM and not a guest, which needs 6 - and ten
 # live runs waited at 04:19 that night.
-# So: which VMs the runs of $Before - the tickets before this run's - take first, in their order: each the
-# first VM it can use that nobody has ($InUse) and no run before it takes, with its Processors and the Run.
-# A run that cannot start for another reason is passed over, and those after it go on: each VM it can use
-# is taken, or the host's memory does not hold it yet (Get-TestbedMemoryVerdict; not asked with
-# $AvailableBytes below 0, not known). A ticket for a VM that $Sizes does not know, not the testbed's,
-# takes nothing. Pure.
+# AND A RUN MAY PASS ONE THAT WAITS, WHEN THAT ONE LOSES NOTHING BY IT (the same day, decided on the
+# maintainer's behalf): at 17:25 two guests held 12 of the 16, a third guest's run was first in line for 6, and
+# behind it ten build runs of 4 stood still with 4 processors free. Get-TestbedPassVerdict has the rule.
+# So: where the runs of $Before - the tickets before this run's - stand, in their order: each with the first
+# VM it can use that nobody has ($InUse) and no run before it takes, its Processors and the Run, and in Waits
+# what it waits for: '' when it can start now. One whose VMs are all busy is passed over: its VM gives
+# back what it needs. A ticket for a VM that $Sizes does not know, not the testbed's, takes nothing. Pure.
 function Select-TestbedFirstStarts {
-    param([object[]] $Before, [object[]] $InUse, [hashtable] $Sizes, [long] $AvailableBytes = -1)
+    param([object[]] $Before, [object[]] $InUse, [hashtable] $Sizes, [int] $Budget, [int] $HostProcessors, [long] $AvailableBytes = -1)
     $first = @()
     foreach ($ticket in @(@($Before) | Where-Object { $null -ne $_ } | Sort-Object { [string]$_.Name })) {
         foreach ($wanted in @($ticket.Candidates)) {
             $vm = [string]$wanted
             if (-not $vm -or -not $Sizes.ContainsKey($vm)) { continue }
             if (@(@($InUse) + $first | Where-Object { $null -ne $_ -and [string]::Equals([string]$_.Name, $vm, [System.StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) { continue }
-            $realistic = Get-TestbedVmRealisticBytes $vm
-            $holds = [long]$Sizes[$vm].HoldsBytes
-            if ($AvailableBytes -ge 0 -and (Get-TestbedMemoryVerdict -AvailableBytes $AvailableBytes -InUse (@($InUse) + $first) -Candidate $vm -CandidateBytes ([long][Math]::Max(0L, $realistic - $holds)))) { continue }
-            $first += [pscustomobject]@{ Name = $vm; Processors = [int]$Sizes[$vm].Processors; RealisticBytes = $realistic; HoldsBytes = $holds; Run = [string]$ticket.Run }
+            $run = [pscustomobject]@{ Name = $vm; Processors = [int]$Sizes[$vm].Processors; RealisticBytes = (Get-TestbedVmRealisticBytes $vm); HoldsBytes = [long]$Sizes[$vm].HoldsBytes; Run = [string]$ticket.Run; Waits = '' }
+            $run.Waits = Get-TestbedTurnVerdict -InUse $InUse -First $first -Vm $run -Budget $Budget -HostProcessors $HostProcessors -AvailableBytes $AvailableBytes
+            $first += $run
             break
         }
     }
     return $first
+}
+
+# What a VM still needs of the host's memory: its realistic size, less what it holds.
+function Get-TestbedVmNeedBytes {
+    param([object] $Vm)
+    return [long][Math]::Max(0L, [long]$Vm.RealisticBytes - [long]$Vm.HoldsBytes)
+}
+
+# WHETHER $Vm MAY START NOW, by both budgets and by the order (237 (a), 236 (d)): '' or what it waits for. It
+# fits beside the VMs in use; it fits too once the runs before it that can start now ($First, with no Waits)
+# have started; and it passes those before it that cannot only where that costs them nothing. The memory is
+# not asked with $AvailableBytes below 0, not known. Pure.
+function Get-TestbedTurnVerdict {
+    param([object[]] $InUse, [object[]] $First, [object] $Vm, [int] $Budget, [int] $HostProcessors, [long] $AvailableBytes = -1)
+    $now = @($InUse | Where-Object { $null -ne $_ })
+    $before = @($First | Where-Object { $null -ne $_ })
+    $starting = @($before | Where-Object { -not $_.Waits })
+    $need = Get-TestbedVmNeedBytes $Vm
+    $why = Get-TestbedBudgetVerdict -InUse $now -Candidate $Vm.Name -CandidateProcessors $Vm.Processors -Budget $Budget -HostProcessors $HostProcessors
+    if (-not $why -and $AvailableBytes -ge 0) { $why = Get-TestbedMemoryVerdict -AvailableBytes $AvailableBytes -InUse $now -Candidate $Vm.Name -CandidateBytes $need }
+    if ($why) { return $why }
+    if ($starting.Count -gt 0) {
+        $why = Get-TestbedBudgetVerdict -InUse ($now + $starting) -Candidate $Vm.Name -CandidateProcessors $Vm.Processors -Budget $Budget -HostProcessors $HostProcessors
+        if (-not $why -and $AvailableBytes -ge 0) { $why = Get-TestbedMemoryVerdict -AvailableBytes $AvailableBytes -InUse ($now + $starting) -Candidate $Vm.Name -CandidateBytes $need }
+        if ($why) { return "$(@($starting | ForEach-Object { "$($_.Name) goes to run $($_.Run)" }) -join ', '), queued before this one: with that, $($why.Replace('the test VMs in use hold', 'the test VMs would hold').Replace('the test VMs in use will', 'the test VMs will'))" }
+    }
+    foreach ($waiting in @($before | Where-Object { $_.Waits })) {
+        $why = Get-TestbedPassVerdict -AtWork ($now + $starting) -Waiting $waiting -Vm $Vm -Budget $Budget -AvailableBytes $AvailableBytes
+        if ($why) { return $why }
+    }
+    return ''
+}
+
+# THE RULE FOR PASSING (2026-12-28): '' when $Vm's run may start before $Waiting's, which queued first and
+# cannot start now, or why not. It may when it takes nothing the other will need: with it at work too, the
+# other still fits as soon as the first of the VMs now at work is free. Whichever that is, it gives back at
+# least what the smallest has: in use, less the smallest, plus the passing VM, plus the waiting one, is within
+# the budget - 12 - 6 + 4 + 6 is 16 of 16, and passes - and so with the memory, where a VM gives back what it
+# holds and what it was still to take. With no VM at work there is none to wait for, and the run goes: the
+# waiting one waits for memory that other programs hold. Pure.
+function Get-TestbedPassVerdict {
+    param([object[]] $AtWork, [object] $Waiting, [object] $Vm, [int] $Budget, [long] $AvailableBytes = -1)
+    $vms = @($AtWork | Where-Object { $null -ne $_ })
+    if ($vms.Count -eq 0) { return '' }
+    $held = 0
+    $least = [int]::MaxValue
+    $growth = 0L
+    $back = [long]::MaxValue
+    foreach ($v in $vms) {
+        $held += [int]$v.Processors
+        $least = [Math]::Min($least, [int]$v.Processors)
+        $growth += Get-TestbedVmNeedBytes $v
+        $back = [Math]::Min($back, [Math]::Max([long]$v.HoldsBytes, [long]$v.RealisticBytes))
+    }
+    $queued = "run $($Waiting.Run), queued before this one, waits for $($Waiting.Name), and with $($Vm.Name) taken it would not fit when the first of the test VMs in use is free"
+    $then = $held - $least + [int]$Vm.Processors + [int]$Waiting.Processors
+    if ($then -gt $Budget) { return "${queued}: $held - $least + $([int]$Vm.Processors) + $([int]$Waiting.Processors) is $then of the $Budget logical processors they may have together" }
+    if ($AvailableBytes -lt 0) { return '' }
+    $need = $growth + (Get-TestbedVmNeedBytes $Vm) + (Get-TestbedVmNeedBytes $Waiting)
+    if (Test-HostHasRoom -NeedBytes $need -AvailableBytes ($AvailableBytes + $back)) { return '' }
+    return [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}: the host has {1:N1} GB available and gets {2:N1} GB back then, all of them together take {3:N1} GB more, and {4:N0} GB stay free for the maintainer', $queued, ($AvailableBytes / 1GB), ($back / 1GB), ($need / 1GB), ($TestbedHostReserveBytes / 1GB))
 }
 
 # 236 (d): a testbed VM's realistic size, in bytes - its pool's, the Exchange VM's, or for a name no pool
@@ -350,6 +412,18 @@ function Format-TestbedWaitLine {
     param([DateTime] $Since, [string] $Why, [bool] $First, [DateTime] $Now = (Get-Date))
     if ($First) { return "waiting: $Why" }
     return ("  still waiting, since {0:HH:mm:ss} ({1} min): {2}" -f $Since, [int][Math]::Floor(($Now - $Since).TotalMinutes), $Why)
+}
+
+# What a run says that gave up its place before a machine came free, so that nobody takes it for a red run.
+function Format-TestbedGaveUp([int] $Minutes, [string] $Why) {
+    return "NOT TESTED: gave up its place in the line after $Minutes minutes. No test ran and nothing is red: queue it again. It waited last because $Why"
+}
+
+# A line before everything a log says already.
+function Add-LogFirstLine([string] $Path, [string] $Line) {
+    $rest = ''
+    if (Test-Path -LiteralPath $Path) { $rest = [System.IO.File]::ReadAllText($Path) }
+    [System.IO.File]::WriteAllText($Path, $Line + "`r`n" + $rest)
 }
 
 # =============================================================================================
@@ -677,10 +751,11 @@ function Get-TestbedVmsInUse {
 # VM's lock already held, for this moment only. Under the gate's claim: the switch read again, and the
 # VMs other runs took in the last 120 s added to the load $Look measured, and - for the VM it names,
 # $VmName - THE PROCESSOR BUDGET: the test VMs in use and that VM within half of the host's logical
-# processors (237 (a)), with what the runs that queued before $Ticket take first counted too
-# (Select-TestbedFirstStarts) - and THE MEMORY BUDGET: that VM's realistic size, beside what the VMs in use will
-# still take, within the host's available memory less 16 GB (236 (d)); both from one narrow Hyper-V query
-# (Get-TestbedVmSizes), and neither applied when Hyper-V does not answer. When the run may start, the
+# processors (237 (a)) - THE MEMORY BUDGET: that VM's realistic size, beside what the VMs in use will
+# still take, within the host's available memory less 16 GB (236 (d)) - and the runs that queued before
+# $Ticket: those that can start now go first, and those that cannot are passed only where that costs them
+# nothing (Select-TestbedFirstStarts, Get-TestbedTurnVerdict). All of it from one narrow Hyper-V query
+# (Get-TestbedVmSizes), and none of it applied when Hyper-V does not answer. When the run may start, the
 # claim stays held in .Claim, so that no other run decides before this one's start is written
 # (Register-TestbedStart); Exit-TestbedStart lets it go, on every path. It never waits on the load or
 # the switch: it answers, and a run told to wait lets go of what it holds and waits holding nothing.
@@ -708,24 +783,13 @@ function Enter-TestbedStart {
             $sizes = Get-TestbedVmSizes
             if ($null -ne $sizes) {
                 $inUse = @(Get-TestbedVmsInUse -Sizes $sizes -Except $VmName)
-                $mine = 0
-                $mineHolds = 0L
-                if ($sizes.ContainsKey($VmName)) { $mine = [int]$sizes[$VmName].Processors; $mineHolds = [long]$sizes[$VmName].HoldsBytes }
-                if ($mine -lt 1) { foreach ($s in @($sizes.Values)) { if ([int]$s.Processors -gt $mine) { $mine = [int]$s.Processors } } }
+                $mine = [pscustomobject]@{ Name = $VmName; Processors = 0; RealisticBytes = (Get-TestbedVmRealisticBytes $VmName); HoldsBytes = 0L }
+                if ($sizes.ContainsKey($VmName)) { $mine.Processors = [int]$sizes[$VmName].Processors; $mine.HoldsBytes = [long]$sizes[$VmName].HoldsBytes }
+                if ($mine.Processors -lt 1) { foreach ($s in @($sizes.Values)) { if ([int]$s.Processors -gt $mine.Processors) { $mine.Processors = [int]$s.Processors } } }
                 $budget = Get-TestbedProcessorBudget ([Environment]::ProcessorCount)
                 $available = Get-HostAvailableBytes
-                $why = Get-TestbedBudgetVerdict -InUse $inUse -Candidate $VmName -CandidateProcessors $mine -Budget $budget -HostProcessors ([Environment]::ProcessorCount)
-                if (-not $why) {
-                    $first = @(Select-TestbedFirstStarts -Before @(Get-TestbedQueueBefore $Ticket) -InUse $inUse -Sizes $sizes -AvailableBytes $available)
-                    if ($first.Count -gt 0) { $why = Get-TestbedBudgetVerdict -InUse ($inUse + $first) -Candidate $VmName -CandidateProcessors $mine -Budget $budget -HostProcessors ([Environment]::ProcessorCount) }
-                    if ($why) { $why = "$(@($first | ForEach-Object { "$($_.Name) goes to run $($_.Run)" }) -join ', '), queued before this one: with that, $($why.Replace('the test VMs in use hold', 'the test VMs would hold'))" }
-                }
-                if (-not $why) {
-                    if ($available -ge 0) {
-                        $need = [long][Math]::Max(0L, (Get-TestbedVmRealisticBytes $VmName) - $mineHolds)
-                        $why = Get-TestbedMemoryVerdict -AvailableBytes $available -InUse $inUse -Candidate $VmName -CandidateBytes $need
-                    }
-                }
+                $first = @(Select-TestbedFirstStarts -Before @(Get-TestbedQueueBefore $Ticket) -InUse $inUse -Sizes $sizes -Budget $budget -HostProcessors ([Environment]::ProcessorCount) -AvailableBytes $available)
+                $why = Get-TestbedTurnVerdict -InUse $inUse -First $first -Vm $mine -Budget $budget -HostProcessors ([Environment]::ProcessorCount) -AvailableBytes $available
             }
         }
         $keep = -not $why

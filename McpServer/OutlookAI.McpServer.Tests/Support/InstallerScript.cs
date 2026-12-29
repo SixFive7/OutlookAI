@@ -7,9 +7,7 @@ namespace OutlookAI.McpServer.Tests;
 /// <summary>
 /// <c>Installer.iss</c> read as text, for the tests that pin what setup does: Inno Setup's Pascal runs
 /// nowhere in this suite, so its text is what a test can hold. The whole script, one <c>#define</c>'s
-/// value, one <c>[Code]</c> routine, and one section. The one copy for a new test (Q154);
-/// <c>InstallerCompromisedCertificateTests</c> and <c>InstallerCompromisedTrustEntryTests</c> still carry
-/// private copies of the first three, which the shared-code refactor in TODO.md folds in.
+/// value, one <c>[Code]</c> routine, and one section.
 /// </summary>
 internal static class InstallerScript
 {

@@ -107,10 +107,14 @@ $ClaudeExe = Join-Path $AppsDir 'claude.exe'
 $CodexExe = Join-Path $AppsDir 'codex.exe'
 # How the released version writes its own entry in Claude Code.
 $ReleasedClaudeCommand = '${LOCALAPPDATA}/OutlookAI/Setup/McpServer/OutlookAI.McpServer.exe'
+# What that version left beside Claude Code's configuration when it changed it: the file as it was before.
+$ClaudeCopy = Join-Path $env:USERPROFILE '.claude.json.outlookai-backup'
 $OtherServer = 'C:\Tools\other-server.exe'
 $OtherRule = 'Bash(git status)'
 # The person's choices: a prompt of the new version's, the switch for bigger data files, and a value no version knows.
 $PromptText = 'You write plain mail for the release rehearsal. Answer with the mail alone.'
+# What v3.1.0.325 noted about its registration in Claude Code, which an update takes away.
+$OldNotes = '\\OutlookAI\\Mcp\\(Status|Detail|Command|ResolvedServerPath|Healed) '
 $Choices = 'RehearsalMark|GlobalRegistrationEnabled|\\Tuning\\(Desired\\|OstEnabled )|\\Prompts\\|\\Registered '
 
 # =================================================================================================
@@ -221,6 +225,8 @@ function Invoke-SelfTest {
 
     $d = Compare-Lines @('k\a = 1', 'k\b = x = y') @('k\b = x = y', 'k\a = 1', 'k\c = 3')
     Assert-SelfTestTrue 'nothing lost when every value is still there, an equals sign in one too' (@($d.Lost).Count -eq 0 -and $d.New -contains 'k\c')
+    $d = Compare-Lines @('k\OutlookAI\Mcp\Status = 1', 'k\OutlookAI\Mcp\StatusBox = 1') @()
+    Assert-SelfTestEqual 'what the released version noted for itself may go, and nothing else' 'k\OutlookAI\Mcp\StatusBox is gone' (@($d.Lost | Where-Object { $_ -notmatch $OldNotes }) -join '; ')
     $d = Compare-Lines @('k\a = 1', 'k\b = 2') @('k\a = 0')
     Assert-SelfTestTrue 'a changed value and one that is gone are both lost' (@($d.Lost).Count -eq 2)
     Assert-SelfTestTrue 'the version line is known by its version' ((Test-VersionLine 'v3.2.0.7 - checked 1m ago' '3.2.0.7') -and (Test-VersionLine 'v3.2.0.7' '3.2.0.7'))
@@ -385,6 +391,10 @@ function Get-AppEntries([string] $Label) {
     $text = "Claude Code: command '$($c.command)', runs the tools without asking $($c.rule); Codex: command '$($x.command)', approval '$($x.approval)'"
     return [pscustomobject]@{ Claude = $c; Codex = $x; Text = $text; Others = ($c.otherServer -and $c.otherRule -and $x.otherServer) }
 }
+# The copy 3.1.0.325 kept of Claude Code's configuration goes once the new version is registered there, and stays till then.
+function Add-OldCopyCheck([bool] $Gone) {
+    Add-Check "the released version's copy of Claude Code's configuration $(if ($Gone) { 'is gone' } else { 'is still there' })" ((Test-Path -LiteralPath $ClaudeCopy) -ne $Gone) $ClaudeCopy
+}
 # Whether Claude Code holds the installed server's entry and its rule, or neither of them.
 function Test-ClaudeEntry($Entry, [bool] $On) {
     if ($On) { return ($Entry.command -eq $ServerExe -and $Entry.rule) }
@@ -440,6 +450,8 @@ if ($Phase -eq 'Prepare') {
         $said = @(Invoke-NativeCommand { & $ClaudeExe mcp add --scope user other -- $OtherServer 2>&1 })
         $said += @(Invoke-NativeCommand { & $CodexExe mcp add other -- $OtherServer 2>&1 })
         if ($config.claudeCode -eq 'on') { $said += @(Invoke-NativeCommand { & $ClaudeExe mcp add --scope user outlookai -- $ReleasedClaudeCommand 2>&1 }) }
+        # The released version finds its entry right and makes no copy, so it is laid here as that version would have.
+        Copy-Item -LiteralPath (Join-Path $env:USERPROFILE '.claude.json') -Destination $ClaudeCopy
         $e = Get-AppEntries 'before'
         $wanted = ''
         if ($config.claudeCode -eq 'on') { $wanted = $ReleasedClaudeCommand }
@@ -957,7 +969,8 @@ function Get-ServerHealth([string] $Label) {
         [System.IO.File]::WriteAllText((Join-Path $results "$Label-outlook-health.json"), $text)
         $health = $text | ConvertFrom-Json
         $ok = (-not $reply.result.isError -and $health.outlook.comConnected -and $health.registration.runningFrom -eq $ServerExe)
-        return [pscustomobject]@{ Ok = $ok; Text = "outlook_health, $($text.Length) characters: connected $($health.outlook.comConnected), running from $($health.registration.runningFrom), registration $($health.registration.status)" }
+        $apps = @($health.registration.registerAi.clients | Where-Object { $_ } | ForEach-Object { "$($_.client) $($_.state)" })
+        return [pscustomobject]@{ Ok = $ok; Text = "outlook_health, $($text.Length) characters: connected $($health.outlook.comConnected), running from $($health.registration.runningFrom), entries in the AI apps: $(if ($apps) { $apps -join ', ' } else { 'not read yet' })" }
     }
     catch {
         $said = @(Invoke-NativeCommand { '' | & $ServerExe 2>&1 }) -join ' '
@@ -990,11 +1003,15 @@ function Test-AfterUpdate {
     $script:facts.installed = $now
     Add-Check "OutlookAI $($config.candidateVersion) is installed" ($now.version -eq $config.candidateVersion -and $now.files['OutlookAI.dll'] -eq $config.candidateVersion -and $now.files['McpServer\OutlookAI.McpServer.exe'] -eq $config.candidateVersion) "registered $($now.version); $((@($now.files.Keys | ForEach-Object { "$_ $($now.files[$_])" })) -join ', ')"
     $files = @(Get-SetupFiles 'updated')
+    $versions = @($files | Where-Object { $_ -match '^Application Files\\([^\\]+)' } | ForEach-Object { $Matches[1] } | Select-Object -Unique)
+    Add-Check 'no program files of the released version are left' ($versions.Count -eq 1) "under Application Files: $($versions -join ', ')"
     $script:facts.filesOnlyReleasedHad = @([System.IO.File]::ReadAllLines((Join-Path $results 'files-released.txt')) | Where-Object { $_ -notin $files })
     # One poll of the new version's can fall in the stalled update; what it writes is its own.
     $before = @([System.IO.File]::ReadAllLines((Join-Path $state 'settings-before.txt')))
-    $d = Compare-Lines $before @(Get-SettingLines $AppKey)
-    $lost = @($d.Lost)
+    $set = @(Get-SettingLines $AppKey)
+    $d = Compare-Lines $before $set
+    $lost = @($d.Lost | Where-Object { $_ -notmatch $OldNotes })
+    Add-Check 'what the released version noted about its registration is gone' (@($set | Where-Object { $_ -match $OldNotes }).Count -eq 0) "$(@($before | Where-Object { $_ -match $OldNotes }).Count) before"
     if ($Phase -ne 'Update') { $lost = @($lost | Where-Object { $_ -match $Choices }) }
     $script:facts.settings = [ordered]@{ lost = $lost; new = $d.New }
     Add-Check 'the update changed none of the settings that were there' ($lost.Count -eq 0) "$($before.Count) value(s) before; lost or changed: $($lost.Count) $($lost -join '; '); new: $($d.New -join ', ')"
@@ -1009,12 +1026,14 @@ function Test-AfterUpdate {
             $on = $config.claudeCode -eq 'on'
             Add-Check "Claude Code $(if ($on) { 'has the new version''s entry, by its full path, and its rule' } else { 'is left alone, as the person had told the released version' })" (Test-ClaudeEntry $e.Claude $on) $e.Text
             Add-Check 'Codex has the new version''s entry, and runs its tools without asking' ($e.Codex.command -eq $ServerExe -and $e.Codex.approval -eq 'approve') $e.Text
+            Add-OldCopyCheck $on
         }
         else {
             # Nothing is written while the server could not start: the start that gets the runtime writes the entries.
             $was = ''
             if ($config.claudeCode -eq 'on') { $was = $ReleasedClaudeCommand }
             Add-Check 'the AI apps'' entries are as they were, while the server could not start' ($e.Claude.command -eq $was -and $e.Codex.command -eq '') $e.Text
+            Add-OldCopyCheck $false
         }
         Add-Check 'the other server and the person''s own rule are as they were' $e.Others "$($e.Others)"
     }
@@ -1033,12 +1052,29 @@ function Test-Uninstall([string] $Label, [switch] $FromReleased) {
     $own = Join-Path $env:LOCALAPPDATA 'OutlookAI'
     # A backup of a signature and a saved attachment, as the mail server leaves them; its audit log is there once it ran.
     foreach ($f in @('signature-backups\rehearsal\kept.htm', 'scratch\attachments\kept.txt')) { $at = Join-Path $own $f; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $at) | Out-Null; [System.IO.File]::WriteAllText($at, 'kept') }
-    function Get-OwnFiles { return @(Get-ChildItem -LiteralPath $own -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($own.Length + 1) } | Where-Object { $_ -notmatch '^(Setup\\|dotnet)' } | Sort-Object) }
+    function Get-OwnFiles { return @(Get-ChildItem -LiteralPath $own -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($own.Length + 1) } | Where-Object { $_ -notmatch '^(Setup\\|dotnet|tmp\\|outlook-sessions\.txt$)' } | Sort-Object) }
     $kept = @(Get-OwnFiles)
     $before = @(Get-SettingLines $AppKey)
     [System.IO.File]::WriteAllLines((Join-Path $results "settings-before-$Label.txt"), $before)
+    # RegisterAI still at work when the uninstaller arrives: its file is held, as Windows holds a running program's, until
+    # the uninstaller says in its log that it waits.
+    $registerAi = Join-Path $SetupDir 'RegisterAI\RegisterAI.exe'
+    $busy = $null
+    if (Test-Path -LiteralPath $registerAi) { $busy = [System.IO.File]::Open($registerAi, 'Open', 'Read', 'Read') }
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $p = Start-Uninstall $Label
+    $waits = $null
+    if ($busy) {
+        $waits = Wait-Until 180 {
+            try {
+                $read = New-Object System.IO.StreamReader ([System.IO.File]::Open((Join-Path $results "uninstall-$Label.log"), 'Open', 'Read', 'ReadWrite'))
+                try { $read.ReadToEnd() -match 'RegisterAI is still running, or something else holds its file' } finally { $read.Dispose() }
+            }
+            catch { $false }
+        }
+        Start-Sleep -Seconds 5
+        $busy.Dispose()
+    }
     [void]$p.WaitForExit(300000)
     $gone = Wait-Until 120 { @(Get-UninstallProcesses).Count -eq 0 }
     $took = [math]::Round($clock.Elapsed.TotalSeconds, 1)
@@ -1054,13 +1090,14 @@ function Test-Uninstall([string] $Label, [switch] $FromReleased) {
     $said = @()
     if (Test-Path -LiteralPath $log) { $said = @([System.IO.File]::ReadAllLines($log) | Where-Object { $_ -match 'Settings: ' } | ForEach-Object { ($_ -replace '^\S+ \S+\s+', '') }) }
     Add-Check 'the uninstaller set the settings aside and put them back' (@($said | Where-Object { $_ -match 'is now called' }).Count -eq 2 -and -not (Test-Path -LiteralPath $KeptKey)) "$($said -join ' ')"
+    if ($busy) { Add-Check 'and waits for a RegisterAI that still runs' ([bool]$waits) "it said so in its log: $([bool]$waits); its file was held for 5 s after that" }
     $now = @(Get-OwnFiles)
     $miss = @($kept | Where-Object { $_ -notin $now })
     Add-Check 'the audit log, signature backups, saved attachments and the rest of the person''s own files stay' ($miss.Count -eq 0 -and $kept.Count -ge 2) "$($kept.Count) before, gone: $($miss -join ', ')"
     $left = @()
     if ($after -match '\\OutlookAI\\InstallDir = ') { $left += 'InstallDir' }
     if (Test-Path -LiteralPath $SetupDir) { $left += "the Setup folder with $(@(Get-SetupFiles '').Count) file(s)" }
-    foreach ($f in @('dotnet', 'dotnet-setup.log')) { if (Test-Path -LiteralPath (Join-Path $own $f)) { $left += $f } }
+    foreach ($f in @('dotnet', 'dotnet-setup.log', 'tmp', 'outlook-sessions.txt')) { if (Test-Path -LiteralPath (Join-Path $own $f)) { $left += $f } }
     if (Test-Path -LiteralPath $AddInKey) { $left += 'the add-in''s registration' }
     foreach ($v in @('15.0', '16.0', '17.0')) { if ($null -ne (Get-ItemProperty -LiteralPath "HKCU:\Software\Microsoft\Office\$v\Outlook\Resiliency\DoNotDisableAddinList" -ErrorAction SilentlyContinue).OutlookAI) { $left += "the 'do not disable' value of $v" } }
     if (@(Get-ChildItem Cert:\CurrentUser\TrustedPublisher -ErrorAction SilentlyContinue | Where-Object { $_.Subject -like '*OutlookAI*' }).Count -gt 0) { $left += 'the certificate in TrustedPublisher' }
@@ -1128,7 +1165,7 @@ try {
         # Bigger data files, switched off as a person does in this version's settings window: the update has to leave that.
         New-ItemProperty -LiteralPath "$AppKey\Tuning" -Name 'OstEnabled' -PropertyType DWord -Value 0 -Force | Out-Null
         $script:facts.versionLine = $line
-        Add-Check 'its pane says that the update waits for Outlook to close' ($line -match 'ready - installs on close') "'$line'"
+        Add-Check 'its pane says that the update waits for Outlook to close' ($line -match 'installs on close|close Outlook to install') "'$line'"
         [System.IO.File]::WriteAllLines((Join-Path $state 'settings-before.txt'), @(Get-SettingLines $AppKey))
         if ($config.aiApps) {
             $e = Get-AppEntries 'released'
@@ -1143,8 +1180,9 @@ try {
             . (Join-Path $PSScriptRoot 'McpStdioClient.ps1')
             try {
                 $agent = Start-McpStdioServer -ServerExe $ServerExe -ClientName 'release-rehearsal' -TimeoutSeconds 120
-                $reply = Invoke-McpToolCall -Session $agent -Tool 'list_accounts'
-                Add-Check 'an agent''s mail server of the released version is connected to Outlook' (-not $reply.error -and -not $reply.result.isError) (([string]@($reply.result.content)[0].text) -replace '\s+', ' ')
+                # On a busy PC Outlook can turn the first question down, and 3.1.0.325 marks no answer as an error.
+                $connected = Wait-Until 60 { $script:said = ([string]@((Invoke-McpToolCall -Session $agent -Tool 'list_accounts').result.content)[0].text) -replace '\s+', ' '; $script:said -match '"accounts"' }
+                Add-Check 'an agent''s mail server of the released version is connected to Outlook' ([bool]$connected) $script:said
             }
             catch { Add-Check 'an agent''s mail server of the released version is connected to Outlook' $false $_.Exception.Message }
         }
@@ -1196,6 +1234,10 @@ try {
         $script:facts.setupEndedAfterSeconds = [int]$clock.Elapsed.TotalSeconds
         if (-not $ended) { Save-Picture 'setup-still-waits' }
         Add-Check "setup ends by itself, within its $($config.runtimeLimitSeconds) s" ([bool]$ended) "$($script:facts.setupEndedAfterSeconds) s after the runtime stopped coming$(if (-not $ended) { "; still running: $(@(Get-SetupProcesses | ForEach-Object { $_.ProcessName }) -join ', '), the runtime's helper $(@(Get-Process -Name 'OutlookAI.RuntimeSetup' -ErrorAction SilentlyContinue).Count)" })"
+        # The Outlook opened meanwhile saw setup at work. Now it starts OutlookAI up: it asks for the runtime itself, and gives up as setup did.
+        $own = Wait-Until 60 { @(Get-Process -Name 'OutlookAI.RuntimeSetup' -ErrorAction SilentlyContinue).Count -gt 0 }
+        Add-Check 'the Outlook opened meanwhile starts OutlookAI once setup is done' ([bool]$own) "it asked for the runtime: $([bool]$own)"
+        [void](Wait-Until ($config.runtimeLimitSeconds + 90) { @(Get-Process -Name 'OutlookAI.RuntimeSetup' -ErrorAction SilentlyContinue).Count -eq 0 })
         Test-AfterUpdate
     }
 
@@ -1632,6 +1674,7 @@ try {
         if ($config.aiApps) {
             $e = Get-AppEntries 'with-the-runtime'
             Add-Check 'and it is registered in the AI apps' ((Test-ClaudeEntry $e.Claude ($config.claudeCode -eq 'on')) -and $e.Codex.command -eq $ServerExe -and $e.Others) $e.Text
+            Add-OldCopyCheck ($config.claudeCode -eq 'on')
         }
         $f = Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet-setup.log'
         if (Test-Path -LiteralPath $f) { Copy-Item -LiteralPath $f -Destination (Join-Path $results 'dotnet-setup-later.log') -Force }

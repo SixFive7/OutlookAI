@@ -23,7 +23,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// And no route the object model leaves open puts <c>/ \ * ?</c> into a file name: no file on disk can carry
 /// one, Outlook refuses a write of PR_ATTACH_LONG_FILENAME through the PropertyAccessor, and an embedded
 /// item's file name is its subject with exactly those characters taken out. Only mail from another system can
-/// carry them, and that half stays unmeasured (<c>TODO.md</c>).
+/// carry them, and that half stays unmeasured.
 /// </para>
 /// <para>
 /// <b>What it asserts:</b> each name the index can carry comes back in the URL as it is, and the chain an
@@ -135,7 +135,7 @@ public sealed class LiveAttachmentNameEncodingTests
             {
                 problems.Add($"[{embedded}] Outlook KEPT one of / \\ * ? in an embedded item's file name "
                     + $"('{embeddedKept.StoredFileName}') - a route to measure how the index spells them exists now; "
-                    + "measure it (TODO.md) before changing this probe");
+                    + "measure it before changing this probe");
             }
 
             int[] indexed = Enumerable.Range(0, probes.Length).Where(i => i != embedded).ToArray();

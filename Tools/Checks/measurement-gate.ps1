@@ -957,83 +957,49 @@ function Show-Template {
 }
 
 function Invoke-SelfTest {
-    # CI-safe on purpose: touches no store, prints no measured value, and is what
-    # check-measurement-privacy.ps1 calls to prove the catalogue and the document still
-    # describe the same set.
-    $problems = New-Object System.Collections.ArrayList
-    $checked = 0
+    # Touches no store and prints no measured value; check-measurement-privacy.ps1 calls it to prove that the
+    # catalogue and the document still describe the same set.
+    Start-SelfTest
 
-    $seen = @{}
-    foreach ($m in $script:Catalogue) {
-        if ($seen.ContainsKey($m.Id)) { $null = $problems.Add("duplicate metric id '$($m.Id)'") }
-        $seen[$m.Id] = $true
-        if ($m.Direction -notin @('both', 'coverage', 'noIncrease', 'mustBeZero', 'pinned')) {
-            $null = $problems.Add("metric '$($m.Id)' has unknown direction '$($m.Direction)'")
-        }
-        if ($null -ne $m.Tolerance -and ([double]$m.Tolerance -le 0 -or [double]$m.Tolerance -ge 3)) {
-            $null = $problems.Add("metric '$($m.Id)' has an implausible tolerance $($m.Tolerance)")
-        }
-    }
-    $checked++
+    $ids = @($script:Catalogue | ForEach-Object { $_.Id })
+    Assert-SelfTestEqual 'no metric id stands twice' '' (@($ids | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name }) -join ', ')
+    Assert-SelfTestEqual 'every metric has a direction the gate knows' '' (@($script:Catalogue | Where-Object { $_.Direction -notin @('both', 'coverage', 'noIncrease', 'mustBeZero', 'pinned') } | ForEach-Object { "$($_.Id) '$($_.Direction)'" }) -join ', ')
+    Assert-SelfTestEqual 'and a tolerance between 0 and 3, where it has one' '' (@($script:Catalogue | Where-Object { $null -ne $_.Tolerance -and ([double]$_.Tolerance -le 0 -or [double]$_.Tolerance -ge 3) } | ForEach-Object { "$($_.Id) $($_.Tolerance)" }) -join ', ')
 
-    # Every source-constant collector must still match. A collector whose regex stopped
-    # matching is a gate entry that has quietly switched itself off.
+    # A collector whose pattern stopped matching is a gate entry that has quietly switched itself off.
+    $broken = @()
     foreach ($m in $script:Catalogue) {
         if ($m.Collector -and $m.Collector.Kind -eq 'SourceConstant') {
             $r = Invoke-SourceConstantCollector $m
-            if (-not $r.Ok) { $null = $problems.Add("collector for '$($m.Id)': $($r.Detail)") }
+            if (-not $r.Ok) { $broken += "$($m.Id): $($r.Detail)" }
         }
     }
-    $checked++
+    Assert-SelfTestEqual 'every collector of a source constant still matches' '' ($broken -join '; ')
 
-    # Catalogue <-> document, both directions.
+    # The catalogue and the document, both ways.
     $docPath = Join-Path $RepoRoot 'Docs/measurement-gate.md'
-    if (-not (Test-Path -LiteralPath $docPath)) {
-        $null = $problems.Add("Docs/measurement-gate.md is missing - the gate would be undocumented.")
-    } else {
-        $doc = Get-Content -LiteralPath $docPath -Raw
-        foreach ($m in $script:Catalogue) {
-            if ($doc -cnotmatch ('`' + [regex]::Escape($m.Id) + '`')) {
-                $null = $problems.Add("metric '$($m.Id)' is gated but not documented in Docs/measurement-gate.md")
-            }
-        }
-        $documented = @([regex]::Matches($doc, '`((?:sweep|census|index|search|storeIndexProbe|comHost|connect|move|transport|suite|invariants|source)\.[A-Za-z0-9_.]+)`') |
-            ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-        if ($documented.Count -eq 0) {
-            $null = $problems.Add("found no metric ids in Docs/measurement-gate.md - the document changed shape and this check no longer proves anything.")
-        }
-        foreach ($id in $documented) {
-            if (-not $script:CatalogueById.ContainsKey($id)) {
-                $null = $problems.Add("Docs/measurement-gate.md documents '$id', which the catalogue does not gate")
-            }
-        }
-    }
-    $checked++
+    $doc = ''
+    if (Test-Path -LiteralPath $docPath) { $doc = Get-Content -LiteralPath $docPath -Raw }
+    Assert-SelfTestEqual 'every metric the gate holds is in Docs/measurement-gate.md' '' (@($ids | Where-Object { $doc -cnotmatch ('`' + [regex]::Escape($_) + '`') }) -join ', ')
+    $documented = @([regex]::Matches($doc, '`((?:sweep|census|index|search|storeIndexProbe|comHost|connect|move|transport|suite|invariants|source)\.[A-Za-z0-9_.]+)`') |
+        ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    Assert-SelfTestTrue 'the document names metrics in the form this reads' ($documented.Count -gt 0)
+    Assert-SelfTestEqual 'and none the gate does not hold' '' (@($documented | Where-Object { -not $script:CatalogueById.ContainsKey($_) }) -join ', ')
 
     # The suite's numbers are the whole suite's, whichever of its logs is named (2026-12-28).
     $half = "Passed!  - Failed:     0, Passed:  5330, Skipped:     0, Total:  5330, Duration: 3 m 2 s - x.dll (net11.0)"
     $other = "Failed!  - Failed:     1, Passed:   191, Skipped:     1, Total:   193, Duration: 1 m 50 s - x.dll (net11.0)"
     $suite = Join-TestSummaries @((Read-TestSummary $half 'a'), (Read-TestSummary $other 'b'))
-    $read = '{0}|{1}|{2}|{3}|{4}' -f $suite.Failed, $suite.Passed, $suite.Skipped, $suite.Total, $suite.DurationMs
-    if ($read -ne '1|5521|1|5523|180000') { $null = $problems.Add("two halves of a suite read as '$read', not as the one suite they are") }
-    $names = (Get-TestLogNames 'test.out.txt' @('zone-test.out.txt', 'test.out.txt', 'test.err.txt', 'test-t3.out.txt')) -join '|'
-    if ($names -ne 'test.out.txt|test-t3.out.txt') { $null = $problems.Add("a build VM run's test logs are taken to be '$names'") }
-    $names = (Get-TestLogNames 'my.log' @('test-t3.out.txt', 'my.log')) -join '|'
-    if ($names -ne 'my.log') { $null = $problems.Add("another log is read with files that are not its own: '$names'") }
+    Assert-SelfTestEqual 'two halves of a suite read as the one suite they are' @(1, 5521, 1, 5523, 180000) @($suite.Failed, $suite.Passed, $suite.Skipped, $suite.Total, $suite.DurationMs)
+    Assert-SelfTestEqual 'a build VM run''s test logs are those of its two halves, and not the zone pass''s' @('test.out.txt', 'test-t3.out.txt') @(Get-TestLogNames 'test.out.txt' @('zone-test.out.txt', 'test.out.txt', 'test.err.txt', 'test-t3.out.txt'))
+    Assert-SelfTestEqual 'another log is read by itself' @('my.log') @(Get-TestLogNames 'my.log' @('test-t3.out.txt', 'my.log'))
     $guestText = Get-Content -LiteralPath (Join-Path $RepoRoot 'Testbed/guest/Invoke-BuildVmRun.ps1') -Raw
     foreach ($name in @("Name = 'test';", "Name = 'test-t3';")) {
-        if (-not $guestText.Contains($name)) { $null = $problems.Add("Testbed/guest/Invoke-BuildVmRun.ps1 no longer names a half of the suite with `"$name`": the gate would read a part of it") }
+        Assert-SelfTestTrue "Testbed/guest/Invoke-BuildVmRun.ps1 still names a half of the suite with `"$name`"" $guestText.Contains($name)
     }
-    $checked++
 
-    Write-Host "Measurement gate self-test: $($script:Catalogue.Count) metrics, $checked structural checks."
-    if ($problems.Count -gt 0) {
-        foreach ($p in $problems) { Write-Host "::error::MEASUREMENT GATE SELF-TEST - $p" }
-        Write-Host "$($problems.Count) self-test problem(s). The gate is describing something other than what it gates."
-        return 1
-    }
-    Write-Host "  OK   catalogue is internally consistent, every source collector still matches, and the catalogue and Docs/measurement-gate.md describe the same $($script:Catalogue.Count) metrics."
-    return 0
+    Write-Host "Measurement gate self-test: $($script:Catalogue.Count) metrics."
+    return (Complete-SelfTest "the catalogue and Docs/measurement-gate.md describe $($script:Catalogue.Count) metrics")
 }
 
 function Show-History([int] $count) {

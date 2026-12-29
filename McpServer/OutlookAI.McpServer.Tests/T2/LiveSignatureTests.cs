@@ -380,19 +380,5 @@ public sealed class LiveSignatureTests
     private ComDraftInfo RequireMailInfo(string entryId, string? storeId) =>
         LiveDraftChecks.RequireMailInfo(_fixture.VerifySession, entryId, storeId);
 
-    private void TryDeleteArtifact(string entryId)
-    {
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            try
-            {
-                LiveOutlookTestMailer.DeleteItemByEntryId(Hub, entryId, Marker);
-                return;
-            }
-            catch (Exception) when (attempt < 2)
-            {
-                Thread.Sleep(1000);
-            }
-        }
-    }
+    private void TryDeleteArtifact(string entryId) => LiveDraftCleanup.DeleteItem(Hub, Marker, entryId);
 }

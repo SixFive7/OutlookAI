@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using OutlookAI.Core.Audit;
 
 namespace OutlookAI.Core.Services
@@ -41,6 +40,12 @@ namespace OutlookAI.Core.Services
     {
         /// <summary>The newest <c>send</c>, <c>send_started</c> or <c>send_outcome_unknown</c> record for this draft EntryID, or null.</summary>
         SendHistoryEntry? Latest(string draftEntryId);
+
+        /// <summary>
+        /// When <c>discard_draft</c> put this draft in Deleted Items, or null when there is no record that it did. False
+        /// when the records could not be read, which says nothing either way.
+        /// </summary>
+        bool TryFindDiscard(string draftEntryId, out DateTime? discardedUtc);
     }
 
     /// <summary>
@@ -81,6 +86,8 @@ namespace OutlookAI.Core.Services
 
         private static readonly IReadOnlyList<string> SentOnly = new[] { Sent };
 
+        private static readonly IReadOnlyList<string> DiscardOnly = new[] { "discard_draft" };
+
         /// <inheritdoc />
         public SendHistoryEntry? Latest(string draftEntryId)
         {
@@ -103,15 +110,32 @@ namespace OutlookAI.Core.Services
 
                 return sent ?? NewestStart(scan.Entries);
             }
-            catch (IOException)
+            catch (InvalidOperationException)
             {
-                // A log that cannot be read says nothing about the draft; the caller answers as it did
-                // before this look-up existed.
+                // How AuditLogReader says that it could not read the log. That says nothing about the draft; the
+                // caller answers as it did before this look-up existed.
                 return null;
             }
-            catch (UnauthorizedAccessException)
+        }
+
+        /// <inheritdoc />
+        public bool TryFindDiscard(string draftEntryId, out DateTime? discardedUtc)
+        {
+            discardedUtc = null;
+            try
             {
-                return null;
+                IReadOnlyList<AuditLogEntry> newest = AuditLogReader.Read(
+                    AuditLog.EffectiveLogPath, new AuditLogFilter(null, null, DiscardOnly, draftEntryId), 1).Entries;
+                if (newest.Count > 0)
+                {
+                    discardedUtc = newest[0].TimestampUtc;
+                }
+
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
             }
         }
 

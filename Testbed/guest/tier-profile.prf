@@ -12,7 +12,7 @@
 ;
 ; WHY IT IS KEPT RATHER THAN DELETED. Three things outside the tier build cite it: the
 ; measurement above is the evidence that a .prf's [ServiceN] Name= carries an exact display name,
-; '@' included (Testbed/README.md section 6 item 10, Docs/live-tier-on-the-vm.md section 8,
+; '@' included (Docs/live-tier-on-the-vm.md section 8 item 2,
 ; Docs/research/profile-automation-research.md), and New-OutlookProfile.ps1 builds its PST
 ; service blocks from this file's [Service1] - a use that is RIGHT for a profile with no account
 ; to bind. Deleting it would leave those pointing at nothing. Keeping it is safe because

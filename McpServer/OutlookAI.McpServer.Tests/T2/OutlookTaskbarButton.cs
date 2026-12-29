@@ -1,13 +1,11 @@
-using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Outlook's button on the taskbar, found the way an assistive tool finds it - through UI Automation, in a hidden Windows
-/// PowerShell, because the managed client is part of WPF and this test project references none - and clicked with the mouse,
-/// as a person clicks it. Only class names, automation ids and places are read; a button's name carries a window's title.
+/// Outlook's button on the taskbar, found the way an assistive tool finds it - through UI Automation
+/// (<see cref="HiddenWindowsPowerShell"/>) - and clicked with the mouse, as a person clicks it. Only class names,
+/// automation ids and places are read; a button's name carries a window's title.
 /// </summary>
 internal static class OutlookTaskbarButton
 {
@@ -31,10 +29,9 @@ internal static class OutlookTaskbarButton
     /// </summary>
     internal static string? Click()
     {
-        if (LivePowerShell.Run(TimeSpan.FromSeconds(60), out string found, out string refused,
-            "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(Finder))) is string problem)
+        if (HiddenWindowsPowerShell.Run(Finder, TimeSpan.FromSeconds(60)) is not (string found, string refused))
         {
-            return "the taskbar did not answer: " + problem;
+            return "the taskbar did not answer within 60 s";
         }
 
         string[] buttons = found.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

@@ -243,6 +243,15 @@ internal sealed class SearchWorld
     /// <summary>The mailboxes and folders Outlook was asked to count, in order: "name", or "name:folder".</summary>
     internal List<string> Counted { get; } = new();
 
+    /// <summary>
+    /// What the servers of Exchange mailboxes hold, by the mailbox's name: a number for each folder path. One that is not named here
+    /// gives no answer.
+    /// </summary>
+    internal Dictionary<string, Dictionary<string, long>> Servers { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How often the servers were asked.</summary>
+    internal int ServersAsked { get; private set; }
+
     /// <summary>The drafts that were opened, by their subject.</summary>
     internal List<string> Opened { get; } = new();
 
@@ -510,6 +519,7 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.ListFolderPaths), args => new ComFolderPathList(
                 _mailboxes.Where(m => m.Name == (string?)args![0]).SelectMany(m => m.Folders).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList()));
             s.Answering(nameof(IOutlookSession.CountFolders), args => Count((string)args![0]!, (string?)args[2], (bool)args[3]!, (bool)args[5]!));
+            s.Answering(nameof(IOutlookSession.CountFoldersOnServer), args => OnServers((IReadOnlyList<ComServerQuestion>)args![0]!));
             s.Answering(nameof(IOutlookSession.ReadFolderRows), args => Rows((string)args![0]!, (int)args[2]!));
             s.Answering(nameof(IOutlookSession.ReadDrafts), args => Open((string)args![0]!, (IReadOnlyList<string>)args[4]!));
             s.Answering(nameof(IOutlookSession.TryGetConversationItems), args => ConversationOf((string)args![0]!, (int)args[2]!));
@@ -524,6 +534,14 @@ internal sealed class SearchWorld
                 (string?)args[7]));
             s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => Connection ?? new ComConnectionModes(0, Array.Empty<ComAccountConnection>()));
         });
+    }
+
+    private IReadOnlyList<ComServerFolders> OnServers(IReadOnlyList<ComServerQuestion> mailboxes)
+    {
+        ServersAsked++;
+        return mailboxes.Select(asked => Servers.TryGetValue(_mailboxes.First(m => m.StoreEntryId == asked.StoreEntryId).Name, out Dictionary<string, long>? held)
+            ? new ComServerFolders(held.Select(f => new ComServerFolder(null, f.Key, f.Value, isMailFolder: true, isHidden: false)).ToList(), null)
+            : ComServerFolders.NotRead("the server cannot be reached")).ToList();
     }
 
     private ComFolderCounts Count(string storeEntryId, string? folderEntryId, bool below, bool untilMail)

@@ -128,6 +128,11 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'an unreadable switch counts as ON, naming its file' $true ($why.Contains('X:\gate\paused.json') -and $why.Contains('counts as ON'))
     $since = [DateTime]::new(2026, 11, 18, 20, 15, 3)
     Assert-SelfTestEqual 'the first line of a wait says what for' 'waiting: x' (Format-TestbedWaitLine -Since $since -Why 'x' -First $true -Now $since)
+    Assert-SelfTestEqual 'a run that gives up its place says first that nothing was tested' 'NOT TESTED: gave up its place in the line after 480 minutes. No test ran and nothing is red: queue it again. It waited last because x' (Format-TestbedGaveUp 480 'x')
+    $giveUps = @(foreach ($runner in 'Invoke-TestsOnBuildVm.ps1', 'Invoke-LiveTierOnGuest.ps1', 'Invoke-ReleaseRehearsal.ps1') {
+        $runnerText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot $runner))
+        '{0} {1}' -f [regex]::Match($runnerText, '(?m)^.*\[int\]\s+\$(?:QueueTimeoutMinutes|LeaseWaitMinutes) = (\d+),').Groups[1].Value, $runnerText.Contains('Format-TestbedGaveUp $') })
+    Assert-SelfTestEqual 'every runner waits eight hours unless told otherwise, and says that line when it gives up' '480 True|480 True|480 True' ($giveUps -join '|')
     Assert-SelfTestEqual 'every later one since when' '  still waiting, since 20:15:03 (12 min): x' (Format-TestbedWaitLine -Since $since -Why 'x' -First $false -Now $since.AddMinutes(12.5))
     $open = Format-TestbedGateOpen -Look ([pscustomobject]@{ BusyPercent = 97.3; NormalPercent = 41.7; Seconds = 30.2; Note = '' }) -PendingPercent 12.5 -PendingCount 1
     Assert-SelfTestEqual 'a run let through says what it went on' "open - the pause switch is off, and the host's processors were 97 % busy over the last 30 s, 41 % at normal priority or above and 56 % at low priority, which does not count, and 1 VM(s) other runs took in the last 120 s count 12 % more: 54 % is under the 70 % limit" $open
@@ -173,17 +178,48 @@ function Invoke-SelfTest {
     foreach ($vm in @('OutlookAI-Build', 'OutlookAI-Build2', 'OutlookAI-Build3', 'OutlookAI-Exchange')) { $sizes[$vm].Processors = 4 }
     $ticket = { param($name, $run, [string[]] $wants) [pscustomobject]@{ Name = $name; Run = $run; Candidates = $wants } }
     $heldVms = { param([string[]] $names) @($names | ForEach-Object { [pscustomobject]@{ Name = $_; Processors = $sizes[$_].Processors; RealisticBytes = 6GB; HoldsBytes = 6GB } }) }
-    $firstStarts = { param($before, $inUse, $available) (@(Select-TestbedFirstStarts -Before $before -InUse $inUse -Sizes $sizes -AvailableBytes $available) | ForEach-Object { "$($_.Name) $($_.Processors) $($_.Run)" }) -join '|' }
+    # Each run before with its VM, its processors, and whether it can start now or waits.
+    $firstStarts = { param($before, $inUse, $available) (@(Select-TestbedFirstStarts -Before $before -InUse $inUse -Sizes $sizes -Budget 16 -HostProcessors 32 -AvailableBytes $available) | ForEach-Object { "$($_.Name) $($_.Processors) $($_.Run)$(if ($_.Waits) { ' waits' })" }) -join '|' }
     $live = & $ticket '01-1.json' 'live' $TestbedPools['indexed']
     $live2 = & $ticket '02-2.json' 'live2' $TestbedPools['indexed']
     $live3 = & $ticket '03-3.json' 'live3' $TestbedPools['indexed']
     Assert-SelfTestEqual 'a run queued before takes the first VM it can use' 'OutlookAI-Indexed 6 live' (& $firstStarts @($live) (& $heldVms @('OutlookAI-Build', 'OutlookAI-Build2')) 64GB)
     Assert-SelfTestEqual 'the next one the next VM, in the tickets'' order, and a third finds none left' 'OutlookAI-Indexed 6 live|OutlookAI-Indexed3 6 live2' (& $firstStarts @($live3, $live2, $live) @() 64GB)
     Assert-SelfTestEqual 'one whose guests are all busy takes nothing: those after it go on' '' (& $firstStarts @($live) (& $heldVms @('OutlookAI-Indexed', 'OutlookAI-Indexed3')) 64GB)
-    Assert-SelfTestEqual 'nor does one the host''s memory does not hold yet' '' (& $firstStarts @($live) @() 21GB)
+    Assert-SelfTestEqual 'one the host''s memory does not hold yet waits' 'OutlookAI-Indexed 6 live waits' (& $firstStarts @($live) @() 21GB)
+    Assert-SelfTestEqual 'and so does one the processors do not' 'OutlookAI-Indexed 6 live waits' (& $firstStarts @($live) (& $heldVms @('OutlookAI-Unindexed', 'OutlookAI-Unindexed3')) 64GB)
     Assert-SelfTestEqual 'a memory that is not known passes nobody over' 'OutlookAI-Indexed 6 live' (& $firstStarts @($live) @() -1)
     Assert-SelfTestEqual 'a ticket for a VM not the testbed''s takes nothing' '' (& $firstStarts @(,(& $ticket '01-1.json' 'other' @('OutlookAI-QSmoke'))) @() 64GB)
     Assert-SelfTestEqual 'nobody before it: nothing' '' (& $firstStarts @() @() 64GB)
+
+    Write-Host ''
+    Write-Host '== a run passes one that waits only where that costs it nothing (2026-12-28) =='
+    # What a run is told that wants $vm, with those of $before in the queue before it.
+    $told = {
+        param($before, $inUse, $vm, $available)
+        $mine = [pscustomobject]@{ Name = $vm; Processors = $sizes[$vm].Processors; RealisticBytes = (Get-TestbedVmRealisticBytes $vm); HoldsBytes = 0L }
+        $first = @(Select-TestbedFirstStarts -Before $before -InUse $inUse -Sizes $sizes -Budget 16 -HostProcessors 32 -AvailableBytes $available)
+        Get-TestbedTurnVerdict -InUse $inUse -First $first -Vm $mine -Budget 16 -HostProcessors 32 -AvailableBytes $available
+    }
+    $big = & $ticket '01-1.json' 'big' $TestbedPools['unindexed']
+    $bothIndexed = & $heldVms @('OutlookAI-Indexed', 'OutlookAI-Indexed3')
+    Assert-SelfTestEqual 'as at 17:25: two guests at work, a third waits for 6, and a build run passes it: 12 - 6 + 4 + 6 is 16' '' (& $told @($big) $bothIndexed 'OutlookAI-Build' 64GB)
+    Assert-SelfTestEqual 'a second build run does not, for the 16 are in use' 'the test VMs in use hold 16 of the 16 logical processors they may have together, of this host''s 32 (OutlookAI-Indexed 6, OutlookAI-Indexed3 6, OutlookAI-Build 4), and OutlookAI-Build2 needs 4 more' (& $told @($big) (& $heldVms @('OutlookAI-Indexed', 'OutlookAI-Indexed3', 'OutlookAI-Build')) 'OutlookAI-Build2' 64GB)
+    Assert-SelfTestEqual 'nor when a guest is free: that room is the waiting run''s, 6 + 4 + 6 + 4 is 20' 'OutlookAI-Unindexed goes to run big, queued before this one: with that, the test VMs would hold 16 of the 16 logical processors they may have together, of this host''s 32 (OutlookAI-Indexed 6, OutlookAI-Build 4, OutlookAI-Unindexed 6), and OutlookAI-Build2 needs 4 more' (& $told @($big) (& $heldVms @('OutlookAI-Indexed', 'OutlookAI-Build')) 'OutlookAI-Build2' 64GB)
+    Assert-SelfTestEqual 'beside three build VMs none passes, though 4 are free: one of them gives back too little for both' 'run big, queued before this one, waits for OutlookAI-Unindexed, and with OutlookAI-Exchange taken it would not fit when the first of the test VMs in use is free: 12 - 4 + 4 + 6 is 18 of the 16 logical processors they may have together' (& $told @($big) (& $heldVms @('OutlookAI-Build', 'OutlookAI-Build2', 'OutlookAI-Build3')) 'OutlookAI-Exchange' 64GB)
+    Assert-SelfTestEqual 'nor beside a guest and a smaller VM: whichever comes free first must do' 'run big, queued before this one, waits for OutlookAI-Unindexed, and with OutlookAI-Build taken it would not fit when the first of the test VMs in use is free: 11 - 5 + 4 + 6 is 16 of the 15 logical processors they may have together' (Get-TestbedPassVerdict -AtWork @([pscustomobject]@{ Name = 'a'; Processors = 6; RealisticBytes = 0L; HoldsBytes = 0L }, [pscustomobject]@{ Name = 'b'; Processors = 5; RealisticBytes = 0L; HoldsBytes = 0L }) -Waiting ([pscustomobject]@{ Name = 'OutlookAI-Unindexed'; Run = 'big'; Processors = 6; RealisticBytes = 0L; HoldsBytes = 0L }) -Vm ([pscustomobject]@{ Name = 'OutlookAI-Build'; Processors = 4; RealisticBytes = 0L; HoldsBytes = 0L }) -Budget 15)
+    $sizes['OutlookAI-Exchange'].Processors = 8
+    $bigger = & $ticket '02-2.json' 'bigger' @('OutlookAI-Exchange')
+    Assert-SelfTestEqual 'every run it would pass must lose nothing, not only the first' 'run bigger, queued before this one, waits for OutlookAI-Exchange, and with OutlookAI-Build taken it would not fit when the first of the test VMs in use is free: 12 - 6 + 4 + 8 is 18 of the 16 logical processors they may have together' (& $told @($big, $bigger) $bothIndexed 'OutlookAI-Build' 64GB)
+    $sizes['OutlookAI-Exchange'].Processors = 4
+    Assert-SelfTestEqual 'one that can start by passing goes before those after it' 'OutlookAI-Unindexed 6 big waits|OutlookAI-Build 4 b1' (& $firstStarts @($big, (& $ticket '02-2.json' 'b1' $TestbedPools['build'])) $bothIndexed 64GB)
+    $mail = & $ticket '01-1.json' 'mail' @('OutlookAI-Exchange')
+    $builds = & $heldVms @('OutlookAI-Build')
+    Assert-SelfTestEqual 'the memory by the same rule: 8 GB wait for 23 to become 29, and a build run beside it would leave 15' 'run mail, queued before this one, waits for OutlookAI-Exchange, and with OutlookAI-Build2 taken it would not fit when the first of the test VMs in use is free: the host has 23.0 GB available and gets 6.0 GB back then, all of them together take 14.0 GB more, and 16 GB stay free for the maintainer' (& $told @($mail) $builds 'OutlookAI-Build2' 23GB)
+    $builds[0].HoldsBytes = 8GB
+    Assert-SelfTestEqual 'and with 8 GB to come back it passes' '' (& $told @($mail) $builds 'OutlookAI-Build2' 23GB)
+    Assert-SelfTestEqual 'with no VM at work nothing is to come back, and a run the memory holds goes' '' (& $told @($mail) @() 'OutlookAI-Build' 23GB)
+    Assert-SelfTestEqual 'two that can start now but not together: the memory goes to the first' 'OutlookAI-Unindexed goes to run big, queued before this one: with that, the host has 27.0 GB available, and the test VMs will take 6.0 GB more as they grow to their realistic sizes (OutlookAI-Unindexed 6.0 GB more); OutlookAI-Build needs 6.0 GB, and 16 GB stay free for the maintainer' (& $told @($big) @() 'OutlookAI-Build' 27GB)
 
     # The start itself, on scratch directories, as it stood at 04:17 on 2026-12-28: a live run waiting behind
     # three build VMs, and a build run queued after it. The VMs' sizes and the budget, 12 as it was then, are
@@ -216,7 +252,7 @@ function Invoke-SelfTest {
             Start-Sleep -Milliseconds 40
             $buildRun = Join-TestbedQueue -Run 'r-build' -What 'self-test, a build run after it' -Candidates $TestbedPools['build']
             & $holdLeases @('OutlookAI-Build2', 'OutlookAI-Build3')
-            Assert-SelfTestEqual 'one build VM comes free: the 4 processors do not go to the later build run' ('False|OutlookAI-Indexed goes to run r-live, queued before this one: with that, the test VMs would hold 14 of the 12 logical processors they may have together, of this host''s {0} (OutlookAI-Build2 4, OutlookAI-Build3 4, OutlookAI-Indexed 6), and OutlookAI-Build needs 4 more' -f [Environment]::ProcessorCount) (& $try 'r-build' $buildRun 'OutlookAI-Build')
+            Assert-SelfTestEqual 'one build VM comes free: the 4 processors do not go to the later build run' 'False|run r-live, queued before this one, waits for OutlookAI-Indexed, and with OutlookAI-Build taken it would not fit when the first of the test VMs in use is free: 8 - 4 + 4 + 6 is 14 of the 12 logical processors they may have together' (& $try 'r-build' $buildRun 'OutlookAI-Build')
             Assert-SelfTestTrue 'nor yet to the live run, whose guest needs 6' ((& $try 'r-live' $liveTicket 'OutlookAI-Indexed').StartsWith('False|the test VMs in use hold 8 of the 12'))
             & $holdLeases @('OutlookAI-Build2')
             Assert-SelfTestTrue 'a second comes free: the build run still waits' ((& $try 'r-build' $buildRun 'OutlookAI-Build').StartsWith('False|OutlookAI-Indexed goes to run r-live'))
@@ -232,6 +268,16 @@ function Invoke-SelfTest {
             $sizes['OutlookAI-Indexed3'].Processors = 6
             & $holdLeases @('OutlookAI-Build2')
             Assert-SelfTestEqual 'a start with no ticket is held back by nobody''s place in the queue' 'True|' (& $try 'r-build' $null 'OutlookAI-Build')
+            & {
+                function Get-TestbedProcessorBudget { return 16 }
+                & $holdLeases @('OutlookAI-Unindexed', 'OutlookAI-Unindexed3')
+                Assert-SelfTestEqual 'with 16 and two guests at work the build run passes the live run, which cannot start' 'True|' (& $try 'r-build' $buildRun 'OutlookAI-Build')
+                & $holdLeases @('OutlookAI-Unindexed', 'OutlookAI-Unindexed3', 'OutlookAI-Build')
+                Assert-SelfTestTrue 'the next one finds the 16 in use' ((& $try 'r-build' $buildRun 'OutlookAI-Build2').StartsWith('False|the test VMs in use hold 16 of the 16'))
+                & $holdLeases @('OutlookAI-Unindexed3', 'OutlookAI-Build')
+                Assert-SelfTestTrue 'a guest comes free: the live run is first' ((& $try 'r-build' $buildRun 'OutlookAI-Build2').StartsWith('False|OutlookAI-Indexed goes to run r-live'))
+                Assert-SelfTestEqual 'and starts' 'True|' (& $try 'r-live' $liveTicket 'OutlookAI-Indexed')
+            }
             Exit-TestbedQueue $liveTicket
             Assert-SelfTestEqual 'and once the live run has left the queue, the build run starts' 'True|' (& $try 'r-build' $buildRun 'OutlookAI-Build')
             Exit-TestbedQueue $buildRun
@@ -259,7 +305,8 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'with none in use, a VM waits until its size and the 16 GB fit' 'the host has 21.0 GB available; OutlookAI-Exchange needs 8.0 GB, and 16 GB stay free for the maintainer' (Get-TestbedMemoryVerdict -AvailableBytes 21GB -InUse @() -Candidate 'OutlookAI-Exchange' -CandidateBytes 8GB)
     $loadText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
     $startText = $loadText.Substring($loadText.IndexOf('function Enter-TestbedStart'))
-    Assert-SelfTestEqual 'the start asks Hyper-V once, narrowly, after the load: the processors, then the memory' $true ($startText.IndexOf('$sizes = Get-TestbedVmSizes') -gt $startText.IndexOf('$why = Get-TestbedGateVerdict') -and $startText.IndexOf('Get-TestbedMemoryVerdict') -gt $startText.IndexOf('Get-TestbedBudgetVerdict') -and ([regex]::Matches($loadText, '\$sizes = Get-TestbedVmSizes')).Count -eq 1)
+    $turnText = [regex]::Match($loadText, '(?s)function Get-TestbedTurnVerdict \{.*?\n\}').Value
+    Assert-SelfTestEqual 'the start asks Hyper-V once, narrowly, after the load: the processors, then the memory' $true ($startText.IndexOf('$sizes = Get-TestbedVmSizes') -gt $startText.IndexOf('$why = Get-TestbedGateVerdict') -and $startText.IndexOf('Get-TestbedTurnVerdict -InUse') -gt $startText.IndexOf('$sizes = Get-TestbedVmSizes') -and $turnText.IndexOf('Get-TestbedMemoryVerdict') -gt $turnText.IndexOf('Get-TestbedBudgetVerdict') -and ([regex]::Matches($loadText, '\$sizes = Get-TestbedVmSizes')).Count -eq 1)
     $sizesText = [regex]::Match($loadText, '(?s)function Get-TestbedVmSizes \{.*?\n\}').Value
     Assert-SelfTestEqual 'with one query of Msvm_SummaryInformation for what it reads, never Get-VM' $true ($sizesText.Contains('SELECT Name, NumberOfProcessors, MemoryUsage FROM Msvm_SummaryInformation WHERE') -and -not $sizesText.Contains('Get-VM '))
 
@@ -269,6 +316,11 @@ function Invoke-SelfTest {
     $script:TestbedGateDirectoryOverride = $scratch
     try {
         Assert-SelfTestEqual 'the gate lives where it is pointed' $scratch (Get-TestbedGateDirectory)
+        $firstLineLog = Join-Path $scratch 'gave-up.log'
+        New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+        [System.IO.File]::WriteAllText($firstLineLog, "[20:00:00] waiting`r`n")
+        Add-LogFirstLine $firstLineLog 'NOT TESTED'
+        Assert-SelfTestEqual 'a run that gave up its place puts that line in front of all its log says' "NOT TESTED`r`n[20:00:00] waiting`r`n" ([System.IO.File]::ReadAllText($firstLineLog))
         Assert-SelfTestEqual 'no file: the switch is off' $true ($null -eq (Get-TestbedPause))
         $on = Set-TestbedPauseOn -Reason 'gaming'
         Assert-SelfTestEqual 'on: read back with its reason' 'True|gaming' "$($on.paused)|$($on.reason)"

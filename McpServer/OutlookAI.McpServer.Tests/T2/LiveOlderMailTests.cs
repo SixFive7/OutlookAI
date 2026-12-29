@@ -17,8 +17,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <para>
 /// The test account keeps no mail, because every run removes what it made. So the test sends itself a few mails and dates them back;
 /// has Outlook throw them away by the shortest period, which Microsoft says is done on the PC alone; and then writes what the repair
-/// writes, by the product's own writer. The repair itself is only looked at: with a yes it is not let through on this machine
-/// (<see cref="T3.StdioHubOnlyGate"/>). How many of the mails are on the server is read from the test account's second entry in the
+/// writes, by the product's own writer. The repair itself is only held back once here, and through the server this machine
+/// does not let it through at all (<see cref="T3.StdioHubOnlyGate"/>). How many of the mails are on the server is read from the test account's second entry in the
 /// profile, which has no copy on the PC (<see cref="LiveMailboxIdentity"/>).
 /// </para>
 /// <para>
@@ -98,9 +98,7 @@ public sealed class LiveOlderMailTests
                 AskedSearch refused = Ask(service, a => a.Reason == "keptOnlyPartly");
                 Assert.True(refused.Reason == "keptOnlyPartly", refused.Describe());
                 Assert.Equal(SearchFixNames.KeepAllMail, refused.Refused!.Refusal.Repair?.Arguments["fix"]);
-                SearchFixOutcome shown = service.FixSearch(new SearchFixRequest { Fix = SearchFixNames.KeepAllMail, StoreId = LiveIds.StoreId(service, Hub) });
-                Say("fix_search, only looked at: " + shown.Status + ". " + shown.Message);
-                Assert.Equal("needs_yes", shown.Status);
+                Say("fix_search, held back: " + RepairAsks.HeldBack(service, new SearchFixRequest { Fix = SearchFixNames.KeepAllMail, StoreId = LiveIds.StoreId(service, Hub) }));
             });
 
             // What the repair writes, by what it writes it with, under the Outlook that runs. Outlook reads it at its next start.

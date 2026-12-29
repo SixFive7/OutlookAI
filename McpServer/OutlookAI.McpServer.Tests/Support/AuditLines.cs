@@ -55,9 +55,9 @@ internal static class AuditLines
     /// </summary>
     public static FileStream Lock()
     {
-        Assert.True(AuditLog.IsRedirected, "not redirected - refusing to lock the audit log");
+        Assert.True(AuditLog.IsRedirected, "not redirected - refusing to touch the audit log");
         AuditLog.Append("t1_lock_probe");
-        return new FileStream(AuditLog.EffectiveLogPath, FileMode.Open, FileAccess.Read, FileShare.None);
+        return AuditIsolation.HoldTheLog();
     }
 
     /// <summary>Where the first line of <paramref name="operation"/> with <paramref name="field"/> stands; -1 when there is none.</summary>
