@@ -243,8 +243,9 @@ public static partial class OutlookTools
         [Description("Recipient (To, Cc and Bcc): words of a name, an address whole or from its beginning, or a domain "
             + "(example.com).")]
         string? to = null,
-        [Description("Only mail received at/after this instant (ISO 8601, e.g. 2026-07-01 or 2026-07-01T08:00:00Z).")] string? after = null,
-        [Description("Only mail received before this instant (ISO 8601).")] string? before = null,
+        [Description("Only mail received at or after this moment: 2026-07-01 or 2026-07-01T08:00, in this PC's time zone. With an offset it is "
+            + "that moment: 2026-07-01T08:00:00Z is UTC, which receivedUtc of a hit is too.")] string? after = null,
+        [Description("Only mail received before this moment, in the same forms: without an offset in this PC's time zone.")] string? before = null,
         [Description("true = unread mail only.")] bool? unread_only = null,
         [Description("true = only mail with attachments, false = only mail without.")] bool? has_attachments = null,
         [Description("Also give matches in the text of attachments. The index reads EVERY attachment type - documents, "
@@ -270,8 +271,8 @@ public static partial class OutlookTools
                 IncludeSubfolders = include_subfolders,
                 From = from,
                 To = to,
-                AfterUtc = ParseUtc(after, "after"),
-                BeforeUtc = ParseUtc(before, "before"),
+                AfterUtc = ToolDates.ToUtc(after, "after", TimeZoneInfo.Local),
+                BeforeUtc = ToolDates.ToUtc(before, "before", TimeZoneInfo.Local),
                 UnreadOnly = unread_only,
                 HasAttachments = has_attachments,
                 IncludeAttachmentHits = include_attachment_hits,
@@ -452,9 +453,10 @@ public static partial class OutlookTools
         + "malformedLines, damagedLines and missingLines count lines that are damaged or gone: then an absence here proves "
         + "nothing. Read advice when it is there.")]
     public static async Task<CallToolResult> AuditLog(
-        [Description("Only entries at/after this instant (ISO 8601, e.g. 2026-10-03 or 2026-10-03T08:00:00Z; no offset means UTC).")]
+        [Description("Only entries at or after this moment: 2026-10-03 or 2026-10-03T08:00, in this PC's time zone. With an offset it is that "
+            + "moment: 2026-10-03T08:00:00Z is UTC, which utc of an entry is too.")]
         string? after = null,
-        [Description("Only entries before this instant (ISO 8601).")]
+        [Description("Only entries before this moment, in the same forms: without an offset in this PC's time zone.")]
         string? before = null,
         [Description("Operation names, separated by commas, such as new_draft, update_draft, discard_draft, move_mail, "
             + "archive_mail, save_attachment, manage_signature, change_contacts. A trailing * matches a family: send* is "
@@ -470,7 +472,8 @@ public static partial class OutlookTools
         CancellationToken cancellationToken = default)
     {
         return await GuardAsync(cancellationToken, () => MailService.ReadAuditLog(
-            ParseUtc(after, "after"), ParseUtc(before, "before"), operation, entry_id, top, resume_token));
+            ToolDates.ToUtc(after, "after", TimeZoneInfo.Local), ToolDates.ToUtc(before, "before", TimeZoneInfo.Local),
+            operation, entry_id, top, resume_token));
     }
 
     [McpServerTool(Name = "list_accounts")]
@@ -1442,24 +1445,5 @@ public static partial class OutlookTools
             Content = [new TextContentBlock { Text = JsonSerializer.Serialize(payload, Json) }],
             StructuredContent = JsonSerializer.SerializeToElement(payload, Json),
         };
-    }
-
-    private static DateTime? ParseUtc(string? value, string name)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        if (DateTimeOffset.TryParse(
-                value,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal,
-                out DateTimeOffset parsed))
-        {
-            return parsed.UtcDateTime;
-        }
-
-        throw new ArgumentException("'" + name + "' is not a parsable ISO 8601 timestamp: " + value);
     }
 }

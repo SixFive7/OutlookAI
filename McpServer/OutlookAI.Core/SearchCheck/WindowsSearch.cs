@@ -89,6 +89,12 @@ namespace OutlookAI.Core.SearchCheck
         };
 
         /// <summary>
+        /// Whether what a program announces to it is what it takes in now, or has waiting. One that recovers or goes through everything does the
+        /// announced beside that or after it, and has many mails to come for hours; and a paused one takes in nothing.
+        /// </summary>
+        public bool TakesInWhatIsAnnounced => Status == 0 || Status == 5;
+
+        /// <summary>
         /// Whether a pause ends by itself: a busy disk or processor, a burst of changes, a delayed recovery, somebody
         /// at the PC, an upgrade. A low battery, low memory, a full disk, a pause from outside and one without a reason
         /// need somebody.

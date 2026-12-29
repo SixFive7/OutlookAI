@@ -332,8 +332,9 @@ public sealed class MoveUnreadableMailTests
         Assert.Contains("are in the index now, or gone", refused.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>Until then Windows Search can still be coming to it.</summary>
     [Fact]
-    public void WhileWindowsSearchWorks_NoMailIsCalledUnreadable()
+    public void WhileWindowsSearchHasOtherWork_AMailIsMovedOnlyWhenItHadTheTimeForThatToo()
     {
         SearchWorld world = WithUnreadable(out Folder inbox, "Damaged offer");
         using MailService service = Refusing(world);
@@ -342,7 +343,28 @@ public sealed class MoveUnreadableMailTests
         SearchFixRefusedException refused = NotMoved(service, Move(inbox, words: Words));
 
         NothingHappened(world, inbox, refused, "behind");
-        Assert.Contains("Windows Search is still taking in 'alice@example.com'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "1 mail in 'Inbox' of 'alice@example.com' is not in the index, although OutlookAI has asked Windows Search to read it again. It has other work",
+            refused.Message, StringComparison.Ordinal);
+
+        world.Now += MailsReadAgain.TimeBesideOtherWork;
+        world.Windows = Working(waiting: 900);
+        Assert.Equal("done", service.FixSearch(Move(inbox, words: Words)).Status);
+        Assert.Equal(new[] { "Damaged offer" }, InOutlook(Aside(inbox)));
+    }
+
+    /// <summary>What Windows Search has to do after that makes the mail no more readable, and the user has said yes.</summary>
+    [Fact]
+    public void AMailThatIsKnownToBeUnreadable_IsMovedWhateverWindowsSearchHasToDoSince()
+    {
+        SearchWorld world = WithUnreadable(out Folder inbox, "Damaged offer");
+        using MailService service = Refusing(world);
+        Assert.Equal("unreadableMails", Refused(service).Refusal.Reason);
+        world.Windows = Working();
+
+        Assert.Equal("unreadableMails", Refused(service).Refusal.Reason);
+        Assert.Equal("done", service.FixSearch(Move(inbox, words: Words)).Status);
+        Assert.Equal(new[] { "Damaged offer" }, InOutlook(Aside(inbox)));
     }
 
     // ================================================================ mail that is still to be sent

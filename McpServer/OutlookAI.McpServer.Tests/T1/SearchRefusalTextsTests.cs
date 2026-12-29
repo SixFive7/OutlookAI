@@ -313,6 +313,22 @@ public sealed class SearchRefusalTextsTests
         Assert.Contains("Nothing has moved for 4 minutes. If nothing moves for 8 minutes, the next refusal says that it is stuck.", many.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(1, "1 mail in 'Inbox/Offers' of 'alice@example.com' is not in the index, although OutlookAI has asked Windows Search to read it again. ", "it. ")]
+    [InlineData(2, "2 mails in 'Inbox/Offers' of 'alice@example.com' are not in the index, although OutlookAI has asked Windows Search to read them again. ", "them. ")]
+    public void MailsThatWereAskedForBesideOtherWork_AreNotWaitedFor_AndTheTextSaysWhenTheyCountAsUnreadable(int missing, string says, string them)
+    {
+        MailboxStanding late = Missing(SearchVerdict.Behind, WindowsSearchCondition.Working, missing);
+        late.UnreadableIn = TimeSpan.FromMinutes(17.2);
+        SearchRefusedException refused = Refusal(WindowsSearchCondition.Working, TimeSpan.Zero, late);
+        Reads(refused, late.Remedy);
+        Assert.Equal((InTime, FolderId), (SearchWorld.WaitsFor(refused.Refusal), refused.Refusal.FolderId));
+        Assert.Contains(
+            says + "It has other work, and 1,350 items wait, so it may still come to " + them + "Search again later. "
+                + "What is still missing in 18 minutes counts as mail that Windows Search cannot read. The next search then names it and offers the repair.",
+            refused.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Behind_WhileWindowsSearchIsIdle_IsAboutTheFolder_AndAChangeItHasNotHeardOf()
     {

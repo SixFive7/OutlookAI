@@ -679,7 +679,7 @@ namespace OutlookAI.Core.Services
             }
 
             IReadOnlyList<ComMailBrief> freshOnly = FreshMerge.SelectFreshOnly(
-                proven.NewMail, indexResult.Hits, DedupeToleranceSeconds, out int duplicates);
+                proven.NewMail, indexResult.Hits, DedupeToleranceSeconds, out int duplicates, proven.ReadFromOutlook);
             foreach (ComMailBrief item in freshOnly)
             {
                 summaries.Add(RegisterLiveHit(item, snippetChars));

@@ -50,6 +50,30 @@ public sealed class SearchPatienceTests
         Assert.Null(After(140, SearchWait.ForAChange));
     }
 
+    /// <summary>A mail that comes in is a change and then one to take in, and in a busy mailbox so is the next: all of them together have the time of one.</summary>
+    [Fact]
+    public void ChangesAndWhatIsTakenIn_HaveOneTimeTogether_HoweverTheyTakeTurns()
+    {
+        for (int seconds = 0; seconds < 40; seconds += 5)
+        {
+            Assert.Equal(5, After(seconds, seconds % 10 == 0 ? SearchWait.ForAChange : SearchWait.ForTakingIn(1)));
+        }
+
+        Assert.Null(After(40, SearchWait.ForAChange));
+        Assert.Null(After(40, SearchWait.ForTakingIn(1)));
+    }
+
+    /// <summary>A mail that is asked for while another is read again has its own time. A third is not waited for any more.</summary>
+    [Fact]
+    public void ReadingAgain_HasTheTimeOfTwoReadings_WhateverIsWaitedForBetweenThem()
+    {
+        Assert.Equal(5, After(0, SearchWait.ForReadingAgain(130)));
+        Assert.Equal(5, After(130, SearchWait.ForAChange));
+        Assert.Equal(5, After(170, SearchWait.ForReadingAgain(130)));
+        Assert.Equal(2, After(258, SearchWait.ForReadingAgain(42)));
+        Assert.Null(After(260, SearchWait.ForReadingAgain(130)));
+    }
+
     [Fact]
     public void ALook_IsWaitedForUntilItIsDone_AndSoIsTheOneAfterReadingAgain_ButNoThird()
     {

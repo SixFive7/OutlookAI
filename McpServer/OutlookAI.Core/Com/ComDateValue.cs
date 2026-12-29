@@ -145,9 +145,8 @@ namespace OutlookAI.Core.Com
         /// </para>
         /// <para>
         /// "Local" is this machine's zone, <see cref="TimeZoneInfo.Local"/> - the zone the
-        /// Outlook beside this process converts into. This overload is the only one the product
-        /// calls; the zone is a parameter of <see cref="FromItemValue(DateTime?, TimeZoneInfo)"/>
-        /// only so that a test can hold it still.
+        /// Outlook beside this process converts into. The zone is a parameter of
+        /// <see cref="FromItemValue(DateTime?, TimeZoneInfo)"/> so that a test can hold it still.
         /// </para>
         /// </summary>
         public static DateTime? FromItemValue(DateTime? value)

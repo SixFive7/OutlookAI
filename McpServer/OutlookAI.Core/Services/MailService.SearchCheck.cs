@@ -86,7 +86,7 @@ namespace OutlookAI.Core.Services
             }
 
             return judged.Failure == null
-                ? DescribeSearchCheck(judged.Mailboxes, judged.Reading, judged.Windows, judged.Standstill, judged.ElapsedMs)
+                ? DescribeSearchCheck(judged)
                 : new SearchCheckView
                 {
                     Verdict = NameOf(SearchVerdict.CannotJudge),
@@ -111,10 +111,11 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private sealed class OutlookSide
         {
-            internal OutlookSide(IReadOnlyList<StoreScopeInfo> indexStores, List<MailboxToJudge> mailboxes)
+            internal OutlookSide(IReadOnlyList<StoreScopeInfo> indexStores, List<MailboxToJudge> mailboxes, IReadOnlyList<string> publicFolders)
             {
                 IndexStores = indexStores;
                 Mailboxes = mailboxes;
+                PublicFolders = publicFolders;
             }
 
             /// <summary>The index stores that are counted.</summary>
@@ -122,6 +123,9 @@ namespace OutlookAI.Core.Services
 
             /// <summary>The mailboxes in scope.</summary>
             internal List<MailboxToJudge> Mailboxes { get; }
+
+            /// <summary>See <see cref="SearchJudgement.PublicFolders"/>.</summary>
+            internal IReadOnlyList<string> PublicFolders { get; }
         }
 
         /// <summary>
@@ -185,7 +189,9 @@ namespace OutlookAI.Core.Services
                     step = "the folder";
                     ComFolderDetail? folder = scope.FolderEntryId == null ? null : DescribeFolderToCheck(scope.FolderEntryId, outlookMs);
                     string? storeEntryId = scope.StoreEntryId ?? (scope.FolderEntryId == null ? null : StoreEntryIdOfFolder(scope.FolderEntryId, folder, open));
+                    List<ComStoreDetail> publicFolders = storeEntryId == null ? open.Where(IsPublicFolders).ToList() : new List<ComStoreDetail>();
                     IReadOnlyList<ComStoreDetail> listing = ChooseStores(open, storeEntryId)
+                        .Except(publicFolders)
                         .Where(s => !scope.LeavingOut.Contains(s.StoreId, StringComparer.OrdinalIgnoreCase)
                             && (scope.Only == null || scope.Only.Contains(s.StoreId, StringComparer.OrdinalIgnoreCase)))
                         .ToList();
@@ -200,7 +206,7 @@ namespace OutlookAI.Core.Services
                         () => foldersMs.HasValue ? foldersMs.Value - (int)clock.ElapsedMilliseconds : (int?)null);
                     IReadOnlyList<string> sharedNames = open.Where(s => s.ExchangeStoreType == 1).Select(s => s.DisplayName).ToList();
                     mailboxesInScope.ForEach(m => m.SharedMailboxes = sharedNames);
-                    outlook = new OutlookSide(indexStores, mailboxesInScope);
+                    outlook = new OutlookSide(indexStores, mailboxesInScope, publicFolders.Select(s => s.DisplayName).ToList());
                 }
 
                 step = "the index's count per folder";
@@ -223,7 +229,7 @@ namespace OutlookAI.Core.Services
                 IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
                     mailboxes, counts, windows,
                     (key, inOutlook, inIndex) => StoodApart(key, inOutlook, inIndex, reading, windows, now));
-                return new SearchJudgement(verdicts, reading, windows, standstill, clock.ElapsedMilliseconds, counts: counts);
+                return new SearchJudgement(verdicts, reading, windows, standstill, clock.ElapsedMilliseconds, counts: counts) { PublicFolders = outlook.PublicFolders };
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -627,6 +633,8 @@ namespace OutlookAI.Core.Services
                 : map.Tied.Where(r => holding.Contains(r.StorePrefix, StringComparer.OrdinalIgnoreCase)).ToList();
         }
 
+        private static bool IsPublicFolders(ComStoreDetail store) => store.ExchangeStoreType == 2;
+
         private List<MailboxToJudge> DescribeMailboxes(
             IReadOnlyList<ComStoreDetail> listing,
             IReadOnlyList<ComStoreDetail> open,
@@ -650,6 +658,7 @@ namespace OutlookAI.Core.Services
                     Opened = store.OpenFailure == null,
                     IsExchange = store.ExchangeStoreType.HasValue ? store.ExchangeStoreType.Value != 3 : (bool?)null,
                     IsShared = store.ExchangeStoreType == 1,
+                    IsPublicFolders = IsPublicFolders(store),
                     IsCached = store.IsCachedExchange,
                     IsServerCopy = connection.IsServerCopy(store.StoreId),
                 };
@@ -658,9 +667,9 @@ namespace OutlookAI.Core.Services
                     Name = store.DisplayName, StoreId = StoreIdOf(store), StoreEntryId = store.StoreId, ProfilePosition = store.ProfilePosition,
                 };
                 mailboxes.Add(mailbox);
-                if (!facts.Opened)
+                if (!facts.Opened || facts.IsPublicFolders)
                 {
-                    mailbox.FoldersNotReadBecause = StoreOpenFailures.Describe(store.OpenFailure);
+                    mailbox.FoldersNotReadBecause = facts.Opened ? null : StoreOpenFailures.Describe(store.OpenFailure);
                     mailbox.Obstacles = ObstaclesOf(mailbox, facts);
                     continue;
                 }
@@ -1087,19 +1096,22 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        private static SearchCheckView DescribeSearchCheck(
-            IReadOnlyList<MailboxVerdict> verdicts, WindowsSearchReading reading, WindowsSearchCondition windows, TimeSpan standstill, long elapsedMs)
+        private static SearchCheckView DescribeSearchCheck(SearchJudgement judged)
         {
+            IReadOnlyList<MailboxVerdict> verdicts = judged.Mailboxes;
+            WindowsSearchCondition windows = judged.Windows;
             SearchVerdict worst = verdicts.Count == 0 ? SearchVerdict.CannotJudge : verdicts.Max(v => v.Verdict);
             return new SearchCheckView
             {
                 Verdict = NameOf(worst),
                 Message = verdicts.Count == 0
                     ? "No mailbox is open in Outlook that searches cover."
-                    : SearchRefusalTexts.Join(MessageFor(worst, verdicts, reading, windows), NotOnThisPc(verdicts)),
-                WindowsSearch = DescribeWindowsSearch(reading, windows, standstill),
+                    : SearchRefusalTexts.Join(
+                        MessageFor(worst, verdicts, judged.Reading, windows), NotOnThisPc(verdicts),
+                        SearchRefusalTexts.PublicFoldersNotCovered(judged.PublicFolders, "counted")),
+                WindowsSearch = DescribeWindowsSearch(judged.Reading, windows, judged.Standstill),
                 Mailboxes = verdicts.Select(v => DescribeMailbox(v, windows)).ToList(),
-                ElapsedMs = elapsedMs,
+                ElapsedMs = judged.ElapsedMs,
             };
         }
 

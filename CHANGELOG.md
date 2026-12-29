@@ -199,21 +199,22 @@ published under the MIT License and stay under it.
   `wait_for_result` gives that call's own result as soon as it is there, or says after another 45
   seconds that it still runs. The same call made again after that answer joins the first one: while
   it runs, and also when it has ended, its result was not fetched and no other call came in between.
-  The answer then says that nothing ran twice, and that sending the call once more runs it anew. Two
-  equal calls sent side by side both run, because both can be meant. A draft, a move or a send that
-  finished after the app had given up, or after an Esc, gives the repeated call its result and is
-  not done a second time. A call nobody waits for any more stops at its next step: what Outlook is
-  already working on runs to its end, and other calls wait for it. A slow call's result can be fetched
-  once, stays in memory for at most an hour and is never written to disk, by the maintainer's answer
-  to question 269: "the result stay in mem for max 1 hour. And can only be fetched once. Once
-  fetched the mem is released." The value is 128 random bits, so that no other chat can guess it,
-  and appears nowhere but in the answer to the caller. Two agents that ask the same at once each get
-  a value of their own, and each fetches the result by it. Of 19,188 answered calls in the logs of
-  one PC on v3.1.0.325, one took longer than 45 seconds. BrowserAI is to do the same with the same
-  words and numbers: the contract between the two, in eleven points and decided by the maintainer on
-  2026-12-28 (question 267), stands in `McpServer/README.md`. The tests in `T1/RunningCallsTests`
-  hold the rules on a clock of their own, and `T3/SlowCallCiTests` runs the server with a stand-in
-  for Outlook that is slow or hangs.
+  The answer then says that nothing ran twice, and that sending the call once more runs it anew. It
+  also says at what time that result was made, and of a search or another tool that only reads that
+  mail which came in after that is not in it. Two equal calls sent side by side both run, because
+  both can be meant. A draft, a move or a send that finished after the app had given up, or after an
+  Esc, gives the repeated call its result and is not done a second time. A call nobody waits for any
+  more stops at its next step: what Outlook is already working on runs to its end, and other calls
+  wait for it. A slow call's result can be fetched once, stays in memory for at most an hour and is
+  never written to disk, by the maintainer's answer to question 269: "the result stay in mem for max
+  1 hour. And can only be fetched once. Once fetched the mem is released." The value is 128 random
+  bits, so that no other chat can guess it, and appears nowhere but in the answer to the caller. Two
+  agents that ask the same at once each get a value of their own, and each fetches the result by it.
+  Of 19,188 answered calls in the logs of one PC on v3.1.0.325, one took longer than 45 seconds.
+  BrowserAI is to do the same with the same words and numbers: the contract between the two, in
+  eleven points and decided by the maintainer on 2026-12-28 (question 267), stands in
+  `McpServer/README.md`. The tests in `T1/RunningCallsTests` hold the rules on a clock of their own,
+  and `T3/SlowCallCiTests` runs the server with a stand-in for Outlook that is slow or hangs.
 
 - ✨ **Claude writes the title of a new mail, and keeps that of a reply or a forward as it is.**
   The wish "Add email title to the AI for new emails" (GitHub issue 1), built as the maintainer
@@ -1961,46 +1962,50 @@ published under the MIT License and stay under it.
   as a mailbox it is still taking in, is refused, with how many mails are still to come. Windows
   Search passes over a mail when its own reader crashes or hangs on it. Asked for such mails once
   more it read all 22, 21 of them within 4 seconds and one after 64, so a search asks for them
-  first. Only a mail that stays unread after that is called unreadable and offered for a move. A
-  search refuses when Windows Search is off, paused or stuck, when Outlook does not answer or does
-  not give its new mail, for a mail Windows Search cannot read, for an account of which only the
-  last months are on this PC, and for a mailbox the index does not hold, where v3.1.0.325 said "not
-  found in the local index" and listed the mailboxes it did know. A search that matches more entries
-  than it can go through, 5,000, is refused too when too many of them are no hits; a folder, a
-  period or one more word helps. Of three kinds of mailbox some mail can be on the server alone: one
-  Outlook is not connected to, an IMAP or Outlook.com mailbox, of which Outlook does not say how
-  much is on this PC, and an Exchange mailbox whose server holds mail that is not here yet. The
-  first search over such a mailbox gives no hits and says so, for the last kind with the number of
-  mails. The same search sent again answers from what is on this PC, with that sentence before the
-  hits (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
+  first. Only a mail that stays unread after that is called unreadable and offered for a move. While
+  Windows Search has other work, up to 50 mails are asked for in the same way, and one that is still
+  missing after 20 minutes is called unreadable then, so that one such mail does not keep a PC that
+  is busy all day from getting an answer. That was not measured on such a PC. A search refuses when
+  Windows Search is off, paused or stuck, when Outlook does not answer or does not give its new
+  mail, for a mail Windows Search cannot read, for an account of which only the last months are on
+  this PC, and for a mailbox the index does not hold, where v3.1.0.325 said "not found in the local
+  index" and listed the mailboxes it did know. A search that matches more entries than it can go
+  through, 5,000, is refused too when too many of them are no hits; a folder, a period or one more
+  word helps. Of three kinds of mailbox some mail can be on the server alone: one Outlook is not
+  connected to, an IMAP or Outlook.com mailbox, of which Outlook does not say how much is on this
+  PC, and an Exchange mailbox whose server holds mail that is not here yet. The first search over
+  such a mailbox gives no hits and says so, for the last kind with the number of mails. The same
+  search sent again answers from what is on this PC, with that sentence before the hits
+  (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
   machine has one. Where the server of an Exchange mailbox does not say how much it holds, the
   answer says that nobody checked whether all mail of that mailbox is on this PC; while the account
   is new here or was just set to keep all its mail, it says for three days that Outlook may still be
-  fetching older mail. Drafts are read from Outlook itself, so a draft
-  made a second ago is found and a sent one is not. Entries of mail that is gone are no longer hits,
-  nor are the blank ones without subject, sender and date that Windows Search keeps for a shared
-  mailbox, and a mailbox opened or a folder made a minute ago takes part at once. What is compared
-  is how many mails there are, not the words in them: Windows can file an attachment without its
-  text, and no number shows that. Some things come with a sentence beside the answer and not with a
-  refusal. Of mail that waits in the Outbox only the subject, the names and the beginning of the
-  text are read, since opening it could stop it from being sent. The text of attachments is not read
-  in mail that came in seconds ago. A draft that could not be read whole, and every draft of a
-  mailbox where Outlook did not give that folder, is searched as Windows Search last read it. Mails
-  in the folder "Not searchable" that Windows Search has not read are counted and not searched.
-  Outlook's own folder "Sync Issues", its logs and copies of conflicts, is left out of all but a
-  search of that folder. Every search asks Outlook anew: v3.1.0.325 kept what its check for new mail
-  had read for ten seconds, and a mail that came in between two searches could be missing. A search
-  over everything asks Outlook for the number of every folder, which takes 2 to 3 seconds for 320
-  folders (computed from the measured 6 to 9 ms a folder); one with `folder_id` or `store_id` counts
-  those folders alone. Unless you name a folder, new mail is read from the Inbox, Sent Items,
-  Deleted Items, Junk Email, Drafts and the Outbox, so after a rule files mail elsewhere a search
-  can take some 20 seconds, the time Windows Search needs for it. The fields that said an answer was
-  incomplete are gone, because no such answer is given any more: `staleness`, `scope.widened`, and
-  in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`, `depthLimitReached` and
-  `timeBudgetExceeded`. This is the maintainer's decision 260 of 2026-12-26: "a simple system that
-  always works perfectly or clearly refuses an answer". That a search waits is his decision 267 of
-  2026-12-28, and that the same search sent again is answered are his decisions 275, 284 and 287 of
-  that day.
+  fetching older mail. Drafts are read from Outlook itself, so a draft made a second ago is found
+  and a sent one is not. Entries of mail that is gone are no longer hits, nor are the blank ones
+  without subject, sender and date that Windows Search keeps for a shared mailbox, and a mailbox
+  opened or a folder made a minute ago takes part at once. What is compared is how many mails there
+  are, not the words in them: Windows can file an attachment without its text, and no number shows
+  that. Some things come with a sentence beside the answer and not with a refusal. Of mail that
+  waits in the Outbox only the subject, the names and the beginning of the text are read, since
+  opening it could stop it from being sent. The text of attachments is not read in mail that came in
+  seconds ago. A draft that could not be read whole, and every draft of a mailbox where Outlook did
+  not give that folder, is searched as Windows Search last read it. Mails in the folder "Not
+  searchable" that Windows Search has not read are counted and not searched. Outlook's own folder
+  "Sync Issues", its logs and copies of conflicts, is left out of all but a search of that folder.
+  An organization's public folders, which Outlook reads from their server, are named as not
+  searched, and a search of them alone is refused. Every search asks Outlook anew: v3.1.0.325 kept
+  what its check for new mail had read for ten seconds, and a mail that came in between two searches
+  could be missing. A search over everything asks Outlook for the number of every folder, which
+  takes 2 to 3 seconds for 320 folders (computed from the measured 6 to 9 ms a folder); one with
+  `folder_id` or `store_id` counts those folders alone. Unless you name a folder, new mail is read
+  from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so after a rule
+  files mail elsewhere a search can take some 20 seconds, the time Windows Search needs for it. The
+  fields that said an answer was incomplete are gone, because no such answer is given any more:
+  `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`,
+  `depthLimitReached` and `timeBudgetExceeded`. This is the maintainer's decision 260 of 2026-12-26:
+  "a simple system that always works perfectly or clearly refuses an answer". That a search waits is
+  his decision 267 of 2026-12-28, and that the same search sent again is answered are his decisions
+  275, 284 and 287 of that day.
 
 - 🔧 **`thread` gives the whole conversation, or says which mailbox is not complete.**
   v3.1.0.325 gave what the index held of a conversation as soon as that was one mail, and asked
@@ -3737,6 +3742,15 @@ published under the MIT License and stay under it.
   program that listens as a screen reader does. The add-in now says that it is a newer one. With the
   Tab key, "check for updates" came between the quick buttons and the box for your instruction; it
   now comes last, where it stands. v3.1.0.325 has the same fault.
+
+- 🐛 **`after` and `before` go by this PC's time, and a date that can be read in two ways is refused.**
+  A `search` with `after` 2026-07-01 began at midnight UTC, which is two in the morning in Amsterdam
+  in summer, so mail of the first two hours of that day was missing without a word; west of
+  Greenwich mail of the evening before was in the answer. A value without an offset is now the time
+  on this PC, as a person means it, and the descriptions of both parameters say so. A value with an
+  offset, or with `Z` for UTC, stands for that moment as before. 01/07/2026 was taken for 7 January;
+  only the order of year, month and day is accepted now, and anything else is refused with the form
+  to use. `audit_log`, which is new, goes by the same rule.
 
 - 🐛 **A new mail that `update_draft` gives another title no longer carries its first one along.**
   Every mail also holds the name of its conversation. By Microsoft's description of the format it goes
