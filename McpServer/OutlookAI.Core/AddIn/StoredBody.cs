@@ -1,5 +1,4 @@
 using System;
-using System.Net;
 using System.Text;
 
 namespace OutlookAI.Core.AddIn
@@ -69,7 +68,7 @@ namespace OutlookAI.Core.AddIn
                     int next = html.IndexOf('<', at);
                     int end = next < 0 ? html.Length : next;
                     StringBuilder kept = signature || quote ? after : before;
-                    foreach (char c in WebUtility.HtmlDecode(html.Substring(at, end - at)))
+                    foreach (char c in HtmlToText.DecodeEntities(html.Substring(at, end - at)))
                     {
                         DraftCharacters.Append(kept, c);
                     }

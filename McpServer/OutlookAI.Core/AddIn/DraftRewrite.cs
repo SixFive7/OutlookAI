@@ -123,9 +123,14 @@ namespace OutlookAI.Core.AddIn
 
         private static bool ShowsNothing(char c) => c == ' ' || c == '\u00A0' || LineEnds.Contains(c);
 
-        /// <summary>The text without the empty lines at both ends.</summary>
+        /// <summary>The text without the empty lines at both ends; nothing when it shows nothing.</summary>
         internal static string WithoutEmptyEnds(string text)
         {
+            if (IsEmpty(text))
+            {
+                return string.Empty;
+            }
+
             int start = EmptyAtTheStart(text);
             return text.Substring(start, text.Length - start - EmptyAtTheEnd(text.Substring(start)));
         }

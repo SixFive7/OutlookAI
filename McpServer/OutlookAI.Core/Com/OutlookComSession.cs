@@ -6653,7 +6653,14 @@ namespace OutlookAI.Core.Com
 
                                 // Shown by itself, a reply in the reading pane would leave it for a window of its own.
                                 object? main = mainWindow;
-                                OpenedWindows.Raise(main == null ? () => ((dynamic)draftToShow).Display() : () => ((dynamic)main).Activate());
+                                if (main == null)
+                                {
+                                    OpenedWindows.Raise(() => ((dynamic)draftToShow).Display());
+                                }
+                                else
+                                {
+                                    OpenedWindows.Raise(() => ((dynamic)main).Activate());
+                                }
                             }
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))

@@ -45,6 +45,7 @@ public sealed class LiveDraftEditTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void AnEditInTheComposeWindow_KeepsWhatIsInTheDraft_AndOneCtrlZBringsAllOfItBack()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -99,6 +100,7 @@ public sealed class LiveDraftEditTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void AnEditThatFailsHalfway_IsTakenBack()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -131,6 +133,7 @@ public sealed class LiveDraftEditTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void AnEditOfTheSelection_TouchesNothingElse()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -195,6 +198,7 @@ public sealed class LiveDraftEditTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void TextAboveATableTheDraftStartsWith_GoesAboveIt_AndSoItDoesInASelection()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -222,6 +226,7 @@ public sealed class LiveDraftEditTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void AnEquation_StaysOneThing_AndGoesWhenItIsNamed()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -260,6 +265,7 @@ public sealed class LiveDraftEditTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void ARefusedUpdate_LeavesTheOpenWindowAndWhatWasTypedInIt()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -294,6 +300,7 @@ public sealed class LiveDraftEditTests
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void AnUpdateInTheOpenWindow_WritesAroundWhatStandsThere_AsOneUndoStep()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -330,6 +337,7 @@ public sealed class LiveDraftEditTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void UpdateDraft_TakesOutItsOwnTableAndWhatItIsTold_AndNothingElse()
     {
         using TestSignature signature = TestSignature.Create(Marker);

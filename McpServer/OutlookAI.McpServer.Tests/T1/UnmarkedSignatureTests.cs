@@ -105,7 +105,7 @@ public sealed class UnmarkedSignatureTests
 
         Assert.True(UnmarkedSignature.Mark(draft, () => Signatures));
         Assert.Equal("Met vriendelijke groet,\rJ. Voorbeeld\rwww.example.com", ComposeDocument.ReadSignatureText(draft));
-        Assert.Equal("See the page.", ComposeDocument.ReadDraftText(draft));
+        Assert.Equal("See [the page](https://www.example.com/).", ComposeDocument.ReadDraftText(draft));
         string marked = draft.Everything;
         Assert.False(UnmarkedSignature.Mark(draft, () => Signatures));
         Assert.Equal(marked, draft.Everything);

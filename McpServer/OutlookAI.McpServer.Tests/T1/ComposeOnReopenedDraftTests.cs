@@ -218,7 +218,7 @@ public sealed class ComposeOnReopenedDraftTests
     /// <summary>
     /// A draft a person has open: what he typed there is saved before a send reads it, his window's own mail is what goes, and
     /// a draft he is at work in is not thrown away. Which mail Outlook then sends and closes is shown by
-    /// <c>T2/LiveOpenDraftTests</c>.
+    /// <c>T2/LiveSendTests</c> and <c>T2/LiveDraftAsAskedTests</c>.
     /// </summary>
     [Fact]
     public void ADraftInItsOwnWindow_IsSentAndThrownAwayThere()
@@ -242,7 +242,7 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Contains("object toDelete = inWindow ?? item!;", discard, StringComparison.Ordinal);
     }
 
-    private const string HandsOverTheStoredDraft = @"justDerived: false,\s+before, out opened,";
+    private const string HandsOverTheStoredDraft = @"justDerived: false,\s+before, mainWindow, out opened,";
 
     /// <summary>
     /// The window a person has the draft open in holds what he typed since the last save, and nothing else does; and closing

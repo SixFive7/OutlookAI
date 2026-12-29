@@ -24,7 +24,12 @@ namespace OutlookAI.Core.Com
         /// draft some OutlookAI is writing. <paramref name="mainWindow"/>, the caller's to release too, is Outlook's main window
         /// when the draft stands in its reading pane, and null when the draft has a window of its own.
         /// </summary>
-        internal static object? MailIn(object application, object draft, out IntPtr window, out object? mainWindow)
+        internal static object? MailIn(object application, object draft, out IntPtr window, out object? mainWindow) =>
+            MailIn(application, draft, NativeWindows.IsWindowVisible, out window, out mainWindow);
+
+        /// <summary>The same, with who says whether a window is on the screen: a session nobody is signed in to has none that is.</summary>
+        internal static object? MailIn(
+            object application, object draft, Func<IntPtr, bool> isOnScreen, out IntPtr window, out object? mainWindow)
         {
             window = IntPtr.Zero;
             mainWindow = null;
@@ -34,10 +39,12 @@ namespace OutlookAI.Core.Com
                 return null;
             }
 
-            object? mail = Find(() => ((dynamic)application).Inspectors, inspector => ((dynamic)inspector).CurrentItem, entryId, out window, out object? own);
+            object? mail = Find(
+                () => ((dynamic)application).Inspectors, inspector => ((dynamic)inspector).CurrentItem, entryId, isOnScreen, out window, out object? own);
             OutlookComSession.Release(own);
             return mail
-                ?? Find(() => ((dynamic)application).Explorers, explorer => ((dynamic)explorer).ActiveInlineResponse, entryId, out window, out mainWindow);
+                ?? Find(
+                    () => ((dynamic)application).Explorers, explorer => ((dynamic)explorer).ActiveInlineResponse, entryId, isOnScreen, out window, out mainWindow);
         }
 
         /// <summary>
@@ -45,7 +52,7 @@ namespace OutlookAI.Core.Com
         /// <paramref name="mailOf"/> what it holds, with that window; null when none of them has it.
         /// </summary>
         private static object? Find(
-            Func<object?> windows, Func<object, object?> mailOf, string entryId, out IntPtr handle, out object? window)
+            Func<object?> windows, Func<object, object?> mailOf, string entryId, Func<IntPtr, bool> isOnScreen, out IntPtr handle, out object? window)
         {
             handle = IntPtr.Zero;
             window = null;
@@ -62,7 +69,7 @@ namespace OutlookAI.Core.Com
                     {
                         one = ((dynamic)all!).Item(i);
                         IntPtr shown = NativeWindows.WindowOf(one);
-                        if (!NativeWindows.IsWindowVisible(shown))
+                        if (!isOnScreen(shown))
                         {
                             continue;
                         }

@@ -11,7 +11,11 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class OpenDraftWindowTests
 {
-    private static readonly IntPtr OnTheScreen = GetDesktopWindow();
+    /// <summary>The one window of these tests that shows: the build machine runs them where no window does.</summary>
+    private static readonly IntPtr OnTheScreen = new(0x1234);
+
+    private static object? MailIn(StandInOutlook outlook, StandInMail draft, out IntPtr window, out object? mainWindow) =>
+        OpenDraftWindow.MailIn(outlook, draft, shown => shown == OnTheScreen, out window, out mainWindow);
 
     [Fact]
     public void AReplyInTheReadingPane_IsFoundInTheMainWindow_ThatHasIt()
@@ -23,7 +27,7 @@ public sealed class OpenDraftWindowTests
         outlook.Explorers.All.AddRange(new[] { new StandInWindow(OnTheScreen), new StandInWindow(IntPtr.Zero) { ActiveInlineResponse = reply }, main });
         outlook.Inspectors.All.Add(new StandInWindow(OnTheScreen) { CurrentItem = new StandInMail("B2") });
 
-        Assert.Same(reply, OpenDraftWindow.MailIn(outlook, new StandInMail("a1"), out IntPtr window, out object? mainWindow));
+        Assert.Same(reply, MailIn(outlook, new StandInMail("a1"), out IntPtr window, out object? mainWindow));
 
         Assert.Equal(OnTheScreen, window);
         Assert.Same(main, mainWindow);
@@ -43,7 +47,7 @@ public sealed class OpenDraftWindowTests
         outlook.Explorers.All.Add(new StandInWindow(OnTheScreen) { ActiveInlineResponse = new StandInMail("B2") });
         outlook.Inspectors.All.Add(new StandInWindow(OnTheScreen) { CurrentItem = draft });
 
-        Assert.Same(draft, OpenDraftWindow.MailIn(outlook, new StandInMail("A1"), out IntPtr window, out object? mainWindow));
+        Assert.Same(draft, MailIn(outlook, new StandInMail("A1"), out IntPtr window, out object? mainWindow));
 
         Assert.Equal(OnTheScreen, window);
         Assert.Null(mainWindow);
@@ -60,7 +64,7 @@ public sealed class OpenDraftWindowTests
 
         foreach (string? id in new[] { "A1", null })
         {
-            Assert.Null(OpenDraftWindow.MailIn(outlook, new StandInMail(id), out IntPtr window, out object? mainWindow));
+            Assert.Null(MailIn(outlook, new StandInMail(id), out IntPtr window, out object? mainWindow));
             Assert.Equal((IntPtr.Zero, null), (window, mainWindow));
         }
     }
@@ -111,9 +115,6 @@ public sealed class OpenDraftWindowTests
         mail.Refuses = true;
         Assert.Equal("COMException 0x80004005", OpenDraftWindow.Save(mail));
     }
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetDesktopWindow();
 
     // Public: the product binds them dynamically.
 
