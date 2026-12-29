@@ -6,7 +6,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <param name="Id">Its entry id, good for the session it was read in.</param>
 /// <param name="Subject">Its subject, or null when it has none.</param>
 /// <param name="WaitsToBeSent">Whether it was handed over for sending and never left; such an item is not deleted before that is called off.</param>
-internal sealed record ServerItem(byte[] Id, string? Subject, bool WaitsToBeSent = false);
+/// <param name="Received">When it was received, in UTC, or null when it does not say so.</param>
+internal sealed record ServerItem(byte[] Id, string? Subject, bool WaitsToBeSent = false, DateTime? Received = null);
 
 /// <summary>One folder of a mailbox as the server holds it, with its items.</summary>
 internal sealed record ServerFolder(byte[] Id, string Name, int Depth, IReadOnlyList<ServerItem> Items);
