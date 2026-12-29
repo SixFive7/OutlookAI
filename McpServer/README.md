@@ -1,64 +1,75 @@
-# OutlookAI MCP Server — Developer Documentation
+# OutlookAI's MCP server, for developers
 
-The `McpServer/` folder contains the v3 layer of OutlookAI: a local **MCP (Model Context Protocol) server** that lets AI agents (Claude Code or any MCP client) search, read, show, and draft mail in classic Outlook — fast, offline, and without any cloud mail API.
+`McpServer/` holds a local MCP (Model Context Protocol) server. Through it an AI agent searches, reads,
+files, drafts and shows mail in classic Outlook, on this PC and without a cloud mail API. This document is
+for whoever changes that code. Users have the
+[README of the repository](../README.md#mcp-server-mail-search-reading-and-drafting-for-ai-agents).
 
-This document is for contributors. User-facing documentation is in the [repository README](../README.md#mcp-server-mail-search-reading-and-drafting-for-ai-agents).
-
-As of Phase 8 the server ships inside the add-in installer, and OutlookAI keeps it registered, through RegisterAI, in every AI app RegisterAI knows and finds on the PC: on by default, with a switch per app in OutlookAI Settings, and brought back to those settings at every install, update and Outlook start. A button there writes it into one Claude Code project's `.mcp.json`. See [Deployment and registration](#deployment-and-registration) for the installed layout, the .NET 11 runtime setup brings, the registration, the project file, and the developer path.
+The server ships in the add-in's installer, and OutlookAI registers it in the AI apps on the PC:
+[Deployment and registration](#deployment-and-registration).
 
 ## Architecture
 
-Two independent data paths, two processes:
+Two ways to the mail, in two processes:
 
 ```
 MCP client (stdio JSON-RPC)
    │
    ▼
 OutlookAI.McpServer.exe          net11.0-windows x64 console host - NEVER touches Outlook
-   ├─ IndexSearch  ── OLE DB `Search.CollatorDSO` → Windows Search SystemIndex
-   │                  (WS-SQL; ~10–100 ms per query; works with Outlook closed)
-   ├─ EntryIdCodec ── decodes index item URLs (store UID, folder segments, /at= attachment parents)
-   ├─ HitLocator   ── maps an index hit to a real Outlook item (see "load-bearing facts")
-   ├─ Supervisor   ── bounds every COM call; kills and respawns the host on timeout
+   ├─ IndexSearch  ── Windows Search's index, over OLE DB (works with Outlook closed)
+   ├─ EntryIdCodec ── decodes the addresses the index gives its items
+   ├─ HitLocator   ── finds the Outlook item of an index hit (fact 1)
+   ├─ Supervisor   ── bounds every COM call; ends the COM host on a timeout and starts another
    │                  │  length-prefixed JSON frames over a named pipe
    │                  ▼
-   │            OutlookAI.ComHost.exe    the killable COM child
+   │            OutlookAI.ComHost.exe    the COM child that can be killed
    │                  └─ ComGateway ── ONE pumped STA thread owns ALL Outlook COM (late-bound dynamic)
-   │                        └──► OUTLOOK.EXE  (read, show-me, drafts, send, freshness sweeps)
-   └─ Audit log    ── structured line per write op, %LOCALAPPDATA%\OutlookAI\audit.log (read back by audit_log)
+   │                        └──► OUTLOOK.EXE  (read, show, draft, send, the check for new mail)
+   └─ Audit log    ── one line per change, %LOCALAPPDATA%\OutlookAI\audit.log
 ```
 
-**Why two processes.** A blocked outbound COM call cannot be cancelled - no timeout, no
-token, no abort - and its RCWs cannot even be released, because `ReleaseComObject`
-marshals into the same wedged apartment. An in-process timeout can therefore only make
-the *caller* give up while the STA thread stays blocked forever holding Outlook
-references. **The only way to reclaim a wedged COM call is to end the process that made
-it.** On 2026-08-15 that gap turned an unresponsive Outlook into 1800 s of total silence
-across 19 of 21 tools. Full rationale: [Docs/com-host.md](Docs/com-host.md).
+**Why two processes.** A COM call that Outlook does not answer cannot be cancelled, and its references
+cannot be released either. Only the end of the process that made the call takes it back. On 2026-08-15,
+with one process, an Outlook that hung meant 1800 s of silence in 19 of 21 tools.
+[Docs/com-host.md](Docs/com-host.md) has the design.
 
-Seven projects:
-
-| Project | Target | Contents |
+| Project | Target | What it is |
 |---|---|---|
-| `OutlookAI.Core` | **net48 + net11.0-windows** | ALL domain logic: index search, EntryID codec, COM gateway/session, mail service, audit, health. Host-neutral — no MCP types, no console assumptions. The add-in references the net48 build (Q167 (a)) and may use one part of it, the namespace `OutlookAI.Core.AddIn` (`OutlookAI.Core/AddIn/`, Q164 (a)). What stands there also runs inside Outlook's own process, so it never attaches to Outlook, starts a COM apartment thread, opens a MAPI session or opens the index, and names no other part of Core; `Tools/Checks/check-pinned-constants.ps1`, check 15, holds that. |
-| `OutlookAI.McpServer` | net11.0-windows x64 | Thin host: [`ModelContextProtocol`](https://www.nuget.org/packages/ModelContextProtocol) SDK + stdio wiring + the tool attribute surface. stdout carries JSON-RPC; all logging goes to stderr. |
-| `OutlookAI.ComHost` | net11.0-windows x64 | Both ends of the COM pipe: the killable child that owns the STA thread and every Outlook call, and the parent-side supervisor, session proxy and wire protocol. Published into the SAME directory as the server, so it costs ~163 KB rather than a second copy of the dependency set. |
-| `OutlookAI.McpServer.Tests` | net11.0-windows | Three test tiers (below). |
-| `OutlookAI.RuntimeSetup` | **net48** + net11.0-windows | Setup's helper: fetches the server's own .NET runtime and runs the registration (see Deployment and registration). The net48 build ships; the other is for the tests. |
-| `OutlookAI.RemediationTools` | net11.0-windows x64 | Operator console that builds, checks and removes the test machines' generated mail. Never ships. |
-| `OutlookAI.AuditLogStress` | net48 + net11.0-windows | Writes to one audit log from many processes, for `T1/AuditLogStressTests`, and makes a signature as a fresh process's first act, for `T1/SignatureCodePageTests`. Never ships. |
+| `OutlookAI.Core` | net48 and net11.0-windows | All the work: index, COM, mail service, audit, health. It knows no MCP and no console. The add-in uses the net48 build, and of it only the namespace `OutlookAI.Core.AddIn` (Q164 (a)) |
+| `OutlookAI.McpServer` | net11.0-windows x64 | The host: the [`ModelContextProtocol`](https://www.nuget.org/packages/ModelContextProtocol) SDK over stdio, and the tools with their descriptions. stdout is JSON-RPC, so everything that is logged goes to stderr |
+| `OutlookAI.ComHost` | net11.0-windows x64 | Both ends of the COM pipe: the child, and the supervisor and proxy in the server. Published into the server's folder |
+| `OutlookAI.RuntimeSetup` | net48 and net11.0-windows | Setup's helper: fetches the server's .NET runtime and runs the registration. The net48 build ships, the other is for the tests |
+| `OutlookAI.McpServer.Tests` | net11.0-windows | The three [test tiers](#test-tiers) |
+| `OutlookAI.RemediationTools` | net11.0-windows x64 | Console that builds, checks and removes the generated mail of the test machines. Never ships |
+| `OutlookAI.AuditLogStress` | net48 and net11.0-windows | Processes that write one audit log together, and one that makes a signature as its first act, for the T1 tests. Never ships |
 
-Design rules (binding — see the code comments for the reasoning):
+What stands in `OutlookAI.Core.AddIn` also runs inside Outlook's own process. So it attaches to no Outlook,
+starts no COM thread, opens no MAPI session and no index, and names no other part of Core:
+`Tools/Checks/check-pinned-constants.ps1`, check 15.
+
+Design rules, binding:
 
 - **One STA thread owns all Outlook COM, in the child process.** It runs a real message pump and a COM `IMessageFilter` that retries `RPC_E_CALL_REJECTED` (a busy Outlook rejects automation calls). Index queries run in the PARENT on MTA threadpool threads and are parallel-safe.
 - **Every COM call is bounded, and the bound is enforced by `Process.Kill`.** 300 s for an ordinary operation, 180 s for a connect that may cold-start Outlook, 675 s for the freshness sweep and `thread`'s walk, 5 s for the health probe (`ComOperationBudgets`). On expiry the caller gets a structured `Timeout` error, the COM host is replaced, and the next call starts clean. Outlook gets one request at a time and a deadline starts when Outlook gets it; the others wait in the server for their turn, a tool's call for up to the 675 s that the longest one may take. One whose wait is up before its turn answers `OutlookBusy` (`outcome: unchanged`), was never sent and ends nothing (2026-12-28, `Docs/com-host.md`, "Supervision"). The server also remembers (the circuit breaker, `ComHostPolicy.DecideBreaker`): after two such expiries in a row every COM request is refused at once with `OutlookUnresponsive` for 30 s, then one 5 s probe decides, and any answer closes it; `outlook_health` shows it in `comHost.unresponsive` and `consecutiveTimeouts`. The child deliberately has NO internal COM timeouts: it is not trying to survive a wedge, it is trying to be disposable during one.
-- **`outlook_health` never joins the failure it reports.** It is asked precisely when Outlook may be unresponsive, so its COM probe is bounded at 5 s and degrades that one block rather than failing the report. When an earlier call has Outlook, `outlook.busy` names it and `comConnected` is left out, because Outlook was not asked. It also carries a `comHost` block: mode, state, PID, restart count, last failure, and the frame-size measurements (`largestFrameBytes`, `frameLimitBytes`, `framesRefusedTooLarge`). A climbing restart count is the visible trace of Outlook wedging and being recovered from. The frame numbers answer a different question: an answer too large for one pipe message is refused rather than sent, and the high-water mark beside the limit is what says whether that limit is set anywhere near reality. Both counters are per server process and deliberately survive COM host restarts.
-- **Nothing outlives its parent.** The COM host is held in a Windows job object with `KILL_ON_JOB_CLOSE` and additionally watches the parent PID, because a killed parent cannot run cleanup code. (18 orphaned server processes had accumulated on one machine before this existed.)
-- **Core stays host-neutral** and keeps shared state under `%LOCALAPPDATA%\OutlookAI\` (audit log, attachment scratch dir) so future hosts can share it.
-- **The server never kills or restarts Outlook.** It may *start* Outlook when a COM-requiring tool needs it — unless the add-in installer's `OutlookAISetup` mutex is held (it then refuses to start it, and the caller gets `OutlookUnavailable`, which says that OutlookAI is being updated and that setup has to finish first). Always run non-elevated: an elevation mismatch breaks out-of-process COM attach.
-- **Compact payloads everywhere.** Every list has a cap, every cap has a truncation/has-more flag, and the cap values are public constants on `MailService` pinned by T1 tests. Search over-fetches by one row so `truncated=true` means more matches definitely exist.
+- **`outlook_health` never joins the failure it reports.** It is asked when Outlook hangs, so its question to Outlook has 5 s, and what does not answer costs its own block and not the report ([Health & diagnostics](#health--diagnostics)).
+- **Nothing outlives its parent.** The COM host is in a Windows job object with `KILL_ON_JOB_CLOSE` and also watches the server's process ID, because a server that is killed runs no clean-up.
+- **Core knows no host.** What several processes share stands under `%LOCALAPPDATA%\OutlookAI\`.
+- **The server never kills or restarts Outlook.** It may start Outlook for a tool that needs it, but not while OutlookAI's setup runs (the mutex `OutlookAISetup`): such a call is refused as `OutlookUnavailable`. Never run the server elevated: COM does not connect two processes at different levels.
+- **Compact answers.** Every list has a cap, every cap a flag that says there is more, and the caps are public constants on `MailService` that T1 pins. `search` asks for one row more than it gives, so `truncated: true` means that more matches certainly exist.
 - **One paging helper (Q119, 2026-10-03): `Core/Services/Paging.cs`.** `PageWindow` cuts the offset windows of `list_folders` (`offset`/`nextOffset`) and `read` (`body_offset`/`bodyTruncated`) - the same clamping and the same explicit has-more rule for both. `PagingFingerprint` is the presence-first fingerprint of the arguments a continuation is bound to - `audit_log`'s `resume_token` - so a continuation asked with different arguments is refused, naming what changed, instead of quietly answering another question. `Paging.IssueToken`/`ResolveToken` make the STATELESS continuation token `audit_log` returns as `nextToken`: a position plus that fingerprint (hashed per argument, so it carries no argument value), checksummed, valid in any server process. `search` and `thread` are capped with `truncated`, not paged.
 - **Near-zero destructive surface for mail.** The server can modify and delete only one kind of item: an unsent draft in a Drafts folder - and it deletes only the ones its own session made or revised. `update_draft` revises ANY such draft, the user's own included, not only one the server made, and a draft it revised joins the per-process `ServerDraftRegistry`, so the same session may then discard it (corrected 2026-10-03, Q121: this line used to say the server could modify and delete "exactly one thing: a draft it made itself"). `discard_draft` SOFT-deletes a draft (`Delete()` to Deleted Items — never `PermanentlyDelete`, never empties anything, never touches Deleted Items' contents) and only one in that registry, i.e. an item a draft tool of the SAME server process returned: created by `new_draft` / `reply_draft` / `replyall_draft` / `forward_draft`, or revised by `update_draft`. Received mail, sent mail and anything outside Drafts are structurally unreachable for both tools, a draft this session neither created nor revised - an earlier session's included - is unreachable for `discard_draft`, and every refusal is explicit and audited rather than a silent no-op. Everything else is unchanged: no delete/modify tool for existing mail, moves are content-preserving and reversible, and the remaining writes are draft creation, attachment saves to the scratch dir, audit lines, and signature-file management (`manage_signature` — guarded by an ALWAYS-ON pre-modification backup, see below). `send` asks the user first (Q257): a first call sends nothing and shows the mail with a confirm code bound to the draft's content, with no time limit, and the call with the code sends; when the user has said up front to send without asking, one call carrying their own words in `user_direction` sends, and the audit log keeps the words. A draft in Deleted Items or a folder below it was thrown away once, so the preview says where it lies and, from the audit log, whether `discard_draft` put it there and when; with `user_direction` that send is held back once (277, 2026-12-28; "held back once" below), and a folder that cannot be read holds nothing back. The sending identity is hard-verified before transport either way.
+
+### Before you change the code
+
+- **Ask `OutlookProcesses` whether Outlook runs**, and nothing else. It counts only the Outlook of this Windows session: another signed-in user's cannot be reached, and once it was reported as this user's Outlook that hangs.
+- **Open every window for a person through `OpenedWindows`.** It sees to it that the window stands on a monitor. `T1/OpenedWindowsTests` reads the sources for it.
+- **The hidden window that keeps a window-less Outlook running** belongs to all sessions together (`OutlookSessionRegistry`). The first draft that needs it makes it, the last session out closes it, and Outlook ends with it. `Docs/com-host.md` has the rules, under "One pin, shared".
+- **`Explorers.Add` can hand back a window that is there already.** For the folder that hidden window shows it returns that window, and once shown it is the user's to close, and Outlook ends with it. So the show-me tools add a window only through `ComposeSurface.AddShowMeExplorer`.
+- **Hold what a COM collection's `Add` returns, and release it.** Dropped, it is released by the garbage collector after its parent is gone. That was the one difference found between a build that crashed Outlook five times in six and one that never did. `T1/ComChildObjectReleaseTests` reads the sources for it.
+- **Watch no file.** An AI app starts the server in the folder of the project at hand, and .NET's host by default watches that whole folder: up to 0.9 of a processor core per server, measured. `ServerHost` turns that off and keeps the server to its own folder; `T1/ServerHostWatchesNothingTests` holds it.
+- **Measure how long something lasted with `MonotonicClock`**, a cache's age above all. `DateTime.UtcNow` jumps when the clock is set, and is for a moment that is compared with a mail's date or written in a log.
+- **A change is never run twice.** After a broken connection a read runs once more and a change does not (`ComSessionOperations`, `ComSessionRecovery`). An empty answer is asked again in one place, the folders of a shared mailbox, because a busy Outlook gives an empty list there and no error (`HitLocator.DelegateLeafWalkAttempts`). Before you write a second walk over folders or stores, look for the one that was made already.
 
 ## Tools
 
@@ -70,39 +81,312 @@ L1 search: `search` (finds every mail or refuses), `fix_search` (the repairs a r
 - **When nobody waits any more** and no value was given out, the work is told to stop, and does so at its next step: what Outlook is already working on runs to its end or its deadline, for a read as for a change, and other calls wait for it (`Docs/com-host.md`). A batch of moves can so end half way; the audit log has a line for every mail it moved.
 - **What is kept**, in memory only: the result of a call that answered `still_running`, and of a change its caller left. It can be fetched once: it goes the moment it is handed to a request that is still open, and at the latest one hour after it was ready (`RunningCalls.KeptFor`), by a timer. Every caller that joined the call gets a `call` value of its own and fetches the result once by it, so that two agents that asked the same both get it; the result goes with the last value. Requests that wait on one value at the same moment all get it; a cancelled one has fetched nothing. The `call` value is 128 random bits and a secret: it stands in the answer to the caller and in no error, log or audit line.
 
-`manage_signature` creates, edits and deletes signatures and sets and clears their per-account defaults (Q147, Q159). A signature is up to three renditions in the folder Outlook uses - `.htm` for HTML mail, `.rtf` for Rich Text, `.txt` for plain text, each read only by its own mail format - plus a `<name>_files` folder with the HTML rendition's pictures; the RTF embeds its own copies. The folder is the one Outlook records under `HKCU\Software\Microsoft\Office\<major>\Common\General\Signatures` (relative to `%APPDATA%\Microsoft`; a localized Outlook names it in its own language), `%APPDATA%\Microsoft\Signatures` only when nothing is recorded, read fresh on every call by the one rule the add-in shares (`McpServer/OutlookAI.Core/AddIn/SignatureFolderLocation.cs`). **create** writes all three renditions, deriving the ones not given (from HTML the RTF keeps paragraphs, bold, italic, underline, links and the pictures, embedded), because a missing rendition silently drops the signature from that mail format. **update edits in place and never converts one format into another**: an update that sends a rendition whole - `body_html`, `body_rtf` or `body_text`, each replacing its own file - sends every rendition the signature has, and one that leaves out a format the signature has is refused, naming the missing ones, before anything is written (Q205 (d), decided by the maintainer 2026-11-18): each mail format inserts only its own rendition, so one left out would go on saying what the signature said before. Until then an update wrote only the renditions it was given and named the others in its `advice`. `replace` edits change visible text in every rendition that has it (HTML however it spells the text - entities, wrapped white space - and never inside markup; RTF in its own escaping, never across a formatting change; a text that formatting splits wherever it stands in a rendition refuses the call, but beside a whole occurrence a split one is left as it was, unreported), and `pictures` adds, replaces or removes files of the picture folder, keeping Word's `filelist.xml` in step; neither sends a rendition whole, so neither needs the others. Nothing is rebuilt from another rendition, and each file keeps its encoding (`Core/AddIn/SignatureText.cs`): an `.htm` its declared charset, writing characters the charset lacks as numeric references; a `.txt` its own encoding, moving to UTF-16 LE with a mark only when the text no longer fits. Until 2026-11-17 an update deleted the picture folder and rebuilt the RTF from plain text. `list_signatures` with a `name` reads one signature in full: the renditions, decoded, and every picture with its path, size and whether the HTML shows it; in the RTF each embedded picture appears as `[[picture:N]]`, and a `body_rtf` sent back turns each token still in it into that picture again, byte for byte, and `[[picture-file:<file>]]` into a new one (`Core/AddIn/SignatureRtf.cs`). **set_default / clear_default** change a default without touching the files, always for an explicit `default_for {profile, account, scope}` (Q155); clear_default only clears the default it names, and the answer gives every previous value. ALWAYS-ON safety: before any update or delete the signature's whole file set is copied to `%LOCALAPPDATA%\OutlookAI\signature-backups\<utc-timestamp>-<name>\` and the path returned - a failing backup aborts the operation untouched; every refusal is decided before anything is written. Deleting a signature clears every default, in every profile, that named it. **Refused, with the reason:** every write while policy disables signatures, or while a policy or a deployed setting names a default signature (Q228 (b), below); Outlook's local copy of a roaming signature; and a default of an Exchange account whose signatures may roam (below). Every operation that ended well is audit-logged; one that failed part-way is not.
+### Signatures
 
-**Which registry entry is "the account" (fixed 2026-09-24).** Outlook keeps each account's defaults as `New Signature` / `Reply-Forward Signature` under each profile's `9375CFF0413111d3B88A00104B2A6676` key - every profile is read, each entry with its profile, and nothing is ever merged across profiles (it used to read only the default profile, or every profile merged when none was recorded) - but that key lists every data file and address book of the profile beside the mail accounts, and a POP3/IMAP data file is, by Outlook's own default, named after its address. `default_for`, the delete sweep and `list_signatures` therefore act only on entries that are mail accounts by CLASS (`Core/AddIn/ProfileAccountEntries.cs`): a POP3 (`clsid {ED475411-…}`) or IMAP (`{ED475412-…}`) account, known by its `Email` value - its `Account Name` is a display name the user can set to anything - or an Exchange account, the `{ED475414-…}` MAPI-service entry whose `Service Name` is `MSEMS`, which records no `Email` (measured) and is known by its `Account Name`. Data files (`MSUPST MS`, `MSPST MS`), address books (`CONTAB`, `EMABLT`, `MSPST AB`, LDAP) and anything unrecognised - an Exchange ActiveSync account included - are never written and never reported as accounts. The address must match in full, case-insensitively; no matching account, or more than one, is refused before anything is written. The store re-checks at write time that its target is a mail account, and the result is then read back from a fresh read of the registry - the entry must still classify as that account, still be the only one with the address, and hold the name just written - or the call fails with `outcome: applied` instead of reporting success. The old rule was "any entry whose `Account Name` contains `@`": on a profile whose POP3 account had a display name and whose data file carried the address, it wrote the default onto the data file, never saw the account, and `list_signatures`, reading by the same rule, confirmed it.
+A signature is up to three files: `.htm` for HTML mail, `.rtf` for Rich Text mail and `.txt` for
+plain-text mail. Each mail format reads only its own file, so a missing one silently drops the
+signature from that format. The pictures of the HTML stand beside it in `<name>_files`; the RTF
+holds its own copies. The folder is the one Outlook records in the registry, and
+`%APPDATA%\Microsoft\Signatures` only where it records none: always ask `SignatureFolderLocation`.
 
-**Which signature a draft gets, and why (Q155 (c), Q156, Q157 (a), Q160).** One rule, `Core/AddIn/SignatureSelection.cs`, decided in the COM host where the sending account and the profile Outlook is running (`NameSpace.CurrentProfileName`) are known, before anything is saved, and checked again before any COM work where the account is already known (`new_draft`). `signature` left out is the sending account's EFFECTIVE default (on `update_draft` the draft keeps what it has): its own in the running profile (else the recorded default profile, else the only profile; several profiles with none recorded and Outlook's profile unknown is no default, said so) - never a policy's or a deployed setting's, which Outlook does not use either (below). An Exchange account is found by its address, and else by the name Outlook shows it under, which is how one added under an alias gets its default. `"none"` is no signature, and on `update_draft` removes the draft's `_MailAutoSig` region; a name on `update_draft` replaces the draft's signature, or adds it where the draft has none (Q226). A name must be one the sending account can use: any signature of this computer, and a roaming copy only for its own account. A reply from a delegate or shared mailbox has no sending account of the profile, so no default goes in until Outlook's own behaviour there is measured (Q160, after Q109). The result of the four tools that make a draft carries `signature` (absent when none went in), `signatureSource` (`requested`, `accountDefault`, `none`; `policyDefault` until 2026-11-18), `signatureReason`, `signatureProfile` and, when the draft got something else, `signatureSuggestion` - the account's own default; `signatureApplied: false` with `signatureError` says the chosen signature could not be inserted and the draft has none. `update_draft` answers only for a signature the call asked for: `signature`, `signatureApplied` or `signatureRemoved`, `signatureReason`, `signatureSuggestion`. **Policy (Q156)**, read from Cloud Policy, Group Policy and the deployed `Common\MailSettings` in that order and never written: `DisableSignatures` means no signature and no `manage_signature` write. A `NewSignature`/`ReplySignature` value does not decide which signature a draft gets (`SignaturePolicy.EffectiveDefault`, the one rule the draft tools and `list_signatures` share): measured 2026-11-18 on Office LTSC 2024 with the values set before Outlook started (Q200 (a), Q201; `Docs/live-tier-on-the-vm.md` section 4.14), Outlook put an account's own default in a new mail, a reply and a forward - with REG_SZ and with REG_EXPAND_SZ values - and nothing in a reply or a forward of an account with no reply default of its own, under a policy and under a deployed setting alike. Under a policy's value Outlook's Signature button stays open, so one message may have another signature or none here as well. While a policy or a deployed setting names a default signature, for either scope, `manage_signature` writes nothing - it creates, changes and deletes no signature and sets or clears no default (Q228 (b), `SignaturePolicy.LocksSignatures`, which `list_signatures`' `defaultsLocked` and the live tier's contract with the dialog share): measured the same day (Q156 (d)), Outlook's own Signatures dialog, opened under either, shuts its account, New messages and Replies/forwards boxes, its signature list and its New, Delete, Save and Rename buttons, and rewrites every account's own defaults to the setting's as it opens - from then on the account's own is the setting's, and a draft gets it; with no setting the dialog leaves them open and changes nothing. Every setting measured named both scopes; one naming a single scope is taken to shut the dialog the same way. One message may still get another signature, or none, under either (Q231). Until 2026-11-18 OutlookAI gave every account the value's signature, refused another signature or none under a policy, and refused default changes under either; for part of that day it allowed them under a deployed value; and until Q228 (b) it refused only a default change and deleting the signature the setting named. **Roaming (Q152 (a), Q153)**: possible on Microsoft 365 Apps from Version 2303 unless `DisableRoamingSignatures` (or its earlier name) is set; on perpetual Office only where Outlook's own copies, `Name (address)` named after an Exchange account, are on the computer. Perpetual Office roams too: the testbed's LTSC 2024 showed no sign of it while the testbed's four connected-experience policy values were set (R1, 2026-11-17), and with them removed had a signature made in Outlook on the web within about three minutes, as such a copy, and made it the account's default for new mail (stream E2's R3 run 2, 2026-11-18, decision 194 (b)) - the copies, not the Office version, tell. Where an account's signatures may roam, its copies are read-only and its defaults are Outlook's; the mailbox's own signature data is never read or written. Classic-Outlook roaming on Microsoft 365 Apps is not tested: the testbed runs perpetual Office only (Q153).
+`list_signatures` (`SignatureListing`) gives every Outlook profile with its accounts and their
+default signatures, the folder, the policy, the roaming state, and every signature in short; with a
+`name`, that one signature in full. It never starts Outlook.
 
-`list_folders` always returns the FULL folder tree in a stable traversal order (stores by display name, then depth-first with siblings by name), paged at 1000 folders per call via `offset`/`nextOffset` — real profiles fit in one page. **`truncated` means "not the whole tree", from either of two causes** (audit gap G3, closed 2026-08-18): more PAGES exist, in which case `nextOffset` says where to continue; or the WALK itself stopped at `FolderWalkAbsoluteCap` (10 000 folders) or `OutlookComSession.FolderWalkDepthGuard` (64 levels), reported as `walkCapReached` / `depthLimitReached`, in which case the last page has no `nextOffset` (the pages before it do) - paging cannot get past a walk cap, because the next call re-walks and stops in the same place, so the remedy in `advice` is to list one store at a time. It used to compute `truncated` from the already-truncated list, so the one truncation it could not see was the one that lost folders. `folderTotal` is a lower bound whenever either flag is set. **A store Outlook cannot open is named rather than dropped, and nothing else fails for it** (question 243): `Stores.Item(i)` itself fails for it, so it has no object to read a name or an ID from, and every walk over `Namespace.Stores` goes through one walker, `Com/StoreWalker`, which records what it answered and goes on. It is labelled `(store N, would not open)` from its position, `storesUnopened` names it with what it answered in an unscoped listing and in `find_folder`, and `outlook_health` decodes MAPI_E_LOGON_FAILED, MAPI_E_FAILONEPROVIDER, MAPI_E_NETWORK_ERROR and MAPI_E_NOT_FOUND and names the account when exactly one store and one account's own mailbox failed with the same code (`Com/StoreOpenFailures`). **A store whose `DisplayName` Outlook will not report is listed rather than dropped** (gap G2): it appears under a `Com/StoreNaming` label, `(unnamed store N)` from its 1-based position in `Namespace.Stores`, with `nameUnreadable: true` beside it and a count in `storesUnnamed`. The label is deliberately not a guess at the real name and is only something to read: the store's `storeId` addresses it like any other's (Q133), so a listing scoped by that ID lists it. The freshness sweep of an unscoped search covers such a store under the same label and reports it as `sweep.storesUnnamed`; a search scoped to it is not swept, because the sweep takes its one store by name, and the answer says so with `nothing_swept` and `degraded`; before this it abandoned the store at the failed name read and charged its four arrival-path folders to `foldersSkipped` and to no per-store bucket. `read` serves long bodies as windows: `body_offset` continues from the cached one-time extraction instead of re-transferring the body from the start. Its `folder` is the folder's names from the top of the store down joined by `/` (`Inbox/Projects`), as every other tool prints a folder - until 2026-11-18 it was Outlook's own `FolderPath`, store name, backslashes and escapes included. `list_signatures` lists every profile (the default and the running one marked - the running one asked of an Outlook that is already running, attach only, so it never starts Outlook) with each mail account's own and effective defaults and whether `manage_signature` may change them, the folder, the policy, the roaming state, and every signature with a short excerpt for language detection, its renditions and its picture count; absent values are reported as none, never guessed. **Draft composition (all four tools, rewritten in soak fix batch A).** Every draft is composed the way Outlook's own compose window does it, inside ONE held Inspector - since the 2026-10-04 crash fix on the draft saved and re-opened by its EntryID, never on the object the creator returned (`ComposeReopened`). Outlook injects a default signature only into an inspector on that object, so OutlookAI inserts the signature the decision above chose itself, via the `_MailAutoSig` bookmark dance (delete marker → `InsertFile` the chosen `.htm` → recreate the marker — what Outlook's own signature switcher and the add-in's `AITaskPane` do), the agent body REPLACES the empty draft region above that bookmark with the marker deleted and recreated around the untouched signature, and the document is saved into the item. How depends on how Word's editor was had (`ComposeSurface.ObtainWordEditor`): read straight from the inspector, never activated, whenever Outlook shows a window or this Outlook was promoted before - then the open mail's importance is set to another value and back (`DraftEdit.MarkChanged`) and the inspector closed with `Close(olSave)`; or, for the first draft of a window-less Outlook and for any draft whose editor was refused, by activating the inspector once and hiding its window again - then `CurrentItem.Save()` and `Close(olDiscard)`. **After either the draft is opened again by its EntryID** and its text compared with what it held before: an edit that changed Word's text and not the draft's was not kept (`DraftEdit.WasKept`), and the draft tools then put the text in as HTML, while `update_draft` refuses with `edit_not_kept`. **In a plain-text draft Outlook marks no quoted mail**, so before the first write `UnmarkedQuote` puts `_MailOriginal` over it, in plain-text and rich-text drafts alone: over all that a reply or forward holds when Outlook has just made it, and in a saved draft from the line Outlook puts above a quoted mail; without the mark the text took its place (23 of 23 on 2026-12-28). A signature has no mark there either, and `update_draft` still writes over it. The marker dance is load-bearing: Word absorbs text inserted at a bookmark's *start* into that bookmark, so writing the body at `Range(0,0)` while `_MailAutoSig` began at 0 made the whole message part of the signature region (the batch-A defect, live-proven in the saved HTML). If any Word step fails the composition falls back to the previous single wholesale `HTMLBody` assignment, so a draft is never lost or left body-less; the outcome reports `signatureApplied:false` and the audit line records `bodyPlacement=html`.
+`manage_signature` (`SignatureManager`; Q147, Q159) has five actions:
 
-`cc`/`bcc` are **appended** to the recipients Outlook already put on the item (a reply-all's list is never replaced) and each address is resolved individually — unresolvable ones stay on the draft and come back in `unresolvedRecipients` instead of vanishing. **That list is capped at `MailService.UnresolvedRecipientsCap` (20) and, since 2026-08-18, says when the cap fired** - `unresolvedRecipientsTruncated` plus `unresolvedRecipientsTotal`, the has-more pair the RESOLVED recipient list two fields away has always carried, with an advice sentence naming the remainder. The resolved list says it of itself too: `recipientsTruncated` is set when it was capped, then with `recipientsTotal`, and when Outlook did not give every recipient (`ComDraftInfo.RecipientsComplete`). It used to `Take(20)` in silence, which matters more here than on the resolved list: the remedy for an unresolved address is to ASK THE USER about it, so an agent handed 20 of 27 as if it were the whole set never mentioned the other seven to anybody, and the draft carried a fault its own report had declared absent. The derived tools' `subject` override needs more than assigning `.Subject`: **live-proven on this build, Outlook REGENERATES `PR_CONVERSATION_INDEX` when `Subject` is assigned**, detaching the draft from its thread (`ConversationID` changes too). The shipped fix captures the `Reply()`-produced child index and the source's `PR_CONVERSATION_TOPIC` before the subject write and restores both through the `PropertyAccessor` (`0x00710102` binary, then `0x0070001F`) — both writes are accepted on an unsent draft, and the outcome reports `conversationTopicPreserved`. **What that cannot restore outside Exchange** (measured 2026-10-03 on Office LTSC 2024 against a POP3 data file): there Outlook gives the renamed reply the conversation id it DERIVES FROM THE KEPT TOPIC - MD5 over the upper-cased topic in UTF-16LE - where the original and a plain reply carry their index header's GUID, and `PR_CONVERSATION_ID` (`0x30130102`) refuses a write. So in a POP3/IMAP mailbox or a data file a renamed derived draft keeps its index thread and its topic but not its source's `conversationId`; the subject hint says so, and `T2/LiveDraftOptionsTests` holds each store kind to its own promise (decision 2026-10-03, `QUESTIONS.md` decision log). `importance` (`low`/`normal`/`high`) and `request_read_receipt` are plain item properties, validated pre-COM and echoed from the SAVED item.
+| Action | What it does |
+|---|---|
+| `create` | Writes all three files and derives those not given |
+| `update` | Changes a signature in place and never converts one format into another |
+| `delete` | Removes the files, and clears the signature as a default in every profile |
+| `set_default`, `clear_default` | Change a default and no file, only for an explicit `default_for` of profile, account and scope (Q155). `clear_default` clears a default only while it is the signature named |
+
+An `update` changes the content in two ways:
+
+- **A file sent whole**, as `body_html`, `body_rtf` or `body_text`. The call must then send every
+  format the signature has, or it is refused (Q205 (d)): one left out would go on saying what the
+  signature said before.
+- **Edits**: `replace` changes visible text in every format that has it, never inside markup, and
+  `pictures` changes the files of the picture folder. A text that formatting splits, such as a name
+  that is half bold, refuses the call. Where the same format also has it whole, only the whole one
+  is replaced, and nothing says that a split one is left.
+
+A file keeps its encoding (`SignatureText`). In the RTF that `list_signatures` gives, a picture is a
+token, `[[picture:N]]`; sent back in `body_rtf` it becomes that picture again, byte for byte, and
+`[[picture-file:<file>]]` becomes a new one (`SignatureRtf`).
+
+Every refusal is decided before anything is written. Before an `update` or a `delete` the files are
+copied to a folder under `%LOCALAPPDATA%\OutlookAI\signature-backups\`, which the answer names; when
+that fails, the signature stays untouched. Only a call that ended well gets an audit line, so one
+that failed part-way has none.
+
+### Accounts and their default signatures
+
+Outlook keeps an account's two defaults per profile, in a registry key that also lists the profile's
+data files and address books. It names a POP3 or IMAP data file after its address, so a name with an
+`@` in it is no proof of an account: a write that went by the name put the default on the data file,
+and a read by the same rule confirmed it. `ProfileAccountEntries` goes by the class of the entry
+instead, and its comment has the table. An entry of a class it does not know, an Exchange ActiveSync
+account for one, is never written and never shown as an account.
+
+Two profiles are never merged. An address must match exactly one account in full, or nothing is
+written. After a write the default is read back, and one that does not read back fails the call with
+`outcome: applied`.
+
+### Which signature a draft gets
+
+One rule decides, `SignatureSelector` (Q155 (c), Q157 (a)). It runs in the COM host, where the
+sending account and the open profile are known, before anything is saved or changed.
+
+| `signature` | A new draft, reply or forward | `update_draft` |
+|---|---|---|
+| left out | the account's own default in the open profile | the draft keeps what it has |
+| `"none"` | no signature | the draft's signature goes |
+| a name | that signature | it replaces the draft's, or is added where there is none (Q226) |
+
+A name must be one the account can use: a signature of this computer, or a roaming copy of that same
+account. A reply from a delegate or shared mailbox gets no default, until Outlook's own behaviour
+there is measured (Q160, after Q109).
+
+The result says which signature went in and why: `signature`, `signatureSource` (`requested`,
+`accountDefault` or `none`), `signatureReason`, `signatureProfile`, and `signatureSuggestion`, the
+account's own default or roaming signature when that is not what went in. `signatureApplied: false`
+with `signatureError` means that the chosen signature could not be put in. `update_draft` answers
+only for a signature the call asked for.
+
+**Policy** (`SignaturePolicy`; Q156) is read and never written: Cloud Policy, then Group Policy,
+then the deployed `Common\MailSettings`.
+
+- `DisableSignatures`, which counts only in the two policies, means no signature in any draft and no
+  write by `manage_signature`.
+- A default signature that a setting names does not change what a draft gets: Outlook goes on using
+  the account's own (Q200 (a), Q201; measured on Office LTSC 2024, `Docs/live-tier-on-the-vm.md`
+  section 4.14). One message may still get another signature, or none (Q231).
+- `manage_signature` writes nothing while a setting names a default (Q228 (b)), because Outlook's
+  own Signatures dialog is shut then too. When that dialog opens, it also rewrites every account's
+  own defaults to the setting's, and from then on drafts get those (Q156 (d)). Measured with
+  settings that name both scopes; one that names a single scope is taken to do the same.
+
+**Roaming** (`SignatureRoaming`; Q152 (a), Q153). From Version 2303 on, Outlook can keep an Exchange
+account's signatures in its mailbox, unless `DisableRoamingSignatures` or its earlier name is set.
+On Microsoft 365 Apps every Exchange account counts as one that may roam, which is not tested: the
+testbed has perpetual Office only. On perpetual Office only the copies tell, which Outlook puts in
+the folder as `Name (address)`. Where signatures may roam, the copies are read-only here and the
+defaults are Outlook's to change. The signature data in the mailbox is never read or written.
+
+### Folders
+
+- **`list_folders`** gives the folder tree of every store, or of the one `store_id` names, always in
+  the same order. A page holds 1,000 folders, and `nextOffset` gives the next page.
+- **`find_folder`** walks the same tree and gives the folders whose name matches, at most 50, each
+  with its `folderId`, store and path: exact names first, then paths that end in the text, then
+  names that contain it. It never picks one (Q136 (ii)).
+- **`create_folder`** makes one mail folder directly under `parent_id`; for the top of a store that
+  is its `rootFolderId` (Q134 (i)). The name is taken as given, a `/` included. It refuses Deleted
+  Items and all under it, the Outbox, a parent that is not a mail folder, and a name the parent
+  already has, whose `folderId` it then gives. No tool renames or deletes a folder.
+
+`truncated` in `list_folders` has two causes. There are more pages, and `nextOffset` is there. Or
+the walk itself stopped, at 10,000 folders (`walkCapReached`) or 64 levels deep
+(`depthLimitReached`), and `folderTotal` is only a lower bound. Paging does not get past that, since
+every call walks again and stops at the same place. Against the 10,000, ask for one store at a time.
+
+**A store Outlook cannot open** is named, and nothing else fails for it (question 243). Every walk
+over the profile's stores goes through `StoreWalker`, which goes on to the next one: write no loop
+of your own. Such a store has no name and no ID to read. Its label is its place in the profile,
+`(store 3, would not open)`, and `storesUnopened` says what it answered (`StoreOpenFailures`).
+
+**A store that opens and will not give its name** is listed as `(unnamed store 3)`, with
+`nameUnreadable: true` (`StoreNaming`). Its `storeId` works like any other's (Q133), in the check of
+new mail too.
+
+### `read`
+
+`read` gives a long body in windows. A read from the start takes the body fresh from Outlook; one
+with `body_offset` cuts its window from that same copy, which `BodyCache` keeps for 15 minutes. Its
+`folder` is written as every tool writes one: the names from the top of the store down, joined by
+`/`.
+
+### How a draft is composed
+
+`new_draft`, `reply_draft`, `replyall_draft` and `forward_draft` compose in Word's editor, in one
+hidden inspector, driven by `ComposeReopened` and `ReviseHeldDocument` in `OutlookComSession`:
+
+1. The arguments are checked, a subject of more than 255 characters among them (`SubjectCharsCap`),
+   and the signature is decided. A refusal here leaves no draft.
+2. The mail is saved and opened again by its EntryID. An inspector on the object that Outlook's own
+   call returned crashed Outlook (fact 9).
+3. The signature and the text go in, linked pictures are embedded, and the document is saved into
+   the mail. `ComposeSurface` has the two ways to get the editor, each with its own way to save.
+4. The mail is opened again and its text compared with what it held before (`DraftEdit.WasKept`):
+   Outlook can close without an error and keep nothing.
+5. Subject, recipients, options and attachments are set. The mail is saved again, moved to the right
+   Drafts folder where needed, and shown unless `display` is false.
+
+**Where the text goes** (`ComposeDocument`, which the add-in's pane uses too):
+
+- **With a signature**, it replaces all that stands above the bookmark `_MailAutoSig`. That bookmark
+  is taken out first and put back after, because Word takes text written at a bookmark's start into
+  the bookmark: the whole message became part of the signature.
+- **In a reply or forward without one**, it goes into the empty paragraph above the block of the
+  quoted message (Q209 (a), `QuoteSlotRules`), as a signature that is put in later does. Nothing is
+  written at the start of that block, its bookmark `_MailOriginal`: the text took the block's top
+  border, 12 times of 12.
+- **Plain text above a signature gets Word's Normal style** (Q222 (a)). Without that it takes the
+  format of the signature's first paragraph.
+
+In a plain-text draft Outlook puts no `_MailOriginal` around the quoted mail, and the text took its
+place, 23 times of 23. `UnmarkedQuote` puts the bookmark there before the first write, and its
+comment says when else. A signature has no bookmark in a plain-text draft either, and `update_draft`
+writes over it.
+
+**How it went** stands in the result as `bodyPlacement`: `wordEditor`, or `html` when that failed
+and the text went into `HTMLBody` instead. `composeSurfaceError` then says why, and the draft has no
+signature. The audit line has `bodyPlacement` too, and `composeSurface`: `wordEditor`,
+`wordEditorPromoted` (Outlook had no window, so the inspector was activated and hidden again) or
+`htmlFallback`. A failure after the document was saved is an error and no reason to fall back: the
+text would go in twice.
+
+### Recipients, subject and options of a draft
+
+The four tools that make a draft **add** `cc` and `bcc` to the recipients Outlook has put on it. An
+address that does not resolve stays on the draft and comes back in `unresolvedRecipients`, at most
+20, with `unresolvedRecipientsTotal` when there are more. The agent has to ask the user about each,
+so that list may never be cut short in silence. The list of resolved ones says it with
+`recipientsTruncated`, also when Outlook did not give them all (`ComDraftInfo.RecipientsComplete`).
+
+**Assigning `Subject` takes a draft out of its thread**, because Outlook then writes a new
+`PR_CONVERSATION_INDEX`. The reply and forward tools and `update_draft` put the old index back after
+it, and then the topic; `conversationTopicPreserved` says whether both took. Outside Exchange the
+`conversationId` still changes: Outlook derives it from the topic there, and `PR_CONVERSATION_ID`
+refuses a write (measured 2026-10-03, Office LTSC 2024, a POP3 data file).
+`T2/LiveDraftOptionsTests` holds each kind of store to its own promise.
+
+`importance` and `request_read_receipt` are checked before any COM work, and the result reads them
+from the saved mail.
 
 **Revising and discarding drafts (soak fix batch C).** `update_draft` rewrites an existing draft in place through the same one-held-Inspector model, so only the draft region `[0, boundary)` changes and the signature plus any quoted original survive byte-identically. It deliberately has **no `HTMLBody` fallback**, unlike the creators: that fallback splices content in at the top of the body, which on an update would APPEND rather than replace, so a failed Word step closes the inspector with `olDiscard` and refuses the whole call — a refusal the agent can retry beats a silently duplicated body. **Recipients are REPLACE, not append** (the opposite of the creators' `cc`/`bcc`): on creation "append" is the only sane reading because Outlook has just filled the list itself, but on a revision the caller states the final list, and there would otherwise be no way to REMOVE a recipient — so passing the full list is how you add one, and an omitted list is left untouched. A subject change carries the same `PR_CONVERSATION_INDEX`/topic restore the derived tools use. **Attachments are ADD**, with an explicit `remove_attachments` name list; remove+add of one name in a single call is a replace. **Additions run FIRST** (changed 2026-08-19) and removals then delete the N lowest-indexed instances of each name, counted before anything was attached - `Attachments.Add` appends, so those are exactly the pre-existing copies. The order is the cheap half of surviving an interruption: with removals first the window between the two steps is a draft that has LOST the user's file, and with additions first it is a draft that has a duplicate. `discard_draft` is the only mail-deleting tool in the product: soft delete only, gated on all three of (in the session registry) AND (in a Drafts folder) AND (unsent), and its result carries `newEntryId` + `fromFolderId` so the discard is reversible with `move_mail` exactly like any other move (`newEntryId` is absent when the draft could not be found again in Deleted Items). The Drafts check behind both tools looks the Drafts folder up without creating one (Q84 decision A): a mailbox with no Drafts folder holds no draft (`not_in_drafts_folder`), one whose Drafts folder cannot be determined is refused as `drafts_folder_unreadable`, and a draft whose own folder, or one above it, does not read as `item_folder_unreadable`, rather than assumed either way. Every named refusal of the two tools is answered as `outcome: unchanged` and settles the update's record, so give a new one only where nothing has been written yet; `com_failure` (`MailService.ComFailureRefusal`), from the catch-all around the whole sequence, is the only one answered as `unknown`.
 
-**`update_draft` is RE-ENTRANT (2026-08-19): repeating an interrupted call FINISHES it rather than performing it twice.** One contract method is not one COM call - `TryUpdateDraft` is ~20 sequential cross-process calls with no transaction, and the operation deadline kills the COM host BETWEEN two of them far more often than inside one, skipping every `finally` block written to leave a draft untouched. Three pieces make a repeat safe:
+**The session registry** of the paragraph above is `ServerDraftRegistry`, in the memory of this
+server process. In it, by EntryID, are the drafts that `new_draft`, `reply_draft`, `replyall_draft`,
+`forward_draft` and `update_draft` returned, and a draft that was saved before its creation failed.
+One leaves it when it is discarded, when 512 newer ones have pushed it out, and when the server
+ends. `update_draft` replaces an EntryID that changed. `move_mail` does not, so a draft it moved can
+no longer be discarded.
 
-- **The intent record lives in the PARENT** (`Services/DraftUpdateIntents`), because the parent is what survives the kill. It is in-memory and unpersisted, exactly like `ServerDraftRegistry`: a restarted process never observed the draft and must not claim it can complete an update it cannot vouch for. It is deliberately NOT a property on the draft - such a marker can only be written by the process that dies, so it would be exactly as unreliable as the thing it records, it needs a second mutation to clear, and it puts server bookkeeping on the user's own mail.
-- **The idempotence key is DERIVED, not supplied** (`DraftUpdateIntents.KeyFor`): SHA-256 over the draft id plus every argument that reaches Outlook. The send path's confirm code is caller-supplied because it carries a decision - the user's yes to what a preview showed; re-entrancy's purpose is the opposite - it has to work when the caller does nothing special. Two identical calls are not automatically a retry: only a request whose outcome is still UNKNOWN is resumable, a call that answered settles its record, and any other update to the same draft drops it.
-- **The record holds a PRE-IMAGE, not a progress log**, because progress is knowable only to the process that died. What is recorded is the draft's attachment names and its `PR_CONVERSATION_INDEX`/topic BEFORE anything was applied, and the repeat converges on the requested END STATE from whatever it now observes (`Com/DraftAttachmentPlan`). That is correct whether or not a partial attempt persisted - which matters, because Microsoft documents neither outcome. The conversation index is the half that cannot be recovered any other way: assigning `Subject` regenerates it, so a repeat reading it live would restore the value the interrupted attempt had already destroyed.
+### Repeating an interrupted `update_draft`
 
-The pre-image costs at most two extra reads, taken only when the request contains something a blind repeat could get wrong (a subject change, or files to attach); it doubles as the store resolver, so a bare EntryID in a non-default store is now found by a READ rather than by offering the mutating call to each store in turn. An interrupted update writes `update_draft_outcome_unknown` to the audit log and tells the caller to re-issue the exact call - the inverse of what every other killed mutation is told, and the point of the work. A resumed call reports `resumed: true` with advice saying the fields listed are the end state it converged on.
+One `update_draft` is about 20 COM calls without a transaction, and the deadline ends the COM host
+between two of them. So the same call again **finishes** the first and does not do it twice:
+
+- **The record stands in the server process** (`DraftUpdateIntents`), which outlives the COM host. A
+  mark on the draft would have to be written by the process that dies.
+- **The call is known by its content** (`KeyFor`), a SHA-256 over the draft's id and every argument
+  that reaches Outlook; a new argument belongs in it. Only a call whose outcome is unknown can be
+  finished: an answer settles its record, and another update of the same draft drops it.
+- **The record holds the draft as it was**, not how far the call came: its attachment names,
+  conversation index and topic. The repeat works from what it finds to the end that was asked for
+  (`DraftAttachmentPlan`). Once the subject was assigned, the old index can be had nowhere else.
+
+A repeat can finish the first call for 10 minutes after that began (`DefaultTimeToLive`), and trying
+again does not lengthen that. At most 32 records are kept. Without a record the same call is a new
+update, which can attach the same file a second time. So the error says what to do: with a record,
+send the exact call again; without one, read the draft first. The audit line
+`update_draft_outcome_unknown` has it as `resumable`. A call that finished an earlier one answers
+`resumed: true`.
 
 **Signature images are EMBEDDED, not linked (D47).** Word's `Range.InsertFile` — the only HTML-into-Word verb this codebase uses — does not embed a signature's pictures: it inserts each one as a LINKED `InlineShape` pointing at the file under `%APPDATA%\Microsoft\Signatures\<name>_files\`, and Outlook stores that link verbatim, so a composed draft carried `<img src="file:///…">` and **zero attachments**. It rendered only because the file sat on the same machine, and re-rendering the document (exactly what `update_draft` does) made Word re-serialize the link as its VML placeholder AutoShape — the `<img>` vanished. Every composition therefore embeds its linked pictures before committing (`LinkFormat.SavePictureWithDocument` then `BreakLink`, on the create and the revise path), which makes Outlook write a real `cid:` reference backed by an inline attachment: it survives any number of re-renders and, unlike a `file:///` link, reaches the recipient. **Residual limitation:** a draft composed by an older build already holds the link in its stored HTML, and by the time the `WordEditor` is available Word has degraded it to a placeholder — nothing in the update path can rescue it. That case is reported (`inlineImagesDropped` + `inlineImagesAdvice`, and an audit field), never silent, and re-supplying `signature` on the update restores the image in embedded form.
 
-**Attachments on drafts.** All five draft tools take `attachments` (absolute paths; no directory restriction by design). Validation is PRE-COM and **fail-closed for the whole set**: if any entry is missing, unreadable, empty, a duplicate or a directory, nothing is attached, no draft is created or changed, and the error names EVERY offending path with its own reason — one retry fixes everything, and a mail that silently misses a file the agent believes it sent is never produced. **Paths Outlook cannot be handed are refused the same way**, on their text, before the disk is asked (measured on a test guest 2026-11-18, `Docs/live-tier-on-the-vm.md` section 4.11): a `\\?\` path crashed OUTLOOK.EXE inside `Attachments.Add` every time, whatever the file was called, and Outlook would not attach a file named after a Windows device (`CON.txt`), an alternate data stream (`file.txt:stream`) or a path of 304 characters - so a path longer than the 259 characters Windows' ordinary file calls take is refused too. `\\.\C:\...` and `\??\C:\...` attached the right file and are accepted; every other device path - a pipe, a device, a volume, a share reached through `\\.\` - is refused. Each refusal says what to give instead: the ordinary path, or a copy under another name or a shorter path. Caps: 20 files, 150 MB per call. What comes back in `attachments` is read from the SAVED item, not echoed from the request. **Security interlock:** the send confirm code's content hash covers the attachment set (name + size, order-insensitive) *and* a SHA-256 digest of the HTML body, so adding or removing a file after a code was given makes it no longer fit — and so does a markup-only edit, which matters because Outlook derives `MailItem.Body` from `HTMLBody` lossily: retargeting a hyperlink while its visible label stays leaves the plain text byte-identical, and a body-text-only hash could not see it. The digest is measured to be stable across independent snapshots of an untouched draft, so it cannot cause spurious `draft_changed` refusals.
+### Attachments
 
-**`save_attachment` writes into OutlookAI's own download folder and nowhere else** (Q198 (a), 2026-11-18): `%LOCALAPPDATA%\OutlookAI\scratch\attachments`, or a folder inside it named by `target_dir`. The sender of a mail chooses the file and its name, and the agent that reads the mail chooses the folder, so a mail could otherwise talk an agent into the Startup folder. Anything else is refused with nothing written (`SaveFolderRefused`), and the refusal says to copy the file on with the agent's own file tools. One class does all of it, `Core/Services/AttachmentFileWriter.cs`. A folder is judged by the final path Windows gives for it, so a junction, a link or an 8.3 name cannot lead out. It is checked by the server, by the COM host before the mail is opened, and by the writer before and after it makes the folder. The file's name is made safe for Windows, and an existing file is never replaced: a taken name gets ` (2)`, ` (3)`. The rules about Windows' names (`WindowsFileNames`) are shared with the draft tools' `attachments` and with `manage_signature`.
+All five draft tools take `attachments`: absolute paths, from any folder by design, at most 20 files
+and 150 MB in a call. `DraftAttachments` checks them before any COM work, and the set passes or
+fails as a whole. With one bad path nothing is attached, no draft is made or changed, and the error
+names every bad path with its reason, so that no mail misses a file the agent believes it sent.
 
-**The user's writing rules arrive in a rejection, never in the schema.** The add-in lets a user edit the prompts OutlookAI sends, and those rules can be pages long and can change between two tool calls. A tool description cannot carry them: `[Description]` arguments are compile-time constants, and Claude Code cuts a TOOL description past 2048 UTF-16 code units - measured, not inferred; see Docs/magic-numbers.md - the 859-character directive that used to ride on `body`/`body_html` pushed those descriptions to 2102 characters, so it sat past the cut and was plausibly never delivered. So the first call to any drafting tool **that supplies `body` or `body_html`** is held back once (the error `HeldBack` with `error.reason = "writing_rules"`), carrying the user's `Preamble` section verbatim in `error.writingRules` plus what to do about it; the agent composes again and the next call proceeds. Every such call that came in before the rules had gone out gets them, not the first alone: an agent that sent three replies side by side wrote all three without the rules. The gate is keyed to a hash of the rules text (normalised for line endings by the store's own comparison rule, so a trailing newline is not an edit), so editing the rules re-arms it and the change reaches the very next call rather than the next session. An `update_draft` that supplies no body - recipients or attachments only - is never gated. The check runs **before any COM work**, which makes the refusal instant, keeps it working with Outlook closed, and is what lets a CI-tier test exercise it. An unreadable registry **fails open**: losing the rules must never cost the draft.
+Some paths are refused on their text, because Outlook cannot be handed them (measured on a test
+guest 2026-11-18, `Docs/live-tier-on-the-vm.md` section 4.11):
 
-Three consequences for contributors. The prompt store and the shipped prompt text, `PromptStore` and `PromptDefaults`, are OutlookAI.Core's, in `McpServer/OutlookAI.Core/AddIn/` (the code-sharing refactor's stage S3, Q163 (a)): the add-in, this server and the tests use that one compiled copy. Any T3 test that calls a draft tool with a body must call `client.PrimeWritingRulesGateAsync()` first, or it will assert against the gate's refusal instead of the behaviour it meant to test. And `AddInServerContract` - the single definition of every registry key, value name and config property the add-in and the server exchange - is OutlookAI.Core's too, public beside them, so nothing is linked into `OutlookAI.Core` any more. Should a file ever be linked into it again, it must not be linked into the test project as well: since Q86 `OutlookAI.Core` opens its internals to the test assembly (for the audit-log redirect, see Test tiers), and one type compiled into two assemblies the tests see is CS0436, an error here.
+- `\\?\` paths, which crashed `OUTLOOK.EXE` every time;
+- a file named after a Windows device (`CON.txt`), an alternate data stream (`file.txt:stream`) and
+  a path of more than 259 characters, which Outlook did not attach;
+- a pipe, a device, a volume or a share reached through `\\.\`. `\\.\C:\...` and `\??\C:\...` name
+  an ordinary file and pass, the second not when the name ends in a dot or a space.
+
+**A file that passes all this and that Outlook then refuses** does not undo the draft: that is saved
+by then, with its text and signature, the other files still go on, and the call succeeds.
+`update_draft` names the file in `attachmentsFailed`; its other changes stand, so a file that was to
+be replaced is gone. The four tools that make a draft name nothing. There only
+`attachmentsRequested` against the list in `attachments` shows it, and that list, read from the
+saved draft, also holds a signature's pictures and the files of a forwarded mail.
+
+**The confirm code of `send` covers the files too** (`SendContentHash`), by name and size, and the
+HTML, because a link can be pointed elsewhere without a change in the plain text.
+
+### `save_attachment`
+
+`save_attachment` writes into `%LOCALAPPDATA%\OutlookAI\scratch\attachments`, or a folder inside it
+that `target_dir` names, and nowhere else (Q198 (a)). The sender of a mail chooses the file and its
+name, and the agent that reads it chooses the folder, so a mail could otherwise talk an agent into
+the Startup folder. Any other folder is refused with nothing written (`SaveFolderRefused`).
+
+`AttachmentFileWriter` does all of it. It judges a folder by the final path Windows gives, so that
+no junction, link or 8.3 name leads out, and never replaces a file: a taken name gets ` (2)`. The
+server checks the folder, the COM host again before it opens the mail, and the writer before and
+after it makes the folder. `WindowsFileNames` has the rules for names, which `attachments` and
+`manage_signature` share.
+
+### The writing rules
+
+The user can edit the rules for how his mail is written, the `Preamble` section of the prompts, also
+between two calls. No tool description can carry them, since those are fixed when the server is
+built. So they travel in the answer that [holds a call back once](#when-a-call-takes-long-and-when-a-call-is-held-back)
+(`WritingRulesGate`): a call of a draft tool with `body` or `body_html` gets the error `HeldBack`, with
+`error.reason` `writing_rules` and the rules word for word in `error.writingRules`. The agent writes
+its text again and the next call goes through. That happens once in each server process, and again
+after the rules were edited. Calls sent side by side all get the rules, not the first alone.
+
+A call without a text is never held back for them, and neither is one when the rules are empty or
+cannot be read: losing the rules must never cost the draft. The check comes before any COM work, so it
+works with Outlook closed.
+
+For whoever changes this code:
+
+- `PromptStore` and `PromptDefaults` hold the rules and the text OutlookAI ships with, and
+  `AddInServerContract` every registry key, value name and config property that the add-in and the
+  server exchange. All three stand once, in `OutlookAI.Core/AddIn/`.
+- A T3 test that calls a draft tool with a text calls `client.PrimeWritingRulesGateAsync()` first,
+  or it meets the gate's refusal and not what it means to test.
+
+### Moving and archiving mail
+
+**A batch starts no new mail once its 240 seconds are used up** (`MoveBatchBudgetMs`); the mails left are
+answered as not attempted. A move that Outlook already has runs on to its own deadline of 300 seconds, so
+one that hangs can take the batch past the 240. That mail is answered with `outcome: unknown`. Every mail
+that did move has its new EntryID in the answer and a line in the audit log.
 
 `move_mail` moves 1–50 items (hit ids or EntryIDs) into the folder `folder_id` names, **same-store only** (v1 restriction: each item moves within the store it lives in; an item in another store than the target folder fails per-item — archive semantics are same-store and EntryIDs are store-scoped). It never creates a folder (Q134 (i)): `create_folder(parent_id, name)` does that, one folder per call, the name verbatim (a `/` is part of it). The target is opened by its ID and checked ONCE, before any item moves (`TryDescribeFolder`): the top of a store, Deleted Items and its subtree (moving there is deletion semantics — the server has no delete surface), the Outbox and non-mail folders refuse the whole call with nothing moved; the item's current folder fails that item. Deleted Items and the Outbox are looked up without creating either (Q84 decision A): a folder the store does not have cannot be the target, and a move whose check cannot be completed is refused rather than let through: where Outlook does not say which folders those two are (`TargetGuardUnreadable`), and where it does not give every folder above the target, up to the top of its store (`TargetPathUnreadable`). `create_folder` refuses its parent by the same check. A move by path used to create its folders before this guard ran, and could leave a new folder inside Deleted Items. `archive_mail` moves each item to ITS OWN store's **designated Archive folder** — the folder Outlook's own Archive action (Backspace), mobile swipe-archive and OWA use. Resolution is localization-proof and never guesses by name: primary = `Store.GetDefaultFolder(39)` (an undocumented `OlDefaultFolders` value the live build honors; the resolved folder is verified — same store, mail folder, not a core default folder — before use), fallback = `PR_IPM_ARCHIVE_ENTRYID` (0x35FF0102) on the store object. **`GetDefaultFolder(39)` CREATES the folder on a store that has none** (measured 2026-09-24 on a POP3 PST, together with a `Junk Email` folder the old verification's `GetDefaultFolder(23)` created), so `archive_mail` - the one path allowed to create it (Q84) - does exactly that on a POP/IMAP/data-file store, and says so in `createdFolders`; an Exchange or Microsoft 365 mailbox always has one. The verification now creates nothing. The read-only lookup (`TryResolveArchiveFolder`) never creates anything: an Exchange store resolves as above, any other store from what is recorded in it, in this order (`SpecialFolders.ResolveByDesignation`): `PR_IPM_ARCHIVE_ENTRYID` on its Inbox (MS-OXOSFLD 2.2.3); block `0x800F` of the Inbox's `PR_ADDITIONAL_REN_ENTRYIDS_EX`, where Outlook records the Archive folder it makes in a PST (measured 2026-10-03, in no Microsoft document); the store object; and the store's true root folder, above the one `GetRootFolder` gives. A store with none of them answers `NoDesignatedArchiveFolder`, and one that could not be read `ArchiveDesignationUnreadable`, never "none". Drafts is looked up the same way by `PR_IPM_DRAFTS_ENTRYID`, and in a data file without an Inbox only the true root names it. Both tools are content-preserving, per-item audited (`op=move_mail`/`op=archive_mail` with from→to) and reversible: every result carries `fromFolderId` (and `fromFolder`, for reading) plus `oldEntryId`/`newEntryId` — undo = `move_mail` with `newEntryId` and `folder_id = fromFolderId`. **EntryIDs change on ANY move**: the moved hit id keeps resolving within the session (its cache is refreshed to the new EntryID), other stale ids/index rows surface the standard re-run-search error until the index catches up.
 
-**Folders the draft tools and `discard_draft` may create.** Three write paths put an item INTO a special folder: `new_draft` (Drafts of the account's delivery store), `reply_draft`/`replyall_draft`/`forward_draft` (Drafts of the SOURCE mail's store, where the draft is filed) and `discard_draft` (the Deleted Items the draft is moved to). On a POP3, IMAP or data-file mailbox that lacks the folder, asking Outlook for it makes it - the item has to go somewhere - and nothing reports that: the maintainer dropped Q85's "may create, must report" for these paths on 2026-10-03, and with it the `createdFolders`/`appearedFolders` fields they carried, the re-check of a failed lookup and its live proof. Every read-only lookup and every write tool's guard still never creates a folder (Q84), and `archive_mail` still reports an Archive folder it had Outlook make (`move_mail` makes none). **What a failed draft call says is what is known** (Q96 (iii)): a `new_draft` whose Drafts lookup failed, and any draft tool that failed before the compose - the first step that can save a draft (`ComposeReopened` saves it before it re-opens it) - answer that NO draft exists (`outcome: unchanged`) and that a retry cannot leave a second one, instead of the catch-all's "a draft may have been saved - check Drafts". The COM layer marks those failures with `ComErrorTokens.DraftsFolderUnavailable` and `DraftNotStarted`. **A `discard_draft` that failed before its delete was issued** (Q96 question 4 (b)) answers that the draft was NOT deleted - refusal reason `outlook_failed_before_delete`, `outcome: unchanged` - instead of "whether the draft was deleted is UNKNOWN": the marker flips immediately before `MailItem.Delete()`, and a failure from there on keeps the unknown answer (`ComErrorTokens.DiscardNotStarted`).
+### Folders a draft tool may create
+
+A new draft goes into Drafts and a discarded one into Deleted Items. On a POP3, IMAP or data-file
+mailbox that lacks the folder, asking Outlook for it makes it, and nothing reports that (decided
+2026-10-03, which dropped Q85 here). `new_draft` uses the Drafts of the account's delivery store, a
+reply or forward the Drafts of the source mail's store. Every other lookup finds a folder without
+making it (Q84), but for `archive_mail`, which reports the Archive folder it had Outlook make.
+
+**A failed draft call says what is known** (Q96):
+
+| It failed | Answer | Token of the COM layer (`ComErrorTokens`) |
+|---|---|---|
+| before the first save | no draft exists, `unchanged` | `DraftsFolderUnavailable`, `DraftNotStarted` |
+| after it | `unknown`, with the draft's EntryID where that is known | |
+| in `discard_draft`, before `MailItem.Delete()` | not deleted: `outlook_failed_before_delete`, `unchanged` | `DiscardNotStarted` |
+| from that delete on | `unknown` | |
+
+The token goes with a failure only up to the first step that can change something:
+`ComposeReopened`, which saves the draft, and the delete. Put a new step on the right side of it.
 
 **A search finds every mail, or it refuses and says why** (question 260, decided by the maintainer 2026-12-26: *"a simple system that always works perfectly or clearly refuses an answer"*; `MailService.SearchFrame.cs`). There is no answer in between and no mode for it. A search runs in this order:
 
@@ -257,70 +541,70 @@ The sweep reads the same fields through Outlook - sender, recipients, attachment
 
 ## Build and test
 
-Requires the .NET 11 SDK (since 2026-11-18, Q172). **Always build by explicit csproj path — never via `OutlookAI.slnx`** (the solution carries the VSTO add-in, which needs MSBuild + VSTO tooling, and `OutlookAI.Core`, which the add-in references):
+You need the .NET 11 SDK (Q172). Name the `.csproj`, never `OutlookAI.slnx`: that also holds the add-in, which only Visual Studio's MSBuild builds.
 
 ```
 dotnet build McpServer/OutlookAI.Core/OutlookAI.Core.csproj -c Release
 dotnet build McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj -c Release
-pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1                  # the non-live suite and every -SelfTest, on the build VM
+pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1                  # the non-live suite and every -SelfTest, on a build VM
 pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 <commit-or-branch> -Filter 'FullyQualifiedName~T1.SomeTests' -SkipSelfTests
 ```
 
-**The tests do not run on the maintainer's workstation** (Q94, Q102, 2026-10-03; `AGENTS.md`). The
-non-live suite - `dotnet test ... --filter "Category!=Live"` - runs on a build VM - `OutlookAI-Build` or one of its copies `OutlookAI-Build2` and `OutlookAI-Build3`, whichever is free -
-through `Testbed/host/Invoke-TestsOnBuildVm.ps1`, which tests a commit from a clean checkpoint and
-brings back a summary and the TRX file (`Testbed/README.md` section 1c). There is no CI (removed
-2026-10-03): `Tools/Publish-Release.ps1` runs the same build VM run before every release. The live tier
-runs on the test VMs (`Docs/live-tier-on-the-vm.md`), the tests that need Exchange on `OutlookAI-Exchange`,
-and never on the workstation (Q116 (a)).
+**No test runs on the maintainer's workstation** (Q94, Q102, Q116 (a)); `AGENTS.md` has the rules and
+`Testbed/README.md` the machines. The runner tests a commit, not your working tree. There is no CI:
+`Tools/Publish-Release.ps1` runs the same before a release.
 
-`McpServer/Directory.Build.props` enforces `TreatWarningsAsErrors`, nullable, and latest C# for every project in this folder, and runs the .NET SDK's security analysers (`AnalysisLevelSecurity` `11.0-all`, Q125): a finding is a build error, and a false positive is suppressed at its own site with a `Justification`. **A build also fails on a risky call outside a vetted class** (Q173 (b)): a file or folder written, moved or deleted, a Windows Search query, or a program started may stand only in a class that `Tools/Build/RiskyCalls.targets` lists with the reason it is safe (`OAIRISK001`; `OAIRISK002` for an entry that no longer holds). That file says how to add a class. `OutlookAI.McpServer.Tests`, `OutlookAI.RemediationTools` and `OutlookAI.AuditLogStress` never ship and are not checked for risky calls. Building Core standalone gates **both** targets; a net48 break fails the build.
+Besides the compiler, with warnings as errors, a build fails on:
 
-The **shipped** artifact is not a `dotnet build` output — the release build (`Tools/Publish-Release.ps1`, through `Testbed/host/Publish-AddInPayload.ps1`) publishes it into the installer payload. To reproduce that shape locally:
+- **a finding of the .NET SDK's security analysers** (Q125). A false positive is suppressed at its own site, with a `Justification`;
+- **a risky call outside a vetted class** (Q173 (b)): a file or folder written, moved or deleted, a Windows Search query, a program started. `Tools/Build/RiskyCalls.targets` lists the classes and says how to add one. The three projects that never ship are not checked.
+
+Building Core builds both of its targets, so a break on net48 shows there.
+
+**A new NuGet package** needs a line in `THIRD-PARTY-NOTICES.txt` for each program file it brings into the
+installer, with the version. Without it `Testbed/host/Publish-AddInPayload.ps1` makes no installer (Q218 (a)).
+
+**What ships is a publish**, made by that script. To make one of the same shape:
 
 ```
 dotnet publish McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj -c Release -r win-x64 --self-contained false -o <out-dir>
 ```
 
-Add `-p:Version=<major.minor.patch.build>` to reproduce the release's version stamp; without it the build carries the `99.99.99.0` developer version from `Directory.Build.props`. See [Deployment and registration](#deployment-and-registration).
+Without `-p:Version=<major.minor.patch.build>` it carries the developer version, `99.99.99.0`. **Never pass
+`AppHostDotNetSearch` or `AppHostRelativeDotNet` with `-p:`.** A property on the command line also reaches
+the COM host's project, and the SDK then leaves `OutlookAI.ComHost.exe` out of the publish (measured 2026-11-20).
 
 ### Test tiers
 
-| Tier | What | Where it runs |
+| Tier | What it tests | Where it runs |
 |---|---|---|
-| **T1** unit | Pure logic: WS-SQL builder shapes (anti-patterns as negative tests), EntryID codec against recorded hex fixtures, payload caps/truncation, the confirm code of `send`, validation | The build VM (`Testbed/host/Invoke-TestsOnBuildVm.ps1`) - never the workstation (Q94) |
-| **T2** live integration (`[Trait("Category", "Live")]`) | Against the real SystemIndex and a real Outlook profile | The test VMs, each the subset its capabilities allow - selected by `Requires`, not by a second trait; never the workstation (Q116 (a)) |
-| **T3** MCP conformance | Spawns the built exe and speaks real JSON-RPC over stdio (`initialize`, `tools/list`, `tools/call`); protocol-only subset + live subset | The protocol-only subset where T1 runs; the live subset where T2 runs |
+| **T1** | The code on its own: SQL, decoding, caps, rules, and texts and sources that have to agree | A build VM |
+| **T2**, `Category=Live` | The product against a real Outlook and a real index | The test VMs, each the tests its machine can carry |
+| **T3** | The built exe over stdio, with real JSON-RPC | Without Outlook where T1 runs, the `Category=Live` part where T2 runs |
 
-Live-test conventions:
+### Rules for every test
 
-- Machine-local identifiers (store display names, a probe term) live in the **gitignored** `OutlookAI.McpServer.Tests/live-fixtures/live-test-settings.json` (`machineProfile`, `testHubStoreDisplayName`, `expectedStoreDisplayNames[]`, `expectedDelegateStoreDisplayNames[]`, `probeTerm`, `subjectOnlyProbe`). The repo is public: account identifiers, live fixtures, audit logs, and screenshots are never committed.
-- `machineProfile` says what the machine IS: `Production` (the default, and what an older settings file means), `Portable` (a test guest with data files), or, on the Exchange test VM, `ExchangeTestAccount` and its read-only form `ExchangeGuest`. It decides which blocks are mandatory - the hub and the watched stores everywhere, `probeTerm` and `subjectOnlyProbe` only on `Production`, because both name real mail a dedicated test machine does not have.
-- **And since Q74 (2026-10-03) it decides whether the machine may write at all: only `Portable` may, and `ExchangeTestAccount` in its test account, where every address a test gives must be that account's own (`RecipientAllowlist`).** `Production` - the maintainer's workstation, and what a file declaring nothing means - is read-only for live tests: the write allowlist refuses every store, the test hub included, `McpStdioClient` refuses every tool not classified read-only, and the count tripwire re-counts but never starts its bounded re-run (`OutlookAI.McpServer.Tests/T2/LiveWriteAccess.cs`, the one place that decides it). Since Q116 (a) it runs no live test at all: `LiveTestSettings.Load` refuses a `Production` profile before any fixture starts (`Testbed/README.md` section 4d). A test that writes nothing carries `Writes=Nothing`, and `T1/ReadOnlyLiveTestTests` walks its compiled code to prove it.
-- **The live tier is NOT split by a second trait - that was tried and retired.** It used to carry `LiveTier=Portable` / `LiveTier=ProfileBound` alongside `Category=Live`. `LiveTier` is now on `T1/LiveTierInventoryTests.RetiredTraits` and `NoTestDeclaresARetiredTrait` actively refuses it, so any text describing it as live is describing a vocabulary the suite rejects.
+- **`Category!=Live` means that no mailbox is touched.** T3 starts the real server, which reaches whatever Outlook the machine has, so the tool a test calls decides that. `McpStdioClient` refuses `outlook_health`, `list_accounts`, `list_folders` and `find_folder` unless the test passes `OutlookReachingToolsAllowed`, and `T1/LiveTierInventoryTests` finds in the compiled code who does so without `Category=Live`. No check can judge a `search`, `read`, `thread`, draft or move: there the arguments decide, so give it ones that are refused before any COM work.
+- **A new tool is classified** in `T3/McpToolWriteClassification.cs`, as reading or writing, and one that only reads also in `RunningCalls.Reads`. T1 fails until it is.
+- **No test writes the real audit log** (Q86). `AuditIsolation` redirects the test process before any test runs, and `AuditLog.EffectiveLogPath` says where to. A server that a test starts is the shipped one, which nothing may redirect, so `McpStdioClient` refuses the calls that would write or read its log.
+- **A test that can read the machine's time zone** carries `[Trait("TimeZone", "Machine")]` and runs a second time in W. Europe (Q144). `T1/TimeZoneMarkerTests` finds one without it and names the way to the read. Better is a test that sets a zone of its own, as `T1/ComDateValueTests` does.
+- **Tests run one after the other** (`xunit.runner.json`), so that times and Outlook stay predictable.
 
-  **What replaced it, and why.** Which bucket a test is in is now a question asked of `Requires` at filter time, declared **per method**, from one closed vocabulary (`AllCapabilities`, 16 of them); a new one also goes into `Docs/live-tier-on-the-vm.md`, which `check-pinned-constants.ps1` checks. The old scheme was maintained by hand and was derivable from `Requires` anyway, so it could only ever drift - and it did: attributed per CLASS, it turned a real floor of six impossible tests into a reported 96. `T1/LiveTierInventoryTests.EveryLiveTestMethod_NamesItsOwnCapabilities` now forbids the class-level form outright.
+### Rules for a live test
 
-  Of the 128 live methods there were on 2026-10-03, exactly one needed mail on the wire in a way nothing else substitutes; the sources hold 215 now (2026-12-28), and the question was not asked again of the new ones. **How to run the tier, how to configure a fresh machine, and what to check afterwards: `Docs/live-tier-on-the-vm.md`.**
-- **`Category!=Live` means what it says, and since 2026-08-23 it is enforced rather than asserted.** T3 spawns the real server, which spawns a COM host, which attaches to whatever Outlook is on the machine - so what a T3 test touches is decided by the TOOL it calls, not by its name. Sixteen T3 files ran outside the live tier, several named `...CiToolShapeTests`, and eleven of their tests called `outlook_health`, `list_accounts` or `search`, all of which reach a real profile. The other 89 methods never leave argument validation and are genuinely protocol-only.
-  - The eleven now live in `ComHostSupervisionLiveTests`, `OutlookAvailabilityLiveTests` and `OutlookHealthLiveToolShapeTests`, carrying `Category=Live` + `Requires=OutlookInstance` and sitting in the guarded `LiveMcpToolShape` collection. `OutlookInstance` is a new **portable** capability: an Outlook to attach to, nothing of the maintainer's own profile, so the VM runs them unchanged.
-  - `McpStdioClient` refuses to send a `tools/call` for `outlook_health`, `list_accounts`, `list_folders` or `find_folder` unless the test passes `McpStdioClient.OutlookReachingToolsAllowed`. Those four reach Outlook for every argument shape; the rest of the surface has a refusal that fires before any COM work, which is what the protocol-only half is built on. `StdioClientMailboxGuardTests` proves the refusal, because a guard nothing exercises is a guard nobody notices losing.
-  - **On the read-only machine (Q74 layer 3) the client also refuses, before sending, every tool not classified read-only** in `T3/McpToolWriteClassification.cs` - an unclassified one included, so a new tool is a deliberate classification. That list is pinned to the server's own `[McpServerTool]` roster in both directions (`T1/McpToolWriteClassificationTests`), and the posture comes from the machine, never from the test.
-  - `T1/LiveTierInventoryTests.EveryStdioTestReachingOutlook_DeclaresIt` reads that declaration back out of the compiled IL of every T3 class, so a new **method** in an existing class is caught, not only a new class. Its one exemption is a class that injects a COM-host fault (the fault is applied above the routing proxy, so a faulted `list_accounts` never reaches a session) - and that exemption explicitly does not extend to `outlook_health`, whose index probe no fault can reach.
-  - What it cannot judge: whether a `search`, `read`, `thread`, draft or move call reaches Outlook depends on its arguments, and the pin reads names. Those stay a matter of classification and review.
-  - One hazard found on the way: `list_accounts` has no liveness escape. On a machine with Outlook installed but closed, the supervisor's verdict for `NotRunning` is `MayStart`, so calling it **starts Outlook**. That was reachable from the default test run until this change.
-- All test writes target one designated low-value **test-hub mailbox** (configured in the settings file); other stores are read-only for tests except property-asserted, never-displayed identity checks. That is on a test guest: on the maintainer's workstation there are no test writes at all.
-- Every test artifact carries the subject tag `[OutlookAI-McpTest]`; deletion requires BOTH the tag and a this-run EntryID/marker match. Cleanup loops until the zero count is **stable** (self-send copies can materialize after a first pass returns zero) and the suite ends with a cross-account sweep asserting zero tagged items.
-- **A live test starts only in a run that opts in**: `OUTLOOKAI_LIVE_OPT_IN` names the computer the run is on, set for that run and never saved in the environment (`T2/LiveRunOptIn.cs`). A new live class goes into a collection whose fixture passes that gate before anything else; `T1/LiveRunOptInTests` fails one that does not.
+- **It says what it needs**, per method: `Requires`, from the one closed list in `T1/LiveTierInventoryTests.AllCapabilities`. The filter of each machine is made from that (`T2/LiveRunFilters.cs`). A new word also goes into `Docs/live-tier-on-the-vm.md`, which `check-pinned-constants.ps1` checks. That document says how to run the tier and what to look at afterwards.
+- **It starts only in a run that opts in**: `OUTLOOKAI_LIVE_OPT_IN` names the computer, for that run alone (`T2/LiveRunOptIn.cs`). A new live class goes into a collection whose fixture passes that gate first; `T1/LiveRunOptInTests` fails one that does not.
+- **The machine's settings** are in the gitignored `live-fixtures/live-test-settings.json`, which `Testbed/host/New-LiveTestSettings.ps1` makes. `Testbed/live-test-settings.example.json` explains every field, `LiveTestSettings` checks them. No name of a real store or account is ever committed.
+- **`machineProfile` in them decides what may be written** (`T2/LiveWriteAccess.cs`, Q74, Q116 (a)): on `Portable`, a test guest, the test mailbox; on `ExchangeTestAccount`, the Exchange VM, the test account alone, and mail to no other address. Every other profile writes nothing, and `Production`, which is also what a file without the field means, runs no live test at all.
+- **A test that writes nothing** carries `Writes=Nothing`, and `T1/ReadOnlyLiveTestTests` proves it from the compiled code.
+- **Whatever a test makes carries the tag `[OutlookAI-McpTest]` and the run's own marker** in its subject, and is recorded by EntryID (`LiveArtifactLedger`). The helpers of `LiveOutlookTestMailer` do both; a test that makes an item another way calls `LiveArtifactLedger.Record`. The sweep at the end deletes by tag and marker together, then opens every recorded item by its EntryID, because after a crash Outlook held a mail that no folder listed. It is done when the count stays zero, since a mail to oneself can still come in.
+- **A test that finds nothing to test says so.** xunit 2 cannot skip while it runs, so a loop over an empty list passes. Take the list through `LivePopulationCoverage.Require`, which writes how many there were, and `PROVED NOTHING:` for none. A test that stops for a person at the keyboard uses `StandAsideForAUser` there, which fails on a machine nobody sits at.
+- **A test waits for its mail with `LiveInboxArrival.WaitFor`**: up to 180 s where a mail sink on the guest delivers it, 600 s where the mail really leaves the machine. Any other wait counts with `LiveWaitBudget`, which a clock that is set does not disturb.
+- **Its output has counts, ids, hashes and yes or no**, and never a subject or a body from a store that is not the test's.
 - Tests may start Outlook (headless COM start) and drive its UI, but never kill it. A test that has to end or restart it does so through `T2/LiveOutlookRestart.cs`, which reads the open compose windows and the Outbox first and fails where a step does not end Outlook. Test output never prints subjects/bodies from business stores — counts, ids, hashes, booleans only.
 - **Stand-ins and shared helpers exist once, in `OutlookAI.McpServer.Tests/Support/`** (Q154): `DirectGateway` runs the product over a fabricated session, `StandInSession` and `ForwardingSession` are such sessions, `StubIndexClient` is the search index and `AliceMailbox` a profile with one mailbox. For anything a search or `thread` answers there is `SearchWorld`: a made-up profile of which a test fills Outlook and the index apart from each other, with the product's own service over it. Look there before writing one.
 - **A test opens a draft itself only after the product's last call on that draft.** Between the product's calls it reads the draft through the product, as an agent would (`LiveDraftChecks.RequireHtmlBodyThroughTheProduct`): a second open of a signed draft in between crashed Outlook in 8 of 8 runs, inside the next `update_draft` (`Docs/live-tier-on-the-vm.md` section 4.15).
-- Tests run sequentially (`xunit.runner.json` disables collection parallelism) so live timing and Outlook interactions stay deterministic. The T3 client locates the built server exe via an `AssemblyMetadata` attribute baked into the tests csproj.
-- **No test run writes the real audit log (Q86, 2026-10-03).** The non-live suite drives the real write paths through fakes, and every one of them ends in `AuditLog.Append` - which, until this, appended to the developer's real `%LOCALAPPDATA%\OutlookAI\audit.log` (64% of it was test noise when counted on 2026-09-28). The test assembly's module initializer, `AuditIsolation`, redirects the whole test process once, before any test runs, to a throwaway `%TEMP%\OutlookAI-TestAudit\<pid>-<guid>` directory that is deleted at exit. It goes through `InternalsVisibleTo`, so it is not a setting and the product's default path is unchanged. While redirected, `AuditLog` refuses to write or probe - and `AuditLogReader` to read - any audit log outside `%TEMP%`, before creating or opening anything, so no spelling of the real path gets through; in-process tests that check an audit line read `AuditLog.EffectiveLogPath`. What it cannot reach is a process a test STARTS: the T3 server is the shipped executable, and nothing may redirect a shipped process, so the stdio tier stays off the log by never making the server audit anything. `McpStdioClient` refuses the one call shape that would - a `discard_draft` whose id is not a hit id, because the registry refusal it meets is audited before any COM work - and every `audit_log` call, which would READ it; only the live T3 classes, on a test machine, read the real log. `T1/AuditLogIsolationTests` proves all of this without opening the real file, including an IL ratchet over every test for anything that names it.
-
-One T2 class is a probe: it reads only, and it answers questions T1 cannot reach:
-
-- **`LiveTableSortProbeTests`** says which name `Table.Sort` takes for a column, and in which zone a table reports a date (fact 2). It settled both: on 2026-08-23, on five stores, `Sort("ReceivedTime")` applied on all five and `Sort("urn:schemas:httpmail:datereceived")` was refused on all five. Until then the sweep passed the namespace, so it had never sorted and kept an arbitrary 200 of a full folder. It now tries the explicit names first (`OutlookComSession.DateSortProperties`), and in a Sent folder `SentOn` before `ReceivedTime` (`SentDateSortProperties`), because a sent copy may carry no received time and would sort as the oldest. Why it was written: Microsoft's `Table.Sort` reference says a sort property may be referenced "by their explicit string names only; cannot reference properties by their namespaces", and `SweepFolder` passed one. It opens one table per store, tries both spellings with the column add and the sort caught separately, reads the FIRST ROW of each, and prints a per-store verdict plus one ANSWER line. Four read-only PowerShell probes could not settle it - every property form and even the no-argument form failed identically with `DISP_E_PARAMNOTOPTIONAL`, which is PowerShell late binding against the `Table` COM object rather than Outlook's verdict, so it needs early-bound C#. Every outcome except "the probe could not run" answers the question, so the only assertion is that it ran.
+- **`T2/LiveTableSortProbeTests` only reads**, and answers what T1 cannot: `Table.Sort` takes a column by its explicit name (`ReceivedTime`) and refuses the name with a namespace, and the zone of a date in a table goes by that same spelling (fact 2).
 
 ## Deployment and registration
 
@@ -383,40 +667,58 @@ Every pass is recorded by `McpClientRecord`, for OutlookAI Settings and `outlook
 
 ### Project scope (`.mcp.json`)
 
-**Add to a specific project…** in the settings dialog picks a folder and merges the `outlookai` entry into `<folder>/.mcp.json` — `McpRegistrationService.TryRegisterInProject`, on OutlookAI.Core's `McpConfigEditor`, pinned by `T1/McpConfigEditorTests.cs`. Since 2026-12-15 it is the one MCP file the add-in writes itself, by the discipline its writer for `~/.claude.json` used until then: a file that does not parse is never written to, nor one that exists but reads back empty; only the `mcpServers` value is touched - `McpConfigEditor.TryFindTopLevelValueSpan` finds it with a direct-member walk, so a nested `mcpServers` key cannot be mistaken for it - and every other byte is spliced through; the result is re-parsed and cross-checked (our command reads back, and no other server or top-level key was gained or lost) before the atomic `File.Replace`.
+**Add to a specific project...** in OutlookAI Settings merges the `outlookai` entry into
+`<folder>/.mcp.json` (`McpRegistrationService.TryRegisterInProject`). It is the one MCP file the add-in
+writes itself. The rules are in `McpConfigEditor`, held by `T1/McpConfigEditorTests`:
 
-What else it does:
+- Only the value of `mcpServers` changes; every other byte stays. A file that does not parse, or reads back
+  empty, is refused and not touched, and the result is read back before it takes the old file's place.
+- An entry that is right already writes nothing, so the button leaves no empty difference in source
+  control. No backup file stays behind either: source control is the better way back.
+- **The add-in does not approve the server for the project.** Claude Code asks the user the first time it
+  opens the folder; to skip that by writing `enabledMcpjsonServers` would pass a security check for him. A
+  `claude -p` run starts the server without asking. The approval of the *tools* goes by the server's name,
+  so the switch in OutlookAI Settings covers this entry too, `send` included.
+- Nothing looks at the file again later.
 
-- **merge, never overwrite** — other servers and every other byte survive; a `.mcp.json` that does not parse is refused and reported rather than replaced; an entry that already names this command writes nothing at all, so the button leaves no empty source-control diff
-- a file created from scratch is pretty-printed with LF endings (it is normally committed and read in diffs); an entry spliced into an existing file is rendered on one line, reusing the file's own indentation for the line it introduces rather than pretending to know its formatting
-- **no backup is left behind.** `File.Replace` still covers the swap, but the backup is deleted once the write is verified — the project's source control is the better undo, and a stray `.mcp.json.outlookai-backup` in someone's repo would show up in `git status`
-- **the add-in does not approve the server for the project.** In an interactive session Claude Code asks the user to approve the servers in a `.mcp.json` the first time it opens that folder; a `claude -p` run starts them without asking. The tools are another matter: the rule RegisterAI puts in the user's own `settings.json`, `mcp__outlookai__*`, goes by the server's name, so while the approval switch is on it covers this entry's tools too, `send` included. Writing `enabledMcpjsonServers` into their settings to skip that prompt would be the add-in bypassing a security check on the user's behalf — and it does not work in untrusted folders anyway. The dialog explains the prompt instead.
-- it is one-shot: nothing reconciles a project file on later Outlook starts
+The file says `${LOCALAPPDATA}/...`, which Claude Code expands when it reads it. The command that **Copy CLI
+command** gives names the real path, because PowerShell would expand `${...}` itself, to nothing.
 
-The CLI equivalent is `claude mcp add --scope project outlookai -- "<absolute path to the exe>"`, which is what the dialog's **Copy CLI command** puts on the clipboard. That one deliberately names the real path rather than `${LOCALAPPDATA}`: PowerShell expands `${NAME}` itself, quoted or not, so the portable spelling would reach the CLI blanked out. Claude Code expands it when it *reads* the file, which is exactly why the file the button writes may use it and a shell command may not.
-
-### Developer setup (secondary path)
-
-Building the server and registering the build output by hand still works, and is what contributors do during development and soak:
+### A server you built yourself
 
 ```
 dotnet build McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj -c Release
+claude mcp remove outlookai --scope user
 claude mcp add --scope user outlookai <absolute-path-to>\McpServer\OutlookAI.McpServer\bin\Release\net11.0-windows\OutlookAI.McpServer.exe
 ```
 
-Where OutlookAI is installed, its own entry is normally there already, and `claude mcp add` refuses a name that exists: run `claude mcp remove outlookai --scope user` first. Any MCP client works equivalently — the server speaks MCP over stdio.
+Every MCP client works, since the server speaks MCP over stdio. To an installed OutlookAI your entry is
+someone else's: RegisterAI leaves it alone and OutlookAI Settings say so. To go back, remove it; the next
+Outlook start registers the installed server again. `outlook_health` says in `registration.runningFrom`
+which program answers.
 
-A registration of a build output names a file outside the install folder, so to an installed OutlookAI it is someone else's entry: RegisterAI refuses to touch it whatever the settings say, and OutlookAI Settings say on that app's line whose program it starts and that it has to be taken out first; the record has it as `refused`. To go back to the installed server, run `claude mcp remove outlookai --scope user`; the next Outlook start registers it again. A developer **add-in** build has no install folder of its own (`InstallDir` names the installed one, or nothing), and never registers its own server. Where `InstallDir` names an installed OutlookAI, though, its start runs the same reconcile as the installed add-in: the developer build's code, with that install's RegisterAI and the stored switches, brings the AI apps to the installed server. Without an `InstallDir` it runs nothing. To sanity-check where a live session's server actually came from, call `outlook_health` and read `registration.runningFrom`.
+A developer build of the **add-in** never registers a server of its own. Where OutlookAI is installed it
+runs the same reconcile as the installed add-in, for the installed server; elsewhere it runs none.
 
 ### Server instructions (MCP `initialize`)
 
-`ServerMetadata.Instructions` is returned as the `instructions` field of the MCP `initialize` result. Claude Code injects it verbatim into every session's context at start (a "# MCP Server Instructions" section) — including sessions where tool search defers the tool schemas to name-only — so the agent knows the mail capability exists before any tool is loaded. Keep it short (it is a passive per-session cost; Claude Code cuts it past 2048 UTF-16 code units (measured 2026-08-18, client 2.1.234)) and keyword-rich (tool search matches against it). It carries the rule that the user is asked before a mail is sent (Q257): in an app that runs every tool without asking, that and the `send` tool's own text are all that stands before a send. The rule has to end within the first 512 characters (`ServerMetadata.LeadCharacters`), which Codex reads when it decides how to use the server, and it ends at 510, so put nothing before it. T3 pins the exact wire string; T1 pins the length budget (800 characters), the sending rule and its place, the discovery keywords, and that no test canary ever ships.
+`ServerMetadata.Instructions` goes to every AI app at the start of a session. Claude Code puts it in the
+context of each one, also where it loads the tools only on demand, so an agent knows from it that there is
+mail to be had. It costs every session, so keep it short and full of the words a tool search looks for.
 
-Nothing user-authored is ever composed into this field, and no tool or parameter description carries writing instructions. That is deliberate: the schema is a client-capped channel (measured 2026-08-18 against Claude Code 2.1.234: a TOOL description over 2048 UTF-16 code units is cut and the rest replaced with a truncation marker; PARAMETER descriptions are not capped by the client at all, and this repo sets no limit on them either: `T3/DescriptionBudgetCiTests` reports their sizes and fails only on the other two) and its contents are fixed at compile time, so it can describe what a tool does and how to call it, and nothing that varies with a user's settings.
+**It carries the rule that the user is asked before a mail is sent** (Q257). Where an app runs every tool
+without asking, only this and the text of `send` stand before a send. The rule has to end within the first
+512 characters (`LeadCharacters`), which Codex reads when it decides how to use the server, and it ends
+just before: put nothing in front of it. T1 holds that and the budget of 800 characters, T3 the exact text.
 
-## Failure payloads: `outcome`, and the rule about what a failure may claim
+**Nothing a user wrote goes into it or into a tool's description.** Both are fixed when the server is
+built, and Claude Code cuts either past 2048 UTF-16 code units (measured 2026-08-18, version 2.1.234).
+Descriptions of parameters are not cut. `T3/DescriptionBudgetCiTests` watches the sizes.
 
-Every failure comes back as `{"error": {type, reason, outcome, message, advice, ...}}` with `isError: true`. `outcome` was added 2026-08-20 and is the machine-readable answer to the only question a caller has after a failure: **did the thing I asked for take effect?**
+## Failure payloads: `outcome`, and what a failure may claim
+
+A failure is `{"error": {type, reason, outcome, message, advice, ...}}` with `isError: true`. `outcome`
+answers the one question a caller has after it: **did what I asked for happen?**
 
 | Value | Means | Example |
 |---|---|---|
@@ -424,7 +726,7 @@ Every failure comes back as `{"error": {type, reason, outcome, message, advice, 
 | `applied` | It DID happen and the effect stands; the failure is downstream of it. | a move whose audit line could not be written, an answer too large to frame over a mutating operation |
 | `unknown` | Nobody can state it. | anything raised by a catch-all around a COM sequence, and every change the COM host was killed during (a read that was cut off is `unchanged`) |
 
-Absent means this server is **not stating** an outcome, which is deliberately not the same as `unchanged`. `MoveItemView` carries the same three values per item, because `Ok` is a boolean over a three-valued result and no wording repairs a field.
+Without the field the server does not state an outcome, which is not the same as `unchanged`. In a batch of moves every item has its own (`MoveItemView`).
 
 A failure that no arm of `OutlookTools.GuardAsync` names states an outcome too, by the last thing the call asked of Outlook that can change something (`ComHostRequestContext.LastOperationName`; a read after it does not hide it). In a batch of moves every such failure belongs to its own mail, so the mails moved before it keep their new ids.
 
@@ -432,7 +734,7 @@ A failure that no arm of `OutlookTools.GuardAsync` names states an outcome too, 
 
 **The rule for anyone adding a failure message.** A sentence may assert the negative only if it is produced BEFORE the first mutating COM call on that path. That is why the fourteen true claims in the product are true, and it is the whole content of the 2026-08-19 audit: sixteen others had been written next to precondition checks and then attached to catch-alls that wrap the whole sequence. If the classification is not obvious, do not invent a sentence - call `MutationOutcome.DescribeInterrupted(operation)` (or `DescribeAnswerLost` when the work COMPLETED and only the answer was lost), which branches on `ComSessionOperations.IsRetryable`, and add your own remedy clause after it. The remedies differ sharply and are deliberately NOT shared: update means repeat the identical call, which finishes what the first began (when nothing was recorded for that: read the draft), send means call it again with the same id - which answers `already_sent` for a mail that went and cannot send it twice (Q257) - and otherwise check the Outbox, create means check Drafts, discard means check Deleted Items, move means find the item first.
 
-Two consequences worth knowing. `ComSessionOperations` fails closed, so a contract method added without a classification produces an over-cautious `unknown` rather than a false `unchanged` - and T1 `SessionRetryClassificationTests` fails the build until it is classified. And T1 `AtomicityClaimsTests` asserts on `advice` as well as `message`: the defect that made this necessary was a correct message travelling beside an advice string that said the opposite, in one payload, with a test watching only the message.
+A new method on `IOutlookSession` without a classification in `ComSessionOperations` answers `unknown`, never a false `unchanged`, and T1 `SessionRetryClassificationTests` fails until it has one. T1 `AtomicityClaimsTests` reads `advice` as well as `message`, because a true message once travelled beside an advice that said the opposite.
 
 ## When a call takes long, and when a call is held back
 
@@ -482,9 +784,9 @@ The rule is one copy (`AGENTS.md`, "Shared code"). These copies were looked at i
 
 ## Load-bearing facts (code comments, the runbook and `TODO.md` name them by number)
 
-A comment that says "Phase-2 fact 9" uses the numbers of the old build plan, which is not in this repository: Phase-1 facts 3 and 4 are facts 3 and 4 here, Phase-2 facts 2 and 9 are facts 5 and 12.
+A comment that says "Phase-2 fact 9" or the like counts by an old plan that is not in this repository. Phase-1 facts 3 and 4 are facts 3 and 4 here, Phase-2 facts 2 and 9 are facts 5 and 12.
 
-1. **Decoded 24-byte index EntryIDs are NOT openable on cached-Exchange stores** — `GetItemFromID` returns 0x80040107 for every store of this shape. The index URL's value is the store UID + folder segments + timestamp; `HitLocator` maps a hit to the real (~70-byte) EntryID by walking to the folder and probing via `Folder.GetTable` with a DASL subject + received-time window (5 s tolerance for mail, 120 s for attachment rows), tiering down to `Items.Restrict`. Located EntryIDs are cached per process; reads average well under 100 ms. **Two folders of one name** can share a path (the Exchange guest's two top-level `Conversation Action Settings`), and the index keeps one path for both: when the folder `Folders[name]` gives does not hold the item, every other folder at the path is probed too, read by each child's own name (`Com/FolderPathCandidates.cs`, decided 2026-11-18). **An item without a ReceivedTime** - an appointment, a task - is matched on its CreationTime, which the index files as its `System.Message.DateReceived` (Q98 (f); the Exchange guest's holiday appointments, 2026-11-18), and of several items within the tolerance the NEAREST in time wins (`Com/ClosestByTime.cs`): items of one subject made in one batch sit tenths of a second apart.
+1. **The 24-byte EntryID in an index address does not open a mail of a cached Exchange mailbox** (0x80040107). What the address does give is the store, the folder names and a time. `HitLocator` goes to the folder with them and finds the item by its subject and a time window, 5 s for a mail and 120 s for an attachment, first in `Folder.GetTable` and then with `Items.Restrict`. **Two folders of one name** can share a path, and the index keeps one path for both, so when the first folder does not have the item the others are looked in too (`Com/FolderPathCandidates.cs`). **An item without a `ReceivedTime`**, an appointment for one, is matched on its `CreationTime`, which the index takes for its date, and of several the nearest in time wins (`Com/ClosestByTime.cs`): items made in one batch sit tenths of a second apart.
 2. **Index `System.Message.DateReceived` is UTC**; COM `ReceivedTime` is local wall time. Convert deliberately, never compare raw. **A date out of an Outlook `Table` is in the zone its column's NAME asks for**: local wall time under an explicit name (`ReceivedTime`, `SentOn`), UTC under a namespace name (`urn:schemas:httpmail:datereceived`) - the same row, measured 2026-10-03. `Com/ComDateValue` is the one place that reads either: `FromTableValue(value, column)` for a table, `FromItemValue` for an item.
 3. **Delegate-store hits are indexed under the OWNER's `/1/<delegate name>` subtree**, flat - every folder stands right below the mailbox's name, without the folders above it - and the URL short id carries the OWNER's store UID — route delegate hits by folder segments, never by UID. Index URL folder segments use localized display names and match COM folder names exactly once decoded - five characters are percent-encoded in them (fact 17).
 4. **Only `CONTAINS` over named columns is index-backed for sender/recipient filters** — `=`/`LIKE` on `System.Message.FromAddress`/`ToAddress` are multi-second property scans. `SCOPE` needs the exact `($hash)` store segment; the store map (fact 16) finds it by name and hash from one `DIRECTORY` listing, and the catalog `outlook_health` falls back on without that map still discovers small stores via `CONTAINS(To/From, '"address"')`, not big URL samples.
@@ -494,9 +796,16 @@ A comment that says "Phase-2 fact 9" uses the numbers of the old build plan, whi
 8. **Per-account draft filing:** a plain `CreateItem` draft saves into the DEFAULT store's Drafts — create per-account drafts via the target store's `Drafts.Items.Add(0)`. `Reply()`/`ReplyAll()`/`Forward()` + `Save()` land in the source store's Drafts. Threading only ever via those three methods.
 9. **Never open an inspector on the object `Items.Add`, `Reply()`, `ReplyAll()` or `Forward()` returned**: closing one there crashed Outlook, about one new draft in 40 (2026-10-04, `Docs/live-tier-on-the-vm.md` section 4.6). `ComposeReopened` saves that object, opens the draft again by its EntryID and composes on that; `ReviseHeldDocument` holds the one inspector, hidden, and closes it itself. `T1/ComposeOnReopenedDraftTests` holds the code to this. **An edit made in the Word editor reaches the draft in two ways, by how the editor was had** (`ComposeSurface.ObtainWordEditor` says which): from an inspector that was activated, `CurrentItem.Save()` and `Close(olDiscard)`; from one that never was, `Close(olSave)` on the SAME held inspector, after a property of its `CurrentItem` was changed and put back (`DraftEdit.MarkChanged`) - without that Outlook takes the mail for unchanged and keeps nothing (0 of 40), and neither `CurrentItem.Save()` (0 of 100) nor Word's `Document.Saved = false` (0 of 4) does it. An `item.Save()` between the edits and the close re-renders the document from the item and silently wipes them, and closing via a re-acquired inspector reference loses them too (probe-proven). **Never add a page to the inspector for it** (`Inspector.ModifiedFormPages`): the close then keeps the edit, but the page stays in the draft as a form of its own, and Outlook sends such a mail as plain text with a `winmail.dat` - 72 of 72 at the guests' mail server on 2026-12-28. `T2/LiveDraftsLeaveAsNormalMailTests` reads every kind of draft as it leaves. A reply to a mail somebody sent as Outlook rich text, or a forward of one, can leave with a `winmail.dat` without any page, as it does when it is made by hand in Outlook (14 of 16 by hand and by OutlookAI, runbook section 4.20).
 10. **Sent items get a NEW EntryID** — capture outcome snapshots before `Send()`; verify arrival via the Inbox side (the Sent-copy lags sweep windows).
-11. **The audit log is load-bearing:** draft/save/send operations THROW when their audit line cannot be written (the EntryID is preserved in the error text). `send` refuses fail-closed on any content/identity mismatch, on a draft whose subject, text, recipients or attachments Outlook does not give in full, and on a code that does not fit when it comes without the user's words (with them the words decide, and both audit lines name the code set aside, `confirmTokenIgnored`), recomputes the content hash inside the STA right before sending, and writes `send_started` - with how the send was approved and the user's words, when they approved it - before Outlook is asked, so that a call repeated after a lost answer reads what happened to the draft (Q257). **No append can overwrite another (Q117, 2026-10-03).** Every session runs its own server process, and .NET's `FileMode.Append` only EMULATES append - it writes at the end-of-file it saw when it opened - so two appends whose opens overlapped wrote to the same offset: measured, two processes appending 3,000 lines each kept 5,883 of 6,000, with no exception anywhere. `Core/Audit/AuditLogFile` opens the log with `CreateFileW` and `FILE_APPEND_DATA` WITHOUT `FILE_WRITE_DATA`, which makes Windows put every write at the end of the file as it runs, and each line, terminator included, goes out in ONE `WriteFile` - measured with the lock disabled on the build VM (`T1/AuditLogStressTests`: eight processes, both runtimes, lines up to 64 KB, nothing lost, nothing interleaved). The named mutex (`Global\`, one per log file, `AuditLog.WriterLockWaitMilliseconds`) stays, for ORDER: the line's timestamp is taken while it is held, from `GetSystemTimePreciseAsFileTime`, so a .NET Framework writer and a .NET 11 one stamp alike and the file is in time order. It is best effort on purpose - a writer that cannot get it appends anyway rather than fail the operation it records - and such a line says so (`lock="timeout"` or `"unavailable"`; `"abandoned"` when the previous holder died holding it), and `outlook_health` counts them (`audit.lockTimeouts`, and `audit.lockUnavailable` and `audit.lockAbandoned` when there were any). Every line ends with a trailer callers may not use: `pid`; `run`, eight hex digits per process, because pids are recycled and one Outlook can host the writer twice; `seq`, the writer's line number IN THIS FILE from 1; and `crc`, the CRC-32 of every byte before it. A file that does not end in a line feed - a crash's fragment - gets one before the next line, so only the fragment is lost. `FILE_FLAG_WRITE_THROUGH` is on: a line is on the disk when the operation it records reports success; the stress tests print what that costs on every build-VM run. The writer is plain `DllImport` over `byte[]` so the add-in can share it from .NET Framework 4.8, and the stress tests run its net48 build (`McpServer/OutlookAI.AuditLogStress`, test tooling, never shipped) against the same file.
+11. **No change without its line in the audit log.** A tool that changed something and cannot write its
+    line fails with `outcome: applied` and the item's id in the text. Every new tool that changes
+    something does the same. `send` goes further: it writes `send_started` before it asks Outlook, and
+    without that line sends nothing. Right before it sends, it hashes the draft again on the COM thread
+    and refuses when it changed. Best effort are only the lines about nothing that changed (a refused draft
+    call, a repeated `send`, `open_in_outlook`) and those about an outcome that is already unknown.
+    [The audit log](#the-audit-log) has how a line is written; the remark on `MailService.Send` how a send
+    is approved and what protects it, and `SendHistory` what a repeated call reads in the log (Q257).
 12. **Deleted items keep index rows** (with `IncludeDeletedItems=1`) — live samplers must exclude the test tag; agents should expect the occasional just-deleted hit to fail location with a re-run-search error.
-13. **A failed mutating call has usually already mutated something.** `TryCreateNewDraft` has the draft in the mailbox from the first `Save()`, at the start of `ComposeReopened`, and does everything else after it inside the same `try` (re-open, inspector, subject, recipients, attachments, a second `Save()`, relocate, `Display`, snapshots) - its EntryID is captured only after the second `Save()`, and a failure before that says a draft may be in Drafts; `TryResolveOrCreateArchiveFolder` can have made a store's Archive folder before `archive_mail` refuses it; `TrySaveAttachment` leaves a partial file when `SaveAsFile` throws; `TryDisplayItem`'s `Display()` is the LAST call in its sequence. Each of those reports the residue on the failure path now (`savedDraftEntryId`, `createdFolderPaths`, `attemptedPath`, and prose respectively) - do not add a step after a mutating call without deciding what the failure path says about it.
+13. **A change that failed has usually changed something already.** A draft is in the mailbox from its first `Save()`, before its text, its recipients and its files are; `archive_mail` can have made an Archive folder before it refuses; a save of an attachment can leave half a file. The failure names what is left: `savedDraftEntryId`, `createdFolderPaths`, `attemptedPath`. Add no step after the first change without deciding what the failure then says about it.
 14. **Items get a NEW EntryID on ANY move** (`MailItem.Move` returns the moved item — snapshot its EntryID; the old id goes stale, though cached Exchange may keep answering it briefly). A soft delete (`Delete()`) in a PST KEEPS the EntryID (measured 2026-10-03), so on a store that is not Exchange `discard_draft` first asks whether the old id opens in Deleted Items and only then looks for a copy with a new one (`TryFindDiscardedCopy`). **Folder sync-wedge (live-probed):** deleting items while they sit INSIDE a folder marks that folder "synchronizing local changes" on cached Exchange, after which the folder cannot be hard-removed from Deleted Items for the rest of the Outlook session — move items OUT to a permanent folder and delete them there instead; a folder with only move-history removes cleanly (`Folders.Remove` on the Deleted Items copy).
 15. **A DASL date literal is parsed in the MACHINE locale, and a wrong one fails SILENTLY** (measured 2026-08-18). Microsoft documents it - "Outlook evaluates date-time values according to the time format, short date format, and long date format settings in the Regional and Language Options applet" - and both formatters shipped the invariant US `MM/dd/yyyy`, so on a day-first box every date with a day of 12 or lower was read with day and month transposed: a folder scan's 1-5 August window returned 120 items from 29 January to 7 June and none from August, and a sweep window that transposed into the future selected nothing while still reporting `foldersSwept` and `freshness: "live"`. Every `DateTime` that becomes a DASL literal now goes through **`Com/DaslDateLiteral.FormatUtc`** - year-first `yyyy-MM-dd HH:mm:ss`, the same shape `WsSqlBuilder` emits for WS-SQL, unambiguous under any locale and pinned in T1 under five thread cultures and the invariant one. Never format one in the current culture (correct only while the process culture equals the Windows user locale) and never use ISO-8601 with a `T`: `2026-08-01T00:00:00` does not throw, it silently matches the whole folder. `Folder.GetTable` and `Items.Restrict` accepted exactly the same format set, row for row.
 16. **A store is found in the index by its own name AND Microsoft's store hash together - never by a guess** (Q92/Q99, measured on the indexed test guest - `Docs/live-tier-on-the-vm.md` section 8 item 24; Q113 (a), decided by the maintainer 2026-10-03). Every index URL starts `mapi16://{SID}/<own name>($hash)/`. The hash is Microsoft's documented `ComputeStoreHash` (`Mapi/StoreHash.cs`: `h = h*33 + x` over the input's little-endian DWORDs, then its tail bytes, then `'.PUB'` for public folders, then optionally a path) over the store's `PR_ENTRYID` - `Store.StoreID`, byte for byte - for a PST, and over the profile's `PR_MAPPING_SIGNATURE` for a cached Exchange store. The name is the store's OWN `PR_DISPLAY_NAME` - its root folder's name, `Store.GetRootFolder().Name`, which the COM host reads - and it need not be `Store.DisplayName`: that is the profile's name, and for an ANSI PST one character short. One user's index holds every Outlook profile's stores, so two of them can share a name; a PST copied or moved to a new path is a new hash; a rename keeps the hash and changes the name (the old root goes within seconds and the store is pushed again under the new one). The digits are lowercase without leading zeros (`($ce9d6e4)`), so they are compared as a number; the name is compared percent-decoded (`% * ?` are encoded, fact 17), case-insensitively and without edge white space. `DIRECTORY='mapi16://{SID}/'` lists one row per store root - empty stores and other profiles' stores included - in milliseconds, and a ROOT IS NOT CONTENT: after a catalog reset a profile that is not open keeps only its roots, and `SCOPE` never matches the URL's own row. **The rule** (`StoreIndexMatcher`), one for every store that is a store of its own in the index: it is tied to the root whose name is its name AND whose hash is its hash, and that no other store of the profile claims. The URL carries both, so where two stores differ in either the match is certain: a rename's leftover root (the hash under an old name) and another store of the same name (another hash) are both passed over. A store is NEVER matched by its name alone, nor by its hash alone: with no root carrying both it is tied to nothing - for a PST that is final, its input being measured (ten stores: Unicode and ANSI, renamed, copied, re-keyed, in two profiles, after a reset); for an IMAP or Outlook.com `.ost` the input (its entry ID) is documented, not measured, and its `outlook_health` note says so. **A cached Exchange mailbox** (Q113 (b), measured on the Exchange guest, 2026-10-03, 2026-12-16 and 2026-12-28, for a primary mailbox and an additional one): the hash is the one of the profile's `PR_MAPPING_SIGNATURE`, and the name is the one Outlook shows, `Store.DisplayName`. Whether its root folder always has that name too was not measured, so for such a store either name will do; the hash has to fit as well, so that ties nothing that is another's. Until 2026-12-28 its hash alone tied it, and where no hash fitted, its name alone. Not measured: public folders. Two stores that share both name and hash cannot be told apart by the index itself and are REFUSED (`ambiguous`), and `outlook_health` names the other store. A store whose signature, ID or own name would not read, while a root that fits the rest belongs to nobody, is tied to nothing and refused the same way (`StoreIndexMap.CannotTell`). Two stores of the profile that share only their name are told apart: a store is addressed by its ID (Q133), and each is searched through its own index store. A shared mailbox is looked for only below the stores that a mailbox of this profile is tied to (`StoreIndexMap.Tied`, fact 3), so what an old copy of the owner's store still holds of it is not taken for a second place. Where no map can be built nothing is tied, and a mailbox that holds mail is refused. While Outlook has not answered since the server started, a `store_id` is looked up in the index by the provider UID it carries (`FindIndexRootOrThrow`) and refused unless exactly one index store carries it - a `T` ID carries none, so it is refused. Once Outlook stops answering, the store list it gave last keeps the rule working for index-only searches.
@@ -505,24 +814,156 @@ A comment that says "Phase-2 fact 9" uses the numbers of the old build plan, whi
 
 ## Health & diagnostics
 
-`outlook_health` reports everything the server depends on (Outlook process/version/Office major/headless state, probed COM liveness, store reachability, index freshness globally AND per store with actionable advice, WSearch service state, audit writability, tuning state, installer mutex) without ever starting Outlook — it merges the former `health` and `index_status` tools into one call. The audit log at `%LOCALAPPDATA%\OutlookAI\audit.log` records every write operation with its time and, but for signatures, the EntryID; the refusals (`send_refused`, `<tool>_refused`), the steps of a send, outcomes that stayed unknown and `open_in_outlook` have lines too. A line is `ts=2026-07-23T10:11:12.345Z op=new_draft key="value" ... pid="4242" run="0a1b2c3d" seq="17" crc="89abcdef"`, with `lock="..."` before `crc` when the writer lock was not held normally. Nothing cuts or replaces the file: it grows until a person renames it.
+### `outlook_health`
 
-**Starting Outlook, and an Outlook that is stuck (Q175-Q179, decided 2026-11-18).** After the hang of 2026-11-15 - an Outlook the server had started over COM, with no window, deadlocked while its add-ins were loading, because mailboxes were opened in its first second - a connection opens nothing in an Outlook until it has settled: at least 20 s old, the add-in's start-up stamp present (`HKCU\Software\OutlookAI\AddIn`, or an older add-in's tuning reconcile), and its main thread idle. The stamp is asked for only when the add-in is set to load, and an Outlook that responds 120 s after its start counts as settled without either. One connection at a time starts or attaches to Outlook, across every server of the user (a session mutex). Meanwhile a tool's call waits for it inside the call (question 267, 2026-12-28), as `ComHostSupervisor.InvokeWhenReadyAsync` does it, and so it waits for its turn behind an earlier call; `outlook_health`, which has to answer within seconds, says at once that Outlook is starting. An Outlook that does not start is said with the reason (`OutlookUnavailable`). An Outlook that has not created its windows 120 s after it started, or a connection waiting that long in one start-up step, is reported as stuck: `OutlookUnresponsive`, whose message says what is stuck and why, the process ID, how to end it in Task Manager and what that risks, and for an Outlook with no window that the user cannot see or close it - never that it clears by itself. The server never ends an Outlook that is stuck, and never kills one or calls Quit; only an Outlook without a window that the hidden lifetime pin keeps running ends when the last session closes that pin. `outlook_health` reports the same in `outlook.start`: `state` (`not-running`, `settling`, `ready`, `not-responding`), `detail`, `processId`, `startedUtc`, `startedBy` (`outlookai` or `unknown`) and `startedByServerProcessId`, `hasWindow`, `everShowedWindow`, `notRespondingSinceUtc`, the last connection's `startStep`, `startStepSinceUtc` and `startStepServerProcessId`, `addInStarted`, and `logPath`. The start log, `%LOCALAPPDATA%\OutlookAI\outlook-start.log`, has one line per step, wait, verdict change and COM host kill, with no mail content; the per-user record behind health is `HKCU\Software\OutlookAI\OutlookStart`. A request whose client cancels keeps its deadline, and the COM host's one-shot retry of a read after a disconnect only attaches - Outlook is started again by the next request, never by a retry. `McpServer/Docs/com-host.md` has the design.
+One call that says what works and what does not (`MailService.Health`). It never starts Outlook, and it
+asks Outlook something only when it runs and has settled (next section). Every question has a limit: 5 s
+for Outlook, 4 s for a statement to the index, 8 s for all rows per store and 8 s for the search check.
+One that fails costs its own block, not the answer. The classes behind `HealthOutcome` (`Services/MailModels.cs`) explain each field; a
+field without a value is left out, as in the answer of every tool.
 
-**`audit_log` reads that log back (Q93, 2026-10-03), and only reads it.** It returns the newest matching entries, newest first, each as `utc`, `operation`, `pid` (the server process that wrote it) and the line's `fields` (names exactly as written, values unescaped - metadata only, the log never holds a subject or a body; its one free text is a send's `userDirection`, the user's own words that let a mail go out without a question (Q257); the integrity trailer is not among them), plus `returned`/`matched`/`truncated`, `linesScanned`, and - only when they apply - `olderMatches`, `nextToken`, `malformedLines`, `damagedLines`, `missingLines`, `sequenceGaps`, `unverifiedLines`, `linesWithoutWriterLock`, `incompleteLastLine`, `logMissing` and `advice`. Filters, ANDed: `after` (inclusive) and `before` (exclusive) as ISO 8601; `operation`, comma-separated names matched case-insensitively, a trailing `*` matching a family (`send*` is every send step); and `entry_id`, a full EntryID matched against every field that holds one (`entryId` and every name that ends in `EntryId`: `newEntryId`, `sourceEntryId`, `folderEntryId`), so an item can be followed through a move by its `newEntryId`. A hit id is refused, because hit ids belong to one session and resolving one may need Outlook. `top` defaults to 25 and is capped at 100 (`MailService.AuditLogTopDefault`/`AuditLogTopCap`, the same as search's), with the cap reported in `advice` like search's. Every argument is validated before the file is opened. Design points, each T1-pinned:
+| Block | What it says, and what is easily misread |
+|---|---|
+| `status`, `problems`, `advice` | `ok` without a line in `problems`, else `degraded`; `advice` does not count. A restart of the COM host stays in `problems` until the server ends, so a hang that is over still reads `degraded` |
+| `outlook` | Its process, version and stores. When an earlier call still has Outlook, `busy` names that call and `comConnected` is absent; that is no problem. A store that would not open is one (`storesNotOpened`, question 243) |
+| `outlook.comHost` | The COM host's state, restarts and last failure |
+| `outlook.start` | How Outlook was started, and whether it has settled or is stuck; next section |
+| `outlook.sessions` | Which servers are attached to Outlook, and what keeps it running; below |
+| `index` | How fresh the index is, for all mail and per store, and whether Windows Search runs; [how a store was found](#how-a-store-was-found-in-the-index) |
+| `searchCheck` | Whether searches can find every mail, per mailbox and in all. It only reports: neither `status` nor `problems` changes by it |
+| `audit` | Whether the audit log can be written, and how often this one process had trouble with its lock |
+| `tuning` | What the add-in's tuning does, and what Outlook's own search box asks; [the tuning block](#the-tuning-block) |
+| `registration` | Which program answers, and how OutlookAI stands in every AI app; [the registration block](#the-registration-block) |
 
-- **It never touches Outlook.** `MailService.ReadAuditLog` is static, so the tool builds no COM gateway and answers with Outlook closed or wedged. Like `find_folder` and `wait_for_result`, and no other tool, it carries MCP tool annotations - `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false` - set as `ReadOnly`/`Destructive`/`Idempotent`/`OpenWorld` on its `[McpServerTool]` attribute.
-- **It never gets in the way of an append.** `Core/Audit/AuditLogReader` opens the file read-only with `FileShare.ReadWrite | FileShare.Delete`. The product's appends open it for writing with `FileShare.ReadWrite`, open-write-close per line, and a draft or send whose line cannot be written is reported as failed - so a reader that shared only reading (what `File.ReadAllLines` does) would fail them; T1 shows exactly that as its control. `FileShare.Delete` means a read in progress cannot stop the log being renamed either.
-- **A file that grows while it is read** is read up to the length it had when it was opened, so the answer is a consistent prefix; a last line without its terminator - an append in flight, or one a crash cut short - is reported as `incompleteLastLine` and left out, never parsed half-written.
-- **The parser is strict**: it accepts exactly what `AuditLog.FormatLine` can write (round-trip tested over thousands of generated lines). Anything else - an unknown escape, a raw tab or carriage return, a missing quote, a blank line, invalid UTF-8, a line over 256 KB, the unstructured lines OutlookAI wrote before 2026-07-23 - is counted in `malformedLines` and skipped, never guessed at.
-- **Only the live `audit.log` is read**, never a renamed or archived copy beside it: the one archived when the log was cleaned up is mostly test noise (Q86), and an agent reading it would report the tests' drafts as the user's.
-- **Paged by position (Q119).** `top` entries per page; when older ones match, `truncated` is true and `nextToken` is present, and passing it back as `resume_token` with the same filters returns the next older page, until `nextToken` is absent. The token is the shared stateless kind (`Core/Services/Paging.cs`) and names a byte offset in the live log, the file's identity (volume and file id, which a rename keeps and a new file under the old name does not - creation time would not do, NTFS tunnelling hands it to a file created under a just-renamed name) and a CRC of the line at that offset. So entries that share a millisecond are neither skipped nor repeated (paging by `before` skipped 122 lines over the archived log at page size 25), lines appended between pages do not shift the chain, a server restart loses nothing, a token used with other filters is refused naming what changed, and a token into a log archived, replaced, truncated or edited since is refused saying so - never followed into the archive (Q120).
-- **Verified (Q117).** A line whose checksum fails is never returned: it is counted in `malformedLines` and in `damagedLines`. Each writer's `seq` numbers are checked for gaps, so a line that never arrived is reported (`missingLines`, and `sequenceGaps` naming the writer and the numbers) instead of simply being absent - an absence in the answer is then no proof that nothing happened. Lines from before the trailer existed are returned and counted as `unverifiedLines`, lines written without the writers' lock as `linesWithoutWriterLock`.
-- **What a whole read costs** (measured 2026-12-28 on a busy workstation, 9 reads each, the median): 90 ms for 1.6 MB, 276 ms for 8.9 MB, 2.4 s for 88.8 MB. `send` reads the whole log each time, to see whether the draft went out before. About 1.6 MB came in 86 days on the one PC that was looked at, so that read stays unnoticed for years and no shorter one was built. Rotating the log would hide an earlier send from that check.
+`outlook.sessions` comes from a file, the session registry, and never from Outlook. `attached` has one row
+per live connection of any server; its `pid` is the COM host's, not the server's, and `thisServer` marks
+its own. The `pin` fields are about the **hidden lifetime window**. An Outlook without a window ends when
+its last draft window closes, so OutlookAI keeps a hidden window in it, which the last session to leave
+closes. `pinMakerAttached: false` means that another session took it over, or that none is left; the last
+is a line in `problems` when Outlook has no other window. `whatEndsOutlook` says what will end this
+Outlook. The rules are in `McpServer/Docs/com-host.md`, under the pin.
 
-The stdio tier pins only its advertised shape (`T3/AuditLogCiToolShapeTests`, from `tools/list`); `McpStdioClient` refuses to call it from an undeclared client, because a server the tier starts would read the machine's real log.
+### Starting Outlook, and an Outlook that is stuck
 
-**Environment variables: all for tests, none set in production.** The server reads `OUTLOOKAI_ANSWER_WITHIN_MS` (in place of the 45 s within which a tool answers), `OUTLOOKAI_COMHOST_DEADLINE_MS` (in place of the deadline of every class of COM call, the connect included) and `OUTLOOKAI_COMHOST_LIVENESS` (`NotRunning`, `Starting`, `Responsive` or `Hung`, in place of what Windows says of Outlook; the start checks are then skipped). The COM host reads `OUTLOOKAI_COMHOST_FAULT` (a hang, crash, delay or error per operation; the grammar is in `ComHost/Host/ComHostFaultInjection.cs`) and `OUTLOOKAI_COMHOST_EXIT_DELAY_MS` (at most 30,000). `outlook_health` shows the last two, in `outlook.comHost.injectedFault` and `problems`, and not the first three. The server gives its COM host `OUTLOOKAI_COMHOST_PIPE` and `OUTLOOKAI_COMHOST_PARENT_PID` itself. No variable moves the audit log of a shipped process.
+A tool that needs Outlook starts it when it is closed, but opens no mailbox until Outlook has settled: at
+least 20 s old, the OutlookAI add-in in it started, and its main thread idle (Q175 (a)); or 120 s old and
+responding. A tool's call waits for that by itself, and for its turn behind an earlier call too
+(`ComHostSupervisor.InvokeWhenReadyAsync`, question 267). A start that fails ends it with the reason,
+`OutlookUnavailable`. `outlook_health` does not wait: it says that Outlook is starting. One connection at
+a time starts or attaches, over all servers in the Windows session. The trap behind this: on 2026-11-15
+a server opened mailboxes in the first second of an Outlook that was still loading its add-ins, and
+Outlook locked up for good. `McpServer/Docs/com-host.md` has the design.
+
+Outlook is reported as stuck, `OutlookUnresponsive`, in three cases (`OutlookStartPolicy.Decide`):
+
+- Windows says that no window of it responds, however long it has run. It may only be busy, and the
+  answer says so;
+- 120 s after its start it has no windows and never had any. The user cannot see or close it, and every
+  new start of Outlook is handed to it, so the answer never says that it clears by itself;
+- a connection of OutlookAI has stood in one step of its start-up for 120 s.
+
+An Outlook that had windows and has none is closing, not stuck. The answer names the cause, the process
+ID, how to end it in Task Manager and what that risks. OutlookAI never ends it itself (Q177 (a)).
+
+`outlook.start` has the same facts. Three of its fields are easily misread:
+
+- `startedBy: unknown` means that OutlookAI's own record (`HKCU\Software\OutlookAI\OutlookStart`, one for
+  all its processes) does not name this Outlook: a person or another program started it;
+- `startStep` is `connected` once the last connection was made and `failed` when it gave up. Any other
+  word is the step that connection is in, or died in;
+- `addInStarted` is absent when no add-in is set to load.
+
+### The start log
+
+`%LOCALAPPDATA%\OutlookAI\outlook-start.log` has one line per step, wait, change of verdict and ended COM
+host. `OutlookStartLog` lets no mail content in: a value is cut down to letters, digits and a few signs,
+and a failure is its type and HRESULT. A line that finds the file at 1 MB or more, about 8,000 lines, first
+renames it to `outlook-start.1.log`, in place of the one before. So two files of about 1 MB remain at most.
+
+### When the app closes the connection
+
+An app ends its server by closing stdin. Requests that are still open get their answer first. Then every
+call is told to stop: one that waits for its turn never happens, and for a change that Outlook already has
+the server waits up to 10 s, so that its line gets into the audit log (`RunningCalls.EndAsync`). After that
+the COM host gets 2 s to let go of Outlook before it is ended (`Program.cs`). An app that kills its server
+gets none of this: the COM host dies with it, and a change made just then has no line.
+
+### The audit log
+
+`%LOCALAPPDATA%\OutlookAI\audit.log` is one file for all servers of the user. Every change has a line, with
+the time and, but for signatures, the item's EntryID. So have the steps of a send, a refused send or draft
+call (`send_refused`, `update_draft_refused`, `discard_draft_refused`), a send held back once
+(`send_held_back`), an outcome that stayed unknown and `open_in_outlook`. No line holds a subject or a body; the one free text is a send's `userDirection`, the
+user's words that let a mail go out without a question (Q257). A line:
+
+```
+ts=2026-07-23T10:11:12.345Z op=new_draft key="value" ... pid="4242" run="0a1b2c3d" seq="17" crc="89abcdef"
+```
+
+Three rules keep the file whole (Q117). `T1/AuditLogStressTests` proves them with eight processes at once
+on both runtimes, with the lock and without:
+
+- **No line overwrites another** (`AuditLogFile`). The file is opened with `FILE_APPEND_DATA` and without
+  `FILE_WRITE_DATA`, and a line goes out in one `WriteFile`, so Windows puts it at the end. .NET's
+  `FileMode.Append` writes where the end was when it opened: two processes with 3,000 lines each kept
+  5,883 of 6,000, without an exception.
+- **The lock is for order only** (`AuditLog`). A line's time is taken while a named mutex is held. A
+  writer that does not get it in 2 s writes all the same, and the line says `lock="timeout"`;
+  `"unavailable"` when there was no mutex to be had, `"abandoned"` when the holder before it died.
+- **The trailer shows what was lost.** `run` is drawn once per process, because Windows uses a `pid`
+  again; `seq` is the writer's line number in this file; `crc` covers every byte before it. No tool may
+  use these names. A half line that a crash left gets a line feed, so no other line is lost with it.
+
+A line is on the disk before the tool reports success. **Nothing cuts or renames the file.** A person can,
+because no process holds it open between two lines, but `send` then no longer finds the sends in it: it
+reads the whole log on every call, the preview too, to see whether the draft went out before. That takes
+90 ms for 1.6 MB, 276 ms for 8.9 MB and 2.4 s for 88.8 MB (a workstation, 2026-12-28, the median of 9). On
+the one PC looked at, 1.6 MB came in 86 days.
+
+### Reading it back: `audit_log`
+
+`audit_log` returns the newest lines that match, newest first (Q93). Its description has the filters and
+`AuditLogOutcome` the fields. What it holds to, pinned by `T1/AuditLogToolTests`:
+
+- **It never touches Outlook.** `MailService.ReadAuditLog` is static, so it answers with Outlook closed or
+  stuck.
+- **It never stops an append** (`AuditLogReader`). It shares the file for reading, writing and deleting; a
+  reader that shares only reading, as `File.ReadAllLines` does, makes another session's draft fail. It
+  reads up to the length the file had at the start and leaves an unfinished last line out.
+- **It guesses at nothing.** A line the writer cannot have written is skipped and counted
+  (`malformedLines`, and `damagedLines` when its checksum is wrong). A gap in a writer's `seq` shows as
+  `missingLines` and `sequenceGaps`: then an absent line proves nothing. Lines from before the trailer are
+  returned, and counted in `unverifiedLines`.
+- **It reads the live `audit.log` only**, never a renamed one, which can hold mostly test lines (Q86,
+  Q120).
+- **It pages by position** (`Services/Paging.cs`, Q119): `nextToken` names a byte offset, the file's
+  identity and the checksum of the line there. So lines of one millisecond are neither skipped nor
+  repeated, new lines do not move the pages, the token outlives the server, and one into a file replaced
+  or cut since is refused.
+- **`entry_id` matches every field that holds an EntryID**, so an item can be followed through a move by
+  its `newEntryId`. A hit id is refused: it belongs to one session.
+
+`audit_log`, `find_folder` and `wait_for_result` are the only tools with MCP annotations, which mark them
+read-only. The stdio tier pins only what `tools/list` says of `audit_log` (`T3/AuditLogCiToolShapeTests`):
+its server would read the real log of the PC, so `McpStdioClient` refuses the call.
+
+### Environment variables
+
+All are for tests, and none is set in production.
+
+| Variable | Read by | What it does |
+|---|---|---|
+| `OUTLOOKAI_ANSWER_WITHIN_MS` | the server | Takes the place of the 45 s within which a tool answers |
+| `OUTLOOKAI_COMHOST_DEADLINE_MS` | the server | Takes the place of the deadline of every class of COM call, the connect included |
+| `OUTLOOKAI_COMHOST_LIVENESS` | the server | `NotRunning`, `Starting`, `Responsive` or `Hung`, in place of what Windows says of Outlook before a call; the start checks are then skipped. `outlook_health` goes on looking for itself |
+| `OUTLOOKAI_COMHOST_FAULT` | the COM host | A hang, crash, delay or error per operation; the grammar is at `ComHostFaultInjection` |
+| `OUTLOOKAI_COMHOST_EXIT_DELAY_MS` | the COM host | Makes it slow to end, by at most 30,000 ms |
+
+`outlook_health` shows the last two in `outlook.comHost.injectedFault` and in `problems`, and the first
+three nowhere. The server itself gives its COM host `OUTLOOKAI_COMHOST_PIPE` and
+`OUTLOOKAI_COMHOST_PARENT_PID`. No variable moves the audit log of a shipped process.
+
+### How a store was found in the index
 
 **How `outlook_health` says each store was found in the index (Q92/Q99, Q113, load-bearing fact 16).** When Outlook is already running and answered the COM probe, `index.perStore` has one row per store OF THE PROFILE, under Outlook's name for it, and each row says how it was tied. `matchedBy` is `nameAndHash` (the index store's name is this store's and its `($hash)` too; `matchedInput` names what the hash was made of, `entryId` for a data file and `profileMappingSignature` for the cached Exchange mailboxes measured), `none` (no index store carries both; for a PST that is final - and `matchNote` names the near misses: the store's hash under another name, which a rename leaves until the index files the store again, or an index store of its name with another hash, which is another store's or this one's before its file was moved or made anew - and says what of the store would not read, and where its kind was never measured), or `ambiguous` (another store of this profile shares both the name and the hash of its index store, so the index cannot tell their mail apart: `matchNote` names the other store, `inLocalIndex` is absent - not established, as for a store whose hash or name would not read - and `problems` says what searches do about it). `delegateFolder` is a delegate, looked for under its owner's `/1/<name>`. `secondView` is a second view of an indexed mailbox (decision 207 (b), `Core/Com/StoreTwins.cs`): the online entry Exchange automaps beside the mailbox's own cached store; it claims nothing in the index, its `matchNote` names the store whose mail it is, its `inLocalIndex` is that store's, and it is never named a store the index holds nothing for. `storeCopies` lists the index stores that carry the store's name while nothing ties them to it - the stale copy of a rebuilt .ost, a data file's leftover, another profile's store of the name. No search reads them. `indexStore` is the index's own `name($hash)` for the store - for `ambiguous`, the one it shares - which can differ from `store`. `inLocalIndex` reads what lies BELOW the root, so a root left behind by a catalog reset reads as not indexed. `index.storesNotInProfile` lists the index's stores that belong to no store of this profile - other profiles' stores, a rename's leftover root, and stores moved or removed since they were indexed; no search and no thread gives anything of them, and a search by the ID of such a store is refused. Without a running Outlook (or when no map can be built) the rows come from the index catalog as before and these fields are absent.
 
@@ -559,35 +1000,50 @@ The stdio tier pins only its advertised shape (`T3/AuditLogCiToolShapeTests`, fr
 
 **`outlook.officeVersion`: which Office registry hive every registry-backed answer came out of.** Office keeps per-user state under `HKCU\Software\Microsoft\Office\<major>\`, and the major is not inferable: `16.0` is Outlook 2016 through Microsoft 365, `15.0` is 2013, `17.0` is whatever comes next. The server used to hardcode `16.0` in four places - the Outlook Search user key, that key's Policies mirror, and the profile-registry root behind `list_accounts` and the signature defaults - so on a 15.0 or 17.0 machine it read hives Outlook never writes and reported empty accounts, empty signature assignments and a default-looking search backend. Every one of those is a plausible answer on a healthy machine, which is what made it invisible.
 
-It is now detected once per process from whichever `HKCU\Software\Microsoft\Office\<major>\Outlook` key is a **real Outlook hive**, probed in the order `16.0`, `17.0`, `15.0`, so a machine with Outlook 2013 and a later one is treated as the later. The add-in and the server detect it with the same code, `OfficeVersions` - OutlookAI.Core's, in `McpServer/OutlookAI.Core/AddIn/` beside `AddInServerContract` - so both halves probe the same versions in the same order by construction. `OutlookProfileRegistry` re-exports the list, the fallback, the detected value and the hive rule for callers outside Core.
+`OfficeVersions` (`McpServer/OutlookAI.Core/AddIn/`) detects it, for the add-in and the server alike: the
+first of `16.0`, `17.0`, `15.0` that has a real Outlook hive. The server looks once per process.
 
-**"Real Outlook hive", not "the key exists" - and the difference is the whole feature.** `Installer.iss` writes a resiliency exemption under `...\Office\{16.0,15.0,17.0}\Outlook\Resiliency\DoNotDisableAddinList` on every install, deliberately, so the add-in survives a slow start on whichever Outlook is actually there - and writing that value creates the entire path above it. So **on every machine this product is installed on, all three Outlook keys exist**, and a bare key-exists probe answers `16.0` (the first version tried) on an Outlook 2013 machine just as confidently as on a 2016 one. Measured on the dev machine 2026-08-17: the `15.0` and `17.0` keys each held exactly one subkey (`Resiliency`) and no values, while the real `16.0` key held 31 subkeys and 4 values including `DefaultProfile` and `Profiles`. The rule (`OutlookProfileRegistry.IsOutlookHive`, T1-pinned against those measured shapes) is therefore: at least one value, or at least one subkey that is not `Resiliency`.
+**That the key exists proves nothing.** `Installer.iss` writes an exemption for the add-in under
+`...\Outlook\Resiliency` for all three versions, which creates all three `Outlook` keys on every PC with
+OutlookAI. So a hive counts only when it has a value, or a subkey other than `Resiliency`
+(`OfficeVersions.IsOutlookHive`). Measured on a development PC on 2026-08-17: `15.0` and `17.0` held that
+one subkey and no value, `16.0` held 31 subkeys and 4 values.
 
-`officeVersion` is **omitted when none of the supported majors is registered**, and `problems` then says so in words: what it looked for, which hive it fell back to, and that accounts and signature defaults can therefore come back empty on a perfectly healthy Outlook. That sentence is `HealthReporting.NoOfficeVersionProblem`, built from the supported list so it cannot go stale.
+When none counts, `officeVersion` is absent, the server reads `16.0`, and `problems` says that accounts and
+signature defaults can come back empty on a healthy Outlook (`HealthReporting.NoOfficeVersionProblem`).
 
-The **`registration`** block says which server answers, and what every AI app holds of OutlookAI:
+### The registration block
 
-| Field | Meaning |
+`registration.runningFrom` is the program that answers this call. A session started from a build output has
+another one there than `resolvesTo` in the rows of `clients` below. Health only reports: keeping the apps
+right is the work of the reconcile, through RegisterAI ("Registration follows OutlookAI Settings" above).
+
+**`registration.registerAi` never runs RegisterAI** (`HealthReporting.ReadRegisterAi`): agents call
+`outlook_health` often, and a reading starts each app's own program and can take 30 s. The block shows the
+last reading, which all processes of the user share in the registry (`StatusReadUtc` and `StatusDocument`
+under `HKCU\Software\OutlookAI\Mcp\Clients`), while that is at most 10 minutes old
+(`McpClientStatusCache.MaxAge`). Otherwise the call starts a new reading in the background and says so, and
+a later call shows it. One reading runs at a time, and none during a pass. A pass ends with a new reading,
+and a switch used in Settings drops the old one at once.
+
+| Field | Meaning, where the name does not say it (`RegisterAiHealthView`) |
 |---|---|
-| `runningFrom` | The executable hosting this process (`CurrentProcessPath()` — not `Environment.ProcessPath`, which does not exist on the net48 target Core also compiles for) |
-| `registerAi` | RegisterAI's own reading of every app's entry, the apps a person switched off, and each app's last check (Q246, Q250, Q252; the table below). Until 2026-12-15 the block also carried `addInStatus`, `addInHealed`, `addInLastReconcileUtc` and `addInResolvedServerPath`, from the add-in's own Claude Code reconcile, and until 2026-12-28 `status` and `registeredCommand`, the server's own look at Claude Code's file |
+| `installDir` | The folder by which an entry is judged OutlookAI's: setup's `InstallDir`, else the folder above the `McpServer` folder this server runs from |
+| `readUtc`, `refreshing` | Without a reading of the last 10 minutes `clients` is absent, `readUtc` names the older one, and `problem` says whether a new one is being taken |
+| `answered` | `false` means that nothing is known about any app, not that nothing is registered; `problem` says why |
+| `clients` | One row per app RegisterAI knows, also one OutlookAI has never heard of. `state` is RegisterAI's word: `ours`, `ours-stale` (OutlookAI's, but the file it names is gone or another one), `foreign`, `absent`, `unreadable`, `unknown` (the app was not found), or one a later RegisterAI adds. `toolApproval` is `approve` when the app runs the tools without asking, `none` when the entry says nothing of it, absent when RegisterAI does not say |
+| `switchedOff` | The apps a person switched off. From the registry, so there without a reading |
+| `toolApproval` | The one switch for all apps: `approve` or `unset` as a person set it, `default` while nobody did, which is on |
+| `lastPasses`, `lastProblem` | The last check of each app, and what kept the last check from its work in any app; "Registration follows OutlookAI Settings" lists the words |
 
-The **`registration.registerAi`** block (`HealthReporting.ReadRegisterAi`) **never runs RegisterAI** (the coordinator's rule of 2026-12-15, under the maintainer's): agents call `outlook_health` often, on a budget of seconds, and a reading starts an app's own program, which RegisterAI gives up to 30 s. It shows the last reading of RegisterAI's `status`, which every process of the user shares under `HKCU\Software\OutlookAI\Mcp\Clients` (`StatusReadUtc`, and RegisterAI's answer as it stands in `StatusDocument`), when that is at most 10 minutes old (`McpClientStatusCache.MaxAge`). When it is older, or there is none, the call starts one new reading in the background - one at a time across the user's processes, and none during a pass, under the claim a pass takes too - and says so, and a later call shows it. A pass ends with a new reading: its own `register`, which is about every app, those left out included, or one more `status` where it then took an entry or a time limit out. A switch used in Settings forgets the reading from before it at once:
+### The tuning block
 
-| Field | Meaning |
-|---|---|
-| `path` | The RegisterAI that was asked, `{install folder}\RegisterAI\RegisterAI.exe`; absent when no install folder was found |
-| `installDir` | The install folder an entry is judged OutlookAI's by: setup's `InstallDir`, else the folder above the `McpServer` folder this server runs from |
-| `readUtc`, `refreshing` | When the reading shown was taken; `refreshing` is true while a new one is being taken in the background. With no reading at most 10 minutes old, `clients` is absent, `readUtc` names the older one if there is one, and `problem` says a new one is on its way |
-| `answered`, `problem` | Whether RegisterAI answered, and why not. Not answered means nothing is known about any app - which is not "nothing registered" |
-| `clients` | One row per app RegisterAI knows, one OutlookAI has never heard of included: `client` (RegisterAI's id), `name`, `state` (`ours`, `ours-stale`, `foreign`, `absent`, `unreadable`, `unknown`), `command` as written, `resolvesTo`, `clientPath` - absent when the app is not on this PC - `error` and `advice`, both in RegisterAI's own sentences, and `toolApproval`, whether the app asks before the entry's tools in RegisterAI's word: `approve`, another word as it stands, or `none` where the entry has no line; absent where RegisterAI says nothing of it, as for an entry that is not OutlookAI's |
-| `switchedOff` | The apps a person switched off in OutlookAI Settings, by id; absent when none is. Read from the registry, so it is there without a reading |
-| `toolApproval` | The one approval switch for every app: `approve` where a person turned it on, `unset` where a person turned it off, `default` while nobody used it, which is on. Always there |
-| `lastPasses` | Each app's last check: `client`, `name`, `pass`, `outcome`, `action` (RegisterAI's own word), `detail`, `command`, `utc` - the words are listed under "Registration follows OutlookAI Settings" above; absent when no check was recorded |
-| `lastProblem` | What kept the last check from its work in any app, in the same fields without `client` and `name`; absent when nothing did |
+What the add-in's tuning last did, from `HKCU\Software\OutlookAI\Tuning` (`TuningHealthView`). `managed` is
+false where the add-in has never tuned. Two of its other fields:
 
-A session started from a build output has another `runningFrom` than the apps' `resolvesTo`. Health only ever *reports*: keeping the apps right is the reconcile's job, through RegisterAI.
-
-The tuning block of `outlook_health` also carries `needsAdministrator`: the tuning values whose write Windows refused the add-in's last reconcile for lack of rights (`;`-joined entry ids, null when none). The reconcile skips them and still finishes, so `lastReconcileUtc` is always written. Since Q145 (a) the add-in writes only the user's own settings and never asks for an administrator, so it is normally null; before that it listed the five Cached Mode values the add-in wrote under `HKCU\Software\Policies`. `policyConflicts` lists the tuning values the last reconcile left alone because a policy sets them - Microsoft 365 Cloud Policy or Group Policy, an organization's or one an earlier OutlookAI wrote.
+- `needsAdministrator`: settings that Windows did not let the add-in write. Normally absent, because it
+  writes only the user's own settings and never asks for an administrator (Q145 (a)).
+- `policyConflicts`: settings left alone because a policy sets them, through Microsoft 365 Cloud Policy or
+  Group Policy; an organization's, or one an earlier OutlookAI wrote.
 
 The tuning block also carries `uiSearchBackend` — the EFFECTIVE Outlook UI search backend read from the live registry (`DisableServerAssistedSearch`, policy hive authoritative over the user hive; absent/0 = Outlook's server-assisted default). `"local"` means the Outlook search box queries the same Windows Search index the agent's `search` uses; `"server-assisted"` means UI results are server-capped and differently ranked, so what the user sees can diverge from what the agent finds — `show_search_results` then appends a strong advice note recommending the Search tuning group be re-enabled. The registry value stays deliberately user-togglable: disabling it is the sanctioned mitigation for the documented replies-stick-in-Outbox side effect of local-search mode.

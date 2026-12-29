@@ -678,9 +678,11 @@ public sealed class ThreadAnswerOrRefusalTests
     {
         SearchWorld world = TwoMailboxes(out Folder alice, out _);
         Mail asked = Member(world, alice, 1, indexed: false);
+
+        // The folder's entries are read before the search as well, for the new mails without a conversation ID.
         world.Before = (step, _) =>
         {
-            if (step == "entries")
+            if (step == "entries" && world.Times("search") == 1)
             {
                 world.Index(alice, asked);
             }
@@ -688,7 +690,7 @@ public sealed class ThreadAnswerOrRefusalTests
         using MailService service = world.Service();
 
         AssertMembers(service.Thread(null, asked.EntryId, null), 1);
-        Assert.Equal((1, 2), (world.Times("entries"), world.Times("search")));
+        Assert.Equal((2, 2), (world.Times("entries"), world.Times("search")));
     }
 
     [Fact]

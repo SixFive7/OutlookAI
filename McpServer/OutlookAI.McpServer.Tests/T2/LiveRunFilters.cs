@@ -171,7 +171,7 @@ public static class LiveRunFilters
     /// on 2026-11-17 every test that seeds a mail or makes a draft failed at its first item, and every test that
     /// only reads passed. The runner typed this filter until decision 206 (a) re-armed the grace once with
     /// Office's own OSPPREARM.EXE on 2026-11-18, after which a draft was made again and the runner went back to
-    /// <see cref="ExchangeTestAccount"/>; the next time the grace runs out (2026-12-18) a run is narrowed to this
+    /// <see cref="ExchangeTestAccount"/>; the next time the grace runs out (about 2027-01-14) a run is narrowed to this
     /// with <c>-FilterSuffix '&amp;Writes=Nothing'</c> until it is re-armed (<c>Docs/live-tier-on-the-vm.md</c>
     /// section 4.4a).
     /// </summary>

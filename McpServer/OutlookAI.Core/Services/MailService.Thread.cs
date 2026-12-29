@@ -84,7 +84,9 @@ namespace OutlookAI.Core.Services
 
             request.HeldBackAs = SameThread(conversationAskedFor, askedFor ?? referenced?.Live?.EntryId ?? id, storeId);
             conversationId ??= walk?.ConversationId;
-            ProvenSearch proven = new ProvenSearch();
+
+            // Without an ID nothing is looked for, not in the Outbox either: that Outlook did not give that folder would be untrue.
+            ProvenSearch proven = new ProvenSearch { WaitingNotRead = 0 };
             if (conversationId != null)
             {
                 try
