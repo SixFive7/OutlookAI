@@ -1473,17 +1473,18 @@ add-in's tests run: it is installed (E14). Before the baseline census the tripwi
 and that the automapped online entry of the same mailbox is neither watched nor a bystander
 (`T2/LiveMailboxIdentity.cs`). The runbook's §4.4a records what it found.
 
-**`T2/LiveOlderMailTests` measures what the repair `keep_all_mail` leads to** (2026-12-28, question 260; not yet
-run): after an account is set to keep all its mail and Outlook was restarted, does the older mail come, how long does
+**`T2/LiveOlderMailTests` measures what the repair `keep_all_mail` leads to** (question 260; on 2026-12-29 all twelve
+mails were here within three minutes of the restart, and none before it): after an account is set to keep all its mail and Outlook was restarted, does the older mail come, how long does
 that take, and what do Outlook's folder counts show meanwhile. The test account keeps no mail, so the test sends itself
 twelve mails, dates them back ten to three hundred days, has Outlook drop them from the PC by the shortest period, and
-then writes "All", as the repair does and by the same writer. It reads the server's side through the automapped second
-entry, restarts Outlook three times, and at its end puts back the period it found and removes its mails. After each step
+then writes "All", as the repair does and by the same writer. It asks the server itself what is there, because the
+automapped second entry showed none of the twelve under the shortest period while the server held them all (2026-12-29). It
+restarts Outlook three times, and at its end puts back the period it found. After each step
 every other account's offline settings are held to what they were before the first. That the mails do not come back within
-the 45 minutes it gives them is a result, "NOT SHOWN", and no failure: the product says that it can take hours. A run that is cut off can
-leave the shortest period, and its mails on the server alone, where no sweep sees them: the next run then goes from
-`-Checkpoint`, which brings the VM's profile back and downloads the mailbox anew, and the marker sweep takes them. It
-writes NOT RUN beside other tests, so select it alone:
+the 45 minutes it gives them is a result, "NOT SHOWN", and no failure: the product says that it can take hours. Mails that
+are on the server alone at the end go in the sweep that ends every run here, which deletes on the server too. A run that is
+cut off leaves them to the next run's, and can leave the shortest period: the next run then goes from `-Checkpoint`, which
+brings the VM's profile back. It writes NOT RUN beside other tests, so select it alone:
 
 ```powershell
 pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -RunTimeoutMinutes 240 -FilterSuffix '&FullyQualifiedName~LiveOlderMailTests'

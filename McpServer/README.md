@@ -695,8 +695,10 @@ time helps, the message says "Search again later." without a number of seconds.
 | `folderNotFound` | the index holds the folder's mail but nothing at its address, and has more folders below it than one statement can name | searching the mailbox, or a folder below it |
 | `tooManyToSift` | more than 5,000 entries match, and too few of them are hits | a narrower search |
 
-When the rule that left a mailbox out of Windows Search is gone, Outlook has to be restarted too, as `byHand`
-says: only when it starts does it tell Windows Search of all its mail (test guest, 2026-12-29).
+Outlook tells Windows Search of a mail once. So a mailbox that was left out of Windows Search does not come back
+when the rule that left it out is gone: not one of its 56 mails came in by itself, after Windows Search was asked for
+the whole mailbox, or in the five minutes after a restart of Outlook (indexed guest, 2026-12-29). A rebuild of the index
+brings it back, and that is what `byHand` says. After one, Outlook tells it of everything.
 
 ### The repairs: `fix_search`
 
@@ -730,7 +732,9 @@ settles the mailbox, also one whose offline period does not read. Where Outlook 
 was whole is not compared again for a day, because its next mail is on the server first. A server that gave no
 answer is left alone for five minutes, and the answer says that this was not checked.
 
-**The offline period**, where the server does not answer. When it becomes All, older mail comes in while both
+**The offline period**, where the server does not answer. When it becomes All, Outlook fetches the older mail
+once it is restarted, and not before (`T2/LiveOlderMailTests`, Exchange VM, 2026-12-29: 12 mails of 10 to 300
+days old, a third of them with 2 MB, were all here within 3 minutes of the restart). That mail comes in while both
 sides agree on what is here, so no number shows that it is missing. `AddIn/OfflinePeriodHistory` keeps notes
 in the registry for that: which Outlook ran while the period was shorter. While that Outlook runs, searches
 refuse (`outlookNotRestarted`). For three days after a check first sees another Outlook, and for the first three
@@ -746,7 +750,6 @@ same search.
 
 Open:
 
-- Whether Outlook downloads the older mail at all after `keep_all_mail` was never measured.
 - No IMAP or Outlook.com mailbox was ever searched, because no test machine has one. Windows Search may file
   one at another place than Microsoft documents (`indexedAtAnotherPlace`).
 - Outlook does not say that it downloads headers only for an IMAP account, nor while it is not connected.

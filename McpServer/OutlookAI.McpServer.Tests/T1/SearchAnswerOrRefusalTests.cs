@@ -1753,6 +1753,42 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Null(service.Search(Request()).Advice);
     }
 
+    /// <summary>
+    /// After its service was started Windows Search goes through everything for minutes and is asked for no mail meanwhile, and one with thousands of
+    /// mails waiting takes many minutes. No answer names a time that is not known.
+    /// </summary>
+    [Theory]
+    [InlineData(4, 0L, false)]
+    [InlineData(5, 1350L, false)]
+    [InlineData(5, 3L, true)]
+    public void TheTextOfANewAttachment_IsPromisedInSeconds_OnlyWhereWindowsSearchComesToItByThen(int status, long waiting, bool soon)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Put(inbox, "a mail with a document", attachments: true);
+        world.Windows = Idle();
+        (world.Windows.Status, world.Windows.Waiting) = (status, waiting);
+        using MailService service = world.Service();
+        Assert.Equal(
+            "The text inside the attachments of 1 mail that came in or changed just now was not searched. Windows Search has "
+                + (soon ? "it in about 20 seconds." : "not taken it in yet, and does not say when it will."),
+            Assert.Single(service.Search(Request()).Advice!));
+        Assert.Empty(world.ReadAgain);
+    }
+
+    /// <summary>One it passed over and cannot be asked for, because an id as long as some on Exchange makes no address, is not promised either.</summary>
+    [Fact]
+    public void ANewMailThatCannotBeAskedFor_IsPromisedInSeconds_OnlyForThoseSeconds()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Mail document = world.Put(inbox, "a mail with a document", attachments: true);
+        inbox.InOutlook[^1] = document with { EntryId = document.EntryId + "00000000" };
+        using MailService service = world.Service();
+        Assert.Contains("in about 20 seconds", Assert.Single(service.Search(Request()).Advice!), StringComparison.Ordinal);
+        world.Now += DifferenceWatch.AnnouncementTime;
+        Assert.EndsWith("Windows Search has not taken it in yet, and does not say when it will.", Assert.Single(service.Search(Request()).Advice!), StringComparison.Ordinal);
+        Assert.Empty(world.ReadAgain);
+    }
+
     [Fact]
     public void AMailThatSomethingElseAskedForRulesOut_IsNotCountedAmongThoseWhoseAttachmentWasNotSearched()
     {
