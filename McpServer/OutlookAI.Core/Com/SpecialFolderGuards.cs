@@ -165,6 +165,12 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <summary>Where the store's Deleted Items is, for a walk that leaves out what lies under it and for a delete that moves there.</summary>
+        public static OutlookComSession.DefaultFolderResolution DeletedItems(ISpecialFolderStore store, out string? entryId)
+        {
+            return ResolveEntryId(store ?? throw new ArgumentNullException(nameof(store)), SpecialFolders.OlFolderDeletedItems, out entryId);
+        }
+
         /// <summary>
         /// Whether <paramref name="folder"/> itself, or any folder above it, has the EntryID <paramref name="wantedEntryId"/> -
         /// compared by EntryID, never by name. False only when the walk came to the top of the store without meeting it: its root

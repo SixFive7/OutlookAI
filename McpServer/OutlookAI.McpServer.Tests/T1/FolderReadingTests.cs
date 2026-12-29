@@ -17,15 +17,17 @@ public sealed class FolderReadingTests
     {
         private readonly int _rows;
         private readonly int _millisecondsACall;
+        private readonly Func<string, bool> _wanted;
 
-        internal Table(int rows, int millisecondsACall)
+        internal Table(int rows, int millisecondsACall, Func<string, bool>? wanted = null)
         {
+            _wanted = wanted ?? (_ => true);
             _rows = rows;
             _millisecondsACall = millisecondsACall;
-            Reading = new FolderReading(() => At == _rows, Next);
+            Reading = new FolderReading<ComFolderRow>(() => At == _rows, Next, 250);
         }
 
-        internal FolderReading Reading { get; }
+        internal FolderReading<ComFolderRow> Reading { get; }
 
         internal int At { get; private set; }
 
@@ -34,16 +36,18 @@ public sealed class FolderReadingTests
         internal ComFolderRows Step(int skip, long mostBytes = Ample)
         {
             Clock = 0;
-            return Reading.Step(skip, mostBytes, _ => 1, () => Clock);
+            (List<ComFolderRow> rows, int? next) = Reading.Step(skip, mostBytes, _ => 1, () => Clock);
+            Assert.True(next == null || next == At);
+            return new ComFolderRows(rows, next.HasValue);
         }
 
-        private IReadOnlyList<ComFolderRow> Next(int most)
+        private (int Read, List<ComFolderRow> Rows) Next(int most)
         {
             Clock += _millisecondsACall;
             int count = Math.Min(most, _rows - At);
             Assert.NotEqual(0, count);
             At += count;
-            return Enumerable.Range(At - count, count).Select(Row).ToList();
+            return (count, Enumerable.Range(At - count, count).Select(Row).Where(row => _wanted(row.EntryId)).ToList());
         }
     }
 
@@ -103,5 +107,16 @@ public sealed class FolderReadingTests
 
         ComFolderRows beyond = new Table(rows: 300, millisecondsACall: 1).Step(400);
         Assert.Equal((0, false), (beyond.Rows.Count, beyond.More));
+    }
+    [Fact]
+    public void RowsThatAreLeftOut_CountAsPassed_AndALastRowLeftOutIsNotAskedForAgain()
+    {
+        // A contacts folder can hold other items, which its list leaves out.
+        Table table = new(rows: 600, millisecondsACall: 5_000, wanted: id => id != "249" && id != "300");
+        Assert.Equal(("0", "248", 249, true), Of(table.Step(0)));
+        Assert.Equal(250, table.At);
+        Assert.False(table.Reading.GoesOnAt(249));
+        Assert.Equal(("250", "499", 249, true), Of(table.Step(250)));
+        Assert.Equal(("500", "599", 100, false), Of(table.Step(500)));
     }
 }

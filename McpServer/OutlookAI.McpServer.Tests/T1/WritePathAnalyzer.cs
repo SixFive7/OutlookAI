@@ -68,6 +68,15 @@ internal static class WritePathAnalyzer
         // A FOLDER moved or copied (Folder.MoveTo / Folder.CopyTo) - added 2026-10-03 with the Q114
         // test-folder move helper, the first late-bound MoveTo in this assembly.
         "MoveTo", "CopyTo",
+
+        // Contacts and contact groups: the picture, the members, a MAPI property written past the object model, and
+        // what else ContactItem and DistListItem have that changes the item, writes a file, makes another item or opens
+        // a window.
+        "AddPicture", "RemovePicture", "AddMember", "AddMembers", "RemoveMember", "RemoveMembers",
+        "SetProperty", "SetProperties", "DeleteProperty", "DeleteProperties",
+        "AddBusinessCard", "AddBusinessCardLogoPicture", "ResetBusinessCard", "SaveBusinessCardImage",
+        "ShowBusinessCardEditor", "ShowCheckPhoneDialog", "ShowCheckAddressDialog", "ShowCheckFullNameDialog",
+        "ForwardAsBusinessCard", "ForwardAsVcard", "PrintOut",
     };
 
     private static readonly Assembly Tests = typeof(LiveCollections).Assembly;

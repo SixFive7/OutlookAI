@@ -17,7 +17,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// </summary>
 public sealed class SoakToolSurfaceCiTests
 {
-    /// <summary>The 26 advertised tools since question 260 added fix_search (exact - a change here is a reviewed surface decision).</summary>
+    /// <summary>The 30 advertised tools since the four for contacts beside fix_search (2026-12-28; exact - a change here is a reviewed surface decision).</summary>
     private static readonly string[] ExpectedTools =
     [
         "search", "thread", "read", "save_attachment",
@@ -27,10 +27,11 @@ public sealed class SoakToolSurfaceCiTests
         "new_draft", "reply_draft", "replyall_draft", "forward_draft",
         "update_draft", "discard_draft",
         "send", "outlook_health", "audit_log", "wait_for_result", "fix_search",
+        "list_contacts", "read_contacts", "change_contacts", "undo_contact_changes",
     ];
 
     [Fact]
-    public async Task ToolCount_IsExactlyTwentySix_WithTheExpectedRoster()
+    public async Task ToolCount_IsExactlyThirty_WithTheExpectedRoster()
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
@@ -41,7 +42,7 @@ public sealed class SoakToolSurfaceCiTests
             .ToArray();
 
         Assert.Equal(ExpectedTools.OrderBy(n => n, StringComparer.Ordinal).ToArray(), names);
-        Assert.Equal(26, names.Length);
+        Assert.Equal(30, names.Length);
     }
 
     [Fact]

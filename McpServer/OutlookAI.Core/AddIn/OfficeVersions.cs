@@ -45,9 +45,9 @@ namespace OutlookAI.Core.AddIn
     public static class OfficeVersions
     {
         /// <summary>
-        /// Office major versions this product supports, NEWEST FIRST. The order is the probe
-        /// order: the first one actually present on the machine wins, so a machine with both
-        /// 2013 and 2016 installed is treated as the newer of the two.
+        /// Office major versions this product supports, in PROBE ORDER: the first one actually
+        /// present on the machine wins. 16.0 stands first because every Outlook since 2016 is
+        /// 16.0, so a machine with both 2013 and 2016 installed is treated as the newer of the two.
         /// </summary>
         public static readonly string[] Supported = { "16.0", "17.0", "15.0" };
 
@@ -112,7 +112,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Detects the Office major version from which
         /// <c>HKCU\Software\Microsoft\Office\&lt;major&gt;\Outlook</c> key is a REAL Outlook hive
-        /// (<see cref="IsOutlookHive"/>, not merely present), newest first.
+        /// (<see cref="IsOutlookHive"/>, not merely present), in the order of <see cref="Supported"/>.
         /// Returns false when NONE of <see cref="Supported"/> is present, with
         /// <paramref name="version"/> set to <see cref="Fallback"/> - a reportable state, not an
         /// exception, because a probe that threw would take the health report down with it.

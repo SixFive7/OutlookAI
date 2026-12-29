@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Microsoft.CSharp.RuntimeBinder;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
+using OutlookAI.RemediationTools;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
@@ -14,7 +15,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// Deliberately lives in the test project - the shipped Phase-2 server has zero
 /// send/delete surface (S1). Each call runs on its own short-lived STA thread.
 /// </summary>
-public static class LiveOutlookTestMailer
+public static partial class LiveOutlookTestMailer
 {
     /// <summary>
     /// The live tier's tag without its brackets, and its one spelling (Q154): <see cref="SubjectTag"/> and
@@ -62,7 +63,8 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// Default-folder ids swept for tagged artifacts: Drafts, Inbox, Sent Items, the
-    /// OUTBOX, the SYNC ISSUES subtree, then Deleted Items LAST so the final pass
+    /// OUTBOX, the SYNC ISSUES subtree, in the hub also Contacts and then the Calendar
+    /// (<see cref="FoldersToSweep"/>), then Deleted Items LAST so the final pass
     /// purges what Delete() moved there.
     /// <para>
     /// The Sync Issues subtree (20 Sync Issues, 19 Conflicts, 21 Local Failures,
@@ -85,14 +87,14 @@ public static class LiveOutlookTestMailer
     /// cleanups pass <see cref="HubSweepFolderIdsWithArchive"/> explicitly instead.
     /// </para>
     /// </summary>
-    private static readonly int[] SweepFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 3 };
+    private static readonly int[] SweepFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 10, 9, 3 };
 
     /// <summary>
     /// Sweep set for the TINY test hub only (D39): includes the designated Archive
     /// folder (39) so archive_mail artifacts are counted and purged. Never use
     /// against business stores (their archives are huge - see SweepFolderIds).
     /// </summary>
-    public static readonly int[] HubSweepFolderIdsWithArchive = { 16, 6, 5, 39, 4, 20, 19, 21, 22, 3 };
+    public static readonly int[] HubSweepFolderIdsWithArchive = { 16, 6, 5, 39, 4, 20, 19, 21, 22, 10, 9, 3 };
 
     /// <summary>
     /// The Sync Issues subtree ids, exposed so a targeted purge can name them
@@ -330,7 +332,13 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe delete filter (S3).", nameof(uniqueMarker));
         }
 
-        int[] folders = folderIds ?? SweepFolderIds;
+        bool isHub = LiveStoreWriteGuard.Allowlist.IsHub(storeDisplayName);
+        if (isHub)
+        {
+            LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Contact, nameof(DeleteTaggedArtifacts));
+        }
+
+        IReadOnlyList<int> folders = FoldersToSweep(folderIds, isHub);
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -347,7 +355,15 @@ public static class LiveOutlookTestMailer
                 {
                     foreach (int folderId in folders)
                     {
-                        deleted += DeleteMatchingInFolder((object)ns, store, folderId, uniqueMarker);
+                        if (folderId != ContactsFolderId && folderId != CalendarFolderId)
+                        {
+                            deleted += DeleteMatchingInFolder((object)ns, store, folderId, uniqueMarker);
+                        }
+
+                        if (isHub && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
+                        {
+                            deleted += DeleteTaggedContacts((object)ns, (object)store, folderId, uniqueMarker);
+                        }
                     }
                 }
                 finally
@@ -443,7 +459,8 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Deletes ONE item by EntryID from the given store, refusing unless its subject
+    /// Deletes ONE item by EntryID from the given store, refusing unless its subject -
+    /// or for a contact another of its texts (<see cref="TagTexts"/>) -
     /// carries BOTH the tag and <paramref name="uniqueMarker"/> (the S3 double-match:
     /// created-this-run id AND tag). Delete() moves it to the store's Deleted Items;
     /// call <see cref="DeleteTaggedArtifacts"/> (or rely on the caller's final cleanup)
@@ -488,15 +505,7 @@ public static class LiveOutlookTestMailer
                     return false; // already gone
                 }
 
-                string? subject = null;
-                try
-                {
-                    subject = (string?)item.Subject;
-                }
-                catch (COMException)
-                {
-                }
-
+                string? subject = TagCarrier((object)item);
                 if (!CarriesSubjectTag(subject)
                     || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                 {
@@ -1115,7 +1124,6 @@ public static class LiveOutlookTestMailer
     /// </summary>
     public static MailboxIdentityReading ReadMailboxIdentities()
     {
-        const string RecordKey = "http://schemas.microsoft.com/mapi/proptag/0x0FFA0102";
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -1146,7 +1154,7 @@ public static class LiveOutlookTestMailer
                     bool? cached = null;
                     try { type = (int)store.ExchangeStoreType; } catch (COMException) { } catch (RuntimeBinderException) { }
                     try { cached = (bool)store.IsCachedExchange; } catch (COMException) { } catch (RuntimeBinderException) { }
-                    storeList.Add(new MailboxStoreEntry(name, type, cached, ReadHexProperty(store, RecordKey)));
+                    storeList.Add(new MailboxStoreEntry(name, type, cached, ReadHexProperty(store, StoreRecordKeyTag)));
                 }
 
                 accounts = ns.Accounts;
@@ -1167,7 +1175,7 @@ public static class LiveOutlookTestMailer
                             if (delivery != null)
                             {
                                 deliveryName = (string?)delivery.DisplayName;
-                                deliveryKey = ReadHexProperty(delivery, RecordKey);
+                                deliveryKey = ReadHexProperty(delivery, StoreRecordKeyTag);
                             }
                         }
                         catch (COMException) { }
@@ -1224,17 +1232,22 @@ public static class LiveOutlookTestMailer
     /// <summary>A binary MAPI property of a store, in upper-case hex, or null when it cannot be read.</summary>
     private static string? ReadHexProperty(dynamic store, string tag)
     {
+        return (object?)ReadProperty(store, tag) switch
+        {
+            byte[] bytes when bytes.Length > 0 => Convert.ToHexString(bytes),
+            string text when text.Length > 0 => text.ToUpperInvariant(),
+            _ => null,
+        };
+    }
+
+    /// <summary>A MAPI property of a store or a folder, or null when it has none or it cannot be read.</summary>
+    private static object? ReadProperty(dynamic owner, string tag)
+    {
         dynamic? accessor = null;
         try
         {
-            accessor = store.PropertyAccessor;
-            object? value = accessor.GetProperty(tag);
-            return value switch
-            {
-                byte[] bytes when bytes.Length > 0 => Convert.ToHexString(bytes),
-                string text when text.Length > 0 => text.ToUpperInvariant(),
-                _ => null,
-            };
+            accessor = owner.PropertyAccessor;
+            return accessor.GetProperty(tag);
         }
         catch (COMException)
         {
@@ -1261,7 +1274,8 @@ public static class LiveOutlookTestMailer
     public static int CountTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
         RequireTagFragment(subjectFragment, "sweep");
-        int[] folders = folderIds ?? SweepFolderIds;
+        bool isHub = LiveStoreWriteGuard.Allowlist.IsHub(storeDisplayName);
+        IReadOnlyList<int> folders = FoldersToSweep(folderIds, isHub);
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -1277,7 +1291,15 @@ public static class LiveOutlookTestMailer
                     ?? throw new InvalidOperationException("Store not found for artifact sweep.");
                 foreach (int folderId in folders)
                 {
-                    total += CountMatchingInFolder((object)ns, store, folderId, subjectFragment);
+                    if (folderId != ContactsFolderId && folderId != CalendarFolderId)
+                    {
+                        total += CountMatchingInFolder((object)ns, store, folderId, subjectFragment);
+                    }
+
+                    if (isHub && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
+                    {
+                        total += CountTaggedContacts((object)ns, (object)store, folderId, subjectFragment);
+                    }
                 }
 
                 return total;
@@ -1404,7 +1426,7 @@ public static class LiveOutlookTestMailer
     public static IReadOnlyList<(string Text, int Tagged)> CensusTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
         RequireTagFragment(subjectFragment, "census");
-        int[] folders = folderIds ?? SweepFolderIds;
+        IReadOnlyList<int> folders = FoldersToSweep(folderIds, LiveStoreWriteGuard.Allowlist.IsHub(storeDisplayName));
         return RunSta<IReadOnlyList<(string Text, int Tagged)>>(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -1679,7 +1701,7 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>The default folders the whole-store census and an item's whereabouts name by number: the sweep's own and Junk Email.</summary>
-    private static readonly int[] NamedDefaultFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 3, 23 };
+    private static readonly int[] NamedDefaultFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 10, 9, 3, 23 };
 
     /// <summary>
     /// THE WHOLE STORE, LOOKED AT (stream K2, question 7 (a), point 6): every folder of
@@ -1711,7 +1733,7 @@ public static class LiveOutlookTestMailer
                 root = store.GetRootFolder();
                 WholeStoreTally tally = new();
                 List<string> lines = new();
-                CensusOfSubtree(root, 0, named, subjectFragment, tally, lines);
+                CensusOfSubtree(root, 0, named, false, subjectFragment, tally, lines);
                 lines.Add("the whole store: " + tally.Folders.ToString(CultureInfo.InvariantCulture) + " folder(s), "
                     + tally.Items.ToString(CultureInfo.InvariantCulture) + " item(s), " + tally.Tagged.ToString(CultureInfo.InvariantCulture)
                     + " tagged by an ordinal look at each subject, " + tally.TaggedOutsideTheSweep.ToString(CultureInfo.InvariantCulture)
@@ -1745,7 +1767,7 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>One folder of the whole-store census, and every folder beneath it to a depth of 32.</summary>
-    private static void CensusOfSubtree(dynamic folder, int depth, Dictionary<string, int> named, string subjectFragment, WholeStoreTally tally, List<string> lines)
+    private static void CensusOfSubtree(dynamic folder, int depth, Dictionary<string, int> named, bool sweptAbove, string subjectFragment, WholeStoreTally tally, List<string> lines)
     {
         if (depth > 32)
         {
@@ -1814,7 +1836,8 @@ public static class LiveOutlookTestMailer
             tally.Tagged += tagged;
             int number = 0;
             bool isNamed = entryId != null && named.TryGetValue(entryId, out number);
-            bool swept = isNamed && Array.IndexOf(SweepFolderIds, number) >= 0;
+            bool swept = sweptAbove || (isNamed && Array.IndexOf(SweepFolderIds, number) >= 0);
+            bool sweptBeneath = sweptAbove || (isNamed && number is ContactsFolderId or CalendarFolderId);
             if (!swept)
             {
                 tally.TaggedOutsideTheSweep += tagged;
@@ -1837,7 +1860,7 @@ public static class LiveOutlookTestMailer
                 try
                 {
                     child = children[i];
-                    CensusOfSubtree(child, depth + 1, named, subjectFragment, tally, lines);
+                    CensusOfSubtree(child, depth + 1, named, sweptBeneath, subjectFragment, tally, lines);
                 }
                 catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                 {
@@ -2156,7 +2179,7 @@ public static class LiveOutlookTestMailer
                 return (LedgerItemReading.NotFound, null);
             }
 
-            string? subject = TryRead<string>(() => (string?)item.Subject);
+            string? subject = TagCarrier((object)item);
             string? parentId;
             try
             {
@@ -2193,7 +2216,7 @@ public static class LiveOutlookTestMailer
         try
         {
             item = ns.GetItemFromID(entry.EntryId, storeId);
-            string? subject = TryRead<string>(() => (string?)item.Subject);
+            string? subject = TagCarrier((object)item);
             if (!LedgerPurgePlan.CarriesTagAndARecordedMarker(subject, entry.Markers))
             {
                 throw new InvalidOperationException("Refusing the ledger purge: the item no longer carries the tag and a marker it was recorded with (S3).");
@@ -2217,7 +2240,7 @@ public static class LiveOutlookTestMailer
             }
 
             again = ns.GetItemFromID(movedEntryId, storeId);
-            string? movedSubject = TryRead<string>(() => (string?)again.Subject);
+            string? movedSubject = TagCarrier((object)again);
             if (!LedgerPurgePlan.CarriesTagAndARecordedMarker(movedSubject, entry.Markers))
             {
                 throw new InvalidOperationException("Refusing the ledger purge: the moved item does not carry the tag and a marker it was recorded with (S3).");
@@ -3388,11 +3411,12 @@ public static class LiveOutlookTestMailer
     /// <summary>
     /// READ-ONLY census for the per-store tripwire: store-relative path -&gt; what was in
     /// every MAIL folder of <paramref name="storeDisplayName"/> (mail-typed folders plus
-    /// Deleted Items, Outbox and the Sync Issues subtree, which are all mail-typed).
-    /// Calendar/Contacts/Tasks are skipped deliberately - their churn is not mail loss and
-    /// would only add false positives.
+    /// Deleted Items, Outbox and the Sync Issues subtree, which are all mail-typed), every
+    /// contacts folder and every calendar. Tasks, notes and the journal are left out: no test
+    /// and no tool writes there.
     /// <para>
-    /// Every folder is COUNTED. Folders within <paramref name="plan"/>'s budget are also
+    /// Contacts folders and calendars are listed whole (<see cref="CaptureContactsOrCalendar"/>).
+    /// Every mail folder is COUNTED. Folders within <paramref name="plan"/>'s budget are also
     /// WALKED, so the tripwire can say which items left rather than only how many: a count
     /// cannot tell a deletion from a filing, and cannot see an item removed while another
     /// arrives. The walk is a bulk <c>Folder.GetTable</c> read of four columns - EntryID,
@@ -3487,7 +3511,7 @@ public static class LiveOutlookTestMailer
             CensusStaBudget);
     }
 
-    private static void CollectMailFolderCensus(
+    internal static void CollectMailFolderCensus(
         dynamic folder,
         string parentPath,
         Dictionary<string, FolderCensus> census,
@@ -3520,20 +3544,31 @@ public static class LiveOutlookTestMailer
 
             if (depth > 0)
             {
-                bool isMail;
+                CensusFolderKind? kind;
                 try
                 {
-                    isMail = (int)folder.DefaultItemType == 0; // olMailItem
+                    kind = KindOfFolder(folder);
                 }
-                catch (Exception ex) when (ex is COMException or RuntimeBinderException)
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                 {
-                    isMail = false;
+                    if (!isVolatile && !plan.CountsOnly)
+                    {
+                        throw new InvalidOperationException(
+                            "'" + path + "' did not say what it holds, so a change to its contacts or appointments could go unseen.", ex);
+                    }
+
+                    kind = null;
                 }
 
-                if (isMail)
+                isVolatile = isVolatile || (kind == CensusFolderKind.Contacts && IsExchangesOwnContactsFolder(folder));
+                string key = (isVolatile ? StoreCountTripwire.VolatilePrefix : string.Empty) + path;
+                if (kind == CensusFolderKind.Mail)
                 {
-                    string key = (isVolatile ? StoreCountTripwire.VolatilePrefix : string.Empty) + path;
                     census[key] = CaptureFolder(folder, key, isVolatile, plan);
+                }
+                else if (kind != null)
+                {
+                    census[key] = CaptureContactsOrCalendar(folder, key, isVolatile, kind.Value, plan);
                 }
             }
 
@@ -4020,7 +4055,8 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// Moves every item of a to-be-deleted test folder (already verified all-tagged)
-    /// to the Inbox and deletes it THERE - deletions recorded on a permanent folder
+    /// to the Inbox - a contact to Contacts, an appointment to the Calendar - and deletes
+    /// it THERE - deletions recorded on a permanent folder
     /// never wedge the test folder's own sync state (see DeleteTestFolders remarks).
     /// Per-item tag re-check as the last line of defense.
     /// </summary>
@@ -4030,7 +4066,7 @@ public static class LiveOutlookTestMailer
         dynamic? items = null;
         try
         {
-            inbox = store.GetDefaultFolder(6);
+            inbox = PermanentFolderFor((object)store, (object)folder);
             items = folder.Items;
             int count = items.Count;
             for (int i = count; i >= 1; i--)
@@ -4040,16 +4076,7 @@ public static class LiveOutlookTestMailer
                 try
                 {
                     item = items[i];
-                    string? subject = null;
-                    try
-                    {
-                        subject = (string?)item.Subject;
-                    }
-                    catch (COMException)
-                    {
-                    }
-
-                    if (CarriesSubjectTag(subject))
+                    if (CarriesSubjectTag(TagCarrier((object)item)))
                     {
                         moved = item.Move(inbox);
                         moved.Delete(); // recorded on the Inbox, purged by the folder-3 sweep pass
@@ -4212,16 +4239,7 @@ public static class LiveOutlookTestMailer
                 try
                 {
                     item = items[i];
-                    string? subject = null;
-                    try
-                    {
-                        subject = (string?)item.Subject;
-                    }
-                    catch (COMException)
-                    {
-                    }
-
-                    if (!CarriesSubjectTag(subject))
+                    if (!CarriesSubjectTag(TagCarrier((object)item)))
                     {
                         throw new InvalidOperationException(
                             "Refusing to delete test folder: it contains an item without the test tag (S3).");
@@ -4239,7 +4257,7 @@ public static class LiveOutlookTestMailer
         }
     }
 
-    private static dynamic? FindStore(dynamic stores, string storeDisplayName) =>
+    internal static dynamic? FindStore(dynamic stores, string storeDisplayName) =>
         OutlookAutomation.FindStore((object)stores, storeDisplayName);
 
     /// <summary>
@@ -4354,7 +4372,9 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// A store's default folder, looked up the way the product's read-only paths look one up
-    /// (Q84): <see cref="SpecialFolders.Resolve"/>, which never creates it. This file used to ask
+    /// (Q84): <see cref="SpecialFolders.Resolve"/>, which never creates it - and Contacts and the
+    /// Calendar of a data file, which that one does not find, the way the corpus tool looks them
+    /// up (<see cref="CorpusDefaultFolders.Resolve"/>, which hands everything else to it). This file used to ask
     /// <c>Store.GetDefaultFolder</c>, which on a PST that lacks the folder MAKES it - measured on a
     /// test guest for Junk Email (23) and Archive (39) - so the census and the artifact sweeps could
     /// add a folder to a store they only meant to read, a bystander included. An Exchange store is
@@ -4380,7 +4400,7 @@ public static class LiveOutlookTestMailer
 
         ComSpecialFolderStore special = new(store, session, storeId);
         exchangeStore = SpecialFolders.IsExchangeStore(special.ExchangeStoreType);
-        return SpecialFolders.Resolve(special, olDefaultFolderId, out folder, out _);
+        return CorpusDefaultFolders.Resolve(special, olDefaultFolderId, out folder);
     }
 
     /// <summary>Content-free: names the folder id, never the store's content.</summary>
@@ -4618,7 +4638,7 @@ public static class LiveOutlookTestMailer
         return null;
     }
 
-    private static dynamic CreateOutlookApplication() => OutlookAutomation.CreateApplication();
+    internal static dynamic CreateOutlookApplication() => OutlookAutomation.CreateApplication();
 
     /// <summary>
     /// Asks Outlook to flush the Outbox and fetch waiting mail, and swallows every refusal.
@@ -5529,7 +5549,7 @@ public static class LiveOutlookTestMailer
         return result;
     }
 
-    private static void Release(object? comObject) => ComObjects.Release(comObject);
+    internal static void Release(object? comObject) => ComObjects.Release(comObject);
 }
 
 /// <summary>What Outlook's own signature engine reported (<see cref="LiveOutlookTestMailer.ReadSignatureEngine"/>).</summary>

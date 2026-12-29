@@ -37,6 +37,14 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.ComItemDetail"] = Data,
         ["OutlookAI.Core.AddIn.ComRecipientInfo"] = Data,
         ["OutlookAI.Core.Com.ComSendableDraftState"] = Data,
+        ["OutlookAI.Core.Com.ComContactFolders"] = Data,
+        ["OutlookAI.Core.Com.ComContactFolder"] = Data,
+        ["OutlookAI.Core.Com.ComNotRead"] = Data,
+        ["OutlookAI.Core.Com.ComContactRows"] = Data,
+        ["OutlookAI.Core.Com.ComContactRow"] = Data,
+        ["OutlookAI.Core.Com.ComContact"] = Data,
+        ["OutlookAI.Core.Contacts.ContactFields"] = Data,
+        ["OutlookAI.Core.Contacts.ContactField"] = Data,
         ["OutlookAI.Core.Com.ComDraftInfo"] = Data,
         ["OutlookAI.Core.Com.ComTableDateKindProbe"] = Data,
         ["OutlookAI.Core.Com.ComTableSortAttempt"] = Data,
@@ -128,6 +136,8 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.RemediationTools.CorpusPlan"] = "plans a corpus in memory; builds nothing",
         ["OutlookAI.RemediationTools.CorpusPlanOptions"] = Data,
         ["OutlookAI.RemediationTools.CorpusPlanReport"] = Data,
+        ["OutlookAI.RemediationTools.CorpusDefaultFolders"] =
+            "finds a store's default folders, Contacts and the Calendar among them, and never creates one (Q84)",
     };
 
     /// <summary>Single product members (every overload of the name) that change nothing.</summary>
@@ -165,6 +175,14 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.IOutlookSession.TryDescribeFolder"] =
             "opens one folder by its entry id (GetFolderFromID) and describes it - the store the Exchange VM's stdio gate "
             + "checks a create_folder parent against; GetFolderFromID creates nothing (Q131-Q136)",
+        ["OutlookAI.Core.Com.IOutlookSession.ListContactFolders"] = "walks the folder trees for the contacts folders and counts their items",
+        ["OutlookAI.Core.Com.OutlookComSession.ListContactFolders"] = "walks the folder trees for the contacts folders and counts their items",
+        ["OutlookAI.Core.Com.IOutlookSession.TryDescribeContactFolder"] = "opens one contacts folder by its entry id and describes it",
+        ["OutlookAI.Core.Com.OutlookComSession.TryDescribeContactFolder"] = "opens one contacts folder by its entry id and describes it",
+        ["OutlookAI.Core.Com.IOutlookSession.ReadContactRows"] = "reads one page of a contacts folder's table; no contact is opened",
+        ["OutlookAI.Core.Com.OutlookComSession.ReadContactRows"] = "reads one page of a contacts folder's table; no contact is opened",
+        ["OutlookAI.Core.Com.IOutlookSession.TryReadContact"] = "opens one contact by its entry id and reads its fields; it sets none",
+        ["OutlookAI.Core.Com.OutlookComSession.TryReadContact"] = "opens one contact by its entry id and reads its fields; it sets none",
         ["OutlookAI.Core.Services.MailService.Dispose"] = "releases the gateway's COM session",
         ["OutlookAI.Core.Services.MailService.Search"] = "the search tool: index query plus a read-only sweep",
         ["OutlookAI.Core.Services.MailService.Read"] = "the read tool: reads one item; reads UnRead and never sets it",

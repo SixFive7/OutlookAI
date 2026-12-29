@@ -720,6 +720,25 @@ public sealed class SendWaysTests
     }
 
     [Fact]
+    public void AnAuditLogThatCannotBeWritten_CostsNeitherTheHoldBackNorARefusalItsWords()
+    {
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
+        using MailService service = draft.Service();
+        AuditLog.Append("send_test");
+        using (AuditIsolation.HoldTheLog())
+        {
+            // The same call goes through next time, so an error about the log here would send the mail unwarned.
+            HeldBackException held = Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+            Assert.Contains("lies in Deleted Items", held.Message, StringComparison.Ordinal);
+            SendRefusedException refused = Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, "WRONG1"));
+            Assert.Equal("wrong_confirm_token", refused.Reason);
+        }
+
+        Assert.Equal(0, draft.SendCalls);
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords).Status);
+    }
+
+    [Fact]
     public void ThePreviewOfADraftInDeletedItems_CountsAsTheMomentToThink_SoTheUsersWordsAfterItSend()
     {
         Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };

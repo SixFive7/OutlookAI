@@ -303,7 +303,8 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Creates the non-displayed Explorer that keeps a window-less Outlook alive across
         /// an <c>Inspector.Close</c>. Returns the Explorer RCW (the SESSION owns it and must
-        /// release - never Close - it) or null when a window/Explorer already exists.
+        /// release it; the last session out closes the window, Q118 (a)) or null when a
+        /// window/Explorer already exists.
         /// </summary>
         internal static object? TryPinProcess(object applicationObject, object namespaceObject, out string? error)
         {
@@ -318,9 +319,9 @@ namespace OutlookAI.Core.Com
                 {
                     // Anything already holding Outlook open - the user's own window, or
                     // another server session's pin - makes a second one pure cost, and
-                    // D33 says we create no surface we do not need. A pin is only ever
-                    // RELEASED, never closed, on session teardown, so relying on another
-                    // session's is safe: it outlives that session.
+                    // D33 says we create no surface we do not need. Only the last session
+                    // out closes the pin (Q118 (a)), and this session is in that count, so
+                    // relying on another session's is safe: it outlives that session.
                     return null;
                 }
 

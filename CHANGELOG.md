@@ -110,6 +110,21 @@ published under the MIT License and stay under it.
   left out on the Outlook tab with the reason and the date, and "Search again" takes one back at
   once. `list_accounts` and `outlook_health` name them too (question 270).
 
+- ✨ **The AI apps can read, create, change, move and delete your contacts, and undo it for 90 days.**
+  The mail server has four new tools. `list_contacts` lists the contacts of every contacts folder of
+  every mailbox in short, filtered by words or by a phone number however it was written, and names what
+  could not be read. `read_contacts` gives every filled field of a contact, its own fields and its
+  attachments included. `change_contacts` creates, changes, moves and deletes, contact groups too, in the
+  order given, and stops at the first entry that is not done. Everything is checked before anything is
+  written. A contact that changed since it was read is not written over, one in somebody else's mailbox
+  is written only when the call names that mailbox, and a value Outlook stored in another form than asked
+  is told. A deleted contact goes to Deleted Items. Before a contact is touched it is copied whole to
+  `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days. `undo_contact_changes` puts one
+  call back from them, leaves a contact that was changed since as it is, and can itself be undone.
+  Finding doubles and merging them is for the assistant: the tools give it every value, and
+  `change_contacts` tells it to ask you before it changes what it picked by itself. `create_folder` makes
+  a contacts folder under a contacts folder, and `save_attachment` saves the picture of a contact.
+
 - ✨ **`outlook_health` says for each mailbox whether searches can find every mail.**
   A search reads the Windows index, so a mail Windows Search never indexed is not found, and nothing
   said so. Health now compares how many mails Outlook and the index hold in each folder and answers
@@ -3602,6 +3617,20 @@ published under the MIT License and stay under it.
   is that mail's own result. Read in the code, not seen with a person's mail; v3.1.0.325 has the
   same fault. The tests hold it for both tools, and for two cases that had none: a mail that moved
   while its audit line could not be written is reported as moved and the rest as not attempted.
+
+- 🐛 **A file Outlook refuses to attach is named, and never costs you the file it was to replace.**
+  Every file is checked before a draft is touched, and Outlook can still refuse one. `update_draft`
+  then removed the old file of that name all the same, so the draft had neither. The old file stays
+  now, and `attachmentsKept` names it. The four tools that make a draft left the refused file
+  unnamed: only the number of files asked for beside a shorter list of attachments gave it away.
+  They name it in `attachmentsFailed` now, as `update_draft` did, and the audit log has the number.
+  Read in the code, not seen with a person's mail; v3.1.0.325 has the same fault.
+
+- 🐛 **A refused send gives its reason also when the audit log cannot be written.**
+  `send` wrote the refusal to the audit log first, and when that line could not be written the
+  assistant got an error about the log in place of the reason: a wrong code, a draft that changed, or
+  one that was no draft any more. A refusal sends nothing, so its line may now be missing, as it could
+  already for the draft tools. A send itself still goes out only when its own line is in the log.
 
 - 🐛 **A draft tool says when its list of the draft's recipients is not complete.**
   When Outlook refuses to give one of a draft's recipients, the answer of the four tools that make a

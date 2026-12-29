@@ -1,4 +1,5 @@
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Contacts;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Services;
 
@@ -147,6 +148,107 @@ public sealed class LiveRunItemCheck
         addresses.AddRange(recipientAddresses ?? Array.Empty<string?>());
         return Recipients.RefusalForItem(addresses, operation);
     }
+
+    // ---------------------------------------------------------------- contacts
+
+    /// <summary>The fields of a contact or a contact group that may carry the tag and the marker, together in one of them.</summary>
+    private static readonly string[] ContactTexts = { "FullName", "Suffix", "CompanyName", ContactFields.GroupName, "Body" };
+
+    /// <summary>The days Outlook makes an appointment of. Whose calendar gets it is not measured, and the default mailbox here is a real one.</summary>
+    private static readonly string[] ContactDays = { "Birthday", "Anniversary" };
+
+    /// <summary>
+    /// The refusal for touching the contact <paramref name="entryId"/>, or null: it must sit in the hub, be this run's and
+    /// have no birthday or anniversary - as it is, and as <paramref name="changes"/> would leave it. A contact that does not
+    /// exist is passed, as <see cref="RefusalForItem"/> does; one that cannot be read for any other reason is refused.
+    /// </summary>
+    public string? RefusalForContactItem(
+        IOutlookSession session, string entryId, string? storeId, IReadOnlyDictionary<string, string>? changes, string operation)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ComContact? contact = session.TryReadContact(entryId, storeId, out string? error);
+        if (contact == null && storeId == null && HubStoreId(session) is { } hubStoreId)
+        {
+            contact = session.TryReadContact(entryId, hubStoreId, out error);
+        }
+
+        if (contact == null)
+        {
+            return error == "ItemNotFound"
+                ? null
+                : Refused + ": '" + operation + "' was handed a contact that could not be read (" + (error ?? "no reason given") + ").";
+        }
+
+        IReadOnlyDictionary<string, string> values = ContactValues(contact.Values, contact.Unread);
+        string? store = contact.Folder?.StoreDisplayName;
+        return RefusalForContact(store, values, operation)
+            ?? (changes == null ? null : RefusalForContact(store, AfterChange(values, changes), operation));
+    }
+
+    /// <summary>The decision over a contact's mailbox and values. Pure: T1 drives it.</summary>
+    public string? RefusalForContact(string? storeDisplayName, IReadOnlyDictionary<string, string> values, string operation)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        if (!string.Equals(storeDisplayName, HubStoreDisplayName, StringComparison.OrdinalIgnoreCase))
+        {
+            return Refused + ": '" + operation + "' would write a contact in a store that is not the hub (it is in '"
+                + (storeDisplayName ?? "(unknown)") + "'). On the Exchange VM only the test account may be written.";
+        }
+
+        if (!ContactTexts.Any(name => values.TryGetValue(name, out string? text) && CarriesTagAndMarker(LiveOutlookTestMailer.FirstLine(text))))
+        {
+            return Refused + ": '" + operation + "' would write a contact without both " + LiveOutlookTestMailer.SubjectTag
+                + " and this run's marker " + RunMarker + " in its name, its company or the first line of its notes (nothing of it is shown).";
+        }
+
+        return ContactDays.Any(name => values.TryGetValue(name, out string? day) && !string.IsNullOrEmpty(day))
+            ? Refused + ": '" + operation + "' would write a contact with a birthday or an anniversary, and Outlook may put that day in the "
+                + "calendar of the default mailbox, which is a real one here."
+            : null;
+    }
+
+    /// <summary>A contact's values by name in any case; a field Outlook did not give counts as filled with something unknown.</summary>
+    public static IReadOnlyDictionary<string, string> ContactValues(IEnumerable<KeyValuePair<string, string>> values, IEnumerable<string> unread)
+    {
+        Dictionary<string, string> all = new(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, string> value in values)
+        {
+            all[value.Key] = value.Value;
+        }
+
+        foreach (string name in unread)
+        {
+            all[name] = "(not read)";
+        }
+
+        return all;
+    }
+
+    /// <summary>
+    /// The values a change leaves a contact with, as far as the check needs them. Outlook takes a new full name apart and
+    /// puts a new part into the full name, so of the two the one that was not set is no longer counted on.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> AfterChange(
+        IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> changes)
+    {
+        Dictionary<string, string> after = new(values, StringComparer.OrdinalIgnoreCase);
+        HashSet<string> set = new(changes.Keys, StringComparer.OrdinalIgnoreCase);
+        if (set.Contains("FullName"))
+        {
+            after.Remove("Suffix");
+        }
+        else if (set.Overlaps(new[] { "Title", "FirstName", "MiddleName", "LastName", "Suffix" }))
+        {
+            after.Remove("FullName");
+        }
+
+        foreach (KeyValuePair<string, string> change in changes)
+        {
+            after[change.Key] = change.Value;
+        }
+
+        return after;
+    }
 }
 
 /// <summary>
@@ -154,7 +256,8 @@ public sealed class LiveRunItemCheck
 /// account checked first (2026-10-08): a draft must be addressed to the hub and nobody else, carry the tag
 /// and the run's marker, and come from the hub's account; a reply or a reply-all only to this run's own
 /// hub-to-hub mail; an update, a discard, a move or a display only of this run's own items; a send only of
-/// a draft whose every recipient - read off the draft itself, the moment before - is the hub. Every read
+/// a draft whose every recipient - read off the draft itself, the moment before - is the hub; a contact is
+/// written only in the hub, with the tag and the marker and without a birthday or an anniversary. Every read
 /// passes straight through. A refusal throws <see cref="InvalidOperationException"/> before the write.
 /// <para>
 /// Installed by <see cref="LiveMailServices"/>, the one place the live fixtures get their
@@ -191,6 +294,27 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         Refuse(_check.RefusalForItem(_inner, entryIdHex, storeId, operation, addressesMail));
     }
 
+    /// <summary>
+    /// Refuses unless the folder is the hub's: it is opened (read-only) first, and its store must be the hub - by its
+    /// display name, as every other hub check here is made.
+    /// </summary>
+    private void RefuseFolderOutsideTheHub(string folderEntryId, string rule)
+    {
+        ComFolderDetail? folder = _inner.TryDescribeFolder(folderEntryId, out string? describeError);
+        if (folder == null || !string.Equals(folder.StoreDisplayName, _check.HubStoreDisplayName, StringComparison.OrdinalIgnoreCase))
+        {
+            Refuse(LiveRunItemCheck.Refused + ": " + rule + " "
+                + (folder == null ? "could not be opened (" + (describeError ?? "no error") + ")" : "is in '" + folder.StoreDisplayName + "'") + ".");
+        }
+    }
+
+    private void RefuseContact(string entryIdHex, string? storeId, IReadOnlyDictionary<string, string>? changes, string operation)
+    {
+        Refuse(_check.RefusalForContactItem(_inner, entryIdHex, storeId, changes, operation));
+    }
+
+    private const string ContactFolderRule = "a contact may be written only in the hub, and the folder";
+
     // ---------------------------------------------------------------- reads: straight through
 
     /// <inheritdoc/>
@@ -211,15 +335,7 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     /// <inheritdoc/>
     public ComFolderDetail? TryCreateFolder(string parentFolderEntryId, string name, out string? error)
     {
-        // A folder is made in the hub and nowhere else: the parent is opened (read-only) first, and its
-        // store must be the hub - by its display name, as every other hub check here is made.
-        ComFolderDetail? parent = _inner.TryDescribeFolder(parentFolderEntryId, out string? describeError);
-        if (parent == null || !string.Equals(parent.StoreDisplayName, _check.HubStoreDisplayName, StringComparison.OrdinalIgnoreCase))
-        {
-            Refuse(LiveRunItemCheck.Refused + ": create_folder may make a folder only in the hub, and the parent "
-                + (parent == null ? "could not be opened (" + (describeError ?? "no error") + ")" : "is in '" + parent.StoreDisplayName + "'") + ".");
-        }
-
+        RefuseFolderOutsideTheHub(parentFolderEntryId, "create_folder may make a folder only in the hub, and the parent");
         return _inner.TryCreateFolder(parentFolderEntryId, name, out error);
     }
 
@@ -316,7 +432,67 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         string folderEntryId, string storeEntryId, string storeName, string? folderPath, IReadOnlyList<string> entryIds)
         => _inner.ReadDrafts(folderEntryId, storeEntryId, storeName, folderPath, entryIds);
 
+    /// <inheritdoc/>
+    public ComContactFolders ListContactFolders(string? storeEntryId) => _inner.ListContactFolders(storeEntryId);
+
+    /// <inheritdoc/>
+    public ComContactFolder? TryDescribeContactFolder(string folderEntryId, out string? error)
+        => _inner.TryDescribeContactFolder(folderEntryId, out error);
+
+    /// <inheritdoc/>
+    public ComContactRows ReadContactRows(string folderEntryId, string? storeEntryId, int skipRows)
+        => _inner.ReadContactRows(folderEntryId, storeEntryId, skipRows);
+
+    /// <inheritdoc/>
+    public ComContact? TryReadContact(string entryIdHex, string? storeId, out string? error)
+        => _inner.TryReadContact(entryIdHex, storeId, out error);
+
     // ---------------------------------------------------------------- writes: checked first
+
+    /// <inheritdoc/>
+    public ComContactCopy? TryCopyContact(string entryIdHex, string? storeId, string directory, string name, out string? error)
+    {
+        RefuseContact(entryIdHex, storeId, null, "copy a contact");
+        return _inner.TryCopyContact(entryIdHex, storeId, directory, name, out error);
+    }
+
+    /// <inheritdoc/>
+    public ComContact? TryCreateContact(string folderEntryId, IReadOnlyDictionary<string, string> values, out string? savedEntryId, out string? error)
+    {
+        RefuseFolderOutsideTheHub(folderEntryId, ContactFolderRule);
+        Refuse(_check.RefusalForContact(
+            _check.HubStoreDisplayName, LiveRunItemCheck.ContactValues(values, Array.Empty<string>()), "create a contact"));
+        return _inner.TryCreateContact(folderEntryId, values, out savedEntryId, out error);
+    }
+
+    /// <inheritdoc/>
+    public ComContact? TryChangeContact(
+        string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, IReadOnlyDictionary<string, string> values, out string? error)
+    {
+        RefuseContact(entryIdHex, storeId, values, "change a contact");
+        return _inner.TryChangeContact(entryIdHex, storeId, expectedModifiedUtc, values, out error);
+    }
+
+    /// <inheritdoc/>
+    public ComContact? TryMoveContact(
+        string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? error)
+    {
+        RefuseContact(entryIdHex, storeId, null, "move a contact");
+        if (targetFolderEntryId != null)
+        {
+            RefuseFolderOutsideTheHub(targetFolderEntryId, ContactFolderRule);
+        }
+
+        return _inner.TryMoveContact(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out error);
+    }
+
+    /// <inheritdoc/>
+    public ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? error)
+    {
+        // The file is a copy this session made, and it copies this run's own contacts alone.
+        RefuseFolderOutsideTheHub(folderEntryId, ContactFolderRule);
+        return _inner.TryRestoreContact(messageFile, folderEntryId, out error);
+    }
 
     /// <inheritdoc/>
     public ComOpenResult? TryDisplayItem(string entryIdHex, string? storeId, out string? error)

@@ -73,7 +73,9 @@ Design rules, binding:
 
 ## Tools
 
-L1 search: `search` (finds every mail or refuses), `fix_search` (the repairs a refusal names, only after the user's yes), `thread`, `list_accounts`, `list_folders`, `find_folder`, `list_signatures`, `manage_signature` · L2 read: `read` (body windows page via `body_offset`), `save_attachment` · L2.5 organize: `create_folder`, `move_mail`, `archive_mail` (same-store, audited, reversible) · L3 show-me: `open_in_outlook`, `goto_folder`, `show_search_results` · L4 drafts: `new_draft`, `reply_draft`, `replyall_draft`, `forward_draft`, `update_draft` (each with optional `signature`, `cc`, `bcc`, `importance`, `request_read_receipt`, `attachments`; the three derived ones also take a `subject` override, and `update_draft` takes `subject`, `to` and `remove_attachments` too), `discard_draft` (only an `id`) · L5: `send` (a preview and its code, or one call on the user's own words) · diagnostics: `outlook_health`, `audit_log` (read-only, reads back the audit log) · slow calls: `wait_for_result` (26 tools total).
+L1 search: `search` (finds every mail or refuses), `fix_search` (the repairs a refusal names, only after the user's yes), `thread`, `list_accounts`, `list_folders`, `find_folder`, `list_signatures`, `manage_signature` · L2 read: `read` (body windows page via `body_offset`), `save_attachment` · L2.5 organize: `create_folder`, `move_mail`, `archive_mail` (same-store, audited, reversible) · L3 show-me: `open_in_outlook`, `goto_folder`, `show_search_results` · L4 drafts: `new_draft`, `reply_draft`, `replyall_draft`, `forward_draft`, `update_draft` (each with optional `signature`, `cc`, `bcc`, `importance`, `request_read_receipt`, `attachments`; the three derived ones also take a `subject` override, and `update_draft` takes `subject`, `to` and `remove_attachments` too), `discard_draft` (only an `id`) · L5: `send` (a preview and its code, or one call on the user's own words) · diagnostics: `outlook_health`, `audit_log` (read-only, reads back the audit log) · slow calls: `wait_for_result` · contacts: `list_contacts`, `read_contacts`, `change_contacts`, `undo_contact_changes` (30 tools total).
+
+**The four tools for contacts read and write, and nothing more** (2026-12-28): they find no doubles, merge nothing and rank nothing, because the assistant has every value and does that better. A field has the name of Outlook's own property, from one list (`Core/Contacts/ContactFields.cs`) that serves the listing, the reading, the writing, the check of what is asked and the undo. `change_contacts` checks the whole call first and refuses it with every fault named; then each entry is copied, noted, written and noted again (`MailService.ContactChanges.cs`), and the first that is not done ends the run. The `mark` of a contact is the moment of its last change: a write gives it back, and is refused when it is no longer the same. Copies and journal are in `%LOCALAPPDATA%\OutlookAI\contacts\<run>` (`ContactCopies`, `ContactJournal`) and go after 90 days, when the server starts and when a run starts. `undo_contact_changes` puts a run back from its journal through the same steps, so an undo is a run too. A run that was cut off is undone as far as its journal tells: a line before a write without one after it means that nobody knows, and then the contact itself is looked at. The audit log has a line per write with ids, folders and the names of the fields, never a value.
 
 **Every tool answers within 45 seconds, however long its work takes** (questions 265 (a) and 269, 2026-12-28; `Tools/RunningCalls.cs`). What an AI app meets is the contract with BrowserAI below, "When a call takes long, and when a call is held back"; this is how OutlookAI does it. DeepSeek Harness gives up on a call after 60 s, Codex after 300 s, and then the answer is lost while the work goes on. A call that is not done after 45 s answers `{"status":"still_running","call":"<32 hex characters>","tool":...,"runningSeconds":45,"advice":...}`, an ordinary result; its work goes on, and `wait_for_result(call)` gives the tool's own result as soon as it is there, errors included, or `still_running` again after another 45 s. It is one call-tool filter around every tool (`ServerHost`), so a new tool needs nothing for it but, when it only reads, a place in `RunningCalls.Reads`; the budgets below bound the work, not the answer.
 
@@ -315,11 +317,9 @@ guest 2026-11-18, `Docs/live-tier-on-the-vm.md` section 4.11):
   an ordinary file and pass, the second not when the name ends in a dot or a space.
 
 **A file that passes all this and that Outlook then refuses** does not undo the draft: that is saved
-by then, with its text and signature, the other files still go on, and the call succeeds.
-`update_draft` names the file in `attachmentsFailed`; its other changes stand, so a file that was to
-be replaced is gone. The four tools that make a draft name nothing. There only
-`attachmentsRequested` against the list in `attachments` shows it, and that list, read from the
-saved draft, also holds a signature's pictures and the files of a forwarded mail.
+by then, with its text and signature, the other files still go on, and the call succeeds. All five
+tools name the file in `attachmentsFailed`. A file it was to replace stays on the draft, and
+`update_draft` names that in `attachmentsKept` (`ApplyAttachments`).
 
 **The confirm code of `send` covers the files too** (`SendContentHash`), by name and size, and the
 HTML, because a link can be pointed elsewhere without a change in the plain text.
@@ -802,7 +802,8 @@ A comment that says "Phase-2 fact 9" or the like counts by an old plan that is n
     something does the same. `send` goes further: it writes `send_started` before it asks Outlook, and
     without that line sends nothing. Right before it sends, it hashes the draft again on the COM thread
     and refuses when it changed. Best effort are only the lines about nothing that changed (a refused draft
-    call, a repeated `send`, `open_in_outlook`) and those about an outcome that is already unknown.
+    call, a refused, held-back or repeated `send`, `open_in_outlook`) and those about an outcome that is
+    already unknown.
     [The audit log](#the-audit-log) has how a line is written; the remark on `MailService.Send` how a send
     is approved and what protects it, and `SendHistory` what a repeated call reads in the log (Q257).
 12. **Deleted items keep index rows** (with `IncludeDeletedItems=1`) — live samplers must exclude the test tag; agents should expect the occasional just-deleted hit to fail location with a re-run-search error.
