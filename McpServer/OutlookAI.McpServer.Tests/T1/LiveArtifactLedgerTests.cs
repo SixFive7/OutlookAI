@@ -89,6 +89,22 @@ public sealed class LiveArtifactLedgerTests
         Assert.Equal(LedgerAction.Refuse, LedgerPurgePlan.Decide(reading == LedgerItemReading.NotFound ? LedgerItemReading.Elsewhere : reading, "untagged " + Marker, new[] { Marker }, mayDelete: true, mayMove: false));
     }
 
+    [Theory]
+    [InlineData("IPM.Contact", true)]
+    [InlineData("IPM.DistList", true)]
+    [InlineData("ipm.appointment", true)]
+    [InlineData("IPM.Note", false)]
+    [InlineData(null, false)]
+    public void WhereAStoreTakesContactsButNoMove_OnlyAContactOrAnAppointmentIsMoved(string? messageClass, bool moved)
+    {
+        StoreWriteAllowlist guest = new(Hub, new[] { "identity@vm.invalid", "Corpus A" }, null, new[] { "Corpus A" }, contactsInIdentityStores: true);
+
+        Assert.Equal(moved, LedgerPurgePlan.MayMove(guest, "identity@vm.invalid", messageClass));
+        Assert.True(LedgerPurgePlan.MayMove(guest, Hub, messageClass));
+        Assert.False(LedgerPurgePlan.MayMove(guest, "Corpus A", messageClass));
+        Assert.False(LedgerPurgePlan.MayMove(new StoreWriteAllowlist(Hub, new[] { "identity@vm.invalid" }), "identity@vm.invalid", messageClass));
+    }
+
     [Fact]
     public void TheLine_CountsWhatWasLeftForWantOfAMove_AndTheRefusalSaysSo()
     {
@@ -345,6 +361,12 @@ public sealed class LiveArtifactLedgerTests
             sweep.IndexOf("if (mayMove)", StringComparison.Ordinal) >= 0
                 && sweep.IndexOf("if (mayMove)", StringComparison.Ordinal) < sweep.IndexOf("StoreWriteKind.Move, nameof(SweepLedgerEntries)", StringComparison.Ordinal),
             "the ledger purge asks the guard for a move in a store the allowlist grants none");
+
+        // Which items that covers is decided by what each one is, for a contact may be moved where a mail may not.
+        Assert.Contains(
+            "LedgerPurgePlan.MayMove(LiveStoreWriteGuard.Allowlist, storeDisplayName, messageClass)",
+            SourceText.CodeOnly(SourceText.MemberBody(lines, "private static void SweepLedgerChunk(", "    ", "LiveOutlookTestMailer.cs")),
+            StringComparison.Ordinal);
 
         // A store with nothing recorded is left before the guard is asked for a write the sweep will not make.
         int empty = sweep.IndexOf("if (entries.Count == 0)", StringComparison.Ordinal);

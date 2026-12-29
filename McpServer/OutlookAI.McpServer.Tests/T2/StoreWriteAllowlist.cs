@@ -15,10 +15,16 @@ public enum StoreWriteKind
     /// <summary>Moving an item within that store.</summary>
     Move = 3,
 
-    /// <summary>Creating or removing a folder in that store.</summary>
+    /// <summary>
+    /// Creating or removing a folder in that store. The guard is not told the folder's name: whoever makes or removes one
+    /// checks that it carries <see cref="LiveOutlookTestMailer.TestFolderNamePrefix"/>.
+    /// </summary>
     Folder = 4,
 
-    /// <summary>Creating, changing, moving or deleting a contact, a contact group or the appointment of a birthday: the hub alone.</summary>
+    /// <summary>
+    /// Creating, changing, moving or deleting a contact, a contact group or the appointment of a birthday: in the hub, and in
+    /// the identity stores of a data-file guest.
+    /// </summary>
     Contact = 5,
 }
 
@@ -40,7 +46,9 @@ public enum StoreWriteKind
 /// <item><b>identity-draft stores</b> - the other configured primary accounts, granted ONLY
 /// so the identity tests can create one tagged, never-displayed draft each and clean it
 /// up: <see cref="StoreWriteKind.Draft"/> and <see cref="StoreWriteKind.Delete"/> only, no
-/// send, no move, no folder work.</item>
+/// send, no move, no folder work. On the two offline guests, whose mailboxes are made-up data
+/// files, also <see cref="StoreWriteKind.Contact"/> and <see cref="StoreWriteKind.Folder"/>, for
+/// contacts and a contacts folder of a test's own (question 291, waiting for the owner's answer).</item>
 /// <item><b>everything else</b> - delegate/shared mailboxes and any store not in the
 /// settings: nothing, ever.</item>
 /// </list>
@@ -65,6 +73,7 @@ public sealed class StoreWriteAllowlist
     private readonly HashSet<string> _identityDraftStores;
     private readonly HashSet<string> _bystanders;
     private readonly HashSet<string> _denied;
+    private readonly bool _contactsInIdentityStores;
 
     /// <summary>
     /// Why every write is refused, or null on a machine that may write. Set only by
@@ -91,13 +100,19 @@ public sealed class StoreWriteAllowlist
     /// that one has no legitimate shape.
     /// </para>
     /// </param>
+    /// <param name="contactsInIdentityStores">
+    /// Whether the identity-draft stores take contacts and a test's own folder too: a data-file guest alone, where
+    /// <see cref="LiveStoreWriteGuard.Build"/> says so.
+    /// </param>
     public StoreWriteAllowlist(
         string hubStoreDisplayName,
         IEnumerable<string>? identityDraftStores = null,
         IEnumerable<string>? knownReadOnlyStores = null,
-        IEnumerable<string>? bystanderStores = null)
+        IEnumerable<string>? bystanderStores = null,
+        bool contactsInIdentityStores = false)
         : this(hubStoreDisplayName, identityDraftStores, knownReadOnlyStores, bystanderStores, everyWriteRefusedBecause: null)
     {
+        _contactsInIdentityStores = contactsInIdentityStores;
     }
 
     private StoreWriteAllowlist(
@@ -171,7 +186,7 @@ public sealed class StoreWriteAllowlist
     /// <summary>The designated test mailbox.</summary>
     public string HubStoreDisplayName { get; }
 
-    /// <summary>Stores granted draft+delete only.</summary>
+    /// <summary>Stores granted draft+delete, and on a data-file guest contacts and a test's own folder.</summary>
     public IReadOnlyCollection<string> IdentityDraftStores => _identityDraftStores;
 
     /// <summary>Stores declared watched-and-never-written. Denied every kind of write.</summary>
@@ -270,7 +285,18 @@ public sealed class StoreWriteAllowlist
             return false;
         }
 
-        return kind is StoreWriteKind.Draft or StoreWriteKind.Delete;
+        return kind is StoreWriteKind.Draft or StoreWriteKind.Delete
+            || (_contactsInIdentityStores && kind is StoreWriteKind.Contact or StoreWriteKind.Folder);
+    }
+
+    /// <summary>
+    /// Whether the run's own contacts may stand in this store: the hub, and any store granted
+    /// <see cref="StoreWriteKind.Contact"/>. The sweep takes contacts and calendars there, and the count guard leaves a
+    /// change in them to the sweep.
+    /// </summary>
+    public bool HoldsTestContacts(string? storeDisplayName)
+    {
+        return IsHub(storeDisplayName) || IsAllowed(storeDisplayName, StoreWriteKind.Contact);
     }
 
     /// <summary>Throws unless <paramref name="kind"/> is permitted; returns the store name so call sites read as one expression.</summary>
@@ -303,8 +329,8 @@ public sealed class StoreWriteAllowlist
             : _denied.Contains(target)
                 ? "that store is a delegate/shared mailbox and is READ-ONLY for tests"
                 : _identityDraftStores.Contains(target)
-                    ? "that store is granted draft+delete only (identity tests), not "
-                        + kind.ToString().ToLowerInvariant()
+                    ? "that store is granted " + (_contactsInIdentityStores ? "draft+delete+contact+folder" : "draft+delete")
+                        + " only (identity tests), not " + kind.ToString().ToLowerInvariant()
                     : "only the designated test mailbox may be written to";
 
         return "REFUSING '" + operation + "' (" + kind.ToString().ToLowerInvariant() + ") on store '" + target

@@ -199,7 +199,7 @@ public static class LedgerPurgePlan
     /// <param name="subject">Its subject as Outlook read it.</param>
     /// <param name="markers">The markers it was recorded with.</param>
     /// <param name="mayDelete">Whether the sweep may delete from its store (<see cref="ArtifactSweepStep.MayDelete"/>).</param>
-    /// <param name="mayMove">Whether the write allowlist grants a move in its store too; the identity tests' store is granted deletes alone.</param>
+    /// <param name="mayMove">Whether the write allowlist grants moving it too (<see cref="MayMove"/>); a mail in the identity tests' store may not be moved.</param>
     public static LedgerAction Decide(LedgerItemReading reading, string? subject, IReadOnlyList<string> markers, bool mayDelete, bool mayMove = true)
     {
         ArgumentNullException.ThrowIfNull(markers);
@@ -224,6 +224,17 @@ public static class LedgerPurgePlan
         }
 
         return mayMove ? LedgerAction.MoveThenDelete : LedgerAction.LeaveForWantOfAMove;
+    }
+
+    /// <summary>
+    /// Whether the write allowlist grants moving an item of <paramref name="messageClass"/> to its store's Deleted Items: any
+    /// item where it grants moves, and a contact, a contact group or an appointment where it grants contacts.
+    /// </summary>
+    public static bool MayMove(StoreWriteAllowlist allowlist, string store, string? messageClass)
+    {
+        ArgumentNullException.ThrowIfNull(allowlist);
+        return allowlist.IsAllowed(store, StoreWriteKind.Move)
+            || (LiveOutlookTestMailer.IsContactOrAppointment(messageClass) && allowlist.IsAllowed(store, StoreWriteKind.Contact));
     }
 
     /// <summary>

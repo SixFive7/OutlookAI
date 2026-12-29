@@ -13,6 +13,10 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// runbook has the bystander listed among the primary accounts and would otherwise be
 /// declaring something the allowlist ignores.
 /// </para>
+/// <para>
+/// Contacts in the identity stores are granted to <see cref="LiveMachineProfile.Portable"/> alone, the
+/// profile of the two offline guests, whose mailboxes are made-up data files.
+/// </para>
 /// </summary>
 public static class LiveStoreWriteGuard
 {
@@ -70,7 +74,8 @@ public static class LiveStoreWriteGuard
             settings.TestHubStoreDisplayName,
             settings.ExpectedStoreDisplayNames,
             settings.ExpectedDelegateStoreDisplayNames,
-            settings.BystanderStoreDisplayNames);
+            settings.BystanderStoreDisplayNames,
+            contactsInIdentityStores: settings.MachineProfile == LiveMachineProfile.Portable);
     }
 
     /// <summary>Throws unless the write is permitted; returns the store name.</summary>

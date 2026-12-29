@@ -104,6 +104,24 @@ public sealed class TripwireBystanderStoreTests
         Assert.Single(allowlist.Bystanders);
     }
 
+    [Fact]
+    public void ThePlansForTheIdentityMailbox_OnADataFileGuestAlone_CoverItsContactsAndItsTestFolders()
+    {
+        LiveTestSettings settings = VmSettings();
+        Assert.Equal(new[] { Identity }, LiveStoreCountTripwire.TestContactStores(settings));
+        Assert.Equal(
+            new[] { Hub, Identity },
+            ArtifactSweepPolicy.Assess(settings).Steps.Where(s => s.MayRemoveFolders).Select(s => s.Store));
+
+        settings.MachineProfile = LiveMachineProfile.ExchangeTestAccount;
+        Assert.Empty(LiveStoreCountTripwire.TestContactStores(settings));
+        Assert.Equal(new[] { Hub }, ArtifactSweepPolicy.Assess(settings).Steps.Where(s => s.MayRemoveFolders).Select(s => s.Store));
+
+        settings.MachineProfile = LiveMachineProfile.Production;
+        Assert.Empty(LiveStoreCountTripwire.TestContactStores(settings));
+        Assert.DoesNotContain(ArtifactSweepPolicy.Assess(settings).Steps, s => s.MayRemoveFolders);
+    }
+
     // ------------------------------------------- which stores the identity tests may draft in
 
     [Fact]

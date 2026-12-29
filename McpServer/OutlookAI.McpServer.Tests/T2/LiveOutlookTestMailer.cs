@@ -325,13 +325,13 @@ public static partial class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe delete filter (S3).", nameof(uniqueMarker));
         }
 
-        bool isHub = LiveStoreWriteGuard.Allowlist.IsHub(storeDisplayName);
-        if (isHub)
+        bool withContacts = LiveStoreWriteGuard.Allowlist.HoldsTestContacts(storeDisplayName);
+        if (withContacts)
         {
             LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Contact, nameof(DeleteTaggedArtifacts));
         }
 
-        IReadOnlyList<int> folders = FoldersToSweep(folderIds, isHub);
+        IReadOnlyList<int> folders = FoldersToSweep(folderIds, withContacts);
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -353,7 +353,7 @@ public static partial class LiveOutlookTestMailer
                             deleted += DeleteMatchingInFolder((object)ns, store, folderId, uniqueMarker);
                         }
 
-                        if (isHub && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
+                        if (withContacts && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
                         {
                             deleted += DeleteTaggedContacts((object)ns, (object)store, folderId, uniqueMarker);
                         }
@@ -1242,8 +1242,8 @@ public static partial class LiveOutlookTestMailer
     public static int CountTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
         RequireTagFragment(subjectFragment, "sweep");
-        bool isHub = LiveStoreWriteGuard.Allowlist.IsHub(storeDisplayName);
-        IReadOnlyList<int> folders = FoldersToSweep(folderIds, isHub);
+        bool withContacts = LiveStoreWriteGuard.Allowlist.HoldsTestContacts(storeDisplayName);
+        IReadOnlyList<int> folders = FoldersToSweep(folderIds, withContacts);
         return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -1264,7 +1264,7 @@ public static partial class LiveOutlookTestMailer
                         total += CountMatchingInFolder((object)ns, store, folderId, subjectFragment);
                     }
 
-                    if (isHub && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
+                    if (withContacts && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
                     {
                         total += CountTaggedContacts((object)ns, (object)store, folderId, subjectFragment);
                     }
@@ -1394,7 +1394,7 @@ public static partial class LiveOutlookTestMailer
     public static IReadOnlyList<(string Text, int Tagged)> CensusTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
         RequireTagFragment(subjectFragment, "census");
-        IReadOnlyList<int> folders = FoldersToSweep(folderIds, LiveStoreWriteGuard.Allowlist.IsHub(storeDisplayName));
+        IReadOnlyList<int> folders = FoldersToSweep(folderIds, LiveStoreWriteGuard.Allowlist.HoldsTestContacts(storeDisplayName));
         return RunSta<IReadOnlyList<(string Text, int Tagged)>>(() =>
         {
             dynamic app = CreateOutlookApplication();
@@ -1885,14 +1885,20 @@ public static partial class LiveOutlookTestMailer
             return new LedgerSweepTally(storeDisplayName, mayDelete, stage);
         }
 
-        // A move is asked of the guard only where the allowlist grants one: the identity tests' store is granted drafts and
-        // deletes alone, and an item found outside its Deleted Items is left there and counted (LedgerAction.LeaveForWantOfAMove).
+        // A move is asked of the guard only where the allowlist grants one: the identity tests' store is granted none of mail,
+        // and a mail found outside its Deleted Items is left there and counted (LedgerAction.LeaveForWantOfAMove). A contact is
+        // moved under the grant for contacts (LedgerPurgePlan.MayMove).
         bool mayMove = mayDelete && LiveStoreWriteGuard.Allowlist.IsAllowed(storeDisplayName, StoreWriteKind.Move);
         if (mayDelete)
         {
             if (mayMove)
             {
                 LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(SweepLedgerEntries));
+            }
+
+            if (LiveStoreWriteGuard.Allowlist.IsAllowed(storeDisplayName, StoreWriteKind.Contact))
+            {
+                LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Contact, nameof(SweepLedgerEntries));
             }
 
             LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(SweepLedgerEntries));
@@ -1904,7 +1910,7 @@ public static partial class LiveOutlookTestMailer
             List<LedgerEntry> chunk = entries.Skip(start).Take(LedgerChunk).ToList();
             RunSta<object?>(() =>
             {
-                SweepLedgerChunk(storeDisplayName, chunk, mayDelete, mayMove, tally);
+                SweepLedgerChunk(storeDisplayName, chunk, mayDelete, tally);
                 return null;
             });
         }
@@ -1913,7 +1919,7 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary><see cref="SweepLedgerEntries"/> for one chunk, through one session.</summary>
-    private static void SweepLedgerChunk(string storeDisplayName, IReadOnlyList<LedgerEntry> chunk, bool mayDelete, bool mayMove, LedgerSweepTally tally)
+    private static void SweepLedgerChunk(string storeDisplayName, IReadOnlyList<LedgerEntry> chunk, bool mayDelete, LedgerSweepTally tally)
     {
         dynamic app = CreateOutlookApplication();
         dynamic? ns = null;
@@ -1938,14 +1944,15 @@ public static partial class LiveOutlookTestMailer
             foreach (LedgerEntry entry in chunk)
             {
                 tally.LookedUp++;
-                (LedgerItemReading reading, string? subject) = ReadLedgerItem((object)ns, storeId, entry.EntryId, deletedItemsId);
+                (LedgerItemReading reading, string? subject, string? messageClass) = ReadLedgerItem((object)ns, storeId, entry.EntryId, deletedItemsId);
                 if (reading == LedgerItemReading.NotFound)
                 {
                     continue;
                 }
 
                 tally.Found++;
-                LedgerAction action = LedgerPurgePlan.Decide(reading, subject, entry.Markers, mayDelete, mayMove);
+                LedgerAction action = LedgerPurgePlan.Decide(
+                    reading, subject, entry.Markers, mayDelete, LedgerPurgePlan.MayMove(LiveStoreWriteGuard.Allowlist, storeDisplayName, messageClass));
                 string? movedEntryId = null;
                 if (action == LedgerAction.Refuse)
                 {
@@ -1997,8 +2004,8 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    /// <summary>Where one ledger item is: not found by its EntryID, in Deleted Items, or elsewhere; and its subject. Read-only.</summary>
-    private static (LedgerItemReading Reading, string? Subject) ReadLedgerItem(object session, string storeId, string entryId, string? deletedItemsId)
+    /// <summary>Where one ledger item is: not found by its EntryID, in Deleted Items, or elsewhere; its subject and its message class. Read-only.</summary>
+    private static (LedgerItemReading Reading, string? Subject, string? MessageClass) ReadLedgerItem(object session, string storeId, string entryId, string? deletedItemsId)
     {
         dynamic ns = session;
         dynamic? item = null;
@@ -2011,10 +2018,11 @@ public static partial class LiveOutlookTestMailer
             }
             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
             {
-                return (LedgerItemReading.NotFound, null);
+                return (LedgerItemReading.NotFound, null, null);
             }
 
             string? subject = TagCarrier((object)item);
+            string? messageClass = TryRead<string>(() => (string?)item.MessageClass);
             string? parentId;
             try
             {
@@ -2026,7 +2034,7 @@ public static partial class LiveOutlookTestMailer
                 parentId = null;
             }
 
-            return (SameEntryId(parentId, deletedItemsId) ? LedgerItemReading.InDeletedItems : LedgerItemReading.Elsewhere, subject);
+            return (SameEntryId(parentId, deletedItemsId) ? LedgerItemReading.InDeletedItems : LedgerItemReading.Elsewhere, subject, messageClass);
         }
         finally
         {

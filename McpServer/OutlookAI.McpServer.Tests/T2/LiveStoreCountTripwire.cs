@@ -48,6 +48,7 @@ public static class LiveStoreCountTripwire
     private static Dictionary<string, IReadOnlyDictionary<string, FolderCensus>>? _baseline;
     private static string? _hub;
     private static IReadOnlyList<string> _lazyHierarchyStores = Array.Empty<string>();
+    private static IReadOnlyList<string> _testContactStores = Array.Empty<string>();
     private static bool _verified;
 
     /// <summary>
@@ -97,6 +98,16 @@ public static class LiveStoreCountTripwire
     {
         ArgumentNullException.ThrowIfNull(settings);
         return settings.RefusesEveryWrite ? string.Empty : settings.TestHubStoreDisplayName;
+    }
+
+    /// <summary>
+    /// The watched stores besides the hub in which a test may write contacts (<see cref="StoreWriteAllowlist.HoldsTestContacts"/>):
+    /// the census exempts their contacts and calendars as it does the hub's, and nothing else of them.
+    /// </summary>
+    public static IReadOnlyList<string> TestContactStores(LiveTestSettings settings)
+    {
+        StoreWriteAllowlist allowlist = LiveStoreWriteGuard.Build(settings);
+        return WatchedStores(settings).Where(s => !allowlist.IsHub(s) && allowlist.HoldsTestContacts(s)).ToList();
     }
 
     /// <summary>
@@ -199,6 +210,7 @@ public static class LiveStoreCountTripwire
 
             _hub = ExemptHub(settings);
             _lazyHierarchyStores = settings.ExpectedDelegateStoreDisplayNames.ToList();
+            _testContactStores = TestContactStores(settings);
 
             // The retry bounds come from what the machine DECLARES itself to be, and from
             // whether this process is itself somebody's bounded re-run. Both rungs of the
@@ -362,6 +374,7 @@ public static class LiveStoreCountTripwire
         Dictionary<string, IReadOnlyDictionary<string, FolderCensus>> baseline;
         string hub;
         IReadOnlyList<string> lazyStores;
+        IReadOnlyList<string> contactStores;
         TripwireRetryPolicy policy;
         lock (Gate)
         {
@@ -374,6 +387,7 @@ public static class LiveStoreCountTripwire
             baseline = _baseline;
             hub = _hub;
             lazyStores = _lazyHierarchyStores;
+            contactStores = _testContactStores;
             policy = _policy;
         }
 
@@ -389,7 +403,7 @@ public static class LiveStoreCountTripwire
                 + " - each accepted as a departure only from a folder identified item by item, and only when the census saw its tag.");
         }
 
-        TripwireVerdict verdict = StoreCountTripwire.Evaluate(baseline, after.Census, hub, lazyStores, confirmedRemovals);
+        TripwireVerdict verdict = StoreCountTripwire.Evaluate(baseline, after.Census, hub, lazyStores, confirmedRemovals, contactStores);
         TripwireRetryReport retry = TripwireRetryReport.NotNeeded();
         if (verdict.Failed)
         {
@@ -400,7 +414,7 @@ public static class LiveStoreCountTripwire
             // this machine is entitled to.
             Console.WriteLine("[tripwire] suspected loss - " + policy.Describe() + ".");
             retry = TripwireRetryLadder.Resolve(
-                verdict, new LiveRetrySource(baseline, hub, lazyStores), policy);
+                verdict, new LiveRetrySource(baseline, hub, lazyStores, contactStores), policy);
             verdict = new TripwireVerdict(
                 retry.Confirmed, verdict.Notes, retry.Confirmed.Count > 0 ? verdict.Attribution : null);
             Console.WriteLine(retry.Describe());
@@ -455,15 +469,18 @@ public static class LiveStoreCountTripwire
         private readonly Dictionary<string, IReadOnlyDictionary<string, FolderCensus>> _baseline;
         private readonly string _hub;
         private readonly IReadOnlyList<string> _lazyStores;
+        private readonly IReadOnlyList<string> _contactStores;
 
         internal LiveRetrySource(
             Dictionary<string, IReadOnlyDictionary<string, FolderCensus>> baseline,
             string hub,
-            IReadOnlyList<string> lazyStores)
+            IReadOnlyList<string> lazyStores,
+            IReadOnlyList<string> contactStores)
         {
             _baseline = baseline;
             _hub = hub;
             _lazyStores = lazyStores;
+            _contactStores = contactStores;
         }
 
         /// <summary>
@@ -490,7 +507,7 @@ public static class LiveStoreCountTripwire
                 "re-census " + attempt.ToString(CultureInfo.InvariantCulture),
                 _hub,
                 _baseline);
-            return StoreCountTripwire.Evaluate(_baseline, again.Census, _hub, _lazyStores, ConfirmedRemovals.Current);
+            return StoreCountTripwire.Evaluate(_baseline, again.Census, _hub, _lazyStores, ConfirmedRemovals.Current, _contactStores);
         }
 
         /// <summary>
