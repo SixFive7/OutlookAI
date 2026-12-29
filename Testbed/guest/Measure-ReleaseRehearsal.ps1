@@ -62,6 +62,8 @@
                    silent, what Outlook holds goes at the next sign-in.
       RuntimeLater Outlook, Settings and the mail server without the runtime; then it can be had, and the next
                    start of Outlook has to bring it.
+      PracticeGround, ChatUpdate and the rest of the practice cases' phases are RehearsalPractice.ps1's, which says
+      what each does.
 
     THE STAND-IN FOR CLAUDE CODE is the live pane tests' own (T2 ClaudeCliStandIn): the host takes its source
     out of that class, and the guest compiles it to where the pane starts Claude Code. No login, no model.
@@ -93,7 +95,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('', 'Prepare', 'Serve', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain', 'BrokenUninstall', 'FreshInstall', 'UpdateStalls', 'RuntimeLater', 'InstallCandidate', 'NoCertificate', 'HeldUpdate', 'AbortedSetup', 'LeftAlone', 'EmptyMoment', 'OpenUninstall')] [string] $Phase = '',
+    [ValidateSet('', 'Prepare', 'Serve', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain', 'BrokenUninstall', 'FreshInstall', 'UpdateStalls', 'RuntimeLater', 'InstallCandidate', 'NoCertificate', 'HeldUpdate', 'AbortedSetup', 'LeftAlone', 'EmptyMoment', 'OpenUninstall', 'PracticeGround', 'ChatUpdate', 'NextReady', 'KeptInstaller', 'Meanwhile', 'FullDiskUpdate', 'BusyOutlook', 'FullDisk', 'MachineRuntime', 'OtherUser', 'OtherUserRun')] [string] $Phase = '',
     [string]   $Dir = 'C:\OutlookAI-Q5\release-rehearsal',
     [switch]   $Execute,
     [string[]] $ExpectedUser = @('vmadmin'),
@@ -102,6 +104,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+. (Join-Path $PSScriptRoot 'RehearsalPractice.ps1')
 
 $OutlookExe = 'C:\Program Files\Microsoft Office\root\Office16\OUTLOOK.EXE'
 $SetupDir = Join-Path $env:LOCALAPPDATA 'OutlookAI\Setup'
@@ -270,6 +273,7 @@ function Invoke-SelfTest {
     $e = Get-CodexEntry "[mcp_servers.other]`ncommand = 'C:\Tools\other-server.exe'`n[mcp_servers.outlookai]`ncommand = `"C:\\x\\s.exe`"`ndefault_tools_approval_mode = `"approve`"`n[mcp_servers.outlookai.tools.send]`ncommand = `"no`"`n"
     Assert-SelfTestTrue 'Codex''s too' ($e.command -eq 'C:\x\s.exe' -and $e.approval -eq 'approve' -and $e.otherServer)
     Assert-SelfTestEqual 'and that there is none' '' (Get-CodexEntry "model = `"x`"`n").command
+    Test-Practice
     exit (Complete-SelfTest)
 }
 if ($SelfTest) { Invoke-SelfTest }
@@ -366,12 +370,7 @@ function Add-Check([string] $What, [bool] $Ok, [string] $Seen) {
 }
 function Note([string] $Text) { Write-Host ("  {0}      {1}" -f (Get-Date -Format 'HH:mm:ss'), $Text) }
 
-function Read-ServerLog {
-    if (-not (Test-Path -LiteralPath $serverLog)) { return @() }
-    $fs = New-Object System.IO.FileStream($serverLog, 'Open', 'Read', 'ReadWrite')
-    try { $text = (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
-    return @($text -split "`r`n" | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
-}
+function Read-ServerLog { return Read-JsonLines $serverLog }
 
 # Every value under a key as 'path\name = value', its subkeys' too.
 function Get-SettingLines([string] $Path) {
@@ -531,6 +530,10 @@ if ($Phase -eq 'Prepare') {
     $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $Dir $config.candidateFile)
     $script:facts.candidateSignature = [ordered]@{ status = [string]$sig.Status; signer = $sig.SignerCertificate.Thumbprint; timestamper = [string]$sig.TimeStamperCertificate.Subject; timestamperFrom = [string]$sig.TimeStamperCertificate.NotBefore; clock = [string](Get-Date) }
     Note "the candidate's signature by this machine's clock and roots: $($sig.Status)"
+    Complete-Phase
+}
+if ($Phase -eq 'PracticeGround') {
+    try { Invoke-PracticeGround } catch { Add-Check 'the ground is prepared to its end' $false "$($_.Exception.Message) at $(Split-Path -Leaf ([string]$_.InvocationInfo.ScriptName)) line $($_.InvocationInfo.ScriptLineNumber)" }
     Complete-Phase
 }
 
@@ -1432,7 +1435,6 @@ try {
             try { return ([string]@((Invoke-McpToolCall -Session $s -Tool 'list_accounts').result.content)[0].text) -replace '\s+', ' ' }
             finally { [void](Stop-McpStdioServer -Session $s -WaitMilliseconds 5000 -KillIfStillRunning) }
         }
-        function Start-SilentUpdate { return Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -ArgumentList '/SILENT', '/SP-', '/NOCANCEL', '/NORESTART', '/NORESTARTAPPLICATIONS' -PassThru }
         $before = @(Get-ProgramLines)
         $server = Start-AdminServer
         $p = Start-SilentUpdate
@@ -2020,9 +2022,11 @@ try {
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends then too' $c.Closed "$($c.Seconds) s $($c.Left)"
     }
+
+    Invoke-PracticePhase
 }
 catch {
     Save-Picture 'the-phase-threw'
-    Add-Check 'the phase ran to its end' $false "$($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
+    Add-Check 'the phase ran to its end' $false "$($_.Exception.Message) at $(Split-Path -Leaf ([string]$_.InvocationInfo.ScriptName)) line $($_.InvocationInfo.ScriptLineNumber)"
 }
 Complete-Phase
