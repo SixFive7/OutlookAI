@@ -2212,7 +2212,8 @@ published under the MIT License and stay under it.
   beside the installer is used instead, checked the same way. Setup shows how many megabytes are in,
   also during a silent update. A download that breaks off half-way, or brings nothing for 30 seconds,
   is asked for again, four times in all; one that never begins is given up after two minutes, and one
-  that takes longer than 20 minutes too. The server looks for its own copy first and then for a .NET
+  that takes longer than 20 minutes too. When the disk is full, setup and OutlookAI Settings say
+  that. The server looks for its own copy first and then for a .NET
   11 installed for the whole machine, and uninstalling removes its copy. If setup could not put the
   runtime in place, OutlookAI Settings says so and what to do. When a later release brings a newer
   .NET 11 that cannot be fetched, or cannot take the place of one a server runs on, the server goes on
@@ -4119,7 +4120,10 @@ published under the MIT License and stay under it.
   seconds in twelve setups on the test machines, everything that can take longer comes after it, and
   Windows waits for setup before it shuts down. An Outlook that you open in the second in which the
   folder is empty finds no OutlookAI and switches it off for good; setup now switches it on again.
-  While setup writes, the disk holds both versions, about 18 MB each. v3.1.0.325 has the same faults.
+  While setup writes, the disk holds both versions, about 18 MB each. So setup first looks whether the
+  drive has 64 MB free, and says so when it has not: a disk that was full half-way made even an update
+  that installs by itself ask what to do, and wait for the answer without end. v3.1.0.325 has the same
+  faults.
 
 - 🐛 **An update that a program keeps from installing says which one, the second time.**
   Windows refuses to rename OutlookAI's folder while a program has a file in it open, so setup knows

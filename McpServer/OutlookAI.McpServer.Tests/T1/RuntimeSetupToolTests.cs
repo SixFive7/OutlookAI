@@ -79,6 +79,7 @@ public sealed class RuntimeSetupToolTests : IClassFixture<RuntimeSetupToolTests.
     [InlineData(PrivateRuntime.ExitCode.PackageRejected, "another file than the one Microsoft publishes")]
     [InlineData(PrivateRuntime.ExitCode.UnpackFailed, "could not unpack it")]
     [InlineData(PrivateRuntime.ExitCode.SwapFailed, "could not put it in place")]
+    [InlineData(PrivateRuntime.ExitCode.NoRoom, "no room for it on the disk")]
     [InlineData(PrivateRuntime.ExitCode.Failed, "(code 14)")]
     [InlineData(PrivateRuntime.ExitCode.BadArguments, "(code 2)")]
     public void EachFailureOfTheHelpersIsOneSentence(PrivateRuntime.ExitCode code, string said)
