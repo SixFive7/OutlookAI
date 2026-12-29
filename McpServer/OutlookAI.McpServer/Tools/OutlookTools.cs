@@ -201,7 +201,7 @@ public static partial class OutlookTools
         + "MATCHING: a search finds what Outlook's own search box finds. Every word of query has to be in the mail, "
         + "in any order and any of its parts: subject, body, sender, recipients, attachment names "
         + "and text, categories (search_in narrows this). The beginning of a word is enough: invo finds invoice, "
-        + "voice does not. In mail the index holds, invoices finds invoice too. A word is cut at its marks: report.pdf asks for report and pdf. \"In double quotes\" is a "
+        + "voice and invoices do not. A word is cut at its marks: report.pdf asks for report and pdf. \"In double quotes\" is a "
         + "phrase of whole words, and of whole numbers: \"2024\" does not find 20245. There are no operators and no from: "
         + "or subject: prefixes: use the parameters, and for OR one search per alternative. show_search_results, a "
         + "list in Outlook for the user, does take them. Omit query to filter only by from / to, date and flags.\n\n"

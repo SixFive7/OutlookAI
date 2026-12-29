@@ -488,6 +488,21 @@ published under the MIT License and stay under it.
   indicators now take their wording from one place, so they cannot disagree, and both show a change
   the moment it happens, where the sidebar used to look once a second.
 
+- ✅ **Live tests break Windows Search on a test machine and repair it with `fix_search`.**
+  For question 260: a service that is off, an index that stands still with two services depending on
+  Windows Search, a mail the index lacks, and a mailbox Windows Search leaves out. Each test goes
+  from a search that answers, through the refusal, the look and the yes, to a search that answers
+  again. `Invoke-LiveTierOnGuest.ps1 -SearchRepairs` prepares the guest, and its frozen checkpoint
+  undoes it. Windows' own question for administrator rights is switched off there, because nobody at
+  a guest can answer it, so that is the one step no run shows.
+
+- ✅ **A live test measures how older mail comes back once an account keeps all its mail.**
+  On the Exchange test machine, with the test account only. The test sends itself twelve mails,
+  dates them back ten to three hundred days, lets Outlook drop them under the shortest period, sets
+  the account to keep everything and restarts Outlook. It writes down how long the mails take to
+  come and what the folder counts show meanwhile, here and on the server, then puts the old period
+  back and removes its mails.
+
 - ✅ **Live tests read each kind of draft as it leaves Outlook, at the test machine's mail server.**
   A new mail, a reply, a forward and a reply to a plain-text mail, each with a signature that holds
   a picture, and two drafts that `update_draft` rewrote, are made and sent by OutlookAI to the test
@@ -1686,29 +1701,29 @@ published under the MIT License and stay under it.
   mailbox can be left out of searches, and every answer then names it. A search that matches more
   entries than it can go through, 5,000, is refused too when too many of them are no hits; a folder,
   a period or one more word helps. Drafts are read from Outlook itself, so a draft made a second ago
-  is found and a sent one is not. Entries of mail that is gone are no longer hits, nor are those of
-  another Outlook profile, and a mailbox opened or a folder made a minute ago takes part at once.
-  The fields that said an answer was incomplete are gone, because no such answer is given any more:
-  `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`,
-  `depthLimitReached` and `timeBudgetExceeded`. What is compared is how many mails there are, not
-  the words in them: Windows can file an attachment without its text, and no number shows that. Some
-  things come with a sentence beside the answer and not with a refusal. Of mail that waits in the
-  Outbox only the subject, the names and the beginning of the text are read, since opening it could
-  stop it from being sent. The text of attachments is not read in mail that came in seconds ago. A
-  draft that could not be read whole is searched as Windows Search last read it. The folder "Not
-  searchable" is left out, and so is Outlook's own folder "Sync Issues", its logs and copies of
-  conflicts, which only a search of that folder covers. And of an account that is new on this PC, or
-  was just set to keep all its mail, the answer says for three days that Outlook may still be
-  fetching older mail. Every search asks Outlook anew: v3.1.0.325 kept what its check for new mail
-  had read for ten seconds, and a mail that came in between two searches could be missing. A search
-  over everything asks Outlook for the number of every folder, which takes 2 to 3 seconds for 320
-  folders (computed from the measured 6 to 9 ms a folder); one with `folder_id` or `store_id` counts
-  those folders alone. Unless you name a folder, new mail is read from the Inbox, Sent Items,
-  Deleted Items, Junk Email, Drafts and the Outbox, so for some 20 seconds after a rule files mail
-  elsewhere a search can refuse, because Windows Search needs that time. A folder of more than
-  10,000 mails whose numbers do not tell whether a mail is missing is compared beside the searches,
-  in steps of a second, and the refusal says when to ask again. This is the maintainer's decision
-  260 of 2026-12-26: "a simple system that always works perfectly or clearly refuses an answer".
+  is found and a sent one is not. Entries of mail that is gone are no longer hits, and a mailbox
+  opened or a folder made a minute ago takes part at once. The fields that said an answer was
+  incomplete are gone, because no such answer is given any more: `staleness`, `scope.widened`, and
+  in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`, `depthLimitReached` and
+  `timeBudgetExceeded`. What is compared is how many mails there are, not the words in them: Windows
+  can file an attachment without its text, and no number shows that. Some things come with a
+  sentence beside the answer and not with a refusal. Of mail that waits in the Outbox only the
+  subject, the names and the beginning of the text are read, since opening it could stop it from
+  being sent. The text of attachments is not read in mail that came in seconds ago. A draft that
+  could not be read whole is searched as Windows Search last read it. The folder "Not searchable" is
+  left out, and so is Outlook's own folder "Sync Issues", its logs and copies of conflicts, which
+  only a search of that folder covers. And of an account that is new on this PC, or was just set to
+  keep all its mail, the answer says for three days that Outlook may still be fetching older mail.
+  Every search asks Outlook anew: v3.1.0.325 kept what its check for new mail had read for ten
+  seconds, and a mail that came in between two searches could be missing. A search over everything
+  asks Outlook for the number of every folder, which takes 2 to 3 seconds for 320 folders (computed
+  from the measured 6 to 9 ms a folder); one with `folder_id` or `store_id` counts those folders
+  alone. Unless you name a folder, new mail is read from the Inbox, Sent Items, Deleted Items, Junk
+  Email, Drafts and the Outbox, so for some 20 seconds after a rule files mail elsewhere a search
+  can refuse, because Windows Search needs that time. A folder of more than 10,000 mails whose
+  numbers do not tell whether a mail is missing is compared beside the searches, in steps of a
+  second, and the refusal says when to ask again. This is the maintainer's decision 260 of
+  2026-12-26: "a simple system that always works perfectly or clearly refuses an answer".
 
 - 🔧 **`thread` gives the whole conversation, or says which mailbox is not complete.**
   v3.1.0.325 gave what the index held of a conversation as soon as that was one mail, and asked
@@ -2068,8 +2083,11 @@ published under the MIT License and stay under it.
   `outlook_health` says for every mail file how it was found in the index (`matchedBy`), under which
   index name, and lists the indexed mail files that belong to none of this profile's. IMAP and
   Outlook.com mail files are held to the same rule, although their number could not be tested here.
-  Exchange mailboxes are found by the number alone where it fits and otherwise by name, until that
-  has been measured on an Exchange test machine, and shared and delegate mailboxes as before.
+  Exchange mailboxes are held to the same rule: the name is the one Outlook shows or the one on the
+  mailbox's top folder, and the number is made of the mapping signature the Outlook profile keeps of
+  the mailbox, as measured on an Exchange test machine. A mailbox that cannot be tied with certainty
+  is refused with the reason, and never searched through another one's place. Shared and delegate
+  mailboxes are looked for below the account that opened them.
 
 - 🔧 **Every request to Outlook has a time limit: five minutes, and ten for the check for new mail.**
   v3.1.0.325 set no limit, so a call that Outlook never answered waited until the app gave up. An
@@ -3298,39 +3316,46 @@ published under the MIT License and stay under it.
   asks the Windows index what Outlook's box asks it, read out of the statements the box sends on a
   test machine. Every word is required, in any order, and the words may stand in different places:
   subject, text, sender, recipients, names and text of attachments, categories, a meeting's place.
-  The beginning of a word is enough, and so is another form of it, also in English on a Windows in
-  another language: `invoices` finds a mail with `invoice`. Capitals, accents and the way a letter
-  is written make no difference. A file name, an e-mail address, a date or a hyphenated word is cut
-  at its marks, as the box does it: `report.pdf` asks for `report` and `pdf`. An amount such as
-  `1.234,56` stays whole, and an emoji asks for nothing. Words in double quotes, straight or curly,
-  are a phrase of whole words, which a search could not ask for before: it refused the quotes, as it
-  did brackets, slashes and most other marks. `from` and `to` are read the same way and take a
-  domain too; `from` also finds who sent a mail on another's behalf, and `to` looks in the names and
-  in Bcc too. An address given there finds that address, not another one of a person with the same
-  name. Windows cuts the words of a search by a language, and Outlook hands it the one of the
-  keyboard, so the box itself misses some mails with numbers in them. OutlookAI hands it the
-  system's, the only one of seven that found every mail in the measurement, and asks for what
-  depends on the language in more than one. A search with more words than Windows takes in one
-  question, some eighty-five, is refused and says so, where Windows itself answers "Catastrophic
-  failure". The check for mail newer than the index reads the same places and matches by the same
-  rule. It used to match fragments, in the subject and the text only, so a new mail could be found
-  and drop out of the same search once it was indexed, and a search with `to` had no such check at
-  all. What Outlook does not give of a new mail is no longer taken for empty: a search that does not
-  find the mail refuses and asks for another try in 20 seconds, when the index has it. That goes for
-  somebody Outlook knows by name alone too, as it can somebody in Exchange: any word may stand in
-  the address behind the name. Other forms of a word are the index's to know, so such a mail is
-  found by the beginnings of its words until then. The check of one folder stopped after 2 seconds;
-  it has the same ten minutes as any other now. `to` finds new bounces and receipts, which have no
-  list of recipients. One class, `SearchWords`, holds the rule for both. `OR`, `NOT`, a leading
-  minus and prefixes such as `from:` work in Outlook's box and not here, so they are refused, with
-  what to do instead: taken as words they gave a short list and did not say so. `search_in` is
-  `everywhere` by default; its old name `subject_and_body` still works. With `body` it looks in the
-  text of attachments too, and with `subject` it gives mails alone.
+  The beginning of a word is enough: `invo` finds `invoice`. Another form of the word is not found,
+  in the box neither: `invoices` does not find a mail with only `invoice`. Capitals, accents and the
+  way a letter is written make no difference. A file name, an e-mail address, a date or a hyphenated
+  word is cut at its marks, as the box does it: `report.pdf` asks for `report` and `pdf`. An amount
+  such as `1.234,56` stays whole, a name such as `O'Brien` is one word, found with the straight
+  apostrophe and with the curly one Word writes, and an emoji asks for nothing. Words in double
+  quotes, straight or curly, are a phrase of whole words, which a search could not ask for before:
+  it refused the quotes, as it did brackets, slashes and most other marks. `from` and `to` are read
+  the same way and take a domain too; `from` also finds who sent a mail on another's behalf, and
+  `to` looks in the names and in Bcc too. An address given there finds that address, not another one
+  of a person with the same name. Windows cuts the words of a mail by the language of the mail, and
+  those of a search by the one it is handed. Outlook hands it the keyboard's, so the box itself
+  misses some mails with numbers in them. OutlookAI asks for a word with a digit or a mark in four:
+  the system's, the user's, English and Windows' number 0. Together they found every amount, version
+  and date in 19 test mails in English, German and Dutch. A search with more words than Windows
+  takes in one question, some eighty-five, is refused and says so, where Windows itself answers
+  "Catastrophic failure". The check for mail newer than the index reads the same places and matches
+  by the same rule. It used to match fragments, in the subject and the text only, so a new mail
+  could be found and drop out of the same search once it was indexed, and a search with `to` had no
+  such check at all. What Outlook does not give of a new mail is no longer taken for empty: a search
+  that does not find the mail refuses and asks for another try in 20 seconds, when the index has it.
+  That goes for somebody Outlook knows by name alone too, as it can somebody in Exchange: any word
+  may stand in the address behind the name. The check of one folder stopped after 2 seconds; it has
+  the same ten minutes as any other now. `to` finds new bounces and receipts, which have no list of
+  recipients. One class, `SearchWords`, holds the rule for both. `OR`, `NOT`, a leading minus and
+  prefixes such as `from:` work in Outlook's box and not here, so they are refused, with what to do
+  instead: taken as words they gave a short list and did not say so. `search_in` is `everywhere` by
+  default; its old name `subject_and_body` still works. With `body` it looks in the text of
+  attachments too, and with `subject` it gives mails alone.
 
 - 🐛 **Two equal mails sent within seconds are both found, also when the index has only one yet.**
   A mail read from Outlook was dropped as a duplicate when the index had one with the same subject
   from the same 15 seconds, so an alert sent twice showed once. One mail in the index now stands for
   one mail only, the closest in time.
+
+- 🐛 **A search or a thread never returns mail of another Outlook profile.**
+  Windows keeps one index for all Outlook profiles of a Windows user, and a search over all mail
+  asked it without saying which profile. Only mail from the places that belong to the open mailboxes
+  counts now, also when another profile has a mailbox of the same name. The number of results asked
+  for is filled with this profile's mail.
 
 - 🐛 **A search of one of two mailboxes with the same name reads that one's mail alone.**
   Outlook can show two data files under one name, and v3.1.0.325 took a mailbox by its name. A
@@ -3716,15 +3741,13 @@ published under the MIT License and stay under it.
 - 🐛 **A search never takes the stale copy the index keeps of a rebuilt mailbox for the mailbox.**
   After an Exchange offline file (.ost) is rebuilt, Windows Search keeps the old copy of the mailbox
   beside the new one, under the same name and with the same folders; measured on the Exchange test
-  machine in November. Where nothing ties the mailbox to one of them by its index number, a search
-  scoped to it took the first of the two, which could be the copy that no longer changes. A search
-  of every mailbox read both copies and said nothing. Every search that covers such a mailbox is
-  refused now, with what to do: rebuild the Windows Search index, or leave the mailbox out of
-  searches. The same holds for a shared mailbox found under its owner's store. Where the index ties
-  the mailbox to one copy by its hash, the other is left out of the search, which names it
-  (`index.storeCopiesLeftOut`); a data file's leftover from an earlier path and another Outlook
-  profile's store of the same name are left out the same way. `outlook_health` lists such copies
-  with their store (`storeCopies`), and counts the first case as a problem. Decided 2026-11-18.
+  machine in November. A search of one mailbox took the first of the two, which could be the copy
+  that no longer changes, and a search of every mailbox read both and said nothing. Now the copy
+  with the mailbox's own name and number is searched and the other left out, also for what it holds
+  of a shared mailbox, and the search names it (`index.storeCopiesLeftOut`). A data file's leftover
+  from an earlier path and another Outlook profile's store of the same name are left out the same
+  way. Where neither copy is the mailbox's own, the search is refused, with what helps.
+  `outlook_health` lists such copies with their store (`storeCopies`). Decided 2026-11-18.
 
 - 🐛 **Mail in a folder with a namesake beside it opens, and a search of it finds that folder's mail alone.**
   Two folders of the same name can sit side by side, as Exchange's two top-level "Conversation
@@ -4109,6 +4132,10 @@ published under the MIT License and stay under it.
   the same fault; it has no time limit at all since Q257 (2026-12-21). These ages are measured now
   with a clock that only moves forward. How long ago Outlook started is still read from Windows'
   clock.
+
+- ✅ **The script that measures an account's offline period ends without an error.**
+  `Measure-OfflineWindow.ps1` wrote its last report from a variable that did not exist, so every
+  step ended in an error after its work was done.
 
 - ✅ **A live test that waits for a mail it sent says where the mail is when it stays away.**
   On 2026-12-28 one test of 161 on the Exchange test machine ended because the mail it had sent itself was
