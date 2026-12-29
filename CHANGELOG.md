@@ -5285,6 +5285,13 @@ published under the MIT License and stay under it.
   with a clock that only moves forward. How long ago Outlook started is still read from Windows'
   clock.
 
+- ✅ **A run on the build VM keeps its verdict when a finished test still holds its log.**
+  The script on the build VM read each step's log with `ReadAllText`, which refuses a file that a
+  process still has open to write, and what a test run started can outlive it by a moment. On
+  2026-12-29 that ended a run whose 237 tests had all passed as "not tested", without a result file.
+  The log is now opened so that another process may keep writing to it, as the run's own log already
+  was, and the script's self-test reads a file that is held open.
+
 - ✅ **The test-mail tool says it moved the folders it made to Deleted Items, not that they are gone.**
   `corpus-teardown` printed `folders removed 2`. In a data file, deleting a folder only moves it to
   Deleted Items, so the two folders were still there, empty. The line now ends with `folders moved to
