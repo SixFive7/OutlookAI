@@ -690,7 +690,7 @@ namespace OutlookAI.Core.Services
             advice.AddRange(proven.AsTheyWere);
             if (proven.NewMailWithAttachments > 0)
             {
-                advice.Add(SearchRefusalTexts.AttachmentTextNotSearched(proven.NewMailWithAttachments));
+                advice.Add(SearchRefusalTexts.AttachmentTextNotSearched(proven.NewMailWithAttachments, proven.AttachmentsPassedOver));
             }
 
             SortForOrder(summaries, request.OrderBySizeDescending);
@@ -5323,8 +5323,8 @@ namespace OutlookAI.Core.Services
                 // answer "Index is current" over it, because a
                 // null age was read as "no lag" rather than as "no index".
                 problems.Add("The local index holds NO mail at all, so a search is refused wherever there is mail - check that "
-                    + "Windows Search indexes Outlook (WSearch running, the Outlook data files ticked in Indexing Options), and "
-                    + "leave Outlook running until the index has caught up.");
+                    + "Windows Search indexes Outlook (WSearch running, Microsoft Outlook ticked in Indexing Options), restart Outlook, "
+                    + "which tells Windows Search of its mail when it starts, and leave it running until the index has caught up.");
             }
 
             if (!outlookRunning)
@@ -6082,30 +6082,39 @@ namespace OutlookAI.Core.Services
         /// delete, set and clear defaults, with the ALWAYS-ON pre-modification backup and the policy and
         /// roaming refusals. Pure filesystem + registry - no COM, never starts Outlook. The audit line is
         /// load-bearing: a write that cannot be audited surfaces the failure (with the outcome preserved
-        /// in the message) instead of hiding it.
+        /// in the message) instead of hiding it. A change that failed half-way has its line too.
         /// </summary>
         public ManageSignatureOutcome ManageSignature(ManageSignatureRequest request)
         {
-            ManageSignatureOutcome outcome = SignatureManager.Manage(request);
+            return ManageSignature(() => SignatureManager.Manage(request));
+        }
+
+        /// <summary>The same with the change given: T1 has one that writes in a folder of its own.</summary>
+        internal static ManageSignatureOutcome ManageSignature(Func<ManageSignatureOutcome> change)
+        {
+            ManageSignatureOutcome outcome;
             try
             {
-                Audit.AuditLog.Append(
-                    "manage_signature",
-                    ("action", outcome.Action),
-                    ("name", outcome.Name),
-                    ("filesWritten", outcome.FilesWritten?.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("formatsWritten", outcome.FormatsWritten != null ? string.Join("+", outcome.FormatsWritten) : null),
-                    ("picturesAdded", outcome.PicturesAdded?.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("picturesReplaced", outcome.PicturesReplaced?.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("picturesRemoved", outcome.PicturesRemoved?.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("replacements", outcome.Replacements?.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("filesDeleted", outcome.FilesDeleted?.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("backupPath", outcome.BackupPath),
-                    ("profile", outcome.Profile),
-                    ("defaultAccount", outcome.DefaultSetForAccount),
-                    ("defaultScope", outcome.DefaultSetScope),
-                    ("defaultsChanged", Describe(outcome.DefaultsChanged)),
-                    ("defaultsCleared", Describe(outcome.DefaultsCleared)));
+                outcome = change();
+            }
+            catch (SignatureChangeException stopped)
+            {
+                try
+                {
+                    AuditSignatureChange(stopped.Done, stopped);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw new OperationOutcomeException(
+                        stopped.Outcome, stopped.Message + " And the audit line could not be written: " + ex.Message, stopped);
+                }
+
+                throw;
+            }
+
+            try
+            {
+                AuditSignatureChange(outcome, null);
             }
             catch (InvalidOperationException ex)
             {
@@ -6117,6 +6126,30 @@ namespace OutlookAI.Core.Services
             }
 
             return outcome;
+        }
+
+        /// <summary>The line of one change: what it did, and where it stopped when it did not get to its end.</summary>
+        private static void AuditSignatureChange(ManageSignatureOutcome outcome, SignatureChangeException? stopped)
+        {
+            Audit.AuditLog.Append(
+                "manage_signature",
+                ("action", outcome.Action),
+                ("name", outcome.Name),
+                ("filesWritten", outcome.FilesWritten?.Count.ToString(CultureInfo.InvariantCulture)),
+                ("formatsWritten", outcome.FormatsWritten != null ? string.Join("+", outcome.FormatsWritten) : null),
+                ("picturesAdded", outcome.PicturesAdded?.Count.ToString(CultureInfo.InvariantCulture)),
+                ("picturesReplaced", outcome.PicturesReplaced?.Count.ToString(CultureInfo.InvariantCulture)),
+                ("picturesRemoved", outcome.PicturesRemoved?.Count.ToString(CultureInfo.InvariantCulture)),
+                ("replacements", outcome.Replacements?.Count.ToString(CultureInfo.InvariantCulture)),
+                ("filesDeleted", outcome.FilesDeleted?.Count.ToString(CultureInfo.InvariantCulture)),
+                ("backupPath", outcome.BackupPath),
+                ("profile", outcome.Profile),
+                ("defaultAccount", outcome.DefaultSetForAccount),
+                ("defaultScope", outcome.DefaultSetScope),
+                ("defaultsChanged", Describe(outcome.DefaultsChanged)),
+                ("defaultsCleared", Describe(outcome.DefaultsCleared)),
+                ("stoppedPartWay", stopped?.InnerException?.GetType().Name),
+                ("outcome", stopped?.Outcome));
         }
 
         /// <summary>Default changes for the audit line: account@profile:scope=value, ';'-separated.</summary>
@@ -6661,8 +6694,8 @@ namespace OutlookAI.Core.Services
             return "Outlook has " + missing.Count.ToString(CultureInfo.InvariantCulture)
                 + " store(s) the local index holds nothing for (" + string.Join(", ", missing)
                 + "). A search that covers one is refused while it holds mail. To have it indexed, tick Microsoft Outlook in "
-                + "Windows' Indexing Options and leave Outlook running until index.perStore shows it as inLocalIndex. Until "
-                + "then show_search_results, which searches with Outlook itself, still finds its mail.";
+                + "Windows' Indexing Options, restart Outlook and leave it running until index.perStore shows it as inLocalIndex. "
+                + "Until then show_search_results, which searches with Outlook itself, still finds its mail.";
         }
 
         /// <summary>outlook_health's problem for stores the index cannot tell apart from another store (Q113 (a)).</summary>

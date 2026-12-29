@@ -96,6 +96,12 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        /// <summary>
+        /// Whether a path is a web address written without its beginning, <c>//host/logo.png</c>. Windows takes that for a file
+        /// on the computer 'host' and asks it, with the person's sign-in if it wants one - so nothing may even look for it.
+        /// </summary>
+        internal static bool IsHostAddress(string path) => path.StartsWith("//", StringComparison.Ordinal);
+
         /// <summary>The picture's size in pixels from its header (PNG, JPEG, GIF, BMP); false when unreadable.</summary>
         public static bool TryReadSize(byte[] data, out int width, out int height)
         {
@@ -171,6 +177,11 @@ namespace OutlookAI.Core.AddIn
             if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path))
             {
                 throw new ArgumentException("picture path '" + path + "' must be an absolute path to a file on this machine. Nothing was written.");
+            }
+
+            if (IsHostAddress(path))
+            {
+                throw new ArgumentException("picture path '" + path + "' is a web address without https: or http:, not a file. Nothing was written.");
             }
 
             if (Directory.Exists(path))

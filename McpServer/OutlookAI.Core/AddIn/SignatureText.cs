@@ -47,7 +47,8 @@ namespace OutlookAI.Core.AddIn
     /// <item><b>.txt</b> - a byte order mark wins; else UTF-8 when valid; else ANSI. A rewrite keeps
     /// the encoding, and moves to UTF-16 LE with a mark (what Outlook writes) only when the text no
     /// longer fits the old one.</item>
-    /// <item><b>.rtf</b> - 7-bit by definition; anything else is written as <c>\uN?</c>.</item>
+    /// <item><b>.rtf</b> - 7-bit by definition; anything else is written as <c>\uN?</c>. A byte above 0x7F that a
+    /// file holds all the same is a letter of its code page and is read as <c>\'xx</c>, the same letter.</item>
     /// </list>
     /// </summary>
     public static class SignatureText
@@ -90,14 +91,17 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Reads an .rtf rendition byte for byte: RTF is 7-bit text, and the one exception - the raw
-        /// data after <c>\binN</c> - must survive a rewrite unchanged, so every byte maps to the one
-        /// character of the same value (ISO-8859-1) and back.
+        /// Reads an .rtf rendition as the 7-bit text it is. Its two exceptions: the raw data after <c>\binN</c> must
+        /// survive a rewrite unchanged, so each of its bytes becomes the one character of the same value (ISO-8859-1); and a
+        /// letter some writer left as a raw byte becomes <c>\'xx</c>. So a character above 0x7F outside <c>\bin</c> data
+        /// always is a real one, that an edit put in.
         /// </summary>
         public static DecodedSignatureText ReadRtf(string path)
         {
             byte[] bytes = File.ReadAllBytes(path);
-            return new DecodedSignatureText(Latin1.GetString(bytes), Latin1.WebName, Latin1.CodePage, false, bytes.Length);
+            string rtf = Latin1.GetString(bytes);
+            return new DecodedSignatureText(
+                IsAscii(rtf) ? rtf : SignatureRtf.EscapeRawBytes(rtf), Latin1.WebName, Latin1.CodePage, false, bytes.Length);
         }
 
         /// <summary>
@@ -205,17 +209,9 @@ namespace OutlookAI.Core.AddIn
             Encoding? declared = DeclaredEncoding(html);
             if (declared != null)
             {
-                if (declared.CodePage == 65001)
-                {
-                    return new UTF8Encoding(false).GetBytes(html);
-                }
-
-                if (declared.IsSingleByte)
-                {
-                    return EncodeWithReferences(html, declared);
-                }
-
-                return declared.GetBytes(html);
+                return declared.CodePage == 65001
+                    ? new UTF8Encoding(false).GetBytes(html)
+                    : HoldsEveryCharacter(declared.CodePage) ? declared.GetBytes(html) : EncodeWithReferences(html, declared);
             }
 
             if (IsAscii(html))
@@ -330,6 +326,56 @@ namespace OutlookAI.Core.AddIn
             return "<html><head>" + meta + "</head><body>\r\n" + html + "\r\n</body></html>";
         }
 
+        /// <summary>
+        /// The white space inside a line that counts as one and the same when text is looked for: space, tab, no-break
+        /// space and the spaces of a fixed width. One rule for all three renditions, because each spells it its own way.
+        /// As the inside of a regular expression's square brackets.
+        /// </summary>
+        internal const string Spaces = @" \t\u00A0\u2002-\u200A\u202F";
+
+        /// <summary>Whether a character is one of <see cref="Spaces"/>.</summary>
+        internal static bool IsSpace(char c)
+        {
+            return c == ' ' || c == '\t' || c == '\u00A0' || (c >= '\u2002' && c <= '\u200A') || c == '\u202F';
+        }
+
+        /// <summary>
+        /// Finds text as a person reads it in text as a mail shows it: exactly, but for white space, where any run of it
+        /// inside a line is as good as another, and for a line break, however it is written.
+        /// </summary>
+        internal static Regex Finder(string find)
+        {
+            StringBuilder pattern = new StringBuilder(find.Length * 2);
+            for (int i = 0; i < find.Length; i++)
+            {
+                char c = find[i];
+                if (IsSpace(c))
+                {
+                    while (i + 1 < find.Length && IsSpace(find[i + 1]))
+                    {
+                        i++;
+                    }
+
+                    pattern.Append('[').Append(Spaces).Append("]+");
+                }
+                else if (c == '\r' || c == '\n')
+                {
+                    if (c == '\r' && i + 1 < find.Length && find[i + 1] == '\n')
+                    {
+                        i++;
+                    }
+
+                    pattern.Append(@"(?:\r\n|\r|\n)");
+                }
+                else
+                {
+                    pattern.Append(Regex.Escape(c.ToString()));
+                }
+            }
+
+            return new Regex(pattern.ToString(), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+        }
+
         /// <summary>True when every character is 7-bit.</summary>
         public static bool IsAscii(string text)
         {
@@ -400,12 +446,18 @@ namespace OutlookAI.Core.AddIn
             return result;
         }
 
+        /// <summary>The code pages that hold all of Unicode: UTF-16 and UTF-32 either way round, UTF-7, UTF-8 and GB18030.</summary>
+        private static bool HoldsEveryCharacter(int codePage)
+        {
+            return codePage is 1200 or 1201 or 12000 or 12001 or 65000 or 65001 or 54936;
+        }
+
         /// <summary>
-        /// Encodes HTML in a single-byte charset it declares, writing any character the charset cannot
-        /// hold as a numeric character reference - so the declaration stays true and nothing renders
-        /// as a question mark.
+        /// Encodes HTML or XML in a charset that holds only some characters, writing any other as a numeric
+        /// character reference - so the declaration stays true and nothing renders as a question mark. The
+        /// charsets of Chinese, Japanese and Korean are of that kind too.
         /// </summary>
-        private static byte[] EncodeWithReferences(string html, Encoding declared)
+        internal static byte[] EncodeWithReferences(string html, Encoding declared)
         {
             Encoding strict = StrictCodePage(declared.CodePage);
             try

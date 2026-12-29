@@ -486,6 +486,16 @@ published under the MIT License and stay under it.
   the RTF version the pictures are embedded, and they show as [[picture:1]] tokens: each token left
   in place becomes the same picture again, byte for byte, and [[picture-file:logo.png]] embeds a new
   one. A new signature can be made with pictures, and its RTF version then embeds them too.
+  Word names the picture folder in the language of Office, such as `Work-Dateien` for a signature
+  called Work, so its name is read from the signature itself. A replace edit looks for the text as a
+  person reads it: a line break, a tab or a no-break space in the file counts as a space, and letters
+  an RTF writes as bare bytes are found too. The answer says where the text stayed: in a version that
+  does not have it, in a place where formatting splits it, and in a link that still goes to the old
+  address, because a replace changes what you read and never the link under it. A picture folder that
+  misses a file already does not stand in the way of another edit; a reference the edit itself adds
+  has to work, and an address such as `//server/logo.png` is refused, because Outlook reads that as a
+  file on another computer. Two changes at the same moment, in one chat or in two, go one after the
+  other, so the second starts from what the first made.
   Making a signature works as the very first thing a mail server does, too. In builds since
   2026-11-17, none of them released, it did not on an Office that keeps no signatures in a mailbox,
   such as Office LTSC 2021: the server answered "No data is available for encoding 1252", in 60 of 60
@@ -1972,15 +1982,16 @@ published under the MIT License and stay under it.
   is busy all day from getting an answer. That was not measured on such a PC. A search refuses when
   Windows Search is off, paused or stuck, when Outlook does not answer or does not give its new
   mail, for a mail Windows Search cannot read, for an account of which only the last months are on
-  this PC, and for a mailbox the index does not hold, where v3.1.0.325 said "not found in the local
-  index" and listed the mailboxes it did know. A search that matches more entries than it can go
-  through, 5,000, is refused too when too many of them are no hits; a folder, a period or one more
-  word helps. Of three kinds of mailbox some mail can be on the server alone: one Outlook is not
-  connected to, an IMAP or Outlook.com mailbox, of which Outlook does not say how much is on this
-  PC, and an Exchange mailbox whose server holds mail that is not here yet. The first search over
-  such a mailbox gives no hits and says so, for the last kind with the number of mails. The same
-  search sent again answers from what is on this PC, with that sentence before the hits
-  (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
+  this PC, for a mailbox that Windows Search was told to leave out, which comes back only after
+  Outlook was restarted too, and for a mailbox the index does not hold, where v3.1.0.325 said "not
+  found in the local index" and listed the mailboxes it did know. A search that matches more entries
+  than it can go through, 5,000, is refused too when too many of them are no hits; a folder, a
+  period or one more word helps. Of three kinds of mailbox some mail can be on the server alone: one
+  Outlook is not connected to, an IMAP or Outlook.com mailbox, of which Outlook does not say how
+  much is on this PC, and an Exchange mailbox whose server holds mail that is not here yet. The
+  first search over such a mailbox gives no hits and says so, for the last kind with the number of
+  mails. The same search sent again answers from what is on this PC, with that sentence before the
+  hits (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
   machine has one. Where the server of an Exchange mailbox does not say how much it holds, the
   answer says that nobody checked whether all mail of that mailbox is on this PC; while the account
   is new here or was just set to keep all its mail, it says for three days that Outlook may still be
@@ -1992,24 +2003,25 @@ published under the MIT License and stay under it.
   that. Some things come with a sentence beside the answer and not with a refusal. Of mail that
   waits in the Outbox only the subject, the names and the beginning of the text are read, since
   opening it could stop it from being sent. The text of attachments is not read in mail that came in
-  seconds ago. A draft that could not be read whole, and every draft of a mailbox where Outlook did
-  not give that folder, is searched as Windows Search last read it. Mails in the folder "Not
-  searchable" that Windows Search has not read are counted and not searched. Outlook's own folder
-  "Sync Issues", its logs and copies of conflicts, is left out of all but a search of that folder.
-  An organization's public folders, which Outlook reads from their server, are named as not
-  searched, and a search of them alone is refused. Every search asks Outlook anew: v3.1.0.325 kept
-  what its check for new mail had read for ten seconds, and a mail that came in between two searches
-  could be missing. A search over everything asks Outlook for the number of every folder, which
-  takes 2 to 3 seconds for 320 folders (computed from the measured 6 to 9 ms a folder); one with
-  `folder_id` or `store_id` counts those folders alone. Unless you name a folder, new mail is read
-  from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so after a rule
-  files mail elsewhere a search can take some 20 seconds, the time Windows Search needs for it. The
-  fields that said an answer was incomplete are gone, because no such answer is given any more:
-  `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`,
-  `depthLimitReached` and `timeBudgetExceeded`. This is the maintainer's decision 260 of 2026-12-26:
-  "a simple system that always works perfectly or clearly refuses an answer". That a search waits is
-  his decision 267 of 2026-12-28, and that the same search sent again is answered are his decisions
-  275, 284 and 287 of that day.
+  seconds ago; when Windows Search passed over such a mail, a search asks for it once more after 40
+  seconds, and the answer says so. A draft that could not be read whole, and every draft of a
+  mailbox where Outlook did not give that folder, is searched as Windows Search last read it. Mails
+  in the folder "Not searchable" that Windows Search has not read are counted and not searched.
+  Outlook's own folder "Sync Issues", its logs and copies of conflicts, is left out of all but a
+  search of that folder. An organization's public folders, which Outlook reads from their server,
+  are named as not searched, and a search of them alone is refused. Every search asks Outlook anew:
+  v3.1.0.325 kept what its check for new mail had read for ten seconds, and a mail that came in
+  between two searches could be missing. A search over everything asks Outlook for the number of
+  every folder, which takes 2 to 3 seconds for 320 folders (computed from the measured 6 to 9 ms a
+  folder); one with `folder_id` or `store_id` counts those folders alone. Unless you name a folder,
+  new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so
+  after a rule files mail elsewhere a search can take some 20 seconds, the time Windows Search needs
+  for it. The fields that said an answer was incomplete are gone, because no such answer is given
+  any more: `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`,
+  `folderCapReached`, `depthLimitReached` and `timeBudgetExceeded`. This is the maintainer's
+  decision 260 of 2026-12-26: "a simple system that always works perfectly or clearly refuses an
+  answer". That a search waits is his decision 267 of 2026-12-28, and that the same search sent
+  again is answered are his decisions 275, 284 and 287 of that day.
 
 - 🔧 **`thread` gives the whole conversation, or says which mailbox is not complete.**
   v3.1.0.325 gave what the index held of a conversation as soon as that was one mail, and asked
@@ -4765,11 +4777,30 @@ published under the MIT License and stay under it.
   remains true - but the attempt writes the sending account onto the draft first and does not put it
   back. The message now says so, instead of implying the draft is as you left it.
 
-- 🐛 **A failed signature change names the half-written backup it can leave behind.**
+- 🐛 **A signature change that fails says what it did and where the backup is.**
   Every signature update or delete copies the whole signature aside first, and if that copy fails
   the operation is abandoned with your signatures untouched - that part was already true. What it
   did not say is that the backup folder itself may already have been created and partly filled. It
   is now named in the message when one exists, so there is nothing to discover later.
+  A change can also stop after the backup, half-way through the signature's files, when Outlook or
+  another program holds one of them. The answer was then the bare message of Windows: not which files
+  were new already, nor that there was a backup, and the audit log had no line for it. It now names
+  the files that are done, those that are not and the backup, and the audit log records it. Deleting
+  a signature also takes it away as the default of every account that had it. When one account's
+  could not be taken away, the answer named none of the others either; it now names both.
+
+- 🐛 **Deleting a signature takes its pictures along on an Office in any language.**
+  Word names the folder with a signature's pictures in the language of Office: `Work_files` in
+  English, `Work-Dateien` in German, `Work_bestanden` in Dutch. OutlookAI knew only the English name.
+  On any other Office a delete left the pictures behind, and the backup made before a change did not
+  hold them. The folder is now found by what the signature itself says, in its HTML and in the list of
+  files Word keeps in the folder, so no list of languages has to be kept up to date. A folder with a
+  name of its own, such as one somebody made for the pictures of several signatures, stays.
+
+- 🐛 **A signature with a long name, or one that ends in a dot, can be changed and deleted.**
+  A signature called "Work B.V." stood in OutlookAI's list, and every change of it was refused with
+  "name must not end with a dot". A name of more than 128 characters was refused in the same way.
+  Both limits now hold only for a signature OutlookAI makes.
 
 - 🐛 **Revising a draft is safe to retry when Outlook is interrupted.**
   Editing a draft is not one instruction to Outlook but about twenty in a row, and when Outlook went

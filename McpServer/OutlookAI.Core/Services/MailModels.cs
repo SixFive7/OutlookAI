@@ -1068,7 +1068,7 @@ namespace OutlookAI.Core.Services
         /// <summary>The encoding the .txt is stored in (kept on update).</summary>
         public string? TextEncoding { get; set; }
 
-        /// <summary>The relative reference the HTML uses for a picture of this signature: <c>Name_files/</c>, URL-encoded.</summary>
+        /// <summary>The relative reference the HTML uses for a picture of this signature: its picture folder, <c>Name_files/</c> or the like, URL-encoded.</summary>
         public string PictureReference { get; set; } = string.Empty;
 
         /// <summary>The picture folder's pictures.</summary>
@@ -1182,10 +1182,10 @@ namespace OutlookAI.Core.Services
         /// <summary>The replace edits and how often each was applied.</summary>
         public IReadOnlyList<SignatureReplacementView>? Replacements { get; set; }
 
-        /// <summary>Absolute paths removed by delete (files and the _files resource directory).</summary>
+        /// <summary>Absolute paths removed by delete (files and picture folders).</summary>
         public IReadOnlyList<string>? FilesDeleted { get; set; }
 
-        /// <summary>Backup directory holding the previous file set (always present for update/delete).</summary>
+        /// <summary>Backup directory holding the previous file set (always present for update/delete; on create only where a picture folder was left).</summary>
         public string? BackupPath { get; set; }
 
         /// <summary>The profile whose default was set or cleared.</summary>
