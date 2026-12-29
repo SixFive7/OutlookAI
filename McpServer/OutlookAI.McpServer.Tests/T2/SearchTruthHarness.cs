@@ -38,6 +38,9 @@ internal sealed record WireMail(string Label, string Subject)
 
     public IReadOnlyList<(string Name, string Content)> Attachments { get; init; } = Array.Empty<(string, string)>();
 
+    /// <summary>A mail attached to this one, as another mail program attaches it.</summary>
+    public WireMail? AttachedMail { get; init; }
+
     /// <summary>The whole message, every body base64 in UTF-8, so no line-length rule can touch the HTML.</summary>
     public string ToMime(string hubAddress, DateTime utcNow)
     {
@@ -61,7 +64,7 @@ internal sealed record WireMail(string Label, string Subject)
         const string Boundary = "=_search_truth_boundary";
         string type = Html != null ? "text/html" : "text/plain";
         string body = Html ?? Text ?? string.Empty;
-        if (Attachments.Count == 0)
+        if (Attachments.Count == 0 && AttachedMail == null)
         {
             AppendPart(sb, type, null, body);
             return sb.ToString();
@@ -74,6 +77,12 @@ internal sealed record WireMail(string Label, string Subject)
         {
             sb.Append("--").Append(Boundary).Append("\r\n");
             AppendPart(sb, "text/plain", name, content);
+        }
+
+        if (AttachedMail != null)
+        {
+            sb.Append("--").Append(Boundary).Append("\r\nContent-Type: message/rfc822\r\nContent-Disposition: attachment\r\n\r\n");
+            sb.Append(AttachedMail.ToMime(hubAddress, utcNow)).Append("\r\n");
         }
 
         sb.Append("--").Append(Boundary).Append("--\r\n");
