@@ -48,14 +48,15 @@ public sealed class LiveDraftFilesTests
             bodyHtml: "<p>AAA</p><p>BBB text</p><table><tr><td>DDD</td><td>EEE</td></tr></table><p>FFF</p><p>" + Marker + "</p><p>GGG</p>");
         try
         {
-            // The width tells which file it is. Put in from the last to the first, so that the names count up.
+            // The width tells which file it is. Of two at the start of the same word, the later one comes right before the
+            // word, behind the earlier one; so put in from the first to the last, the names count up.
             var places = new (string Mark, int After, string Name)[]
             {
                 ("AAA", 0, "picture:1"), ("AAA", 0, "picture:2"), ("AAA", 3, "picture:3"), ("BBB", 4, "picture:4"),
                 ("DDD", 0, "picture 1 in table:5"), ("EEE", 3, "picture 2 in table:5"), ("FFF", 0, "chart:6"), ("FFF", 0, "picture:7"), ("GGG", 3, "picture:8"),
             };
             var widths = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (int i = places.Length - 1; i >= 0; i--)
+            for (int i = 0; i < places.Length; i++)
             {
                 (string mark, int after, string name) = places[i];
                 int width = 100 + (20 * i);
@@ -76,7 +77,7 @@ public sealed class LiveDraftFilesTests
                 Write(folder, "leeg.txt", Array.Empty<byte>(), item);
 
                 string before = OpenDraftDocument.State(item, document);
-                var scan = new DraftFileScan();
+                var scan = new DraftFileScan(PictureDrawing.Draw);
                 string drawn = string.Empty;
                 var reader = new DraftFileReader((picture, view) =>
                 {
@@ -120,6 +121,12 @@ public sealed class LiveDraftFilesTests
                 IReadOnlyList<DraftSource> again = scan.Read(document, item);
                 _output.WriteLine($"read once more in {clock.ElapsedMilliseconds} ms");
                 Assert.True(DraftSource.AreTheSame(read, again), "nothing changed, so nothing may read as changed");
+
+                TitleTheChart(document, 7);
+                clock.Restart();
+                IReadOnlyList<DraftSource> titled = scan.Read(document, item);
+                _output.WriteLine($"read with a title on the chart in {clock.ElapsedMilliseconds} ms");
+                Assert.False(DraftSource.AreTheSame(again, titled), "Word gives a chart that got a title the same numbers, and it is another chart to Claude");
             });
         }
         finally
@@ -130,6 +137,30 @@ public sealed class LiveDraftFilesTests
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    private static void TitleTheChart(object document, int index)
+    {
+        object? shapes = null;
+        object? shape = null;
+        object? chart = null;
+        object? title = null;
+        try
+        {
+            shapes = ((dynamic)document).InlineShapes;
+            shape = ((dynamic)shapes!)[index];
+            chart = ((dynamic)shape!).Chart;
+            ((dynamic)chart!).HasTitle = true;
+            title = ((dynamic)chart).ChartTitle;
+            ((dynamic)title!).Text = "Another title";
+        }
+        finally
+        {
+            ComObjects.Release(title);
+            ComObjects.Release(chart);
+            ComObjects.Release(shape);
+            ComObjects.Release(shapes);
+        }
     }
 
     private void OnTheDraft(DraftOutcome draft, Action<object, object> work) =>

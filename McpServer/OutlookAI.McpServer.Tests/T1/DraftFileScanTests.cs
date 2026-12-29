@@ -15,8 +15,11 @@ public sealed class DraftFileScanTests
     private const string Signature = "Regards {P 100x40}|";
     private const string Quote = "From: Ann|{P 200x100} and/or {C 300x200}|{P 1x1}|{P 200x100}|";
 
-    private readonly DraftFileScan _scan = new();
+    private readonly DraftFileScan _scan = new((file, view) => new DrawnPicture(LookOf(file), "image/png", 100, 100, 1));
     private readonly DraftFileReader _reader = new((file, view) => new DrawnPicture(file.ToArray(), "image/png", 100, 100, 1));
+
+    /// <summary>What a drawing by the fake Word looks like: that is the same every time, though its last bytes are not.</summary>
+    private static byte[] LookOf(ContentSource drawing) => drawing.ToArray().TakeWhile(b => b != '\n').ToArray();
 
     private static FakeWordDocument Draft(string text = Mail, string? signature = Signature, string? quote = Quote)
     {
@@ -91,16 +94,82 @@ public sealed class DraftFileScanTests
         document.Slow.Clear();
         document.Put(0, "Typed above them. ");
         Assert.Equal(first, Read(document));
-        Assert.Empty(document.Slow);
+        Assert.StartsWith("drawing", Assert.Single(document.Slow), StringComparison.Ordinal);
 
+        document.Slow.Clear();
         document.Edits[2] = 7;
         document.Files[2] = Encoding.ASCII.GetBytes("another file");
         Assert.Equal("picture:2 (picture): another file", Read(document)[1]);
-        Assert.Single(document.Slow);
+        Assert.Single(document.Slow, asked => asked.StartsWith("xml", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A chart keeps its number when its text changes, two workbooks have the same one, and Word writes a chart differently
+    /// every time: only what they look like says whether one changed.
+    /// </summary>
+    [Fact]
+    public void AChartOrAnObjectThatChanged_IsSeenByItsLook_AndOneThatDidNotIsTheSame()
+    {
+        FakeWordDocument document = Draft("{O 400x200} and {O 400x200} and {C 500x300}|", null, null);
+        IReadOnlyList<DraftSource> first = _scan.Read(document, null);
+        Assert.Equal(new[] { "object:1", "object:2", "chart:3" }, first.Select(source => source.Name));
+        Assert.Equal(new[] { "drawing of 1", "drawing of 2", "drawing of 3" }, first.Select(source => Encoding.ASCII.GetString(source.Content!.ToArray())));
+
+        IReadOnlyList<DraftSource> again = _scan.Read(document, null);
+        Assert.True(DraftSource.AreTheSame(first, again));
+        Assert.Same(first[2].Content, again[2].Content);
 
         document.Edits[3] = 1;
-        Assert.Equal("chart:3 (chart): drawing of 3, edit 1", Read(document)[2]);
-        Assert.Equal(2, document.Slow.Count);
+        IReadOnlyList<DraftSource> changed = _scan.Read(document, null);
+        Assert.False(DraftSource.AreTheSame(again, changed));
+        document.Edits[2] = 1;
+        IReadOnlyList<DraftSource> both = _scan.Read(document, null);
+        Assert.False(DraftSource.AreTheSame(changed, both));
+        Assert.Equal(new[] { "drawing of 1", "drawing of 2, edit 1", "drawing of 3, edit 1" }, both.Select(source => Encoding.ASCII.GetString(source.Content!.ToArray())));
+    }
+
+    /// <summary>
+    /// The pictures of a quoted mail, or of a draft that was closed and opened again, have no number that tells them apart. They
+    /// are read once too, and when one of them goes the others keep their own content.
+    /// </summary>
+    [Fact]
+    public void PicturesFromTheHtmlOfAMail_AreReadOnce_AndNeverTakenForEachOther()
+    {
+        FakeWordDocument document = Draft("{P 400x300}{P 400x300}{P 400x300}|", null, "From: Ann|{P 200x100}{P 200x100}|");
+        document.FromHtml.UnionWith(new[] { 1, 2, 3, 4, 5 });
+        string[] first = Read(document);
+        Assert.Equal(new[] { "file of 1", "file of 2", "file of 3", "file of 4", "file of 5" }, first.Select(line => line[(line.IndexOf(": ", StringComparison.Ordinal) + 2)..]));
+
+        document.Slow.Clear();
+        document.Put(0, "Typed above them. ");
+        Assert.Equal(first, Read(document));
+        Assert.Empty(document.Slow);
+
+        const int typed = 18;
+        _ = document.Range(typed, typed + 1).Delete();
+        Assert.Equal(new[] { "picture:1 (picture): file of 2", "picture:2 (picture): file of 3" }, Read(document).Take(2));
+    }
+
+    /// <summary>
+    /// Where Word had other numbers at every look, everything would seem new for ever; the reading ahead ends all the same, and
+    /// the request gets everything.
+    /// </summary>
+    [Fact]
+    public void ReadingAheadEnds_AlsoWhenWordHasOtherNumbersAtEveryLook()
+    {
+        FakeWordDocument document = Draft("{P 400x300}|{P 400x300}|{C 400x300}|", null, "From: Ann|{P 400x300}|");
+        document.NewNumbersAtEveryLook = true;
+        var mail = new FakeMailWithFiles(new FakeAttachment("a.txt", "one"));
+        int steps = 0;
+        while (_scan.ReadAhead(document, mail))
+        {
+            Assert.InRange(++steps, 1, 2 * 5);
+        }
+
+        Assert.Equal(
+            new[] { "picture:1 (picture): file of 1", "picture:2 (picture): file of 2", "chart:3 (chart): drawing of 3", "quoted picture 1 (picture): file of 4", "a.txt [TXT file]: one" },
+            Read(document, mail));
+        Assert.True(_scan.ReadAhead(document, mail), "the next request reads ahead again");
     }
 
     /// <summary>Logos are read together, photos one at a time; and what was read ahead is not read again.</summary>
@@ -121,19 +190,20 @@ public sealed class DraftFileScanTests
         Assert.Equal(9, Read(document, mail).Length);
         Assert.Equal((asked, 2), (document.Slow.Count, mail.Read));
 
-        // The next request: the pictures are known, and the attachments are looked at again.
+        // The next request: the pictures are known, and the two charts and the attachments are looked at again.
         Read(document, mail);
-        Assert.Equal((asked, 4), (document.Slow.Count, mail.Read));
+        Assert.Equal((asked + 2, 4), (document.Slow.Count, mail.Read));
     }
 
     /// <summary>
-    /// Ten photos pasted at once stand in one paragraph, where Word gives none but the first when it is asked for one. Each is
-    /// read once all the same, and has its own file.
+    /// Ten photos pasted at once stand in one paragraph, where Word gives none but the first when it is asked for one, and the
+    /// last picture of a mail it gives only with what stands before it. Each is read once all the same, and has its own file.
     /// </summary>
     [Fact]
     public void PicturesThatStandAgainstEachOther_AreReadWithTheirNeighbours()
     {
         FakeWordDocument document = Draft("One {P 400x300}{P 400x300}{C 400x300}{P 400x300}{P 400x300}{P 400x300}|{P 400x300}|", null, null);
+        _ = document.LeftOutAtTheStart.Add(7);
         int[] numbers = { 1, 2, 4, 5, 6, 7 };
         string[] read = Read(document);
         Assert.Equal(numbers.Select(n => "picture:" + n + " (picture): file of " + n), read.Where(line => line.StartsWith("picture", StringComparison.Ordinal)));
@@ -233,6 +303,9 @@ public sealed class DraftFileScanTests
         var mail = new FakeMailWithFiles(
             new FakeAttachment("image001.png", "in the text") { Hidden = true },
             new FakeAttachment("image002.png", "in the text of the forwarded mail") { Flags = 5 },
+            new FakeAttachment("image003.png", "in the text of a mail that was not saved yet") { Mark = "image003.png@01DD5372.8780DF50" },
+            new FakeAttachment("image004.png", "attached by a person") { Mark = "" },
+            new FakeAttachment("image005.txt", "by another program") { Mark = "part1.0601@example.com" },
             new FakeAttachment("offerte.txt", "the offer") { Hidden = false, Flags = 0 },
             new FakeAttachment("Question.msg", "") { Type = 5, Size = 5000 },
             new FakeAttachment("plan.docx", "") { Type = 7 },
@@ -241,10 +314,12 @@ public sealed class DraftFileScanTests
         Assert.Equal(
             new[]
             {
+                "image004.png [PNG file]: attached by a person",
+                "image005.txt [TXT file]: by another program",
                 "offerte.txt [TXT file]: the offer",
                 "Question.msg [mail]: an attached mail",
                 "plan.docx [file]: a link to a file, not the file",
-                "attachment 6 [object]: an object in a mail without HTML",
+                "attachment 9 [object]: an object in a mail without HTML",
                 "broken.pdf [file]: " + DraftFileReader.Unreadable,
             },
             Read(FakeWordDocument.Draft("Text|"), mail));
@@ -384,6 +459,8 @@ public sealed class FakeAttachment
 
     internal DateTime? Changed { get; set; }
 
+    internal string? Mark { get; set; }
+
     public object GetProperty(string name)
     {
         object? value = null;
@@ -392,6 +469,7 @@ public sealed class FakeAttachment
             case "37010102": Asked(); value = _content; break;
             case "7FFE000B": value = Hidden; break;
             case "37140003": value = Flags; break;
+            case "3712001F": value = Mark; break;
             case "30080040": value = Changed; break;
             case "0E210003": value = 0; break;
             default: break;

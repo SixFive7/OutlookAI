@@ -53,8 +53,22 @@ public sealed class FakeWordDocument
     /// <summary>The files of the pictures, by the shape's number. One without a file is only linked, and Word draws it.</summary>
     public Dictionary<int, byte[]> Files { get; } = new();
 
-    /// <summary>How often a shape was changed, by its number: Word gives it another edit number every time.</summary>
+    /// <summary>
+    /// How often a shape was changed, by its number. As in Word (measured 2026-12-29), a picture gets another edit number every
+    /// time, a chart keeps the one it has, and an Office object has none, and the other number it has is that of every other.
+    /// </summary>
     public Dictionary<int, int> Edits { get; } = new();
+
+    /// <summary>The shapes that came with the HTML of a mail, by their number: Word has no edit number for them.</summary>
+    public HashSet<int> FromHtml { get; } = new();
+
+    /// <summary>A Word that has other numbers for a shape at every look, which no Word that was measured does.</summary>
+    public bool NewNumbersAtEveryLook { get; set; }
+
+    /// <summary>The pictures that Word leaves out of the XML of a range that begins with them, by their number.</summary>
+    public HashSet<int> LeftOutAtTheStart { get; } = new();
+
+    private int _looks;
 
     /// <summary>What Word was asked that takes it long, in order: "xml 0-1" and "drawing 0-1", with the positions.</summary>
     public List<string> Slow { get; } = new();
@@ -622,7 +636,8 @@ public sealed class FakeWordDocument
                     _document.Slow.Add("xml " + Start + "-" + End);
                     // As Word does: a picture asked for alone is not there when another stands right before it.
                     bool alone = End == Start + 1 && Start > 0 && _document._now.Marks[Start - 1].Shape > 0;
-                    return WithPictures(marks.Where(m => !alone).Where(m => m.Shape > 0 || m.Floating).GroupBy(m => m.Number).Select(g => g.First()));
+                    int first = marks.First().Number;
+                    return WithPictures(marks.Where(m => !alone && !(m.Number == first && _document.LeftOutAtTheStart.Contains(first))).Where(m => m.Shape > 0 || m.Floating).GroupBy(m => m.Number).Select(g => g.First()));
                 }
 
                 return "<w:styles><w:tblPr/></w:styles><w:body>" + (marks.Any(m => m.Table > 0) ? "<w:tbl>" : string.Empty)
@@ -636,15 +651,19 @@ public sealed class FakeWordDocument
                 : s.Shape != 3 ? "<w:drawing><wp:inline/></w:drawing>" : WordPicturesTests.Inline("rId" + s.Number))),
             shapes.Where(s => _document.Files.ContainsKey(s.Number)).Select(s => ("rId" + s.Number, s.Number + ".png", (byte[]?)_document.Files[s.Number])).ToArray());
 
-        /// <summary>What Word draws of the shape: here its number.</summary>
+        /// <summary>
+        /// What Word draws of the shape: here its number. Of a chart it is not twice the same, byte for byte, though it looks the
+        /// same: that is the part behind the line end.
+        /// </summary>
         public byte[] EnhMetaFileBits
         {
             get
             {
                 _document.Slow.Add("drawing " + Start + "-" + End);
                 _document.FailIf("EnhMetaFileBits");
-                int number = _document._now.Marks.Skip(Start).First(m => m.Number > 0).Number;
-                return Encoding.ASCII.GetBytes("drawing of " + number + (_document.Edits.TryGetValue(number, out int edit) ? ", edit " + edit : string.Empty));
+                Mark mark = _document._now.Marks.Skip(Start).First(m => m.Number > 0);
+                return Encoding.ASCII.GetBytes("drawing of " + mark.Number + (_document.Edits.TryGetValue(mark.Number, out int edit) ? ", edit " + edit : string.Empty)
+                    + (mark.Shape == 12 ? "\n" + ++_document._looks : string.Empty));
             }
         }
 
@@ -886,11 +905,12 @@ public sealed class FakeWordDocument
             get
             {
                 _document.FailIf("AnchorID");
-                return 1000 + _document._now.Marks[_start].Number;
+                return Type == 1 ? 461127 : _document.NewNumbersAtEveryLook ? ++_document._looks : 1000 + _document._now.Marks[_start].Number;
             }
         }
 
-        public int EditID => _document.Edits.TryGetValue(_document._now.Marks[_start].Number, out int edit) ? edit : 0;
+        public int EditID => Type == 1 || _document.FromHtml.Contains(_document._now.Marks[_start].Number) ? 0
+            : Type == 3 && _document.Edits.TryGetValue(_document._now.Marks[_start].Number, out int edit) ? 1 + edit : 1;
 
         public object? LinkFormat => null;
 
@@ -913,7 +933,7 @@ public sealed class FakeWordDocument
 
         public int AnchorID => 1000 + _document._now.Marks[_anchor].Number;
 
-        public int EditID => 0;
+        public int EditID => _document.FromHtml.Contains(_document._now.Marks[_anchor].Number) ? 0 : 1;
 
         public WordRange Anchor => _document.Range(_anchor, _anchor + 1);
     }

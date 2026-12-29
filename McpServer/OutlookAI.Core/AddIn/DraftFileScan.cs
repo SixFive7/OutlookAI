@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 
 namespace OutlookAI.Core.AddIn
@@ -13,8 +14,10 @@ namespace OutlookAI.Core.AddIn
     /// <para>
     /// <b>What takes long is read once.</b> Word needs about a second for a photo of 5 MB, so a picture is not read again as
     /// long as Word gives it the same two numbers: one it has for good, and one that is new after every change of its size,
-    /// its cut or its colours (measured on Office LTSC 2024, 2026-12-28). <see cref="ReadAhead"/> reads them one step at a
-    /// time, so that Outlook can do its own work between two.
+    /// its cut or its colours. A picture that came with the HTML of a mail has no such number, and is known by its place among
+    /// the others like it. A chart keeps its number when its text changes, and an Office object has none, so everything but a
+    /// picture is read for every request, which takes 0.1 to 0.3 seconds each (measured on Office LTSC 2024, 2026-12-28 and 29).
+    /// <see cref="ReadAhead"/> reads them one step at a time, so that Outlook can do its own work between two.
     /// </para>
     /// <para>
     /// One that cannot be read never ends a request: Claude gets its name, and the pane says so.
@@ -39,7 +42,22 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private const long ReadEveryTime = DraftHandover.MostMedia / 4 * 3;
 
+        /// <summary>
+        /// How many steps ahead there may be for each thing in the draft. One is enough, and one more is for what a person
+        /// changes meanwhile.
+        /// </summary>
+        private const int StepsForEach = 2;
+
+        private readonly Func<ContentSource, PictureView, DrawnPicture?> _draw;
         private Dictionary<string, Held> _held = new Dictionary<string, Held>(StringComparer.Ordinal);
+        private int _stepsInText;
+        private int _stepsInFiles;
+
+        /// <param name="draw">Draws a picture: PictureDrawing.Draw.</param>
+        internal DraftFileScan(Func<ContentSource, PictureView, DrawnPicture?> draw)
+        {
+            _draw = draw;
+        }
 
         /// <summary>Everything of the draft, in its order: what stands in the text first, then the attachments.</summary>
         /// <param name="document">The draft's Word document.</param>
@@ -82,24 +100,29 @@ namespace OutlookAI.Core.AddIn
             foreach (Held held in now.Values)
                 held.JustRead = false;
             _held = now;
+            _stepsInText = 0;
+            _stepsInFiles = 0;
             return sources;
         }
 
         /// <summary>
         /// Reads the next few that <see cref="Read"/> would have to read, and returns whether there may be more. The caller
-        /// lets Outlook do its own work between two calls; what changes in the draft meanwhile is seen by the next.
+        /// lets Outlook do its own work between two calls; what changes in the draft meanwhile is seen by the next. It comes to
+        /// an end, also where Word or Outlook has another name for the same thing at every look: <see cref="Read"/> reads the
+        /// rest.
         /// </summary>
         public bool ReadAhead(object document, object? item)
         {
             List<Thing> things = Things(document);
-            if (Next(things) is List<Thing> step)
+            if (Next(things) is List<Thing> step && _stepsInText++ < StepsForEach * things.Count)
             {
                 ReadObjects(document, step, things);
                 return true;
             }
 
-            File? next = Files(item).FirstOrDefault(NeedsReading);
-            if (next == null)
+            List<File> files = Files(item);
+            File? next = files.FirstOrDefault(NeedsReading);
+            if (next == null || _stepsInFiles++ >= StepsForEach * files.Count)
                 return false;
             ReadFile(item!, next);
             return true;
@@ -155,7 +178,12 @@ namespace OutlookAI.Core.AddIn
             internal double Area;
             internal bool Quoted;
             internal bool IsPicture;
-            internal bool KnownByItsNumbers;
+
+            /// <summary>Word has no number for it that changes with it, as for all that came with the HTML of a mail.</summary>
+            internal bool HasNoNumber;
+
+            /// <summary>As long as its key is the same, it is the same.</summary>
+            internal bool IsKnownByItsKey;
 
             /// <summary>Outlook does not say what it is.</summary>
             internal bool IsUnknown;
@@ -192,7 +220,7 @@ namespace OutlookAI.Core.AddIn
         private bool NeedsReading(Thing thing)
         {
             return !thing.IsUnknown
-                && (!_held.TryGetValue(thing.Key, out Held? held) || !(held.JustRead || (thing.KnownByItsNumbers && held.Content != null)));
+                && (!_held.TryGetValue(thing.Key, out Held? held) || !(held.JustRead || (thing.IsKnownByItsKey && held.Content != null)));
         }
 
         /// <summary>
@@ -273,6 +301,15 @@ namespace OutlookAI.Core.AddIn
                 things.Add(thing);
             }
 
+            // What Word has no number for is told by its place among the others like it, for as long as those are the same.
+            foreach (IGrouping<bool, Thing> part in things.Where(thing => thing.HasNoNumber).GroupBy(thing => thing.Quoted).ToList())
+            {
+                string together = string.Join(",", part.Select(thing => thing.Key));
+                int place = 0;
+                foreach (Thing thing in part)
+                    thing.Key = (part.Key ? "quoted " : "own ") + Number(++place) + " of" + together;
+            }
+
             return things;
         }
 
@@ -305,8 +342,10 @@ namespace OutlookAI.Core.AddIn
                     + width.ToString("R", CultureInfo.InvariantCulture) + "x" + height.ToString("R", CultureInfo.InvariantCulture);
                 try
                 {
-                    thing.Key = "shape " + Number((int)look.AnchorID) + " " + Number((int)look.EditID) + size;
-                    thing.KnownByItsNumbers = true;
+                    int edit = (int)look.EditID;
+                    thing.HasNoNumber = edit == 0;
+                    thing.Key = thing.HasNoNumber ? size : "shape " + Number((int)look.AnchorID) + " " + Number(edit) + size;
+                    thing.IsKnownByItsKey = thing.IsPicture;
                 }
                 catch (Exception ex) when (ComObjects.IsCallFailure(ex))
                 {
@@ -395,9 +434,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Reads the pictures of one step as they are stored in the mail. Word leaves a picture out that it is asked for alone
-        /// when another stands before it in its paragraph, or nothing behind it (measured 2026-12-28); so it is asked for more
-        /// until they are there. One it never gives stays unread, and is drawn.
+        /// Reads the pictures of one step as they are stored in the mail. Word leaves some pictures out when it is asked for
+        /// exactly them: a photo behind another in its paragraph, or the last one of a mail. It gives them with what stands
+        /// beside them (measured 2026-12-28), and it says quickly that it leaves one out, so it is asked for a little more until
+        /// they are there. One it never gives stays unread, and is drawn.
         /// </summary>
         private void ReadStored(object document, List<Thing> step, List<Thing> things)
         {
@@ -406,6 +446,7 @@ namespace OutlookAI.Core.AddIn
             foreach (Func<(int From, int To)> part in new Func<(int From, int To)>[]
             {
                 () => (start, end),
+                () => (start, end + 1),
                 () => (Math.Max(0, start - 1), end + 1),
                 () => ParagraphsOf(document, start, end),
             })
@@ -493,15 +534,22 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// One thing as Word draws it: a chart, a drawing, a workbook, or a picture whose file is not in the mail. Of one that
-        /// floats, the paragraph beside which it does.
+        /// floats, the paragraph beside which it does. Word writes the drawing of the same chart a little differently every
+        /// time, though it looks the same; so what it looks like is kept, and not what Word wrote.
         /// </summary>
-        private static Held Drawn(object document, Thing thing)
+        private Held Drawn(object document, Thing thing)
         {
             try
             {
                 (int from, int to) = thing.Index > 0 ? (thing.Start, thing.End) : ParagraphsOf(document, thing.Start, thing.Start);
                 byte[] drawing = AskWord(document, from, to, range => (byte[])((dynamic)range).EnhMetaFileBits);
-                return new Held(ContentSource.Of(drawing), PictureView.Drawn(drawing));
+                ContentSource content = ContentSource.Of(drawing);
+                PictureView view = PictureView.Drawn(drawing);
+                if (thing.IsPicture)
+                    return new Held(content, view);
+                return _draw(content, view) is DrawnPicture drawn
+                    ? new Held(AsBefore(thing.Key, ContentSource.Of(drawn.File)), PictureView.Whole)
+                    : Held.Nothing();
             }
             catch (Exception ex) when (CannotBeRead(ex))
             {
@@ -630,11 +678,12 @@ namespace OutlookAI.Core.AddIn
             const int officeObject = 6; // olOLE
             const int inText = 4; // ATT_MHTML_REF
             dynamic look = (dynamic)attachment;
-            if (Property(attachment, Hidden) is true || (Property(attachment, Flags) is int flags && (flags & inText) != 0))
+            string name = NameOf(attachment, index);
+            if (Property(attachment, Hidden) is true || (Property(attachment, Flags) is int flags && (flags & inText) != 0) || IsWordsOwn(attachment, name))
                 return null;
 
             int type = (int)look.Type;
-            var file = new File { Index = index, Size = (int)look.Size, Name = NameOf(attachment, index) };
+            var file = new File { Index = index, Size = (int)look.Size, Name = name };
             // What tells it from the one that was there before, when it is too large to read every time.
             file.Key = "attachment " + Number(type) + " " + file.Name + "\n" + file.Size.ToString(CultureInfo.InvariantCulture)
                 + " " + Property(attachment, Place) + " " + (Property(attachment, Changed) is DateTime changed ? changed.Ticks : 0).ToString(CultureInfo.InvariantCulture);
@@ -655,6 +704,20 @@ namespace OutlookAI.Core.AddIn
             }
 
             return file;
+        }
+
+        private static readonly Regex WordsMark = new Regex(
+            @"^@[0-9A-F]{8}\.[0-9A-F]{8}\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
+
+        /// <summary>
+        /// Whether Word made it of something in the text, by the mark it gives such a file and the text both:
+        /// "image001.png@01DD5372.8780DF50". Until the mail is saved, Outlook does not say in any other way that the file is not
+        /// one that a person attached: nine objects put in a new mail were ten attachments more (measured 2026-12-29).
+        /// </summary>
+        private static bool IsWordsOwn(object attachment, string name)
+        {
+            return Property(attachment, Mark) is string mark && mark.StartsWith(name, StringComparison.OrdinalIgnoreCase)
+                && WordsMark.IsMatch(mark.Substring(name.Length));
         }
 
         private static string NameOf(object attachment, int index)
@@ -679,6 +742,7 @@ namespace OutlookAI.Core.AddIn
         private const string Data = Tag + "37010102"; // PR_ATTACH_DATA_BIN
         private const string Hidden = Tag + "7FFE000B"; // PR_ATTACHMENT_HIDDEN
         private const string Flags = Tag + "37140003"; // PR_ATTACH_FLAGS
+        private const string Mark = Tag + "3712001F"; // PR_ATTACH_CONTENT_ID
         private const string Place = Tag + "0E210003"; // PR_ATTACH_NUM
         private const string Changed = Tag + "30080040"; // PR_LAST_MODIFICATION_TIME
 
@@ -731,11 +795,17 @@ namespace OutlookAI.Core.AddIn
                 return;
             }
 
-            ContentSource content = ContentSource.Of(data);
-            // The one that is known already stays, so that what was made of it is not made again and memory holds it once.
-            if (_held.TryGetValue(file.Key, out Held? before) && before.Content != null && before.Content.Length == content.Length && before.Content.Hash() == content.Hash())
-                content = before.Content;
-            _held[file.Key] = new Held(content, PictureView.Whole);
+            _held[file.Key] = new Held(AsBefore(file.Key, ContentSource.Of(data)), PictureView.Whole);
+        }
+
+        /// <summary>
+        /// What was read before when it is the same, so that what was made of it is not made again and memory holds it once.
+        /// </summary>
+        private ContentSource AsBefore(string key, ContentSource content)
+        {
+            return _held.TryGetValue(key, out Held? before) && before.Content != null && before.Content.Length == content.Length && before.Content.Hash() == content.Hash()
+                ? before.Content
+                : content;
         }
 
         private static string Number(int value)
