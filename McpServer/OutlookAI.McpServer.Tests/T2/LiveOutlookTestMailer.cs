@@ -5650,11 +5650,18 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
+    /// <summary>
+    /// Runs <paramref name="work"/> on an STA thread of its own and waits for it. A caller that is an STA thread itself waits for
+    /// an event: under .NET 11 such a thread serves no calls to its own COM objects while it is in <see cref="Thread.Join(TimeSpan)"/>,
+    /// and under .NET 10 it did (measured 2026-12-29). When a garbage collection fell in the wait, the objects the caller had left
+    /// could not be let go of, no other thread could end, and the caller waited out its whole budget for work that was done.
+    /// </summary>
     internal static T RunSta<T>(Func<T> work, TimeSpan? budget = null)
     {
         TimeSpan join = budget ?? DefaultStaBudget;
         T result = default!;
         Exception? failure = null;
+        ManualResetEvent done = new(false); // not disposed: work that comes after its budget still sets it
         var thread = new Thread(() =>
         {
             try
@@ -5665,6 +5672,8 @@ public static partial class LiveOutlookTestMailer
             {
                 failure = ex;
             }
+
+            done.Set();
         })
         {
             IsBackground = true,
@@ -5672,7 +5681,7 @@ public static partial class LiveOutlookTestMailer
         };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        if (!thread.Join(join))
+        if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA ? !done.WaitOne(join) : !thread.Join(join))
         {
             throw new TimeoutException(
                 "Test mailer STA operation timed out after "
