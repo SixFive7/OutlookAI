@@ -558,7 +558,6 @@ public sealed class LivePaneTests
                 _ = WaitFor<string>("the pane's word that the signature holds something else", () => PaneControls.ReadStatus(opened.Window),
                     st => st.Contains(DraftReplacement.SignatureQuestion, StringComparison.Ordinal));
                 Thread.Sleep(1000); // no double-click any more, as in PressDraftNewEmailTwice
-                _output.WriteLine("MEASURED the keyboard, after the question: " + PaneControls.Describe(Q149ForegroundHolder.KeyboardIsAt()));
                 OpenDraftReading kept = ReadOpenDraftWhileThePaneWrites(draft.EntryId)!;
                 Assert.Equal(before.SignatureText, kept.SignatureText);
                 Assert.Equal(before.SignaturePictures, kept.SignaturePictures);
@@ -604,11 +603,12 @@ public sealed class LivePaneTests
             IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
             PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
 
-            // 1. A request that takes its time: the pane counts, and Stop ends it and what it started.
+            // 1. A request that takes its time: the pane counts, Stop has the keyboard, and Stop ends it and what it started.
             standIn.Behave(StandInBehaviour.Silent);
-            string counted = WaitForAWorkingRequest(standIn, opened.Window, edit);
-            _output.WriteLine("MEASURED the keyboard, while Claude works: " + PaneControls.Describe(Q149ForegroundHolder.KeyboardIsAt()));
+            string counted = WaitForAWorkingRequest(standIn, opened.Window, edit, PaneControls.ClickWithTheMouse);
             IntPtr stop = WaitForWindow("the pane's Stop button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Stop"));
+            WaitForTheKeyboardOn(stop);
+            PaneControls.ParkPointer();
             _output.WriteLine($"a request that takes its time: pane status \"{counted}\", {PaneControls.Describe(stop)}, {PaneControls.Describe(edit)}");
             Assert.True(PaneControls.IsVisible(stop), "Stop must show while a request runs");
             Assert.False(PaneControls.IsEnabled(edit), "no second request may be started over a running one");
@@ -619,6 +619,7 @@ public sealed class LivePaneTests
             AssertNothingRuns(standIn, "Stop", ending);
             Assert.False(PaneControls.IsVisible(stop), "Stop must go once nothing runs");
             Assert.True(PaneControls.IsEnabled(edit), "the pane must take the next request");
+            WaitForTheKeyboardOn(edit);
             Assert.Equal(opened.DraftText, ReadOpenDraftWhileThePaneWrites(draft.EntryId)?.DraftText);
 
             // What the add-in in Outlook started Claude Code with, as the program it started was given it.
@@ -898,19 +899,25 @@ public sealed class LivePaneTests
     /// "Edit current draft" clicked, and the stand-in, silent, seen working: it and the process it started run, and the
     /// pane's line counts the time. That line.
     /// </summary>
-    private static string WaitForAWorkingRequest(ClaudeCliStandIn standIn, IntPtr window, IntPtr edit)
+    private static string WaitForAWorkingRequest(ClaudeCliStandIn standIn, IntPtr window, IntPtr edit, Action<IntPtr>? click = null)
     {
-        ClickOnceEnabled(edit);
+        ClickOnceEnabled(edit, click);
         _ = WaitFor("Claude Code and the process it started", () => standIn.RunningCount(), n => n == 2);
         return WaitFor<string>("the pane's running time, and what Claude Code said it was doing", () => PaneControls.ReadStatus(window),
             st => System.Text.RegularExpressions.Regex.IsMatch(st, @"Working\.\.\. (?:[1-9]\d* s|\d+ min \d+ s) \(thinking\)"));
     }
 
     /// <summary>A click on a button the pane has not switched back on yet would be lost.</summary>
-    private static void ClickOnceEnabled(IntPtr button)
+    private static void ClickOnceEnabled(IntPtr button, Action<IntPtr>? click = null)
     {
         _ = WaitFor<bool?>("the button to be on: " + PaneControls.Describe(button), () => PaneControls.IsEnabled(button) ? true : null, on => on == true);
-        PaneControls.Click(button);
+        (click ?? PaneControls.Click)(button);
+    }
+
+    private static void WaitForTheKeyboardOn(IntPtr control)
+    {
+        string wanted = PaneControls.Describe(control);
+        _ = WaitFor<string>("the keyboard on " + wanted, () => PaneControls.Describe(Q149ForegroundHolder.KeyboardIsAt()), at => at == wanted);
     }
 
     private void AssertNothingRuns(ClaudeCliStandIn standIn, string after, System.Diagnostics.Stopwatch since)
@@ -1139,6 +1146,15 @@ public sealed class LivePaneTests
 
         public static void Click(IntPtr button) => _ = TestWin32.PostMessageW(button, BmClick, IntPtr.Zero, IntPtr.Zero);
 
+        /// <summary>A click as a person's: unlike <see cref="Click"/>'s message it gives the button the keyboard.</summary>
+        public static void ClickWithTheMouse(IntPtr button)
+        {
+            Assert.True(NativeWindows.GetWindowRect(button, out NativeWindows.RECT place));
+            NativeWindows.POINT middle = new() { X = (place.Left + place.Right) / 2, Y = (place.Top + place.Bottom) / 2 };
+            Assert.Equal(button, WindowFromPoint(middle)); // or the click would go to what lies over it
+            Assert.True(TestInput.Click(middle.X, middle.Y), "Windows did not take the click");
+        }
+
         /// <summary>
         /// Moves the pointer to the screen's bottom-left corner - Windows clamps the point to the screen - over the
         /// taskbar, where no Outlook window is: nothing of Outlook's is hovered, so none of its tooltips comes up.
@@ -1151,6 +1167,9 @@ public sealed class LivePaneTests
             _ = TestWin32.GetWindowTextW(window, text, text.Capacity);
             return text.ToString();
         }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(NativeWindows.POINT point);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, string lParam);
