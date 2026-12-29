@@ -1,13 +1,11 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Contacts;
-using OutlookAI.RemediationTools;
 using Xunit;
 using Xunit.Abstractions;
+using static OutlookAI.McpServer.Tests.T2.LiveContactSamples;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
@@ -31,7 +29,6 @@ public sealed class LiveContactMeasurementTests
     private const string ChildrenByTag = LiveContacts.TagProperties + "3A58101F";
     private const string CompaniesByTag = LiveContacts.CommonProperties + "8539101F";
     private const string HasPictureByTag = LiveContacts.AddressProperties + "8015000B";
-    private const string UserProperty = "OutlookAITest";
 
     private static readonly string[] Numbers =
     {
@@ -87,6 +84,8 @@ public sealed class LiveContactMeasurementTests
     }
 
     private string Hub => _fixture.Settings.TestHubStoreDisplayName;
+
+    private LiveContactSamples Samples => _fixture.Samples;
 
     // ------------------------------------------------------------------ A
 
@@ -482,11 +481,11 @@ public sealed class LiveContactMeasurementTests
     {
         string store = Hub;
         string id = string.Empty;
-        Full before = null!;
+        FullContact before = null!;
         Step("a full contact made", seen =>
         {
-            id = MakeFull(contacts, Hub);
-            before = ReadFull(contacts, Hub, id);
+            id = Samples.MakeFull(contacts, Hub);
+            before = Samples.ReadFull(contacts, Hub, id);
             seen["fields"] = before.Contact.Values.Count;
             seen["rest"] = before.Rest;
         });
@@ -499,7 +498,7 @@ public sealed class LiveContactMeasurementTests
             store = to;
             seen["same entry id"] = string.Equals(old, id, StringComparison.OrdinalIgnoreCase);
             seen["the old entry id opens"] = contacts.Opens(from, old);
-            Compare(seen, before, ReadFull(contacts, store, id));
+            Compare(seen, before, Samples.ReadFull(contacts, store, id));
         });
 
         Act("to another contacts folder", Hub, () => contacts.MakeFolder(Hub, "Moves"));
@@ -551,8 +550,8 @@ public sealed class LiveContactMeasurementTests
     [Trait("Requires", "OutlookInstance")]
     public void F_ThePicture() => Measure("F picture", 10, contacts =>
     {
-        string small = SmallPicture("small.png", 40);
-        string other = SmallPicture("other.png", 200);
+        string small = Samples.Picture("small.png", 40);
+        string other = Samples.Picture("other.png", 200);
         string large = LargePicture();
         string text = NewFile("note.txt");
         File.WriteAllText(text, "Made up.");
@@ -579,7 +578,7 @@ public sealed class LiveContactMeasurementTests
         });
         Step("a file beside it", seen =>
         {
-            id = contacts.Change(Hub, id, i => Attach(i, text));
+            id = contacts.Change(Hub, id, Samples.AttachText);
             Look(seen, other);
         });
         Step("a large picture over it", seen =>
@@ -606,19 +605,11 @@ public sealed class LiveContactMeasurementTests
 
     private object SavePicture(object item, string set)
     {
-        TestContactAttachment? picture = LiveContacts.Attachments(item).FirstOrDefault(a => a.IsPhoto == true);
-        if (picture == null)
+        if (Samples.PictureOf(item) is not byte[] saved)
         {
             return "no attachment is marked as the picture";
         }
 
-        string path = NewFile("saved-" + picture.FileName);
-        using (ComScope com = new())
-        {
-            com.Keep(com.Keep(((dynamic)item).Attachments)[picture.Index]).SaveAsFile(path);
-        }
-
-        byte[] saved = File.ReadAllBytes(path);
         return new Dictionary<string, object?>
         {
             ["bytes"] = saved.Length,
@@ -637,7 +628,7 @@ public sealed class LiveContactMeasurementTests
         string folder = contacts.DefaultFolderId(Hub, LiveContacts.ContactsFolder)!;
         Step("a full contact written, deleted, put back", seen =>
         {
-            string id = MakeFull(contacts, Hub);
+            string id = Samples.MakeFull(contacts, Hub);
             RoundTrip(contacts, seen, id, folder);
         });
         Step("a group written, deleted, put back", seen =>
@@ -653,7 +644,7 @@ public sealed class LiveContactMeasurementTests
 
     private void RoundTrip(LiveContacts contacts, Dictionary<string, object?> seen, string id, string folder)
     {
-        Full before = ReadFull(contacts, Hub, id);
+        FullContact before = Samples.ReadFull(contacts, Hub, id);
         string file = NewFile("whole-" + id[^8..] + ".msg");
         contacts.SaveToFile(Hub, id, file);
         seen["bytes"] = new FileInfo(file).Length;
@@ -668,7 +659,7 @@ public sealed class LiveContactMeasurementTests
         seen["file free after the item was let go, ms"] = FreeAfter(file);
         seen["same entry id"] = string.Equals(id, back, StringComparison.OrdinalIgnoreCase);
         seen["same mark"] = contacts.Read(Hub, back).MarkUtc == before.Contact.MarkUtc;
-        Compare(seen, before, ReadFull(contacts, Hub, back));
+        Compare(seen, before, Samples.ReadFull(contacts, Hub, back));
     }
 
     // ------------------------------------------------------------------ H
@@ -921,104 +912,16 @@ public sealed class LiveContactMeasurementTests
 
     // ------------------------------------------------------------------ a full contact
 
-    /// <summary>What is compared of a contact beside its fields.</summary>
-    private sealed record Full(TestContactReading Contact, IReadOnlyDictionary<string, object?> Rest);
-
-    /// <summary>A value for every field the tools may write but the two dates, which question A has.</summary>
-    private static Dictionary<string, string> Filled()
-    {
-        Dictionary<string, string> values = new(StringComparer.Ordinal);
-        int number = 100;
-        foreach (ContactField field in ContactFields.All.Where(f => f.OnContact && f.Writable && f.Kind != ContactFieldKind.Date))
-        {
-            values[field.Name] = field.Name switch
-            {
-                "FullName" => "Dr. Anna Maria Voorbeeld",
-                "Title" => "Dr.",
-                "FirstName" => "Anna",
-                "MiddleName" => "Maria",
-                "LastName" => "Voorbeeld",
-                "BusinessAddress" or "HomeAddress" or "OtherAddress" => "Dorpsstraat 1\r\n1234 AB Voorbeeldstad\r\nNederland",
-                _ when field.Name.EndsWith("AddressStreet", StringComparison.Ordinal) => "Dorpsstraat 1",
-                _ when field.Name.EndsWith("AddressPostalCode", StringComparison.Ordinal) => "1234 AB",
-                _ when field.Name.EndsWith("AddressCity", StringComparison.Ordinal) => "Voorbeeldstad",
-                _ when field.Name.EndsWith("AddressCountry", StringComparison.Ordinal) => "Nederland",
-                _ when field.Name.StartsWith("Email", StringComparison.Ordinal) && field.Name.EndsWith("Address", StringComparison.Ordinal) =>
-                    field.Name.ToLowerInvariant() + "@example.com",
-                _ when field.Name.EndsWith("Page", StringComparison.Ordinal) || field.Name is "FTPSite" or "InternetFreeBusyAddress" =>
-                    "https://example.com/" + field.Name,
-                _ when field.IsNumber => "020 7946 0" + (number++).ToString(CultureInfo.InvariantCulture),
-                _ => field.Kind switch
-                {
-                    ContactFieldKind.Choice => field.Choices[^1],
-                    ContactFieldKind.YesNo => "true",
-                    ContactFieldKind.List => "One, Two",
-                    _ => "Made up " + field.Name,
-                },
-            };
-        }
-
-        return values;
-    }
-
-    /// <summary>A contact with every field, a picture, a file, formatted notes and a property of a person's own.</summary>
-    private string MakeFull(LiveContacts contacts, string store)
-    {
-        Dictionary<string, string> values = Filled();
-        values[ContactFields.Photo] = SmallPicture("full.png", 90);
-        string text = NewFile("beside.txt");
-        File.WriteAllText(text, "Made up.");
-        return contacts.Create(store, values, beforeSave: i =>
-        {
-            LiveContacts.SetProperty(i, "RTFBody", Encoding.ASCII.GetBytes(@"{\rtf1\ansi{\fonttbl{\f0 Arial;}}\f0 Plain and {\b bold} and {\i italic}.\par}"));
-            Attach(i, text);
-            using ComScope com = new();
-            dynamic own = com.Keep(com.Keep(((dynamic)i).UserProperties).Add(UserProperty, 1, false));
-            own.Value = "kept";
-        });
-    }
-
-    private static Full ReadFull(LiveContacts contacts, string store, string id) => contacts.With(store, id, item =>
-    {
-        TestContactReading contact = contacts.ReadItem(item);
-        using ComScope com = new();
-        dynamic? own = com.Keep(((dynamic)item).UserProperties).Find(UserProperty);
-        string? ownValue = own == null ? null : (string?)com.Keep(own).Value;
-        byte[] notes = LiveContacts.GetProperty(item, "RTFBody") as byte[] ?? Array.Empty<byte>();
-        string rtf = Encoding.ASCII.GetString(notes);
-        return new Full(contact, new Dictionary<string, object?>
-        {
-            ["subject"] = contact.Subject,
-            ["attachments"] = string.Join(", ", contact.Attachments.Select(a => a.FileName + " " + a.Size + (a.IsPhoto == true ? " picture" : string.Empty))),
-            ["own property"] = ownValue,
-            ["notes, hash"] = Convert.ToHexString(SHA256.HashData(notes))[..12],
-            ["notes, bold and italic"] = rtf.Contains(@"\b", StringComparison.Ordinal) && rtf.Contains(@"\i", StringComparison.Ordinal),
-        });
-    });
-
-    private static void Compare(Dictionary<string, object?> seen, Full before, Full after)
+    private static void Compare(Dictionary<string, object?> seen, FullContact before, FullContact after)
     {
         seen["different fields"] = LiveContactRules.Differences(before.Contact.Values, after.Contact.Values);
-        seen["different beside the fields"] = before.Rest.Where(r => !Equals(r.Value, after.Rest[r.Key])).Select(r => r.Key + ": " + r.Value + " -> " + after.Rest[r.Key]).ToArray();
+        seen["different beside the fields"] = before.DifferentBesideTheFields(after);
         seen["mark moved by ms"] = (after.Contact.MarkUtc - before.Contact.MarkUtc)?.TotalMilliseconds;
-    }
-
-    private static void Attach(object item, string path)
-    {
-        using ComScope com = new();
-        com.Keep(com.Keep(((dynamic)item).Attachments).Add(path));
     }
 
     // ------------------------------------------------------------------ files
 
     private string NewFile(string name) => Path.Combine(_fixture.Files, name);
-
-    private string SmallPicture(string name, byte shade)
-    {
-        string path = NewFile(name);
-        File.WriteAllBytes(path, CorpusAttachmentContent.Png(48, 48, (x, y, channel) => (byte)(shade + x + (y * channel))));
-        return path;
-    }
 
     /// <summary>A bitmap of 800 by 600, about 1.4 MB: larger than Outlook shows a contact's picture.</summary>
     private string LargePicture()
@@ -1172,8 +1075,6 @@ public sealed class LiveContactMeasurementTests
             }
         });
     }
-
-    private static Dictionary<string, string> Values(params (string Field, string Value)[] values) => values.ToDictionary(v => v.Field, v => v.Value, StringComparer.Ordinal);
 
     /// <summary>Reads these properties by name; the empty ones are left out.</summary>
     private static Func<object, object?> Fields(params string[] names) => item =>
