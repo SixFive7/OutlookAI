@@ -4903,9 +4903,9 @@ published under the MIT License and stay under it.
   mail. The rows the index keeps for the folders themselves are left out. What a search returns can
   be opened too: read, thread and the other tools that open a search hit matched it to its item by
   the time it was received, which an appointment or a task in the results does not have. The index
-  gives such an item its creation time, so that is what it is matched on now. Of several with one
-  subject it is the one of that very moment: on the Exchange test machine, holiday appointments of
-  one name were created tenths of a second apart.
+  gives such an item its creation time, so that is what it is matched on now, to the second. Where two
+  with one title and one size were made in the same second, as the holidays of a calendar can be,
+  neither is taken, and the answer names them both.
 
 - 🐛 **Asking for the folders of an account that does not exist says the account was not found.**
   A typo in the name used to get an empty folder list. `list_folders` takes the account's ID now

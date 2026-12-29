@@ -254,7 +254,7 @@ public sealed class FreshMergeTests
             Assert.False(FreshMerge.IsDuplicate(Brief(received: BaseUtc.AddHours(hours)), Hit(receivedUtc: BaseUtc)), hours.ToString(CultureInfo.InvariantCulture));
         }
 
-        Assert.True(FreshMerge.IsDuplicate(Brief(received: BaseUtc.AddMilliseconds(-900)), Hit(receivedUtc: BaseUtc)));
+        Assert.True(FreshMerge.IsDuplicate(Brief(received: BaseUtc.AddMilliseconds(900)), Hit(receivedUtc: BaseUtc)));
     }
 
     // ---------------------------------------------------------------- SelectFreshOnly
@@ -314,16 +314,15 @@ public sealed class FreshMergeTests
         Assert.Empty(FreshMerge.SelectFreshOnly(new[] { second, first }, new[] { mail, other }, out _));
     }
 
-    /// <summary>A hit of a mail that was read and is not known to match stands for that one, and for the other only when it is nearer to it.</summary>
+    /// <summary>A hit stands for a mail that was read and is not known to match, and for the other one only when the time says so.</summary>
     [Theory]
     [InlineData(0, false)]
-    [InlineData(500, true)]
-    [InlineData(900, true)]
-    public void SelectFreshOnly_AMailThatWasReadBesideThem_TakesTheHitThatIsItsOwn(int hitAfterMilliseconds, bool isOfTheOther)
+    [InlineData(5, true)]
+    public void SelectFreshOnly_AMailThatWasReadBesideThem_TakesTheHitThatIsItsOwn(int hitAfterSeconds, bool isOfTheOther)
     {
         ComMailBrief notKnownToMatch = Brief();
-        ComMailBrief matches = Brief(received: BaseUtc.AddMilliseconds(900));
-        IndexHit hit = Hit(receivedUtc: BaseUtc.AddMilliseconds(hitAfterMilliseconds));
+        ComMailBrief matches = Brief(received: BaseUtc.AddSeconds(hitAfterSeconds).AddMilliseconds(900));
+        IndexHit hit = Hit(receivedUtc: BaseUtc.AddSeconds(hitAfterSeconds));
 
         IReadOnlyList<ComMailBrief> fresh = FreshMerge.SelectFreshOnly(new[] { matches }, new[] { hit }, out _, new[] { notKnownToMatch, matches });
 
@@ -332,8 +331,7 @@ public sealed class FreshMergeTests
     }
 
     /// <summary>
-    /// Of two mails with one title in one second the index has the one of its size, also when the other is nearer to a time that was cut off at its
-    /// second, as on Exchange.
+    /// Of two mails with one title in one second the index has the one of its size, also when the other is nearer to the whole second.
     /// </summary>
     [Fact]
     public void SelectFreshOnly_OfTwoInOneSecond_TheIndexHasTheOneOfItsSize()
