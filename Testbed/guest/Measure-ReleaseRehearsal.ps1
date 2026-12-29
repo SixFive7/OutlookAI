@@ -56,6 +56,7 @@
                    again makes OutlookAI whole. Until then Outlook starts without it and asks nothing.
       LeftAlone    the candidate over itself as the updater runs it, twice, with a mail server that runs as
                    administrator in the way, and nobody at the PC: the message ends by itself, and mail works again.
+                   While it stands, another update by itself ends quietly, and a setup by hand says why it waits.
       EmptyMoment  the candidate over itself, and Outlook opened in the moment OutlookAI's folder is empty: it starts
                    without OutlookAI and asks nothing, and the next one has it. Also how long Outlook takes from
                    loading an add-in to opening its files, for which setup leaves it three seconds.
@@ -1054,9 +1055,10 @@ function Add-UntouchedCheck([string] $What, [string[]] $Before, [string] $Versio
 }
 
 # A question of a program's: waits for a window of its that has a button -Having, takes a picture and what it says, and
-# clicks -Click there. $null when none comes, and when a message box is still there ten seconds after the click.
-function Invoke-Answer([string] $Of, [string] $Having, [string] $Click, [string] $Picture, [int] $Seconds = 60) {
-    $w = Wait-Until $Seconds { @(Get-Windows | Where-Object { $_.Process -match $Of } | Where-Object { Find-Control $_ $Having }) | Select-Object -First 1 }
+# clicks -Click there. $null when none comes, and when a message box is still there ten seconds after the click. -Saying:
+# only a window with these words in it.
+function Invoke-Answer([string] $Of, [string] $Having, [string] $Click, [string] $Picture, [int] $Seconds = 60, [string] $Saying = '') {
+    $w = Wait-Until $Seconds { @(Get-Windows | Where-Object { $_.Process -match $Of } | Where-Object { (Find-Control $_ $Having) -and ((Get-Texts $_) -join ' ') -match $Saying }) | Select-Object -First 1 }
     if (-not $w) { Save-Picture "no-$Picture"; return $null }
     Start-Sleep -Milliseconds 500
     Save-Picture $Picture
@@ -1460,8 +1462,14 @@ try {
         $said = ''
         if ($w) { $said = (@(Get-Texts $w) -join ' | ') -replace '\s+', ' ' }
         $refused = Get-MailAnswer
+        $third = Start-SilentUpdate
+        $quiet = $third.WaitForExit(60000)
+        $byHand = Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -PassThru
+        $why = Invoke-Answer $SetupProgram 'Retry' 'Cancel' 'a-setup-beside-another' 60 -Saying 'already'
+        $gone = $byHand.WaitForExit(60000)
         $ended = $p.WaitForExit(420000)
         $seconds = [int]$clock.Elapsed.TotalSeconds
+        Add-Check 'beside it another update by itself ends quietly, and a setup by hand says why it waits' ($quiet -and $third.ExitCode -eq 1 -and $why -match 'OutlookAI is being installed, updated or uninstalled already' -and $gone) "the update: ended $quiet, exit $(if ($quiet) { $third.ExitCode }); by hand: $why; ended $gone"
         Add-Check 'the message of an update that nobody answers ends by itself after five minutes' ([bool]$server -and $first -and [bool]$w -and $said -match 'ends by itself after five minutes' -and $ended -and $seconds -ge 285 -and $seconds -le 330) "the server: $($server.Id), $script:adminTask; it said: $said; ended $ended after $seconds s"
         [void](Stop-AdminServer)
         Add-UntouchedCheck 'and leaves the version that was there as it was, and the installer beside it' $before $config.candidateVersion -Refused
