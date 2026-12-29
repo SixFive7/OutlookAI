@@ -27,7 +27,7 @@ namespace OutlookAI.Core.AddIn
         private readonly DraftConversation _conversation;
         private readonly DraftFileReader _reader;
         private readonly DraftPrompt _prompt;
-        private readonly DraftFileScan _scan = new DraftFileScan();
+        private readonly DraftFileScan _scan;
         private readonly List<EditTurn> _history = new List<EditTurn>();
 
         /// <param name="executable">The full path of claude.exe.</param>
@@ -42,6 +42,7 @@ namespace OutlookAI.Core.AddIn
         {
             _conversation = new DraftConversation(executable, workFolder);
             _reader = new DraftFileReader(draw);
+            _scan = new DraftFileScan(draw);
             _prompt = prompt;
         }
 

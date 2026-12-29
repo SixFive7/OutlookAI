@@ -24,6 +24,9 @@ public sealed partial class LivePaneTests
     private const string Prices = "prijzen.xlsx";
     private const string Archive = "alles.zip";
 
+    /// <summary>Ten photos took over two minutes on a test machine that shared a busy host with others (2026-12-29).</summary>
+    private static readonly TimeSpan FilesTimeout = TimeSpan.FromMinutes(6);
+
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
 
@@ -103,7 +106,7 @@ public sealed partial class LivePaneTests
             standIn.Behave(StandInBehaviour.Holding);
             string before = State(draft);
             ClickOnceEnabled(edit);
-            _ = WaitForCall(standIn, 1);
+            _ = WaitForTheFiles(standIn, opened.Window, 1);
             string said = WaitForThePaneToSay(opened.Window, " go to Claude.");
             Assert.Contains("2 pictures, " + Offer + " and " + Prices + " go to Claude. Only by name: " + Archive + " (", said, StringComparison.Ordinal);
             Assert.Equal(before, State(draft));
@@ -121,7 +124,7 @@ public sealed partial class LivePaneTests
             Assert.Equal("application/pdf", first.Files[2].MediaType);
             Assert.Equal(offer, first.Files[2].Bytes);
             Assert.All(first.Files, file => Assert.DoesNotContain(SampleFiles.Camera, Encoding.Latin1.GetString(file.Bytes), StringComparison.Ordinal));
-            AssertHolds(first.Words, "\npicture:1:\n", "\npicture:2:\n", "[[picture:1]]", "[[picture:2]]", "\n" + Offer + " (attachment, PDF of 2 pages, ",
+            AssertHolds(first.Words, "\npicture:1:\n", "\npicture:2:\n", "[[picture:1 ", "[[picture:2 ", "\n" + Offer + " (attachment, PDF of 2 pages, ",
                 "\n" + Prices + " (attachment, XLSX file, its text without layout and pictures, ", "Widget | 12.5", "\n- " + Archive + " (attachment, ZIP file, ");
             StopTheRequest(opened.Window);
 
@@ -246,7 +249,7 @@ public sealed partial class LivePaneTests
             IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
             standIn.Behave(StandInBehaviour.Holding);
             ClickOnceEnabled(edit);
-            _ = WaitForCall(standIn, 1);
+            _ = WaitForTheFiles(standIn, opened.Window, 1);
             SentMessage sent = Body(standIn, 1);
             _output.WriteLine("sent: " + Listed(sent) + "\nthe pane: " + PaneControls.ReadStatus(opened.Window));
             Assert.Equal(new[] { 3.0, 1.0 }, sent.Files.Take(2).Select(file => Math.Round(Aspect(file.Bytes), 1)));
@@ -294,7 +297,7 @@ public sealed partial class LivePaneTests
             {
                 Stopwatch clock = Stopwatch.StartNew();
                 ClickOnceEnabled(edit);
-                TimeSpan longest = LongestSilence(opened.Window, () => BodyPrompts(standIn).Count >= press);
+                TimeSpan longest = WaitForTheFiles(standIn, opened.Window, press);
                 SentMessage sent = Body(standIn, press);
                 _output.WriteLine($"MEASURED press {press}: {sent.Files.Count} files of {sent.Files.Sum(file => (long)file.Bytes.Length)} bytes reached Claude Code "
                     + $"after {clock.Elapsed.TotalSeconds:F1} s; Outlook's window did not answer for {longest.TotalSeconds:F1} s at most");
@@ -462,13 +465,28 @@ public sealed partial class LivePaneTests
         _ = WaitFor<string>("the pane's word that it stopped", () => PaneControls.ReadStatus(window), st => st.Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal));
     }
 
-    /// <summary>The longest time in which the window did not answer a message that asks nothing, until <paramref name="done"/>.</summary>
-    private static TimeSpan LongestSilence(IntPtr window, Func<bool> done)
+    /// <summary>
+    /// Waits until call <paramref name="number"/> for the draft's text has reached Claude Code, longer than for a draft without
+    /// files, and says in the test's output what the pane showed meanwhile and when. Returns the longest time in which the
+    /// window did not answer a message that asks nothing.
+    /// </summary>
+    private TimeSpan WaitForTheFiles(ClaudeCliStandIn standIn, IntPtr window, int number)
     {
         const uint abortWhenHung = 0;
         TimeSpan longest = TimeSpan.Zero;
-        for (Stopwatch all = Stopwatch.StartNew(); all.Elapsed < PaneTimeout && !done();)
+        string shown = string.Empty;
+        for (Stopwatch all = Stopwatch.StartNew(); BodyPrompts(standIn).Count < number;)
         {
+            // The running time in it changes every second, which is nothing new.
+            string status = PaneControls.ReadStatus(window);
+            string words = new(status.Where(c => !char.IsAsciiDigit(c)).ToArray());
+            if (words != shown)
+            {
+                shown = words;
+                _output.WriteLine($"after {all.Elapsed.TotalSeconds:F1} s the pane says \"{Escaped(status)}\"");
+            }
+
+            Assert.True(all.Elapsed < FilesTimeout, $"call {number} must reach Claude Code within {FilesTimeout.TotalSeconds:F0} s; the pane says \"{Escaped(status)}\"");
             for (Stopwatch asked = Stopwatch.StartNew(); asked.Elapsed < TimeSpan.FromMilliseconds(500);)
             {
                 TimeSpan before = asked.Elapsed;
