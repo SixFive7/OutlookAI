@@ -360,7 +360,7 @@ public sealed class HuntPlanTests
         Assert.Null(HuntPlan.Parse("ColdStarts", "90", "1", out string? shown));
         Assert.Contains("no window", shown, StringComparison.Ordinal);
         Assert.Null(HuntPlan.Parse("ColdStarts", "90", null, out _)!.WithPromoteAfter("1", out string? promote));
-        Assert.Contains("own promotion", promote, StringComparison.Ordinal);
+        Assert.Contains("loads Word", promote, StringComparison.Ordinal);
         Assert.Null(HuntPlan.Parse("ColdStarts", "90", null, out _)!.WithDisplay("1", out string? display));
         Assert.Contains("no window", display, StringComparison.Ordinal);
     }

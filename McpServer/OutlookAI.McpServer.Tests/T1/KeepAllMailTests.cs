@@ -134,7 +134,7 @@ public sealed class KeepAllMailTests
         Assert.Equal("outlookNotRestarted", again.Reason);
         Assert.Contains("The user has to restart Outlook.", again.Message, StringComparison.Ordinal);
         Assert.Null(again.Instead);
-        Assert.Equal(2, scene.World.Profile.Writes.Count);
+        Assert.Single(scene.World.Profile.Writes); // the months: the days of a year are 0 already
 
         scene.World.Now += TimeSpan.FromHours(1);
         scene.World.RestartOutlook();
@@ -529,6 +529,29 @@ public sealed class KeepAllMailTests
         Assert.Equal(new[] { "Second profile" }, scene.World.WrittenProfiles);
     }
 
+    /// <summary>The same account in two profiles, of which one keeps all its mail: the search goes by the one Outlook runs with.</summary>
+    [Theory]
+    [InlineData("Home", true)]
+    [InlineData("Work", false)]
+    public void ASearchGoesByTheProfileOutlookRunsWith(string running, bool keepsAll)
+    {
+        using Scene scene = new();
+        FakeProfile home = new(), work = new();
+        home.AddAccount(Alice, 0);
+        work.AddAccount(Alice, 12);
+        scene.Service.ReadOfflinePeriods = name => new MailboxOfflinePeriods((name == "Home" ? home : work).ReadSections(), null, null, sharedKeptWhole: false);
+        scene.World.RunsWithProfile = running;
+
+        if (keepsAll)
+        {
+            Assert.NotEmpty(scene.Service.Search(Request(scene.Account.Id)).Hits);
+        }
+        else
+        {
+            Assert.Equal("keptOnlyPartly", Refused(scene.Service).Refusal.Reason);
+        }
+    }
+
     [Fact]
     public void WhenOutlookDoesNotSayItsProfile_NothingIsWritten()
     {
@@ -712,14 +735,14 @@ public sealed class KeepAllMailTests
     [InlineData(false)]
     public void WhenHalfOfItWasWritten_OrItReadsBackOtherwise_TheAnswerSaysSo(bool half)
     {
-        using Scene scene = new(months: 0, days: 7);
+        using Scene scene = new(months: 12, days: 7);
         scene.World.Profile.RefusedFromWrite = half ? 2 : null;
         scene.World.Profile.DropsWrites = !half;
 
         SearchFixOutcome partly = scene.Fix(words: Words);
 
         Assert.Equal("partly_done", partly.Status);
-        Assert.Contains(half ? "could not be put back either" : "reads back as (0, 7) instead of (0, 0)", partly.Message, StringComparison.Ordinal);
+        Assert.Contains(half ? "could not be put back" : "reads back as 12 instead of 0", partly.Message, StringComparison.Ordinal);
         Assert.Contains("The user should set it in Outlook instead. By hand: in Outlook, choose ", partly.Message, StringComparison.Ordinal);
     }
 }

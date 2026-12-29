@@ -4,6 +4,7 @@ using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Contacts;
 using OutlookAI.Core.Mapi;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tests.T1;
 using OutlookAI.McpServer.Tests.T3;
@@ -292,6 +293,44 @@ public sealed class LiveContactToolsTests : IDisposable
         Assert.Equal(ContactsFolder(), Read(back.Id!).FolderId);
     }
 
+    /// <summary>
+    /// A search is refused while a folder of mail holds something the index does not have, and Deleted Items is one: it has to
+    /// hold nothing the index leaves out once a contact and a group are deleted into it.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "OutlookInstance")]
+    [Trait("Requires", "SearchIndex")]
+    public void ADeletedContactAndADeletedGroup_KeepNoSearchFromAnswering()
+    {
+        SearchCheckScope deletedItems = Look(contacts => new SearchCheckScope
+        {
+            StoreEntryId = contacts.StoreId(Hub),
+            FolderEntryId = contacts.DefaultFolderId(Hub, LiveContacts.DeletedItemsFolder),
+            IncludeSubfolders = false,
+        });
+        SearchRequest question = new() { Query = Marker, StoreId = LiveIds.StoreId(Service, Hub) };
+        MailboxCheckView Counted(string when)
+        {
+            _ = LiveSearches.WhenReady(() => Service.Search(question), Thread.Sleep, _output.WriteLine);
+            MailboxCheckView counted = Assert.Single(Service.CheckSearch(deletedItems).Mailboxes!);
+            _output.WriteLine($"{when}: Deleted Items holds {counted.InOutlook} in Outlook and {counted.InIndex} in the index, {counted.Verdict}");
+            Assert.Equal(counted.InOutlook, counted.InIndex);
+            return counted;
+        }
+
+        long before = Counted("before").InOutlook!.Value;
+        foreach (Dictionary<string, string> values in new[]
+        {
+            Values(("FullName", "Anna Voorbeeld"), ("Email1Address", "anna@example.com")),
+            Values((ContactFields.GroupName, "Voorbeelden"), (ContactFields.Members, "anna@example.com")),
+        })
+        {
+            _ = Look(contacts => contacts.Create(Hub, values));
+            _ = Change(Entry("delete", Read(Row(string.Empty).Id)));
+            Assert.Equal(++before, Counted("a " + (values.ContainsKey(ContactFields.GroupName) ? "group" : "contact") + " deleted").InOutlook);
+        }
+    }
+
     [Fact]
     [Trait("Requires", "OutlookInstance")]
     public async Task OverTheWire_AContactIsMade_Read_Changed_Deleted_AndPutBack()
@@ -312,7 +351,8 @@ public sealed class LiveContactToolsTests : IDisposable
         async Task<(string Run, JsonElement Entry)> ChangeOne(object change)
         {
             JsonElement answer = await Call("change_contacts", new { changes = new[] { change } });
-            string run = KeepWired(answer.GetProperty("run").GetString()!);
+            Assert.True(answer.TryGetProperty("run", out JsonElement written), "Not done: " + answer.GetProperty("entries")[0]);
+            string run = KeepWired(written.GetString()!);
             Assert.True(answer.GetProperty("done").GetInt32() == 1, "Not done: " + answer.GetProperty("entries")[0]);
             return (run, answer.GetProperty("entries")[0]);
         }
@@ -380,8 +420,7 @@ public sealed class LiveContactToolsTests : IDisposable
     private ContactChangesOutcome Change(params ContactChangeRequest[] changes)
     {
         ContactChangesOutcome answer = Service.ChangeContacts(changes);
-        Keep(answer.Run);
-        Assert.All(answer.Entries, e => Assert.True(e.Done && e.Error == null, "Entry " + e.Entry + ": " + e.Error));
+        Keep(answer.Run, answer.Entries);
         Assert.Equal(changes.Length, answer.Done);
         return answer;
     }
@@ -390,8 +429,7 @@ public sealed class LiveContactToolsTests : IDisposable
     private ContactUndoOutcome Undo(ContactChangesOutcome changes)
     {
         ContactUndoOutcome answer = Service.UndoContactChanges(changes.Run!);
-        Keep(answer.Run);
-        Assert.All(answer.Entries, e => Assert.True(e.Done && e.Error == null, "Entry " + e.Entry + ": " + e.Error));
+        Keep(answer.Run, answer.Entries);
         Assert.Equal(changes.Done, answer.Done);
         return answer;
     }
@@ -434,11 +472,16 @@ public sealed class LiveContactToolsTests : IDisposable
         return id;
     }
 
-    /// <summary>Notes a run made in this process: its copies are removed when the test ends.</summary>
-    private void Keep(string? run)
+    /// <summary>Notes a run made in this process, whose copies are removed when the test ends, and asks that every entry of it is done.</summary>
+    private void Keep(string? run, IReadOnlyList<ContactChangeView> entries)
     {
+        if (run != null)
+        {
+            _copies.Add(ContactCopyFolder.OfRun(run));
+        }
+
+        Assert.All(entries, e => Assert.True(e.Done && e.Error == null, "Entry " + e.Entry + ": " + e.Error));
         Assert.NotNull(run);
-        _copies.Add(ContactCopyFolder.OfRun(run));
     }
 
     /// <summary>The same for a run of the server process, which copies to the folder of the person whose Outlook this is.</summary>

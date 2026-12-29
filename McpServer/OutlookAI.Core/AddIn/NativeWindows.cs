@@ -30,8 +30,14 @@ namespace OutlookAI.Core.AddIn
         /// <summary><c>ShowWindow</c>: hide the window.</summary>
         public const int SW_HIDE = 0;
 
+        /// <summary><c>ShowWindow</c>: show a minimized window again where it stood.</summary>
+        public const int SW_RESTORE = 9;
+
         /// <summary><c>GetMonitorInfo</c>: the monitor is the primary one.</summary>
         public const uint MONITORINFOF_PRIMARY = 0x00000001;
+
+        /// <summary><see cref="DwmSetWindowAttribute"/>: a dark title bar. Windows 10 20H1 and later.</summary>
+        public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 
         /// <summary><see cref="SetThreadDpiAwarenessContext"/>: places and sizes in real pixels, on every monitor.</summary>
         public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
@@ -176,6 +182,10 @@ namespace OutlookAI.Core.AddIn
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool ShowWindow(IntPtr hWnd, int cmdShow);
+
+        /// <summary>Sets how Windows draws the window's frame; zero when Windows took it.</summary>
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
 
         /// <summary>The window's class name, into <paramref name="className"/>.</summary>
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]

@@ -178,22 +178,11 @@ public sealed class CachedModeSettingsTests
         {
             Assert.DoesNotContain("overrid", s.Caption + " " + s.Detail, StringComparison.OrdinalIgnoreCase);
             Assert.False(string.IsNullOrWhiteSpace(s.Caption));
-            Assert.Contains(s.ValueNames[0], s.Detail, StringComparison.Ordinal);
+            Assert.All(s.ValueNames, name => Assert.DoesNotContain(name, s.Caption + " " + s.Detail, StringComparison.Ordinal)); // plain words
         });
     }
 
     // ===== Where they live =====
-
-    [Theory]
-    [InlineData("16.0")]
-    [InlineData("15.0")]
-    [InlineData("17.0")]
-    public void TheThreeKeys_UserGroupPolicyAndCloudPolicy(string version)
-    {
-        Assert.Equal(@"Software\Microsoft\Office\" + version + @"\Outlook\Cached Mode", CachedModeSettings.UserKeyPath(version));
-        Assert.Equal(@"Software\Policies\Microsoft\Office\" + version + @"\Outlook\Cached Mode", CachedModeSettings.GroupPolicyKeyPath(version));
-        Assert.Equal(@"Software\Policies\Microsoft\Cloud\Office\" + version + @"\Outlook\Cached Mode", CachedModeSettings.CloudPolicyKeyPath(version));
-    }
 
     [Fact]
     public void TheCatalogsFiveEntries_WriteOnlyTheUsersKey_AndConsultBothPolicyKeys()
@@ -208,13 +197,13 @@ public sealed class CachedModeSettingsTests
             Assert.Equal(UserKey, e.KeyPath);
             Assert.Equal(TuningReconciler.GroupCaching, e.GroupId);
             Assert.DoesNotContain("Policies", e.KeyPath, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(new[] { CloudPolicyKey, GroupPolicyKey }, e.PolicyKeyPaths);
+            Assert.Equal(new[] { CloudPolicyKey, GroupPolicyKey }, e.Keys.Policies);
         });
-        Assert.Equal(new[] { "SyncWindowSetting", "SyncWindowSettingDays" }, entries[0].PolicyValueNames);
-        Assert.Equal(new[] { "SyncWindowSetting", "SyncWindowSettingDays" }, entries[1].PolicyValueNames);
-        Assert.Equal(new[] { "DownloadSharedFolders" }, entries[2].PolicyValueNames);
-        Assert.Equal(new[] { "CacheOthersMail" }, entries[3].PolicyValueNames);
-        Assert.Equal(new[] { "DisableSyncSliderForSharedMailbox" }, entries[4].PolicyValueNames);
+        Assert.Equal(new[] { "SyncWindowSetting", "SyncWindowSettingDays" }, entries[0].SetTogether);
+        Assert.Equal(new[] { "SyncWindowSetting", "SyncWindowSettingDays" }, entries[1].SetTogether);
+        Assert.Equal(new[] { "DownloadSharedFolders" }, entries[2].SetTogether);
+        Assert.Equal(new[] { "CacheOthersMail" }, entries[3].SetTogether);
+        Assert.Equal(new[] { "DisableSyncSliderForSharedMailbox" }, entries[4].SetTogether);
     }
 
     [Fact]
@@ -322,7 +311,7 @@ public sealed class CachedModeSettingsTests
         });
         Assert.Equal(new[] { "All", "On", "On", "On" }, states.Select(s => s.InEffect));
         Assert.Equal(CachedModeSettings.ExistingAccountPeriodSetByEarlierOutlookAI,
-                     CachedModeSettings.ExistingAccountAdvice(states[0].Source));
+                     CachedModeSettings.ExistingAccountAdvice(states[0].Source, null));
     }
 
     [Theory]
@@ -377,7 +366,7 @@ public sealed class CachedModeSettingsTests
         });
         Assert.Equal("5 years", states[0].InEffect); // the Q128 dialog said "60 (not a value OutlookAI offers)"
         Assert.Equal(9, states[0].DesiredIndex);
-        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSteps, CachedModeSettings.ExistingAccountAdvice(states[0].Source));
+        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSteps, CachedModeSettings.ExistingAccountAdvice(states[0].Source, null));
     }
 
     [Fact]
@@ -442,30 +431,33 @@ public sealed class CachedModeSettingsTests
     }
 
     [Fact]
-    public void AnExistingAccount_TheUserIsToldHowToSetItsOwnPeriod_InOutlooksWords()
+    public void WhenTheAccountsDoNotRead_TheUserIsToldHowToSetTheirPeriod_InOutlooksWords()
     {
-        string steps = CachedModeSettings.ExistingAccountAdvice(CachedModeSource.NotSet);
+        string steps = CachedModeSettings.ExistingAccountAdvice(CachedModeSource.NotSet, null);
 
-        Assert.Equal(steps, CachedModeSettings.ExistingAccountAdvice(CachedModeSource.UserSetting));
+        Assert.Equal(steps, CachedModeSettings.ExistingAccountAdvice(CachedModeSource.UserSetting, null));
         Assert.Contains("File > Account Settings > Account Settings", steps, StringComparison.Ordinal);
         Assert.Contains("\"Download email for the past\"", steps, StringComparison.Ordinal);
         Assert.Contains("\"Mail to keep offline\"", steps, StringComparison.Ordinal);
         Assert.Contains("to All", steps, StringComparison.Ordinal);
         Assert.Contains("restart Outlook", steps, StringComparison.Ordinal);
-        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSetByOrganization, CachedModeSettings.ExistingAccountAdvice(CachedModeSource.CloudPolicy));
-        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSetByOrganization, CachedModeSettings.ExistingAccountAdvice(CachedModeSource.GroupPolicy));
+        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSetByOrganization, CachedModeSettings.ExistingAccountAdvice(CachedModeSource.CloudPolicy, null));
+        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSetByOrganization, CachedModeSettings.ExistingAccountAdvice(CachedModeSource.GroupPolicy, null));
     }
 
-    [Fact]
-    public void TheSeam_ThisBuildCannotSetAnExistingAccountsPeriod_AndSaysSo()
+    [Theory]
+    [InlineData(CachedModeSettings.OfflinePeriodKey, 6, 12, null)] // a year
+    [InlineData(CachedModeSettings.OfflinePeriodKey, 11, null, null)] // no such period
+    [InlineData(CachedModeSettings.DownloadSharedFolders, 0, null, true)]
+    [InlineData(CachedModeSettings.DownloadSharedFolders, 1, null, false)]
+    [InlineData(CachedModeSettings.DownloadSharedFolders, -1, null, null)]
+    [InlineData(CachedModeSettings.CacheOthersMail, 0, null, null)] // no account has one of its own
+    [InlineData(CachedModeSettings.DisableSyncSliderForSharedMailbox, 0, null, null)] // reaches every shared mailbox by itself
+    public void WhatAChoiceMeansForTheAccountsThatExist(string setting, int choice, int? months, bool? sharedFolders)
     {
-        IAccountOfflinePeriods seam = AccountOfflinePeriodsNotYetBuilt.Instance;
+        (OfflinePeriod? period, bool? shared) = CachedModeSettings.ForExistingAccounts(CachedModeSettings.Setting(setting), choice);
 
-        Assert.False(seam.CanSetEveryAccount);
-        Assert.Contains("Account Settings", seam.WhyNot, StringComparison.Ordinal);
-        AccountPeriodChange change = seam.SetEveryAccount(OfflinePeriods.All);
-        Assert.False(change.Done);
-        Assert.Equal(seam.WhyNot, change.Detail);
+        Assert.Equal((months, sharedFolders), (period?.Months, shared));
     }
 
     // ===== Q145 (a): nothing needs an administrator =====
@@ -523,12 +515,11 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void NothingWritesUnderThePoliciesHive_OnlyReadsIt()
     {
-        // Every path built under a policy root is handed to a read: CachedModeSettings builds the
-        // two policy keys only for the catalog's PolicyKeyPaths and for Read, and the one delete
-        // there is the removal nothing calls (EarlierPolicyRemoval).
+        // The policy keys come from OfficeSettingKeys, and the catalog writes only its user key (TuningCatalogTests). The one
+        // delete there is the removal nothing calls (EarlierPolicyRemoval).
         string source = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Services", "OutlookTuningService.cs"));
 
-        Assert.DoesNotContain("PolicyOutlookKeyPath", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("OfficeSettingKeys", source, StringComparison.Ordinal);
         Assert.DoesNotContain(@"Software\Policies", source, StringComparison.Ordinal);
     }
 

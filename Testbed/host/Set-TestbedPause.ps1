@@ -133,6 +133,16 @@ function Invoke-SelfTest {
         $runnerText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot $runner))
         '{0} {1}' -f [regex]::Match($runnerText, '(?m)^.*\[int\]\s+\$(?:QueueTimeoutMinutes|LeaseWaitMinutes) = (\d+),').Groups[1].Value, $runnerText.Contains('Format-TestbedGaveUp $') })
     Assert-SelfTestEqual 'every runner waits eight hours unless told otherwise, and says that line when it gives up' '480 True|480 True|480 True' ($giveUps -join '|')
+    $ownProcess = [System.Diagnostics.Process]::GetCurrentProcess()
+    $ownBefore = $ownProcess.PriorityClass
+    try {
+        $seen = @(foreach ($case in @('BelowNormal', 'Normal', 'AboveNormal')) {
+                $ownProcess.PriorityClass = $case
+                foreach ($holds in @($true, $false, $false)) { Set-TestbedRunnerPriority $holds; $ownProcess.Refresh(); [string]$ownProcess.PriorityClass }
+            })
+        Assert-SelfTestEqual 'a runner started low is at normal priority while it holds a machine and low again after it; one started at normal or above stays there' 'Normal,BelowNormal,BelowNormal,Normal,Normal,Normal,AboveNormal,AboveNormal,AboveNormal' ($seen -join ',')
+    }
+    finally { $ownProcess.PriorityClass = $ownBefore }
     Assert-SelfTestEqual 'every later one since when' '  still waiting, since 20:15:03 (12 min): x' (Format-TestbedWaitLine -Since $since -Why 'x' -First $false -Now $since.AddMinutes(12.5))
     $open = Format-TestbedGateOpen -Look ([pscustomobject]@{ BusyPercent = 97.3; NormalPercent = 41.7; Seconds = 30.2; Note = '' }) -PendingPercent 12.5 -PendingCount 1
     Assert-SelfTestEqual 'a run let through says what it went on' "open - the pause switch is off, and the host's processors were 97 % busy over the last 30 s, 41 % at normal priority or above and 56 % at low priority, which does not count, and 1 VM(s) other runs took in the last 120 s count 12 % more: 54 % is under the 70 % limit" $open

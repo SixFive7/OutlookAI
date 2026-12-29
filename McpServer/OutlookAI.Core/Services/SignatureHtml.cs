@@ -45,33 +45,8 @@ namespace OutlookAI.Core.Services
             @"<!--.*?-->|<(?<block>style|script|head|title|xml)\b[^>]*>.*?</\k<block>\s*>|<[^>]*>",
             RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
-        private static readonly string[] Latin1Entities =
-        {
-            "nbsp", "iexcl", "cent", "pound", "curren", "yen", "brvbar", "sect", "uml", "copy", "ordf", "laquo", "not", "shy", "reg",
-            "macr", "deg", "plusmn", "sup2", "sup3", "acute", "micro", "para", "middot", "cedil", "sup1", "ordm", "raquo", "frac14",
-            "frac12", "frac34", "iquest", "Agrave", "Aacute", "Acirc", "Atilde", "Auml", "Aring", "AElig", "Ccedil", "Egrave",
-            "Eacute", "Ecirc", "Euml", "Igrave", "Iacute", "Icirc", "Iuml", "ETH", "Ntilde", "Ograve", "Oacute", "Ocirc", "Otilde",
-            "Ouml", "times", "Oslash", "Ugrave", "Uacute", "Ucirc", "Uuml", "Yacute", "THORN", "szlig", "agrave", "aacute", "acirc",
-            "atilde", "auml", "aring", "aelig", "ccedil", "egrave", "eacute", "ecirc", "euml", "igrave", "iacute", "icirc", "iuml",
-            "eth", "ntilde", "ograve", "oacute", "ocirc", "otilde", "ouml", "divide", "oslash", "ugrave", "uacute", "ucirc", "uuml",
-            "yacute", "thorn", "yuml",
-        };
-
-        private static readonly Dictionary<char, string> OtherEntities = new Dictionary<char, string>
-        {
-            ['\u20AC'] = "euro",
-            ['\u2013'] = "ndash",
-            ['\u2014'] = "mdash",
-            ['\u2018'] = "lsquo",
-            ['\u2019'] = "rsquo",
-            ['\u201A'] = "sbquo",
-            ['\u201C'] = "ldquo",
-            ['\u201D'] = "rdquo",
-            ['\u201E'] = "bdquo",
-            ['\u2022'] = "bull",
-            ['\u2026'] = "hellip",
-            ['\u2122'] = "trade",
-        };
+        private static readonly Regex Name = new Regex(
+            "&[a-zA-Z][a-zA-Z0-9]*;", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
         /// <summary>
         /// The references a signature's HTML makes - <c>src</c>, <c>href</c> and <c>background</c>
@@ -173,7 +148,7 @@ namespace OutlookAI.Core.Services
             List<KeyValuePair<int, int>> blocked = Protected.Matches(html).Cast<Match>()
                 .Select(m => new KeyValuePair<int, int>(m.Index, m.Index + m.Length))
                 .ToList();
-            Regex pattern = new Regex(FindPattern(find), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+            Regex pattern = new Regex(FindPattern(find, html), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
             List<Match> accepted = new List<Match>();
             foreach (Match match in pattern.Matches(html))
             {
@@ -209,13 +184,19 @@ namespace OutlookAI.Core.Services
             return new SignatureTextReplacement(result.ToString(), accepted.Count, false);
         }
 
-        /// <summary>A regex matching <paramref name="find"/> however HTML would spell it.</summary>
-        private static string FindPattern(string find)
+        /// <summary>
+        /// A regex matching <paramref name="find"/> however <paramref name="html"/> spells it: each letter as itself, by its
+        /// number, or by any name the file has for it.
+        /// </summary>
+        private static string FindPattern(string find, string html)
         {
+            ILookup<string, string> names = Name.Matches(html).Cast<Match>().Select(m => m.Value).Distinct()
+                .ToLookup(name => WebUtility.HtmlDecode(name), StringComparer.Ordinal);
             StringBuilder pattern = new StringBuilder(find.Length * 12);
             bool inSpace = false;
-            foreach (char ch in find)
+            for (int i = 0; i < find.Length; i++)
             {
+                char ch = find[i];
                 if (ch == ' ' || ch == '\u00A0' || ch == '\t')
                 {
                     if (!inSpace)
@@ -228,44 +209,17 @@ namespace OutlookAI.Core.Services
                 }
 
                 inSpace = false;
-                List<string> forms = new List<string>();
-                switch (ch)
+                string unit = char.IsSurrogatePair(find, i) ? find.Substring(i++, 2) : ch.ToString();
+                List<string> forms = names[unit].ToList();
+                if (unit != "&" && unit != "<")
                 {
-                    case '&':
-                        forms.Add("&amp;");
-                        break;
-                    case '<':
-                        forms.Add("&lt;");
-                        break;
-                    case '>':
-                        forms.Add("&gt;");
-                        forms.Add(">");
-                        break;
-                    case '"':
-                        forms.Add("\"");
-                        forms.Add("&quot;");
-                        break;
-                    case '\'':
-                        forms.Add("'");
-                        forms.Add("&apos;");
-                        break;
-                    default:
-                        forms.Add(Regex.Escape(ch.ToString()));
-                        break;
+                    // Those two never stand in HTML as themselves.
+                    forms.Add(Regex.Escape(unit));
                 }
 
-                int code = ch;
+                int code = unit.Length == 2 ? char.ConvertToUtf32(unit[0], unit[1]) : unit[0];
                 forms.Add("&#0*" + code.ToString(CultureInfo.InvariantCulture) + ";");
                 forms.Add("&#[xX]0*(?i:" + code.ToString("x", CultureInfo.InvariantCulture) + ");");
-                if (code >= 160 && code <= 255)
-                {
-                    forms.Add("&" + Latin1Entities[code - 160] + ";");
-                }
-                else if (OtherEntities.TryGetValue(ch, out string? name))
-                {
-                    forms.Add("&" + name + ";");
-                }
-
                 pattern.Append("(?:").Append(string.Join("|", forms)).Append(')');
             }
 

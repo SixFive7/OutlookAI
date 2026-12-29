@@ -983,6 +983,7 @@ public sealed class LiveContactMeasurementTests
     /// <summary>A contact made of a .msg file in the way Outlook makes one of a template, saved in the folder.</summary>
     private string FromTemplate(LiveContacts contacts, string file, string folderId)
     {
+        LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Contact, "make a contact of a template");
         using ComScope com = new();
         dynamic item = com.Keep(contacts.App.CreateItemFromTemplate(file, com.Keep(contacts.Folder(Hub, folderId))));
         item.Save();
@@ -993,6 +994,7 @@ public sealed class LiveContactMeasurementTests
     [Trait("Requires", "PstStore")]
     public void K_ThePartsOfAWholeCopy() => Measure("K parts", 12, contacts =>
     {
+        LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Contact, "put a contact back from a file");
         string folder = contacts.DefaultFolderId(Hub, LiveContacts.ContactsFolder)!;
         byte[] rtf = Encoding.ASCII.GetBytes(@"{\rtf1\ansi{\fonttbl{\f0 Arial;}}\f0 Plain and {\b bold}.\par}");
         foreach ((string part, Action<object> put) in new (string, Action<object>)[]
@@ -1084,6 +1086,7 @@ public sealed class LiveContactMeasurementTests
     [Trait("Requires", "PstStore")]
     public void L_NamesShownWithAddresses_AndPictures() => Measure("L names and pictures", 8, contacts =>
     {
+        LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Contact, "save a contact twice");
         void Both(object i, string address, string name)
         {
             LiveContacts.SetProperty(i, "Email1Address", address);

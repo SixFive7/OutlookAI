@@ -8,22 +8,9 @@
   `keep_all_mail` is not measured; the server's own number of mails per folder shows it. Done when (1) to (3) have been
   seen on a machine.
 
-- [ ] **Two faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only"
-  writes the whole draft anew, as its tooltip says since this release, where only the selection should change. (2)
-  `update_draft` on a reply to a plain-text mail writes over its signature, which Outlook marks nowhere in plain text
-  (3 of 3 on 2026-12-28). The live tests that read a mail as it leaves name (2) in their output and do not fail on it
-  (`DraftsOnTheWire.KnownFault`); whoever repairs it takes that out. (1) goes with the drafts that keep their objects,
-  (2) with question 223.
-
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
   RegisterAI 1.0.1 registers for the user alone.
-
-- [ ] **Two leftovers of our live tests still stand in the test account.** Read on the server on 2026-12-28: an empty
-  test folder in Deleted Items and one tagged mail in the Outbox, which the Exchange VM's own Outlook does not show. The
-  sweep at a run's end now cleans the server's copy too, so the next run on that VM removes both. Run it with
-  `-FilterSuffix '&(FullyQualifiedName~LiveExchangeHubArtifactTests|FullyQualifiedName~LiveServerCopySweepTests)'`.
-  Done when that run's line `sweep[..., on the server]` says it removed them.
 
 - [ ] **Take the personal data out of the public history, at a quiet point and on the maintainer's word (Q183 to Q196;
   `QUESTIONS.md` has the decisions, AGENTS.md the conditions).** Rehearsed three times, last on 2026-11-18, with
@@ -59,42 +46,11 @@
   and pieces B and C. Held by: T1 on drafts, folder walks and `AtomicityClaimsTests`, new T1 tests for a folder that
   does not open and for an Outlook that goes in the middle of a read, and a live run on both Outlook guests.
 
-- [ ] **One copy of code, piece B: letters and cuts in the text of a mail or a signature (Q154).** `HtmlToText` knows
-  11 names for letters and .NET's decoder, which the rest uses, knows all, so `caf&eacute;`, `&rsquo;` and `&bull;`
-  stay code in what `read` makes of an HTML mail, in signature excerpts and in tables. Eight places can cut an emoji
-  in half (`MailService.cs` has four of them, which piece A takes along), where `SendConfirmation.cs` and
-  `AttachmentFileWriter.cs` never do. A signature that exists only as `.rtf` is read by `SignatureCatalog` and not
-  recognised in a draft by `UnmarkedSignature`. Wanted: .NET's decoder everywhere, with a no-break space made a plain
-  one as now; one cut, in a new `TextCut.cs`; and the `.rtf` recognised.
-  Files: `HtmlToText.cs`, `SignatureRtf.cs`, `SignatureCatalog.cs`, `ClaudeStream.cs`, `RegisterAiDocument.cs`,
-  `DraftReadBack.cs`, `SendConfirmation.cs`, `AttachmentFileWriter.cs`, `UnmarkedSignature.cs`, `SignatureHtml.cs`,
-  `SignatureManager.cs`, `AITaskPane.cs`. After: `stream/w-word-message-page` and `stream/e-embedded-objects`. Held
-  by: T1 `HtmlToTextTests` (an unknown name stays as written), the signature and read-back tests, and new T1 tests per
-  letter and per cut.
-
-- [ ] **One copy of code, piece D: the running Outlook profile and one order of policies (Q154).** The search check
-  reads how much mail an account keeps on the PC from the default Outlook profile only; the signature code reads every
-  profile and uses the one that runs, so with Outlook on another profile the check goes by a wrong period or by none.
-  Cached Mode and the signatures take the cloud policy first, then the group policy, then the user's own setting;
-  `HealthReporting.cs` leaves the cloud policy out for Outlook's own search, and OutlookAI Settings names no policy
-  there at all. Wanted: one walk over the profile's sections that is told which profile runs, one order for every
-  setting, one strict reader of text in the registry, and `HealthReporting.cs`'s comment that the add-in writes
-  policies put right. Not checked: whether Outlook reads a cloud policy for that search setting.
-  Files: `AccountOfflinePeriodWriter.cs` (moves into the part of Core the add-in may use), `MailboxOfflinePeriods.cs`,
-  `MailService.SearchCheck.cs`, `HealthReporting.cs`, `ProfileAccountEntries.cs`, `TuningReconciler.cs`,
-  `CachedModeSettings.cs`, `OfficeVersions.cs`, `OutlookProfileRegistry.cs`, `OutlookTuningService.cs`. After:
-  `stream/s2-search-check`, `stream/s4-search-refusals` and `stream/w-word-message-page`. Held by: the T1 tests of
-  those classes, new ones with two profiles and with each policy alone and together, and the search check on the
-  Exchange VM.
-
 - [ ] **One copy of code, piece E: one way into a store for the live test mailer (Q154).** (1) 36 helpers each open
   Outlook, find the store and let go of it; one `WithStore` does it, as `ComCorpusMailbox` has `WithCorpusStore`. Every
   marker and tag check stays in its helper. (2) The sweep looks in Junk too, once it is known that counting it costs
-  little: a test mail that Outlook files as junk is now found only by the whole-store census. (3) The write guard on
-  `SaveOpenDraft` and `WorkInOpenDraft`, and the T1 test that asks it of every helper that saves, moves, sends or
-  deletes, come with `stream/e-embedded-objects`; look then whether a helper from another branch goes past it.
-  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. After: `stream/w-word-message-page`,
-  `stream/e-embedded-objects`, `stream/s4-b5-words` and `stream/c-contacts`, which all have the mailer open. Held by: T1
+  little: a test mail that Outlook files as junk is now found only by the whole-store census.
+  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. Held by: T1
   `LiveArtifactLedgerTests`, `ReadOnlyLiveTestTests` and `StoreWriteAllowlistTests`, and the live tier on both Outlook
   guests, ending with no tagged item.
 
@@ -108,30 +64,19 @@
 - [ ] **Remove the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote, when the maintainer says so
   (Q151 (a)).** He wants to see them first, labelled "Set by an earlier OutlookAI" in OutlookAI Settings; the
   installed 3.1.0.325 does not have that label, the next release does. The removal is built and tested and nothing
-  calls it (`EarlierPolicyRemoval`, `OutlookTuningService.RemoveEarlierPolicyValues`). It must first set every
-  account's own offline period to All and turn on its "Download shared folders" box, or Outlook drops that mail from
-  the PC when the policy goes; it refuses until the item on the account's own period, below, is done. His word then
-  adds the button or the start-up step that calls it.
+  calls it (`EarlierPolicyRemoval`, `OutlookTuningService.RemoveEarlierPolicyValues`). It first gives
+  every account in every profile the offline period All and the box "Download shared folders" as its own, or Outlook
+  would drop that mail from the PC when the policy goes, and removes nothing when one account cannot be set. It waits
+  for his word on how it runs: a button in OutlookAI Settings beside those rows, or a step at Outlook's start. That the
+  box works has to be measured first (the item "Measure on the Exchange VM what OutlookAI Settings writes", below).
 
-- [ ] **Measure whether the add-in's pane uses up Outlook's window objects.** A draft shown and closed left 21.8 USER
-  and 6.7 GDI objects with the add-in, against 5.0 and 1.8 without it (20 in a row, 2026-12-21, with an older add-in
-  than today's), still there a minute later. Windows allows a program 10,000 of each, so after some 450 drafts Outlook
-  could no longer open windows, if they are never given back. Measure on an Outlook guest with the tested commit's
-  add-in (`-WithAddIn`): 200 drafts shown and closed, the counts read at once and an hour later, with and without the
-  add-in. Done when they come back; if they do not, dispose the pane's control in `ThisAddIn.RemovePaneForWindow` and
-  measure again.
-
-- [ ] **Let OutlookAI Settings set the offline period of accounts that already exist (Q145 (a)).** Today the setting
-  reaches only accounts added later, and the window tells the user how to change the others in Outlook. The writer is
-  built and measured (`AccountOfflinePeriodWriter`); it has to move into `OutlookAI.Core.AddIn`, the part of Core the
-  add-in may use, here or in piece D above, whichever comes first. Then implement `IAccountOfflinePeriods` with it,
-  set that in `OutlookTuningService.AccountPeriods`, and let the window write every Exchange account of the profile
-  when the user picks a period, saying that Outlook must restart. A shorter period removes older mail from the PC, so
-  the window says that first. The same change turns on an account's "Download shared folders" box (bit 0x800 of the
-  config flags in the account's profile section; read so far, never written), measured on the Exchange VM first, as
-  the period was. The repair of question 260 for a mailbox that is not wholly on the PC, and the removal of the old
-  policy values above, both need this. Done when a period picked in the window is the one Outlook's Account Settings
-  shows after a restart.
+- [ ] **Measure on the Exchange VM what OutlookAI Settings writes into an account that exists (Q145 (a)).** Built: the
+  window sets the offline period and the box "Download shared folders" of every Exchange account of the running
+  profile. Outlook goes by the period after a restart (measured 2026-11-17); the box, bit 0x800 of the config flags,
+  was only read so far. `T2/LiveAccountCachedModeTests` writes both on the test account alone, restarts Outlook, compares
+  its own Account Settings and puts both back: `-VMName OutlookAI-Exchange -FilterSuffix
+  '&FullyQualifiedName~LiveAccountCachedModeTests'`. Done when it passes, and the changelog's sentence that the box is
+  still to be measured is gone.
 
 - [ ] **See what Outlook does in a mailbox that is not one of the user's own accounts, and do the same (Q109, Q160,
   Q203 (d)).** A reply from a shared mailbox gets no default signature from OutlookAI, and a named one goes in; what
@@ -154,40 +99,6 @@
   needs the volume key (SPLA MAK) that he said he will supply, and that is obtained in no other way. Done when the key
   is in, or he has decided otherwise.
 
-- [ ] **The first draft after each start of an Outlook with no window still shows its compose window.**
-  Q208 B (2026-11-18) promotes a compose window once per Outlook process instead of once per draft:
-  the first draft in a window-less Outlook activates its window, which on Office LTSC 2024 shows where
-  Outlook places it, (25,25) to (156,156), 768 x 519, for 81-410 ms (Q149 stage 4, 15 timed
-  promotions; 130-646 ms in stage 1); every later draft in that process, from any session, reads its
-  editor directly and shows nothing (152 of 152). On the test guests the window took neither the
-  foreground (GetForegroundWindow, every 10 ms) nor a key from a person typing in another program, but
-  their foreground lock time-out never runs out (2147483647 ms). With Windows' default of 200 s in
-  effect (Q223 (b), measured 2026-12-15, the research README's stage 5) the window took the
-  foreground once in 12 first drafts made after more than 200 s without input, and left it on a hidden
-  Outlook window; four trials arranged like that one, two of them with the person's program in a
-  process of its own, did not repeat it. **The maintainer's answers to Q223, 2026-12-21** (`QUESTIONS.md`
-  decision log, two entries): find a way that neither takes the focus nor flashes; no window with a taskbar
-  button may stand off the screen, so Outlook's main window parked there is out; and research in depth
-  before anything is built, then explain every way to him. Two streams measure: whether Outlook's editor can
-  be had with no window seen, from outside and through the add-in, or an Outlook started minimised in the
-  ordinary way serves; and whether a draft can be written without that editor, as OutlookAI's own HTML -
-  which lost to Word in stage 3 mostly over two differences that Q209 (a) and Q222 (a) have since removed -
-  or with a Word that OutlookAI starts itself.
-
-- [ ] **`update_draft` leaves a draft's open window open.** To write the new text it closes the window the person has
-  open, and shows a new one when `display` is on. On Office LTSC 2024, when that was Outlook's last window, Outlook
-  then ends, and the answer still says `displayed: true` (5 of 5, runbook 4.17). Wanted: write in the window that is
-  open, save, do not close it, and say `displayed: true` only when a window of the draft stands on the screen
-  afterwards. Try first, on a guest, whether text written in an open window is kept by a save without a close. After
-  `stream/w-word-message-page` and `stream/e-embedded-objects`, which rewrite the same function
-  (`ReviseHeldDocument`). Done when a live test, in an Outlook with and without a main window, finds the same window
-  open with the new text, saved, and Outlook still running.
-
-- [ ] **`OpenedWindows` moves no window it is not sure it opened.** When Windows does not answer the first look at
-  Outlook's windows, `BringBackStranded` returns an empty list, so every window counts as new, and one the person
-  placed half off a screen is moved. Return null for "unknown" and judge every window then as one that was already
-  there, as `SelectMoves` does with null. The same for a window whose place could not be read, and for a listing that
-  failed. Read in the code, never seen. Done when T1 holds the three.
 
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;

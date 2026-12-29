@@ -59,14 +59,13 @@ public sealed class WireMailTests
     }
 
     [Fact]
-    public void AnUpdatedReplyToAPlainTextMail_ThatLostItsSignature_IsNamedAsTheKnownFault_AndHeldToTheRest()
+    public void AReplyToAPlainTextMail_WithoutItsSignature_IsRightOnlyWhenItWasMadeWithout()
     {
         MailOnTheWire lost = Read(Headers("text/plain; charset=\"us-ascii\"") + "Tekst " + Token + "\r\n" + DraftsOnTheWire.QuotedWords + "\r\n");
 
         Assert.Contains("the signature is not in it", DraftsOnTheWire.WhatIsWrong(lost, DraftsOnTheWire.PlainReply, Token), StringComparison.Ordinal);
         Assert.Null(DraftsOnTheWire.WhatIsWrong(lost, DraftsOnTheWire.PlainReply, Token, signed: false));
         Assert.Contains("the text is not in it", DraftsOnTheWire.WhatIsWrong(lost, DraftsOnTheWire.PlainReply, "elsewhere", signed: false), StringComparison.Ordinal);
-        Assert.EndsWith("which is MISSING here", DraftsOnTheWire.KnownFault(lost), StringComparison.Ordinal);
     }
 
     [Theory]

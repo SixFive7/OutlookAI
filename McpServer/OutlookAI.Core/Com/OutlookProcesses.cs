@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Linq;
+
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
@@ -50,6 +53,23 @@ namespace OutlookAI.Core.Com
             }
 
             return kept.ToArray();
+        }
+
+        /// <summary>This session's Outlooks, each with when it started: 0 for one whose start Windows does not tell.</summary>
+        internal static IReadOnlyList<ProcessStamp> StampsInThisSession()
+        {
+            Process[] outlooks = InThisSession();
+            try
+            {
+                return outlooks.Select(o => ProcessStamp.Of(o) ?? new ProcessStamp(o.Id, 0)).ToList();
+            }
+            finally
+            {
+                foreach (Process outlook in outlooks)
+                {
+                    outlook.Dispose();
+                }
+            }
         }
 
         /// <summary>Whether this session has an OUTLOOK.EXE.</summary>

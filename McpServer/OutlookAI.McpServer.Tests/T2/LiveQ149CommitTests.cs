@@ -134,15 +134,16 @@ public sealed class LiveQ149CommitTests
                 .Set("windowShows", windows.Shows - shows)
                 .Set("onScreenShows", windows.OnScreenShows - onScreen);
 
-            (string html, _, string messageClass, IReadOnlyList<string> formProperties, int attachments, _, _) = Q149Drafts.Read(Run, entryId, storeId);
+            (string html, _, string messageClass, FormPropertyReading form, int attachments, _, _) = Q149Drafts.Read(Run, entryId, storeId);
             bool present = html.Contains(newToken, StringComparison.Ordinal);
             bool oldGone = !html.Contains(oldToken, StringComparison.Ordinal);
-            bool clean = string.Equals(messageClass, "IPM.Note", StringComparison.OrdinalIgnoreCase) && formProperties.Count == 0;
+            bool clean = string.Equals(messageClass, "IPM.Note", StringComparison.OrdinalIgnoreCase) && form.NoneThere;
             attempt.Set("committed", present && oldGone)
                 .Set("tokenPresent", present)
                 .Set("oldAbsent", oldGone)
                 .Set("messageClass", messageClass)
-                .Set("formPropertiesPresent", formProperties.Count == 0 ? null : formProperties.ToArray())
+                .Set("formPropertiesPresent", form.Present.Count == 0 ? null : form.Present.ToArray())
+                .Set("formPropertiesUnreadable", form.Unreadable.Count == 0 ? null : form.Unreadable.ToArray())
                 .Set("attachments", attachments)
                 .Set("html", Q149Html.Analyze(html).ToFields());
             committed += present && oldGone ? 1 : 0;

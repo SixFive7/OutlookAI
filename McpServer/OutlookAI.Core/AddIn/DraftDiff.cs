@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace OutlookAI.Core.AddIn
@@ -31,8 +32,11 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Above this many comparisons what lies between the equal ends counts as changed as a whole.</summary>
         private const int MostComparisons = 4_000_000;
 
-        /// <summary>The changes from <paramref name="old"/> to <paramref name="now"/>, first to last.</summary>
-        public static IReadOnlyList<Change> Between(IReadOnlyList<string> old, IReadOnlyList<string> now)
+        /// <summary>
+        /// The changes from <paramref name="old"/> to <paramref name="now"/>, first to last. What stays the same is as much as
+        /// can be, counted in lines or words, or with <paramref name="weight"/> in what each of the old ones weighs.
+        /// </summary>
+        public static IReadOnlyList<Change> Between(IReadOnlyList<string> old, IReadOnlyList<string> now, Func<int, int>? weight = null)
         {
             int start = 0;
             while (start < old.Count && start < now.Count && old[start] == now[start])
@@ -62,15 +66,16 @@ namespace OutlookAI.Core.AddIn
                 return changes;
             }
 
-            // The longest common run of the rest, counted from the end so that it can be walked from the start.
+            // The heaviest common run of the rest, counted from the end so that it can be walked from the start.
             int[,] common = new int[rows + 1, columns + 1];
             for (int i = rows - 1; i >= 0; i--)
             {
+                int weighs = weight?.Invoke(start + i) ?? 1;
                 for (int j = columns - 1; j >= 0; j--)
                 {
                     common[i, j] = old[start + i] == now[start + j]
-                        ? common[i + 1, j + 1] + 1
-                        : System.Math.Max(common[i + 1, j], common[i, j + 1]);
+                        ? common[i + 1, j + 1] + weighs
+                        : Math.Max(common[i + 1, j], common[i, j + 1]);
                 }
             }
 

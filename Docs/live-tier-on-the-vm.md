@@ -629,8 +629,8 @@ the indexed guest and the two live tests on a guest installed this way.
 Group Policy only to show a value an organization sets - or one an earlier OutlookAI wrote, told apart
 by `Tuning\Applied` (Q151 (a)) - and leaves such a value alone. So the reconcile above lists nothing in
 `Tuning\NeedsAdministrator`, and the walk is 11 values, not 13. An existing account's own offline period
-lives in its Outlook profile, which OutlookAI does not write yet: the settings dialog says how to set it
-in Account Settings (`McpServer/OutlookAI.Core/AddIn/CachedModeSettings.cs`, `McpServer/OutlookAI.Core/AddIn/AccountOfflinePeriods.cs`). Run on a
+lives in its Outlook profile, which OutlookAI did not write then; since 2026-12-28 the settings dialog does
+(`McpServer/OutlookAI.Core/AddIn/ExistingAccounts.cs`). Run on a
 guest on 2026-11-18 (the next record). The record above stays as what was measured then.
 
 **The add-in with OutlookAI.Core beside it (Q167 (a), the code-sharing refactor's first stage), against
@@ -3874,6 +3874,10 @@ only):
   Outlook RAN - the add-in's own case - was not overwritten when Outlook quit, and the next start showed
   3 months; whether a running session applies it before a restart was not measured. The test account
   only; the real mailbox's 0x6649 stayed 12 throughout; the VM went back to its checkpoint afterwards.
+  Since 2026-12-28 OutlookAI Settings writes this pair and the box "Download shared folders" (bit 0x800 of
+  0x6601, read as 0x984 on the test account) for accounts that exist. `T2/LiveAccountCachedModeTests` measures
+  both on the test account: written while Outlook runs, read back after its restart in the profile and in
+  Outlook's own dialogs, and put back.
 
 - **Q147 R3** (2026-11-17, under Q161 (c); Q194 still open, so option (a): the testbed's
   connected-experience policies left as they are). The test account signed in to Outlook on the web in
@@ -6567,7 +6571,7 @@ makes, not a double-click. The guests have one monitor, 1024 x 768 at 100 %, and
   the process, and the tool answers `displayed: true`. Seen in 5 of 5 such calls: release 3.1.0.325 twice, the
   commit before the fix once and the fix twice (runs 6 and 8). With the commit's server no Outlook ran when the
   windows were read 2.5 s later, and the next call met an Outlook starting; with the release's, a new Outlook
-  already ran by then. Not changed here.
+  already ran by then. Repaired on 2026-12-28: the open window is not closed any more (section 4.22).
 
 **Ways back for a person, release 3.1.0.325.** On a draft that had opened at (-32000,-32000), with another
 program in front, as a person meets it:
@@ -6642,7 +6646,8 @@ Office version gap"):
 agent and a person do. In an Outlook with its window it moves Outlook's hidden windows where release 3.1.0.325 left
 them before each call, and once the draft's own open window; in an Outlook with no window it makes the promotion,
 opens the person's own mail right after it, lets the person's close of the last window end Outlook and the next
-draft start it again. A watch fails the test on any window of Outlook's shown on no monitor, also for a moment.
+draft start it again. A watch fails the test on any window of Outlook's shown on no monitor, also for a moment. Since
+2026-12-28 the first draft in an Outlook with no window loads Word unseen in place of the promotion (section 4.22).
 
 * Run 5, the fix without the promotion's second bring-back, which on LTSC 2024 finds nothing to move, so that T1
   pins only its order: every window the test had moved off came back to (128,100)-(896,619), the middle of the guest's
@@ -6811,6 +6816,23 @@ page, and its layout walked, and the plain leg's inspector with Word's editor le
 Outlook gives everything back when it ends: when the user exits it, when Windows restarts, and, without a window,
 when the last OutlookAI session ends and closes the product's pin (Q118 (a)).
 
+**What a draft with the AI pane leaves of Outlook's window objects** (2026-12-29, `TwoHundredDraftsShownAndClosed`).
+Windows allows a program 10,000 GDI and 10,000 USER objects. 200 drafts, each shown for two seconds and closed, in one
+Outlook on an unindexed guest, commit `acece15d`:
+
+| 200 drafts | GDI | USER | Ten idle minutes later | Windows, hidden ones and children included |
+|---|---|---|---|---|
+| With the add-in, its pane in all 200 (`20261229-032749-unindexed-acece15d5499`) | 371 to 812 | 354 to 409 | GDI 812, USER 397 | 235 to 289 |
+| Without the add-in (`20261229-033241-unindexed-acece15d5499`) | 362 to 365 | 348 to 347 | GDI 365, USER 333 | 230 to 230 |
+
+Without the add-in Outlook's GDI count climbs by one a draft and drops back after some 60 drafts, so the 20 drafts of
+2026-12-21, which left 6.7 GDI and 21.8 USER objects each, were too few to judge by. With it about 2.2 GDI and 0.3 USER
+objects a draft stay. The windows among them are three sets of a compose window's own, all of Outlook's classes; none is
+the pane's. What the GDI objects are was not measured. At that rate, if it holds, one run of Outlook reaches the limit
+after some 4,400 drafts shown, and nobody comes near that, so nothing was repaired. Disposing the pane's control in
+`ThisAddIn.RemovePaneForWindow` was looked at and left out: `Control.Dispose` of the .NET Framework does not free a
+control's font, which waits for a garbage collection (read in its code, not measured).
+
 **What OutlookAI could do**, each with its price. Chosen on the maintainer's behalf on 2026-12-28: leave it. One
 run of Outlook would need some 4,500 drafts before a draft takes half a second longer, and Outlook gives everything
 back when it ends:
@@ -6854,11 +6876,14 @@ it is the same code under another signature.
 | `Update` | the released version installed, started, closed; it updates itself; then the new version, its uninstall and an install after that | the table below |
 | `BrokenUninstall` | after the update, an uninstall ended by force while the settings have their other name, then the candidate's setup | every setting is back under its own name |
 | `FreshInstall` | the candidate double-clicked on a PC that never had OutlookAI and has no AI app, and its uninstall | Settings and the pane say what is not on this PC; the uninstall keeps the settings and takes the rest |
+| `AbortedUpdate` | an update that finds a file of OutlookAI's in use, taken up again at the next Outlook start; a setup by hand with Outlook open; one cancelled and one ended by force while it writes; an uninstall with Outlook open, by hand and silent | every setup that does not finish leaves the version that was there, file for file, and Outlook and the mail server run on it; the uninstaller asks before its first change, and nothing of the program is left after it |
 | `RuntimeRefused` | the update while Microsoft's .NET runtime cannot be had; after that it can, and Outlook is started again | setup ends; Settings names the missing runtime; the next start brings it, and the mail server works with nobody doing anything |
 | `RuntimeStalls` | the same, while the download stops half-way with its connection open, and Outlook is opened meanwhile | Outlook opens; setup ends within its own limit; that Outlook starts OutlookAI once setup is done, without being closed; then as above |
 
-A sixth, `-Cases PaneOnly`, runs only when it is named: the candidate installed at once, and the pane alone at every scale,
-in seven minutes. It is for a second look at the pane.
+Two more run only when they are named. `-Cases PaneOnly`: the candidate installed at once, and the pane alone at every
+scale, in seven minutes, for a second look at the pane. `-Cases NoCertificate`: the candidate on a PC that never had
+OutlookAI, with its certificate taken out of the trusted publishers before Outlook first starts, for what setup says when
+it could not put it there.
 
 **The case `Update`**, a phase at a time (`guest/Measure-ReleaseRehearsal.ps1`):
 
@@ -6867,12 +6892,12 @@ in seven minutes. It is for a second look at the pane.
 | Prepare | the add-in of the checkpoint taken out with every trace of it, and the .NET the new server could find machine-wide; a server on the guest that answers for GitHub and Microsoft; Claude Code and Codex, never logged in, each with another program's server; the copy of Claude Code's configuration that 3.1.0.325 makes when it changes that file | OutlookAI was never here; the clock held (4.5c) |
 | Install | the installer of the latest release, as GitHub publishes it, double-clicked | that version is installed |
 | FirstStart | Outlook as a person starts it, VSTO's question answered with Install; a tuning choice made | it polls, downloads the candidate and accepts it; its pane says "ready - installs on close" |
-| Update | an agent's mail server connected to Outlook, then Outlook's window closed with its X | Outlook ends; setup starts by itself, asks nothing and ends; the new version, its .NET runtime and VSTO's trust are there; the program files of the version before it and the five values it noted for itself are gone; every setting is as it was; the old mail server is gone; Claude Code and Codex hold the new entry and keep what is not OutlookAI's; the copy of Claude Code's configuration is gone, or still there where Claude Code is switched off (question 289 (a)) |
+| Update | an agent's mail server connected to Outlook, then Outlook's window closed with its X | Outlook ends; setup starts by itself, asks nothing and ends; the new version, its .NET runtime and VSTO's trust are there; the program files of the version before it, the folder they waited in and the five values it noted for itself are gone; every setting is as it was; the old mail server is gone; Claude Code and Codex hold the new entry and keep what is not OutlookAI's; the copy of Claude Code's configuration is gone, or still there where Claude Code is switched off (question 289 (a)) |
 | SecondStart | Outlook again; the Settings button; the Updates and AI apps pages; Claude Code's switch off and on, and once with the window closed right after the click | nothing asked; the group on the Home tab; one poll, no download; the switch takes the entry out and puts it back; the new mail server answers |
 | Pane | a new mail, an instruction typed, "Draft new email"; the pane dragged wider and narrower | the stand-in's answer is in the draft; the pane's parts stand inside it; Outlook ends, and no second setup starts |
 | QuickPane | Outlook started and the pane asked at once, with the real Claude Code, not logged in | the request ends with its reason, to be read on screen to its last words; the start's pass over the AI apps and the request leave their settings whole |
 | Scaled | the pane at 125, 150 and 200 %, asked with the real Claude Code, not logged in; then the mail's window made so low that the pane scrolls | the same as at 100 %; the error stands there to its last words, also scrolled down |
-| Uninstall | the uninstaller, with RegisterAI's file held as a running program's is until it says that it waits | every setting stays but setup's own, with the audit log, signature backups and saved attachments; nothing else is left; OutlookAI's entries in the AI apps go, the others stay |
+| Uninstall | the uninstaller, with RegisterAI's file held as a running program's is until it says that it waits | every setting stays but setup's own, with the audit log, signature backups and saved attachments; nothing else is left, a copy of a changed contact neither; OutlookAI's entries in the AI apps go, the others stay |
 | InstallAgain | the candidate's own setup, double-clicked | the prompt and the choices from before the uninstall are in use |
 
 **Where it differs from a person's PC**, and so what it does not prove:
@@ -6974,7 +6999,8 @@ every named property was Outlook's own; none was OutlookAI's.
 **The repair, and the second run.** The page is out of the product. The editor is read directly, and before
 `Close(olSave)` the open mail's importance is set to another value and back (`DraftEdit.MarkChanged`), which is what
 makes Outlook keep the edit; the saved draft is then opened again and compared (`DraftEdit.WasKept`). The first draft of
-an Outlook without a window still activates its window once. `20261228-083605-indexed-50bc5e0d3bf8`
+an Outlook without a window activated its window once, as in the table; since then it shows none (section 4.22).
+`20261228-083605-indexed-50bc5e0d3bf8`
 (`OutlookAI-Indexed3`, Office LTSC 2024, no add-in) made 107 drafts, sent 105 and read each raw; the other two are the
 controls that were not kept:
 
@@ -6994,9 +7020,9 @@ OutlookAI anywhere but in what the test wrote. A rich-text draft a person had ma
 `update_draft`, left as ordinary HTML and text too.
 
 The run ended with exit 1, for three of the twelve revised drafts: `update_draft` on a reply to a plain-text mail wrote
-over its signature. The mail itself was ordinary plain text. Outlook marks no signature in plain text (`TODO.md`,
-question 223), and the repair did not touch the code that does it; since then both tests name it in their output
-(`KNOWN FAULT`) and hold such a reply to everything but the signature.
+over its signature. The mail itself was ordinary plain text. Outlook marks no signature in plain text, and that repair did
+not touch the code that takes it for text; the next one did (section 4.22), and both tests hold such a reply to its
+signature too.
 
 **Office LTSC 2021 gave the same numbers.** `20261228-095116-unindexed-305ccdd1b653` (`OutlookAI-Unindexed3` from
 `CP-18B-OFFICE2021`, no add-in, PASS): every count of the table above again, 101 of 101 drafts of the product as normal
@@ -7013,7 +7039,7 @@ add-in), replies, replies to all and forwards, 41 from an Outlook with a window 
 
 | Mail answered or forwarded | Text, signature and quoted mail, each in its place | `update_draft` keeps the quoted mail | and the signature |
 |---|---|---|---|
-| plain text | 23 of 23 | 8 of 8 | 0 of 6 (the known fault, question 223) |
+| plain text | 23 of 23 | 8 of 8 | 0 of 6 (repaired since, section 4.22) |
 | rich text | 22 of 22 | 8 of 8 | 6 of 6 |
 | HTML, as a control | 1 of 1 | | |
 
@@ -7067,7 +7093,7 @@ never saved, so that the first draft after a start needs no window either. `2026
 it) did so in eight fresh starts without a window, a program of the test's in front as the person's own, four of them
 with the foreground lock run out:
 
-| | The page on a thrown-away mail | The window activated once, as now |
+| | The page on a thrown-away mail | The window activated once, as OutlookAI did then |
 |---|---|---|
 | the editor was there | 8 of 8, after 421 to 8,054 ms; a plain read before it gave none (4 of 4) | 4 of 4 |
 | a window was shown | 0 of 8 | 4 of 4 |
@@ -7109,10 +7135,10 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
 1. **The mails.** One test, in the VM's own profile: eight tagged mails sent by the test account to itself, two left in
    its Inbox, one HTML and one plain text, and six moved to a test folder inside a test folder, the shape Outlook nests
    and the index lists flat. They stay: `T2/LiveKeptItems` tells the end-of-run sweep so, in a run the host recorded in
-   the test account and nowhere else, and the run's line in the ledger stays not clean, which hands its marker to the
-   sweep of the next run there.
+   the test account and nowhere else, and the ledger hands the run's marker to the sweep of the next run there. So no
+   other run may use the VM between this one and the next.
 2. **The second profile.** Its display name is the one thing the command line has to give, because no tracked file may
-   hold it: `list_accounts` in any run's `console.txt` shows it, the online entry beside the two accounts. The runner
+   hold it: the first run writes it in its `console.txt`, on the line `THE NEXT RUN`. The runner
    closes Outlook and restarts Windows, makes the empty profile `OutlookAI-Shared` and the default one
    (`guest/Set-DefaultOutlookProfile.ps1 -CreateEmpty`), sets both data files aside and has the search index rebuilt - a
    second data file of a mailbox gives its name two roots in the index, and the tests' scope finder never picks between
@@ -7136,6 +7162,89 @@ under a lease (`host/Set-TestbedLease.ps1`), on the second profile: Outlook clos
 the value `CacheOthersMail` 0 under `HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode`, which is what Outlook's own
 "Download shared folders" writes when it is off, and then section 4.9's probe:
 `guest/Measure-FolderIdResolution.ps1 -Section Roots -Repeat 2 -StartWithNoWindow -HostCut <folder>`.
+
+### 4.22 Drafts that are what was asked - the Outlook guests, from 2026-12-28 (question 223 (a))
+
+**Why this section exists.** The measurements for question 223 found faults in the drafts OutlookAI makes that lose a
+person's text or show him what he did not ask for: a reply to a plain-text mail held the new text and the signature, and
+the quoted mail was gone, 4 of 4; the first draft in an Outlook with no window put its window on the screen; a draft that
+was open lost its window to an update, and Outlook ended with it, 5 of 5 (section 4.17). And a draft that Outlook had not
+kept as asked was reported as made. `McpServer/README.md` says how each repair works; this section says how it is proven.
+
+**Word is loaded unseen, on a draft and not on a new mail.** Section 4.20 has the page on a new mail that is thrown away:
+it loads Word, and nothing is seen. The product puts the page on the stored draft instead, opened by its EntryID for that
+alone, closed with `olDiscard`, and opened again to be written (`ComposeSurface.LoadWordUnseen`). So Outlook gets no mail
+besides the draft that was asked for. The other reason was section 4.6: closing an inspector on an object that Outlook had
+just made crashed Outlook about once in 40, and eight closes would not show a fault that rare.
+`20261228-180911-unindexed-4e2d960a7205` (`OutlookAI-Unindexed`, Office LTSC 2024, no add-in, PASS, no crash; the measuring
+code is commit 4e2d960a, never merged) did both many times over, in seven fresh starts without a window:
+
+| | The page on a saved draft, opened by its EntryID | The page on a new mail |
+|---|---|---|
+| fresh starts | 5, three with the foreground lock run out | 2 |
+| the first load | 5 of 5, after 576 to 906 ms; a plain read before it gave no editor (5 of 5), one after it did (5 of 5) | 2 of 2 |
+| a window was shown; the person's program was not in front | 0 of 5; 0 ms, 5 of 5, looked at every 10 ms | not looked at |
+| 500 times in one Outlook | twice: the editor 1,000 of 1,000, no crash | twice: the editor 1,000 of 1,000, no crash |
+| the draft afterwards | no custom form, and what `update_draft` wrote in it left as normal mail, 5 of 5 | - |
+| the 20 drafts made after it | editor by the plain read, no window, left as normal mail, 20 of 20 | - |
+
+The crash of section 4.6 did not come on the new mails either; what those had there and these do not was not looked into.
+Windows did announce Outlook as the foreground three times at each first load, with none of its windows visible, and each
+look in between found the person's program in front.
+
+**A draft that is open is changed in its window.** On a saved draft Outlook gives the window a mail object of its own, so a
+second object, opened by the EntryID and saved, leaves the window with the old text, which its next save puts back.
+`update_draft` therefore looks for a window that shows the draft and works on the mail in it (`OpenDraftWindow`). The same
+run changed a draft in its open window, in an Outlook with a main window and in one without: a text written there and saved
+through the window's own mail was in the stored draft and the window stayed (4 of 4), and one `Undo` took back a text that
+was not saved yet (4 of 4), which is what a failed update does.
+
+**T1.** `UnmarkedQuoteTests`, `UnmarkedSignatureTests`, `RefusedDraftWriteTests`, `DraftAsOpenedTests` and
+`DraftReadBackTests` hold the repairs and the comparison to made-up drafts; `DraftEditTests` holds the loading of Word to
+stand-ins for Outlook's objects, and the page to the one place that has it; `OpenDraftWindowTests` where an open draft is
+found; `ComposeOnReopenedDraftTests` holds the order
+of the steps in the source. Two things T1 alone holds: a draft whose editor does not show where its quoted mail or
+signature begins, though the stored draft has it, is refused before anything is written (`PartNotInEditor`), which no
+Outlook did in a measurement; and `update_draft`'s answer for a draft that reads back differently.
+
+**Live**, two classes, both for the PST guests alone (`Requires=LocalSignatures`), because they write signatures:
+
+* `T2/LiveDraftAsAskedTests`, in the lifecycle collection because it ends Outlook:
+  * The first draft of each kind - new, reply, reply to all, forward - is the first in a fresh Outlook with no window, with
+    a second one and an update after it, twice with the foreground lock run out. A program outside logs every window of
+    Outlook's that shows, and none may.
+  * An Outlook that is told that it refused an editor makes one draft through its window, and the next without.
+  * A draft that is open is updated with its window staying, in an Outlook with a window of its own and in one without:
+    the same window holds the new text, Outlook runs on, a minimized window comes up only when the draft is to be shown,
+    and after the window is closed without saving the stored draft has the change.
+  * A draft made with a file whose far end the test holds locked, which OutlookAI can open and Outlook cannot copy, has to
+    come back as the error, and the remedies the error names have to work. An address asked for twice may not be called
+    wrong.
+  * A name typed key by key into the To line of the draft's own open window, and a subject and a text put there and not
+    saved, stay where an update writes something else. An update that is refused - the draft is a reply of another mail
+    program, whose quoted mail Word does not show - leaves that window open with what was typed there, and the next one
+    that is not refused saves it. (Protecting the document, to have Word refuse every change, is not possible: in a mail
+    Word answers "This command is not available", on Office LTSC 2021 and 2024.)
+  * A reply begun in the reading pane with the ribbon's own Reply, with a line typed in it and saved as Outlook saves it by
+    itself: an update of its text is made in the pane, one `Undo` there takes it back, and an update that is to be shown
+    leaves it in the pane too. Closed without saving, the stored draft has both changes.
+  * A mail written in Outlook has Outlook's marks in it, over its sender's signature and over what he quoted: replies to
+    one and forwards of one, with a signature and without, updated and given another, keep all of it.
+  * A reply with another program's mark on the quoted mail keeps that mail: a new text is refused.
+  * 18 calls with a person typing in Outlook's own window, a key every 40 ms: every draft goes to whom it was asked for,
+    with none of the keys in its text.
+* `T2/LivePlainTextDraftTests`, with Outlook's window open: replies and forwards of a plain-text and of a rich-text
+  mail, their text, signature and quoted mail in that order, through an update of the text, one by HTML with a link, a
+  table and lists, a change of the signature and its removal; and one made with a file, which an update has to leave.
+  Outlook writes a link's address, a list's marks and a file's place into such a text, and none of them may be called a
+  fault: the test prints what the draft holds.
+
+**The runs.** Not yet.
+
+**What it does not do.** The read-back counts recipients and does not compare them. A reply started in another mail
+program has that program's mark on the quoted mail and not Outlook's, so a new text is refused there; a draft whose
+quoted mail has neither still loses it. The read-back opens the saved draft in Outlook and says nothing about the form in
+which the mail leaves it.
 
 ## 5. Which tests are in which bucket, and how to find out
 

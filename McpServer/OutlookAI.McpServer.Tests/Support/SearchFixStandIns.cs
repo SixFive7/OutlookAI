@@ -1,3 +1,4 @@
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;
 

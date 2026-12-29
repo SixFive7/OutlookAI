@@ -258,6 +258,10 @@ namespace OutlookAI.Core.Com
         /// ordinary call and carries the pre-image recorded before an earlier attempt when
         /// this call is a REPEAT of one the COM host was killed part-way through.
         /// </summary>
+        /// <param name="error">
+        /// Null on success. <see cref="ComErrorTokens.RevisionNotSaved"/> when the edit ended before anything was saved -
+        /// this call changed nothing - and the bare COM description from the save on, when that is unknown.
+        /// </param>
         ComDraftUpdateResult? TryUpdateDraft(
             string entryIdHex,
             string? storeId,

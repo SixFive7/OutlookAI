@@ -39,7 +39,8 @@ namespace OutlookAI.Core.Services
         internal Func<string?, MailboxOfflinePeriods?> ReadOfflinePeriods { get; set; } = MailboxOfflinePeriods.TryRead;
 
         /// <summary>What became of those periods, which a test replaces.</summary>
-        internal Func<OfflinePeriodHistory> PeriodHistory { get; set; } = OfflinePeriodHistory.OfThisPc;
+        internal Func<OfflinePeriodHistory> PeriodHistory { get; set; } =
+            () => new OfflinePeriodHistory(new OfflinePeriodNotes(), OutlookProcesses.StampsInThisSession, DateTime.UtcNow);
 
         /// <summary>The name of the profile Outlook runs with, which need not be the one it starts with by itself.</summary>
         internal string? RunningProfile() => _gateway.Run(s => s.GetProfileName());
@@ -790,7 +791,7 @@ namespace OutlookAI.Core.Services
                 return;
             }
 
-            facts.InWindowsSearchScope ??= windowsSearch.Indexes(ScopeUrlOf(mailbox));
+            facts.InWindowsSearchScope ??= TakenIn(mailbox, match, windowsSearch);
             if (facts.IsExchange != false)
             {
                 mailbox.NotEstablished = MailboxReadiness.DownloadNotEstablished;
@@ -1002,15 +1003,21 @@ namespace OutlookAI.Core.Services
                 : throw new InvalidOperationException("Outlook does not list the folder '" + path + "'");
         }
 
-        /// <summary>The address Windows Search is asked about: the mailbox's own place in the index, or all of this user's mail.</summary>
-        private static string ScopeUrlOf(MailboxToJudge mailbox)
+        /// <summary>
+        /// Whether Windows Search is told to take a mailbox in, asked about its place in the index. Told to leave it out, it drops what it
+        /// had of it within seconds (measured 2026-12-29), so of a mailbox the index holds nothing of all the places it can have are asked
+        /// about, after all of this user's mail.
+        /// </summary>
+        private static bool? TakenIn(MailboxToJudge mailbox, StoreIndexMatch? match, WindowsSearchCalls windowsSearch)
         {
-            if (mailbox.IndexStore == null)
+            if (mailbox.IndexStore != null)
             {
-                return IndexSearchService.CurrentUserMapiRoot();
+                return windowsSearch.Indexes((mailbox.FiledAs != null ? DelegateScope(mailbox.IndexStore, mailbox.FiledAs) : mailbox.IndexStore.StorePrefix) + "/");
             }
 
-            return (mailbox.FiledAs != null ? DelegateScope(mailbox.IndexStore, mailbox.FiledAs) : mailbox.IndexStore.StorePrefix) + "/";
+            string root = IndexSearchService.CurrentUserMapiRoot();
+            bool? all = windowsSearch.Indexes(root);
+            return all == true && match != null && match.Store.PlacesBelow(root).Any(place => windowsSearch.Indexes(place + "/") == false) ? false : all;
         }
 
         /// <summary>

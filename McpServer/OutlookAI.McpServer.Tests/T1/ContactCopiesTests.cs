@@ -6,7 +6,6 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>The runs of changes on the disk: their names, their journal, and how long they stay.</summary>
-[Collection(ContactRunsCollection.Name)]
 public sealed class ContactCopiesTests
 {
     private DateTime _now = new(2030, 3, 1, 12, 0, 0, DateTimeKind.Utc);

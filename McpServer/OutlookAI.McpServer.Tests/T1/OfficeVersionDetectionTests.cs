@@ -165,31 +165,10 @@ public sealed class OfficeVersionDetectionTests
         Assert.Equal(expected, OutlookProfileRegistry.BuildOutlookRootKeyPath(officeVersion));
     }
 
-    [Theory]
-    [InlineData("15.0")]
-    [InlineData("16.0")]
-    [InlineData("17.0")]
-    public void SearchKeyPaths_BothHives_FollowTheDetectedVersion(string officeVersion)
-    {
-        Assert.Equal(
-            @"Software\Microsoft\Office\" + officeVersion + @"\Outlook\Search",
-            HealthReporting.BuildOutlookSearchUserKeyPath(officeVersion));
-
-        // The policy mirror lives under a DIFFERENT root (Software\Policies\...), so it is built
-        // separately and has to be pinned separately. Reading it is the server's own asymmetry -
-        // the add-in sets a user search preference, not search policy - but NOT because the
-        // add-in leaves that hive alone: its tuning service writes D25's five sync-slider values
-        // under ...\Policies\...\Outlook\Cached Mode, which is why both sides now build the
-        // policy root from OfficeVersions.PolicyOutlookKeyPath.
-        Assert.Equal(
-            @"Software\Policies\Microsoft\Office\" + officeVersion + @"\Outlook\Search",
-            HealthReporting.BuildOutlookSearchPolicyKeyPath(officeVersion));
-    }
-
     [Fact]
     public void LiveKeyPaths_AllAgreeOnOneOfficeVersion()
     {
-        // Whatever this machine turns out to have, the four paths that used to say 16.0
+        // Whatever this machine turns out to have, the paths that used to say 16.0
         // independently must now be the same major. Machine-agnostic by construction: the
         // expectation is derived from the detection rather than written out.
         string version = OutlookProfileRegistry.OfficeVersion;
@@ -198,12 +177,7 @@ public sealed class OfficeVersionDetectionTests
         Assert.Equal(
             OutlookProfileRegistry.BuildOutlookRootKeyPath(version),
             OutlookProfileRegistry.OutlookRootKeyPath);
-        Assert.Equal(
-            HealthReporting.BuildOutlookSearchUserKeyPath(version),
-            HealthReporting.OutlookSearchUserKeyPath);
-        Assert.Equal(
-            HealthReporting.BuildOutlookSearchPolicyKeyPath(version),
-            HealthReporting.OutlookSearchPolicyKeyPath);
+        Assert.Equal(OfficeSettingKeys.OutlookSearch(version).InOrder, HealthReporting.OutlookSearchKeys.InOrder);
     }
 
     [Fact]
@@ -219,8 +193,7 @@ public sealed class OfficeVersionDetectionTests
         // than leaving it to be inferred. Visible with `--logger "console;verbosity=detailed"`.
         _output.WriteLine("detected Office major: " + (detected ?? "(none - falling back)"));
         _output.WriteLine("Outlook root in use  : " + OutlookProfileRegistry.OutlookRootKeyPath);
-        _output.WriteLine("search user key      : " + HealthReporting.OutlookSearchUserKeyPath);
-        _output.WriteLine("search policy key    : " + HealthReporting.OutlookSearchPolicyKeyPath);
+        _output.WriteLine("search keys          : " + string.Join(", ", HealthReporting.OutlookSearchKeys.InOrder));
 
         if (detected == null)
         {

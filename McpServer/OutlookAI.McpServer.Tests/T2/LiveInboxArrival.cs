@@ -78,11 +78,12 @@ internal static class LiveInboxArrival
     }
 
     /// <summary>
-    /// Waits for <paramref name="subject"/> to land in <paramref name="hubStore"/>'s Inbox,
-    /// sweeping through <paramref name="session"/>. READ-ONLY: it sweeps, it never mutates.
+    /// Waits for <paramref name="subject"/> to land in <paramref name="hubStore"/>'s Inbox - or in the folder
+    /// <paramref name="folderKind"/> names as the sweep does, such as "sent" - sweeping through
+    /// <paramref name="session"/>. READ-ONLY: it sweeps, it never mutates.
     /// </summary>
     /// <exception cref="TimeoutException">The mail did not arrive inside the deadline.</exception>
-    internal static ComMailBrief WaitFor(OutlookComSession session, string hubStore, string subject, DateTime sentUtc)
+    internal static ComMailBrief WaitFor(OutlookComSession session, string hubStore, string subject, DateTime sentUtc, string folderKind = "inbox")
     {
         bool realServer = !LiveMailSink.NudgeWhileWaiting;
         int deadline = realServer ? RealServerDeadlineSeconds : DeadlineSeconds;
@@ -105,10 +106,10 @@ internal static class LiveInboxArrival
                 includeBodies: false,
                 onlyStore: new(hubStoreId));
             ComMailBrief? hit = sweep.Items.FirstOrDefault(
-                i => i.FolderKind == "inbox" && string.Equals(i.Subject, subject, StringComparison.Ordinal));
+                i => i.FolderKind == folderKind && string.Equals(i.Subject, subject, StringComparison.Ordinal));
             if (hit != null)
             {
-                Console.WriteLine($"[arrival] a mail this run sent itself was found in the hub Inbox after a wait of {wait.Elapsed.TotalSeconds:F1} s");
+                Console.WriteLine($"[arrival] a mail this run sent itself was found in the hub's {folderKind} folder after a wait of {wait.Elapsed.TotalSeconds:F1} s");
                 return hit;
             }
 
@@ -123,7 +124,7 @@ internal static class LiveInboxArrival
         }
 
         throw new TimeoutException(
-            $"Seed mail did not arrive in the hub Inbox within {deadline} s (D20 round trip). Where the store holds it now: {WhereItIs(hubStore, subject)}");
+            $"Seed mail did not arrive in the hub's {folderKind} folder within {deadline} s (D20 round trip). Where the store holds it now: {WhereItIs(hubStore, subject)}");
     }
 
     /// <summary>

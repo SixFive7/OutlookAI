@@ -232,7 +232,7 @@ namespace OutlookAI.Core.AddIn
         /// while the document holds nothing but characters; a field - a web address Word made a link of - takes positions
         /// its text does not show. Then the paragraph is counted, and the character counted from its start.
         /// </summary>
-        private static int PositionOf(object document, string text, int index)
+        internal static int PositionOf(object document, string text, int index)
         {
             if (index >= text.Length || ComposeDocument.GetDocumentEnd(document) == text.Length)
             {

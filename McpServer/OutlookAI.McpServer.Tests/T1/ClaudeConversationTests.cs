@@ -1,0 +1,573 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+
+using OutlookAI.Core.AddIn;
+
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>What a message to Claude Code looks like on its stdin.</summary>
+public sealed class ClaudeBlockTests
+{
+    private static string Line(params ClaudeBlock[] blocks)
+    {
+        using var stream = new MemoryStream();
+        ClaudeBlock.WriteMessage(stream, blocks);
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(24575)]
+    [InlineData(24576)]
+    [InlineData(24577)]
+    [InlineData(100001)]
+    public void AMessageIsOneLineOfJson_AndAFileArrivesByteForByte(int length)
+    {
+        byte[] file = Enumerable.Range(0, length).Select(i => (byte)(i * 7)).ToArray();
+        string line = Line(
+            ClaudeBlock.Text("quotes \" and \\ and \u0001 and\nlines, é, €, 😀"), ClaudeBlock.Picture(ContentSource.Of(file), "image/png"),
+            ClaudeBlock.Pdf(ContentSource.Of(file)), ClaudeBlock.Text("last"));
+
+        Assert.Equal(line.Length - 1, line.IndexOf('\n'));
+        using JsonDocument document = JsonDocument.Parse(line);
+        JsonElement message = document.RootElement.GetProperty("message");
+        Assert.Equal("user", document.RootElement.GetProperty("type").GetString());
+        Assert.Equal("user", message.GetProperty("role").GetString());
+        JsonElement[] content = message.GetProperty("content").EnumerateArray().ToArray();
+        Assert.Equal(new[] { "text", "image", "document", "text" }, content.Select(b => b.GetProperty("type").GetString()));
+        Assert.Equal("quotes \" and \\ and \u0001 and\nlines, é, €, 😀", content[0].GetProperty("text").GetString());
+        Assert.Equal("image/png", content[1].GetProperty("source").GetProperty("media_type").GetString());
+        Assert.Equal("application/pdf", content[2].GetProperty("source").GetProperty("media_type").GetString());
+        Assert.Equal("base64", content[2].GetProperty("source").GetProperty("type").GetString());
+        Assert.Equal(file, content[1].GetProperty("source").GetProperty("data").GetBytesFromBase64());
+        Assert.Equal(file, content[2].GetProperty("source").GetProperty("data").GetBytesFromBase64());
+        Assert.Equal(content[1].GetProperty("source").GetProperty("data").GetString()!.Length, ClaudeBlock.Pdf(ContentSource.Of(file)).MediaCharacters);
+    }
+
+    [Theory]
+    [InlineData("/clear", "The request:\n/clear")]
+    [InlineData(" \n/compact", "The request:\n \n/compact")]
+    [InlineData("a /b", "a /b")]
+    public void WordsThatClaudeCodeWouldTakeForACommand_GetALineAboveThem(string words, string sent)
+    {
+        Assert.Equal(sent, ClaudeBlock.Text(words).Words);
+    }
+
+    [Fact]
+    public void AFileThatIsGone_IsSaidInWords()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "e-gone-" + Guid.NewGuid().ToString("N"));
+        File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+        ContentSource content = ContentSource.OfFile(path);
+        Assert.Equal(3, content.Length);
+        Assert.Equal(ContentSource.Of(new byte[] { 1, 2, 3 }).Hash(), content.Hash());
+        File.Delete(path);
+        Assert.Contains("could not be read", Assert.Throws<ContentUnreadableException>(() => Line(ClaudeBlock.Pdf(content))).Message, StringComparison.Ordinal);
+    }
+}
+
+/// <summary>
+/// The conversation with a program that behaves as Claude Code 2.1.358 was seen to with <c>--input-format stream-json</c>
+/// (2026-12-28, against a stand-in for the API): it answers one line after another, and stops an answer on a control request.
+/// </summary>
+public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
+{
+    private static readonly TimeSpan Long = TimeSpan.FromMinutes(5);
+
+    private readonly ConversationStub _stub;
+
+    public ClaudeConversationTests(ConversationStub stub)
+    {
+        _stub = stub;
+        _stub.Forget();
+    }
+
+    private ClaudeConversation New(TimeSpan? keptFor = null) => new(_stub.Executable, _stub.EmptyFolder, keptFor ?? ClaudeConversation.KeptFor);
+
+    private static IReadOnlyList<ClaudeBlock> Words(string words) => new[] { ClaudeBlock.Text(words) };
+
+    private static ClaudeRun Begin(ClaudeConversation conversation, string words, CancellationToken stop = default, TimeSpan? silence = null) =>
+        conversation.Begin("opus", Words(words), silence ?? Long, stop, null);
+
+    private static ClaudeRun GoOn(ClaudeConversation conversation, string words, CancellationToken stop = default) =>
+        conversation.GoOn(Words(words), Long, stop, null);
+
+    [Fact]
+    public void OneProcessAnswersOneMessageAfterAnother_AndEndsWithTheConversation()
+    {
+        ClaudeConversation conversation = New();
+        Assert.False(conversation.IsOpen("opus"));
+        Assert.Equal("answer 1", Begin(conversation, "one").Answer.Text);
+        Assert.True(conversation.IsOpen("opus"));
+        Assert.False(conversation.IsOpen("sonnet"));
+        Assert.Equal("answer 2", GoOn(conversation, "two").Answer.Text);
+        Assert.Equal("answer 3", GoOn(conversation, "three").Answer.Text);
+        Assert.Equal(new[] { "one", "two", "three" }, _stub.Messages());
+        int process = Assert.Single(_stub.Processes());
+
+        Stopwatch clock = Stopwatch.StartNew();
+        conversation.Dispose();
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), "ending it took " + clock.Elapsed);
+        Assert.False(conversation.IsOpen("opus"));
+        ConversationStub.AssertGone(process);
+    }
+
+    [Fact]
+    public void ANewConversation_IsANewProcess_AndTheOldOneIsGone()
+    {
+        using ClaudeConversation conversation = New();
+        Begin(conversation, "one");
+        Assert.Equal("answer 1", Begin(conversation, "two").Answer.Text);
+        Assert.Equal(2, _stub.Processes().Count);
+        ConversationStub.AssertGone(_stub.Processes()[0]);
+
+        conversation.End();
+        Assert.Equal(ClaudeTrouble.Conversation, GoOn(conversation, "three").Trouble);
+        ConversationStub.AssertGone(_stub.Processes()[1]);
+    }
+
+    /// <summary>
+    /// An interrupt that comes before Claude Code has begun does nothing, so it is given again; the stub needs three.
+    /// </summary>
+    [Theory]
+    [InlineData("MODE:slow")]
+    [InlineData("MODE:late")]
+    public void StopStopsTheAnswer_AndTheConversationGoesOn(string mode)
+    {
+        using ClaudeConversation conversation = New();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        ClaudeRun stopped = Begin(conversation, mode, stop.Token);
+        Assert.True(stopped.Stopped);
+        Assert.Equal(ClaudeProgressText.Stopped, stopped.Answer.Error);
+
+        Assert.True(conversation.IsOpen("opus"));
+        Assert.Equal("answer 2", GoOn(conversation, "two").Answer.Text);
+        Assert.Single(_stub.Processes());
+    }
+
+    /// <summary>One that reads no more would hold a long message for good; Stop waits its ten seconds and ends it.</summary>
+    [Fact]
+    public void AClaudeThatDoesNotRead_IsEndedByStop_AlsoInTheMiddleOfALongMessage()
+    {
+        using ClaudeConversation conversation = New();
+        Begin(conversation, "MODE:deaf after this");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        Stopwatch clock = Stopwatch.StartNew();
+        ClaudeRun run = conversation.GoOn(
+            new[] { ClaudeBlock.Pdf(ContentSource.Of(new byte[5000000])), ClaudeBlock.Text("two") }, Long, stop.Token, null);
+
+        Assert.True(run.Stopped);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), "Stop took " + clock.Elapsed);
+        Assert.False(conversation.IsOpen("opus"));
+        ConversationStub.AssertGone(Assert.Single(_stub.Processes()));
+    }
+
+    [Fact]
+    public void ASilentOne_IsEnded_AndSaysSo()
+    {
+        using ClaudeConversation conversation = New();
+        ClaudeRun run = Begin(conversation, "MODE:slow", silence: TimeSpan.FromSeconds(2));
+        Assert.False(run.Stopped);
+        Assert.Equal(ClaudeTrouble.Other, run.Trouble);
+        Assert.StartsWith("Claude Code gave no sign of life for 2 seconds", run.Answer.Error, StringComparison.Ordinal);
+        Assert.False(conversation.IsOpen("opus"));
+        ConversationStub.AssertGone(Assert.Single(_stub.Processes()));
+    }
+
+    /// <summary>
+    /// After a failure Claude Code would go on without that message's files, and after a file was refused without any of its
+    /// message's.
+    /// </summary>
+    [Theory]
+    [InlineData("MODE:fail", false, ClaudeTrouble.Conversation)]
+    [InlineData("MODE:die", false, ClaudeTrouble.Conversation)]
+    [InlineData("MODE:removed", true, ClaudeTrouble.None)]
+    public void AMessageThatFailed_EndsTheConversation(string mode, bool answered, ClaudeTrouble trouble)
+    {
+        using ClaudeConversation conversation = New();
+        Begin(conversation, "one");
+        ClaudeRun run = GoOn(conversation, mode);
+        Assert.Equal(answered, run.Answer.Text != null);
+        Assert.Equal(trouble, run.Trouble);
+        Assert.False(conversation.IsOpen("opus"));
+        ConversationStub.AssertGone(Assert.Single(_stub.Processes()));
+    }
+
+    [Fact]
+    public void AProcessThatWentAwayBetweenTwoMessages_IsNoticed()
+    {
+        using ClaudeConversation conversation = New();
+        Begin(conversation, "one");
+        using (Process process = Process.GetProcessById(Assert.Single(_stub.Processes())))
+        {
+            process.Kill();
+            Assert.True(process.WaitForExit(10000), "the stub did not end");
+        }
+
+        Assert.False(conversation.IsOpen("opus"));
+        Assert.Equal(ClaudeTrouble.Conversation, GoOn(conversation, "two").Trouble);
+        Assert.Equal("answer 1", Begin(conversation, "two").Answer.Text);
+    }
+
+    [Fact]
+    public void ItEndsByItself_WhenNothingIsAskedForTheTimeItIsKept()
+    {
+        using ClaudeConversation conversation = New(TimeSpan.FromSeconds(3));
+        Begin(conversation, "one");
+        Thread.Sleep(1500);
+        Assert.Equal("answer 2", GoOn(conversation, "two").Answer.Text);
+        Thread.Sleep(2000);
+        Assert.True(conversation.IsOpen("opus"), "an answer begins the time anew");
+        ConversationStub.AssertGone(Assert.Single(_stub.Processes()), TimeSpan.FromSeconds(20));
+        Assert.False(conversation.IsOpen("opus"));
+    }
+
+    [Fact]
+    public async Task DisposingItWhileItAnswers_ReturnsAtOnce_AndEndsTheAnswer()
+    {
+        ClaudeConversation conversation = New();
+        Task<ClaudeRun> asking = Task.Run(() => Begin(conversation, "MODE:slow"));
+        int process = _stub.WaitForProcess();
+        Stopwatch clock = Stopwatch.StartNew();
+        conversation.Dispose();
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), "disposing took " + clock.Elapsed);
+        Assert.True((await asking.WaitAsync(TimeSpan.FromSeconds(30))).Stopped);
+        ConversationStub.AssertGone(process);
+    }
+
+    [Fact]
+    public async Task EndingItWhileItAnswers_LetsTheAnswerCome()
+    {
+        using ClaudeConversation conversation = New();
+        Task<ClaudeRun> asking = Task.Run(() => Begin(conversation, "MODE:pause"));
+        int process = _stub.WaitForProcess();
+        conversation.End();
+        Assert.Equal("answer 1", (await asking.WaitAsync(TimeSpan.FromSeconds(30))).Answer.Text);
+        Assert.False(conversation.IsOpen("opus"));
+        ConversationStub.AssertGone(process);
+    }
+
+    [Fact]
+    public void AFileThatCannotBeReadWhileItIsSent_EndsTheConversation_BecauseHalfAMessageWentOut()
+    {
+        string path = Path.Combine(_stub.Folder, "gone.pdf");
+        File.WriteAllBytes(path, new byte[100]);
+        ContentSource content = ContentSource.OfFile(path);
+        File.Delete(path);
+        using ClaudeConversation conversation = New();
+        ClaudeRun run = conversation.Begin("opus", new[] { ClaudeBlock.Pdf(content), ClaudeBlock.Text("one") }, Long, CancellationToken.None, null);
+        Assert.Contains("could not be read", run.Answer.Error, StringComparison.Ordinal);
+        Assert.False(conversation.IsOpen("opus"));
+        ConversationStub.AssertGone(Assert.Single(_stub.Processes()));
+    }
+
+    [Fact]
+    public void AClaudeCodeWithoutAnOption_IsAskedAgainOrIsTooOld_AsForASingleQuestion()
+    {
+        _stub.DoesNotKnow("--effort");
+        using ClaudeConversation conversation = New();
+        Assert.Equal("answer 1", Begin(conversation, "one").Answer.Text);
+        Assert.Equal("answer 2", GoOn(conversation, "two").Answer.Text);
+
+        _stub.DoesNotKnow("--input-format");
+        ClaudeRun old = Begin(conversation, "one");
+        Assert.Contains("--input-format", old.Answer.Error, StringComparison.Ordinal);
+        Assert.Contains("too old", old.Answer.Error, StringComparison.Ordinal);
+    }
+}
+
+/// <summary>
+/// The conversation of one draft: a new one gets everything, one that goes on what is new, and when it cannot go on, a new
+/// one begins without the person noticing.
+/// </summary>
+public sealed class DraftConversationTests : IClassFixture<ConversationStub>
+{
+    private readonly ConversationStub _stub;
+    private readonly List<string> _pane = new();
+
+    public DraftConversationTests(ConversationStub stub)
+    {
+        _stub = stub;
+        _stub.Forget();
+    }
+
+    private static DraftFile Pdf(string name, byte seed, int size = 100, int pages = 1) =>
+        DraftFile.Pdf(name, size, ContentSource.Of(Enumerable.Repeat(seed, size).ToArray()), pages);
+
+    private DraftConversation New() => new(_stub.Executable, _stub.EmptyFolder);
+
+    private ClaudeRun Ask(DraftConversation conversation, string words, IReadOnlyList<DraftFile>? files, string model = "opus", CancellationToken stop = default) =>
+        conversation.Ask(model, files, first => (first ? "ALL " : "") + words, TimeSpan.FromMinutes(5), stop, null, _pane.Add);
+
+    [Fact]
+    public void ALaterPressBringsOnlyWhatIsNew_AndTheRequestIsToldWhetherItIsTheFirst()
+    {
+        using DraftConversation conversation = New();
+        DraftFile offer = Pdf("offerte.pdf", 1);
+        Assert.Equal("answer 1", Ask(conversation, "one", new[] { offer }).Answer.Text);
+        Assert.Equal("answer 2", Ask(conversation, "two", new[] { offer }).Answer.Text);
+        Assert.Equal("answer 3", Ask(conversation, "three", new[] { offer, Pdf("prijs.pdf", 2) }).Answer.Text);
+
+        Assert.Equal(new[] { "ALL one", "two", "three" }, _stub.Messages());
+        Assert.Equal(new[] { 1, 0, 1 }, _stub.Files());
+        Assert.Equal(new[] { "offerte.pdf goes to Claude.", "offerte.pdf was already sent.", "prijs.pdf goes to Claude. offerte.pdf was already sent." }, _pane);
+        Assert.Single(_stub.Processes());
+    }
+
+    [Fact]
+    public void AnotherModelAndTheSwitch_EachBeginANewConversation_AndADraftWithoutFilesCanGetThemLater()
+    {
+        using DraftConversation conversation = New();
+        DraftFile[] files = { Pdf("offerte.pdf", 1) };
+        Ask(conversation, "new", null);
+        Ask(conversation, "two", files);
+        Assert.Single(_stub.Processes());
+        Ask(conversation, "three", null);
+        Assert.Equal(2, _stub.Processes().Count);
+        Ask(conversation, "four", null);
+        Assert.Equal(2, _stub.Processes().Count);
+        Ask(conversation, "five", files, model: "sonnet");
+        Assert.Equal(3, _stub.Processes().Count);
+
+        Assert.Equal(new[] { "ALL new", "two", "ALL three", "four", "ALL five" }, _stub.Messages());
+        Assert.Equal(new[] { 0, 1, 0, 0, 1 }, _stub.Files());
+    }
+
+    [Theory]
+    [InlineData("MODE:die-later")]
+    [InlineData("MODE:fail-later")]
+    [InlineData("MODE:full-later")]
+    public void WhenAConversationCannotGoOn_EverythingIsSentAgain_WithoutAnError(string mode)
+    {
+        using DraftConversation conversation = New();
+        DraftFile[] files = { Pdf("offerte.pdf", 1), Pdf("prijs.pdf", 2) };
+        Ask(conversation, "one", files);
+        Assert.Equal("answer 1", Ask(conversation, mode, files).Answer.Text);
+        Assert.Equal(2, _stub.Processes().Count);
+        Assert.Equal(new[] { 2, 0, 2 }, _stub.Files());
+        Assert.Equal("ALL " + mode, _stub.Messages()[2]);
+    }
+
+    [Fact]
+    public void AFailureThatANewConversationCannotMend_IsTheAnswer_AfterOneTry()
+    {
+        using DraftConversation conversation = New();
+        DraftFile[] files = { Pdf("offerte.pdf", 1) };
+        Assert.Contains("could not complete", Ask(conversation, "MODE:fail", files).Answer.Error, StringComparison.Ordinal);
+        Assert.Single(_stub.Processes());
+        Assert.Equal(ClaudeTrouble.Other, Ask(conversation, "MODE:signed-out", files).Trouble);
+        Assert.Equal(2, _stub.Processes().Count);
+    }
+
+    [Fact]
+    public void WhatIsTooMuchForClaude_LeavesOutTheHeaviest_AndSaysSo()
+    {
+        using DraftConversation conversation = New();
+        DraftFile[] files = { Pdf("klein.pdf", 1, pages: 2), Pdf("groot.pdf", 2, pages: 500), Pdf("midden.pdf", 3, pages: 20) };
+        ClaudeRun run = Ask(conversation, "MODE:full-over-2", files);
+        Assert.Equal("answer 1", run.Answer.Text);
+        Assert.Equal("Claude got only the name of groot.pdf (100 B, more than Claude takes at once).", run.FileNotice);
+        Assert.Equal(new[] { 3, 2 }, _stub.Files());
+        Assert.Equal("klein.pdf and midden.pdf go to Claude. Only by name: groot.pdf (100 B, more than Claude takes at once).", _pane[^1]);
+
+        _pane.Clear();
+        Assert.Equal("answer 2", Ask(conversation, "two", files).Answer.Text);
+        Assert.Equal("klein.pdf and midden.pdf were already sent.", Assert.Single(_pane));
+        Assert.Equal(0, _stub.Files()[^1]);
+    }
+
+    [Fact]
+    public void WhatAnthropicRefusesForAnotherReason_GoesOnceMoreWithLess_ThenByNameOnly()
+    {
+        using DraftConversation conversation = New();
+        DraftFile[] files = { Pdf("a.pdf", 1, pages: 300), Pdf("b.pdf", 2), Pdf("c.pdf", 3) };
+        Assert.Equal("answer 1", Ask(conversation, "MODE:refuse-any", files).Answer.Text);
+        Assert.Equal(new[] { 3, 2, 0 }, _stub.Files());
+        Assert.StartsWith("Only by name: a.pdf (100 B, Claude did not take it), b.pdf", _pane[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFileThatClaudeCouldNotRead_IsNamed_AndGoesByNameFromThenOn()
+    {
+        using DraftConversation conversation = New();
+        DraftFile[] files = { Pdf("kapot.pdf", 1) };
+        ClaudeRun run = Ask(conversation, "MODE:removed", files);
+        Assert.Equal("answer 1", run.Answer.Text);
+        Assert.Equal("Claude could not read kapot.pdf, so this answer does without it.", run.FileNotice);
+
+        Assert.Equal("Claude got only the name of kapot.pdf (100 B, Claude did not take it).", Ask(conversation, "two", files).FileNotice);
+        Assert.Null(Ask(conversation, "three", files).FileNotice);
+        Assert.Equal("Only by name: kapot.pdf (100 B, Claude did not take it).", _pane[1]);
+        Assert.Equal(new[] { 1, 0, 0 }, _stub.Files());
+        Assert.Equal(2, _stub.Processes().Count);
+    }
+
+    [Fact]
+    public void WhatWentAlongWithAStoppedMessage_IsNotSentAgain()
+    {
+        using DraftConversation conversation = New();
+        DraftFile[] files = { Pdf("offerte.pdf", 1) };
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        Assert.True(Ask(conversation, "MODE:slow", files, stop: stop.Token).Stopped);
+        Ask(conversation, "two", files);
+        Assert.Equal(new[] { 1, 0 }, _stub.Files());
+        Assert.Single(_stub.Processes());
+
+        Assert.True(Ask(conversation, "three", files, stop: stop.Token).Stopped);
+        Assert.Equal(2, _stub.Messages().Count);
+    }
+}
+
+/// <summary>
+/// The stub that answers one message after another. The last words of a message say how it behaves. It keeps no state
+/// between two starts but the files its tests read: which processes there were and which messages they got.
+/// </summary>
+public sealed class ConversationStub : StubProgram
+{
+    private const string Source = """
+        using System;
+        using System.Diagnostics;
+        using System.IO;
+        using System.Text.RegularExpressions;
+        using System.Threading;
+
+        internal static class Program
+        {
+            private static readonly string Here = AppDomain.CurrentDomain.BaseDirectory;
+
+            private static int Main(string[] args)
+            {
+                string unknown = Path.Combine(Here, "unknown.txt");
+                if (File.Exists(unknown) && Array.IndexOf(args, File.ReadAllText(unknown)) >= 0)
+                {
+                    Console.Error.WriteLine("error: unknown option '" + File.ReadAllText(unknown) + "'");
+                    return 1;
+                }
+
+                File.AppendAllText(Path.Combine(Here, "processes.txt"), Process.GetCurrentProcess().Id + "\n");
+                Talk.Start("MODE:deaf");
+                int answers = 0;
+                string line;
+                while ((line = Talk.Next()) != null)
+                {
+                    if (Talk.IsInterrupt(line)) continue;
+                    int files = Regex.Matches(line, "\"type\":\"(image|document)\"").Count;
+                    MatchCollection texts = Regex.Matches(line, "\"text\":\"([^\"]*)\"");
+                    string words = texts[texts.Count - 1].Groups[1].Value;
+                    File.AppendAllText(Path.Combine(Here, "lines.txt"), line + "\n");
+                    File.AppendAllText(Path.Combine(Here, "messages.txt"), files + " " + words + "\n");
+                    answers++;
+                    Talk.Say("{\"type\":\"system\",\"subtype\":\"status\",\"status\":\"requesting\"}");
+                    if (words.Contains("MODE:pause")) Thread.Sleep(3000);
+                    if (words.Contains("MODE:slow") || words.Contains("MODE:late"))
+                    {
+                        for (int i = words.Contains("MODE:late") ? 3 : 1; i > 0; )
+                        {
+                            string next = Talk.Next();
+                            if (next == null) return 0;
+                            if (Talk.IsInterrupt(next)) i--;
+                        }
+                        Talk.SayStopped();
+                        continue;
+                    }
+                    if (words.EndsWith("MODE:die") || (words.Contains("MODE:die-later") && answers > 1)) return 3;
+                    if (words.EndsWith("MODE:fail") || (words.Contains("MODE:fail-later") && answers > 1))
+                    {
+                        Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"something new\"}");
+                        continue;
+                    }
+                    if (words.Contains("MODE:signed-out"))
+                    {
+                        Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error_status\":401,\"result\":\"Please run /login\"}");
+                        continue;
+                    }
+                    if ((words.Contains("MODE:full-later") && answers > 1) || (words.Contains("MODE:full-over-2") && files > 2))
+                    {
+                        Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error\":\"prompt_too_long\",\"result\":\"Prompt is too long\"}");
+                        continue;
+                    }
+                    if (words.Contains("MODE:refuse-any") && files > 0)
+                    {
+                        Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error_status\":400,\"result\":\"API Error: 400\"}");
+                        continue;
+                    }
+                    if (words.Contains("MODE:removed"))
+                        Talk.Say("{\"type\":\"assistant\",\"is_api_error_message\":true,\"api_error\":\"media_removed\",\"api_error_params\":{\"media\":\"document\"}}");
+                    Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"answer " + answers + "\"}");
+                }
+                return 0;
+            }
+        }
+        """;
+
+    public ConversationStub()
+        : base(Source + Talk)
+    {
+    }
+
+    private string Unknown => Path.Combine(Folder, "unknown.txt");
+
+    /// <summary>Before a test.</summary>
+    public void Forget()
+    {
+        foreach (string file in new[] { "processes.txt", "messages.txt", "lines.txt", "unknown.txt" })
+        {
+            File.Delete(Path.Combine(Folder, file));
+        }
+    }
+
+    /// <summary>The one option it says it does not know.</summary>
+    public void DoesNotKnow(string option) => File.WriteAllText(Unknown, option);
+
+    /// <summary>The processes there were, in order.</summary>
+    public IReadOnlyList<int> Processes() => Lines("processes.txt").Select(l => int.Parse(l, System.Globalization.CultureInfo.InvariantCulture)).ToList();
+
+    /// <summary>The words of every message, in order.</summary>
+    public IReadOnlyList<string> Messages() => Lines("messages.txt").Select(l => l.Substring(l.IndexOf(' ') + 1)).ToList();
+
+    /// <summary>How many pictures and PDFs each message had.</summary>
+    public IReadOnlyList<int> Files() => Lines("messages.txt").Select(l => int.Parse(l.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture)).ToList();
+
+    /// <summary>What a message was made of, in order: the words of a text, or the media type of a picture or a PDF.</summary>
+    public IReadOnlyList<string> Blocks(int message) =>
+        SentMessage.Of(Lines("lines.txt")[message]).Blocks.Select(block => block.Words ?? block.MediaType).ToList();
+
+    /// <summary>The first process, once it has got a message.</summary>
+    public int WaitForProcess()
+    {
+        for (Stopwatch clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(30); Thread.Sleep(50))
+        {
+            if (File.Exists(Path.Combine(Folder, "messages.txt")))
+            {
+                return Processes()[0];
+            }
+        }
+
+        throw new InvalidOperationException("the stub got no message");
+    }
+
+    public static void AssertGone(int id, TimeSpan? within = null)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById(id);
+            Assert.True(process.WaitForExit((int)(within ?? TimeSpan.FromSeconds(15)).TotalMilliseconds), "process " + id + " is still running");
+        }
+        catch (ArgumentException)
+        {
+            // Gone already.
+        }
+    }
+
+    private string[] Lines(string file)
+    {
+        string path = Path.Combine(Folder, file);
+        return File.Exists(path) ? File.ReadAllLines(path) : Array.Empty<string>();
+    }
+}

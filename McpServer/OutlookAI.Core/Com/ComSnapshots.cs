@@ -1169,24 +1169,44 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public sealed class ComDraftBody
     {
-        private ComDraftBody(bool isHtml, string text, string html)
+        private ComDraftBody(bool isHtml, string text, string html, bool leavesText, AddIn.DraftWriteOptions options)
         {
             IsHtml = isHtml;
             Text = text;
             Html = html;
+            LeavesText = leavesText;
+            Options = options;
         }
 
         /// <summary>Plain-text body (line breaks preserved, everything escaped on the way in).</summary>
         public static ComDraftBody FromText(string text)
         {
-            return new ComDraftBody(false, text ?? string.Empty, string.Empty);
+            return new ComDraftBody(false, text ?? string.Empty, string.Empty, false, AddIn.DraftWriteOptions.KeepEverything);
         }
 
         /// <summary>HTML body - the fragment MUST already have passed <c>HtmlFragmentNormalizer</c>.</summary>
         public static ComDraftBody FromHtml(string normalizedHtml)
         {
-            return new ComDraftBody(true, string.Empty, normalizedHtml ?? string.Empty);
+            return new ComDraftBody(true, string.Empty, normalizedHtml ?? string.Empty, false, AddIn.DraftWriteOptions.KeepEverything);
         }
+
+        /// <summary>No new text: a revision that only takes out of the draft what <paramref name="options"/> names.</summary>
+        public static ComDraftBody NoText(AddIn.DraftWriteOptions options)
+        {
+            return new ComDraftBody(false, string.Empty, string.Empty, true, options);
+        }
+
+        /// <summary>This body, taking out of the draft what <paramref name="options"/> names.</summary>
+        public ComDraftBody With(AddIn.DraftWriteOptions options)
+        {
+            return new ComDraftBody(IsHtml, Text, Html, LeavesText, options);
+        }
+
+        /// <summary>True when the draft's text stays as it is (<see cref="NoText"/>).</summary>
+        public bool LeavesText { get; }
+
+        /// <summary>What a revision may take out of the draft beside its text. A new draft holds nothing it could name.</summary>
+        public AddIn.DraftWriteOptions Options { get; }
 
         /// <summary>True when the body is HTML and must be inserted as markup, not as characters.</summary>
         public bool IsHtml { get; }
@@ -1441,10 +1461,8 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<ComAttachmentInfo>? attachments = null,
             bool composeSurfacePromoted = false,
             string? composeSurfaceError = null,
-            ComSignatureOutcome? signatureOutcome = null,
-            IReadOnlyList<string>? attachmentsFailed = null)
+            ComSignatureOutcome? signatureOutcome = null)
         {
-            AttachmentsFailed = attachmentsFailed ?? Array.Empty<string>();
             SignatureOutcome = signatureOutcome;
             ComposeSurfacePromoted = composeSurfacePromoted;
             ComposeSurfaceError = composeSurfaceError;
@@ -1470,9 +1488,6 @@ namespace OutlookAI.Core.Com
         /// echo of the requested paths, so what the agent is told is what Outlook holds.
         /// </summary>
         public IReadOnlyList<ComAttachmentInfo> Attachments { get; }
-
-        /// <summary>File names Outlook refused at <c>Attachments.Add</c> despite passing the pre-COM checks; the draft is made without them.</summary>
-        public IReadOnlyList<string> AttachmentsFailed { get; }
 
         /// <summary>The created draft (EntryID is final - post-move when a move happened).</summary>
         public ComDraftInfo Draft { get; }
@@ -2004,9 +2019,11 @@ namespace OutlookAI.Core.Com
             string? signatureOverrideError,
             bool? conversationTopicPreserved,
             int inlineImagesDropped = 0,
-            ComSignatureOutcome? signatureOutcome = null)
+            ComSignatureOutcome? signatureOutcome = null,
+            AddIn.DraftWriteReport? objects = null)
         {
             SignatureOutcome = signatureOutcome;
+            Objects = objects;
             InlineImagesDropped = inlineImagesDropped;
             Draft = draft;
             ChangedFields = changedFields;
@@ -2026,10 +2043,10 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// How many <c>&lt;img&gt;</c> elements the stored body LOST across this revision
-        /// (D47). Non-zero only for a draft whose inline image was still a
-        /// <c>file:///</c> LINK rather than an embedded <c>cid:</c> resource - Word cannot
-        /// re-serialize such a link and replaces it with a placeholder shape. Never
-        /// silent: the outcome reports it and names the remedy.
+        /// (D47), as a net count over the whole body. The usual cause is an inline image
+        /// that was still a <c>file:///</c> LINK rather than an embedded <c>cid:</c>
+        /// resource - Word cannot re-serialize such a link and replaces it with a
+        /// placeholder shape. Never silent: the outcome reports it and says what helps.
         /// </summary>
         public int InlineImagesDropped { get; }
 
@@ -2078,6 +2095,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Which signature the revision put in or took out, and why (null when the signature was left alone).</summary>
         public ComSignatureOutcome? SignatureOutcome { get; }
+
+        /// <summary>What became of the draft's pictures, tables and other objects; null when neither text nor objects were asked for.</summary>
+        public AddIn.DraftWriteReport? Objects { get; }
 
         /// <summary>Only set when the subject was replaced: whether threading survived it (A3).</summary>
         public bool? ConversationTopicPreserved { get; }
