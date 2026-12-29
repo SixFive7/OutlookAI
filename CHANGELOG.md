@@ -865,13 +865,15 @@ published under the MIT License and stay under it.
   delete there would move it under an id nothing could follow. On a machine whose profile refuses
   every write, the end of a collection sweeps and restarts nothing, which is what lets the static
   walk of the read-only tests pass the tripwire's call to it as a reviewed exemption. Each
-  OUTLOOK.EXE is watched through a process handle, and when one ends other than through the suite's
-  own stop with an exit code other than 0, or one that cannot be read, in any collection, the run's
-  items are swept at that collection's end, Outlook is restarted through the tested helper and they
-  are swept again. An exit code of 0 is a clean close: an Outlook started through COM that closed
-  when its last client let go, or a second OUTLOOK.EXE that handed its command to the running one,
-  both of which the first runs reported as unexpected; a crash ends with its exception code, or 0xFF
-  when the hunt's debugger ends it. On a commit that has the ledger the guest runner calls zero
+  OUTLOOK.EXE is watched through a process handle, and when one ends with an exit code other than 0,
+  or one that cannot be read, in any collection, the run's items are swept at that collection's end,
+  Outlook is restarted through the tested helper and they are swept again. An exit code of 0 is a
+  clean close: an Outlook the suite stopped, one started through COM that closed when its last client
+  let go, or a second OUTLOOK.EXE that handed its command to the running one, the last two of which
+  the first runs reported as unexpected; a crash was seen to end with 1, 0xE0000002, or 0xFF from the
+  hunt's debugger. Until 2026-12-29 an end through the suite's own stop was left out whatever its
+  code, so an Outlook that crashed as the stop closed its window went unreported, and the items were
+  not swept in a restarted Outlook. On a commit that has the ledger the guest runner calls zero
   artifacts PROVEN only when its sweep left nothing open and, after an unexpected end or a crash the
   runner counted, only when the sweep in the restarted Outlook ran; an item still open, an Outlook
   not restarted, or a whole run with no ledger sweep fails the run. Items nobody had an EntryID for,

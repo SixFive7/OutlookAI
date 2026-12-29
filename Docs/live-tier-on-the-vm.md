@@ -6471,7 +6471,8 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   changes, reads or deletes an item by its EntryID records it in a ledger in memory, after its write guard. At the end of
   the run's last collection, after the folders' sweep, the ledger's sweep looks each item up by its EntryID and removes
   one that still opens when its subject carries the tag and a marker it was recorded with. Every OUTLOOK.EXE is held by a
-  process handle; one that ends other than through the suite's stop, with an exit code other than 0 or one not read, has
+  process handle; one that ends with an exit code other than 0 or one not read - through the suite's own stop too, since
+  2026-12-29, when an Outlook that crashed as the stop closed its window had gone unreported - has
   the run's items swept at that collection's end, Outlook restarted through the tested helper and swept again, and the
   guest runner calls zero artifacts PROVEN only when that last sweep left nothing open. On `e63f9129` the reproducer -
   the agent's loop with the read and a signature, on `OutlookAI-Unindexed3` - crashed Outlook after 193 calls, with exit
