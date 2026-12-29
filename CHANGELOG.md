@@ -549,10 +549,9 @@ published under the MIT License and stay under it.
   one year gets all its mail. A shorter period takes older mail off your PC, so OutlookAI first says
   what goes and for which account, and that it cannot search such a mailbox; without your yes
   nothing changes. Outlook takes it over when you restart it, which OutlookAI does not do for you.
-  A policy still comes first, and the window says so. The period was measured on the Exchange test
-  machine on 2026-11-17: Outlook goes by what is written while it runs, from its next start on. For
-  the box that is still to be measured, with the live class `LiveAccountCachedModeTests`
-  (Q145 (a)).
+  A policy still comes first, and the window says so. Measured on the Exchange test machine, the
+  period on 2026-11-17 and the box on 2026-12-29: what is written while Outlook runs is what it goes
+  by from its next start on, and what its own Account Settings show (Q145 (a)).
 
 - ✨ **OutlookAI Settings shows Outlook's Cached Mode settings and who sets them, and can change them.**
   There are four: how much mail Outlook keeps offline in accounts you add later, caching shared
