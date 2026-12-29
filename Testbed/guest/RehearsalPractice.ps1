@@ -623,6 +623,43 @@ function Invoke-Meanwhile {
 # SETUP AS A PERSON FOLLOWS IT, WHATEVER IT SAYS.
 # =================================================================================================
 
+function Add-PracticeType {
+    if (([System.Management.Automation.PSTypeName]'OaiPractice').Type) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+public static class OaiPractice
+{
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    public static void Press(IntPtr button) { PostMessage(button, 0x00F5, IntPtr.Zero, IntPtr.Zero); }
+
+    // Windows and Outlook give room back by themselves, so whatever comes free is taken again until the file is let go.
+    static Timer keeper;
+    static readonly object gate = new object();
+    public static void KeepFull(string ballast, long free)
+    {
+        var drive = new DriveInfo(ballast.Substring(0, 1));
+        keeper = new Timer(delegate
+        {
+            lock (gate)
+            {
+                if (keeper == null) return;
+                try
+                {
+                    long over = drive.AvailableFreeSpace - free;
+                    if (over > 1 << 20) using (var f = new FileStream(ballast, FileMode.Open)) f.SetLength(f.Length + over);
+                }
+                catch (IOException) { }
+            }
+        }, null, 200, 200);
+    }
+    public static void LetGo() { lock (gate) { if (keeper != null) keeper.Dispose(); keeper = null; } }
+}
+'@
+}
+
 # What stands in a window: the texts of its controls, and of Windows' newer message, whose own text is in no control, what
 # can be read on the screen.
 function Get-Said($Window) {
@@ -638,9 +675,7 @@ function Get-Said($Window) {
 # What each said, and how setup ended. On a message that asks again (Retry, Try again) -WhenAsked first does, once, what a
 # person does then; after -Most messages every further one is answered with Cancel.
 function Invoke-SetupToItsEnd($Process, [string] $Label, [string[]] $Choose, [scriptblock] $WhenAsked, [int] $Most = 3, [int] $Seconds = 420) {
-    if (-not ([System.Management.Automation.PSTypeName]'OaiPractice').Type) {
-        Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class OaiPractice { [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l); public static void Press(IntPtr button) { PostMessage(button, 0x00F5, IntPtr.Zero, IntPtr.Zero); } }'
-    }
+    Add-PracticeType
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $said = @()
     $messages = @()
@@ -653,7 +688,7 @@ function Invoke-SetupToItsEnd($Process, [string] $Label, [string[]] $Choose, [sc
             $buttons = @([OaiRehearsalDesk]::Controls($w.Handle) | Where-Object { [OutlookAI.Core.AddIn.NativeWindows]::ClassNameOf($_) -match 'Button' })
             $names = @($buttons | ForEach-Object { [string][OaiRehearsalDesk]::TextOf($_) })
             # Setup's own window has a Cancel all the while it copies, so that one is only taken on a message.
-            $wanted = @('Install', 'Next >', 'Finish')
+            $wanted = @('Install', 'Next', 'Finish')
             if ($isMessage) { $wanted = $Choose + @('Retry|Try again', 'OK', 'Yes') }
             if ($isMessage -and $messages.Count -gt $Most) { $wanted = @('Cancel', 'Abort', 'No', 'OK') }
             $at = Select-Button $names $wanted
@@ -712,7 +747,7 @@ function Find-TypedMail([string] $Subject, [string] $Line) {
 function Get-OutlookWindows { return (@(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' } | ForEach-Object { "$($_.Class) '$($_.Title)'$(if ($_.Class -eq '#32770') { " ($(Get-Said $_))" })" }) -join ', ') }
 
 # One round: setup double-clicked over that Outlook, its proposal taken, and where it asks a person to close Outlook, that is
-# done. Outlook opens with OutlookAI afterwards.
+# done.
 function Invoke-BusyRound([string] $What, [string] $Label, [scriptblock] $CloseByHand) {
     Save-Picture "$Label-before"
     $windows = Get-OutlookWindows
@@ -727,33 +762,59 @@ function Invoke-BusyRound([string] $What, [string] $Label, [scriptblock] $CloseB
     Add-WholeCheck "$What`: OutlookAI is whole" $config.candidateVersion
     return $r
 }
+# Every window of Outlook's closed as a person closes them, what is open over the others first, mails without saving.
 function Close-EveryOutlookWindow {
-    foreach ($w in @(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Class -ne 'rctrl_renwnd32' })) { [OaiRehearsalDesk]::Close($w.Handle); Start-Sleep -Seconds 1 }
-    foreach ($i in 1..4) { $m = Get-ComposeWindow; if ($m) { Close-WithoutSaving $m } }
-    if (Get-ExplorerWindow) { [void](Close-OutlookAsAPerson 60) }
+    for ($i = 0; $i -lt 8 -and @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0; $i++) {
+        foreach ($w in @(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Title -and $_.Class -ne 'rctrl_renwnd32' })) { [OaiRehearsalDesk]::Close($w.Handle); Start-Sleep -Seconds 1 }
+        $m = Get-ComposeWindow
+        if ($m) { Close-WithoutSaving $m; continue }
+        $e = Get-ExplorerWindow
+        if ($e) { [OaiRehearsalDesk]::Close($e.Handle) }
+        [void](Wait-Until 15 { @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0 -or (Get-ExplorerWindow) })
+    }
 }
-function Open-Again([string] $What) {
+# After a round: an Outlook that setup left open goes on with OutlookAI in it; then it is closed, a setup that its updater
+# had waiting is let done, and the next Outlook has the new version.
+function Complete-BusyRound([string] $What) {
+    foreach ($w in @(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Title -and $_.Class -ne 'rctrl_renwnd32' })) { [OaiRehearsalDesk]::Close($w.Handle); Start-Sleep -Seconds 1 }
+    if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0) {
+        $mail = Open-NewMail
+        $line = ''
+        if ($mail) { $line = Get-VersionLine $mail; Move-PointerAway; Save-Picture 'the-outlook-that-stayed-open' }
+        Add-Check "$What`: the Outlook that stayed open still has OutlookAI in it" ([bool]$line) "'$line'"
+        Close-EveryOutlookWindow
+    }
+    Add-Check "$What`: Outlook ends" (Wait-Until 60 { @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0 }) (Get-OutlookWindows)
+    $again = Wait-Until 20 { @(Get-SetupProcesses).Count -gt 0 }
+    if ($again) { [void](Wait-Until 240 { @(Get-SetupProcesses).Count -eq 0 }) }
+    Note "a setup of the updater's own once Outlook was closed: $([bool]$again)"
     $o = Start-OutlookAsAPerson -AnswerTrust
-    Add-Check "$What`: Outlook opens with it afterwards" ($null -ne $o.Window -and (Get-InstalledState).loadBehavior -eq 3) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
+    $mail = $null
+    if ($o.Window) { $mail = Open-NewMail }
+    $line = ''
+    if ($mail) { $line = Get-VersionLine $mail; Close-WithoutSaving $mail }
+    Add-Check "$What`: the next Outlook has the new version" ($line -like "v$($config.candidateVersion)*") "$($o.Seconds) s; it asked: $($o.Asked -join ', '); '$line'"
 }
 
 function Invoke-BusyOutlook {
-    # Two mails being written, and the updater's own setup waiting for this Outlook to close.
+    # Two mails being written, and the updater's own setup waiting for this Outlook to close. Outlook makes the first letter
+    # of a line a capital by itself.
     $what = 'Outlook with two mails being written'
-    $line = 'typed before the update'
+    $line = 'Typed before the update'
+    if (-not (Get-ExplorerWindow)) { [void](Start-OutlookAsAPerson -AnswerTrust) }
     $typed = @(foreach ($n in 1, 2) { Open-TypedMail "Practice mail $n" $line })
     $there = @(foreach ($n in 1, 2) { Find-TypedMail "Practice mail $n" $line })
     Add-Check 'two mails are being written' (@($typed | Where-Object { $_ }).Count -eq 2 -and @($there | Where-Object { $_ -match 'its window' }).Count -eq 2) ($there -join '; ')
     [void](Invoke-BusyRound $what 'busy-mails' { Close-EveryOutlookWindow })
-    Open-Again $what
     $kept = @(foreach ($n in 1, 2) { "mail $n`: $(Find-TypedMail "Practice mail $n" $line)" })
     Add-Check "$what`: what was typed is still there" (@($kept | Where-Object { $_ -match 'window|Drafts' }).Count -eq 2) ($kept -join '; ')
+    Complete-BusyRound $what
 
     $what = 'OutlookAI Settings open'
     $s = Open-Settings
     Add-Check "$what`: the window is there" ([bool]$s) (Get-OutlookWindows)
     [void](Invoke-BusyRound $what 'busy-settings' { Close-EveryOutlookWindow })
-    Open-Again $what
+    Complete-BusyRound $what
 
     # Ctrl+Y is Outlook's "Go to Folder", which waits for an answer and lets nothing else in Outlook be done.
     $what = 'a window of Outlook''s own that waits for an answer'
@@ -764,9 +825,8 @@ function Invoke-BusyOutlook {
     $dialog = Wait-Until 15 { @(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Class -ne 'rctrl_renwnd32' -and $_.Title }) | Select-Object -First 1 }
     Add-Check "$what`: it is there" ([bool]$dialog) (Get-OutlookWindows)
     [void](Invoke-BusyRound $what 'busy-dialog' { Close-EveryOutlookWindow })
-    Open-Again $what
-    $c = Close-OutlookAsAPerson
-    Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+    Complete-BusyRound $what
+    Close-EveryOutlookWindow
 
     $what = 'Outlook as administrator'
     [System.IO.File]::WriteAllText($AdminOutlookFlag, '')
@@ -778,22 +838,26 @@ function Invoke-BusyOutlook {
     [void](Invoke-BusyRound $what 'busy-administrator' { Remove-Item -LiteralPath $AdminOutlookFlag -ErrorAction SilentlyContinue })
     if (Test-Path -LiteralPath $AdminOutlookFlag) { Remove-Item -LiteralPath $AdminOutlookFlag }
     [void](Wait-Until 60 { @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0 })
-    Open-Again $what
-    $c = Close-OutlookAsAPerson
-    Add-Check 'Outlook ends then too' $c.Closed "$($c.Seconds) s $($c.Left)"
+    Complete-BusyRound $what
+    Close-EveryOutlookWindow
+    Add-Check 'Outlook ends then too' (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0) (Get-OutlookWindows)
 }
 
 # =================================================================================================
 # A FULL DISK.
 # =================================================================================================
 
-# A file that takes the disk but for -Bytes, made in a moment: nothing is written into it.
+# A file that takes the disk but for -Bytes, made in a moment: nothing is written into it. It takes what comes free later too.
 function Set-FreeSpace([long] $Bytes) {
+    Add-PracticeType
+    [OaiPractice]::LetGo()
     if (Test-Path -LiteralPath $Ballast) { [System.IO.File]::Delete($Ballast) }
     if ($Bytes -lt 0) { return 'as it was' }
     $drive = New-Object System.IO.DriveInfo ($Ballast.Substring(0, 1))
     $f = [System.IO.File]::Create($Ballast)
     try { $f.SetLength($drive.AvailableFreeSpace - $Bytes) } finally { $f.Dispose() }
+    [OaiPractice]::KeepFull($Ballast, $Bytes)
+    Start-Sleep -Seconds 3
     return "$([math]::Round($drive.AvailableFreeSpace / 1MB)) MB free"
 }
 $NamesTheDisk = 'MB free|make room|disk space|space on the disk|disk is full|room for it on your disk'
@@ -874,7 +938,7 @@ function Invoke-FullDisk {
     $s = Start-SetupUntilItWrites
     $setups = @(Get-SetupProcesses)
     foreach ($x in $setups) { [void][OaiRehearsalDesk]::NtSuspendProcess($x.Handle) }
-    try { $free = Set-FreeSpace 3MB } finally { foreach ($x in $setups) { [void][OaiRehearsalDesk]::NtResumeProcess($x.Handle) } }
+    try { $free = Set-FreeSpace 1MB } finally { foreach ($x in $setups) { [void][OaiRehearsalDesk]::NtResumeProcess($x.Handle) } }
     try { $r = Invoke-SetupToItsEnd $s.Process 'full-disk-half-way' @('Cancel', 'Yes', 'OK') } finally { [void](Set-FreeSpace -1) }
     if (-not $r.Ended) { Stop-Setups }
     Add-Check 'a disk that fills up while setup copies: it says so, and ends when it is cancelled' ($s.Writes -and $r.Ended -and $r.ExitCode -ne 0 -and ($r.Messages -join ' ') -match $NamesTheDisk) "$free; $($r.Text)"
