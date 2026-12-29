@@ -64,12 +64,10 @@ public sealed class WritingRulesGate
     /// these tools.
     /// </summary>
     public const string Clarification =
-        "writingRules is the user's own writing prompt, verbatim, from OutlookAI's prompt settings "
-        + "(the \"Always sent\" section) - the same text the OutlookAI sidebar sends when the user writes "
-        + "mail there. It governs the BODY you compose: language, tone, structure, and its own content "
-        + "rules. This tool still takes exactly one of body or body_html. The rules were written for the "
-        + "sidebar, which inserts PLAIN TEXT into the draft, so read their no-code-fences/no-HTML-tags line as "
-        + "a rule about a plain-text body: body_html is an HTML fragment and is still supported.";
+        "writingRules is the user's own prompt from OutlookAI's settings, word for word: the text OutlookAI's pane in Outlook sends with "
+        + "every mail it writes. It governs the BODY you write: its language, tone, structure and content. Pass over what is about the "
+        + "pane itself: a draft, signature or thread \"below\", a \"Current Request\", and returning nothing but the text. A ban on HTML "
+        + "tags or code fences there is about plain text: body_html stays allowed.";
 
     private readonly Func<string> _readRules;
 
