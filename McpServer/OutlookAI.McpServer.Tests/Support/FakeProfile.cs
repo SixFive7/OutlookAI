@@ -1,10 +1,10 @@
 using System.Text;
-using OutlookAI.Core.Services;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// An Outlook profile in memory, as far as an account's offline period goes: the sections with their values. No test writes
+/// An Outlook profile in memory, as far as an account's own offline settings go: the sections with their values. No test writes
 /// the profile of the PC it runs on.
 /// </summary>
 internal sealed class FakeProfile : IProfileSectionRegistry
@@ -34,10 +34,10 @@ internal sealed class FakeProfile : IProfileSectionRegistry
         return key;
     }
 
-    /// <summary>An Exchange account that keeps so much of its mail.</summary>
-    public string AddAccount(string address, int months, int days = 0)
+    /// <summary>An Exchange account that keeps so much of its mail; the flags are the ones measured, Cached Exchange Mode and shared folders on.</summary>
+    public string AddAccount(string address, int months, int days = 0, int flags = 0x984)
     {
-        return Add("account of " + address, ("00036649", Long(months)), ("0003665a", Long(days)), ("001f3001", Unicode(address)));
+        return Add("account of " + address, ("00036649", Long(months)), ("0003665a", Long(days)), ("00036601", Long(flags)), ("001f3001", Unicode(address)));
     }
 
     public byte[]? GetBytes(string key, string name) => _sections[key].TryGetValue(name, out object? v) ? v as byte[] : null;
@@ -45,11 +45,11 @@ internal sealed class FakeProfile : IProfileSectionRegistry
     /// <summary>An account's period as it stands there: months and days.</summary>
     public (int? Months, int? Days) PeriodOf(string key)
     {
-        return (AccountOfflinePeriodWriter.DecodeLong(GetBytes(key, "00036649")), AccountOfflinePeriodWriter.DecodeLong(GetBytes(key, "0003665a")));
+        return (AccountCachedMode.DecodeLong(GetBytes(key, "00036649")), AccountCachedMode.DecodeLong(GetBytes(key, "0003665a")));
     }
 
-    public IReadOnlyList<ProfileSection> ReadSections() =>
-        _sections.Select(s => new ProfileSection(s.Key, new Dictionary<string, object?>(s.Value, StringComparer.OrdinalIgnoreCase))).ToList();
+    public IReadOnlyList<ProfileRegistryEntry> ReadSections() =>
+        _sections.Select(s => new ProfileRegistryEntry(s.Key, new Dictionary<string, object?>(s.Value, StringComparer.OrdinalIgnoreCase))).ToList();
 
     public void SetBinary(string key, string valueName, byte[] value)
     {

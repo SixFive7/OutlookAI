@@ -13,7 +13,7 @@ namespace OutlookAI.Core.Services
     /// </summary>
     public sealed class MailboxOfflinePeriods
     {
-        private readonly IReadOnlyList<ProfileSection> _sections;
+        private readonly IReadOnlyList<ProfileRegistryEntry> _sections;
         private readonly int? _policyMonths;
         private readonly int? _policyDays;
 
@@ -21,7 +21,7 @@ namespace OutlookAI.Core.Services
         /// Creates a reading. <paramref name="sharedKeptWhole"/> is Outlook's setting that a shared mailbox keeps all its
         /// mail whatever the offline period (<see cref="CachedModeSettings.DisableSyncSliderForSharedMailbox"/>).
         /// </summary>
-        public MailboxOfflinePeriods(IReadOnlyList<ProfileSection> sections, int? policyMonths, int? policyDays, bool sharedKeptWhole)
+        public MailboxOfflinePeriods(IReadOnlyList<ProfileRegistryEntry> sections, int? policyMonths, int? policyDays, bool sharedKeptWhole)
         {
             _sections = sections ?? throw new ArgumentNullException(nameof(sections));
             _policyMonths = policyMonths;
@@ -48,18 +48,23 @@ namespace OutlookAI.Core.Services
                     return null;
                 }
 
-                string version = OutlookProfileRegistry.OfficeVersion;
-                string[] policies = { CachedModeSettings.CloudPolicyKeyPath(version), CachedModeSettings.GroupPolicyKeyPath(version) };
-                return new MailboxOfflinePeriods(
-                    new LiveProfileSectionRegistry(profile!).ReadSections(),
-                    FirstDword(policies, CachedModeSettings.SyncWindowSetting),
-                    FirstDword(policies, CachedModeSettings.SyncWindowSettingDays),
-                    FirstDword(policies.Concat(new[] { CachedModeSettings.UserKeyPath(version) }), CachedModeSettings.DisableSyncSliderForSharedMailbox) == 1);
+                return From(new LiveProfileSectionRegistry(profile!).ReadSections(), ReadDword);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 return null;
             }
+        }
+
+        /// <summary>A profile's sections with the settings that stand above them; <paramref name="readDword"/> reads a number by key and value name.</summary>
+        internal static MailboxOfflinePeriods From(IReadOnlyList<ProfileRegistryEntry> sections, Func<string, string, int?> readDword)
+        {
+            OfficeSettingKeys keys = CachedModeSettings.Keys(OutlookProfileRegistry.OfficeVersion);
+            return new MailboxOfflinePeriods(
+                sections,
+                keys.ByPolicy(readDword, CachedModeSettings.SyncWindowSetting),
+                keys.ByPolicy(readDword, CachedModeSettings.SyncWindowSettingDays),
+                keys.Effective(readDword, CachedModeSettings.DisableSyncSliderForSharedMailbox) == 1);
         }
 
         /// <summary>
@@ -77,17 +82,8 @@ namespace OutlookAI.Core.Services
         /// <summary>The account's own period as the profile holds it, in months and days; two nulls when it would not read.</summary>
         internal (int? Months, int? Days) PeriodOf(string? accountAddress)
         {
-            IReadOnlyList<ProfileSection> own = string.IsNullOrWhiteSpace(accountAddress)
-                ? Array.Empty<ProfileSection>()
-                : AccountOfflinePeriodWriter.SectionsOf(_sections, accountAddress!);
-            if (own.Count != 1)
-            {
-                return (null, null);
-            }
-
-            own[0].Values.TryGetValue(AccountOfflinePeriodWriter.MonthsValueName, out object? months);
-            own[0].Values.TryGetValue(AccountOfflinePeriodWriter.DaysValueName, out object? days);
-            return (AccountOfflinePeriodWriter.DecodeLong(months), AccountOfflinePeriodWriter.DecodeLong(days));
+            AccountCaching? own = AccountCachedMode.Read(_sections, accountAddress);
+            return (own?.Months, own?.Days);
         }
 
         /// <summary>
@@ -110,18 +106,10 @@ namespace OutlookAI.Core.Services
             return periods.Contains(false) ? false : periods.Count > 0 && periods.All(p => p == true) ? true : (bool?)null;
         }
 
-        private static int? FirstDword(IEnumerable<string> keyPaths, string valueName)
+        private static int? ReadDword(string keyPath, string valueName)
         {
-            foreach (string path in keyPaths)
-            {
-                using RegistryKey? key = Registry.CurrentUser.OpenSubKey(path, writable: false);
-                if (key?.GetValue(valueName) is int value)
-                {
-                    return value;
-                }
-            }
-
-            return null;
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(keyPath, writable: false);
+            return key?.GetValue(valueName) as int?;
         }
     }
 }

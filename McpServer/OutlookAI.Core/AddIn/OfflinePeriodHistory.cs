@@ -7,10 +7,7 @@ using System.Linq;
 
 using Microsoft.Win32;
 
-using OutlookAI.Core.AddIn;
-using OutlookAI.Core.Com;
-
-namespace OutlookAI.Core.Services
+namespace OutlookAI.Core.AddIn
 {
     /// <summary>What is still to come of a mailbox whose offline period is All.</summary>
     public enum OfflinePeriodPhase
@@ -39,10 +36,10 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// What became of the accounts' offline periods. The profile says "All" from the moment that is set, by hand or by
-    /// <c>keep_all_mail</c>; Outlook reads it when it starts, and from then on fetches the older mail without a word on when it is
-    /// done. The server's own number of mails says that (<see cref="OutlookAI.Core.SearchCheck.ServerCounts"/>), and where it cannot be
-    /// asked this history is all there is. So every look that sees a shorter period notes the Outlook that runs, and a later look that sees "All" knows by that
+    /// What became of the accounts' offline periods. The profile says "All" from the moment that is set, by hand, in OutlookAI
+    /// Settings or by <c>keep_all_mail</c>; Outlook reads it when it starts, and from then on fetches the older mail without a word on when it is
+    /// done. The server's own number of mails says that (<c>ServerCounts</c>), and where it cannot be asked this history is all there
+    /// is. So every look that sees a shorter period notes the Outlook that runs, and a later look that sees "All" knows by that
     /// whether Outlook was restarted since. A mailbox that is All from its first day, on a new PC, no look ever saw shorter: there
     /// the age of its data file says that mail can still be coming (<see cref="IsNew"/>). Not known is a period that was changed under
     /// an Outlook no look has seen it shorter in, and a mailbox that was added to a data file that is older.
@@ -76,9 +73,6 @@ namespace OutlookAI.Core.Services
             _nowUtc = nowUtc;
             _madeUtc = madeUtc ?? File.GetCreationTimeUtc;
         }
-
-        /// <summary>The history of this user on this PC.</summary>
-        public static OfflinePeriodHistory OfThisPc() => new OfflinePeriodHistory(new OfflinePeriodNotes(), RunningOutlooks, DateTime.UtcNow);
 
         /// <summary>
         /// Takes one look at an account into account, and says what is still to come of its mail when its period is All. Throws when
@@ -171,22 +165,6 @@ namespace OutlookAI.Core.Services
                 && ticks <= DateTime.MaxValue.Ticks
                     ? new DateTime(ticks, DateTimeKind.Utc)
                     : (DateTime?)null;
-        }
-
-        private static IReadOnlyList<ProcessStamp> RunningOutlooks()
-        {
-            Process[] outlooks = OutlookProcesses.InThisSession();
-            try
-            {
-                return outlooks.Select(o => ProcessStamp.Of(o) ?? new ProcessStamp(o.Id, 0)).ToList();
-            }
-            finally
-            {
-                foreach (Process outlook in outlooks)
-                {
-                    outlook.Dispose();
-                }
-            }
         }
     }
 

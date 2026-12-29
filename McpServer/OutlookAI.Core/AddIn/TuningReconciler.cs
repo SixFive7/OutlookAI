@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Security;
 
 namespace OutlookAI.Core.AddIn
@@ -8,60 +9,43 @@ namespace OutlookAI.Core.AddIn
     /// <summary>One Outlook value the tuning service keeps applied: where it lives, which group owns it, and its shipped default.</summary>
     public sealed class TuningEntry
     {
-        private static readonly string[] NoPolicy = new string[0];
-
-        private static readonly Func<ITuningStore, bool> AnyDesiredValue = store => true;
-
-        /// <summary>A value no policy governs, any desired number of which may be written.</summary>
-        public TuningEntry(string id, string groupId, string keyPath, string valueName, int defaultDesired)
-            : this(id, groupId, keyPath, valueName, defaultDesired, NoPolicy, NoPolicy, AnyDesiredValue)
-        {
-        }
-
         /// <summary>
-        /// A value a policy may set: while any of <paramref name="policyValueNames"/> holds a DWORD
-        /// under any of <paramref name="policyKeyPaths"/>, the walk leaves this value alone. And one
-        /// written only while <paramref name="desiredIsOffered"/> says its desired number - read
-        /// from the store it is handed, with whatever else it belongs with - is one the product
-        /// offers.
+        /// A value under the user's own key of <paramref name="keys"/>, which the walk leaves alone while a policy sets it.
+        /// <paramref name="setTogether"/> names the values Outlook reads as one setting with it, itself included: a policy that
+        /// sets one of them sets it. It is written only while <paramref name="desiredIsOffered"/> says that its desired number,
+        /// read from the store it is handed with whatever else it belongs with, is one the product offers.
         /// </summary>
-        public TuningEntry(string id, string groupId, string keyPath, string valueName, int defaultDesired,
-                           IList<string> policyKeyPaths, IList<string> policyValueNames, Func<ITuningStore, bool> desiredIsOffered)
+        public TuningEntry(string id, string groupId, OfficeSettingKeys keys, string valueName, int defaultDesired,
+                           IReadOnlyList<string>? setTogether = null, Func<ITuningStore, bool>? desiredIsOffered = null)
         {
             Id = id;
             GroupId = groupId;
-            KeyPath = keyPath;
+            Keys = keys ?? throw new ArgumentNullException(nameof(keys));
             ValueName = valueName;
             DefaultDesired = defaultDesired;
-            PolicyKeyPaths = new List<string>(policyKeyPaths ?? NoPolicy);
-            PolicyValueNames = new List<string>(policyValueNames ?? NoPolicy);
-            DesiredIsOffered = desiredIsOffered ?? AnyDesiredValue;
+            SetTogether = setTogether ?? new[] { valueName };
+            DesiredIsOffered = desiredIsOffered ?? (store => true);
         }
 
         public string Id { get; }
 
         public string GroupId { get; }
 
-        /// <summary>Relative to HKEY_CURRENT_USER.</summary>
-        public string KeyPath { get; }
+        /// <summary>The user's own key, and the two policy keys that outrank it.</summary>
+        public OfficeSettingKeys Keys { get; }
+
+        /// <summary>The key the value is written in: the user's own, relative to HKEY_CURRENT_USER (Q145 (a)).</summary>
+        public string KeyPath => Keys.User;
 
         public string ValueName { get; }
 
         public int DefaultDesired { get; }
 
         /// <summary>
-        /// The policy keys that outrank this value - Microsoft 365 Cloud Policy's and Group Policy's
-        /// mirror of its key - relative to HKEY_CURRENT_USER; empty when no policy is consulted. Read
-        /// only: since Q145 (a) nothing in this product writes under <c>HKCU\Software\Policies</c>.
+        /// The value names a policy can set this value by. More than one where Outlook reads a pair as one setting: either
+        /// half of the offline period, set by a policy, takes the whole period out of the user's hands.
         /// </summary>
-        public IReadOnlyList<string> PolicyKeyPaths { get; }
-
-        /// <summary>
-        /// The value names under <see cref="PolicyKeyPaths"/> that set this value. More than one
-        /// where Outlook reads a pair as one setting: either half of the offline period, set by a
-        /// policy, takes the whole period out of the user's hands.
-        /// </summary>
-        public IReadOnlyList<string> PolicyValueNames { get; }
+        public IReadOnlyList<string> SetTogether { get; }
 
         /// <summary>
         /// Whether the desired number is one the product writes, asked of the store before every
@@ -206,10 +190,10 @@ namespace OutlookAI.Core.AddIn
     /// IT WRITES ONLY THE USER'S OWN SETTINGS, AND LEAVES A VALUE A POLICY SETS ALONE - Q145 (a),
     /// decided by the maintainer: no administrator, ever. Nothing in the catalog lives under
     /// <c>HKCU\Software\Policies</c> any more, so in practice nothing is refused for lack of rights.
-    /// An entry that names policy keys (<see cref="TuningEntry.PolicyKeyPaths"/>) is skipped while a
-    /// policy - Microsoft 365 Cloud Policy or Group Policy, an organization's or one an earlier
-    /// OutlookAI wrote - sets its value, and listed in PolicyConflicts: the policy outranks the
-    /// user's setting, and Outlook keeps the user's setting for when the policy goes. Found at once,
+    /// An entry is skipped while a policy - Microsoft 365 Cloud Policy or Group Policy, an
+    /// organization's or one an earlier OutlookAI wrote - sets its value (<see cref="OfficeSettingKeys"/>),
+    /// and listed in PolicyConflicts: the policy outranks the user's setting, and Outlook keeps the
+    /// user's setting for when the policy goes. Found at once,
     /// by reading the policy keys - not, as before, only after the reconcile had applied a value and
     /// seen it reverted. And a desired number that is not one the product writes is skipped too
     /// (<see cref="TuningEntry.DesiredIsOffered"/>; Q143 for the offline period).
@@ -397,21 +381,27 @@ namespace OutlookAI.Core.AddIn
             return snapshot;
         }
 
-        /// <summary>
-        /// True while any of the entry's <see cref="TuningEntry.PolicyValueNames"/> holds a DWORD
-        /// under any of its <see cref="TuningEntry.PolicyKeyPaths"/> - whoever wrote it. Reads only.
-        /// </summary>
+        /// <summary>A group in one line of the window.</summary>
+        public static string DescribeGroup(TuningSnapshot snapshot, string groupId)
+        {
+            List<TuningValueState> all = snapshot.Values.Where(v => v.Entry.GroupId == groupId).ToList();
+            List<TuningValueState> own = all.Where(v => !v.SetByPolicy).ToList();
+            if (own.Count == 0)
+            {
+                return "Your organization sets this, and OutlookAI leaves it alone.";
+            }
+
+            return (own.Any(v => !v.GroupEnabled) ? "OutlookAI does not look after this."
+                    : own.All(v => v.InSync) ? "In place."
+                    : own.Any(v => v.NeedsAdministrator) ? "Windows refused the change."
+                    : "Not in place yet. Apply now sets it.")
+                + (own.Count < all.Count ? " Your organization sets a part of it, and OutlookAI leaves that alone." : string.Empty);
+        }
+
+        /// <summary>True while a policy sets the entry's value, or one it is set together with - whoever wrote it. Reads only.</summary>
         public static bool IsSetByPolicy(ITuningStore store, TuningEntry entry)
         {
-            foreach (string keyPath in entry.PolicyKeyPaths)
-            {
-                foreach (string valueName in entry.PolicyValueNames)
-                {
-                    if (store.ReadDword(keyPath, valueName).HasValue)
-                        return true;
-                }
-            }
-            return false;
+            return entry.SetTogether.Any(name => entry.Keys.ByPolicy(store.ReadDword, name).HasValue);
         }
 
         /// <summary>
