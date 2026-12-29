@@ -70,6 +70,27 @@ public sealed class DraftAsOpenedTests
         Assert.Equal("quoted mail", plain.NotShownIn(nothing));
     }
 
+    /// <summary>
+    /// A drawing beside the draft's text that the editor nobody sees does not show would go with the first change (2026-12-29).
+    /// One in the signature or the quoted mail is counted with those the document shows, and holds nothing back.
+    /// </summary>
+    [Fact]
+    public void ADrawingTheEditorDoesNotShow_IsNamed()
+    {
+        const string box = "<!--[if gte vml 1]><v:shape id=\"Text_x0020_Box_x0020_1\" style='position:absolute;width:80pt'/><![endif]-->";
+        const string arrow = "<!--[if gte vml 1]><v:shape id=\"Arrow_x0020_2\" style='position:absolute;width:60pt'/><![endif]-->";
+        const string signature = "<p><a name=\"_MailAutoSig\">Sig</a></p>";
+        DraftBefore Stored(string html) => new(null, "S", "<body><p>" + html + "</p>" + signature + arrow + "</body>", plainText: null, format: 2, Signatures);
+        DraftAsOpened Shown(string text, bool onScreen = false) => DraftAsOpened.Read(FakeWordDocument.Draft(text), onScreen);
+
+        Assert.Equal("Text Box 1, Arrow 2", Stored(box + "Mine" + arrow).DrawingsNotShownIn(Shown("Mine")));
+        Assert.Equal("Text Box 1, Arrow 2", Stored(box + "Mine" + arrow).DrawingsNotShownIn(Shown("{F}Mine")));
+        Assert.Null(Stored(box + "Mine" + arrow).DrawingsNotShownIn(Shown("{F}Mine|{F}more")));
+        Assert.Null(Stored("Mine").DrawingsNotShownIn(Shown("Mine")));
+        Assert.Null(Stored(box + "Mine").DrawingsNotShownIn(Shown("Mine", onScreen: true)));
+        Assert.Equal(1, Shown("{F}Mine").Floating);
+    }
+
     /// <summary>A reply started on a phone or in a browser: Word shows nothing of the mark its program put on the quoted mail.</summary>
     [Theory]
     [InlineData("<hr><div id=\"divRplyFwdMsg\" dir=\"ltr\">Quoted</div>")]

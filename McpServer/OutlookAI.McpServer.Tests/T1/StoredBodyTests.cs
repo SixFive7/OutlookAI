@@ -46,6 +46,27 @@ public sealed class StoredBodyTests
         Assert.True(old.Signature && old.Quote);
     }
 
+    /// <summary>
+    /// Word stores a drawing that floats beside the text in a comment for itself, with its place on the page, and a picture in
+    /// the line there too, without one. The shape is what a saved draft of 2026-12-29 had (runbook 4.22).
+    /// </summary>
+    [Fact]
+    public void TheDrawingsBesideTheDraftsOwnText_AreNamed()
+    {
+        const string arrow = "<!--[if gte vml 1]><v:shapetype id=\"_x0000_t13\" coordsize=\"21600,21600\" path=\"m@0,l@0@1xe\"><v:handles><v:h position=\"#0,#1\"/></v:handles></v:shapetype>"
+            + "<v:shape id=\"Arrow_x003a__x0020_Right_x0020_2\" o:spid=\"_x0000_s1027\" type=\"#_x0000_t13\" style='position:absolute;margin-left:-62pt;width:60pt' o:gfxdata=\"A>B\"/><![endif]-->"
+            + "<![if !vml]><span style='mso-ignore:vglayout;position:relative'><img width=83 src=\"cid:image001.png@01\"></span><![endif]>";
+        const string box = "<!--[if gte vml 1]><v:shape id=\"Text_x0020_Box_x0020_1\" type=\"#_x0000_t202\" style='position:absolute;width:80pt'><v:textbox/></v:shape><![endif]-->";
+        const string inLine = "<!--[if gte vml 1]><v:shape id=\"Picture_x0020_3\" style='width:75pt;height:75pt;visibility:visible'><v:imagedata src=\"cid:image002.png@01\"/></v:shape><![endif]-->";
+        const string group = "<!--[if gte vml 1]><v:group id=\"Group_x0020_4\" style='position:absolute;width:90pt'><v:rect id=\"Rectangle_x0020_5\" style='position:absolute;width:9pt'/>"
+            + "<v:oval style='position:absolute;width:9pt'/></v:group><v:line id=\"_x0000_s1031\" style=\"position:absolute\" from=\"1,1\" to=\"2,2\"/><![endif]-->";
+
+        StoredBody body = StoredBody.OfHtml(Head + "<body><p>" + arrow + "One</p><p>" + inLine + "Two" + box + "</p><p>" + group + "</p>" + SignatureAnchor + arrow + QuoteAnchor + box + "</body>");
+        Assert.Equal(new[] { "Arrow: Right 2", "Text Box 1", "Group 4", "a drawing" }, body.Drawings);
+        Assert.Equal("ONETWO", body.Before);
+        Assert.Empty(StoredBody.OfHtml("<body><!-- v:shape style='position:absolute' --><p>One</p>" + inLine + QuoteAnchor + box + "</body>").Drawings);
+    }
+
     [Theory]
     [InlineData("a < b and c > d", "ABANDCD")] // bare signs are text
     [InlineData("<p title=\"x > y\">z</p>", "Z")] // a sign inside a value does not end the tag

@@ -242,19 +242,25 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>The floating drawings anchored in <paramref name="range"/>; null when the document has none at all.</summary>
-        private static object? Anchored(object document, object range)
+        /// <summary>How many drawings float beside the document's text, the quoted mail's with them.</summary>
+        internal static int CountFloating(object document)
         {
             object? all = null;
             try
             {
                 all = ((dynamic)document).Shapes;
-                return (int)((dynamic)all!).Count == 0 ? null : (object?)((dynamic)range).ShapeRange;
+                return (int)((dynamic)all!).Count;
             }
             finally
             {
                 ComObjects.Release(all);
             }
+        }
+
+        /// <summary>The floating drawings anchored in <paramref name="range"/>; null when the document has none at all.</summary>
+        private static object? Anchored(object document, object range)
+        {
+            return CountFloating(document) == 0 ? null : (object?)((dynamic)range).ShapeRange;
         }
 
         /// <summary>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 
 namespace OutlookAI.Core.AddIn
@@ -6,8 +7,10 @@ namespace OutlookAI.Core.AddIn
     /// <summary>A stored HTML body, cut at the first of Outlook's two markers.</summary>
     internal sealed class StoredBody
     {
-        private StoredBody(string before, string after, bool marked, bool signature, bool quote, bool otherQuote, bool blockquote)
+        private StoredBody(
+            string before, string after, bool marked, bool signature, bool quote, bool otherQuote, bool blockquote, IReadOnlyList<string> drawings)
         {
+            Drawings = drawings;
             Before = before;
             After = after;
             Marked = marked;
@@ -50,18 +53,23 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         internal bool Blockquote { get; }
 
+        /// <summary>The drawings that float beside the draft's own text, above the first marker, by the names Word gives them.</summary>
+        internal IReadOnlyList<string> Drawings { get; }
+
         /// <summary>Every character.</summary>
         internal string All => Before + After;
 
         /// <summary>
         /// Reads a body once, from front to back. Not read: what stands before <c>&lt;body&gt;</c>, comments - Word puts
-        /// field codes and drawings in them - styles, scripts and titles, and the bullets and numbers Word writes out for
-        /// programs that know no lists, between <c>&lt;![if !supportLists]&gt;</c> and <c>&lt;![endif]&gt;</c>.
+        /// field codes and drawings in them, and of those only the floating ones are told (<see cref="Drawings"/>) - styles,
+        /// scripts and titles, and the bullets and numbers Word writes out for programs that know no lists, between
+        /// <c>&lt;![if !supportLists]&gt;</c> and <c>&lt;![endif]&gt;</c>.
         /// </summary>
         internal static StoredBody OfHtml(string html)
         {
             StringBuilder before = new StringBuilder();
             StringBuilder after = new StringBuilder();
+            List<string> drawings = new List<string>();
             bool signature = false;
             bool ownSignature = false;
             bool quote = false;
@@ -87,7 +95,13 @@ namespace OutlookAI.Core.AddIn
 
                 if (Is(html, at, "<!--"))
                 {
-                    at = Past(html, "-->", at + 4);
+                    int end = Past(html, "-->", at + 4);
+                    if (!signature && !quote)
+                    {
+                        drawings.AddRange(StoredDrawings.NamesIn(html.Substring(at, end - at)));
+                    }
+
+                    at = end;
                     continue;
                 }
 
@@ -128,7 +142,7 @@ namespace OutlookAI.Core.AddIn
                 at = close;
             }
 
-            return new StoredBody(before.ToString(), after.ToString(), signature || quote, ownSignature, quote, otherQuote, blockquote);
+            return new StoredBody(before.ToString(), after.ToString(), signature || quote, ownSignature, quote, otherQuote, blockquote, drawings);
         }
 
         private static bool Is(string html, int at, string what) =>

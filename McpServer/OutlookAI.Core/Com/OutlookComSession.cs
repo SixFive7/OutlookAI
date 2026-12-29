@@ -6389,7 +6389,8 @@ namespace OutlookAI.Core.Com
             bool saysSoItself = error == "SignatureFileMissing" || error == "NoInspector" || error == ComErrorTokens.EditNotKept
                 || ComErrorTokens.TryRead(error, ComErrorTokens.NoWordEditor, out _)
                 || ComErrorTokens.TryRead(error, ComErrorTokens.ActivateFailed, out _)
-                || ComErrorTokens.TryRead(error, ComErrorTokens.PartNotInEditor, out _);
+                || ComErrorTokens.TryRead(error, ComErrorTokens.PartNotInEditor, out _)
+                || ComErrorTokens.TryRead(error, ComErrorTokens.DrawingsNotInEditor, out _);
 
             // The editor's own mail could not be had, which is asked before every save.
             bool saved = saveStarted && !error.StartsWith("NoCurrentItem", StringComparison.Ordinal);
@@ -6574,6 +6575,10 @@ namespace OutlookAI.Core.Com
                     // A part that is not marked is still there, and the writing below would take its place.
                     string? notShown = stored.NotShownIn(opened);
                     error = notShown == null ? null : ComErrorTokens.With(ComErrorTokens.PartNotInEditor, notShown);
+                    if (error == null && stored.DrawingsNotShownIn(opened) is string drawings)
+                    {
+                        error = ComErrorTokens.With(ComErrorTokens.DrawingsNotInEditor, drawings);
+                    }
                 }
 
                 if (error == null)
