@@ -1335,6 +1335,45 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Empty(service.Search(Request()).Hits);
     }
 
+    /// <summary>The entry from before the mail was moved out is known as left over and is no hit, so it does not say that the mail was searched.</summary>
+    [Fact]
+    public void ANewMailThatWasMovedOutAndBack_IsNotTakenForSearchedByItsOldEntry()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Mail moved = world.Put(inbox, "a very long newsletter", cut: true);
+        world.Index(inbox, moved);
+        using MailService service = world.Service();
+        Assert.Empty(service.Search(Request()).Hits);
+
+        // It is moved out, and an entry too many makes the search look at the folder mail by mail.
+        inbox.InOutlook.Remove(moved);
+        world.Leftover(inbox, "another that is gone", Noon.AddDays(-2));
+        Assert.Empty(service.Search(Request()).Hits);
+        Assert.Equal(1, world.Times("mails"));
+
+        // Back under another id: with what the check of new mail read, the numbers come out.
+        Mail back = world.Put(inbox, moved.Subject, cut: true);
+        Assert.Equal(("newMailNotRead", "Inbox"), (Refused(service).Refusal.Reason, Refused(service).Refusal.Folder));
+
+        inbox.InIndex.Remove(moved);
+        world.Index(inbox, back);
+        Assert.Empty(service.Search(Request()).Hits);
+    }
+
+    /// <summary>New mail is read from the newest one in the index on, and a mail with a wrong date is not that.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMailWithADateToCome_DoesNotKeepNewMailFromBeingRead(bool oneMailbox)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.PutIndexed(inbox, "a mail with a wrong date", DateTime.UtcNow.AddYears(1));
+        world.Put(inbox, "invoice that has just come in");
+        using MailService service = world.Service();
+
+        Assert.Equal(new[] { "invoice that has just come in" }, Subjects(service.Search(Request(oneMailbox ? inbox.Mailbox.Id : null))));
+    }
+
     [Fact]
     public void WhereNewMailCouldNotBeRead_EqualNumbersAreNoAnswer()
     {

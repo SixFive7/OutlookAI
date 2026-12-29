@@ -825,7 +825,7 @@ internal sealed class SearchWorld
 
             if (sql.Contains("System.Message.DateReceived FROM SystemIndex", StringComparison.Ordinal))
             {
-                return Held(scope, string.Empty).OrderByDescending(e => e.Mail.ReceivedUtc).Take(1)
+                return Held(scope, sql).OrderByDescending(e => e.Mail.ReceivedUtc).Take(1)
                     .Select(e => Row(("System.Message.DateReceived", e.Mail.ReceivedUtc))).ToList();
             }
 

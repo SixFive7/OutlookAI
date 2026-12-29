@@ -933,12 +933,14 @@ public sealed class WsSqlBuilderTests
     [Fact]
     public void BuildNewestReceivedProbe_ShapesWithAndWithoutScope()
     {
-        string unscoped = WsSqlBuilder.BuildNewestReceivedProbe(null);
+        DateTime now = new(2026, 12, 29, 4, 5, 6, DateTimeKind.Utc);
+        string unscoped = WsSqlBuilder.BuildNewestReceivedProbe(null, now);
         Assert.Equal(
-            "SELECT TOP 1 System.Message.DateReceived FROM SystemIndex WHERE System.Kind='email' ORDER BY System.Message.DateReceived DESC",
+            "SELECT TOP 1 System.Message.DateReceived FROM SystemIndex WHERE System.Kind='email' AND System.Message.DateReceived < '2026-12-29 04:05:06' "
+            + "ORDER BY System.Message.DateReceived DESC",
             unscoped);
 
-        string scoped = WsSqlBuilder.BuildNewestReceivedProbe(SyntheticScope);
+        string scoped = WsSqlBuilder.BuildNewestReceivedProbe(SyntheticScope, now);
         Assert.Contains($"SCOPE='{SyntheticScope}' AND System.Kind='email'", scoped, StringComparison.Ordinal);
     }
 
