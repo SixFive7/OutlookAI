@@ -3607,6 +3607,15 @@ published under the MIT License and stay under it.
 
 ### Removed
 
+- 🗑️ **OutlookAI no longer looks for Outlook 2013, which it does not support.**
+  Outlook 2016 is the oldest version it supports. Setup still wrote a line for Outlook 2013 that
+  keeps Outlook from switching a slow add-in off, and the sidebar still looked for that version's
+  colour theme. OutlookAI could not tell a PC with only Outlook 2013 from a newer one anyway: up to
+  v3.1.0.325 it wrote its own settings in the place of Outlook 2016 and later, whichever Outlook was
+  there, and that place then looked used. An uninstall still takes away the line an earlier setup
+  wrote for Outlook 2013. `outlook_health` names the version it reads the settings of, in
+  `outlook.officeVersion`, and says so when it finds none.
+
 - 🗑️ **`search` has no full scan any more: its `exhaustive` argument is gone.**
   `exhaustive: true` read a mailbox's folders through Outlook in place of the Windows Search index.
   It needed a store with a folder or a date, stopped after two minutes with whatever it had, and
@@ -4681,14 +4690,6 @@ published under the MIT License and stay under it.
 - 🐛 **The update line's "checked 4 minutes ago" stays right after a clock change.**
   The update line measured elapsed time against the wall clock, so putting the clock back, a
   daylight-saving change or a time sync could make it read as hours ago or freeze at "just now".
-
-- 🐛 **Outlook tuning is written where the installed Outlook version reads it.**
-  The settings always went to the place only Outlook 2016 and later read, so with an older one
-  OutlookAI Settings showed "(not set)" forever and the restart notice never cleared. OutlookAI now
-  works out which Office version is actually installed, rather than assuming, and the mail server
-  does the same - it reports the version it found in its health check, so an Office it does not
-  support says so plainly instead of looking like an empty mailbox. Outlook 2016 stays the oldest
-  version OutlookAI supports.
 
 - 🐛 **The writing sidebar grows with its contents at 125% and 150% display scaling.**
   It stayed 280 pixels wide at those scalings while its contents grew.

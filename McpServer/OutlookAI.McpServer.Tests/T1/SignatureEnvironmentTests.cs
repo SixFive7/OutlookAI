@@ -330,13 +330,12 @@ public sealed class SignatureEnvironmentTests
     }
 
     [Fact]
-    public void Roaming_Outlook2013_AndAnUnreadableBuild()
+    public void Roaming_AnUnreadableBuild_AndTheFirstThatRoams()
     {
-        Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Decide("15.0", OfficeBuildInfo.Unknown, null).State);
-        Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Decide("16.0", OfficeBuildInfo.Unknown, null).State);
-        Assert.True(SignatureRoaming.Decide("16.0", OfficeBuildInfo.Unknown, null).EvidenceDecides);
-        Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Decide("16.0", new OfficeBuildInfo("16.0.16226.20000", "O365ProPlusRetail"), null).State);
-        Assert.Equal(SignatureRoamingState.Possible, SignatureRoaming.Decide("16.0", new OfficeBuildInfo("16.0.16227.20000", "O365ProPlusRetail"), null).State);
+        Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Decide(OfficeBuildInfo.Unknown, null).State);
+        Assert.True(SignatureRoaming.Decide(OfficeBuildInfo.Unknown, null).EvidenceDecides);
+        Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Decide(new OfficeBuildInfo("16.0.16226.20000", "O365ProPlusRetail"), null).State);
+        Assert.Equal(SignatureRoamingState.Possible, SignatureRoaming.Decide(new OfficeBuildInfo("16.0.16227.20000", "O365ProPlusRetail"), null).State);
     }
 
     [Theory]

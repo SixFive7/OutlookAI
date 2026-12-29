@@ -237,7 +237,7 @@ $ErrorActionPreference = 'Stop'
 # exactly as Set-DefaultOutlookProfile.ps1 mirrors it. The two copies exist because there is no
 # shared testbed library to hold one, and adding a file under Testbed/ means adding a row to
 # Testbed/README.md section 5 - the inventory check fails otherwise.
-$script:SupportedOfficeVersions = @('16.0', '17.0', '15.0')
+$script:SupportedOfficeVersions = @('16.0', '17.0')
 $script:InstallerFootprintSubKeyName = 'Resiliency'
 $script:OfficeRootKeyPath = 'HKCU:\Software\Microsoft\Office'
 
@@ -495,11 +495,11 @@ function Invoke-SelfTest {
 
     Assert-SelfTestEqual '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' (Select-OutlookHive -Candidates @($real17, $real16)).Chosen.Version
     Assert-SelfTestEqual '17.0 wins when 16.0 is only the footprint' '17.0' (Select-OutlookHive -Candidates @($shell16, $real17)).Chosen.Version
-    Assert-SelfTestEqual '15.0 is read when it is the only real one' '15.0' (Select-OutlookHive -Candidates @($shell16, $shell17, $real15)).Chosen.Version
+    Assert-SelfTestEqual 'Outlook 2013 is not read, also when it is the only real one' $null (Select-OutlookHive -Candidates @($shell16, $shell17, $real15)).Chosen
     Assert-SelfTestEqual 'all-footprint finds nothing' $null (Select-OutlookHive -Candidates @($shell16, $shell17)).Chosen
     Assert-SelfTestEqual 'no candidates at all finds nothing' $null (Select-OutlookHive -Candidates @()).Chosen
     Assert-SelfTestEqual 'a null candidate list finds nothing, and does not throw' $null (Select-OutlookHive -Candidates $null).Chosen
-    Assert-SelfTestEqual '-OfficeVersion overrides the probe order' '15.0' (Select-OutlookHive -Candidates @($real16, $real15) -RequestedVersion '15.0').Chosen.Version
+    Assert-SelfTestEqual '-OfficeVersion overrides the probe order' '17.0' (Select-OutlookHive -Candidates @($real16, $real17) -RequestedVersion '17.0').Chosen.Version
     Assert-SelfTestEqual '-OfficeVersion does NOT override the shape rule' $null (Select-OutlookHive -Candidates @($real16, $shell17) -RequestedVersion '17.0').Chosen
 
     Write-Host ''
@@ -521,7 +521,7 @@ function Invoke-SelfTest {
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -HivePath '')
     Assert-SelfTestEqual 'no Outlook hive REFUSES' $false $verdict.Ok
-    Assert-SelfTestEqual 'and names the probe order' $true ($verdict.Problems[0] -like '*16.0, 17.0, 15.0*')
+    Assert-SelfTestEqual 'and names the probe order' $true ($verdict.Problems[0] -like '*16.0, 17.0,*')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -DefaultProfile '')
     Assert-SelfTestEqual 'no DefaultProfile value REFUSES' $false $verdict.Ok

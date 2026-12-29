@@ -458,7 +458,7 @@ $VstoRuntimeBytes        = 41828424
 $VstoRuntimeVersion      = '10.0.60917'                                           # what that file installs
 $SearchPolicyKey         = 'SOFTWARE\Policies\Microsoft\Windows\Windows Search'  # HKLM; Set-OutlookIndexingDisabled.ps1's
 $CrawlRulesKey           = 'SOFTWARE\Microsoft\Windows Search\CrawlScopeManager\Windows\SystemIndex\WorkingSetRules'
-$SupportedOffice         = @('16.0', '17.0', '15.0')                              # Core's AddIn/OfficeVersions.cs, same order
+$SupportedOffice         = @('16.0', '17.0')                                      # Core's AddIn/OfficeVersions.cs, same order
 $ManifestFileName        = 'addin-payload.json'
 
 # What the live tests read, and which test fails when it is wrong. Printed by -Verify, pinned by
@@ -659,7 +659,7 @@ function Compare-InteractionFacts {
     return $changes
 }
 
-# Core's AddIn/OfficeVersions.cs: the first of 16.0, 17.0, 15.0 whose Outlook key is a REAL hive -
+# Core's AddIn/OfficeVersions.cs: the first of 16.0 and 17.0 whose Outlook key is a REAL hive -
 # at least one value, or a subkey other than the Resiliency shell our own installer creates under
 # every major.
 function Select-OfficeVersion {
@@ -896,7 +896,7 @@ function Get-ContractChecks {
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'WriteDword(TuningKeyPath, AddInServerContract.TuningInitializedValueName, 1);'; Why = 'the add-in writes Initialized as a DWORD' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'string stamp = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);'; Why = 'freshness parses a round-trip UTC timestamp' }
         @{ File = 'Services\OutlookTuningService.cs'; Needle = 'TuningReconciler.Reconcile(Store, Catalog, isStartup, DateTime.UtcNow);'; Why = 'stamped with the time of THIS reconcile' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\OfficeVersions.cs'; Needle = 'public static readonly string[] Supported = { "16.0", "17.0", "15.0" };'; Why = 'the Office majors, in detection order' }
+        @{ File = 'McpServer\OutlookAI.Core\AddIn\OfficeVersions.cs'; Needle = 'public static readonly string[] Supported = { "16.0", "17.0" };'; Why = 'the Office majors, in detection order' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\OfficeVersions.cs'; Needle = 'public const string InstallerFootprintSubKeyName = "Resiliency";'; Why = 'a hive holding only Resiliency is not a real Outlook' }
         @{ File = 'Installer.iss'; Needle = 'Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: string; ValueName: "Manifest"; ValueData: "file:///{app}\OutlookAI.vsto|vstolocal"'; Why = 'the registration this verifies' }
         @{ File = 'Installer.iss'; Needle = 'ValueName: "LoadBehavior"; ValueData: "3"'; Why = 'LoadBehavior 3' }
@@ -965,7 +965,7 @@ function Resolve-OfficeVersion {
         $hives[$v] = @{ Values = @($values.Keys); SubKeys = @(Get-SubKeyNames -BaseKey ([Microsoft.Win32.Registry]::CurrentUser) -Path $path) }
     }
     $found = Select-OfficeVersion -Hives $hives
-    if (-not $found) { throw 'No Outlook hive under HKCU\Software\Microsoft\Office\{16.0,17.0,15.0}\Outlook. Is Office installed, and has Outlook started once for this user?' }
+    if (-not $found) { throw 'No Outlook hive under HKCU\Software\Microsoft\Office\{16.0,17.0}\Outlook. Is Office installed, and has Outlook started once for this user?' }
     return $found
 }
 
@@ -1297,9 +1297,10 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
 
     Write-Host ''
     Write-Host '== the Office hive, as Core''s AddIn/OfficeVersions.cs picks it =='
-    Assert-SelfTestEqual 'a real 16.0 hive wins' '16.0' (Select-OfficeVersion @{ '16.0' = @{ Values = @('x'); SubKeys = @('Profiles') }; '15.0' = @{ Values = @(); SubKeys = @('Resiliency') } })
-    Assert-SelfTestEqual 'the installer''s Resiliency shell alone is not a hive' $null (Select-OfficeVersion @{ '15.0' = @{ Values = @(); SubKeys = @('Resiliency') }; '17.0' = @{ Values = @(); SubKeys = @('Resiliency') } })
-    Assert-SelfTestEqual '17.0 is tried before 15.0' '17.0' (Select-OfficeVersion @{ '17.0' = @{ Values = @(); SubKeys = @('Search') }; '15.0' = @{ Values = @('a'); SubKeys = @() } })
+    Assert-SelfTestEqual 'a real 16.0 hive wins' '16.0' (Select-OfficeVersion @{ '16.0' = @{ Values = @('x'); SubKeys = @('Profiles') }; '17.0' = @{ Values = @(); SubKeys = @('Resiliency') } })
+    Assert-SelfTestEqual 'the installer''s Resiliency shell alone is not a hive' $null (Select-OfficeVersion @{ '16.0' = @{ Values = @(); SubKeys = @('Resiliency') }; '17.0' = @{ Values = @(); SubKeys = @('Resiliency') } })
+    Assert-SelfTestEqual '16.0 is tried before 17.0' '16.0' (Select-OfficeVersion @{ '17.0' = @{ Values = @(); SubKeys = @('Search') }; '16.0' = @{ Values = @('a'); SubKeys = @() } })
+    Assert-SelfTestEqual 'Outlook 2013 is not looked for' $null (Select-OfficeVersion @{ '15.0' = @{ Values = @('a'); SubKeys = @('Profiles') } })
 
 
     Write-Host ''
