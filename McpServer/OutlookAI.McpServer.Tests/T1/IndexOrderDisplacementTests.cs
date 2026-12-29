@@ -76,7 +76,6 @@ public sealed class IndexOrderDisplacementTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void HasOrderKey_ReadsTheColumnTheOrderingActuallyRanksBy()
     {
         IndexHit dated = Row("a", Noon, 100);
@@ -110,7 +109,6 @@ public sealed class IndexOrderDisplacementTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void RankableFirst_PutsUnrankableRowsLast_AndKeepsProviderOrderOnTies()
     {
         IndexHit newest = Row("newest", Noon, 10);
@@ -128,7 +126,6 @@ public sealed class IndexOrderDisplacementTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void RankableFirst_RanksBySizeWhenThatIsTheOrdering()
     {
         IndexHit big = Row("big", null, 900);
@@ -141,7 +138,6 @@ public sealed class IndexOrderDisplacementTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void Merge_IsAUnion_SoARefetchCanOnlyEverAdd()
     {
         IndexHit shared = Row("shared", Noon, 10);

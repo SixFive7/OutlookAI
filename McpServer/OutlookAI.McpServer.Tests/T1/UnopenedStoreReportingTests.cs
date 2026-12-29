@@ -41,7 +41,6 @@ public sealed class UnopenedStoreReportingTests
     // ============================================================== list_accounts
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ListAccounts_ListsAStoreThatWouldNotOpen_WithWhatItAnswered_AndWhoseMailboxItIs()
     {
         IOutlookSession session = StandInSession.Create(
@@ -67,7 +66,6 @@ public sealed class UnopenedStoreReportingTests
     // ============================================================== store_id and folder ID refusals
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AStoreIdNoStoreHas_IsRefused_SayingItMayBeTheStoreThatWouldNotOpen()
     {
         string unknownId = OutlookIds.StoreIdOf(null, "0000000038A1BB1005E5101AA1BB08002B2A56C2")!;
@@ -82,7 +80,6 @@ public sealed class UnopenedStoreReportingTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AStoreIdOfAStoreThatOpened_StillResolves_BesideAStoreThatWouldNot()
     {
         // The bug's second half on master: one store that would not open made the store list throw, and in a server

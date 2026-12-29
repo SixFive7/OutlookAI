@@ -9,7 +9,6 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// By which subject a mail is looked for in Outlook, and in which mailbox. An attachment's entry has none of its own to go by - it reads
 /// <c>report.pdf (the mail's subject)</c> - so the entry of its mail is asked for (<see cref="SameMailTests"/>). Synthetic fixtures only (S6).
 /// </summary>
-[Trait("TimeZone", "Machine")]
 public sealed class HitLocatorSubjectTests
 {
     private const string Sid = "{S-1-5-21-1111111111-2222222222-3333333333-1001}";

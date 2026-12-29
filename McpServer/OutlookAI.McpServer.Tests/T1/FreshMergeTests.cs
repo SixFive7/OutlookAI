@@ -65,7 +65,6 @@ public sealed class FreshMergeTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void NoWords_MatchEveryMail()
     {
         Assert.True(Holds(Brief(), null));
@@ -73,7 +72,6 @@ public sealed class FreshMergeTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void EveryWordHasToBeThere_ButNotInTheSameField()
     {
         ComMailBrief item = Brief(subject: "Invoice for April", body: "total 100 EURO", senderName: "Carol Baker", senderAddress: "carol@example.com");
@@ -84,7 +82,6 @@ public sealed class FreshMergeTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AWordMayStandInAnyFieldOfTheMail()
     {
         ComMailBrief item = Brief(
@@ -111,7 +108,6 @@ public sealed class FreshMergeTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void SubjectAndBodyScopes_LookInThatFieldAlone()
     {
         // The live example behind this: "alert" lives in the subject, "requeued" only in the body.
@@ -127,7 +123,6 @@ public sealed class FreshMergeTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AMailWithoutABody_StillMatchesOnItsSubject()
     {
         ComMailBrief item = Brief(subject: "Order confirmation", body: null);
@@ -137,7 +132,6 @@ public sealed class FreshMergeTests
     }
 
     [Theory]
-    [Trait("TimeZone", "Machine")]
     [InlineData("baker", true)]
     [InlineData("bak", true)]
     [InlineData("carol@example.com", true)]
@@ -164,7 +158,6 @@ public sealed class FreshMergeTests
     }
 
     [Theory]
-    [Trait("TimeZone", "Machine")]
     [InlineData("smith", true)]
     [InlineData("dave@example.com", true)]
     [InlineData("smith@example.com", false)]
@@ -183,7 +176,6 @@ public sealed class FreshMergeTests
 
     /// <summary>One filter that only the index can judge leaves the mail in doubt, and one that rules it out rules it out all the same.</summary>
     [Theory]
-    [Trait("TimeZone", "Machine")]
     [InlineData("\u00E9cole", null, null, true)]
     [InlineData("l'\u00E9cole", null, null, true)]
     [InlineData("\u00E9cole missing", null, null, false)]
@@ -205,7 +197,6 @@ public sealed class FreshMergeTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void NoFilter_MatchesEverySenderAndRecipient_AndAMailReadWithoutItsRecipientsMatchesNone()
     {
         Assert.True(FreshMerge.MatchesSender(Brief(), null));
@@ -214,7 +205,6 @@ public sealed class FreshMergeTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ExchangesOwnFormOfAnAddress_IsNotSearched()
     {
         ComMailBrief item = Brief(senderName: "Carol Baker", senderAddress: "/o=Example/ou=Group/cn=Recipients/cn=carolb");
@@ -291,7 +281,6 @@ public sealed class FreshMergeTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void SelectFreshOnly_DropsRepeatedEntryIds()
     {
         ComMailBrief item = Brief(subject: "Once");
@@ -361,7 +350,6 @@ public sealed class FreshMergeTests
     // ---------------------------------------------------------------- ResolveHitStore
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ResolveHitStore_DelegateSubtree_UsesFirstFolderSegment()
     {
         var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
