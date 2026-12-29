@@ -7788,9 +7788,9 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Attaches already-validated absolute paths to a draft and returns the names that
         /// went on. The paths were existence/readability-checked PRE-COM
-        /// (<c>DraftAttachments.Validate</c>); a COM refusal here is surfaced by throwing,
-        /// because a draft that silently misses a file the agent believes it attached is
-        /// exactly the failure mode the fail-closed validation exists to prevent.
+        /// (<c>DraftAttachments.Validate</c>). The names Outlook refuses here all the same come
+        /// back beside them, and the read-back then calls the draft not what was asked: a draft
+        /// that silently misses a file is what that validation exists to prevent.
         /// </summary>
         private static (List<string> Added, List<string> Failed) AddAttachmentsToDraft(dynamic mail, IReadOnlyList<string>? paths)
         {
@@ -7814,8 +7814,10 @@ namespace OutlookAI.Core.Com
                         attachment = collection.Add(path);
                         added.Add(Path.GetFileName(path));
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex))
+                    catch (Exception ex) when (IsComCallFailure(ex) || ex is IOException)
                     {
+                        // IOException: .NET makes a FileNotFoundException of Outlook's "Cannot find this file", its answer for
+                        // a file it cannot read to the end, such as one that another program has locked a part of.
                         // A COM refusal here is rare (every path was existence- and
                         // readability-checked pre-COM), but it must NOT abort a draft that
                         // already exists - that would leave the caller with a saved draft

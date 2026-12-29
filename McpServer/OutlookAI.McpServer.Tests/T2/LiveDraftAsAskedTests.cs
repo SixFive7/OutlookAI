@@ -36,7 +36,7 @@ public sealed class LiveDraftAsAskedTests
     private const int TypingLeadMs = 400;
 
     /// <summary>The control number of the box that holds the To line in Outlook's compose window.</summary>
-    private const int ToLine = 4099;
+    private const int ToLine = 4117;
 
     /// <summary>
     /// A word that only the test signature has (<see cref="TestSignature.BodyMarker"/>): Word's HTML may break the signature's
@@ -227,7 +227,6 @@ public sealed class LiveDraftAsAskedTests
         finally
         {
             CleanUp();
-            LiveOutlookRestart.WaitUntilNobodyIsAtTheKeyboard();
         }
 
         signatures.VerifyRealSignaturesUntouched();
@@ -308,10 +307,7 @@ public sealed class LiveDraftAsAskedTests
             Windowed();
             foreach (string mark in new[] { "<div id=\"divRplyFwdMsg\" dir=\"ltr\">", "<div class=\"gmail_quote\">", "<blockquote type=\"cite\">" })
             {
-                string subject = LiveOutlookTestMailer.TaggedSubject(_fixture.RunMarker, "elsewhere");
-                string draft = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(Hub, subject, "Mijn antwoord.", Array.Empty<string>());
-                LiveOutlookTestMailer.SetDraftHtmlBody(
-                    Hub, draft, _fixture.RunMarker, "<html><body><div>Mijn antwoord.</div>" + mark + "<p>" + QuoteToken + "</p></body></html>");
+                string draft = AReplyStartedElsewhere("elsewhere", mark);
                 Exception refused = Assert.ThrowsAny<Exception>(() => Service.UpdateDraft(draft, body: "Herzien", display: false));
                 _output.WriteLine(mark + " " + refused.GetType().Name + ": " + refused.Message);
                 Assert.Contains(DraftPart.Quote, refused.Message, StringComparison.Ordinal);
@@ -374,7 +370,6 @@ public sealed class LiveDraftAsAskedTests
             }
 
             CleanUp();
-            LiveOutlookRestart.WaitUntilNobodyIsAtTheKeyboard();
         }
 
         signatures.VerifyRealSignaturesUntouched();
@@ -460,42 +455,34 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
-    /// What the person typed in the draft's open window since it was last saved is nowhere else, so an update that fails
-    /// before it wrote anything leaves the window as it was. The failure is made by protecting the document: Word then reads
-    /// as always and refuses every change.
+    /// What the person typed in the draft's open window since it was last saved is nowhere else, so an update that is refused
+    /// leaves the window as it was, and the next one that is not refused saves what he typed. The draft is a reply that was
+    /// started in another mail program, whose quoted mail Word does not show.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "LocalSignatures")]
-    public void AnUpdateThatFailsBeforeItWroteAnything_LeavesTheDraftsWindowOpen_WithWhatWasTypedThere()
+    public void AnUpdateThatIsRefused_LeavesTheDraftsWindowOpen_WithWhatWasTypedThere()
     {
-        const int allowOnlyReading = 3; // wdAllowOnlyReading
         string? open = null;
         try
         {
             Windowed();
-            open = Make("new", source: null, "refused", signature: null).EntryId;
+            open = AReplyStartedElsewhere("refused", "<div class=\"gmail_quote\">");
             _ = Service.UpdateDraft(open, importance: "high", display: true);
             Assert.True(TypedInTheWindow(open, " typed", "Zelf getypt. "), "no window shows the draft");
-            Assert.True(
-                LiveOutlookTestMailer.WorkInOpenDraft(Hub, open, _fixture.RunMarker, document => ((dynamic)document).Protect(allowOnlyReading)),
-                "no window shows the draft");
 
             string revised = Token("new", "revised");
-            Exception failure = Assert.ThrowsAny<Exception>(() => Service.UpdateDraft(open, body: "Herzien " + revised, display: false));
-            _output.WriteLine("update_draft: " + failure.GetType().Name + ": " + failure.Message);
+            Exception refused = Assert.ThrowsAny<Exception>(() => Service.UpdateDraft(open, body: "Herzien " + revised, display: false));
+            _output.WriteLine("update_draft: " + refused.GetType().Name + ": " + refused.Message);
+            Assert.Contains(DraftPart.Quote, refused.Message, StringComparison.Ordinal);
             OpenDraftReading still = OpenNow(open);
             Assert.StartsWith("Zelf getypt. ", still.DraftText, StringComparison.Ordinal);
             Assert.DoesNotContain(revised, still.DraftText, StringComparison.Ordinal);
 
-            // Once nothing stands in its way the same update goes in, and the subject typed in the window is still there.
-            Assert.True(
-                LiveOutlookTestMailer.WorkInOpenDraft(Hub, open, _fixture.RunMarker, document => ((dynamic)document).Unprotect()),
-                "no window shows the draft");
-            UpdateDraftOutcome updated = Service.UpdateDraft(open, body: "Herzien " + revised, display: false);
-            Assert.EndsWith(" typed", updated.Subject, StringComparison.Ordinal);
-            AssertInOrder("new", LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, open), revised, signature: null);
+            Assert.EndsWith(" typed", Service.UpdateDraft(open, importance: "low", display: false).Subject, StringComparison.Ordinal);
+            AssertHasInOrder("refused", LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, open), new[] { "Zelf getypt. ", "Mijn antwoord.", QuoteToken });
         }
         finally
         {
@@ -506,6 +493,16 @@ public sealed class LiveDraftAsAskedTests
 
             CleanUp();
         }
+    }
+
+    /// <summary>A saved reply of another mail program: its text, and the quoted mail under <paramref name="mark"/>, that program's.</summary>
+    private string AReplyStartedElsewhere(string label, string mark)
+    {
+        string draft = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(
+            Hub, LiveOutlookTestMailer.TaggedSubject(_fixture.RunMarker, label), "Mijn antwoord.", Array.Empty<string>());
+        LiveOutlookTestMailer.SetDraftHtmlBody(
+            Hub, draft, _fixture.RunMarker, "<html><body><div>Mijn antwoord.</div>" + mark + "<p>" + QuoteToken + "</p></body></html>");
+        return draft;
     }
 
     /// <summary>Whether this is the recipient <see cref="TypeInTheToLine"/> typed.</summary>
@@ -610,9 +607,10 @@ public sealed class LiveDraftAsAskedTests
         using Q149WindowWatch watch = new(outlook);
         call();
         Thread.Sleep(SettleMs);
-        (long away, string[] changes, _, _) = person.AwaySince(mark);
-        _output.WriteLine(step + ": " + watch.Shows.ToString(CultureInfo.InvariantCulture) + " window(s) shown; the person's program without the keyboard for "
-            + away.ToString(CultureInfo.InvariantCulture) + " ms" + (changes.Length == 0 ? string.Empty : " (" + string.Join("; ", changes) + ")"));
+        (long announced, string[] changes, long away, _) = person.AwaySince(mark);
+        _output.WriteLine(step + ": " + watch.Shows.ToString(CultureInfo.InvariantCulture) + " window(s) shown; the person's program not in front for "
+            + away.ToString(CultureInfo.InvariantCulture) + " ms, asked every 10 ms; by what Windows announced " + announced.ToString(CultureInfo.InvariantCulture) + " ms"
+            + (changes.Length == 0 ? string.Empty : " (" + string.Join("; ", changes) + ")"));
         Assert.True(watch.Shows == 0, step + ": Outlook showed a window: " + string.Join("; ", watch.Events));
     }
 
@@ -756,6 +754,9 @@ public sealed class LiveDraftAsAskedTests
     {
         try
         {
+            // An Outlook that ended during the test is started again here, which nobody does with a person at the keyboard, and
+            // the keys a test typed count as one's.
+            LiveOutlookRestart.WaitUntilNobodyIsAtTheKeyboard();
             Windowed();
         }
         finally

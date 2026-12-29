@@ -7191,8 +7191,10 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
     come back as the error, and the remedies the error names have to work. An address asked for twice may not be called
     wrong.
   * A name typed key by key into the To line of the draft's own open window, and a subject and a text put there and not
-    saved, stay where an update writes something else. An update that Word refuses - the document is protected, so that it
-    can be read and not changed - leaves that window open with what was typed there.
+    saved, stay where an update writes something else. An update that is refused - the draft is a reply of another mail
+    program, whose quoted mail Word does not show - leaves that window open with what was typed there, and the next one
+    that is not refused saves it. (Protecting the document, to have Word refuse every change, is not possible: in a mail
+    Word answers "This command is not available", on Office LTSC 2021 and 2024.)
   * A mail written in Outlook has Outlook's marks in it, over its sender's signature and over what he quoted: replies to
     one and forwards of one, with a signature and without, updated and given another, keep all of it.
   * A reply with another program's mark on the quoted mail keeps that mail: a new text is refused.

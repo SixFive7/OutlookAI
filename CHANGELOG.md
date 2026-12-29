@@ -3378,6 +3378,14 @@ published under the MIT License and stay under it.
   refused, by the marks those programs put on it. In a draft you have open a missing mark of
   Outlook's own refuses nothing: there you may have taken the part out yourself.
 
+- 🐛 **A file Outlook cannot attach no longer leaves a half-made draft that nobody hears of.**
+  Outlook says "Cannot find this file" when it cannot read a file to its end, for example because
+  another program has locked a part of it. The mail server did not know that answer for one of
+  Outlook's: the tool failed with those words alone, and the draft it had already saved stayed in
+  Drafts, with its text and without a subject, a recipient or the file. Now that draft is finished,
+  saved and reported as one that is not what was asked, with its entryId. Seen on Office LTSC 2021
+  and 2024 with a file whose far end was locked; v3.1.0.325 has the same code.
+
 - 🐛 **Changing a draft you have open no longer closes its window.**
   `update_draft` wrote the new text in the window you had open and then closed it, and opened another
   one only when the assistant asked to show the draft. When that window was Outlook's last, Outlook
