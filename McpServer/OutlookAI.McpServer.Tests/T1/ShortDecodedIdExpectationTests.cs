@@ -1,4 +1,5 @@
 using System.Reflection;
+using OutlookAI.Core.Com;
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 
@@ -43,7 +44,7 @@ public sealed class ShortDecodedIdExpectationTests
     {
         // The Phase-1 finding as recorded in v3.MD 0.8 and asserted since: 0x80040107.
         Assert.Equal("80040107", ShortDecodedIdExpectation.InvalidEntryIdHResult);
-        Assert.Equal(3, ShortDecodedIdExpectation.NotExchange);
+        Assert.Equal(3, StoreTypes.NotExchange);
     }
 
     [Fact]

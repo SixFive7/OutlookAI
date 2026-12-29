@@ -43,7 +43,7 @@ namespace OutlookAI.Core.Com
                     {
                         conversation = ((dynamic)asked).GetConversation();
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex))
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
                         // A COM failure, or an item class the binder finds no GetConversation on - since gap B3
                         // the index tier hands out appointments, tasks and contacts as hits too.
@@ -102,7 +102,7 @@ namespace OutlookAI.Core.Com
                     return new ComConversation(
                         newest, !all || members.Count > newest.Count, anchor.ConversationId, anchor.StoreId, anchor.StoreDisplayName, notWhole, apart);
                 }
-                catch (COMException ex)
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                     capturedError = DescribeComFailure(ex);
                     return null;
@@ -168,7 +168,7 @@ namespace OutlookAI.Core.Com
                         return SnapshotBrief(_namespace!, member, null, null, includeBody: false);
                     }
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                 }
                 finally
@@ -225,7 +225,7 @@ namespace OutlookAI.Core.Com
                     }
                 }
             }
-            catch (Exception ex) when (IsComCallFailure(ex) || ex is InvalidOperationException)
+            catch (Exception ex) when (IsRefusal(ex) || ex is InvalidOperationException)
             {
                 notWhole = notWhole ?? ComConversation.FolderNotRead;
             }

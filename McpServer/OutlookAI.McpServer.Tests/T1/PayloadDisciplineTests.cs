@@ -45,9 +45,7 @@ public sealed class PayloadDisciplineTests
         Assert.Equal(10_000, MailService.FolderWalkAbsoluteCap);
 
         // The two bounds of the walk ITSELF, pinned since 2026-08-18 because the walk now
-        // reports hitting either one (gap G3) and both numbers are quoted in the advice that
-        // says so. Until then the depth guard was private, unpinned and restated as a literal
-        // "64" in a doc comment - a cap with no test is a cap whose creep nothing notices.
+        // reports hitting either one (gap G3) and both are named in the answer.
         Assert.Equal(64, OutlookComSession.FolderWalkDepthGuard);
 
         // Read body paging (soak fix D37: window served from the per-process body cache).
@@ -93,12 +91,6 @@ public sealed class PayloadDisciplineTests
         // Longest query show_search_results puts in Outlook's search box. Outlook's limit,
         // not ours; the rejection message quotes the constant rather than restating it.
         Assert.Equal(256, MailService.ShowSearchQueryCharsCap);
-
-        // The two COM locate-probe bounds. Neither said what it counted before it was named:
-        // the first is ITEMS IN A FOLDER (a subjectless hit can only be found by walking the
-        // folder), the second is TABLE ROWS READ in the GetTable fallback.
-        Assert.Equal(1000, OutlookComSession.TimeOnlyProbeMaxFolderItems);
-        Assert.Equal(500, OutlookComSession.GetTableProbeMaxRows);
 
         // How far back the check of new mail looks where the index holds nothing of a store: what is older shows in the
         // count, and the search is refused for it. Lowering it makes such a store refuse sooner after its first mail.
@@ -216,7 +208,7 @@ public sealed class PayloadDisciplineTests
         {
             // Two stores to prove grouping survives page slicing.
             string store = i <= count / 2 ? "Store A" : "Store B";
-            list.Add(new ComFolderInfo(store, $"F{i:D5}", $"F{i:D5}", i, 0, 0));
+            list.Add(new ComFolderInfo(store, $"F{i:D5}", $"F{i:D5}", i, 0));
         }
 
         return new ComFolderTree(list);

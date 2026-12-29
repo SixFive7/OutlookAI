@@ -26,8 +26,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 public sealed class SweepBudgetExpiryTests
 {
     [Theory]
-    // Inside the budget, and exactly AT it: not spent. The comparison matches
-    // DecideSweepWalk, so "budget" means one thing.
+    // Inside the budget, and exactly AT it: not spent.
     [InlineData(165_000, 0L, false)]
     [InlineData(165_000, 165_000L, false)]
     [InlineData(165_000, 165_001L, true)]

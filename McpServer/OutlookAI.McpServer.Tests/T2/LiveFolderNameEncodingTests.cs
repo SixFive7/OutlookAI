@@ -898,7 +898,7 @@ public sealed class LiveFolderNameEncodingTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
-    private static void Check(List<string> problems, FolderCase c, string shape, ProductProbe? probe, string reportedFolder)
+    private void Check(List<string> problems, FolderCase c, string shape, ProductProbe? probe, string reportedFolder)
     {
         if (probe == null || !probe.Found)
         {
@@ -911,9 +911,17 @@ public sealed class LiveFolderNameEncodingTests
             problems.Add(c.Label + ": " + shape + " hit reports folder '" + probe.HitFolder + "', expected '" + reportedFolder + "'");
         }
 
-        if (!string.Equals(probe.LocatedVia, "urlSegments", StringComparison.Ordinal))
+        if (probe.LocatedVia is not ("entryId" or "urlSegments"))
         {
-            problems.Add(c.Label + ": " + shape + " hit was located via '" + probe.LocatedVia + "', not the URL's own folder path");
+            problems.Add(c.Label + ": " + shape + " hit was located via '" + probe.LocatedVia + "', neither by its id nor by the URL's own folder path");
+        }
+
+        // A data file opens a hit by its id. Exchange does not, and the folder names in the address are the only way there.
+        Assert.True(MapiItemUrl.TryParse(c.ItemUrl, out MapiItemUrl? address));
+        int found = _fixture.VerifySession.FindMails(Hub, null, address!.FolderSegments, new ComMailMarks(c.Subject, null, null, null, null), out string? error).Count;
+        if (found != 1)
+        {
+            problems.Add(c.Label + ": " + found + " of its mail in the folder that the names in its address lead to (" + error + ")");
         }
     }
 

@@ -109,7 +109,7 @@ namespace OutlookAI.Core.Com
                     deliveredUtc = ComDateValue.FromTableValue(values.GetValue(first + values.Length - 1));
                 }
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
                 sendersAndOthersRead = false;
                 shownRecipientsRead = false;

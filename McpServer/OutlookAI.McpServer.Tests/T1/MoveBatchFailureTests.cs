@@ -133,6 +133,23 @@ public sealed class MoveBatchFailureTests
         Assert.Equal(0, moves);
     }
 
+    [Theory]
+    [InlineData(nameof(IOutlookSession.TryGetMailInfo), false)]
+    [InlineData(nameof(IOutlookSession.TryResolveOrCreateArchiveFolder), true)]
+    public void ArchivingAMail_ThatFailsBeforeTheMoveIsAskedFor_SaysThatItWasNotMoved(string failsIn, bool archiveFolderAsked)
+    {
+        foreach (Exception failure in new Exception[] { new TimeoutException("40 s"), new UnauthorizedAccessException("You do not have permission.") })
+        {
+            int moves = 0;
+            using MailService service = new MailService(Gateway(call => (moves = call) > 0, fails: (failsIn, failure)));
+
+            MoveItemView item = Assert.Single(service.ArchiveMail(new[] { Mails[0] }).Items);
+
+            Assert.Equal((false, MutationOutcome.Unchanged, 0), (item.Ok, item.Outcome, moves));
+            Assert.Equal(failure is TimeoutException ? MailService.NotMovedInTimeMessage("40 s", archiveFolderAsked) : failure.Message, item.Error);
+        }
+    }
+
     private static readonly ComArchiveFolderInfo ArchiveFolder =
         new ComArchiveFolderInfo("Work", "store-work", "folder-archive", "Archive", "Archive", "designated");
 
@@ -143,13 +160,18 @@ public sealed class MoveBatchFailureTests
     /// <summary>A service over a session whose moves ask <paramref name="onMove"/> first, with the move's number from 1.</summary>
     private static MailService Service(Func<int, bool> onMove) => new MailService(Gateway(onMove));
 
-    private static DirectGateway Gateway(Func<int, bool> onMove, int readsTakeMs = 0)
+    private static DirectGateway Gateway(Func<int, bool> onMove, int readsTakeMs = 0, (string In, Exception With)? fails = null)
     {
         int moves = 0;
         return new DirectGateway(ForwardingSession.Create(Answer, defaultsForTheRest: true));
 
         object? Answer(MethodInfo method, object?[]? args)
         {
+            if (method.Name == fails?.In)
+            {
+                throw fails.Value.With;
+            }
+
             switch (method.Name)
             {
                 case nameof(IOutlookSession.GetStoreDetails):

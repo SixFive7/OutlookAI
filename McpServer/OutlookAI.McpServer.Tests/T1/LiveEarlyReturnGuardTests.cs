@@ -736,9 +736,9 @@ public sealed class LiveEarlyReturnGuardTests
         Assert.Contains("            TimeSpan.FromSeconds(NestedListingPollSeconds),", body);
         Assert.Contains("            () => wait.Elapsed,", body);
         Assert.Contains("            Thread.Sleep);", body);
-        Assert.Single(body, l => l.Contains("FindFolderPathsByLeafName(", StringComparison.Ordinal));
+        Assert.Single(body, l => l.Contains("ListFolderPaths(", StringComparison.Ordinal));
         int wait = Array.FindIndex(body, l => l.Contains("WaitForNestedListing(", StringComparison.Ordinal));
-        int walk = Array.FindIndex(body, l => l.Contains("FindFolderPathsByLeafName(", StringComparison.Ordinal));
+        int walk = Array.FindIndex(body, l => l.Contains("ListFolderPaths(", StringComparison.Ordinal));
         int refusal = Array.FindIndex(body, l => l.Contains("NestedPaths(matches)", StringComparison.Ordinal));
         Assert.True(wait >= 0 && walk == wait + 1 && refusal > walk,
             $"expected the only tree walk inside the wait, and the wait before the refusal; found lines {wait}, {walk}, {refusal}");

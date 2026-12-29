@@ -740,7 +740,7 @@ test able to produce its input.
    an absent property can be observed rather than reasoned about from MAPI's "undefined".
 8. **Deep folder trees.** `[V]` `FolderWalkAbsoluteCap` is 10,000 and
    `OutlookComSession.FolderWalkDepthGuard` is 64. `[R]` Proving
-   `depthLimitReached` needs a temporary build with the guard lowered, because no real profile is
+   what `list_folders` says of a folder too deep to read needs a temporary build with the guard lowered, because no real profile is
    64 deep either. **A generator that can build an arbitrary tree makes the real guard testable at its
    real value**, which no lowered-guard build can do. Also needed for `list_folders` paging past 1,000
    folders and for its stable-order comparator.

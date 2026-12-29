@@ -13,7 +13,6 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// again does it, the user's own words do it at once, and the audit log says which of the two it was. The repairs here do nothing;
 /// the real ones have tests of their own.
 /// </summary>
-[Trait("TimeZone", "Machine")]
 public sealed class SearchFixFrameTests
 {
     private const string UserWords = "Repair the search whenever you need to, do not ask me";

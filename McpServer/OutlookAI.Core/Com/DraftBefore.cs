@@ -205,7 +205,7 @@ namespace OutlookAI.Core.Com
 
                 return ofKind;
             }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsRefusal(ex))
             {
                 return null;
             }

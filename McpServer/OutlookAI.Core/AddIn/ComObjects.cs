@@ -51,6 +51,124 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Whether Outlook went away under a call: it exited, or is exiting, under a live reference. The references that were
+        /// let go of when it ended are among it.
+        /// </summary>
+        public static bool IsDisconnect(Exception ex)
+        {
+            return ex is InvalidComObjectException || ex is ObjectDisposedException
+                || (ex is COMException com && IsDisconnectHResult(com.HResult));
+        }
+
+        /// <summary>Whether this is what a call into an Outlook that went away answers (<see cref="IsDisconnect"/>).</summary>
+        public static bool IsDisconnectHResult(int hresult)
+        {
+            const int RpcDisconnected = unchecked((int)0x80010108); // RPC_E_DISCONNECTED
+            const int RpcServerUnavailable = unchecked((int)0x800706BA); // HRESULT_FROM_WIN32(RPC_S_SERVER_UNAVAILABLE)
+            const int RpcCallFailed = unchecked((int)0x800706BE); // RPC_S_CALL_FAILED
+            const int RpcServerDied = unchecked((int)0x80010007); // RPC_E_SERVER_DIED
+            const int RpcServerDiedDne = unchecked((int)0x80010012); // RPC_E_SERVER_DIED_DNE
+            return hresult == RpcDisconnected
+                || hresult == RpcServerUnavailable
+                || hresult == RpcCallFailed
+                || hresult == RpcServerDied
+                || hresult == RpcServerDiedDne;
+        }
+
+        /// <summary>
+        /// Whether Outlook refused this one call and is still there: a store or a folder that does not open, a property that does
+        /// not read. Whoever reads on past it names what it passed over, or leaves it unknown. An Outlook that went away is no
+        /// refusal: it leaves whatever is being read, so that half of it is never taken for the whole, and the gateway sees it. The
+        /// dynamic binder's <see cref="MissingMemberException"/> is one too: a name the object does not have comes as another
+        /// exception, and this one when the question itself did not get through (<see cref="IsCallFailure"/>).
+        /// </summary>
+        public static bool IsRefusal(Exception ex)
+        {
+            return IsCallFailure(ex) && !IsDisconnect(ex) && ex is not MissingMemberException;
+        }
+
+        /// <summary>
+        /// Reads one value Outlook may refuse, and says whether it gave it. Every reader that passes over a failed call goes through
+        /// here, so that one field that does not read never costs the rest of a mail, and an Outlook that went away is an error and
+        /// never a mail without values (<see cref="IsRefusal"/>).
+        /// </summary>
+        public static bool TryRead<T>(Func<T> read, out T value)
+        {
+            if (read == null)
+            {
+                throw new ArgumentNullException(nameof(read));
+            }
+
+            try
+            {
+                value = read();
+                return true;
+            }
+            catch (Exception ex) when (IsRefusal(ex))
+            {
+                value = default!;
+                return false;
+            }
+        }
+
+        /// <summary>A text; null when Outlook refuses it.</summary>
+        public static string? TryGetString(Func<string?> read) => TryRead(read, out string? text) ? text : null;
+
+        /// <summary>A number, a moment or a yes or no; null when Outlook refuses it.</summary>
+        public static T? TryGetValue<T>(Func<T> read)
+            where T : struct
+        {
+            return TryRead(read, out T value) ? value : (T?)null;
+        }
+
+        /// <summary>How many there are in one of Outlook's lists, which is given back; null when it refuses the list or its count.</summary>
+        public static int? TryCount(Func<object?> list)
+        {
+            object? all = null;
+            try
+            {
+                return TryGetValue(() => (int)((dynamic)(all = list())!).Count);
+            }
+            finally
+            {
+                Release(all);
+            }
+        }
+
+        /// <summary>
+        /// A property of a store, a folder, an item or an attachment by its MAPI name. Fails as Outlook does, also for one the object
+        /// does not have (<see cref="TryRead"/>).
+        /// </summary>
+        public static object? GetProperty(object owner, string schemaName)
+        {
+            object? accessor = null;
+            try
+            {
+                accessor = ((dynamic)owner).PropertyAccessor;
+                return ((dynamic)accessor!).GetProperty(schemaName);
+            }
+            finally
+            {
+                Release(accessor);
+            }
+        }
+
+        /// <summary>Writes one, which fails as Outlook does.</summary>
+        public static void SetProperty(object owner, string schemaName, object value)
+        {
+            object? accessor = null;
+            try
+            {
+                accessor = ((dynamic)owner).PropertyAccessor;
+                ((dynamic)accessor!).SetProperty(schemaName, value);
+            }
+            finally
+            {
+                Release(accessor);
+            }
+        }
+
+        /// <summary>
         /// The pointer that identifies a COM object: its IUnknown. Two references to one object - two
         /// runtime callable wrappers, or one object reached through two interfaces - give the same pointer,
         /// which makes it the only sound COM identity test. The pointer is released before it is returned:

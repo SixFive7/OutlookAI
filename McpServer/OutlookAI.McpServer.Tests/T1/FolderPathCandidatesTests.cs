@@ -169,8 +169,6 @@ public sealed class FolderPathCandidatesTests
     [Theory]
     [InlineData("FolderNotFound", true)]
     [InlineData("NoSubjectTimeMatch", true)]
-    [InlineData("NoTimeOnlyMatch", true)]
-    [InlineData("FolderTooLargeForTimeOnlyProbe", true)]
     [InlineData("COMException 0x80040107", true)]
     [InlineData("StoreNotFound", false)]
     [InlineData("RootFolderUnavailable", false)]

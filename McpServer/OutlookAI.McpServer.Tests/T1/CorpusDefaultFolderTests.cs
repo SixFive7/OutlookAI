@@ -247,7 +247,7 @@ public sealed class CorpusDefaultFolderTests
 
         public List<object?> Released { get; } = new();
 
-        public int? ExchangeStoreType { get; set; } = SpecialFolders.OlNotExchange;
+        public int? ExchangeStoreType { get; set; } = StoreTypes.NotExchange;
 
         public static FakeStore PstWithInbox() => new()
         {

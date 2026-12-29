@@ -89,8 +89,10 @@ namespace OutlookAI.Core.Com
     public sealed class ComFolderCounts
     {
         /// <summary>Creates the list.</summary>
-        public ComFolderCounts(IReadOnlyList<ComFolderCount> folders, bool allRead, bool mailFound = false, bool timeUsedUp = false)
+        public ComFolderCounts(
+            IReadOnlyList<ComFolderCount> folders, bool allRead, bool mailFound = false, bool timeUsedUp = false, IReadOnlyList<ComNotRead>? notRead = null)
         {
+            NotRead = notRead ?? Array.Empty<ComNotRead>();
             TimeUsedUp = timeUsedUp;
             MailFound = mailFound;
             Folders = folders ?? Array.Empty<ComFolderCount>();
@@ -102,6 +104,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>False when a folder would not open, or there are more or deeper ones than are read: then nothing can be said of the whole.</summary>
         public bool AllRead { get; }
+
+        /// <summary>The folders that would not open, their paths as those of <see cref="Folders"/>; <see cref="AllRead"/> is false then.</summary>
+        public IReadOnlyList<ComNotRead> NotRead { get; }
 
         /// <summary>Whether the time it was given is what ended the count; <see cref="AllRead"/> is false then.</summary>
         public bool TimeUsedUp { get; }

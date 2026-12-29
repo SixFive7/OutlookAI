@@ -134,24 +134,8 @@ namespace OutlookAI.Core.IndexSearch
             return converted != null ? new[] { converted } : Array.Empty<string>();
         }
 
-        private static DateTime? AsUtcDateTime(object? value)
-        {
-            if (value == null || value is DBNull)
-            {
-                return null;
-            }
-
-            if (value is DateTime dt)
-            {
-                // Windows Search SQL reports datetime values in UTC; providers hand them
-                // over with Kind=Unspecified. Stamp UTC (verified live in T2).
-                return dt.Kind == DateTimeKind.Unspecified
-                    ? DateTime.SpecifyKind(dt, DateTimeKind.Utc)
-                    : dt.ToUniversalTime();
-            }
-
-            return null;
-        }
+        /// <summary>A date from a row, which Windows Search gives in UTC without saying so (<c>DBTYPE_DATE</c>); null when it gave none.</summary>
+        internal static DateTime? AsUtcDateTime(object? value) => value is DateTime moment ? DateTime.SpecifyKind(moment, DateTimeKind.Utc) : (DateTime?)null;
 
         private static long? AsInt64(object? value)
         {

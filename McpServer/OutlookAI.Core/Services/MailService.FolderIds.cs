@@ -905,10 +905,14 @@ namespace OutlookAI.Core.Services
                     + "that one path, so a search of either can include the other's mail (its scope block says so).");
             }
 
-            if (tree.WalkCapReached || tree.DepthLimitReached)
+            if (tree.WalkCapReached)
             {
-                advice.Add("The folder walk was cut short (" + (tree.WalkCapReached ? "walk cap" : "depth limit")
-                    + "), so a matching folder beyond it is not listed - narrow with store_id.");
+                advice.Add("The folder walk was cut short (walk cap), so a matching folder beyond it is not listed - narrow with store_id.");
+            }
+
+            if (tree.NotRead.Count > 0)
+            {
+                advice.Add("Outlook did not open every folder, so a matching folder can be missing here. foldersNotRead says where and why.");
             }
 
             // Question 243: a store that would not open was not walked, so a folder in it is neither found nor ruled out.
@@ -927,7 +931,7 @@ namespace OutlookAI.Core.Services
                 Total = matched.Count,
                 Truncated = matched.Count > candidates.Count,
                 WalkCapReached = tree.WalkCapReached ? true : (bool?)null,
-                DepthLimitReached = tree.DepthLimitReached ? true : (bool?)null,
+                FoldersNotRead = NotReadView.Of(tree.NotRead),
                 StoresUnopened = unopened,
                 Advice = advice.Count > 0 ? advice : null,
             };
@@ -1118,6 +1122,14 @@ namespace OutlookAI.Core.Services
                         ? "its folderId is " + existing + " - use that one."
                         : "its folderId would not read - find_folder shows it.")
                     + nothing);
+            }
+
+            if (Com.ComErrorTokens.TryRead(error, Com.ComErrorTokens.NotStarted, out string earlyFailure))
+            {
+                return new OperationOutcomeException(
+                    Com.MutationOutcome.Unchanged,
+                    "Outlook failed before the folder was made (" + earlyFailure + ")." + nothing + " Retry when Outlook is "
+                    + "responsive (see outlook_health).");
             }
 
             if (error != null && error.StartsWith("SiblingsUnreadable:", StringComparison.Ordinal))

@@ -408,14 +408,13 @@ namespace OutlookAI.Core.IndexSearch
             string sql = WsSqlBuilder.BuildNewestReceivedProbe(scope, now);
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = _client.ExecuteRows(sql, 1, commandTimeoutSeconds);
 
-            DateTime? newest = null;
-            if (rows.Count > 0 && rows[0].TryGetValue("System.Message.DateReceived", out object? value)
-                && value is DateTime dt)
+            object? newest = null;
+            if (rows.Count > 0)
             {
-                newest = dt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(dt, DateTimeKind.Utc) : dt.ToUniversalTime();
+                rows[0].TryGetValue("System.Message.DateReceived", out newest);
             }
 
-            return new IndexStalenessReport(newest, now);
+            return new IndexStalenessReport(IndexRowMapper.AsUtcDateTime(newest), now);
         }
 
         /// <summary>True when at least one indexed item exists under <paramref name="scope"/>.</summary>
@@ -677,6 +676,14 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             return urls;
+        }
+
+        /// <summary>The index's entry of the item with this address (<see cref="IndexHit.ItemUrl"/>); null when it has none.</summary>
+        public IndexHit? FindItem(string storeScope, string itemUrl, int? commandTimeoutSeconds = null)
+        {
+            // The index compares without regard to case, and the id at the end of an address is written in letters.
+            return MapRows(_client.ExecuteRows(WsSqlBuilder.BuildItemLookup(storeScope.TrimEnd('/') + "/", itemUrl), int.MaxValue, commandTimeoutSeconds))
+                .FirstOrDefault(hit => string.Equals(hit.ItemUrl, itemUrl, StringComparison.Ordinal));
         }
 
         /// <summary>Rows sampled per store root to read its store UID: enough to pass the folder rows a root lists first.</summary>
