@@ -47,6 +47,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The reason word where it cannot read mails.</summary>
         internal const string UnreadableMails = "unreadableMails";
 
+        /// <summary>The reason word where Outlook downloads the headers of mail alone.</summary>
+        internal const string HeadersOnly = "headersOnly";
+
         /// <summary>
         /// The remedy for one mailbox's verdict; null when it can answer. <paramref name="obstacle"/> is the first of its
         /// obstacles, or null when its mails were compared. <see cref="SearchVerdict.MoreInIndex"/> answers here: whether a mail
@@ -119,13 +122,13 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.OutlookNotRestarted:
                     return new SearchRemedy("outlookNotRestarted", null, LeavingOut.Never);
                 case MailboxObstacle.SyncedWithItsServer:
-                    return new SearchRemedy("syncedWithItsServer", null, LeavingOut.AtOnce);
+                    return new SearchRemedy("syncedWithItsServer", null, LeavingOut.Never);
                 case MailboxObstacle.NoMailHereYet:
                     return new SearchRemedy("noMailHereYet", null, LeavingOut.AtOnce);
                 case MailboxObstacle.NotAllHereYet:
-                    return new SearchRemedy("notAllHereYet", null, LeavingOut.AtOnce);
+                    return new SearchRemedy("notAllHereYet", null, LeavingOut.Never);
                 case MailboxObstacle.HeadersOnly:
-                    return new SearchRemedy("headersOnly", null, LeavingOut.AtOnce);
+                    return new SearchRemedy(HeadersOnly, null, LeavingOut.AtOnce);
                 case MailboxObstacle.LeftOutOfWindowsSearch:
                     return new SearchRemedy("leftOutOfWindowsSearch", null, LeavingOut.AtOnce);
                 case MailboxObstacle.SharesItsIndexStore:

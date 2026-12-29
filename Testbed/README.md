@@ -1193,7 +1193,8 @@ runner starts `guest/Serve-SearchServiceRequests.ps1`, which does it when a test
 (`T2/LiveSearchTruthMeasurementTests`, `Docs/research/q260-search-truth/`). From a frozen checkpoint only, which the
 restore at the end brings back whole, and never on the Exchange VM. It can also freeze the processes that read mails for the
 index, as a reader that hangs would stand still, end them or the service in the middle of their work, as a crash, a power cut or a shutdown
-would, and fill the disk to where Windows stops indexing.
+would, and fill the disk. The measurements take hours and run one part at a time, with `-FilterSuffix`: a run without the option
+writes a NOT RUN line for each and passes them by.
 
 **`-SearchRepairs` shows the repairs of a search at work** (2026-12-28, question 260): `T2/LiveSearchRepairTests` breaks
 the search on purpose, repairs it through `fix_search` and holds that it answers again. The option includes

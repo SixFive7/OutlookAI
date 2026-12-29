@@ -55,6 +55,7 @@ public sealed class IndexFolderCountsTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void TheFolderStatement_AsksForOneFolderByItsWholePath_AndDoublesAQuote()
     {
         string sql = WsSqlBuilder.BuildFolderRows(User + "a($1)", "/a/O'Brien");
@@ -177,6 +178,7 @@ public sealed class IndexFolderCountsTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void AFoldersRows_ComeOverInUtc_WhateverZoneThePcIsIn()
     {
         DateTime received = new(2026, 7, 1, 12, 30, 15, DateTimeKind.Unspecified);

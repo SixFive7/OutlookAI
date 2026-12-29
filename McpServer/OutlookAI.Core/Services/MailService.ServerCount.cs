@@ -90,13 +90,13 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        private static void Settle(ServerCandidate one, IReadOnlyList<ServerShortFolder> found)
+        private void Settle(ServerCandidate one, IReadOnlyList<ServerShortFolder> found)
         {
             one.Facts.OnServerOnly = found.Sum(f => f.Missing);
             one.Mailbox.OnServerOnly = found;
             one.Mailbox.StillComing = null;
             one.Mailbox.NotEstablished = null;
-            one.Mailbox.Obstacles = MailboxReadiness.ObstaclesOf(one.Facts);
+            one.Mailbox.Obstacles = ObstaclesOf(one.Mailbox, one.Facts);
         }
     }
 }

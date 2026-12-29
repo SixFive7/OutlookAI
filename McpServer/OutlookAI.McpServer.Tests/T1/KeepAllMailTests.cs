@@ -29,7 +29,7 @@ public sealed class KeepAllMailTests
         {
             Account = World.Account(Alice, "AA10", "1a2b");
             World.PutIndexed(Account.Holding(World, "Inbox", 3), "invoice one", Noon.AddDays(-2), conversation: ThreadAnswerOrRefusalTests.Talk);
-            World.Connection = new ComConnectionModes(mode, new[] { new ComAccountConnection(Alice, "AA10", mode) });
+            World.Connect(mode);
             Section = World.Profile.AddAccount(Alice, months, days);
             Service = World.Service();
             Service.ReadOfflinePeriods = name =>
@@ -165,7 +165,10 @@ public sealed class KeepAllMailTests
         Assert.Equal(("notAllHereYet", 2), (refusal.Reason, scene.World.ServersAsked));
     }
 
-    /// <summary>What is on the server alone is named with its number, and the folder most of it stands in, a folder this PC does not have among them.</summary>
+    /// <summary>
+    /// What is on the server alone is named with its number and the folder most of it stands in, a folder this PC does not have among them.
+    /// Such a search is held back once, like one of a mailbox Outlook is not connected for, and the same one again is answered.
+    /// </summary>
     [Fact]
     public void WhileItsServerHoldsMore_TheSearchSaysHowManyMailsThatAre_UntilTheyAreHere()
     {
@@ -175,21 +178,34 @@ public sealed class KeepAllMailTests
         int here = scene.Account["Inbox"].InOutlook.Count;
         scene.World.Servers[Alice] = new() { ["Inbox"] = here + 1_234, ["Older/2019"] = 20 };
 
-        SearchRefusedException refused = Refused(scene.Service);
-        Assert.Equal("notAllHereYet", refused.Refusal.Reason);
-        Assert.Contains(
-            $"Not all mail of 'alice@example.com' is on this PC yet: its server holds 1,254 mails more, most of them in 'Inbox' ({here} of {(here + 1_234):N0} are here).",
-            refused.Message, StringComparison.Ordinal);
-        Assert.Equal("cannotJudge", Assert.Single(scene.Service.CheckSearch(new SearchCheckScope()).Mailboxes!).Verdict);
+        SearchRefusedException held = Refused(scene.Service);
+        Assert.Equal(("notAllHereYet", null, null), (held.Refusal.Reason, held.Refusal.Repair, held.Refusal.LeaveOut));
+        Assert.StartsWith(
+            "Held back once, and the call is valid: Mail that is on the server and not on this PC yet is not searched: 1,254 mails of 'alice@example.com', most of them in 'Inbox'. "
+            + "Outlook fetches it by itself while it is open and connected",
+            held.Message, StringComparison.Ordinal);
 
-        // One folder that is whole by itself can be searched meanwhile.
-        scene.World.Servers[Alice] = new() { ["Inbox"] = here, ["Older/2019"] = 20 };
-        Assert.Equal(new[] { "invoice one" }, Subjects(scene.Service.Search(Request(folderId: scene.Account["Inbox"].EntryId))));
-        Assert.Contains("its server holds 20 mails more, in 'Older/2019' (0 of 20 are here).", Refused(scene.Service).Message, StringComparison.Ordinal);
+        // Some of it came in between the two calls: it is the same search all the same.
+        scene.World.Servers[Alice]["Inbox"] = here + 1_000;
+        SearchOutcome answer = scene.Service.Search(Request());
+        Assert.Equal(new[] { "invoice one" }, Subjects(answer));
+        Assert.Equal("Mail that is on the server and not on this PC yet is not searched: 1,020 mails of 'alice@example.com', most of them in 'Inbox'.", answer.NotOnThisPc);
+        Assert.Null(answer.Advice);
+
+        // outlook_health compares what is here, and says beside it what is not.
+        MailboxCheckView checkedOne = Assert.Single(scene.Service.CheckSearch(new SearchCheckScope()).Mailboxes!);
+        Assert.Equal(
+            ("complete", $"Not all mail of 'alice@example.com' is on this PC yet: its server holds 1,020 mails more, most of them in 'Inbox' ({here} of {here + 1_000:N0} are here)."),
+            (checkedOne.Verdict, checkedOne.NotEstablished));
+
+        // One folder that is whole by itself is searched without a word.
+        scene.World.Servers[Alice] = new() { ["Inbox"] = here, ["Older/2019"] = 1 };
+        Assert.Null(scene.Service.Search(Request(folderId: scene.Account["Inbox"].Id)).NotOnThisPc);
+        Assert.Contains(": 1 mail of 'alice@example.com', in 'Older/2019'.", Refused(scene.Service).Message, StringComparison.Ordinal);
 
         scene.World.Servers[Alice].Remove("Older/2019");
-        Assert.Equal(new[] { "invoice one" }, Subjects(scene.Service.Search(Request())));
-        Assert.Null(scene.StillComing());
+        answer = scene.Service.Search(Request());
+        Assert.Equal((null, null), (answer.NotOnThisPc, answer.Advice));
     }
 
     /// <summary>A server that gives no answer changes nothing, and is not asked again at every search.</summary>

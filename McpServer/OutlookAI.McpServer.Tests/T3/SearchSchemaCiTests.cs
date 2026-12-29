@@ -183,7 +183,8 @@ public sealed class SearchSchemaCiTests
         Assert.DoesNotContain("kind=document", description, StringComparison.OrdinalIgnoreCase);
 
         // Answer or refusal (question 260): what an answer rests on, that a refusal is relayed with its reason, that
-        // waiting means waiting, that a repair needs the user's yes, and what is left out and has to be said.
+        // waiting means waiting, that one held back once is called again, that a repair needs the user's yes, and what
+        // is left out or not on this PC and has to be said (275, 284).
         string[] rules =
         {
             "answers only when Windows Search holds every mail of the folders searched",
@@ -191,6 +192,9 @@ public sealed class SearchSchemaCiTests
             "Mail that came in just now is read from Outlook",
             "Otherwise it is refused and says why: relay that",
             "'Search again in N seconds'",
+            "held back once is answered when called again",
+            "except what is not on this PC",
+            "Relay notOnThisPc",
             "only after the user's yes",
             "notSearched names mailboxes the user left out: say so with the result",
             "'Not searchable'",

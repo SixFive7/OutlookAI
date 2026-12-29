@@ -186,6 +186,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Why it cannot be judged; empty when it can.</summary>
         public IReadOnlyList<MailboxObstacle> Obstacles { get; set; } = Array.Empty<MailboxObstacle>();
 
+        /// <summary>Why mail of it can be on its server alone, where it is judged by what is on this PC all the same (<see cref="MailboxReadiness.IsGap"/>).</summary>
+        internal IReadOnlyList<MailboxObstacle> Gaps { get; set; } = Array.Empty<MailboxObstacle>();
+
         /// <summary>
         /// Why not all of its folders were read (<see cref="MailboxObstacle.FoldersNotAllRead"/>), or what a mailbox Outlook does not
         /// open answered (<see cref="MailboxObstacle.NotOpened"/>); null when they were.
@@ -206,12 +209,20 @@ namespace OutlookAI.Core.SearchCheck
                 return FoldersNotReadBecause;
             }
 
-            string Number(long mails) => mails.ToString("N0", CultureInfo.InvariantCulture);
-            ServerShortFolder most = OnServerOnly.OrderByDescending(f => f.Missing).First();
-            long missing = OnServerOnly.Sum(f => f.Missing);
-            return "its server holds " + Number(missing) + (missing == 1 ? " mail" : " mails") + " more, " + (OnServerOnly.Count == 1 ? string.Empty : "most of them ")
-                + "in '" + most.Path + "' (" + Number(most.Here) + " of " + Number(most.OnServer) + " are here)";
+            ServerShortFolder most = MostOnServer;
+            return "its server holds " + Count(OnServerOnly.Sum(f => f.Missing)) + " more, " + MostlyIn + " (" + Number(most.Here) + " of " + Number(most.OnServer) + " are here)";
         }
+
+        /// <summary>How many of its mails are on the server alone, and where most of them are: "1,254 mails of 'Name', most of them in 'Inbox'".</summary>
+        internal string MailOnServerOnly => Count(OnServerOnly.Sum(f => f.Missing)) + " of '" + Name + "', " + MostlyIn;
+
+        private ServerShortFolder MostOnServer => OnServerOnly.OrderByDescending(f => f.Missing).First();
+
+        private string MostlyIn => (OnServerOnly.Count == 1 ? string.Empty : "most of them ") + "in '" + MostOnServer.Path + "'";
+
+        private static string Number(long mails) => mails.ToString("N0", CultureInfo.InvariantCulture);
+
+        private static string Count(long mails) => Number(mails) + (mails == 1 ? " mail" : " mails");
 
         /// <summary>What could not be established of it and is no obstacle; null when there is nothing to say.</summary>
         public string? NotEstablished { get; set; }

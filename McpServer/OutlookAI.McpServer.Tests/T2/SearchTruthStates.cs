@@ -225,7 +225,27 @@ internal static class SearchServiceRequests
             Thread.Sleep(100);
         }
 
-        return File.ReadAllText(stem + ".answer");
+        return WhenLetGo(stem + ".answer", TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>
+    /// The text of a file that somebody may still hold: the helper moves its answer into place, and one reading in
+    /// part A of the skipped mails met it in that moment. It is asked again until it opens, and refuses once the time is over.
+    /// </summary>
+    internal static string WhenLetGo(string path, TimeSpan patience)
+    {
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                return File.ReadAllText(path);
+            }
+            catch (IOException) when (clock.Elapsed < patience)
+            {
+                Thread.Sleep(50);
+            }
+        }
     }
 }
 
@@ -251,6 +271,9 @@ internal sealed class StateWatch
 
     /// <summary>The scopes of other stores to count too, by name.</summary>
     public Dictionary<string, string> OtherScopes { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>What the index held of those stores at the last reading: name and mails of each.</summary>
+    public string OtherCounts { get; private set; } = string.Empty;
 
     public int LastOutlook { get; private set; }
 
@@ -434,7 +457,7 @@ internal sealed class StateWatch
         try
         {
             IReadOnlyDictionary<string, int> folders = Hub(IndexAsks.MailsPerFolder(_scope));
-            string others = string.Concat(OtherScopes.Select(o => " " + o.Key + " " + IndexAsks.MailsPerFolder(o.Value).Sum(f => f.Value)));
+            string others = OtherCounts = string.Concat(OtherScopes.Select(o => " " + o.Key + " " + IndexAsks.CountedByTheIndex(o.Value).Sum(f => f.Value)));
             text = others.Length == 0 ? string.Empty : "(mails of" + others + ") ";
             ms = (int)clock.ElapsedMilliseconds;
             return folders;
