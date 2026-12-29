@@ -2315,6 +2315,13 @@ namespace OutlookAI.Core.Services
 
         /// <summary>Total size of the attachment set in bytes (present only with attachments).</summary>
         public long? AttachmentsTotalBytes { get; set; }
+
+        /// <summary>
+        /// Files Outlook refused at attach time despite passing the pre-COM checks. Never
+        /// silent: the rest of the call stands, and these names say exactly what did not
+        /// make it onto the draft.
+        /// </summary>
+        public IReadOnlyList<string>? AttachmentsFailed { get; set; }
     }
 
     /// <summary>Draft-tool outcome (v3.MD L4/D4): the draft is SAVED, never sent.</summary>
@@ -2425,12 +2432,8 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public IReadOnlyList<string>? AttachmentsNotFound { get; set; }
 
-        /// <summary>
-        /// Files Outlook refused at attach time despite passing the pre-COM checks. Never
-        /// silent: the rest of the update stands, and these names say exactly what did not
-        /// make it onto the draft.
-        /// </summary>
-        public IReadOnlyList<string>? AttachmentsFailed { get; set; }
+        /// <summary>Requested removals not done, because Outlook refused the new file of that name: the old one is still there.</summary>
+        public IReadOnlyList<string>? AttachmentsKept { get; set; }
 
         /// <summary>
         /// Present (non-zero) only when the revision LOST inline images the draft already

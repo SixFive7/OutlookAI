@@ -40,9 +40,12 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Keeps what a pass came to, for a person.</summary>
         void Record(McpClientReconcileResult result);
+
+        /// <summary>Deletes the copy of Claude Code's configuration that v3.1.0.325 kept, where it is still there (<see cref="OldClaudeConfigCopy"/>).</summary>
+        void DropOldClaudeCopy();
     }
 
-    /// <summary>The product's: all of it in the registry, under <see cref="AddInServerContract.McpClientsKeyPath"/>.</summary>
+    /// <summary>The product's: in the registry, under <see cref="AddInServerContract.McpClientsKeyPath"/>; the old copy alone is a file.</summary>
     public sealed class RegistryMcpClientStore : RegistryMcpClientStatusStore, IMcpClientStore
     {
         /// <inheritdoc/>
@@ -61,6 +64,12 @@ namespace OutlookAI.Core.AddIn
         public void Record(McpClientReconcileResult result)
         {
             McpClientRecord.Write(result);
+        }
+
+        /// <inheritdoc/>
+        public void DropOldClaudeCopy()
+        {
+            OldClaudeConfigCopy.DeleteFrom(OldClaudeConfigCopy.UserFolder);
         }
     }
 
@@ -314,7 +323,12 @@ namespace OutlookAI.Core.AddIn
                 return;
 
             foreach (RegisterAiResult result in answer.Results.Where(r => !off.Contains(r.Harness)))
-                run.Reports.Add(TakeLimitsOff(run, installDir, tool, settings, result, McpClientRegistrar.RegistrationReport(run.Pass, result, run.UtcNow())));
+            {
+                McpClientPassReport report = TakeLimitsOff(run, installDir, tool, settings, result, McpClientRegistrar.RegistrationReport(run.Pass, result, run.UtcNow()));
+                run.Reports.Add(report);
+                if (report.Client == McpClients.ClaudeCode && report.HasTheEntry)
+                    store.DropOldClaudeCopy();
+            }
 
             // RegisterAI's exit code 5: it found none of the apps it knows.
             if (answer.ExitCode == 5)

@@ -1344,9 +1344,9 @@ Three rules for the opt-in, each refused with a message that says why:
   included. Do not put it in a PowerShell profile either - nothing can detect that, and it defeats
   the point the same way.
 * **It changes nothing else.** It says a live run was intended; it makes no test read-only and
-  chooses no tests. **The maintainer's workstation is read-only for live tests, always** (AGENTS.md,
-  Mailbox Safety); since Q74 that is enforced in code by the machine's declared profile, not by this
-  variable - section 4d.
+  chooses no tests. **No live test runs on the maintainer's workstation, not even a read-only one**
+  (Q116 (a), AGENTS.md, Mailbox Safety); that is enforced in code by the machine's declared profile,
+  not by this variable - section 4d.
 
 Without the opt-in, every live collection fails at its fixture with `LIVE TEST REFUSED` and nothing
 touches Outlook. `--list-tests` still discovers everything without it, because discovery never
@@ -1450,9 +1450,9 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange [<
 Its filter is `Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox`
 (`LiveRunFilters.ExchangeTestAccount`, pinned by `T1/LiveTierInventoryTests`): the broadest the VM can
 honestly run - every live test, read and write, except those that write a signature or touch an
-account's default one (`LocalSignatures`: until it is measured whether this Office roams signatures,
-Q147 R1, decided by the maintainer 2026-11-17 - and the test-side MCP client refuses `manage_signature`
-here outright), a delegate store (which this profile has none of: they run in the second one, below), the PST guests'
+account's default one (`LocalSignatures`: this Office roams signatures wherever the testbed's
+connected-experience policies are not set, measured 2026-11-18, runbook §4.4a, and no sweep would remove
+one from the mailbox - and the test-side MCP client refuses `manage_signature` here outright), a delegate store (which this profile has none of: they run in the second one, below), the PST guests'
 generated population or their curated probe population (the test account holds neither), an identity
 account (the other mailbox is a bystander) or a data file - and never the one-off removal of the
 bystander's confirmed leftover (`ConfirmedLeftover`, Q138), which runs only when named, below. The
@@ -1845,7 +1845,9 @@ work slowed down, and every run took about twice as long. So a run starts only t
   start on the same reading. The janitor and the idle-saver are not gated: they put VMs away.
 - **A waiting run holds nothing and says so**: what it waits for, and since when, once a minute in its
   own output, and in `gate\waiting\<pid>.json`, which `Set-TestbedPause.ps1` lists. It waits up to
-  its own limit - `-QueueTimeoutMinutes`, `-LeaseWaitMinutes` - and then ends as INFRA, not tested.
+  its own limit - `-QueueTimeoutMinutes`, `-LeaseWaitMinutes`, 480 minutes each unless a caller names another -
+  and then ends as INFRA, exit 3, with `NOT TESTED: gave up its place in the line after ... minutes` as its last
+  line, the first of its `summary.txt` and, for a live run, the first of its `run.log`: no test ran, nothing is red.
   The first look at the load takes 30 s. Between looks a run sleeps until a file of the testbed's
   state changes - the switch turned off wakes every waiting run at once - or 30 s pass, and then reads
   the load from its own readings, without waiting a window out again.
@@ -1891,8 +1893,8 @@ a number.
 has to be 64-bit, because the `Search.CollatorDSO` provider needs that; whether Office does as well is
 untested.
 
-**What Microsoft Defender does on the guests has not been read.** No script here adds an exclusion for the data
-files, the index or Outlook.
+**Leave Microsoft Defender as Windows sets it up**: no exclusion, real-time scanning on, which is how the guests
+run (runbook section 8 item 6).
 
 **The original guest, `OutlookAI-TestVM`, was retired and deleted on 2026-10-03** (Q105 (a)), and the
 published measurements were taken on it (§3). What was never written down about it can no longer be

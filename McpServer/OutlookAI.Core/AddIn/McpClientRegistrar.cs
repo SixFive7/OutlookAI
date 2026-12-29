@@ -125,6 +125,16 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        /// <summary>Whether the app has this install's entry after a pass that registers, its approval as asked or not.</summary>
+        public bool HasTheEntry
+        {
+            get
+            {
+                return Outcome == McpClientOutcome.Registered || Outcome == McpClientOutcome.AlreadyRegistered
+                    || Outcome == McpClientOutcome.SettingsUpdated || Outcome == McpClientOutcome.SettingsNotSet;
+            }
+        }
+
         /// <summary>The record's word for a pass.</summary>
         public static string Word(McpClientPass pass)
         {

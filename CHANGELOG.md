@@ -625,18 +625,22 @@ published under the MIT License and stay under it.
   mails that hold exactly what was typed, a query without a number goes by the user's regional format,
   and only the system's language found every mail that names no language. A mail is cut in the language
   its HTML names or its text is written in, so no single number finds the same version number in an
-  English, a Dutch and a German mail. The forms Outlook asks for beside a word found nothing: `invoices`
+  English, a Dutch and a German mail. After an apostrophe a word begins in a German, French or Italian
+  mail and not in an English or Dutch one, so `O'Brien` takes three questions to be found in all of
+  them. The forms Outlook asks for beside a word found nothing: `invoices`
   does not find `invoice`, in English nor in Dutch. A new, moved or deleted mail took 1 to 17
   seconds to reach the index, and for nearly all of that time Windows Search said it had nothing to do,
   so its word alone proves nothing. With one of its own processes hanging, the index stood still for at
   most 6.5 minutes, so one that has not moved for 8 is stuck. When one of them crashes or hangs, a mail,
   an attachment or an attachment's words stay out of the index for good while Windows says it is done,
   and in four rounds of twelve the numbers of mails were equal all the same; a power cut, a stopped
-  service and a closed Outlook left nothing out. Asking Windows to read the mail's own address again
-  brought back 3 of 3 without administrator rights, and moving the mail 4 of 4. An index that is built
-  again is never called done in its first 22 minutes, and most mailboxes are still empty then. The
-  index's mails a folder can be counted in a tenth of a second, but not through .NET's own
-  `System.Data.OleDb`, which cannot read that answer.
+  service and a closed Outlook left nothing out. Nine that were left alone for 75 seconds did
+  not come back by themselves. Asking Windows to read the address of the mail again, without
+  administrator rights, brought back 16 of 16 mails that were missing altogether, in 1.2 to 4.0
+  seconds, and 6 of 6 that lacked an attachment or its words; moving the mail brought back 5 of 5. An
+  index that is built again is never called done in its first 22 minutes, and most mailboxes are still
+  empty then. The index's mails a folder can be counted in a tenth of a second, but not through .NET's
+  own `System.Data.OleDb`, which cannot read that answer.
   `T2/LiveSearchTruthMeasurementTests` holds the measurements, and `Invoke-LiveTierOnGuest.ps1`
   serves their requests to Windows Search with `-SearchServiceRequests`; a run without it passes them by.
 
@@ -1141,12 +1145,15 @@ published under the MIT License and stay under it.
   that waits asks Hyper-V nothing. Whether the process of a lease still lives is asked by its id,
   0.4 ms where `Get-Process` took 21 ms (238 (b)). `pwsh -File Testbed/host/Set-TestbedPause.ps1
   -On` holds every new run back until `-Off`, for when the maintainer needs the PC, for gaming for
-  example, and runs already going finish. The build runner looks at the switch and the load on every
-  turn of its queue, before it touches a build machine; the live runner before its build and on
-  every turn of its wait for a guest; the clone maker before it takes its source. A waiting run
-  holds no machine's lock or lease, keeps its place in the queue, sleeps until a file of the testbed
-  changes or 30 seconds pass, says what it waits for and since when once a minute, and is listed by
-  `Set-TestbedPause.ps1`.
+  example, and runs already going finish. A run waits up to eight hours for its turn, and one that
+  gives up says as its last line and as the first of its summary that it is not tested, gave up its
+  place in the line, and that nothing is red. Until 2026-12-28 a run for a build machine gave up
+  after two hours, and one did in the minute it had become the first in line. The build runner looks
+  at the switch and the load on every turn of its queue, before it touches a build machine; the live
+  runner before its build and on every turn of its wait for a guest; the clone maker before it takes
+  its source. A waiting run holds no machine's lock or lease, keeps its place in the queue, sleeps
+  until a file of the testbed changes or 30 seconds pass, says what it waits for and since when once
+  a minute, and is listed by `Set-TestbedPause.ps1`.
 
 - ✅ **An old test item is gone from the real mailbox on the Exchange test machine.**
   The maintainer confirmed it by its EntryID on 2026-11-18 (Q138): an item the live tests left in
@@ -2268,6 +2275,15 @@ published under the MIT License and stay under it.
   machine that can reach the server. Recovery is immediate rather than delayed: reconnecting to a
   network clears the backoff and checks shortly after, and "Check for updates" always runs straight
   away.
+
+- 📝 **The documents for developers are shorter, and what they say is held against the code again.**
+  `McpServer/README.md`, `McpServer/Docs/com-host.md`, `Docs/magic-numbers.md` and `AGENTS.md` were read from front to
+  back as somebody new to the project would, with the code beside them. What was false or gone was corrected or taken
+  out, and what stood twice stands once. The README of the mail server lost a tenth of its words, the document on the COM
+  host a sixth of its 618 lines, and the table of numbers a third of its size. Among what was false: when Outlook counts as
+  stuck, which paths of a file are refused, and which failed changes go without a line in the audit log. New in the README
+  are the rules for whoever changes the code or writes a live test, how a draft is composed, and what every block of
+  `outlook_health` says. The passages on search, setup and the AI apps are read again after the work on them has landed.
 
 - 📝 **The to-do list holds only work that is still open, in under a third of its 1,629 lines.**
   Every one of its 67 items was held against the code, the decision log and the open branches. 34 of
@@ -3492,6 +3508,20 @@ published under the MIT License and stay under it.
   same fault. The tests hold it for both tools, and for two cases that had none: a mail that moved
   while its audit line could not be written is reported as moved and the rest as not attempted.
 
+- 🐛 **A file Outlook refuses to attach is named, and never costs you the file it was to replace.**
+  Every file is checked before a draft is touched, and Outlook can still refuse one. `update_draft`
+  then removed the old file of that name all the same, so the draft had neither. The old file stays
+  now, and `attachmentsKept` names it. The four tools that make a draft left the refused file
+  unnamed: only the number of files asked for beside a shorter list of attachments gave it away.
+  They name it in `attachmentsFailed` now, as `update_draft` did, and the audit log has the number.
+  Read in the code, not seen with a person's mail; v3.1.0.325 has the same fault.
+
+- 🐛 **A refused send gives its reason also when the audit log cannot be written.**
+  `send` wrote the refusal to the audit log first, and when that line could not be written the
+  assistant got an error about the log in place of the reason: a wrong code, a draft that changed, or
+  one that was no draft any more. A refusal sends nothing, so its line may now be missing, as it could
+  already for the draft tools. A send itself still goes out only when its own line is in the log.
+
 - 🐛 **A draft tool says when its list of the draft's recipients is not complete.**
   When Outlook refuses to give one of a draft's recipients, the answer of the four tools that make a
   draft and of `update_draft` left that person out with no sign of it. It now sets
@@ -3555,6 +3585,16 @@ published under the MIT License and stay under it.
   Five values in the registry that v3.1.0.325 wrote about its registration in Claude Code, and that
   nothing reads any more, go as well. An uninstall now also takes OutlookAI's own working files: the
   texts of drafts it had handed to Outlook, and its note of the Outlooks it uses.
+
+- 🗑️ **The copy of Claude Code's settings file that v3.1.0.325 kept is deleted.**
+  That version wrote its entry into Claude Code's `.claude.json` itself, and each time it did, it kept
+  the file it replaced beside it, in your user folder, as `.claude.json.outlookai-backup`. That is a
+  full copy, so it can hold keys that were set for other programs, and it stayed for good, also after
+  an uninstall. Nothing reads it. Decided by the maintainer on 2026-12-28 (question 289 (a)): the
+  update deletes that one file as soon as OutlookAI is registered in Claude Code the new way. If that
+  does not work yet, or you switched Claude Code off in OutlookAI Settings, the copy stays until it
+  does; one that cannot be deleted is tried again at the next Outlook start. It cannot be brought
+  back, so keep a copy of your own first if you want that file.
 
 - 🐛 **Setup stops the running mail servers when your Windows user folder has an apostrophe too.**
   With an apostrophe in the path, as in `O'Brien`, the line that stops them was no valid PowerShell. An
