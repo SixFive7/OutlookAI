@@ -647,6 +647,13 @@ published under the MIT License and stay under it.
   indicators now take their wording from one place, so they cannot disagree, and both show a change
   the moment it happens, where the sidebar used to look once a second.
 
+- ✅ **Two tests hold that a saved attachment keeps the mark of a file from the internet.**
+  Windows calls it the mark of the web, and Office opens a file that has it protected, until a person
+  allows more. Nobody had looked whether a file from `save_attachment` has it. It has: measured on a
+  test machine on 2026-12-29, Outlook puts it on every file it saves for a program, from a mail of an
+  outside address, one the mailbox sent itself and a draft, and on a mail attached to another. The
+  tool keeps it, so nothing had to change.
+
 - ✅ **Every live test that changes mail in Outlook itself first asks whether it may write there.**
   The live tests write in the test mailbox alone, and one check in code refuses every other mailbox.
   Two helpers that save an open draft did not ask it, nor did one that deletes an empty test folder,

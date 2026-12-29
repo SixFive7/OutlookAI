@@ -375,6 +375,10 @@ after it makes the folder. Each gets the folder as it was asked, not the final p
 the download folder may stand on a network share, and a share is refused in what a caller asks.
 `WindowsFileNames` has the rules for names, which `attachments` and `manage_signature` share.
 
+Outlook itself marks each file as one from the internet - the stream `Zone.Identifier`, with
+`ZoneId=3` - so that Office opens it protected, and the writer leaves that mark on it. Measured on
+the unindexed guest on 2026-12-29 for a mail from outside, one the mailbox sent itself and a draft.
+
 ### The writing rules
 
 The user can edit the rules for how his mail is written, the `Preamble` section of the prompts, also
