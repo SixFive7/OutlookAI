@@ -757,13 +757,14 @@ published under the MIT License and stay under it.
   Claude Code's switch off and on, has the pane write a mail with the live pane tests' stand-in for
   Claude Code, looks at the pane at 125 and 150 % scaling and reads its error from the screen,
   uninstalls, and installs again. Five more cases follow on the restored guest: an uninstall broken
-  off halfway; the candidate on a PC that never had OutlookAI; an update that finds a file in use,
-  one that is cancelled and one that is ended by force, with an uninstall while Outlook is open; and
-  an update while Microsoft's .NET runtime is refused or its download hangs. The guest has no
-  network: a server inside it answers for GitHub and Microsoft, with GitHub's own answer for the
-  latest release and the candidate in its place, under a certificate only that guest trusts, so the
-  installed version is unchanged. Every
-  step has its checks and a picture. On 2026-12-28 v3.1.0.325 updated itself to five candidates:
+  off halfway; the candidate on a PC that never had OutlookAI; an update that finds a file in use and
+  one that a mail server run as administrator keeps out, one that is cancelled, one that is ended by
+  force and made good when the person signs in again, an Outlook opened while the files are not there,
+  and an uninstall while Outlook is open; and an update while Microsoft's .NET runtime is refused or
+  its download hangs. The guest has no network: a server inside it answers for GitHub and Microsoft,
+  with GitHub's own answer for the latest release and the candidate in its place, under a certificate
+  only that guest trusts, so the installed version is unchanged. Every step has its checks and a
+  picture. On 2026-12-28 v3.1.0.325 updated itself to five candidates:
   Outlook ended about a second after its window was closed, setup started by itself 4 to 7 seconds
   later, asked nothing and took 14 to 36 seconds, and all 43 settings values were as before. It also
   found five faults of the candidates, and the entries of those parts tell their repair: an
@@ -4024,21 +4025,30 @@ published under the MIT License and stay under it.
   Setup wrote the new files over the old ones, so an update that you cancelled, or that met a file in
   use, ended with files of two versions. It now gives the installed version's folder another name
   before it writes its first file, and that folder goes only when the new version is complete. A setup
-  that ends earlier puts it back; one that is ended by force, by a power cut for example, is made good
-  by the next setup. Windows refuses to rename the folder while a program has OutlookAI open, so setup
-  knows that before it has changed anything: an update that installs by itself then ends without a
-  message, and the next start of Outlook fetches it again; a setup you run yourself asks you to close
-  Outlook and click Retry. While setup writes, the disk holds both versions, about 18 MB each.
-  v3.1.0.325 has the same fault.
+  that ends earlier puts it back. One that is ended by force, by a power cut for example, could leave
+  an OutlookAI that Outlook cannot load, and with it nothing that would fetch the next update; so
+  setup keeps a copy of itself beside the folder while it works, and Windows runs that once, the next
+  time you sign in. An Outlook that you open in the second in which the folder is empty finds no
+  OutlookAI and switches it off for good; setup now switches it on again. While setup writes, the disk
+  holds both versions, about 18 MB each. v3.1.0.325 has the same faults.
+
+- 🐛 **An update that a program keeps from installing says which one, the second time.**
+  Windows refuses to rename OutlookAI's folder while a program has a file in it open, so setup knows
+  that before it has changed anything. An update that installs by itself then ends without a message,
+  and is tried again after the next Outlook. When that one is refused too, it says what is in the way
+  and waits for Retry or Cancel, as a setup you run yourself does at once. It can be an AI app that
+  runs as administrator: Windows does not let setup stop the mail server of such an app, and setup
+  names it. A refused update leaves its installer beside OutlookAI's folder, so the next one does not
+  download the same 48 MB again; v3.1.0.325 still does.
 
 - 🐛 **The uninstaller asks you to close Outlook first, so that every program file goes.**
   While Outlook is open Windows does not delete the add-in's files. The uninstaller took everything
   else, said that some elements could not be removed, and left them. It now looks before its first
   step, says that Outlook is open, and waits: Retry goes on once Outlook is closed, Cancel ends the
   uninstall with nothing changed. It never closes Outlook itself. An uninstall without windows
-  (`/SILENT`, `/VERYSILENT`) asks nothing; what Outlook still holds goes into a folder beside
-  OutlookAI's, and Windows deletes that the next time you sign in, without an administrator.
-  v3.1.0.325 has the same fault.
+  (`/SILENT`, `/VERYSILENT`) asks nothing; what Outlook still holds, or the mail server of an AI app
+  that runs as administrator, goes into a folder beside OutlookAI's, and Windows deletes that the next
+  time you sign in, without an administrator. v3.1.0.325 has the same fault.
 
 - 🐛 **An update no longer leaves its 48 MB installer in your temp folder.**
   Every update left the installer it had downloaded in `%TEMP%`, and another one each time Windows was
@@ -4065,14 +4075,24 @@ published under the MIT License and stay under it.
 
 - 🐛 **Setup stops the running mail servers when your Windows user folder has an apostrophe too.**
   With an apostrophe in the path, as in `O'Brien`, the line that stops them was no valid PowerShell. An
-  update then met files in use. v3.1.0.325 has the same fault. Found by reading the code.
+  update then met files in use. PowerShell takes the typographic apostrophes for the same character,
+  and with one of those the line that starts an update failed too, so none was ever installed.
+  v3.1.0.325 has the same faults. Found by reading the code.
+
+- 🐛 **Setup says for which Windows user it installs OutlookAI.**
+  OutlookAI is installed for one Windows user. Run as administrator with the password of another
+  account, setup installs it for that account, and said so nowhere: you found no OutlookAI in your
+  Outlook. The page before the Install button now names the user. v3.1.0.325 has the same fault.
 
 - 🐛 **Setup tells you that Outlook will ask whether to install OutlookAI, and what to answer.**
   The first Outlook with OutlookAI asks "Publisher cannot be verified. Are you sure you want to install
   this customization?", and the button it marks is "Don't Install". Setup's window closed without a
   word about it, so whoever pressed that button had no AI pane and nothing that said why. The page
-  before the Install button now names the question and the answer. The messages for a missing VSTO
-  Runtime, for the old certificate and for settings that cannot be kept are in plainer words too.
+  before the Install button now names the question and the answer. So does the message for a certificate
+  that setup could not add to the publishers you trust, which said only that installing it had failed:
+  Outlook then asks the same question and loads OutlookAI once you choose Install, as measured on a
+  clean test machine on 2026-12-29. The messages for a missing VSTO Runtime, for the old certificate
+  and for settings that cannot be kept are in plainer words too.
 
 - 🐛 **The update line names the version it brings and says what installs it: closing Outlook.**
   It said "v3.2.0.0 ready - installs on close", with 0 for the last part, and there is no such release;
