@@ -334,7 +334,7 @@ public sealed class SearchAnswerOrRefusalTests
     [InlineData(false)]
     public void EntriesOfMailThatIsGone_AreNoHits_AndTheFolderIsReadMailByMailOnce(bool working)
     {
-        // As measured on a real PC: 59 entries where Outlook has 3 mails, and none of the 3 missing.
+        // 59 entries where Outlook has 3 mails, and none of the 3 missing.
         SearchWorld world = OneDataFile(out Folder inbox, mails: 2);
         world.PutIndexed(inbox, "invoice that is there", Noon.AddDays(-20));
         for (int i = 0; i < 56; i++)

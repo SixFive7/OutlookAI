@@ -650,7 +650,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>STA-side: replaces a table's columns with these, in this order.</summary>
-        private static void SetTableColumns(object table, string[] names)
+        private static void SetTableColumns(object table, IReadOnlyList<string> names)
         {
             object? columns = null;
             try

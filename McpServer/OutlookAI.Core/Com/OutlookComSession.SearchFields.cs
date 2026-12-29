@@ -29,15 +29,15 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private static readonly object[] SearchFieldProperties =
         {
-            "http://schemas.microsoft.com/mapi/proptag/0x0042001F", // PR_SENT_REPRESENTING_NAME: From
+            FromNameColumn,
             "http://schemas.microsoft.com/mapi/proptag/0x0065001F", // PR_SENT_REPRESENTING_EMAIL_ADDRESS
-            "http://schemas.microsoft.com/mapi/proptag/0x5D02001F", // PR_SENT_REPRESENTING_SMTP_ADDRESS
-            "http://schemas.microsoft.com/mapi/proptag/0x0C1A001F", // PR_SENDER_NAME: Sender
+            FromAddressColumn,
+            SenderNameColumn,
             "http://schemas.microsoft.com/mapi/proptag/0x0C1F001F", // PR_SENDER_EMAIL_ADDRESS
-            "http://schemas.microsoft.com/mapi/proptag/0x5D01001F", // PR_SENDER_SMTP_ADDRESS
-            "http://schemas.microsoft.com/mapi/proptag/0x0E04001F", // PR_DISPLAY_TO: the names, with ; between them
-            "http://schemas.microsoft.com/mapi/proptag/0x0E03001F", // PR_DISPLAY_CC
-            "http://schemas.microsoft.com/mapi/proptag/0x0E02001F", // PR_DISPLAY_BCC
+            SenderAddressColumn,
+            ToColumn, // The names, with ; between them; so are the next two.
+            CcColumn,
+            BccColumn,
             CategoriesProperty,
             PlaceProperty,
             ToDoTitleProperty,
