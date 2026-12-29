@@ -113,6 +113,56 @@ public sealed class DraftReadBackTests
         Assert.Equal(new[] { "text" }, DraftReadBack.Differences(asked, new StoredDraft { PlainText = "2.\tPeer\r\n\r\n1.\tEen\r\n" }));
     }
 
+    /// <summary>
+    /// As measured on 2026-12-29, Office LTSC 2024: a plain-text draft has one space behind a list's number where a rich-text
+    /// one has a tab, and each cell of a table on a line of its own.
+    /// </summary>
+    [Fact]
+    public void AListInAPlainTextDraft_HasOneSpaceBehindItsNumber_WhichIsNoDifference()
+    {
+        const string stored = "See the page.\r\nNaam\rAantal\rPeer\r3\r1. Een\r\n2. Twee\r\n\u2022 Drie\r\n\u00A0\r\nMet vriendelijke groet,\r\nJ. Voorbeeld\r\n\r\n"
+            + "-----Original Message-----\r\nFrom: A. Sender\r\n\r\nCould you say when?";
+        DraftExpectation asked = new()
+        {
+            Text = DraftCharacters.OfHtml("<p>See <a href=\"https://www.example.com/a_b\">the page</a>.</p><table><tr><td>Naam</td><td>Aantal</td></tr>"
+                + "<tr><td>Peer</td><td>3</td></tr></table><ol><li>Een</li><li>Twee</li></ol><ul><li>Drie</li></ul>"),
+            SignatureText = "Met vriendelijke groet,\rJ. Voorbeeld",
+            Quote = "-----Original Message-----\rFrom: A. Sender\r\rCould you say when?",
+        };
+
+        Assert.Empty(DraftReadBack.Differences(asked, new StoredDraft { PlainText = stored }));
+        foreach ((string was, string became) in new[] { ("2. Twee", "2. "), ("2. Twee", "22 Twee"), ("1. Een", "Dhr. Een") })
+        {
+            Assert.Equal(
+                new[] { "text" },
+                DraftReadBack.Differences(asked, new StoredDraft { PlainText = stored.Replace(was, became, StringComparison.Ordinal) }));
+        }
+    }
+
+    /// <summary>
+    /// As measured on 2026-12-29, Office LTSC 2024: Word gives the smiley it makes of ":)" as a letter of a symbol font, and
+    /// the text Outlook stores of a rich-text draft has ":)" there.
+    /// </summary>
+    [Fact]
+    public void ASmileyInTheQuotedMail_IsNoDifference()
+    {
+        DraftExpectation asked = new()
+        {
+            Text = DraftCharacters.Of("On Monday."),
+            Quote = "_____\vFrom: A. Sender \vSubject: when\r\rCould you say when? \uF04A\rThank you.\r",
+        };
+        const string stored = "On Monday.\r\n\r\n_____\r\nFrom: A. Sender \r\nSubject: when\r\n\r\nCould you say when? :)\r\nThank you.\r\n";
+
+        Assert.Empty(DraftReadBack.Differences(asked, new StoredDraft { PlainText = stored }));
+        Assert.Equal(
+            new[] { "quoted mail" },
+            DraftReadBack.Differences(asked, new StoredDraft { PlainText = stored.Replace("when? :)", ":)", StringComparison.Ordinal) }));
+
+        // Stored as HTML it is the letter with that place in the font.
+        Assert.Empty(DraftReadBack.Differences(
+            new DraftExpectation { KeptText = "Yes. \uF04A" }, new StoredDraft { Html = "<body><p>Yes. <span style='font-family:Wingdings'>J</span></p></body>" }));
+    }
+
     /// <summary>In rich text Outlook writes an attached file's place into the text, wherever it put it.</summary>
     [Theory]
     [InlineData("On Monday.\r\n\r\nFrom: A. Sender\r\n\r\nCould you say when?\r\n << File: plan 2.pdf >> ")]
