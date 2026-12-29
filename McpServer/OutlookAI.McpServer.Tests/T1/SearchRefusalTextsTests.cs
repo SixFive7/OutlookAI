@@ -482,7 +482,7 @@ public sealed class SearchRefusalTextsTests
         {
             "not handed over by Windows",
             OutlookUnavailableException.NotConnected(new COMException("Server execution failed", unchecked((int)0x80080005))), Never,
-            OutlookNextSteps.NotAsAdministrator + " If Outlook is closed: Start Outlook, then ask again."
+            OutlookNextSteps.LookAtIt + " If Outlook is closed: Start Outlook, then ask again."
         },
     };
 

@@ -2583,12 +2583,13 @@ published under the MIT License and stay under it.
 - ⚡ **A stuck or starting Outlook is noticed at once, by asking Windows whether it responds.**
   The server asks Windows directly whether Outlook is responding - which costs nothing and cannot
   itself get stuck - before trying to use it. A stuck Outlook is reported in a fraction of a second
-  once it is two minutes old, by a search too, which refuses then; before that it counts as starting. When Windows sees nothing wrong and two requests in a row
-  still got no answer from Outlook in their time, the server answers straight away too, instead of
-  letting every request wait that long again. A search or a check for new mail that uses up the time
-  it was given does not count as such a failure: that says the mailbox is large, not that Outlook is
-  stuck. The first request half a minute later has it ask Outlook once more, so it recovers on its
-  own when Outlook responds again.
+  once it is two minutes old, by a search too, which refuses then; before that it counts as
+  starting. When Windows sees nothing wrong and two requests in a row still got no answer from
+  Outlook in their time, the server answers straight away too, instead of letting every request wait
+  that long again. A search or a check for new mail that uses up the time it was given does not
+  count as such a failure: that says the mailbox is large, not that Outlook is stuck. The first
+  request half a minute later has it ask Outlook once more, so it recovers on its own when Outlook
+  responds again.
 
 - ⚡ **A mail tool waits for Outlook by itself while Outlook starts up.**
   If Outlook is closed or still starting, a mail tool starts it, waits until it is ready and then does
@@ -2598,7 +2599,8 @@ published under the MIT License and stay under it.
   started, or hangs while it starts, the answer says why and what has to happen first, and that
   nothing was changed, for a draft, a send and each mail of a batch of moves alike. That holds also
   when Windows does not connect OutlookAI to Outlook, as when only one of the two runs as
-  administrator, and then the answer says that this is what to look at.
+  administrator, or when an Outlook that is starting waits for an answer to a window of its own. The
+  answer then says that these two are what to look at.
   While OutlookAI's setup runs, Outlook stays closed: a tool that needs it says that OutlookAI is
   being updated and to try again when setup has finished, which v3.1.0.325 said in the name of an
   internal lock. When setup begins halfway through a batch of moves, the answer still says which
