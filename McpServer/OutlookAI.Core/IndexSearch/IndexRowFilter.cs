@@ -176,9 +176,6 @@ namespace OutlookAI.Core.IndexSearch
                     // The store-discovery shape, and the only surviving kind test: it wants
                     // a row it is CERTAIN is a mail message, to read a store prefix off it.
                     return !attachment && HasEmailKind(hit.Kinds);
-                case KindFilter.AttachmentsOnly:
-                    // attachment_hits_only: every attachment row, whatever its kind.
-                    return attachment;
                 case KindFilter.MessagesAndAttachments:
                     // Everything the statement offered in the mapi namespace - but a folder's
                     // own row, which is not an item at all.
@@ -198,8 +195,7 @@ namespace OutlookAI.Core.IndexSearch
         /// SQL <c>TOP</c> to request so that post-filtering still yields
         /// <paramref name="requestedTop"/> admitted rows. Dropping the Kind predicate lets
         /// rows through that this filter then removes (file-system rows on an unscoped
-        /// statement; the shape mismatches of <see cref="KindFilter.AttachmentsOnly"/> and
-        /// <see cref="KindFilter.MailKindOnly"/>), so a bare <c>TOP n</c> could return fewer
+        /// statement; attachments under <see cref="KindFilter.MessagesOnly"/>), so a bare <c>TOP n</c> could return fewer
         /// than n admitted rows while more existed. The over-fetch is unchanged by the
         /// widening of message-row admission, which only ever removes drops: the factors
         /// were already generous relative to the measured rates (the message-level calendar

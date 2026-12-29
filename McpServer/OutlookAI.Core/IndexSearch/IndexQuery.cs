@@ -132,9 +132,6 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         MessagesOnly = 1,
 
-        /// <summary>Attachment-content entries only, any kind (probe R1 shape / attachment_hits_only).</summary>
-        AttachmentsOnly = 2,
-
         /// <summary>
         /// <c>System.Kind='email'</c>: the one narrow shape left, and no search uses it.
         /// It exists for store-scope DISCOVERY
@@ -144,7 +141,7 @@ namespace OutlookAI.Core.IndexSearch
         /// for the completeness oracle's parity mode. Narrowing a user-facing search with
         /// it is what gap B3 was.
         /// </summary>
-        MailKindOnly = 3,
+        MailKindOnly = 2,
     }
 
     /// <summary>Result ordering for an index query.</summary>

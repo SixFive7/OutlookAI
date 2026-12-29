@@ -231,8 +231,8 @@ namespace OutlookAI.Core.Services
 
             NewMailCheck? newMail = request.IndexOnly ? null : checkNewMail(scope.LeavingOut);
 
-            // An attachment is matched by the index alone, and so is everything when the caller wants the index alone.
-            bool askedAgain = request.IndexOnly || request.AttachmentHitsOnly;
+            // A caller that wants the index alone gets no second look at Outlook either.
+            bool askedAgain = request.IndexOnly;
             IndexFolderCounts? counts = null;
             OutlookSide? outlook = null;
             for (int round = 1; ; round++)

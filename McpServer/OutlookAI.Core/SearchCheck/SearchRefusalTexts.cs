@@ -186,7 +186,7 @@ namespace OutlookAI.Core.SearchCheck
             return tooMany
                 ? Refuse(
                     new SearchRefusal { Reason = TooManyToSiftReason },
-                    "the index gave more entries that match the words than one search goes through, and too many of them are not hits.",
+                    "the index gave more entries than one search goes through, and too many of them are not hits.",
                     "Ask for less: name a folder (folder_id) or a mailbox (store_id), a period (after, before), or more words.",
                     null)
                 : Refuse(

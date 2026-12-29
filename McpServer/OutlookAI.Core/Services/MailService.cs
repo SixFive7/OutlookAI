@@ -624,11 +624,9 @@ namespace OutlookAI.Core.Services
                 // meeting requests, NDRs, receipts and posts are mail a user asks about by
                 // name, and the freshness sweep beside this query has always returned them.
                 // An attachment's own row has the file's name for a subject, which no box and no agent means by it.
-                Kinds = request.AttachmentHitsOnly
-                    ? KindFilter.AttachmentsOnly
-                    : request.IncludeAttachmentHits && request.SearchIn != SearchIn.SubjectOnly
-                        ? KindFilter.MessagesAndAttachments
-                        : KindFilter.MessagesOnly,
+                Kinds = request.IncludeAttachmentHits && request.SearchIn != SearchIn.SubjectOnly
+                    ? KindFilter.MessagesAndAttachments
+                    : KindFilter.MessagesOnly,
                 Sender = sender,
                 Recipient = recipient,
                 ReceivedOnOrAfterUtc = request.AfterUtc,
@@ -1131,19 +1129,6 @@ namespace OutlookAI.Core.Services
             // come out only with every mail the index lacks, and the period is a filter on the items below.
             DateTime plannedGapStart = WidestWindow(baseGapStart, perStoreBase);
             info.GapStartUtc = plannedGapStart;
-
-            // What the sweep structurally cannot answer, decided in one pure place
-            // (FreshMerge.SweepRefusalReason, T1-pinned). D47 added the attachment-only
-            // case: the sweep never opens an attachment, so under an attachment-ONLY
-            // filter every row it could contribute is one the filter excludes - merging
-            // them was incoherent.
-            string? refusal = FreshMerge.SweepRefusalReason(request.AttachmentHitsOnly);
-            if (refusal != null)
-            {
-                info.Performed = false;
-                info.Error = refusal;
-                return check;
-            }
 
             // The sweep follows the SEARCH scope (soak fix 13): a folder-scoped search
             // sweeps exactly that folder subtree (the index tier's SCOPE= is recursive,

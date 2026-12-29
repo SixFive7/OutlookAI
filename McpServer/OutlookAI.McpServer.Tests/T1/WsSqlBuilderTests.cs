@@ -429,21 +429,6 @@ public sealed class WsSqlBuilderTests
         Assert.DoesNotContain("System.Kind='document'", sql, StringComparison.Ordinal);
     }
 
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void Build_AttachmentsOnly_EmitsNoKindPredicateUnderAScope()
-    {
-        // attachment_hits_only used to mean Kind='document', which is exactly the filter
-        // that dropped 710 of 3,100 attachment rows. It now means "every /at= row",
-        // decided by IndexRowFilter.
-        var query = BaseQuery();
-        query.Kinds = KindFilter.AttachmentsOnly;
-
-        string sql = WsSqlBuilder.Build(query);
-
-        Assert.DoesNotContain("System.Kind=", WhereClause(sql), StringComparison.Ordinal);
-    }
-
     /// <summary>
     /// Gap C2, then gap B3: no SEARCH shape narrows by kind any more, and this is the shape
     /// `search` emits when attachment hits are excluded as well as the one `thread` uses.

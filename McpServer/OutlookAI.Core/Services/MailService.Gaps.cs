@@ -71,8 +71,8 @@ namespace OutlookAI.Core.Services
         {
             return Key(
                 "search", request.Query, request.SearchIn, request.From, request.To, request.StoreId, request.FolderId, request.IncludeSubfolders,
-                request.AfterUtc?.Ticks, request.UnreadOnly, request.HasAttachments, request.IncludeAttachmentHits, request.AttachmentHitsOnly,
-                request.IndexOnly, request.OrderBySizeDescending);
+                request.AfterUtc?.Ticks, request.UnreadOnly, request.HasAttachments, request.IncludeAttachmentHits, request.IndexOnly,
+                request.OrderBySizeDescending);
         }
 
         /// <summary>The same for a conversation. A mail goes by its entry id, whichever way it was named.</summary>

@@ -3794,6 +3794,12 @@ published under the MIT License and stay under it.
   `folder_id`. A call that still passes one is refused, naming what replaced it. The two answers
   that advised narrowing a search with `store` or `folder` name the new arguments.
 
+- 🗑️ **The mail server's search loses a switch for attachments alone, which no tool offered.**
+  Only the project's tests could set it. It went through the newest 5,000 entries of a mailbox for
+  those of attachments, so where few mails have one, as in the test machine's mailbox of 160,000,
+  the search was refused. An agent finds a file by its name or by the words in it, and the live
+  tests that listed attachments now search for one by its name too.
+
 - 🗑️ **The project's mailbox console loses its commands for the July 2026 incident.**
   The maintainer closed that incident (Q170), so `OutlookAI.RemediationTools` no longer has `audit`,
   `refile`, `purge` and `dedupe`, nor the decision rules, mailbox helper and MCP client only they

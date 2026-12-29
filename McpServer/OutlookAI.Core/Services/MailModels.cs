@@ -96,12 +96,6 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public bool IncludeAttachmentHits { get; set; } = true;
 
-        /// <summary>
-        /// ONLY attachment-content entries, any type. Overrides <see cref="IncludeAttachmentHits"/>. Only the index knows the
-        /// text of an attachment, so this is refused while the index does not hold every mail by itself.
-        /// </summary>
-        public bool AttachmentHitsOnly { get; set; }
-
         /// <summary>Order results by size instead of date (big-mail discovery; index path only).</summary>
         public bool OrderBySizeDescending { get; set; }
 
