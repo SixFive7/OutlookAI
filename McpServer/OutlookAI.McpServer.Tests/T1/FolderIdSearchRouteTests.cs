@@ -72,7 +72,8 @@ public sealed class FolderIdSearchRouteTests
         }));
 
         Assert.Contains("needs Outlook", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("store_id", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("Outlook did not answer", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("outlook_health", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(index.Statements, sql => sql.Contains("ProviderItemID", StringComparison.Ordinal));
     }
 
@@ -91,7 +92,8 @@ public sealed class FolderIdSearchRouteTests
         }));
 
         Assert.Contains("no row for the folder itself", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("Outlook is not answering", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("Outlook did not answer when it was asked for it", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("outlook_health", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]
