@@ -6,8 +6,9 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The text of a report that a mail was not delivered. Outlook makes an item of its own kind of one (<c>REPORT.*</c>), and that
-/// item's <c>Body</c> is known to give other text than it holds.
+/// The text of a report that a mail was not delivered. One from an Exchange server is an item of its own kind (<c>REPORT.*</c>),
+/// whose <c>Body</c> is known to give other text than it holds. One that comes in over POP3 is an ordinary mail, measured on both
+/// kinds of guest on 2026-12-29, so each is read twice here: as it came, and with the class of a report.
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
@@ -44,7 +45,10 @@ public sealed class LiveDeliveryReportTests
             LiveOutlookTestMailer.RequestDelivery();
             foreach (WireMail report in new[] { plain, html })
             {
-                Look(report.Label, LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, report.Subject, handed).EntryId);
+                string came = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, report.Subject, handed).EntryId;
+                Look(report.Label, came);
+                _output.WriteLine(report.Label + ": its class was " + OutlookAsks.SpoilProperty(Hub, came, Marker, "0x001A001F", "REPORT.IPM.Note.NDR"));
+                Look(report.Label + " as a report", came);
             }
 
             // One that is a report by its class alone, whose text is stored as that of any mail.
@@ -69,8 +73,8 @@ public sealed class LiveDeliveryReportTests
 
         void Look(string label, string entryId)
         {
-            // Class, PR_BODY as Unicode and as bytes in a code page, PR_REPORT_TEXT, the code page, and what else can hold the text.
-            foreach (string tag in new[] { "0x001A001F", "0x1000001F", "0x1000001E", "0x1001001F", "0x3FDE0003", "0x1013001F", "0x10130102", "0x10090102" })
+            // Its class, the form its text is stored in, the code page, and the text itself, which Outlook gives to nobody by its tag.
+            foreach (string tag in new[] { "0x001A001F", "0x10160003", "0x3FDE0003", "0x1000001F" })
             {
                 _output.WriteLine($"{label}: {tag} {Short(OutlookAsks.Property(Hub, entryId, tag))}");
             }
