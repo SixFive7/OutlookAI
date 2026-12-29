@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
 
 namespace OutlookAI.Core.Services
 {
@@ -190,6 +191,37 @@ namespace OutlookAI.Core.Services
         public static long TotalBytes(IReadOnlyList<DraftAttachmentFile> files)
         {
             return files == null ? 0 : files.Sum(f => f.SizeBytes);
+        }
+
+        /// <summary>
+        /// <paramref name="attachments"/> with, for each of the <paramref name="files"/> this call put in, the size of that
+        /// file. A draft opened again from the mailbox gives every attachment some 3,700 bytes more, for what Outlook stores
+        /// with it (LTSC 2024, 2026-12-29: 3,650 to 3,754), and that is not what was attached nor what the recipient gets.
+        /// The files of a call come last, so each is looked for from the end; one the draft does not hold changes nothing.
+        /// </summary>
+        internal static IReadOnlyList<ComAttachmentInfo> WithFileSizes(
+            IReadOnlyList<ComAttachmentInfo> attachments, IReadOnlyList<DraftAttachmentFile> files)
+        {
+            if (files.Count == 0)
+            {
+                return attachments;
+            }
+
+            List<ComAttachmentInfo> sized = attachments.ToList();
+            HashSet<int> done = new HashSet<int>();
+            foreach (DraftAttachmentFile file in files.Reverse())
+            {
+                int at = sized.FindLastIndex(a =>
+                    !done.Contains(a.Index) && string.Equals(a.FileName, file.FileName, StringComparison.OrdinalIgnoreCase));
+                if (at >= 0)
+                {
+                    ComAttachmentInfo found = sized[at];
+                    _ = done.Add(found.Index);
+                    sized[at] = new ComAttachmentInfo(found.Index, found.FileName, file.SizeBytes, found.DisplayName);
+                }
+            }
+
+            return sized;
         }
 
         /// <summary>Why Outlook cannot be given this file, as words that follow its path; null when it can.</summary>

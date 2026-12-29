@@ -1254,9 +1254,10 @@ namespace OutlookAI.Core.AddIn
         {
             string tail = html == null && hasBoundary ? "\r\r" : "\r";
             DraftWritePlan plan = DraftWritePlan.Create(objects, 0, regionEnd, text ?? string.Empty, '\v', tail);
-            if ((plan.LacksRoomAbove || (html != null && plan.TextGap == 1)) && MakeRoomAbove(document, ref objects))
+            int room = MakeRoomForText(document, ref objects, plan, plan.LacksRoomAbove || (html != null && plan.TextGap == 1));
+            if (room > 0)
             {
-                plan = DraftWritePlan.Create(objects, 0, regionEnd + 1, text ?? string.Empty, '\v', tail);
+                plan = DraftWritePlan.Create(objects, 0, regionEnd + room, text ?? string.Empty, '\v', tail);
             }
 
             // Back to front, so that a stretch not yet written keeps its place. A draft that ends with a table right at the
@@ -1281,14 +1282,36 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Puts an empty paragraph above the first of <paramref name="objects"/>, a table the region starts with, where a
-        /// position before the table would be in its first cell. Splitting a table before its first row does that at the top of
-        /// a mail, and nothing where a paragraph stands above the table: that one is ended a second time. False when Word
-        /// would not, and the text then goes below the table, which the write reports (<see cref="DraftWritePlan.OutOfOrder"/>).
+        /// Makes the empty paragraphs that <paramref name="plan"/> needs for text above a table: one between two tables that
+        /// stand right below each other, and with <paramref name="above"/> one above the table the region starts with. Returns
+        /// how many there are now; for the one at the start 0 when Word would not, and the text then goes below that table,
+        /// which the write reports (<see cref="DraftWritePlan.OutOfOrder"/>).
         /// </summary>
-        internal static bool MakeRoomAbove(object document, ref IReadOnlyList<DraftObject> objects)
+        internal static int MakeRoomForText(object document, ref IReadOnlyList<DraftObject> objects, DraftWritePlan plan, bool above)
         {
-            int at = objects[0].Start;
+            int made = 0;
+            for (int i = objects.Count - 1; i > 0; i--)
+            {
+                if (objects[i].Kind == DraftObjectKind.Table && objects[i - 1].Kind == DraftObjectKind.Table
+                    && plan.Gaps[i].Start == plan.Gaps[i].End && plan.Gaps[i].Text.Length > 0)
+                {
+                    made += MakeRoomAbove(document, ref objects, i)
+                        ? 1
+                        : throw new DraftWriteException("Outlook could not make room between two tables");
+                }
+            }
+
+            return above && MakeRoomAbove(document, ref objects, 0) ? made + 1 : made;
+        }
+
+        /// <summary>
+        /// Puts an empty paragraph above the table at <paramref name="index"/> of <paramref name="objects"/>, where a position
+        /// before it would be in its first cell. Splitting a table before its first row does that at the top of a mail, and
+        /// nothing where a paragraph stands above the table: that one is ended a second time. False when Word would not.
+        /// </summary>
+        private static bool MakeRoomAbove(object document, ref IReadOnlyList<DraftObject> objects, int index)
+        {
+            int at = objects[index].Start;
             int end = GetDocumentEnd(document);
             object? range = null;
             object? tables = null;
@@ -1302,7 +1325,7 @@ namespace OutlookAI.Core.AddIn
                 }
                 else
                 {
-                    range = ((dynamic)document).Range(at, objects[0].End);
+                    range = ((dynamic)document).Range(at, objects[index].End);
                     tables = ((dynamic)range!).Tables;
                     table = ((dynamic)tables!)[1];
                     parted = ((dynamic)table!).Split(1);
@@ -1328,10 +1351,10 @@ namespace OutlookAI.Core.AddIn
 
             if (grown != 1 || !IsParagraphMark(document, at))
             {
-                throw new DraftWriteException("Outlook could not make room above the table at the top");
+                throw new DraftWriteException("Outlook could not make room above a table");
             }
 
-            objects = objects.Select(o => o.MovedBy(1)).ToList();
+            objects = objects.Select((o, i) => i < index ? o : o.MovedBy(1)).ToList();
             return true;
         }
 

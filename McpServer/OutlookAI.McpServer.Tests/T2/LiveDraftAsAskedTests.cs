@@ -409,10 +409,10 @@ public sealed class LiveDraftAsAskedTests
 
             SendOutcome preview = Service.Send(open);
             Assert.StartsWith(typed, preview.Body, StringComparison.Ordinal);
-            Assert.Contains(MailService.UserChangedTheDraft, preview.Warning, StringComparison.Ordinal);
+            Assert.Contains(MailService.WindowHeldChanges, preview.Warning, StringComparison.Ordinal);
             SendOutcome again = Service.Send(open);
             Assert.Equal(preview.ConfirmToken, again.ConfirmToken);
-            Assert.DoesNotContain(MailService.UserChangedTheDraft, again.Warning, StringComparison.Ordinal);
+            Assert.DoesNotContain(MailService.WindowHeldChanges, again.Warning, StringComparison.Ordinal);
 
             _ = Service.DiscardDraft(open);
             for (int i = 0; i < 30 && LiveOutlookTestMailer.ReadOpenDraft(Hub, open, _fixture.RunMarker) != null; i++)

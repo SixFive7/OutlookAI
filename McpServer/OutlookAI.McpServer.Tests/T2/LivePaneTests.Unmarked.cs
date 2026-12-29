@@ -78,7 +78,9 @@ public sealed partial class LivePaneTests
                 }),
                 "no open window shows the draft");
             string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id);
-            Assert.Contains("Typed.", html, StringComparison.Ordinal);
+
+            // Without its full stop: Word can put a spelling mark between the two (<span class=SpellE>Typed</span>.).
+            Assert.Contains("Typed", html, StringComparison.Ordinal);
             Assert.Equal(wordKeepsIt, Regex.IsMatch(html, "divRplyFwdMsg|gmail_quote|type=\"?cite"));
             Assert.Equal(wordKeepsIt, StoredBody.OfHtml(html).QuotedByAnotherProgram);
         }

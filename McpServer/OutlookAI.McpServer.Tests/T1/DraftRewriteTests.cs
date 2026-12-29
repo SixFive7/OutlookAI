@@ -219,14 +219,25 @@ public sealed class DraftRewriteTests
     public void WhatTheAnswerLeft_KeepsItsParagraphAndItsFields(string draft, string answer, string expected) =>
         Assert.Equal(expected, After(draft, answer));
 
-    /// <summary>An item the answer emptied beside a table or a picture goes with its bullet, and an empty line above a table stays.</summary>
+    /// <summary>
+    /// An item the answer emptied beside a table or a picture goes with its bullet, and an empty line above a table stays. A new
+    /// one goes there too, when nothing else above the table changed: until 2026-12-29 it went into the table's first cell.
+    /// </summary>
     [Theory]
+    [InlineData("Dear all,|{T a;b}Bye|", "Dear all,\n\n[[table:1]]\nBye", "Dear all,\n\na;b;;Bye\nName\n\n")]
+    [InlineData("Dear all,|{T a;b}Bye|", "Dear all,\n\n\n[[table:1]]\nBye now", "Dear all,\n\n\na;b;;Bye now\nName\n\n")]
+    [InlineData("Dear all,||{T a;b}Bye|", "Dear all,\n[[table:1]]\nBye", "Dear all,\na;b;;Bye\nName\n\n")]
+    [InlineData("Dear all,|{T a}|{T b}Bye|", "Dear all,\n[[table:1]]\n\n\n[[table:2]]\nBye", "Dear all,\na;;\n\nb;;Bye\nName\n\n")]
+    [InlineData("Up|{T a}{T b}Bye|", "Up\n[[table:1]]\nBetween\n[[table:2]]\nBye", "Up\na;;Between\nb;;Bye\nName\n\n")]
+    [InlineData("Up|{T a}{T b}Bye|", "Up\n[[table:1]]\n\n[[table:2]]\nBye", "Up\na;;\nb;;Bye\nName\n\n")]
+    [InlineData("{T a}{T b}Bye|", "Top\n[[table:1]]\nBetween\n[[table:2]]\nBye", "Top\na;;Between\nb;;Bye\nName\n\n")]
     [InlineData("Up|{T a}{o1}milk|", "Up\n[[table:1]]\n- ", "Up\na;;\nName\n\n")]
     [InlineData("x|{P}|{o1}milk|", "x\n[[picture:1]]\n- ", "x\n/\nName\n\n")]
     [InlineData("x|{P}|{o1}milk|", "x\n[[picture:1]]", "x\n/\nName\n\n")]
     [InlineData("Dear all,||{T a;b}Bye|", "Hello all,\n\n[[table:1]]\nBye", "Hello all,\n\na;b;;Bye\nName\n\n")]
     [InlineData("Dear all,|{T a}|{T b}Bye|", "Hello,\n[[table:1]]\n\n[[table:2]]\nBye", "Hello,\na;;\nb;;Bye\nName\n\n")]
     [InlineData("Up|{T a}{T b}Bye|", "Up now\n[[table:1]]\n[[table:2]]\nBye", "Up now\na;;b;;Bye\nName\n\n")]
+    [InlineData("Up|{T a}{T b}Bye|", "All new", "All new\na;;b;;\nName\n\n")]
     public void BesideATableOrAPicture_ThereAreTheEmptyLinesTheAnswerHas_AndNoMore(string draft, string answer, string expected) =>
         Assert.Equal(expected, After(draft, answer));
 

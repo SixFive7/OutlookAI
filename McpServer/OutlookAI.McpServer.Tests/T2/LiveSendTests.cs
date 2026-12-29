@@ -307,19 +307,19 @@ public sealed class LiveSendTests
             DraftOutcome draft = NewDraft(subject, "Text of the draft " + Marker, display: true);
             shownEntryId = draft.EntryId;
             Assert.NotNull(LiveDraftChecks.PollForInspector(_fixture.VerifySession, draft.EntryId, present: true, TimeSpan.FromSeconds(30)));
-            Assert.DoesNotContain("had changed this draft", Service.Send(draft.EntryId).Warning ?? string.Empty, StringComparison.Ordinal);
+            Assert.DoesNotContain(MailService.WindowHeldChanges, Service.Send(draft.EntryId).Warning ?? string.Empty, StringComparison.Ordinal);
 
             InTheWindow(draft.EntryId, "First correction. ");
             SendOutcome preview = Service.Send(draft.EntryId);
             _output.WriteLine("preview: " + preview.Warning);
             Assert.Equal("confirmation_required", preview.Status);
             Assert.StartsWith("First correction. ", preview.Body, StringComparison.Ordinal);
-            Assert.Contains(MailService.UserChangedTheDraft, preview.Warning, StringComparison.Ordinal);
+            Assert.Contains(MailService.WindowHeldChanges, preview.Warning, StringComparison.Ordinal);
 
             // Nothing changed since, so the code stays the same, and nothing is said of a change again.
             SendOutcome again = Service.Send(draft.EntryId);
             Assert.Equal(preview.ConfirmToken, again.ConfirmToken);
-            Assert.DoesNotContain(MailService.UserChangedTheDraft, again.Warning, StringComparison.Ordinal);
+            Assert.DoesNotContain(MailService.WindowHeldChanges, again.Warning, StringComparison.Ordinal);
 
             // Changed after the preview: the old code is not for this text.
             InTheWindow(draft.EntryId, "Second correction. ");

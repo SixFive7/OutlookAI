@@ -110,8 +110,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Whether <paramref name="inWindow"/>, the mail of the window that shows <paramref name="stored"/>, holds something that
-        /// is not saved. Outlook says so of what a person does there. What a program wrote in the window's text it does not count
-        /// as a change (<see cref="DraftEdit"/>), so the two are compared as well. An Outlook that does not say counts as yes.
+        /// is not saved. Outlook says so of what a person does there, and of what a program writes in the text of a window on the
+        /// screen (LTSC 2024, 2026-12-29); of one that is not it does not (<see cref="DraftEdit"/>), so the two are compared as
+        /// well. That finds nothing where Outlook gives the window's text for both. An Outlook that does not say counts as yes.
         /// </summary>
         internal static bool HoldsUnsaved(object stored, object inWindow)
         {
