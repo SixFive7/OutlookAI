@@ -19,7 +19,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <item>Inverting the argument at BOTH call sites -
 /// <c>AddSortRefusal(tally.SortRefused, !sortRefused)</c> - builds clean and leaves the whole
 /// suite green. The call sites are inside <c>SweepFoldersNewerThan</c> and
-/// <c>SweepFolderTree</c>, whose walks are <c>dynamic</c> COM against live Outlook folders, so no
+/// <c>SweepScopedFolderById</c>, whose walks are <c>dynamic</c> COM against live Outlook folders, so no
 /// mailbox-free test can enter them.</item>
 /// </list>
 /// <para>
@@ -49,7 +49,7 @@ public sealed class SweepSortWiringTests
     /// calling <c>AddSortRefusal</c> at all is the same defect as one that negates it, and a
     /// discovery-based list would simply stop looking at it.
     /// </summary>
-    private static readonly string[] SweepWalks = { "SweepFoldersNewerThan", "SweepFolderTree" };
+    private static readonly string[] SweepWalks = { "SweepFoldersNewerThan", "SweepScopedFolderById" };
 
     // ------------------------------------------------------------- the sort-refusal join
 

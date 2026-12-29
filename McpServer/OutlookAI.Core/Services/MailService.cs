@@ -71,7 +71,7 @@ namespace OutlookAI.Core.Services
             if (!folderScoped)
             {
                 // The flag is meaningless without a folder: the default set is shallow by
-                // construction (SweepFolder, not SweepFolderTree), so include_subfolders
+                // construction (SweepFolder, not SweepScopedFolderById), so include_subfolders
                 // cannot widen it and must not be allowed to imply that it did.
                 return SweepScopeDefaultFolders;
             }
@@ -1158,7 +1158,7 @@ namespace OutlookAI.Core.Services
             SweptStore? onlyStore = request.ScopeStoreName == null ? null : new SweptStore(request.ScopeStoreEntryId ?? string.Empty);
 
             // The default folder set is shallow by construction (SweepFolder, not
-            // SweepFolderTree), so only a folder-scoped sweep can honor the flag.
+            // SweepScopedFolderById), so only a folder-scoped sweep can honor the flag.
             bool oneFolder = request.ScopeFolderEntryId != null;
             bool sweepRecursive = oneFolder && request.IncludeSubfolders;
 
