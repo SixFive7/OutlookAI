@@ -719,7 +719,9 @@ published under the MIT License and stay under it.
   come and what the folder counts show meanwhile, here and on the server, then puts the old period
   back and removes its mails. Without a restart nothing came in two minutes. After it all twelve
   were there after 155 seconds in one run, and none of them after 45 minutes in the next, with
-  Outlook connected; the searches said meanwhile how many mails they did not cover.
+  Outlook connected; the searches said meanwhile how many mails they did not cover. So when nothing
+  comes by itself the test does what a refused search tells the user to do, one step at a time, and
+  writes down after each whether Outlook had brought the folder up to date at all.
 
 - ✅ **Two live tests check what only a real Outlook shows: a replaced attachment, a stopped sweep.**
   `update_draft` promises that attaching a file and naming one of the same name in

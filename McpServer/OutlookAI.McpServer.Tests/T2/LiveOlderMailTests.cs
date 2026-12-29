@@ -122,25 +122,48 @@ public sealed class LiveOlderMailTests
             // Beside the count, because a search waits inside for what comes by itself.
             Task meanwhile = Task.Run(() => Using(NoSilentAnswerWhileMailIsMissing));
             int last = -1;
-            bool came = Until(TimeSpan.FromMinutes(45), () =>
-            {
-                int here = InboxOf(Hub);
-                if (here != last)
-                {
-                    Say(Seconds(since) + " s after the restart: " + Counts(server));
-                    last = here;
-                }
+            bool came = false;
 
-                return here == Mails;
-            });
-            Say(came
-                ? "all " + Mails + " older mails are listed " + Seconds(since) + " s after the restart"
-                : InboxOf(Hub) + " of " + Mails + " older mails are listed 45 minutes after the restart");
-            await meanwhile.WaitAsync(TimeSpan.FromMinutes(10));
+            // By itself first: on 2026-12-29 it was all here after 155 s in one run, and none of it after 45 minutes in the next. Then what a refused search
+            // tells the user to do, one step at a time, so that the output says which of them brings it.
+            foreach ((string way, Func<string> take, int minutes) in new (string, Func<string>, int)[]
+            {
+                ("by itself", () => "nothing is done", 15),
+                ("after its folder is shown", () => OutlookAsks.ShowInbox(Hub, update: false), 5),
+                ("after Update Folder", () => OutlookAsks.ShowInbox(Hub, update: true), 10),
+                ("after one more restart", () =>
+                {
+                    Restart();
+                    return "Outlook was restarted";
+                }, 10),
+            })
+            {
+                IReadOnlyDictionary<uint, DateTime> stood = Synchronised(server);
+                Say(Seconds(since) + " s after the restart, " + way + ": " + take());
+                came = Until(TimeSpan.FromMinutes(minutes), () =>
+                {
+                    int here = InboxOf(Hub);
+                    if (here != last)
+                    {
+                        Say(Seconds(since) + " s after the restart: " + Counts(server));
+                        last = here;
+                    }
+
+                    return here == Mails;
+                });
+                Say(Seconds(since) + " s after the restart, " + way + ": " + (came ? "all" : InboxOf(Hub) + " of") + " " + Mails + " older mails are listed");
+                SayWhetherItSynchronised(way, stood, Synchronised(server));
+                await meanwhile.WaitAsync(TimeSpan.FromMinutes(10));
+                if (came)
+                {
+                    break;
+                }
+            }
+
             if (!came)
             {
-                // The product says that Outlook fetches it by itself and that this can take hours, so this is a result and no fault.
-                Say("NOT SHOWN: that the older mail comes back. It did not within the 45 minutes given.");
+                // The product says that this can take hours, so this is a result and no fault.
+                Say("NOT SHOWN: that the older mail comes back. It did not within the time given, whatever was done.");
                 return;
             }
 
@@ -185,10 +208,11 @@ public sealed class LiveOlderMailTests
         Say(seen == 0 ? "NOT SHOWN: a search while older mail was still on the server alone. It was here before the first one." : seen + " search(es) while older mail was on the server alone");
     }
 
-    /// <summary>How many hits there are in each folder, by what they are and what found them.</summary>
+    /// <summary>How many hits there are in each folder, by what they are and what found them, and which mails gave more than one; a mail here has one attachment at most.</summary>
     private static string ByPlace(SearchOutcome answer) => string.Join(", ", answer.Hits
         .GroupBy(h => (h.IsAttachmentHit ? "attachment" : h.ItemClass ?? "mail") + " in " + h.Folder + " from " + h.Source + (h.ReceivedUtc < DateTime.UtcNow.AddDays(-5) ? ", older" : string.Empty))
-        .Select(g => g.Count() + " " + g.Key));
+        .Select(g => g.Count() + " " + g.Key + string.Concat(g.GroupBy(h => h.Subject?[(h.Subject.LastIndexOf(' ') + 1)..]).Where(m => m.Count() > 1)
+            .Select(m => ", " + m.Key + " " + m.Count() + " times"))));
 
     /// <summary>Whether it was refused, or its answer says that mail is on the server alone or may be.</summary>
     private bool SaysMailIsMissing(AskedSearch asked) => asked.Refused != null || asked.Answer!.NotOnThisPc != null
@@ -262,6 +286,33 @@ public sealed class LiveOlderMailTests
     private IReadOnlyList<(string Label, string Id)> Listed(string entry) => OutlookAsks.Marked(entry, 6, _fixture.RunMarker);
 
     private int InboxOf(string entry) => Listed(entry).Count;
+
+    /// <summary>The times kept with the Inbox in this PC's copy, so that "nothing came" can be told apart from "the folder was not brought up to date".</summary>
+    private IReadOnlyDictionary<uint, DateTime> Synchronised(ServerMails server)
+    {
+        Say("Outlook's status bar: " + OutlookAsks.StatusBar());
+        try
+        {
+            (IReadOnlyDictionary<uint, DateTime> times, int? items) = MapiMailbox.Use(
+                server.Mailbox.Profile, server.Mailbox.StoreId, onServer: false, forWriting: false, m => m.FolderState(OutlookAsks.InboxName(Hub)));
+            Say("the Inbox's copy on this PC holds " + items + " items");
+            return times;
+        }
+        catch (InvalidOperationException ex)
+        {
+            // What this adds to the measurement is worth less than the measurement.
+            Say("the times of the Inbox's copy on this PC could not be read: " + ex.GetBaseException().Message);
+            return new Dictionary<uint, DateTime>();
+        }
+    }
+
+    private void SayWhetherItSynchronised(string way, IReadOnlyDictionary<uint, DateTime> before, IReadOnlyDictionary<uint, DateTime> after)
+    {
+        string[] moved = after.Where(t => !before.TryGetValue(t.Key, out DateTime stood) || stood != t.Value)
+            .Select(t => "0x" + t.Key.ToString("X8", CultureInfo.InvariantCulture) + " to " + t.Value.ToString("HH:mm:ss", CultureInfo.InvariantCulture)).ToArray();
+        Say(way + ", of the " + after.Count + " times kept with the Inbox " + (moved.Length == 0 ? "none moved" : "these moved: " + string.Join(", ", moved)) + ". It is "
+            + DateTime.UtcNow.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " UTC");
+    }
 
     private string Counts(ServerMails server) =>
         InboxOf(Hub) + " of the older mails here and " + server.Older() + " on the server; the folders' own counts add up to " + OutlookAsks.FolderCounts(Hub).Values.Sum()
