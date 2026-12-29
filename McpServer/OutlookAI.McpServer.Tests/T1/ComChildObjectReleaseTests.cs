@@ -40,6 +40,7 @@ public sealed class ComChildObjectReleaseTests
         Path.Combine("OutlookAI.Core", "Com", "ComposeSurface.cs"),
         Path.Combine("OutlookAI.Core", "Com", "SpecialFolders.cs"),
         Path.Combine("OutlookAI.McpServer.Tests", "T2", "LiveOutlookTestMailer.cs"),
+        Path.Combine("OutlookAI.McpServer.Tests", "T2", "LiveOutlookTestMailer.Contacts.cs"),
     };
 
     [Theory]

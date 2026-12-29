@@ -149,15 +149,26 @@ namespace OutlookAI.Core.Com
             return ((dynamic)_namespace!).GetStoreFromID(storeEntryId);
         }
 
-        /// <summary>What <see cref="CountFolders"/> asks of a folder, in one call: its name, its number of items, whether it has folders below it, its id, and what it is for.</summary>
-        private static readonly object[] FolderCountProperties =
+        /// <summary>
+        /// What the walks that count and find folders ask of one, in one call: its name, its number of items, whether it has folders
+        /// below it, its id, what it is for, whether Outlook hides it, and its type.
+        /// </summary>
+        private static readonly object[] FolderFactProperties =
         {
             "http://schemas.microsoft.com/mapi/proptag/0x3001001F", // PR_DISPLAY_NAME_W
             "http://schemas.microsoft.com/mapi/proptag/0x36020003", // PR_CONTENT_COUNT
             "http://schemas.microsoft.com/mapi/proptag/0x360A000B", // PR_SUBFOLDERS
             "http://schemas.microsoft.com/mapi/proptag/0x0FFF0102", // PR_ENTRYID
             "http://schemas.microsoft.com/mapi/proptag/0x3613001F", // PR_CONTAINER_CLASS_W
+            "http://schemas.microsoft.com/mapi/proptag/0x10F4000B", // PR_ATTR_HIDDEN
+            "http://schemas.microsoft.com/mapi/proptag/0x36010003", // PR_FOLDER_TYPE
         };
+
+        /// <summary><c>PR_FOLDER_TYPE</c> of a search folder (<c>FOLDER_SEARCH</c>).</summary>
+        private const int SearchFolderType = 2;
+
+        /// <summary>The container class of a contacts folder.</summary>
+        private static readonly string[] ContactFolders = { "IPF.Contact" };
 
         /// <summary>The container classes of Outlook's folders for something else than mail.</summary>
         private static readonly string[] OtherFolders = { "IPF.Appointment", "IPF.Contact", "IPF.Task", "IPF.StickyNote", "IPF.Journal" };
@@ -471,9 +482,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: <see cref="FolderCountProperties"/> of one folder. A property the folder does not have comes back as
+        /// STA-side: <see cref="FolderFactProperties"/> of one folder. A property the folder does not have comes back as
         /// an error number in its place: no count is then an unknown count, and an unknown "has folders" is a yes, so
-        /// that nothing below it is missed.
+        /// that nothing below it is missed. A folder without the hidden flag is not hidden.
         /// </summary>
         private static FolderFacts ReadFolderFacts(object folder)
         {
@@ -481,7 +492,7 @@ namespace OutlookAI.Core.Com
             try
             {
                 accessor = ((dynamic)folder).PropertyAccessor;
-                Array values = (Array)((dynamic)accessor!).GetProperties(FolderCountProperties);
+                Array values = (Array)((dynamic)accessor!).GetProperties(FolderFactProperties);
                 int first = values.GetLowerBound(0);
                 string name = values.GetValue(first) as string ?? (string)((dynamic)folder).Name;
                 return new FolderFacts(
@@ -489,7 +500,9 @@ namespace OutlookAI.Core.Com
                     values.GetValue(first + 1) is int items && items >= 0 ? items : (long?)null,
                     !(values.GetValue(first + 2) is bool hasFolders) || hasFolders,
                     IdText(values.GetValue(first + 3)) ?? TryReadFolderEntryId(folder),
-                    IsMailFolderClass(values.GetValue(first + 4) as string));
+                    values.GetValue(first + 4) as string,
+                    values.GetValue(first + 5) is bool hidden && hidden,
+                    values.GetValue(first + 6) is int type && type == SearchFolderType);
             }
             finally
             {
@@ -509,12 +522,15 @@ namespace OutlookAI.Core.Com
             return bytes == null || bytes.Length == 0 ? null : Hex.Upper(bytes);
         }
 
-        /// <summary>One folder's answer to <see cref="FolderCountProperties"/>.</summary>
+        /// <summary>One folder's answer to <see cref="FolderFactProperties"/>.</summary>
         private sealed class FolderFacts
         {
-            internal FolderFacts(string name, long? items, bool hasFolders, string? entryId, bool isMailFolder)
+            internal FolderFacts(string name, long? items, bool hasFolders, string? entryId, string? containerClass, bool hidden, bool isSearchFolder)
             {
-                IsMailFolder = isMailFolder;
+                IsMailFolder = IsMailFolderClass(containerClass);
+                IsContactsFolder = !isSearchFolder && IsOneOf(ContactFolders, containerClass);
+                Hidden = hidden;
+                IsSearchFolder = isSearchFolder;
                 Name = name;
                 Items = items;
                 HasFolders = hasFolders;
@@ -530,6 +546,13 @@ namespace OutlookAI.Core.Com
             internal string? EntryId { get; }
 
             internal bool IsMailFolder { get; }
+
+            /// <summary>Whether it holds contacts of its own; a search folder shows those of other folders.</summary>
+            internal bool IsContactsFolder { get; }
+
+            internal bool Hidden { get; }
+
+            internal bool IsSearchFolder { get; }
         }
 
         /// <inheritdoc />
@@ -548,51 +571,84 @@ namespace OutlookAI.Core.Com
 
             return _runner.Run(() =>
             {
+                (List<ComFolderRow> rows, int? next) = _folderTable.Read(
+                    _namespace!, folderEntryId, storeEntryId, FolderRowColumns, skipRows, FolderRowsOf, EncodedRowByteCeiling);
+                return new ComFolderRows(rows, next.HasValue);
+            });
+        }
+
+        // STA-side only.
+        private readonly FolderTable _folderTable = new FolderTable();
+
+        /// <summary>
+        /// STA-side: the table of one folder, read in pages of about a second each (<see cref="FolderReading{T}"/>). It stays open
+        /// where a page stopped, for the call that goes on there, until its last row was read, a page failed, or another folder is asked
+        /// for.
+        /// </summary>
+        internal sealed class FolderTable
+        {
+            private object? _reading;
+            private string? _about;
+            private object? _folder;
+            private object? _table;
+
+            /// <summary>
+            /// One page, from row <paramref name="skipRows"/> on. It ends with the folder, after its second, or where the answer
+            /// comes near the largest one the Outlook helper may send. Throws when no folder has the id.
+            /// </summary>
+            /// <param name="rowsOf">A block of the table, rows by columns, as rows; it may leave rows out.</param>
+            /// <param name="bytesOf">The most bytes a row takes in the answer.</param>
+            /// <returns>The rows, and what the next page passes over: null when this page is the last one.</returns>
+            internal (List<T> Rows, int? NextSkipRows) Read<T>(
+                object session, string folderEntryId, string? storeEntryId, string[] columns, int skipRows, Func<Array, List<T>> rowsOf, Func<T, long> bytesOf)
+            {
                 Stopwatch clock = Stopwatch.StartNew();
                 string about = folderEntryId + "/" + storeEntryId;
                 bool more = false;
                 try
                 {
-                    if (_reading == null || _readingAbout != about || !_reading.GoesOnAt(skipRows))
+                    if (!(_reading is FolderReading<T> reading) || _about != about || !reading.GoesOnAt(skipRows))
                     {
-                        EndReading();
-                        _readFolder = OpenFolderByEntryId(_namespace!, folderEntryId, storeEntryId)
+                        Close();
+                        _folder = OpenFolderByEntryId(session, folderEntryId, storeEntryId)
                             ?? throw new InvalidOperationException("Outlook opens no folder with this id.");
-                        _readTable = ((dynamic)_readFolder).GetTable();
-                        dynamic t = _readTable!;
-                        SetTableColumns(_readTable!, FolderRowColumns);
-                        _readingAbout = about;
-                        _reading = new FolderReading(() => (bool)t.EndOfTable, rows => FolderRowsOf(ReadTableRows(t, rows)));
+                        _table = ((dynamic)_folder).GetTable();
+                        dynamic t = _table!;
+                        SetTableColumns(_table!, columns);
+                        _about = about;
+                        reading = new FolderReading<T>(
+                            () => (bool)t.EndOfTable,
+                            most =>
+                            {
+                                Array block = ReadTableRows(t, most);
+                                return (block.GetLength(0), rowsOf(block));
+                            },
+                            FolderReading.ValuesAtOnce / columns.Length);
+                        _reading = reading;
                     }
 
-                    ComFolderRows page = _reading.Step(skipRows, SweepBodyBytesBudget, EncodedRowByteCeiling, () => clock.ElapsedMilliseconds);
-                    more = page.More;
+                    (List<T> Rows, int? NextSkipRows) page = reading.Step(skipRows, SweepBodyBytesBudget, bytesOf, () => clock.ElapsedMilliseconds);
+                    more = page.NextSkipRows.HasValue;
                     return page;
                 }
                 finally
                 {
                     if (!more)
                     {
-                        EndReading();
+                        Close();
                     }
                 }
-            });
-        }
+            }
 
-        // STA-side: the folder whose table ReadFolderRows stopped in, for the call that goes on there.
-        private FolderReading? _reading;
-        private string? _readingAbout;
-        private object? _readFolder;
-        private object? _readTable;
-
-        /// <summary>STA-side: lets go of the table a reading stopped in.</summary>
-        private void EndReading()
-        {
-            _reading = null;
-            Release(_readTable);
-            Release(_readFolder);
-            _readTable = null;
-            _readFolder = null;
+            /// <summary>Lets go of the table a page stopped in.</summary>
+            internal void Close()
+            {
+                _reading = null;
+                Release(_table);
+                Release(_folder);
+                _table = null;
+                _folder = null;
+            }
         }
 
         /// <summary>

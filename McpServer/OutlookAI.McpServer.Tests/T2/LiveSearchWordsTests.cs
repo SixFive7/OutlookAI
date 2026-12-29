@@ -16,8 +16,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// box answered for the same shape of query (<c>Docs/research/q260-search-truth/</c>), so no mail comes and goes with
 /// the index.
 /// <para>
-/// Writes: one self-mail on the hub, with the run's tag and marker, taken back by the tested helpers. Logging is this
-/// test's own words and counts only (S4).
+/// Writes: one self-mail on the hub, and two mails handed to the guest's own sink for it, each with the run's tag and marker and
+/// taken back by the tested helpers. Logging is this test's own words and counts only (S4).
 /// </para>
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
@@ -57,8 +57,9 @@ public sealed class LiveSearchWordsTests
         ("zebra-finch", true), ("zebrafinch", true), ("finch", true), ("\"zebra finch\"", true), ("\"zebra-finch\"", true),
         ("part_number", true), ("part_num", true), ("number", true), ("factuur-2026", true),
 
-        // An apostrophe is inside a word: no word begins after it. The curly one, as Word writes it, is found with the straight one as well.
-        ("O'Brien", true), ("OBrien", true), ("O\u2019Brien", true), ("Brien", false),
+        // An apostrophe is inside a word in this English mail: no word begins after it. The curly one, as Word writes it, is found
+        // with the straight one as well.
+        ("O'Brien", true), ("OBrien", true), ("O\u2019Brien", true), ("Brien", false), ("\"O Brien\"", false),
         ("O'Hara", true), ("O\u2019Hara", true), ("OHara", false), ("Hara", false),
 
         // The beginning of a word, and no other form of it: a mail with "invoice" is not found by "invoices", in Outlook's box neither.
@@ -74,6 +75,19 @@ public sealed class LiveSearchWordsTests
 
         // What it is filed under, and the title of its flag.
         (Category, true), ("heliotr", true), ("snowgoose", true), ("\"snowgoose errand\"", true),
+    };
+
+    /// <summary>Those of the table the index alone can answer: what they find goes by the mail's language, which Outlook does not tell.</summary>
+    private static readonly string[] OnlyTheIndexCanSay = { "OBrien", "Brien", "\"O Brien\"", "Hara" };
+
+    /// <summary>
+    /// What is asked of a French mail with <c>l'école</c> and an English one with <c>O'Brien</c>, each naming its language, and which
+    /// of the two the index finds by it (question 260, QA).
+    /// </summary>
+    private static readonly (string Query, string Found)[] BehindAnApostrophe =
+    {
+        ("\u00E9cole", "french"), ("\"\u00E9cole\"", "french"), ("l'\u00E9cole", "french"), ("l\u2019\u00E9cole", "french"),
+        ("Brien", ""), ("\"O Brien\"", ""), ("O'Brien", "english"), ("O\u2019Brien", "english"), ("OBrien", "english"),
     };
 
     private readonly LiveMoveArchiveFixture _fixture;
@@ -123,10 +137,10 @@ public sealed class LiveSearchWordsTests
 
             foreach ((string query, bool expected) in Table)
             {
-                bool inOutlook = FreshMerge.MatchesWords(item, SearchWords.Parse(Marker + " " + query, "query"), SearchIn.Everywhere);
+                bool? inOutlook = FreshMerge.MatchesWords(item, SearchWords.Parse(Marker + " " + query, "query"), SearchIn.Everywhere);
                 (int mails, int attachments) = InTheIndex(query, subject);
-                bool agrees = inOutlook == expected && mails > 0 == expected;
-                string line = $"{(agrees ? "ok  " : "DIFF")} {query}: expected={expected} outlook={inOutlook} index={mails} mail(s) + {attachments} attachment(s)";
+                bool agrees = inOutlook == (OnlyTheIndexCanSay.Contains(query) ? null : (bool?)expected) && mails > 0 == expected;
+                string line = $"{(agrees ? "ok  " : "DIFF")} {query}: expected={expected} outlook={Said(inOutlook)} index={mails} mail(s) + {attachments} attachment(s)";
                 _output.WriteLine(line);
                 if (!agrees)
                 {
@@ -174,6 +188,96 @@ public sealed class LiveSearchWordsTests
         _fixture.AssertHubClean(_output.WriteLine);
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
+
+    /// <summary>
+    /// Whether a word begins behind an apostrophe goes by the language of the mail. A search asked the moment the mails come in answers
+    /// what the index says once it holds them, and not what the check of new mail would guess: it waits for that where it cannot say.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "PstStore")]
+    [Trait("Requires", "Transport")]
+    public void AWordBehindAnApostrophe_IsFoundAsTheIndexHasIt_AtOnceAndLater()
+    {
+        Dictionary<string, WireMail> mails = new(StringComparer.Ordinal)
+        {
+            ["french"] = InLanguage("french", "fr", "Demain matin nous partons de l'\u00E9cole avec toute la classe."),
+            ["english"] = InLanguage("english", "en", "This morning Mr O'Brien called about the meeting."),
+        };
+        List<string?> entryIds = new();
+        List<string> problems = new();
+        try
+        {
+            Assert.NotNull(_fixture.Settings.MailSink);
+            DateTime sentUtc = DateTime.UtcNow;
+            SinkInjector.Submit(_fixture.Settings.MailSink, Hub, Marker, mails.Values.ToList());
+            LiveOutlookTestMailer.RequestDelivery();
+            entryIds.AddRange(mails.Values.Select(mail => LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, mail.Subject, sentUtc).EntryId));
+
+            AskBoth("at once", indexOnly: false);
+            ComSweepResult sweep = _fixture.VerifySession.SweepFoldersNewerThan(
+                sentUtc.AddMinutes(-2), perFolderCap: 100, includeBodies: true, onlyStore: new(LiveIds.StoreIdOf(_fixture.VerifySession, Hub)));
+            foreach ((string label, string query) in new[] { ("french", "\u00E9cole"), ("french", "lecole"), ("english", "Brien"), ("english", "OBrien") })
+            {
+                ComMailBrief item = sweep.Items.First(mail => mail.Subject == mails[label].Subject && mail.FolderKind == "inbox");
+                bool? said = FreshMerge.MatchesWords(item, SearchWords.Parse(query, "query"), SearchIn.Everywhere);
+                _output.WriteLine($"{query} of the {label} mail as Outlook gives it: {Said(said)}");
+                if (said != null)
+                {
+                    problems.Add($"the check of new mail says {Said(said)} of {query} in the {label} mail, and only the index can say");
+                }
+            }
+
+            Stopwatch waited = Stopwatch.StartNew();
+            while (Find("classe", indexOnly: true) != "french" || Find("meeting", indexOnly: true) != "english")
+            {
+                Assert.True(waited.Elapsed.TotalSeconds < IndexWaitSeconds, $"after {IndexWaitSeconds} s the index does not hold both mails of this test");
+                Thread.Sleep(TimeSpan.FromSeconds(IndexPollSeconds));
+            }
+
+            AskBoth("in the index", indexOnly: true);
+            AskBoth("later", indexOnly: false);
+
+            // Not measured before: whether a French mail is found by the word written without its apostrophe.
+            _output.WriteLine($"lecole in the index: [{Find("lecole", indexOnly: true)}]");
+        }
+        finally
+        {
+            _fixture.CleanUpHub(entryIds);
+        }
+
+        _fixture.AssertHubClean(_output.WriteLine);
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+
+        WireMail InLanguage(string label, string language, string text) => new(label, _fixture.TaggedSubject("searchwords " + label))
+        {
+            Html = "<html lang=\"" + language + "\"><head></head><body><p>" + text + "</p></body></html>",
+        };
+
+        string Find(string query, bool indexOnly)
+        {
+            HashSet<string?> subjects = Service.SearchWhenReady(Request(query, indexOnly)).Hits.Select(hit => hit.Subject).ToHashSet();
+            return string.Join(" ", mails.Where(mail => subjects.Contains(mail.Value.Subject)).Select(mail => mail.Key));
+        }
+
+        void AskBoth(string when, bool indexOnly)
+        {
+            foreach ((string query, string expected) in BehindAnApostrophe)
+            {
+                Stopwatch clock = Stopwatch.StartNew();
+                string found = Find(query, indexOnly);
+                string line = $"{(found == expected ? "ok  " : "DIFF")} {when}, {query}: expected=[{expected}] found=[{found}] in {clock.Elapsed.TotalSeconds:F1} s";
+                _output.WriteLine(line);
+                if (found != expected)
+                {
+                    problems.Add(line);
+                }
+            }
+        }
+    }
+
+    /// <summary>What the check of new mail says of a mail, for the output.</summary>
+    private static string Said(bool? matches) => matches?.ToString() ?? "only the index can say";
 
     /// <summary>
     /// What the check of new mail reads beside the subject and the text. Until it was asserted here nothing had shown that
@@ -290,12 +394,12 @@ public sealed class LiveSearchWordsTests
     private void Filter(ComMailBrief item, string subject, string text, bool expected, List<string> problems, bool from)
     {
         SearchWords words = SearchWords.Parse(text, from ? "from" : "to")!;
-        bool inOutlook = from ? FreshMerge.MatchesSender(item, words) : FreshMerge.MatchesRecipient(item, words);
+        bool? inOutlook = from ? FreshMerge.MatchesSender(item, words) : FreshMerge.MatchesRecipient(item, words);
         SearchRequest request = Request(string.Empty, indexOnly: true);
         request.From = from ? text : null;
         request.To = from ? null : text;
         bool inIndex = Service.SearchWhenReady(request).Hits.Any(hit => hit.Subject == subject);
-        string line = $"{(from ? "from" : "to")} filter, {(expected ? "the hub" : "somebody else")}: expected={expected} outlook={inOutlook} index={inIndex}";
+        string line = $"{(from ? "from" : "to")} filter, {(expected ? "the hub" : "somebody else")}: expected={expected} outlook={Said(inOutlook)} index={inIndex}";
         _output.WriteLine(line);
         if (inOutlook != expected || inIndex != expected)
         {

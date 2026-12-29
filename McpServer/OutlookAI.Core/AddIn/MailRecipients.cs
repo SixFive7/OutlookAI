@@ -55,22 +55,10 @@ namespace OutlookAI.Core.AddIn
                     try
                     {
                         recipient = collection[i];
-                        dynamic r = (dynamic)recipient!;
-                        int type = 1;
-                        try
-                        {
-                            type = (int)r.Type;
-                        }
-                        catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-                        {
-                        }
-
-                        string kind = type == 2 ? "cc" : type == 3 ? "bcc" : "to";
-                        string? name = TryGetString(() => (string?)r.Name);
-                        string? address = AddressOf(recipient!, out bool known);
+                        ComRecipientInfo read = ReadOne(recipient!, out bool known);
                         addressesKnown &= known;
-                        recipients.Add(new ComRecipientInfo(kind, name, address));
-                        if (name == null && address == null)
+                        recipients.Add(read);
+                        if (read.Name == null && read.Address == null)
                         {
                             unread++;
                         }
@@ -98,6 +86,28 @@ namespace OutlookAI.Core.AddIn
             }
 
             return recipients;
+        }
+
+        /// <summary>One recipient, which is also what Outlook gives for a member of a contact group; a name or an address that does not read is null.</summary>
+        internal static ComRecipientInfo ReadOne(object recipient) => ReadOne(recipient, out _);
+
+        /// <param name="addressKnown">Whether its address is the one a person knows, or none at all.</param>
+        private static ComRecipientInfo ReadOne(object recipient, out bool addressKnown)
+        {
+            dynamic r = recipient;
+            int type = 1;
+            try
+            {
+                type = (int)r.Type;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+            }
+
+            string kind = type == 2 ? "cc" : type == 3 ? "bcc" : "to";
+            string? name = TryGetString(() => (string?)r.Name);
+            string? address = AddressOf(recipient, out addressKnown);
+            return new ComRecipientInfo(kind, name, address);
         }
 
         /// <summary>

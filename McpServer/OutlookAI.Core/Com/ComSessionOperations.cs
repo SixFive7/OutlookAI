@@ -70,6 +70,10 @@ namespace OutlookAI.Core.Com
             nameof(IOutlookSession.CountFoldersOnServer),
             nameof(IOutlookSession.ReadFolderRows),
             nameof(IOutlookSession.ReadDrafts),
+            nameof(IOutlookSession.ListContactFolders),
+            nameof(IOutlookSession.TryDescribeContactFolder),
+            nameof(IOutlookSession.ReadContactRows),
+            nameof(IOutlookSession.TryReadContact),
         };
 
         /// <summary>
@@ -106,6 +110,10 @@ namespace OutlookAI.Core.Com
         /// Outlook window, and displaying an item can mark it read. A duplicated window is
         /// only an annoyance, but it is still an effect, and the rule is easier to keep
         /// right than a list of exceptions to it.</description></item>
+        /// <item><description><see cref="IOutlookSession.TryCreateContact"/>, <see cref="IOutlookSession.TryRestoreContact"/>
+        /// - a re-run leaves a second contact; <see cref="IOutlookSession.TryChangeContact"/>,
+        /// <see cref="IOutlookSession.TryMoveContact"/> - a re-run is refused as changed since, over a change that did
+        /// happen; <see cref="IOutlookSession.TryCopyContact"/> - it writes files.</description></item>
         /// </list>
         /// </summary>
         private static readonly HashSet<string> MutatingNames = new HashSet<string>(StringComparer.Ordinal)
@@ -123,6 +131,11 @@ namespace OutlookAI.Core.Com
             nameof(IOutlookSession.TryUpdateDraft),
             nameof(IOutlookSession.TryDiscardDraft),
             nameof(IOutlookSession.TrySendDraft),
+            nameof(IOutlookSession.TryCopyContact),
+            nameof(IOutlookSession.TryCreateContact),
+            nameof(IOutlookSession.TryChangeContact),
+            nameof(IOutlookSession.TryMoveContact),
+            nameof(IOutlookSession.TryRestoreContact),
         };
 
         /// <summary>The read-only half of the contract, for the T1 completeness guard.</summary>

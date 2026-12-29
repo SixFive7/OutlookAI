@@ -924,6 +924,7 @@ public sealed class WsSqlBuilderTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void BuildNewestReceivedProbe_ShapesWithAndWithoutScope()
     {
         DateTime now = new(2026, 12, 29, 4, 5, 6, DateTimeKind.Utc);

@@ -1284,7 +1284,8 @@ namespace OutlookAI.Core.Com
             OutlookComSession.Release(comObject);
         }
 
-        private static PropertyRead ReadProperty(object owner, string schemaName)
+        /// <summary>One property of a store, a folder or an item, by its MAPI name.</summary>
+        internal static PropertyRead ReadProperty(object owner, string schemaName)
         {
             object? accessor = null;
             try

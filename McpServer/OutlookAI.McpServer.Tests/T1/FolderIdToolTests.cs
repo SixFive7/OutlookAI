@@ -331,8 +331,9 @@ public sealed class FolderIdToolTests
     [Theory]
     [InlineData("TargetIsDeletedItems", "unchanged", "Deleted Items")]
     [InlineData("TargetIsOutbox", "unchanged", "Outbox")]
-    [InlineData("TargetNotAMailFolder", "unchanged", "not a mail folder")]
+    [InlineData("TargetNotAMailFolder", "unchanged", "neither mail nor contacts")]
     [InlineData(SpecialFolderGuards.TargetPathUnreadable, "unchanged", "Outlook did not give every folder above it - and folders are not made in the bin. Nothing was created.")]
+    [InlineData("HiddenFolder", "unchanged", "keeps for itself")]
     [InlineData("ParentFolderNotFound", "unchanged", "find_folder")]
     [InlineData("CreateFailed:COMException 0x80004005", "unchanged", "no folder of that name is there")]
     [InlineData("SiblingsUnreadable:the number of its folders: COMException 0x80040115", "unchanged", "could not all be read")]
@@ -428,7 +429,11 @@ public sealed class FolderIdToolTests
         (object? created, _, string? none) = OutlookComSession.AddChildFolder(ordinary, "Projects");
         Assert.Null(none);
         Assert.Equal("Projects", Assert.IsType<FakeChildFolder>(created).Name);
-        Assert.Equal(1, ordinary.AddCalls);
+        Assert.Equal((1, OutlookComSession.OlFolderMailType), (ordinary.AddCalls, ordinary.AddedType));
+
+        // Under a contacts folder it is one for contacts.
+        Assert.Null(OutlookComSession.AddChildFolder(ordinary, "Clients", OutlookComSession.OlFolderContactsType).Error);
+        Assert.Equal((2, 10), (ordinary.AddCalls, ordinary.AddedType));
     }
 
     /// <summary>
@@ -457,6 +462,8 @@ public sealed class FolderIdToolTests
 
         public int AddCalls { get; private set; }
 
+        public int AddedType { get; private set; }
+
         public int Count => CountFails || (CountFailsAfterAdd && AddCalls > 0)
             ? throw new System.Runtime.InteropServices.COMException("The operation failed.", unchecked((int)0x80040115))
             : _children.Count;
@@ -468,6 +475,7 @@ public sealed class FolderIdToolTests
         public object Add(string name, int type)
         {
             AddCalls++;
+            AddedType = type;
             if (AddFails)
             {
                 if (AddCreatesAnyway != null)

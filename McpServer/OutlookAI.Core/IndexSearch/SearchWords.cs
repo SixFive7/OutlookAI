@@ -157,33 +157,82 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Whether a mail read through Outlook holds every word: <paramref name="fields"/> are the texts of the
-        /// fields searched, each made with <see cref="Fold"/>. Pure.
+        /// fields searched, each made with <see cref="Fold"/>. Null is that only the index can say (<see cref="InEitherReading"/>). Pure.
         /// </summary>
-        public bool MatchedBy(IReadOnlyList<string> fields)
+        public bool? MatchedBy(IReadOnlyList<string> fields)
         {
             if (fields == null)
             {
                 throw new ArgumentNullException(nameof(fields));
             }
 
-            IReadOnlyList<string> texts = WithWordsJoined(fields);
-            return Words.All(word => word.MatchedBy(texts));
+            return InEitherReading(fields, apostropheCuts =>
+            {
+                IReadOnlyList<string> texts = WithWordsJoined(fields, apostropheCuts);
+                return word => word.MatchedBy(texts, apostropheCuts);
+            });
         }
 
         /// <summary>
         /// Whether the people of a mail read through Outlook hold every word, as <c>from</c> and <c>to</c> ask: their
-        /// <paramref name="names"/> and <paramref name="addresses"/>, each made with <see cref="Fold"/>. Pure.
+        /// <paramref name="names"/> and <paramref name="addresses"/>, each made with <see cref="Fold"/>. Null as in <see cref="MatchedBy"/>. Pure.
         /// </summary>
-        public bool MatchedByPeople(IReadOnlyList<string> names, IReadOnlyList<string> addresses)
+        public bool? MatchedByPeople(IReadOnlyList<string> names, IReadOnlyList<string> addresses)
         {
-            IReadOnlyList<string> nameTexts = WithWordsJoined(names ?? throw new ArgumentNullException(nameof(names)));
-            IReadOnlyList<string> all = nameTexts.Concat(WithWordsJoined(addresses ?? throw new ArgumentNullException(nameof(addresses)))).ToList();
-            return Words.All(word => word.MatchedByPeople(nameTexts, all));
+            if (names == null)
+            {
+                throw new ArgumentNullException(nameof(names));
+            }
+
+            if (addresses == null)
+            {
+                throw new ArgumentNullException(nameof(addresses));
+            }
+
+            return InEitherReading(names.Concat(addresses), apostropheCuts =>
+            {
+                IReadOnlyList<string> nameTexts = WithWordsJoined(names, apostropheCuts);
+                IReadOnlyList<string> all = nameTexts.Concat(WithWordsJoined(addresses, apostropheCuts)).ToList();
+                return word => word.MatchedByPeople(nameTexts, all, apostropheCuts);
+            });
         }
 
-        private static IReadOnlyList<string> WithWordsJoined(IReadOnlyList<string> fields)
+        /// <summary>
+        /// Whether the <paramref name="fields"/> hold every word, or null when that goes by the language Windows takes the mail to be in,
+        /// which Outlook does not tell. In a German, French or Italian mail an apostrophe between two letters, straight or curly, ends a
+        /// word and begins another: <c>école</c> finds <c>l'école</c>. In an English or a Dutch one, or one that names no language, it is
+        /// inside the word: <c>école</c> does not find it, nor <c>"O'Brien"</c> in quotes <c>O'Brien's</c>, and <c>OBrien</c> finds
+        /// <c>O'Brien</c> (question 260, Q8 and QA). That last was not asked of the others and follows from the lists: English asks for
+        /// both forms and did not find <c>O'Brien</c> there. So a mail is read both ways, with <paramref name="reading"/>, and where
+        /// they differ the index has to say.
+        /// </summary>
+        private bool? InEitherReading(IEnumerable<string> fields, Func<bool, Func<SearchWord, bool>> reading)
         {
-            return fields.Concat(fields.Select(field => JoinWords(field, LeftOut)).Where((joined, i) => joined.Length != fields[i].Length)).ToList();
+            Func<SearchWord, bool> inside = reading(false);
+            Func<SearchWord, bool> cut = fields.Any(field => field.IndexOfAny(Apostrophes) >= 0) ? reading(true) : inside;
+            bool? every = true;
+            foreach (SearchWord word in Words)
+            {
+                bool found = inside(word);
+                bool foundWhenCut = ReferenceEquals(cut, inside) ? found : cut(word);
+                if (!found && !foundWhenCut)
+                {
+                    return false;
+                }
+
+                if (found != foundWhenCut)
+                {
+                    every = null;
+                }
+            }
+
+            return every;
+        }
+
+        private static IReadOnlyList<string> WithWordsJoined(IReadOnlyList<string> fields, bool apostropheCuts)
+        {
+            char[] marks = apostropheCuts ? Hyphens : LeftOut;
+            return fields.Concat(fields.Select(field => JoinWords(field, marks)).Where((joined, i) => joined.Length != fields[i].Length)).ToList();
         }
 
         /// <summary>
@@ -301,16 +350,19 @@ namespace OutlookAI.Core.IndexSearch
             }
         }
 
-        /// <summary>
-        /// The marks Windows leaves out of a word: the hyphen as typed, the one that shows only at the end of a line, the
-        /// printer's, the one that does not break, and the apostrophe as typed. It files <c>zebra-finch</c> under <c>zebra</c>,
-        /// <c>finch</c> and <c>zebrafinch</c>, and <c>O'Brien</c> under itself and <c>OBrien</c>, but not under <c>Brien</c>.
-        /// </summary>
-        internal static readonly char[] LeftOut = { '-', '\u00AD', '\u2010', '\u2011', '\'' };
+        /// <summary>The hyphen as typed, the one that shows only at the end of a line, the printer's, and the one that does not break.</summary>
+        private static readonly char[] Hyphens = { '-', '\u00AD', '\u2010', '\u2011' };
 
         /// <summary>
-        /// The apostrophe as typed, and the curly one Word writes. A name with the curly one stands in the index under itself
-        /// alone, so a word with either is looked for with both.
+        /// The marks Windows leaves out of a word: the hyphens, and the apostrophe as typed. It files <c>zebra-finch</c> under
+        /// <c>zebra</c>, <c>finch</c> and <c>zebrafinch</c>, and <c>O'Brien</c> under itself and <c>OBrien</c>, or in a German, French or
+        /// Italian mail under <c>O</c> and <c>Brien</c> (<see cref="InEitherReading"/>).
+        /// </summary>
+        internal static readonly char[] LeftOut = Hyphens.Append('\'').ToArray();
+
+        /// <summary>
+        /// The apostrophe as typed, and the curly one Word writes. In a mail that is not German, French or Italian a name with the
+        /// curly one stands in the index under itself alone, so a word with either is looked for with both.
         /// </summary>
         internal static readonly char[] Apostrophes = { '\'', '\u2019' };
 
@@ -482,21 +534,23 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Whether one of the <paramref name="fields"/> holds this phrase, or whether the fields together hold every
-        /// piece of this word. The fields are folded (<see cref="SearchWords.Fold"/>). Pure.
+        /// piece of this word. The fields are folded (<see cref="SearchWords.Fold"/>). <paramref name="apostropheCuts"/> is
+        /// whether a word ends at an apostrophe between two letters and another begins after it. Pure.
         /// </summary>
-        internal bool MatchedBy(IReadOnlyList<string> fields)
+        internal bool MatchedBy(IReadOnlyList<string> fields, bool apostropheCuts)
         {
-            return _runs.All(run => fields.Any(run.StandsIn)) || (_joined != null && _joined.MatchedBy(Joined(fields)));
+            return _runs.All(run => fields.Any(field => run.StandsIn(field, apostropheCuts)))
+                || (_joined != null && _joined.MatchedBy(Joined(fields), apostropheCuts));
         }
 
         /// <summary>
         /// Whether one of the names and addresses in <paramref name="all"/> holds this word whole, or the
-        /// <paramref name="names"/> hold every piece of it. Folded, as for <see cref="MatchedBy"/>. Pure.
+        /// <paramref name="names"/> hold every piece of it. Folded, and with the apostrophe read, as for <see cref="MatchedBy"/>. Pure.
         /// </summary>
-        internal bool MatchedByPeople(IReadOnlyList<string> names, IReadOnlyList<string> all)
+        internal bool MatchedByPeople(IReadOnlyList<string> names, IReadOnlyList<string> all, bool apostropheCuts)
         {
-            return all.Any(_whole.StandsIn) || _runs.All(run => names.Any(run.StandsIn))
-                || (_joined != null && _joined.MatchedByPeople(Joined(names), Joined(all)));
+            return all.Any(text => _whole.StandsIn(text, apostropheCuts)) || _runs.All(run => names.Any(name => run.StandsIn(name, apostropheCuts)))
+                || (_joined != null && _joined.MatchedByPeople(Joined(names), Joined(all), apostropheCuts));
         }
 
         /// <summary>
@@ -611,7 +665,7 @@ namespace OutlookAI.Core.IndexSearch
                 _isOpen = isOpen;
             }
 
-            internal bool StandsIn(string field)
+            internal bool StandsIn(string field, bool apostropheCuts)
             {
                 if (_words.Count == 0)
                 {
@@ -622,8 +676,8 @@ namespace OutlookAI.Core.IndexSearch
                 for (int at = field.IndexOf(first, StringComparison.Ordinal); at >= 0;
                     at = at + 1 < field.Length ? field.IndexOf(first, at + 1, StringComparison.Ordinal) : -1)
                 {
-                    bool aWordStarts = at == 0 || !SearchWords.IsInAWord(field, at - 1) || StandsAlone(field[at]);
-                    if (aWordStarts && !FollowsAnApostrophe(field, at) && GoesOnFrom(field, at))
+                    bool aWordStarts = at == 0 || !IsInside(field, at - 1, apostropheCuts) || StandsAlone(field[at]);
+                    if (aWordStarts && GoesOnFrom(field, at, apostropheCuts))
                     {
                         return true;
                     }
@@ -632,7 +686,7 @@ namespace OutlookAI.Core.IndexSearch
                 return false;
             }
 
-            private bool GoesOnFrom(string field, int at)
+            private bool GoesOnFrom(string field, int at, bool apostropheCuts)
             {
                 for (int i = 0; i < _words.Count; i++)
                 {
@@ -643,25 +697,20 @@ namespace OutlookAI.Core.IndexSearch
                     }
 
                     at += word.Length;
-                    if (!_isOpen && at < field.Length && SearchWords.IsInAWord(field, at) && !StandsAlone(field[at]))
+                    if (!_isOpen && at < field.Length && IsInside(field, at, apostropheCuts) && !StandsAlone(field[at]))
                     {
                         return false; // A longer word than the one asked for.
                     }
 
                     bool last = i == _words.Count - 1;
-                    while (!last && _isOpen && at < field.Length && SearchWords.IsInAWord(field, at) && !StandsAlone(field[at]))
+                    while (!last && _isOpen && at < field.Length && IsInside(field, at, apostropheCuts) && !StandsAlone(field[at]))
                     {
                         at++; // The rest of the word that was asked for by its beginning.
                     }
 
-                    while (!last && at < field.Length && !SearchWords.IsInAWord(field, at))
+                    while (!last && at < field.Length && !IsInside(field, at, apostropheCuts))
                     {
                         at++;
-                    }
-
-                    if (!last && FollowsAnApostrophe(field, at))
-                    {
-                        return false;
                     }
                 }
 
@@ -669,12 +718,13 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             /// <summary>
-            /// Whether what stands at <paramref name="at"/> is the rest of a word with an apostrophe between two letters. No word begins
-            /// there in the index: <c>O</c> and <c>Brien</c> asked by themselves found no mail with <c>O'Brien</c>, straight or curly, in
-            /// any of seven languages (question 260, Q8). Measured in mails that name no language; whether Windows cuts there in French
-            /// or German text is not.
+            /// Whether the character at <paramref name="at"/> belongs to a word, as an apostrophe between two letters does unless
+            /// <paramref name="apostropheCuts"/>.
             /// </summary>
-            private static bool FollowsAnApostrophe(string field, int at) => SearchWords.IsBetweenLetters(field, at - 1, SearchWords.Apostrophes);
+            private static bool IsInside(string field, int at, bool apostropheCuts)
+            {
+                return SearchWords.IsInAWord(field, at) || (!apostropheCuts && SearchWords.IsBetweenLetters(field, at, SearchWords.Apostrophes));
+            }
 
             /// <summary>
             /// A character of a script written without spaces (Chinese, Japanese, Thai, Burmese, Khmer): a word may start at

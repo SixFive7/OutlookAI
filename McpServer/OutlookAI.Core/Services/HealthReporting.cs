@@ -87,10 +87,10 @@ namespace OutlookAI.Core.Services
         /// <para>
         /// READ HERE AND NOWHERE ELSE, and that asymmetry is deliberate rather than an omission:
         /// the add-in sets a user preference, not search policy, so it has no reason to write
-        /// this key. It is NOT true that the add-in leaves the Policies hive alone in general -
-        /// its tuning service writes five values under
-        /// <c>...\Policies\...\Outlook\Cached Mode</c> (D25's sync-slider settings), which is why
-        /// the policy ROOT is built by <c>OfficeVersions.PolicyOutlookKeyPath</c> on both sides.
+        /// this key. It writes nothing under Policies at all: D25's sync-slider settings go to the
+        /// user's own <c>...\Outlook\Cached Mode</c> key, and the add-in only reads the policy
+        /// one, which is why the policy ROOT is built by <c>OfficeVersions.PolicyOutlookKeyPath</c>
+        /// on both sides.
         /// </para>
         /// </summary>
         public static string BuildOutlookSearchPolicyKeyPath(string officeVersion)

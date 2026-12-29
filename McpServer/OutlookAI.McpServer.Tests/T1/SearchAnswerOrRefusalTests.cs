@@ -836,7 +836,8 @@ public sealed class SearchAnswerOrRefusalTests
 
         // By itself it is a folder like any other, and says the same.
         SearchOutcome there = service.Search(Request(folderId: aside.Id));
-        Assert.Equal((new[] { "invoice the move brought into the index" }, Said), (Subjects(there).ToArray(), Assert.Single(there.Advice!)));
+        Assert.Equal(new[] { "invoice the move brought into the index" }, Subjects(there));
+        Assert.Equal(Said, Assert.Single(there.Advice!));
 
         world.Index(aside, aside.InOutlook[0]);
         Assert.Null(service.Search(Request()).Advice);
@@ -1030,7 +1031,7 @@ public sealed class SearchAnswerOrRefusalTests
         Mail waiting = world.Put(outbox, "a long mail with delayed delivery", whole: "a long text with the invoice at its end");
         world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
         using MailService service = world.Service();
-        const string Said = "Of the mail waiting in the Outbox to be sent, 1 mail was searched by subject, names and the beginning of the text only.";
+        const string Said = "Of the mail waiting in the Outbox to be sent, 1 mail was searched by subject, names and at most the beginning of the text.";
         for (int look = 0; look < 2; look++)
         {
             SearchOutcome answer = service.Search(Request());
@@ -1330,6 +1331,36 @@ public sealed class SearchAnswerOrRefusalTests
         another.Put(second, "invoice in a very long newsletter", cut: true);
         using MailService last = another.Service();
         Assert.Equal(new[] { "invoice in a very long newsletter" }, Subjects(last.Search(Request())));
+    }
+
+    /// <summary>
+    /// Whether a word begins behind the apostrophe goes by the language Windows takes the mail to be in, so the search waits for the
+    /// index and says what that says, whichever way it goes. The index of this world finds a word in the subject and none in the text.
+    /// </summary>
+    [Theory]
+    [InlineData("voici l'invoice", "text", true)]
+    [InlineData("voici l\u2019invoice", "text", true)]
+    [InlineData("a mail", "Mr O'invoice called", false)]
+    [InlineData("a mail", "Mr O\u2019invoice called", false)]
+    public void NewMailWithTheWordBehindAnApostrophe_WaitsForTheIndex_AndFollowsIt(string subject, string body, bool found)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Mail mail = world.Put(inbox, subject, body: body);
+        using MailService service = world.Service();
+
+        SearchRefusedException refused = Refused(service);
+        Assert.Equal(("newMailNotRead", "Inbox", "a change"), (refused.Refusal.Reason, refused.Refusal.Folder, WaitsFor(refused.Refusal)));
+        Assert.Contains("only the index can say whether it matches", refused.Message, StringComparison.Ordinal);
+
+        world.Index(inbox, mail);
+        using MailService later = world.Service();
+        Assert.Equal(found ? new[] { subject } : Array.Empty<string>(), Subjects(later.Search(Request())));
+
+        // The word by itself in the same mail is a hit at once.
+        SearchWorld another = OneDataFile(out Folder second);
+        another.Put(second, subject, body: body + " invoice");
+        using MailService last = another.Service();
+        Assert.Equal(new[] { subject }, Subjects(last.Search(Request())));
     }
 
     [Fact]

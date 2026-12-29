@@ -56,14 +56,14 @@ public static partial class OutlookTools
     }
 
     [McpServerTool(Name = "create_folder")]
-    [Description("Create ONE new mail folder named 'name' directly under the folder 'parent_id', and get its folderId - "
-        + "ready for move_mail. For a top-level folder, parent_id is the store's rootFolderId (from list_accounts or "
-        + "list_folders).\n\n"
+    [Description("Create ONE new folder named 'name' directly under the folder 'parent_id', and get its folderId - "
+        + "ready for move_mail. Under a contacts folder it makes a contacts folder, anywhere else a mail folder. For a "
+        + "top-level folder, parent_id is the store's rootFolderId (from list_accounts or list_folders).\n\n"
         + "The name is used EXACTLY as given: a '/' is an ordinary character in it, NOT a path separator - "
         + "create_folder(parent_id, 'Q3/Q4') makes one folder called 'Q3/Q4'. To make nested folders, create the "
         + "parent first and pass its folderId as parent_id for the next.\n\n"
         + "Refused, with nothing created: under Deleted Items or anything in it, under the Outbox, under a folder that "
-        + "is not a mail folder, and when the parent already has a folder of that name (Outlook compares names "
+        + "holds neither mail nor contacts, and when the parent already has a folder of that name (Outlook compares names "
         + "case-insensitively) - that refusal gives the existing folder's folderId: use it. Check with find_folder "
         + "first when the folder may already exist. This server cannot rename or delete folders. Audit-logged. Needs "
         + "Outlook (starts it headless if needed)."

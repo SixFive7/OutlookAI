@@ -20,7 +20,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The refusal's reason where <see cref="SearchRemedies"/> has none, because it is not about the state of a mailbox.</summary>
         internal const string IndexChangingReason = "indexChanging";
 
-        /// <summary>See <see cref="IndexChangingReason"/>: new mail whose text was not read whole.</summary>
+        /// <summary>See <see cref="IndexChangingReason"/>: new mail of which only the index can say whether it matches.</summary>
         internal const string NewMailNotReadReason = "newMailNotRead";
 
         /// <summary>See <see cref="IndexChangingReason"/>: a large folder is being looked at mail by mail.</summary>
@@ -125,7 +125,8 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// Mail the index does not hold yet was read from Outlook, but not whole, and it does not match as far as it was read.
+        /// Mail the index does not hold yet was read from Outlook, and that does not say whether it matches: it was not read whole and
+        /// does not match so far, or it goes by the mail's language where its words begin.
         /// </summary>
         internal static SearchRefusedException NewMailNotRead(string store, string? storeId, string? folder, string? folderId, int mails)
         {
@@ -136,7 +137,7 @@ namespace OutlookAI.Core.SearchCheck
                     TimeHelps = true, Waits = new[] { SearchWait.ForAChange },
                 },
                 Count(mails, "mail") + " in " + (folder == null ? Quote(store) : Quote(folder) + " of " + Quote(store)) + (mails == 1 ? " is" : " are")
-                    + " not in the index yet, and could not be read whole without it.",
+                    + " not in the index yet, and only the index can say whether " + (mails == 1 ? "it matches." : "they match."),
                 null,
                 OtherPlacesWork);
         }
@@ -257,7 +258,7 @@ namespace OutlookAI.Core.SearchCheck
             if (readInPart > 0)
             {
                 said.Add("Of the mail waiting in the Outbox to be sent, " + Count(readInPart, "mail") + (readInPart == 1 ? " was" : " were")
-                    + " searched by subject, names and the beginning of the text only.");
+                    + " searched by subject, names and at most the beginning of the text.");
             }
 
             if (notRead == null)

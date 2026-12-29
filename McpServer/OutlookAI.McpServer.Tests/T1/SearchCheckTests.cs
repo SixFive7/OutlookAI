@@ -484,11 +484,11 @@ public sealed class SearchCheckTests
         /// <summary>Its properties are asked of the folder itself.</summary>
         public WalkedFolder PropertyAccessor => this;
 
-        /// <summary>Name, count, whether it has folders, id and container class.</summary>
+        /// <summary>Name, count, whether it has folders, id, container class, whether it is hidden, and its type.</summary>
         public object[] GetProperties(object[] names)
         {
             _whenRead?.Invoke();
-            return new object[] { _name, 3, Folders.Count > 0, "0" + _name, "IPF.Note" };
+            return new object[] { _name, 3, Folders.Count > 0, "0" + _name, "IPF.Note", false, 1 };
         }
     }
 
@@ -1001,10 +1001,12 @@ public sealed class SearchCheckTests
         SearchCheckView check = service.CheckSearch();
 
         MailboxCheckView info = Assert.Single(check.Mailboxes!, m => m.Store == "info@example.com");
-        Assert.Equal(("complete", 3L, 59L, null, 56L), (info.Verdict, info.InOutlook, info.InIndex, info.Missing, info.Leftover));
+
+        // The 48 at the top of the mailbox are blank entries, which no mail stands behind; the 8 of a folder that is gone are left over.
+        Assert.Equal(("complete", 3L, 11L, null, 8L), (info.Verdict, info.InOutlook, info.InIndex, info.Missing, info.Leftover));
         Assert.Null(info.Obstacles);
         Assert.Equal("complete", check.Verdict);
-        Assert.Contains("56 entries", check.Message, StringComparison.Ordinal);
+        Assert.Contains("8 entries", check.Message, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -110,6 +110,21 @@ published under the MIT License and stay under it.
   left out on the Outlook tab with the reason and the date, and "Search again" takes one back at
   once. `list_accounts` and `outlook_health` name them too (question 270).
 
+- ✨ **The AI apps can read, create, change, move and delete your contacts, and undo it for 90 days.**
+  The mail server has four new tools. `list_contacts` lists the contacts of every contacts folder of
+  every mailbox in short, filtered by words or by a phone number however it was written, and names what
+  could not be read. `read_contacts` gives every filled field of a contact, its own fields and its
+  attachments included. `change_contacts` creates, changes, moves and deletes, contact groups too, in the
+  order given, and stops at the first entry that is not done. Everything is checked before anything is
+  written. A contact that changed since it was read is not written over, one in somebody else's mailbox
+  is written only when the call names that mailbox, and a value Outlook stored in another form than asked
+  is told. A deleted contact goes to Deleted Items. Before a contact is touched it is copied whole to
+  `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days. `undo_contact_changes` puts one
+  call back from them, leaves a contact that was changed since as it is, and can itself be undone.
+  Finding doubles and merging them is for the assistant: the tools give it every value, and
+  `change_contacts` tells it to ask you before it changes what it picked by itself. `create_folder` makes
+  a contacts folder under a contacts folder, and `save_attachment` saves the picture of a contact.
+
 - ✨ **`outlook_health` says for each mailbox whether searches can find every mail.**
   A search reads the Windows index, so a mail Windows Search never indexed is not found, and nothing
   said so. Health now compares how many mails Outlook and the index hold in each folder and answers
@@ -598,18 +613,22 @@ published under the MIT License and stay under it.
   mails that hold exactly what was typed, a query without a number goes by the user's regional format,
   and only the system's language found every mail that names no language. A mail is cut in the language
   its HTML names or its text is written in, so no single number finds the same version number in an
-  English, a Dutch and a German mail. The forms Outlook asks for beside a word found nothing: `invoices`
+  English, a Dutch and a German mail. After an apostrophe a word begins in a German, French or Italian
+  mail and not in an English or Dutch one, so `O'Brien` takes three questions to be found in all of
+  them. The forms Outlook asks for beside a word found nothing: `invoices`
   does not find `invoice`, in English nor in Dutch. A new, moved or deleted mail took 1 to 17
   seconds to reach the index, and for nearly all of that time Windows Search said it had nothing to do,
   so its word alone proves nothing. With one of its own processes hanging, the index stood still for at
   most 6.5 minutes, so one that has not moved for 8 is stuck. When one of them crashes or hangs, a mail,
   an attachment or an attachment's words stay out of the index for good while Windows says it is done,
   and in four rounds of twelve the numbers of mails were equal all the same; a power cut, a stopped
-  service and a closed Outlook left nothing out. Asking Windows to read the mail's own address again
-  brought back 3 of 3 without administrator rights, and moving the mail 4 of 4. An index that is built
-  again is never called done in its first 22 minutes, and most mailboxes are still empty then. The
-  index's mails a folder can be counted in a tenth of a second, but not through .NET's own
-  `System.Data.OleDb`, which cannot read that answer.
+  service and a closed Outlook left nothing out. Nine that were left alone for 75 seconds did
+  not come back by themselves. Asking Windows to read the address of the mail again, without
+  administrator rights, brought back 16 of 16 mails that were missing altogether, in 1.2 to 4.0
+  seconds, and 6 of 6 that lacked an attachment or its words; moving the mail brought back 5 of 5. An
+  index that is built again is never called done in its first 22 minutes, and most mailboxes are still
+  empty then. The index's mails a folder can be counted in a tenth of a second, but not through .NET's
+  own `System.Data.OleDb`, which cannot read that answer.
   `T2/LiveSearchTruthMeasurementTests` holds the measurements, and `Invoke-LiveTierOnGuest.ps1`
   serves their requests to Windows Search with `-SearchServiceRequests`; a run without it passes them by.
 
@@ -1778,20 +1797,20 @@ published under the MIT License and stay under it.
   whose numbers do not tell whether one is missing is compared mail by mail, and the search waits
   until that is done. Other calls can use Outlook meanwhile. What takes Windows Search longer, such
   as a mailbox it is still taking in, is refused, with how many mails are still to come. Windows
-  Search passes over a mail when its own reader crashes or hangs on it. Asked for that mail once
-  more it read 3 of 3, after 3, 3 and 64 seconds, so a search asks for it first. Only a mail that
-  stays unread after that is called unreadable and offered for a move. A search refuses when Windows
-  Search is off, paused or stuck, when Outlook does not answer or does not give its new mail, for a
-  mail Windows Search cannot read, for an account of which only the last months are on this PC, and
-  for a mailbox the index does not hold, where v3.1.0.325 said "not found in the local index" and
-  listed the mailboxes it did know. A search that matches more entries than it can go through,
-  5,000, is refused too when too many of them are no hits; a folder, a period or one more word
-  helps. Of three kinds of mailbox some mail can be on the server alone: one Outlook is not
-  connected to, an IMAP or Outlook.com mailbox, of which Outlook does not say how much is on this
-  PC, and an Exchange mailbox whose server holds mail that is not here yet. The first search over
-  such a mailbox gives no hits and says so, for the last kind with the number of mails. The same
-  search sent again answers from what is on this PC, with that sentence before the hits
-  (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
+  Search passes over a mail when its own reader crashes or hangs on it. Asked for such mails once
+  more it read all 22, 21 of them within 4 seconds and one after 64, so a search asks for them
+  first. Only a mail that stays unread after that is called unreadable and offered for a move. A
+  search refuses when Windows Search is off, paused or stuck, when Outlook does not answer or does
+  not give its new mail, for a mail Windows Search cannot read, for an account of which only the
+  last months are on this PC, and for a mailbox the index does not hold, where v3.1.0.325 said "not
+  found in the local index" and listed the mailboxes it did know. A search that matches more entries
+  than it can go through, 5,000, is refused too when too many of them are no hits; a folder, a
+  period or one more word helps. Of three kinds of mailbox some mail can be on the server alone: one
+  Outlook is not connected to, an IMAP or Outlook.com mailbox, of which Outlook does not say how
+  much is on this PC, and an Exchange mailbox whose server holds mail that is not here yet. The
+  first search over such a mailbox gives no hits and says so, for the last kind with the number of
+  mails. The same search sent again answers from what is on this PC, with that sentence before the
+  hits (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
   machine has one. Where the server of an Exchange account cannot be asked how much it holds, and
   the account is new on this PC or was just set to keep all its mail, the answer says for three days
   that Outlook may still be fetching older mail. Drafts are read from Outlook itself, so a draft
@@ -3487,8 +3506,9 @@ published under the MIT License and stay under it.
   in the box neither: `invoices` does not find a mail with only `invoice`. Capitals, accents and the
   way a letter is written make no difference. A file name, an e-mail address, a date or a hyphenated
   word is cut at its marks, as the box does it: `report.pdf` asks for `report` and `pdf`. An amount
-  such as `1.234,56` stays whole, a name such as `O'Brien` is one word, found with the straight
-  apostrophe and with the curly one Word writes, and an emoji asks for nothing. Words in double
+  such as `1.234,56` stays whole, a name such as `O'Brien` is found with the straight apostrophe and
+  with the curly one Word writes, and an emoji asks for nothing. In a German, French or Italian mail
+  the part behind an apostrophe is a word by itself too: `école` finds `l'école`. Words in double
   quotes, straight or curly, are a phrase of whole words, which a search could not ask for before:
   it refused the quotes, as it did brackets, slashes and most other marks. `from` and `to` are read
   the same way and take a domain too; `from` also finds who sent a mail on another's behalf, and
@@ -3561,6 +3581,20 @@ published under the MIT License and stay under it.
   is that mail's own result. Read in the code, not seen with a person's mail; v3.1.0.325 has the
   same fault. The tests hold it for both tools, and for two cases that had none: a mail that moved
   while its audit line could not be written is reported as moved and the rest as not attempted.
+
+- 🐛 **A file Outlook refuses to attach is named, and never costs you the file it was to replace.**
+  Every file is checked before a draft is touched, and Outlook can still refuse one. `update_draft`
+  then removed the old file of that name all the same, so the draft had neither. The old file stays
+  now, and `attachmentsKept` names it. The four tools that make a draft left the refused file
+  unnamed: only the number of files asked for beside a shorter list of attachments gave it away.
+  They name it in `attachmentsFailed` now, as `update_draft` did, and the audit log has the number.
+  Read in the code, not seen with a person's mail; v3.1.0.325 has the same fault.
+
+- 🐛 **A refused send gives its reason also when the audit log cannot be written.**
+  `send` wrote the refusal to the audit log first, and when that line could not be written the
+  assistant got an error about the log in place of the reason: a wrong code, a draft that changed, or
+  one that was no draft any more. A refusal sends nothing, so its line may now be missing, as it could
+  already for the draft tools. A send itself still goes out only when its own line is in the log.
 
 - 🐛 **A draft tool says when its list of the draft's recipients is not complete.**
   When Outlook refuses to give one of a draft's recipients, the answer of the four tools that make a

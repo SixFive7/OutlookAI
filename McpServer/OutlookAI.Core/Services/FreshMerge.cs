@@ -48,9 +48,11 @@ namespace OutlookAI.Core.Services
         /// Whether a mail read through Outlook holds the words searched for, by the same rule and in the same fields
         /// as the index (<see cref="SearchWords"/>, <see cref="WsSqlBuilder.SearchedColumns"/>) - so a hit does not vanish once the
         /// index has taken the mail in. One can appear then: the index alone reads the text inside
-        /// attachments, and an answer says of how many mails that was not searched.
+        /// attachments, and an answer says of how many mails that was not searched. Null is that only the index can say, as in
+        /// <see cref="MatchesSender"/> and <see cref="MatchesRecipient"/>: it goes by the mail's language whether <c>école</c> finds
+        /// <c>l'école</c>.
         /// </summary>
-        public static bool MatchesWords(ComMailBrief item, SearchWords? words, SearchIn searchIn)
+        public static bool? MatchesWords(ComMailBrief item, SearchWords? words, SearchIn searchIn)
         {
             if (item == null)
             {
@@ -86,29 +88,29 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>Whether a mail read through Outlook is from <paramref name="sender"/>, as the index is asked (<see cref="IndexQuery.Sender"/>).</summary>
-        public static bool MatchesSender(ComMailBrief item, SearchWords? sender)
+        public static bool? MatchesSender(ComMailBrief item, SearchWords? sender)
         {
-            return sender == null || sender.MatchedByPeople(Folded(SenderNames(item)), Folded(SenderAddresses(item)));
+            return sender == null ? true : sender.MatchedByPeople(Folded(SenderNames(item)), Folded(SenderAddresses(item)));
         }
 
         /// <summary>Whether a mail read through Outlook is to <paramref name="recipient"/>, as the index is asked (<see cref="IndexQuery.Recipient"/>).</summary>
-        public static bool MatchesRecipient(ComMailBrief item, SearchWords? recipient)
+        public static bool? MatchesRecipient(ComMailBrief item, SearchWords? recipient)
         {
-            return recipient == null || recipient.MatchedByPeople(
+            return recipient == null ? true : recipient.MatchedByPeople(
                 Folded(item.SearchFields?.RecipientNames ?? Array.Empty<string>()),
                 Folded(item.SearchFields?.RecipientAddresses ?? Array.Empty<string>()));
         }
 
         /// <summary>
         /// Whether a mail read through Outlook is one the search is after, or could still be one: a word or a person it does not
-        /// show may stand in what Outlook did not give of it. Such a mail is not "no match" but not checked, and a search may
-        /// not pass over it without a word.
+        /// show may stand in what Outlook did not give of it, or only the index can say. Such a mail is not "no match" but not checked,
+        /// and a search may not pass over it without a word.
         /// </summary>
         public static bool MayMatch(ComMailBrief item, SearchWords? words, SearchIn searchIn, SearchWords? sender, SearchWords? recipient)
         {
-            return (MatchesWords(item, words, searchIn) || WordsMayBeUnread(item, searchIn))
-                && (MatchesSender(item, sender) || SenderMayBeUnread(item))
-                && (MatchesRecipient(item, recipient) || RecipientMayBeUnread(item));
+            return (MatchesWords(item, words, searchIn) != false || WordsMayBeUnread(item, searchIn))
+                && (MatchesSender(item, sender) != false || SenderMayBeUnread(item))
+                && (MatchesRecipient(item, recipient) != false || RecipientMayBeUnread(item));
         }
 
         private static bool WordsMayBeUnread(ComMailBrief item, SearchIn searchIn)

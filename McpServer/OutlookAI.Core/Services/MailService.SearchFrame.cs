@@ -57,8 +57,9 @@ namespace OutlookAI.Core.Services
             internal List<ComMailBrief> Matching { get; } = new List<ComMailBrief>();
 
             /// <summary>
-            /// Those of which that cannot be said, because the part that was read does not match and was not all of it. They are
-            /// the index's to find, and the search refuses where the index does not hold them yet.
+            /// Those of which that cannot be said, because the part that was read does not match and was not all of it, or because only the
+            /// index can say (<see cref="FreshMerge.MatchesWords"/>). They are the index's to find, and the search refuses where the index
+            /// does not hold them yet.
             /// </summary>
             internal List<ComMailBrief> Doubtful { get; } = new List<ComMailBrief>();
 
@@ -249,12 +250,14 @@ namespace OutlookAI.Core.Services
                     List<string> notComplete = cannot.SelectMany(m => m.FoldersNotComplete).ToList();
                     if (askedAgain || outlook == null || notComplete.Count == 0 || notComplete.Count > MostFoldersAskedAgain
                         || cannot.Any(m => m.Compared.Mailbox.Obstacles.Count > 0 || m.MailsMissing > SweepPerFolderCap || m.LookedAt != null
-                            || m.ReadAgainInSeconds != null))
+                            || m.ReadAgainInSeconds != null)
+                        || cannot.All(m => m.Verdict == SearchVerdict.UnreadableMails))
                     {
                         throw SearchRefusalTexts.Of(standing);
                     }
 
-                    // A mail that came in since Outlook was asked shows as missing: these few folders are read once more.
+                    // A mail that came in since Outlook was asked shows as missing: these few folders are read once more. One that Windows Search
+                    // passed over has been missing for longer than that.
                     askedAgain = true;
                     newMail = checkNewMail();
                     OutlookSide side = outlook;
@@ -626,8 +629,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Refuses for new mail that was not read whole and does not match as far as it was read, unless the index has searched
-        /// it. Never for a mail that waits to be sent.
+        /// Refuses for new mail that does not show whether the search is after it (<see cref="NewMailCheck.Doubtful"/>), unless the index
+        /// has searched it. Never for a mail that waits to be sent.
         /// </summary>
         private void RefuseWhatIsInDoubt(NewMailCheck? newMail, HashSet<string> alsoInTheIndex, DraftsSettled drafts, LeftOutHere leftOut)
         {

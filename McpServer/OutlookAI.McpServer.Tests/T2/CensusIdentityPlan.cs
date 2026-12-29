@@ -146,12 +146,21 @@ public sealed class CensusIdentityPlan
     public int IdentifiedItems { get; private set; }
 
     /// <summary>
-    /// Mail folders this census has reached at all, walked or merely counted. Exists so a
+    /// Folders this census has reached at all, walked or merely counted. Exists so a
     /// census that RUNS OUT OF TIME can say where it was: on 2026-08-20 the live tier
     /// refused to start because one store's census exceeded the STA budget, and the refusal
     /// could not distinguish a slow folder tree from a slow item walk.
     /// </summary>
     public int MeasuredFolders { get; private set; }
+
+    /// <summary>Contacts folders and calendars listed item by item, which no budget above bounds.</summary>
+    public int ListedFolders { get; private set; }
+
+    /// <summary>Contacts and appointments listed in them.</summary>
+    public int ListedItems { get; private set; }
+
+    /// <summary>True for the plan that counts and lists nothing, the hub's (<see cref="CountOnly"/>).</summary>
+    public bool CountsOnly => _repeatFolders == null && _perFolderLimit <= 0;
 
     /// <summary>
     /// Folders this plan chose to walk and could not, so they were recorded as counts. A
@@ -370,7 +379,14 @@ public sealed class CensusIdentityPlan
         }
     }
 
-    /// <summary>Records that one more mail folder was reached, before deciding what to do with it.</summary>
+    /// <summary>Records one contacts folder or calendar listed; it takes nothing from the mail's budget.</summary>
+    public void NoteListed(int items)
+    {
+        ListedFolders++;
+        ListedItems += items;
+    }
+
+    /// <summary>Records that one more folder was reached, before deciding what to do with it.</summary>
     public void NoteFolderMeasured()
     {
         MeasuredFolders++;
@@ -388,6 +404,12 @@ public sealed class CensusIdentityPlan
         string line = MeasuredFolders.ToString(CultureInfo.InvariantCulture) + " folder(s) measured, "
             + IdentifiedFolders.ToString(CultureInfo.InvariantCulture) + " folder(s), "
             + IdentifiedItems.ToString(CultureInfo.InvariantCulture) + " item(s) identified";
+        if (ListedFolders > 0)
+        {
+            line += ", " + ListedFolders.ToString(CultureInfo.InvariantCulture) + " contacts folder(s) and calendar(s) listed with "
+                + ListedItems.ToString(CultureInfo.InvariantCulture) + " item(s)";
+        }
+
         if (FoldersDegradedToCount > 0)
         {
             line += ", " + FoldersDegradedToCount.ToString(CultureInfo.InvariantCulture)

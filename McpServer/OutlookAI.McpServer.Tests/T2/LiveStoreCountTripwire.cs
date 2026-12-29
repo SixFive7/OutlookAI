@@ -11,7 +11,11 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// configured stores - the primary accounts AND the delegate/shared mailboxes that are
 /// read-only for tests.
 /// <para>
-/// Every folder is counted; folders within <see cref="CensusIdentityPlan"/>'s budget are
+/// Contacts folders and calendars are listed whole, subfolders included, so that a contact that is
+/// gone or changed and an appointment that is gone fail the run (<see cref="CensusFolderKind"/>).
+/// </para>
+/// <para>
+/// Every mail folder is counted; folders within <see cref="CensusIdentityPlan"/>'s budget are
 /// also walked item by item, so a firing can say WHICH items left rather than only how
 /// many. The post-run passes repeat the baseline's identity choices rather than re-deciding
 /// them, because a folder walked at one end and counted at the other cannot be compared
@@ -252,7 +256,7 @@ public static class LiveStoreCountTripwire
             _baseline = pass.Census;
             Console.WriteLine(
                 $"[tripwire] baseline: {_baseline.Count} stores, "
-                + $"{_baseline.Values.Sum(f => f.Count)} mail folders, {pass.Describe()}, "
+                + $"{_baseline.Values.Sum(f => f.Count)} folders of mail, contacts and appointments, {pass.Describe()}, "
                 + $"{stopwatch.ElapsedMilliseconds} ms.");
         }
     }
@@ -610,7 +614,7 @@ public static class LiveStoreCountTripwire
             // mailboxes that may not be cached locally.
             Console.WriteLine(
                 "[tripwire] " + phase + " census of '" + store + "': "
-                + census[store].Count.ToString(CultureInfo.InvariantCulture) + " mail folder(s), "
+                + census[store].Count.ToString(CultureInfo.InvariantCulture) + " folder(s) of mail, contacts and appointments, "
                 + plan.Describe() + ", "
                 + storeClock.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms.");
 

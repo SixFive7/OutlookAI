@@ -58,7 +58,7 @@ public sealed class FreshMergeTests
     // What a word asks for is SearchWords', and T1/SearchWordsTests holds it against the lists of Outlook's own
     // search box. Here: which fields of a mail each search_in, from and to look in.
 
-    private static bool Holds(ComMailBrief item, string? query, SearchIn searchIn = SearchInValues.Default)
+    private static bool? Holds(ComMailBrief item, string? query, SearchIn searchIn = SearchInValues.Default)
     {
         return FreshMerge.MatchesWords(item, SearchWords.Parse(query, "query"), searchIn);
     }
@@ -178,6 +178,29 @@ public sealed class FreshMergeTests
                 senderAddressesKnown: true, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true));
 
         Assert.Equal(expected, FreshMerge.MatchesRecipient(item, SearchWords.Parse(to, "to")));
+    }
+
+    /// <summary>One filter that only the index can judge leaves the mail in doubt, and one that rules it out rules it out all the same.</summary>
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData("\u00E9cole", null, null, true)]
+    [InlineData("l'\u00E9cole", null, null, true)]
+    [InlineData("\u00E9cole missing", null, null, false)]
+    [InlineData(null, "brien", null, true)]
+    [InlineData(null, null, "connor", true)]
+    [InlineData("\u00E9cole", "brien", "connor", true)]
+    [InlineData("\u00E9cole", "brien", "smith", false)]
+    [InlineData("missing", "brien", "connor", false)]
+    public void AMailOnlyTheIndexCanJudge_MayMatch(string? query, string? from, string? to, bool expected)
+    {
+        ComMailBrief item = Brief(
+            subject: "Devant l'\u00E9cole", senderName: "Pat O'Brien", senderAddress: "pat@example.com",
+            searchFields: new ComSearchFields(
+                null, null, new[] { "Chris O\u2019Connor" }, new[] { "chris@example.com" }, null,
+                senderAddressesKnown: true, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true));
+
+        Assert.Equal(expected, FreshMerge.MayMatch(
+            item, SearchWords.Parse(query, "query"), SearchIn.Everywhere, SearchWords.Parse(from, "from"), SearchWords.Parse(to, "to")));
     }
 
     [Fact]
