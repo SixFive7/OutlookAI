@@ -900,7 +900,8 @@ internal sealed class LiveContacts
         return LiveOutlookTestMailer.FindStore((object)com.Keep(Session.Stores), store) ?? throw new InvalidOperationException("The store is not in the profile.");
     }
 
-    private string StoreId(string store)
+    /// <summary>Outlook's own id of a store.</summary>
+    internal string StoreId(string store)
     {
         using ComScope com = new();
         return (string)com.Keep(FindStore(store)).StoreID;

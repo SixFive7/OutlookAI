@@ -4,6 +4,7 @@ using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Contacts;
 using OutlookAI.Core.Mapi;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tests.T1;
 using OutlookAI.McpServer.Tests.T3;
@@ -290,6 +291,44 @@ public sealed class LiveContactToolsTests : IDisposable
         Assert.True(back.MadeAgain);
         AsBefore(before, Assert.Single(Own()));
         Assert.Equal(ContactsFolder(), Read(back.Id!).FolderId);
+    }
+
+    /// <summary>
+    /// A search is refused while a folder of mail holds something the index does not have, and Deleted Items is one: it has to
+    /// hold nothing the index leaves out once a contact and a group are deleted into it.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "OutlookInstance")]
+    [Trait("Requires", "SearchIndex")]
+    public void ADeletedContactAndADeletedGroup_KeepNoSearchFromAnswering()
+    {
+        SearchCheckScope deletedItems = Look(contacts => new SearchCheckScope
+        {
+            StoreEntryId = contacts.StoreId(Hub),
+            FolderEntryId = contacts.DefaultFolderId(Hub, LiveContacts.DeletedItemsFolder),
+            IncludeSubfolders = false,
+        });
+        SearchRequest question = new() { Query = Marker, StoreId = LiveIds.StoreId(Service, Hub) };
+        MailboxCheckView Counted(string when)
+        {
+            _ = LiveSearches.WhenReady(() => Service.Search(question), Thread.Sleep, _output.WriteLine);
+            MailboxCheckView counted = Assert.Single(Service.CheckSearch(deletedItems).Mailboxes!);
+            _output.WriteLine($"{when}: Deleted Items holds {counted.InOutlook} in Outlook and {counted.InIndex} in the index, {counted.Verdict}");
+            Assert.Equal(counted.InOutlook, counted.InIndex);
+            return counted;
+        }
+
+        long before = Counted("before").InOutlook!.Value;
+        foreach (Dictionary<string, string> values in new[]
+        {
+            Values(("FullName", "Anna Voorbeeld"), ("Email1Address", "anna@example.com")),
+            Values((ContactFields.GroupName, "Voorbeelden"), (ContactFields.Members, "anna@example.com")),
+        })
+        {
+            _ = Look(contacts => contacts.Create(Hub, values));
+            _ = Change(Entry("delete", Read(Row(string.Empty).Id)));
+            Assert.Equal(++before, Counted("a " + (values.ContainsKey(ContactFields.GroupName) ? "group" : "contact") + " deleted").InOutlook);
+        }
     }
 
     [Fact]
