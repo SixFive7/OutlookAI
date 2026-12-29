@@ -1,161 +1,72 @@
-using System.Reflection;
-using OutlookAI.Core.Com;
-using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
+
 using Xunit;
+
+using static OutlookAI.McpServer.Tests.SearchWorld;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// How a search finds the folder its folder_id names (Q132 (i)): a local mail file's folder by its OWN
-/// index row - the store's root by the provider UID its items carry, the folder's row by the node id
-/// the ID carries - with no Outlook call at all; an Exchange folder only through Outlook, refused with
-/// a clear message while Outlook is not answering; and a folder_id and store_id that contradict each
-/// other refused before anything is searched. Every id and URL here is synthetic.
-/// <para>
-/// Marked for the machine's zone (Q144) as a class: every test here goes through
-/// <c>MailService.Search</c>, whose staleness report converts a time with <c>DateTime.ToUniversalTime</c>,
-/// and <c>Search</c> takes no zone a test could set - so these run a second time in W. Europe.
-/// </para>
+/// How a search finds the folder its folder_id names (Q132 (i)): a local mail file's folder by its own index row - the store's
+/// root by the provider UID its items carry, the folder's row by the node id the ID carries - and by Outlook where the index
+/// has no such row; and a folder_id and store_id that contradict each other refused before anything is searched.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class FolderIdSearchRouteTests
 {
-    private const string Store = "tier@vm.invalid";
-
-    private static readonly string UserRoot = IndexSearchService.CurrentUserMapiRoot();
-
-    private static readonly string StorePrefix = UserRoot + Store + "($1234abcd)";
-
-    [Fact]
-    public void ALocalMailFilesFolder_IsFoundByItsOwnIndexRow_WithNoOutlookCallAtAll()
+    [Theory]
+    [InlineData(true, "index")]
+    [InlineData(false, "outlook")]
+    public void AFolderOfADataFile_IsFoundByItsOwnRow_OrByOutlook_AndItAloneIsSearched(bool hasARow, string foundVia)
     {
-        string folderEntryId = TestFolders.FolderEntryId(Store, "Projects/2026");
-        string folderUrl = StorePrefix + "/0/Projects/2026";
-        RecordingIndex index = new RecordingIndex(folderEntryId, folderUrl);
-        using MailService service = new MailService(new DirectGateway(RefusingSession(), connected: false), null, index);
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.FoldersHaveRows = hasARow;
+        Folder folder = inbox.Mailbox.Holding(world, "Projects/2026", 2);
+        world.PutIndexed(folder, "invoice of the project", Noon.AddDays(-2));
+        world.PutIndexed(inbox, "invoice elsewhere", Noon.AddDays(-2));
+        using MailService service = world.Service();
 
-        SearchOutcome outcome = service.Search(new SearchRequest
-        {
-            Query = "budget",
-            FolderId = OutlookIds.FolderIdFromEntryId(folderEntryId),
-            IndexOnly = true,
-            Top = 5,
-            SnippetChars = 0,
-        });
+        SearchOutcome outcome = service.Search(Request(folderId: folder.Id));
 
-        Assert.Equal("index", outcome.Scope!.FolderFoundVia);
-        Assert.Equal("Projects/2026", outcome.Scope.Folder);
-        Assert.Equal(TestFolders.StoreId(Store), outcome.Scope.StoreId);
-        Assert.Equal(OutlookIds.FolderIdFromEntryId(folderEntryId), outcome.Scope.FolderId);
-        Assert.Contains(index.Statements, sql => sql.Contains("System.ProviderItemID='" + OutlookIds.PstProviderItemId(Convert.FromHexString(folderEntryId)) + "'", StringComparison.Ordinal));
-        Assert.Contains(index.Statements, sql => sql.Contains("CONTAINS", StringComparison.OrdinalIgnoreCase)
-            && sql.Contains("SCOPE='" + folderUrl + "'", StringComparison.Ordinal));
+        Assert.Equal(new[] { "invoice of the project" }, Subjects(outcome));
+        Assert.Equal((foundVia, "Projects/2026"), (outcome.Scope!.FolderFoundVia, outcome.Scope.Folder));
+        Assert.Equal((inbox.Mailbox.Id, folder.Id), (outcome.Scope.StoreId, outcome.Scope.FolderId));
+        Assert.Equal(inbox.Mailbox.IndexPrefix + "/0/Projects/2026", IndexRows.ScopeOf(Assert.Single(world.Searched)));
     }
 
-    [Fact]
-    public void AnExchangeFolder_WhileOutlookIsNotAnswering_IsRefused_SayingWhy()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFolder_WhileOutlookDoesNotAnswer_IsRefused_AndNothingIsGuessed(bool exchange)
     {
-        byte[] exchange = new byte[46];
-        Array.Copy(TestFolders.Uid(Store), 0, exchange, 4, 16);
-        exchange[20] = 1;
-        exchange[43] = 9;
-        RecordingIndex index = new RecordingIndex(null, null);
-        using MailService service = new MailService(new DirectGateway(RefusingSession(), connected: false), null, index);
+        // A folder of a data file used to be answered from the index alone. Without Outlook nobody can tell whether it is all.
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.FoldersHaveRows = true;
+        world.OutlookIsGone = true;
+        byte[] id = new byte[46];
+        Array.Copy(TestFolders.Uid(inbox.Mailbox.Name), 0, id, 4, 16);
+        id[20] = 1;
+        id[43] = 9;
+        using MailService service = world.Service();
 
-        ArgumentException refused = Assert.Throws<ArgumentException>(() => service.Search(new SearchRequest
-        {
-            Query = "budget",
-            FolderId = OutlookIds.FolderIdFromEntryId(exchange),
-            IndexOnly = true,
-        }));
+        SearchRefusal refusal = Refused(service, Request(folderId: exchange ? OutlookIds.FolderIdFromEntryId(id) : inbox.Id)).Refusal;
 
-        Assert.Contains("needs Outlook", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("Outlook did not answer", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("outlook_health", refused.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(index.Statements, sql => sql.Contains("ProviderItemID", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void ALocalFolderTheIndexHasNoRowFor_WhileOutlookIsNotAnswering_IsRefused_NeverGuessed()
-    {
-        string folderEntryId = TestFolders.FolderEntryId(Store, "Brand new");
-        RecordingIndex index = new RecordingIndex(folderEntryId, null);
-        using MailService service = new MailService(new DirectGateway(RefusingSession(), connected: false), null, index);
-
-        ArgumentException refused = Assert.Throws<ArgumentException>(() => service.Search(new SearchRequest
-        {
-            Query = "budget",
-            FolderId = OutlookIds.FolderIdFromEntryId(folderEntryId),
-            IndexOnly = true,
-        }));
-
-        Assert.Contains("no row for the folder itself", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("Outlook did not answer when it was asked for it", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("outlook_health", refused.Message, StringComparison.Ordinal);
+        Assert.Equal("outlookDoesNotAnswer", refusal.Reason);
+        Assert.Empty(world.Steps);
     }
 
     [Fact]
     public void AFolderIdAndAStoreIdOfAnotherStore_AreRefusedBeforeAnythingIsSearched()
     {
-        RecordingIndex index = new RecordingIndex(null, null);
-        using MailService service = new MailService(new DirectGateway(RefusingSession(), connected: false), null, index);
+        SearchWorld world = OneDataFile(out Folder inbox);
+        using MailService service = world.Service();
 
-        ArgumentException refused = Assert.Throws<ArgumentException>(() => service.Search(new SearchRequest
-        {
-            Query = "budget",
-            FolderId = TestFolders.FolderId(Store, "Inbox"),
-            StoreId = TestFolders.StoreId("someone-else@vm.invalid"),
-        }));
+        ArgumentException refused = Assert.Throws<ArgumentException>(
+            () => service.Search(Request(storeId: TestFolders.StoreId("someone-else@example.com"), folderId: inbox.Id)));
 
         Assert.Contains("another store", refused.Message, StringComparison.Ordinal);
-        Assert.Empty(index.Statements);
+        Assert.Empty(world.Steps);
     }
-
-    // ------------------------------------------------------------------ fixtures
-
-    /// <summary>The index: one store root, an item under it carrying the store's UID, and the folder's own row.</summary>
-    private sealed class RecordingIndex : IIndexClient
-    {
-        private readonly string? _folderEntryId;
-        private readonly string? _folderUrl;
-
-        internal RecordingIndex(string? folderEntryId, string? folderUrl)
-        {
-            _folderEntryId = folderEntryId;
-            _folderUrl = folderUrl;
-        }
-
-        internal List<string> Statements { get; } = new();
-
-        public IndexProviderKind Provider => IndexProviderKind.OleDb;
-
-        public IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(string sql, int maxRows, int? commandTimeoutSeconds = null)
-        {
-            Statements.Add(sql);
-            if (sql.Contains("DIRECTORY='" + UserRoot + "'", StringComparison.Ordinal))
-            {
-                return IndexRows.Urls(StorePrefix);
-            }
-
-            if (sql.Contains("System.ProviderItemID=", StringComparison.Ordinal))
-            {
-                return _folderUrl == null ? IndexRows.Urls() : IndexRows.Urls(_folderUrl);
-            }
-
-            if (_folderEntryId != null && sql.StartsWith("SELECT TOP 200 System.ItemUrl FROM SystemIndex WHERE SCOPE='" + StorePrefix + "/'", StringComparison.Ordinal))
-            {
-                byte[] item = Convert.FromHexString(_folderEntryId);
-                BitConverter.GetBytes(0x00200024u).CopyTo(item, 20); // a message node id in the same store
-                return IndexRows.Urls(StorePrefix + "/0/Inbox/" + EntryIdCodec.EncodeBytes(item));
-            }
-
-            return IndexRows.Urls();
-        }
-    }
-
-    /// <summary>An Outlook that answers nothing - every call throws, as one that is not running does.</summary>
-    private static IOutlookSession RefusingSession() =>
-        ForwardingSession.Create((_, _) => throw new TimeoutException("Outlook is not running; it is being started."));
 }

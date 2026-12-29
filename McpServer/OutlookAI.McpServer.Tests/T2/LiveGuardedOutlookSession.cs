@@ -351,20 +351,19 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         DateTime sinceUtc,
         int perFolderCap,
         bool includeBodies,
-        string? onlyStoreDisplayName,
-        IReadOnlyList<string>? folderPath = null,
+        SweptStore? onlyStore,
         bool includeSubfolders = true,
         IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
         int timeBudgetMs = 0,
         string? folderEntryId = null)
-        => _inner.SweepFoldersNewerThan(sinceUtc, perFolderCap, includeBodies, onlyStoreDisplayName, folderPath, includeSubfolders, perStoreSinceUtc, timeBudgetMs, folderEntryId);
+        => _inner.SweepFoldersNewerThan(sinceUtc, perFolderCap, includeBodies, onlyStore, includeSubfolders, perStoreSinceUtc, timeBudgetMs, folderEntryId);
 
     /// <inheritdoc/>
     public ComItemDetail? TryReadItem(string entryIdHex, string? storeId, bool includeHeaders, bool includeBody, out string? error, bool includeHtml = false)
         => _inner.TryReadItem(entryIdHex, storeId, includeHeaders, includeBody, out error, includeHtml);
 
     /// <inheritdoc/>
-    public IReadOnlyList<ComMailBrief>? TryGetConversationItems(string entryIdHex, string? storeId, int maxItems, out string? error)
+    public ComConversation? TryGetConversationItems(string entryIdHex, string? storeId, int maxItems, out string? error)
         => _inner.TryGetConversationItems(entryIdHex, storeId, maxItems, out error);
 
     /// <inheritdoc/>
@@ -421,8 +420,17 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         => _inner.CountFolders(storeEntryId, storePosition, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs);
 
     /// <inheritdoc/>
+    public IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComServerQuestion> mailboxes, int timeLimitMs)
+        => _inner.CountFoldersOnServer(mailboxes, timeLimitMs);
+
+    /// <inheritdoc/>
     public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows)
         => _inner.ReadFolderRows(folderEntryId, storeEntryId, skipRows);
+
+    /// <inheritdoc/>
+    public IReadOnlyList<ComMailBrief> ReadDrafts(
+        string folderEntryId, string storeEntryId, string storeName, string? folderPath, IReadOnlyList<string> entryIds)
+        => _inner.ReadDrafts(folderEntryId, storeEntryId, storeName, folderPath, entryIds);
 
     /// <inheritdoc/>
     public ComContactFolders ListContactFolders(string? storeEntryId) => _inner.ListContactFolders(storeEntryId);
@@ -506,10 +514,11 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     }
 
     /// <inheritdoc/>
-    public ComMoveItemResult? TryMoveItemToFolder(string entryIdHex, string? storeId, string targetFolderEntryId, out string? error)
+    public ComMoveItemResult? TryMoveItemToFolder(
+        string entryIdHex, string? storeId, string targetFolderEntryId, out string? error, bool anyClass = false)
     {
         RefuseItem(entryIdHex, storeId, "move_mail", addressesMail: false);
-        return _inner.TryMoveItemToFolder(entryIdHex, storeId, targetFolderEntryId, out error);
+        return _inner.TryMoveItemToFolder(entryIdHex, storeId, targetFolderEntryId, out error, anyClass);
     }
 
     /// <inheritdoc/>

@@ -62,7 +62,7 @@ namespace OutlookAI.Core.IndexSearch
         public IReadOnlyList<IndexHit> Hits { get; }
 
         /// <summary>
-        /// Wall-clock cost of the query including connection open and row drain, and of the
+        /// Wall-clock cost of the query, and of a wider one where the first left too few rows, including connection open and row drain, and of the
         /// displacement refetch when one ran (<see cref="IndexOrderGuard"/>).
         /// </summary>
         public long ElapsedMilliseconds { get; }
@@ -89,8 +89,8 @@ namespace OutlookAI.Core.IndexSearch
         /// the mapi namespace (only reachable without a SCOPE), and rows of the wrong SHAPE
         /// for the requested <see cref="KindFilter"/> - an attachment row under
         /// <see cref="KindFilter.MessagesOnly"/>, a message row under
-        /// <see cref="KindFilter.AttachmentsOnly"/> - plus the rows of an index store the query
-        /// excludes (<see cref="IndexQuery.ExcludedStorePrefixes"/>, Q113).
+        /// <see cref="KindFilter.AttachmentsOnly"/> - plus the rows its caller does not admit
+        /// (<see cref="IndexQuery.Admits"/>).
         /// <para>
         /// It no longer counts message rows dropped for their item class, because no search
         /// drops any (gap B3). Since 2026-08-18 it reaches the payload as <c>index.rowsDropped</c> instead
@@ -224,15 +224,19 @@ namespace OutlookAI.Core.IndexSearch
     {
         private readonly IIndexClient _client;
         private readonly IIndexClient _countingClient;
+        private readonly Func<int> _wordLanguage;
 
         /// <summary>
         /// Creates a service over an explicit client (tests inject fakes here). <paramref name="countingClient"/> runs
         /// the statement that counts per folder, and is the same client when it is null.
+        /// <paramref name="wordLanguage"/> says in which language words are asked, <see cref="SearchLanguage.OfThisPc"/>
+        /// when it is null.
         /// </summary>
-        public IndexSearchService(IIndexClient client, IIndexClient? countingClient = null)
+        public IndexSearchService(IIndexClient client, IIndexClient? countingClient = null, Func<int>? wordLanguage = null)
         {
             _client = client ?? throw new ArgumentNullException(nameof(client));
             _countingClient = countingClient ?? client;
+            _wordLanguage = wordLanguage ?? SearchLanguage.OfThisPc;
         }
 
         /// <summary>Provider that serves this service's queries.</summary>
@@ -262,10 +266,59 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentNullException(nameof(query));
             }
 
+            query.WordLanguage = query.WordLanguage ?? _wordLanguage();
+
             // The Kind predicate no longer fences the statement (attachment rows carry the
             // attachment's kind - v3.MD block (q)), so admission happens in code and the
             // statement over-fetches candidates to keep "TOP n" meaning n ADMITTED rows.
             int sqlTop = IndexRowFilter.ComputeSqlTop(query.Top, query.Scope != null, WsSqlBuilder.MaxTop);
+            IndexSearchResult result = Search(query, sqlTop, commandTimeoutSeconds, out bool wider);
+
+            // A full statement with too few admitted rows says nothing about the rows behind it, so it is asked for more:
+            // a caller is told of matches it did not get, or gets them.
+            while (wider && sqlTop < WsSqlBuilder.MaxTop)
+            {
+                sqlTop = Math.Min(sqlTop * WiderBy, WsSqlBuilder.MaxTop);
+                long before = result.ElapsedMilliseconds;
+                result = Search(query, sqlTop, commandTimeoutSeconds, out wider, before);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Leaves the list of folders out of a query that holds more conditions than Windows takes with it, so that the whole of
+        /// its <see cref="IndexQuery.Scope"/> is asked: for a caller that drops what stands in another folder itself. Throws, as
+        /// <see cref="Search(IndexQuery, int?)"/> would, where there are too many without it as well. It asks the index nothing, so
+        /// a caller that has much to do before it searches knows it at once.
+        /// </summary>
+        public void MakeItFit(IndexQuery query)
+        {
+            if (!Fits(query))
+            {
+                query.FolderPathsAnyOf = null;
+                WsSqlBuilder.Build(query);
+            }
+        }
+
+        /// <summary>Whether Windows takes this query in one statement.</summary>
+        public bool Fits(IndexQuery query)
+        {
+            if (query == null)
+            {
+                throw new ArgumentNullException(nameof(query));
+            }
+
+            query.WordLanguage = query.WordLanguage ?? _wordLanguage();
+            return WsSqlBuilder.Fits(query);
+        }
+
+        /// <summary>How much more a statement asks for when the first left too few rows.</summary>
+        private const int WiderBy = 8;
+
+        /// <summary><paramref name="wider"/> is true when a statement that asks for more rows could give more hits.</summary>
+        private IndexSearchResult Search(IndexQuery query, int sqlTop, int? commandTimeoutSeconds, out bool wider, long elapsedBefore = 0)
+        {
             string sql = WsSqlBuilder.Build(query, sqlTop);
             Stopwatch stopwatch = Stopwatch.StartNew();
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = _client.ExecuteRows(sql, sqlTop, commandTimeoutSeconds);
@@ -274,10 +327,7 @@ namespace OutlookAI.Core.IndexSearch
             // trim below happens after the ordering guard has run, and a row it never looked
             // at cannot be ranked. This is also what makes RowsScanned mean what it says.
             List<IndexHit> mapped = MapRows(rows);
-            HashSet<string>? excluded = query.ExcludedStorePrefixes == null || query.ExcludedStorePrefixes.Count == 0
-                ? null
-                : new HashSet<string>(query.ExcludedStorePrefixes, StringComparer.OrdinalIgnoreCase);
-            List<IndexHit> admitted = Admit(mapped, query.Kinds, excluded);
+            List<IndexHit> admitted = Admit(mapped, query);
             IReadOnlyList<IndexHit> candidates = admitted;
             int scanned = mapped.Count;
             int dropped = scanned - admitted.Count;
@@ -297,7 +347,7 @@ namespace OutlookAI.Core.IndexSearch
                     IReadOnlyList<IReadOnlyDictionary<string, object?>> refetchRows =
                         _client.ExecuteRows(WsSqlBuilder.Build(query, sqlTop, true), sqlTop, commandTimeoutSeconds);
                     List<IndexHit> refetchMapped = MapRows(refetchRows);
-                    List<IndexHit> refetchAdmitted = Admit(refetchMapped, query.Kinds, excluded);
+                    List<IndexHit> refetchAdmitted = Admit(refetchMapped, query);
                     scanned += refetchMapped.Count;
                     dropped += refetchMapped.Count - refetchAdmitted.Count;
                     candidates = IndexOrderGuard.Merge(admitted, refetchAdmitted);
@@ -326,10 +376,10 @@ namespace OutlookAI.Core.IndexSearch
                 hits.Add(ordered[i]);
             }
 
-            bool exhausted = refetchFailed
-                || (hits.Count < query.Top && (statementFilledTop || refetchFilledTop));
+            wider = hits.Count < query.Top && (statementFilledTop || refetchFilledTop);
+            bool exhausted = refetchFailed || wider;
             return new IndexSearchResult(
-                hits, stopwatch.ElapsedMilliseconds, sql, _client.Provider, scanned, dropped, exhausted);
+                hits, elapsedBefore + stopwatch.ElapsedMilliseconds, sql, _client.Provider, scanned, dropped, exhausted);
         }
 
         private static List<IndexHit> MapRows(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
@@ -343,32 +393,19 @@ namespace OutlookAI.Core.IndexSearch
             return mapped;
         }
 
-        private static List<IndexHit> Admit(IReadOnlyList<IndexHit> mapped, KindFilter kinds, HashSet<string>? excludedStorePrefixes)
+        private static List<IndexHit> Admit(IReadOnlyList<IndexHit> mapped, IndexQuery query)
         {
-            List<IndexHit> admitted = new List<IndexHit>(mapped.Count);
-            for (int i = 0; i < mapped.Count; i++)
-            {
-                // A row of an index store the query excludes (IndexQuery.ExcludedStorePrefixes)
-                // is dropped like a row of the wrong shape: counted, never returned.
-                bool excluded = excludedStorePrefixes != null
-                    && mapped[i].StorePrefix != null
-                    && excludedStorePrefixes.Contains(mapped[i].StorePrefix!);
-                if (!excluded && IndexRowFilter.Keep(mapped[i], kinds))
-                {
-                    admitted.Add(mapped[i]);
-                }
-            }
-
-            return admitted;
+            return mapped.Where(hit => IndexRowFilter.Keep(hit, query.Kinds) && (query.Admits == null || query.Admits(hit))).ToList();
         }
 
         /// <summary>
-        /// Probes the newest indexed DateReceived (optionally scoped to one store/folder)
+        /// Probes the newest indexed DateReceived up to now (optionally scoped to one store/folder)
         /// against the current clock.
         /// </summary>
         public IndexStalenessReport GetStaleness(string? scope = null, int? commandTimeoutSeconds = null)
         {
-            string sql = WsSqlBuilder.BuildNewestReceivedProbe(scope);
+            DateTime now = DateTime.UtcNow;
+            string sql = WsSqlBuilder.BuildNewestReceivedProbe(scope, now);
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = _client.ExecuteRows(sql, 1, commandTimeoutSeconds);
 
             DateTime? newest = null;
@@ -378,7 +415,7 @@ namespace OutlookAI.Core.IndexSearch
                 newest = dt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(dt, DateTimeKind.Utc) : dt.ToUniversalTime();
             }
 
-            return new IndexStalenessReport(newest, DateTime.UtcNow);
+            return new IndexStalenessReport(newest, now);
         }
 
         /// <summary>True when at least one indexed item exists under <paramref name="scope"/>.</summary>
@@ -390,9 +427,8 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// True when the index holds at least one row for a folder scope (scope plus
-        /// optional folder-path equalities), ignoring every search filter. The non-silent
-        /// zero-row guard uses this to tell "this folder holds no match" apart from "this
-        /// folder path matched nothing in the index" (v3.MD constraint C7).
+        /// optional folder-path equalities), ignoring every search filter. It tells "this
+        /// folder holds no match" apart from "nothing stands at this address in the index".
         /// </summary>
         public bool FolderScopeHasAnyItem(string? scope, IReadOnlyList<string>? folderPaths, int? commandTimeoutSeconds = null)
         {
@@ -421,10 +457,12 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentException("Address must not be blank.", nameof(smtpAddress));
             }
 
+            // The address as one phrase: its parts apart would fill the fifty rows with other people's mail.
+            SearchWords? address = SearchWords.Parse("\"" + smtpAddress.Replace("\"", " ") + "\"", nameof(smtpAddress));
             IndexQuery[] probes =
             {
-                new IndexQuery { Kinds = KindFilter.MailKindOnly, RecipientContains = smtpAddress, Top = 50 },
-                new IndexQuery { Kinds = KindFilter.MailKindOnly, SenderContains = smtpAddress, Top = 50 },
+                new IndexQuery { Kinds = KindFilter.MailKindOnly, Recipient = address, Top = 50 },
+                new IndexQuery { Kinds = KindFilter.MailKindOnly, Sender = address, Top = 50 },
             };
 
             foreach (IndexQuery probe in probes)
@@ -495,22 +533,26 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Every item the index holds of one folder (<see cref="WsSqlBuilder.BuildFolderRows"/>), attachments left out.
+        /// Every item the index holds of one folder, or of those from <paramref name="receivedFromUtc"/> on
+        /// (<see cref="WsSqlBuilder.BuildFolderRows"/>), attachments left out.
         /// </summary>
-        public IReadOnlyList<IndexFolderRow> ReadFolderRows(string scope, string folderPath, int? commandTimeoutSeconds = null)
+        public IReadOnlyList<IndexFolderRow> ReadFolderRows(
+            string scope, string folderPath, int? commandTimeoutSeconds = null, DateTime? receivedFromUtc = null)
         {
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
-                _client.ExecuteRows(WsSqlBuilder.BuildFolderRows(scope, folderPath), int.MaxValue, commandTimeoutSeconds);
+                _client.ExecuteRows(WsSqlBuilder.BuildFolderRows(scope, folderPath, receivedFromUtc), int.MaxValue, commandTimeoutSeconds);
             List<IndexFolderRow> found = new List<IndexFolderRow>(rows.Count);
             foreach (IReadOnlyDictionary<string, object?> row in rows)
             {
                 row.TryGetValue("System.Subject", out object? subject);
                 row.TryGetValue("System.Size", out object? size);
+                row.TryGetValue("System.ItemUrl", out object? url);
                 found.Add(new IndexFolderRow(
                     subject as string,
                     size == null ? (long?)null : Convert.ToInt64(size, CultureInfo.InvariantCulture),
                     UtcOf(row, "System.Message.DateReceived"),
-                    UtcOf(row, "System.DateModified")));
+                    UtcOf(row, "System.DateModified"),
+                    url as string));
             }
 
             return found;
@@ -579,12 +621,6 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Whether <paramref name="url"/> is a store ROOT directly under
-        /// <paramref name="userRoot"/>: one non-empty segment, nothing below it. A store's own
-        /// name never holds a <c>/</c> - the index spells it <c>%2F</c> - so the first one ends
-        /// the store segment.
-        /// </summary>
-        /// <summary>
         /// The store roots of this user's index whose items carry <paramref name="providerUidHex"/> - the
         /// provider UID at bytes 4..19 of every entry id in a store (a PST's record key) - read off the
         /// item ids in a sample of each root's row URLs (Q132 (i), measured on the indexed guest: Q115,
@@ -649,6 +685,12 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>Rows asked for by one provider-item-id lookup: one is the answer, more is a refusal.</summary>
         private const int ProviderItemIdRows = 5;
 
+        /// <summary>
+        /// Whether <paramref name="url"/> is a store ROOT directly under
+        /// <paramref name="userRoot"/>: one non-empty segment, nothing below it. A store's own
+        /// name never holds a <c>/</c> - the index spells it <c>%2F</c> - so the first one ends
+        /// the store segment.
+        /// </summary>
         internal static bool TryReadStoreRoot(string url, string userRoot, out MapiItemUrl? parsed)
         {
             parsed = null;

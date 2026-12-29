@@ -30,6 +30,9 @@ namespace OutlookAI.Core.Mapi
         /// <summary>Length in bytes of an OST/PST message EntryID (flags + store UID + NID).</summary>
         public const int MessageEntryIdLength = 24;
 
+        /// <summary>What Windows Search writes in the place of a message id's first byte.</summary>
+        private const byte UrlMarker = 0xEF;
+
         /// <summary>
         /// Encodes raw bytes into the Windows Search MAPI URL representation
         /// (byte -> WCHAR b + 0xAC00). Used to fabricate deterministic synthetic test
@@ -102,6 +105,23 @@ namespace OutlookAI.Core.Mapi
             string entryIdHex = "00000000" + storeUidHex + nidHex;
 
             decoded = new DecodedEntryId(entryIdHex, storeUidHex, nidHex, nidLowFiveBits, rawFirstByte);
+            return true;
+        }
+
+        /// <summary>
+        /// The other way round: the tail segment Windows Search files a mail under, from the EntryID Outlook gives for it. False for an id
+        /// of another length.
+        /// </summary>
+        public static bool TryEncodeMessageEntryId(string? entryIdHex, out string? encodedTail)
+        {
+            encodedTail = null;
+            if (!Hex.TryDecode(entryIdHex, out byte[] bytes) || bytes.Length != MessageEntryIdLength)
+            {
+                return false;
+            }
+
+            new byte[] { UrlMarker, 0, 0, 0 }.CopyTo(bytes, 0);
+            encodedTail = EncodeBytes(bytes);
             return true;
         }
 

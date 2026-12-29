@@ -8,6 +8,7 @@ using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
+using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
 {
@@ -54,7 +55,7 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(detail));
             }
 
-            return OutlookIds.StoreIdOf(detail.RootFolderEntryId, detail.StoreId);
+            return UnopenedMailbox.PlaceOf(detail.StoreId) != null ? detail.StoreId : OutlookIds.StoreIdOf(detail.RootFolderEntryId, detail.StoreId);
         }
 
         /// <summary>
@@ -382,6 +383,11 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private string? StoreIdForEntries(string? storeEntryId, string? anyEntryIdInStore)
         {
+            if (UnopenedMailbox.PlaceOf(storeEntryId) != null)
+            {
+                return storeEntryId;
+            }
+
             if (!string.IsNullOrEmpty(storeEntryId))
             {
                 ComStoreDetail? detail = StoreWithEntryId(LastKnownStoreDetails(), storeEntryId);
@@ -503,7 +509,8 @@ namespace OutlookAI.Core.Services
             {
                 ComStoreDetail detail = PickStore(stores, parts, "store_id");
                 request.ScopeStoreName = detail.DisplayName;
-                return ResolveFolderScope(detail, detail.DisplayName, null, request.IncludeSubfolders);
+                request.ScopeStoreEntryId = detail.StoreId;
+                return ResolveFolderScope(detail, null, request.IncludeSubfolders);
             }
 
             // Outlook has never answered: the index alone, by the provider UID the store's items carry.
@@ -573,12 +580,13 @@ namespace OutlookAI.Core.Services
 
             request.ScopeFolderEntryId = detail.EntryId;
             request.ScopeStoreName = detail.StoreDisplayName;
+            request.ScopeStoreEntryId = detail.StoreEntryId;
             request.ScopeFolderPath = FolderScopeResolver.JoinNames(detail.PathSegments);
             request.ScopeFolderPathShared = detail.PathShared;
             folderFoundVia = FolderFoundViaOutlook;
-            ComStoreDetail? storeDetail = StoreWithEntryId(TryGetStoreDetailsForIds(), detail.StoreEntryId);
             return ResolveFolderScope(
-                storeDetail, detail.StoreDisplayName, detail.IsStoreRoot ? null : detail.PathSegments, request.IncludeSubfolders);
+                StoreWithEntryId(TryGetStoreDetailsForIds(), detail.StoreEntryId), detail.IsStoreRoot ? null : detail.PathSegments,
+                request.IncludeSubfolders);
         }
 
         /// <summary>
@@ -653,7 +661,9 @@ namespace OutlookAI.Core.Services
                 }
 
                 FolderScopeResolution scope = FolderScopeResolver.ForIndexedFolder(roots[0].StorePrefix, rows[0], request.IncludeSubfolders);
-                request.ScopeStoreName = StoreNameForUid(folderUid) ?? roots[0].StoreDisplayName;
+                ComStoreDetail? store = StoreForUid(folderUid);
+                request.ScopeStoreName = store?.DisplayName ?? roots[0].StoreDisplayName;
+                request.ScopeStoreEntryId = store?.StoreId;
                 request.ScopeFolderPath = scope.RequestedFolder;
                 request.ScopeFolderPathShared = PathSharedIfOutlookIsAt(request.ScopeFolderEntryId!);
                 return scope;
@@ -687,22 +697,13 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>The advice for a folder whose path another folder shares. Pure.</summary>
-        public static string DescribeSharedFolderPath(string? folderPath)
-        {
-            return "Another folder of this store has the same path as '" + folderPath + "' (a folder of the same name "
-                + "beside it, or beside a folder above it). The search index files both under that one path, so the "
-                + "indexed results can include mail from the other folder. read gives a hit's folderId, which tells the "
-                + "two apart.";
-        }
-
-        /// <summary>The display name Outlook gives the store whose items carry <paramref name="providerUidHex"/>, when its list has exactly one.</summary>
-        private string? StoreNameForUid(string providerUidHex)
+        /// <summary>The store whose items carry <paramref name="providerUidHex"/>, when Outlook's list has exactly one.</summary>
+        private ComStoreDetail? StoreForUid(string providerUidHex)
         {
             List<ComStoreDetail> named = (TryGetStoreDetailsForIds() ?? Array.Empty<ComStoreDetail>())
                 .Where(d => string.Equals(OutlookIds.ProviderUidHexOf(d.RootFolderEntryId), providerUidHex, StringComparison.OrdinalIgnoreCase))
                 .ToList();
-            return named.Count == 1 ? named[0].DisplayName : null;
+            return named.Count == 1 ? named[0] : null;
         }
 
         /// <summary>
@@ -745,12 +746,13 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The index predicates for a store - known as one of the profile's stores (<paramref name="detail"/>)
-        /// or, without one, by its display name alone - and a folder given as its NAMES, choosing the shape
-        /// the store's namespace supports. The store is decided by IDENTITY when it is known
-        /// (<see cref="DecideStore"/>): never by a name two stores may share.
+        /// Where in the index a search of one mailbox, or of a folder given as its NAMES, looks: at the place the mailbox is tied
+        /// to (<see cref="StoreIndexMatcher"/>), or for a shared mailbox below the one account of this profile that holds it. In
+        /// any other case there is nothing to query (<see cref="FolderScopeResolver.ForUnindexedStore"/>): the index has no place
+        /// for it, or does not say which of several is its own. That is never widened to the other mailboxes, and never the
+        /// place of another store of its name; the comparison with Outlook then says what is wrong with the mailbox.
         /// <para>
-        /// ⚠ THE DELEGATE FIX (soak fix 15). A delegate folder used to be scoped by a NESTED delegate URL
+        /// THE DELEGATE FIX (soak fix 15). A delegate folder used to be scoped by a NESTED delegate URL
         /// (<c>&lt;host&gt;/1/&lt;delegate&gt;/&lt;path&gt;</c>). The delegate index namespace is FLAT -
         /// intermediate folders are dropped from both the mapi URL and System.ItemFolderPathDisplay - so
         /// that URL addressed a folder that does not exist and every delegate SUBFOLDER search returned 0
@@ -759,164 +761,44 @@ namespace OutlookAI.Core.Services
         /// delegate STORE ROOT scope + folder-NAME equality, verified exact against COM ground truth.
         /// </para>
         /// </summary>
-        private FolderScopeResolution ResolveFolderScope(
-            ComStoreDetail? detail, string store, IReadOnlyList<string>? folderSegments, bool includeSubfolders)
+        private FolderScopeResolution ResolveFolderScope(ComStoreDetail? store, IReadOnlyList<string>? folderSegments, bool includeSubfolders)
         {
             string? folder = folderSegments == null || folderSegments.Count == 0 ? null : FolderScopeResolver.JoinNames(folderSegments);
-
-            // By the store's own name AND hash first (Q113 (a)): its own index store, whatever the
-            // profile calls it. A store the map ties to nothing is a store the index does not hold -
-            // searched with the index tier skipped, never widened, and never scoped to a same-named
-            // store of another profile, which is what a name lookup would find. A store whose mail the
-            // index cannot attribute is REFUSED rather than guessed. Only the name rule's own cases - no
-            // map, THE ONE OPEN EXCEPTION (Exchange, Q113 (b)) and delegates - take the name rule below.
-            (StoreNameDecision decision, StoreScopeInfo? matchedRoot, string? mapRefusal) = detail != null
-                ? DecideStore(detail, SearchIndexTimeoutSeconds)
-                : DecideStoreName(store, SearchIndexTimeoutSeconds);
-            switch (decision)
+            StoreIndexMap? map = store == null ? null : ReadStoreIndexMap(SearchIndexTimeoutSeconds, null);
+            StoreIndexMatch? match = store == null ? null : MatchOf(store, map);
+            if (match?.Root != null)
             {
-                case StoreNameDecision.Tied:
-                    return FolderScopeResolver.ForPrimaryStoreSegments(matchedRoot!.StorePrefix, folderSegments, includeSubfolders);
-                case StoreNameDecision.NotIndexed:
-                    return FolderScopeResolver.ForUnindexedStore(folder);
-                case StoreNameDecision.Refused:
-                    throw new ArgumentException(mapRefusal, "store_id");
+                return FolderScopeResolver.ForPrimaryStoreSegments(match.Root.StorePrefix, folderSegments, includeSubfolders);
             }
 
-            IReadOnlyList<StoreScopeInfo> catalog = GetCatalog(SearchIndexTimeoutSeconds);
-            List<StoreScopeInfo> named = catalog
-                .Where(s => string.Equals(s.StoreDisplayName, store, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            if (named.Count > 1)
+            if (match == null || map!.CannotTell(match))
             {
-                // Measured on the Exchange guest (2026-11-17): after an .ost is rebuilt, Windows Search keeps the
-                // old copy of the store as a second root of the same name and the same folder paths. The name
-                // rule cannot tell the live one from the stale one, and picking the first would answer from
-                // the copy that no longer changes - so it is refused, with the reason.
-                throw new ArgumentException(DescribeSeveralIndexStoresNamed(store, named), "store_id");
+                return FolderScopeResolver.ForUnindexedStore(folder);
             }
 
-            StoreScopeInfo? match = named.FirstOrDefault();
-
-            if (match == null && store.IndexOf('@') >= 0)
+            foreach (string sharedName in match.Store.SharedNames)
             {
-                match = _index.Value.TryDiscoverStoreScopeByAddress(store, SearchIndexTimeoutSeconds);
-                if (match != null)
+                // The place of one account, never the first of several.
+                IReadOnlyList<string> places = SharedPlacesOf(sharedName, map, SearchIndexTimeoutSeconds);
+                if (places.Count != 1)
                 {
-                    InvalidateCatalog(match);
-                }
-            }
-
-            if (match != null)
-            {
-                // Not even by the index's own name for it does a search reach an index store whose
-                // mail the index cannot attribute to one store (Q113 (a)).
-                StoreIndexMatch? contested = TryGetStoreIndexMap(SearchIndexTimeoutSeconds)?.Unmatchable
-                    .FirstOrDefault(m => m.Contested.Any(r =>
-                        string.Equals(r.StorePrefix, match.StorePrefix, StringComparison.OrdinalIgnoreCase)));
-                if (contested != null)
-                {
-                    throw new ArgumentException(DescribeUnmatchableStore(contested), "store_id");
+                    continue;
                 }
 
-                return FolderScopeResolver.ForPrimaryStoreSegments(match.StorePrefix, folderSegments, includeSubfolders);
-            }
-
-            // Delegate store: scope under an owner's /1/<name> subtree - one owner's, never the first of several
-            // (a stale copy of the owner's store after an .ost rebuild holds the same subtree).
-            List<(StoreScopeInfo Owner, string Scope)> delegateScopes = new List<(StoreScopeInfo Owner, string Scope)>();
-            foreach (StoreScopeInfo owner in catalog)
-            {
-                string delegateScope = DelegateScope(owner, store);
-                bool exists;
-                try
-                {
-                    exists = _index.Value.ScopeHasAnyItem(delegateScope, SearchIndexTimeoutSeconds);
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                {
-                    exists = false;
-                }
-
-                if (exists)
-                {
-                    delegateScopes.Add((owner, delegateScope));
-                }
-            }
-
-            if (delegateScopes.Count > 1)
-            {
-                throw new ArgumentException(
-                    DescribeSeveralIndexStoresNamed(store, delegateScopes.Select(d => d.Owner).ToList()),
-                    "store_id");
-            }
-
-            if (delegateScopes.Count == 1)
-            {
                 // The COM tree is needed only for a delegate FOLDER scope: to map the
                 // requested subtree onto the flat leaf names it contains, and to spot
                 // leaf names the flat namespace merges. The folder and the tree as NAMES: a
                 // delegate folder whose name holds '/', or begins or ends with a space, is filed
                 // flat under that whole name, which a joined path split again cannot say. A tree
                 // from a producer that gave only joined paths is read the old way.
-                ComFolderPathList? tree = folder == null ? null : TryGetFolderPaths(store);
+                ComFolderPathList? tree = folder == null ? null : TryGetFolderPaths(sharedName);
                 IReadOnlyList<IReadOnlyList<string>>? treeNames = tree == null
                     ? null
                     : tree.Segments ?? tree.Paths.Select(p => (IReadOnlyList<string>)(p ?? string.Empty).Split('/')).ToList();
-                return FolderScopeResolver.ForDelegateStoreSegments(
-                    delegateScopes[0].Scope, folderSegments, includeSubfolders, treeNames, tree?.Incomplete ?? false);
+                return FolderScopeResolver.ForDelegateStoreSegments(places[0], folderSegments, includeSubfolders, treeNames, tree?.Incomplete ?? false);
             }
 
-            // NOTHING IN THE INDEX ADDRESSES THIS STORE - a store the profile HAS (it was named by its ID,
-            // or found by it): the search proceeds with the index tier skipped - never widened, because the
-            // store filters which mail may come back and a widened scope would answer with another
-            // store's mail.
             return FolderScopeResolver.ForUnindexedStore(folder);
-        }
-
-        /// <summary>
-        /// The refusal for a store name several index stores carry - after an .ost rebuild the index keeps the
-        /// old copy beside the new (measured on the Exchange guest, 2026-11-17), and two profiles' stores can
-        /// share a name - when nothing ties this store to one of them by its hash. Pure.
-        /// </summary>
-        public static string DescribeSeveralIndexStoresNamed(string store, IReadOnlyList<StoreScopeInfo> roots)
-        {
-            return "The search index holds " + roots.Count.ToString(CultureInfo.InvariantCulture) + " stores named '" + store
-                + "' (" + string.Join(", ", roots.Select(r => r.StoreSegment)) + ") and nothing ties this mailbox to one of "
-                + "them: after an Outlook data file (.ost) is rebuilt, Windows Search keeps the old copy beside the new one, "
-                + "with the same folders. A search scoped to it is refused rather than answered from a copy that may no "
-                + "longer change. Rebuilding the Windows Search index removes the old copy; outlook_health lists the "
-                + "index's stores.";
-        }
-
-        /// <summary>
-        /// The store map's decision for a store known by IDENTITY (Q133): its own index store, not indexed,
-        /// refused - or the name rule, where the map cannot speak for it (no map, the open exception -
-        /// Exchange, Q113 (b) - or a delegate). Never decided by its name: two stores may share one.
-        /// </summary>
-        private (StoreNameDecision Decision, StoreScopeInfo? Root, string? Refusal) DecideStore(ComStoreDetail detail, int? commandTimeoutSeconds)
-        {
-            StoreIndexMap? map = TryGetStoreIndexMap(commandTimeoutSeconds);
-            if (map == null)
-            {
-                return StoreIndexListingFailed() && detail.ExchangeStoreType == 3
-                    ? (StoreNameDecision.Refused, null, DescribeUnreadableStoreList(detail.DisplayName))
-                    : (StoreNameDecision.NameRule, null, null);
-            }
-
-            // Two entries of one mailbox share a StoreID (StoreTwins): the one the index ties is the kept,
-            // cached entry, and a delegate's entry is never a store of its own in the index.
-            StoreIndexMatch? match = map.Stores
-                .Where(m => string.Equals(m.Store.StoreEntryId, detail.StoreId, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(m => m.Kind == StoreIndexMatchKind.NameAndHash || m.Kind == StoreIndexMatchKind.StoreHash ? 0
-                    : m.Kind == StoreIndexMatchKind.Delegate ? 2 : 1)
-                .FirstOrDefault();
-            if (match == null)
-            {
-                return (StoreNameDecision.NameRule, null, null);
-            }
-
-            return DecideStoreMatch(match);
         }
 
         // ------------------------------------------------------------------ find_folder (Q136 (ii))
@@ -1144,6 +1026,12 @@ namespace OutlookAI.Core.Services
                 throw DescribeCreateFolderFailure(error, parentId!, name!);
             }
 
+            return RecordCreatedFolder(created, parentId!);
+        }
+
+        /// <summary>The audit line of a folder that was made, and what the caller is told of it.</summary>
+        private CreateFolderOutcome RecordCreatedFolder(ComFolderDetail created, string parentId)
+        {
             string folderId = OutlookIds.FolderIdFromEntryId(created.EntryId) ?? string.Empty;
             string path = FolderScopeResolver.JoinNames(created.PathSegments);
             string parentPath = created.PathSegments.Count > 1
@@ -1178,7 +1066,7 @@ namespace OutlookAI.Core.Services
                 Folder = path,
                 Store = created.StoreDisplayName,
                 StoreId = storeId,
-                ParentId = OutlookIds.Canonical(parentId) ?? parentId!,
+                ParentId = OutlookIds.Canonical(parentId) ?? parentId,
                 ParentFolder = parentPath,
             };
         }
@@ -1207,13 +1095,24 @@ namespace OutlookAI.Core.Services
             }
         }
 
+        /// <summary>What Outlook's side answers when the parent has a folder of that name already, before that folder's entry id.</summary>
+        private const string FolderExists = "FolderExists:";
+
+        /// <summary>The ID of the folder that was there already, by that answer; null for any other answer, or an id that does not read. Pure.</summary>
+        private static string? ExistingFolderIdOf(string? error)
+        {
+            return error != null && error.StartsWith(FolderExists, StringComparison.Ordinal)
+                ? OutlookIds.FolderIdFromEntryId(error.Substring(FolderExists.Length))
+                : null;
+        }
+
         /// <summary>What a refused or failed create_folder tells the caller - the outcome decided by where it stopped. Pure.</summary>
         public static OperationOutcomeException DescribeCreateFolderFailure(string? error, string parentId, string name)
         {
             const string nothing = " Nothing was created.";
-            if (error != null && error.StartsWith("FolderExists:", StringComparison.Ordinal))
+            if (error != null && error.StartsWith(FolderExists, StringComparison.Ordinal))
             {
-                string? existing = OutlookIds.FolderIdFromEntryId(error.Substring("FolderExists:".Length));
+                string? existing = ExistingFolderIdOf(error);
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unchanged,
                     "The parent folder already has a folder named '" + name + "' (Outlook compares names case-insensitively): "
@@ -1288,6 +1187,12 @@ namespace OutlookAI.Core.Services
                         "Refused: whether the parent is the store's Deleted Items (or under it) or its Outbox could not be "
                         + "checked - Outlook would not say which folders those are." + nothing
                         + " Retry when Outlook is responsive (see outlook_health).");
+                case SpecialFolderGuards.TargetPathUnreadable:
+                    return new OperationOutcomeException(
+                        Com.MutationOutcome.Unchanged,
+                        "Refused: whether the parent stands in Deleted Items could not be checked - Outlook did not give every "
+                        + "folder above it - and folders are not made in the bin." + nothing
+                        + " Retry when Outlook is responsive (see outlook_health).");
                 default:
                     // Every case above is decided before Folders.Add runs, or checked after it; this one is the
                     // catch-all around the whole sequence.
@@ -1309,6 +1214,16 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public MoveMailOutcome MoveMail(IReadOnlyList<string>? ids, string? folderId)
         {
+            return MoveItems(ids, folderId, anyClass: false);
+        }
+
+        /// <summary>
+        /// <see cref="MoveMail"/>, and with <paramref name="anyClass"/> also for items that are no mail: a bounce, a receipt or a
+        /// meeting request is counted by the search check like any mail, so the repair that moves what Windows Search cannot read
+        /// has to move those too.
+        /// </summary>
+        internal MoveMailOutcome MoveItems(IReadOnlyList<string>? ids, string? folderId, bool anyClass)
+        {
             IReadOnlyList<string> requestIds = ValidateMoveIds(ids);
             if (string.IsNullOrWhiteSpace(folderId))
             {
@@ -1324,13 +1239,14 @@ namespace OutlookAI.Core.Services
             string? refusal = target.IsStoreRoot ? "TargetIsStoreRoot" : target.RefusedAsTarget;
             if (refusal != null)
             {
-                throw new OperationOutcomeException(
-                    Com.MutationOutcome.Unchanged, DescribeMoveRefusal(refusal, targetEcho) + " Nothing was moved.");
+                const string nothing = "Nothing was moved.";
+                string said = DescribeMoveRefusal(refusal, targetEcho);
+                throw new OperationOutcomeException(Com.MutationOutcome.Unchanged, said.Contains(nothing) ? said : said + " " + nothing);
             }
 
             List<MoveItemView> items = MoveBatch(
                 requestIds,
-                (string id, int itemBudgetMs, out bool auditFailed) => MoveOne(id, target.EntryId, targetEcho, itemBudgetMs, out auditFailed));
+                (string id, int itemBudgetMs, out bool auditFailed) => MoveOne(id, target.EntryId, targetEcho, anyClass, itemBudgetMs, out auditFailed));
 
             int movedCount = items.Count(i => i.Ok);
             return new MoveMailOutcome
@@ -1347,7 +1263,7 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        private MoveItemView MoveOne(string id, string targetEntryId, string targetEcho, int itemBudgetMs, out bool auditFailed)
+        private MoveItemView MoveOne(string id, string targetEntryId, string targetEcho, bool anyClass, int itemBudgetMs, out bool auditFailed)
         {
             auditFailed = false;
             MoveItemView? unresolved = ResolveMoveId(id, out string entryId, out string? storeId, out string? hitId);
@@ -1361,12 +1277,12 @@ namespace OutlookAI.Core.Services
                 (ComMoveItemResult? moved, string? comError) = _gateway.Run(
                     s =>
                 {
-                    ComMoveItemResult? r = s.TryMoveItemToFolder(entryId, storeId, targetEntryId, out string? e);
+                    ComMoveItemResult? r = s.TryMoveItemToFolder(entryId, storeId, targetEntryId, out string? e, anyClass);
                     if (ShouldSearchOtherStores(storeId, r != null, e))
                     {
                         foreach (ComStoreDetail candidate in GetStoreDetails(s))
                         {
-                            r = s.TryMoveItemToFolder(entryId, candidate.StoreId, targetEntryId, out e);
+                            r = s.TryMoveItemToFolder(entryId, candidate.StoreId, targetEntryId, out e, anyClass);
                             if (!KeepSearchingStores(r != null, e))
                             {
                                 break;

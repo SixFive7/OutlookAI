@@ -176,6 +176,11 @@ public sealed class StdioHubOnlyGate : IDisposable
                     + "roam into the mailbox, where no sweep removes it (Q147 R1). Tests that write signatures declare Requires=" + LiveRunFilters.LocalSignatures
                     + ", which this VM's filter leaves out.";
 
+            case "fix_search":
+                // Whole, the first call too: it only looks, but nothing in a second one tells that it acts.
+                return Refused + ": fix_search moves whatever mail Windows cannot read, which is not this run's own, or changes a setting or a "
+                    + "service of this machine. A test of a repair on this account needs a judgement of its own here.";
+
             case "new_draft":
                 return First(
                     AccountRefusal(arguments),

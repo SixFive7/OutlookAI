@@ -66,7 +66,9 @@ namespace OutlookAI.Core.Com
             nameof(IOutlookSession.ReadConnectionModes),
             nameof(IOutlookSession.CountStores),
             nameof(IOutlookSession.CountFolders),
+            nameof(IOutlookSession.CountFoldersOnServer),
             nameof(IOutlookSession.ReadFolderRows),
+            nameof(IOutlookSession.ReadDrafts),
             nameof(IOutlookSession.ListContactFolders),
             nameof(IOutlookSession.TryDescribeContactFolder),
             nameof(IOutlookSession.ReadContactRows),
@@ -140,6 +142,15 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The mutating half of the contract, for the T1 completeness guard.</summary>
         public static IReadOnlyCollection<string> MutatingOperations => MutatingNames;
+
+        /// <summary>
+        /// Whether <paramref name="operationName"/> is one step of a longer reading, which began while Outlook ran and goes on beside
+        /// the tools: once the user has closed Outlook it ends there, and no step starts Outlook again.
+        /// </summary>
+        public static bool NeverStartsOutlook(string? operationName)
+        {
+            return operationName == nameof(IOutlookSession.ReadFolderRows);
+        }
 
         /// <summary>
         /// Whether <paramref name="operationName"/> may be re-run against a rebuilt session.

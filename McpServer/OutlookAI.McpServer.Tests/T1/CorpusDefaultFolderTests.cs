@@ -307,6 +307,12 @@ public sealed class CorpusDefaultFolderTests
 
         public string? EntryIdOf(object folder) => null;
 
+        public object? ParentOf(object folder) => null;
+
+        public bool IsSession(object parent) => false;
+
+        public string? RootEntryId => null;
+
         public SpecialFolderFacts Describe(object folder) => new(null, null, null, null, null);
 
         public void Release(object? comObject) => Released.Add(comObject);

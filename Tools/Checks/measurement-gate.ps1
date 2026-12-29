@@ -238,7 +238,7 @@ $script:Catalogue = @(
     (New-Metric -Id 'sweep.foldersSwept' -Unit 'folders' -Group 'freshness sweep' -Direction 'coverage' `
         -Description 'sweep.foldersSwept. Fewer folders swept is lost coverage however fast the sweep got.'),
     (New-Metric -Id 'sweep.sortRefusedFolders' -Unit 'folders' -Group 'freshness sweep' -Direction 'mustBeZero' `
-        -Description 'sweep.sortRefusedFolders. bea7fc9 made the claim "the received-date sort applies" checkable and nothing has checked it on a real profile since. Non-zero means capped folders kept an ARBITRARY slice of the window, which is the exact shape that produced a wrong 180 s budget.'),
+        -Description 'sweep.sortRefusedFolders. 03a0857 made the claim "the received-date sort applies" checkable and nothing has checked it on a real profile since. Non-zero means capped folders kept an ARBITRARY slice of the window, which is the exact shape that produced a wrong 180 s budget.'),
     (New-Metric -Id 'sweep.itemCappedFolders' -Unit 'folders' -Group 'freshness sweep' `
         -Description 'count of folders truncated by SweepPerFolderCap. Documented as "never fires in steady state" on a real profile; movement off zero is that claim breaking.'),
     (New-Metric -Id 'sweep.itemsBodyCapped' -Unit 'items' -Group 'freshness sweep' `
@@ -271,7 +271,7 @@ $script:Catalogue = @(
     (New-Metric -Id 'search.indexQueryMs.median' -Unit 'ms' -Group 'search index' `
         -Description 'median wall clock of the index query alone. Measured healthy at 60-550 ms, which is the whole justification for SearchIndexTimeoutSeconds = 60.'),
     (New-Metric -Id 'storeIndexProbe.delegateMissMs' -Unit 'ms' -Group 'search index' -MinAbsolute 5 `
-        -Description 'per-store index probe, delegate-subtree miss. Measured 9-10 ms, which is why StoreIndexProbeBudgetMs is 1,500. Absolute floor of 5 ms so single-millisecond jitter cannot fail it.'),
+        -Description 'per-store index probe, delegate-subtree miss. Measured 9-10 ms. Absolute floor of 5 ms so single-millisecond jitter cannot fail it.'),
     (New-Metric -Id 'storeIndexProbe.discoveryMissMs' -Unit 'ms' -Group 'search index' -MinAbsolute 5 `
         -Description 'per-store index probe, @-discovery miss. Measured 27-30 ms.'),
 
@@ -337,8 +337,6 @@ $script:Catalogue = @(
         -Description 'freshness class hard deadline - the threshold the sweep budget is judged against. Derived as SearchBudgetMs + ResultReturnHeadroomMs; narrowing the sweep budget must move it too.'),
     (New-SourceConstant -Id 'source.SweepPerFolderCap' -File $MailService -Pattern 'SweepPerFolderCap\s*=\s*([0-9_]+)' -Unit 'items' `
         -Description 'items per folder the sweep will open.'),
-    (New-SourceConstant -Id 'source.ScopedSweepTimeBudgetMs' -File $Session -Pattern 'ScopedSweepTimeBudgetMs\s*=\s*([0-9_]+)' `
-        -Description 'subtree walk budget for a scoped sweep.'),
     (New-SourceConstant -Id 'source.SweepBodyCharsCap' -File $Session -Pattern 'SweepBodyCharsCap\s*=\s*([0-9_]+)' -Unit 'chars' `
         -Description 'per-body character cut in the sweep.'),
     (New-SourceConstant -Id 'source.SweepBodyBytesBudgetMiB' -File $Session -Pattern 'SweepBodyBytesBudget\s*=\s*([0-9_]+)L?\s*\*\s*1024\s*\*\s*1024' -Unit 'MiB' `
@@ -349,12 +347,8 @@ $script:Catalogue = @(
         -Description 'index query timeout inside outlook_health.'),
     (New-SourceConstant -Id 'source.HealthPerStoreIndexBudgetMs' -File $MailService -Pattern 'HealthPerStoreIndexBudgetMs\s*=\s*([0-9_]+)' `
         -Description 'per-store index probe budget inside outlook_health.'),
-    (New-SourceConstant -Id 'source.StoreIndexProbeBudgetMs' -File $MailService -Pattern 'StoreIndexProbeBudgetMs\s*=\s*([0-9_]+)' `
-        -Description 'per-store index probe budget on the search path.'),
     (New-SourceConstant -Id 'source.StaleIndexNoticeMinutes' -File $MailService -Pattern 'StaleIndexNoticeMinutes\s*=\s*([0-9_.]+)' -Unit 'min' `
         -Description 'p90 of the dev profile index frontier age over 177 probes. Compare against index.frontierAgeMinutes.p90.'),
-    (New-SourceConstant -Id 'source.VeryStaleAdviceMinutes' -File $MailService -Pattern 'VeryStaleAdviceMinutes\s*=\s*([0-9_.]+)' -Unit 'min' `
-        -Description 'upper rung of the staleness ladder.'),
     (New-SourceConstant -Id 'source.MoveBatchBudgetMs' -File $MailService -Pattern 'MoveBatchBudgetMs\s*=\s*([0-9_]+)' `
         -Description 'whole move/archive batch. Compare against move.batch50.elapsedMs.'),
     (New-SourceConstant -Id 'source.MinimumItemBudgetMs' -File $MailService -Pattern 'MinimumItemBudgetMs\s*=\s*([0-9_]+)' `

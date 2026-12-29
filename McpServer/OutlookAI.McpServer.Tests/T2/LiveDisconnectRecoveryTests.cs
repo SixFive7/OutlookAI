@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -106,7 +107,7 @@ public sealed class LiveDisconnectRecoveryTests
 
         _ = clock.Step("first service call (list_accounts)", service.ListAccounts);
 
-        // The hub's ID, read while Outlook answers: the degraded search below runs with Outlook gone and
+        // The hub's ID, read while Outlook answers: the search below runs with Outlook gone and
         // its start held off, and a store ID is looked up through Outlook (list_accounts).
         string hubStoreId = LiveIds.StoreId(service, _fixture.Hub);
         int stores = clock.Step(
@@ -408,79 +409,48 @@ public sealed class LiveDisconnectRecoveryTests
         Assert.False(after.Outlook.ComConnected, "comConnected reported a dead session as connected (SF-1 regression)");
         Assert.Null(after.Outlook.Headless);
 
-        // (3b) D34 graceful-degradation proof: with Outlook stopped AND the
-        // OutlookAISetup installer mutex held (acquired by this test - the D17
-        // autostart guard), a search must still SUCCEED with index results, carry in the
-        // sweep error + freshness advice that OutlookAI is being updated, and must NOT start
-        // Outlook. The staleness block must report the post-sweep reality
-        // (outlookRunning=false - the D34 snapshot fix).
-        //
-        // It needs index results to degrade TO. On a machine whose settings name no indexed store
-        // (the unindexed guest, 2026-10-03: the search failed there with 0x80041820, no catalog) the
-        // step can prove nothing, and says so in the repository's own idiom; on a Production profile
-        // the same emptiness refuses the run. The rest of the scenario runs either way.
-        IReadOnlyList<string> indexedForDegradedSearch = LivePopulationCoverage.Require(
-            _fixture.Settings,
-            _fixture.Settings.IndexedStores,
-            "indexed store",
-            "the degraded-search check (3b), which needs index results for the search to fall back to",
-            "Run it on a guest whose index holds the hub (OutlookAI-Indexed), where 'indexedStoreDisplayNames' names it.",
-            _output.WriteLine);
-        if (indexedForDegradedSearch.Count > 0)
+        // (3b) With Outlook stopped AND the OutlookAISetup installer mutex held (acquired by this
+        // test - the D17 autostart guard), a search is refused, says that OutlookAI is being
+        // updated, and must NOT start Outlook. Until question 260 it answered from the index alone,
+        // with a warning: but only Outlook can say how many mails the index should hold.
+        using (var installerMutex = new System.Threading.Mutex(initiallyOwned: true, "OutlookAISetup", out bool createdNew))
         {
-            using (var installerMutex = new System.Threading.Mutex(initiallyOwned: true, "OutlookAISetup", out bool createdNew))
+            try
             {
-                try
+                if (!createdNew)
                 {
-                    if (!createdNew)
-                    {
-                        // Step (3b) only - the scenario carries on to (4) on a machine where it stands aside.
-                        LivePopulationCoverage.StandAsideForAUser(
-                            _fixture.Settings,
-                            "a real OutlookAISetup mutex is already held (an add-in install or update is running)",
-                            "the degraded-search check (3b), which has to hold that mutex itself",
-                            InstallerMutexOnAnUnattendedMachine,
-                            _output.WriteLine);
-                    }
-                    else
-                    {
-                        service.ClearSweepCache(); // A <10 s-old cached sweep would mask the degradation path.
-                        SearchOutcome degraded = clock.Step(
-                            "degraded search while the installer mutex is held (D34)",
-                            () => service.Search(new SearchRequest
-                            {
-                                Query = "oaimcpDegradationProbe" + _fixture.RunMarker,
-                                StoreId = hubStoreId,
-                                Top = 5,
-                                SnippetChars = 0,
-                            }));
-
-                        _output.WriteLine("degraded search: " + _fixture.IndexTimes.TakeReport());
-
-                        Assert.NotNull(degraded.Sweep);
-                        Assert.False(degraded.Sweep!.Performed, "the sweep must degrade while the installer mutex is held");
-                        Assert.NotNull(degraded.Sweep.Error);
-                        Assert.Contains(OutlookComSession.BeingUpdatedMessage, degraded.Sweep.Error!, StringComparison.Ordinal);
-                        Assert.NotNull(degraded.Advice);
-                        // Pins the CONTRACT of the not-run case - the advice must shout, and must name
-                        // the sweep as the thing that could not run - rather than a phrase. It used to
-                        // assert "Freshness sweep unavailable", which the shipped advice stopped saying
-                        // long before this line was last read, so the live tier carried a failure that
-                        // had nothing to do with the behaviour under test.
-                        Assert.Contains(degraded.Advice!, a => a.Contains("INCOMPLETE RESULTS - TELL THE USER", StringComparison.Ordinal));
-                        Assert.Contains(degraded.Advice!, a => a.Contains("live check against Outlook could not", StringComparison.OrdinalIgnoreCase));
-                        Assert.Contains(degraded.Advice!, a => a.Contains("add-in update", StringComparison.OrdinalIgnoreCase));
-                        Assert.False(degraded.Staleness.OutlookRunning, "staleness must reflect post-sweep reality (D34)");
-                        Assert.Empty(Process.GetProcessesByName("OUTLOOK"));
-                        _output.WriteLine("degradation proven: search returned index results with mutex-reason advice, no autostart");
-                    }
+                    // Step (3b) only - the scenario carries on to (4) on a machine where it stands aside.
+                    LivePopulationCoverage.StandAsideForAUser(
+                        _fixture.Settings,
+                        "a real OutlookAISetup mutex is already held (an add-in install or update is running)",
+                        "the refused-search check (3b), which has to hold that mutex itself",
+                        InstallerMutexOnAnUnattendedMachine,
+                        _output.WriteLine);
                 }
-                finally
+                else
                 {
-                    if (createdNew)
-                    {
-                        installerMutex.ReleaseMutex();
-                    }
+                    SearchRefusedException refused = clock.Step(
+                        "search while the installer mutex is held (D34)",
+                        () => Assert.Throws<SearchRefusedException>(() => service.Search(new SearchRequest
+                        {
+                            Query = "oaimcpDegradationProbe" + _fixture.RunMarker,
+                            StoreId = hubStoreId,
+                            Top = 5,
+                            SnippetChars = 0,
+                        })));
+
+                    _output.WriteLine("search while the installer mutex is held: " + _fixture.IndexTimes.TakeReport());
+                    Assert.Equal("outlookDoesNotAnswer", refused.Refusal.Reason);
+                    Assert.Contains(OutlookComSession.BeingUpdatedMessage.TrimEnd('.'), refused.Message, StringComparison.Ordinal);
+                    Assert.Empty(Process.GetProcessesByName("OUTLOOK"));
+                    _output.WriteLine("proven: the search is refused with the reason, and Outlook is not started");
+                }
+            }
+            finally
+            {
+                if (createdNew)
+                {
+                    installerMutex.ReleaseMutex();
                 }
             }
         }

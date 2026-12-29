@@ -49,34 +49,26 @@ public sealed class Phase3LiveMcpToolShapeTests
         Assert.StartsWith("\\\\" + hub, explorerPath!, StringComparison.OrdinalIgnoreCase);
         _output.WriteLine($"goto_folder: displayed=true pathInHub=true");
 
-        // --- open_in_outlook: search a hub hit, display it, verify + close the Inspector.
-        JsonElement search = await client.CallToolAsync("search", new
+        // --- open_in_outlook: a hub mail, display it, verify + close the Inspector. Taken from a search; where the
+        // index does not hold the hub, which refuses that search, by the EntryID Outlook gives.
+        string? mailId;
+        if (LiveSearches.IndexHoldsTheHub(_settings))
         {
-            store_id = WireIds.StoreId(hub),
-            include_attachment_hits = false,
-            top = 10,
-        });
-        JsonElement hits = search.GetProperty("hits");
-        Assert.True(hits.GetArrayLength() >= 1, "no hub hits for open_in_outlook");
-
-        // Skip test artifacts: deleted tagged items keep their index rows alive
-        // (IncludeDeletedItems=1, Phase-2 fact 9) and cannot be opened - when the
-        // Phase-4 draft tests run earlier in the same suite, such a row can be the
-        // newest hub hit.
-        string? hitId = null;
-        foreach (JsonElement hit in hits.EnumerateArray())
+            // Skip test artifacts: an earlier test's deleted item can still have its index row.
+            JsonElement search = await client.CallWhenReadyAsync("search", new { store_id = WireIds.StoreId(hub), include_attachment_hits = false, top = 10 });
+            mailId = search.GetProperty("hits").EnumerateArray()
+                .Where(hit => !LiveOutlookTestMailer.MentionsSubjectTag(hit.TryGetProperty("subject", out JsonElement subject) ? subject.GetString() : null))
+                .Select(hit => hit.GetProperty("id").GetString())
+                .FirstOrDefault();
+        }
+        else
         {
-            string? subject = hit.TryGetProperty("subject", out JsonElement subjectProp) ? subjectProp.GetString() : null;
-            if (!LiveOutlookTestMailer.MentionsSubjectTag(subject))
-            {
-                hitId = hit.GetProperty("id").GetString();
-                break;
-            }
+            mailId = session.WalkStoreMailItems(hub).FirstOrDefault(mail => !LiveOutlookTestMailer.MentionsSubjectTag(mail.Subject))?.EntryId;
         }
 
-        Assert.True(hitId != null, "no non-artifact hub hits for open_in_outlook");
+        Assert.True(mailId != null, "no non-artifact hub mail for open_in_outlook");
 
-        JsonElement opened = await client.CallToolAsync("open_in_outlook", new { id = hitId });
+        JsonElement opened = await client.CallToolAsync("open_in_outlook", new { id = mailId });
         Assert.True(opened.GetProperty("displayed").GetBoolean());
         string entryId = opened.GetProperty("entryId").GetString()!;
         Assert.True(entryId.Length >= 48, "open_in_outlook must return the real EntryID");

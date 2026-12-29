@@ -1206,7 +1206,7 @@ public sealed class LiveContactMeasurementTests
     /// <summary>One question: its steps on one Outlook thread, then everything of it removed, then the verdict.</summary>
     private void Measure(string question, int minutes, Action<LiveContacts> ask)
     {
-        if (!Q149RunGate.HoldsOnly(LiveTierRunPlan.Current, LiveCollections.Contacts))
+        if (!LiveTierRunPlan.SelectsOnly(LiveTierRunPlan.Current, LiveCollections.Contacts))
         {
             _output.WriteLine(LiveContactFixture.NotRunLine);
             return;

@@ -108,6 +108,8 @@ public static class McpToolWriteClassification
             ["update_draft"] = new(McpToolEffect.Writes, "rewrites an existing draft"),
             ["discard_draft"] = new(McpToolEffect.Writes, "moves a draft to Deleted Items"),
             ["send"] = new(McpToolEffect.Writes, "sends mail"),
+            ["fix_search"] = new(McpToolEffect.Writes,
+                "moves mails Windows cannot read, restarts the Windows Search service, sets an account's offline period, or leaves a mailbox out of searches (260)"),
             ["change_contacts"] = new(McpToolEffect.Writes, "creates, changes, moves and deletes contacts"),
             ["undo_contact_changes"] = new(McpToolEffect.Writes, "puts back what a run of change_contacts did"),
         };

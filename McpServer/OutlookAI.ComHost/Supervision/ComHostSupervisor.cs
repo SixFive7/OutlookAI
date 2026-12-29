@@ -163,7 +163,7 @@ namespace OutlookAI.ComHost.Supervision
         /// Consults Windows about Outlook before spending anything on COM.
         /// <para>
         /// Three things fall out of one free check. A hung Outlook is refused instantly
-        /// instead of after a 30-120 s budget. A starting Outlook produces retry guidance
+        /// instead of after its whole time limit. A starting Outlook produces retry guidance
         /// instead of a long block. And a not-running Outlook is started at most once per
         /// cooldown, which is the anti-churn guard: the 2026-08-16 root-cause analysis
         /// found the wedged instance was one we had started, 39 seconds after starting a
@@ -190,7 +190,7 @@ namespace OutlookAI.ComHost.Supervision
             return Enum.TryParse(raw, ignoreCase: true, out OutlookLivenessState parsed) ? parsed : null;
         }
 
-        private void GateOutlookLiveness()
+        private void GateOutlookLiveness(string operation)
         {
             long sinceStart = MillisecondsSince(Volatile.Read(ref _lastStartAttemptTimestamp));
             LivenessVerdict verdict;
@@ -228,7 +228,15 @@ namespace OutlookAI.ComHost.Supervision
                 _lastLivenessDetail = observation?.Describe() ?? reason;
             }
 
-            if ((verdict == LivenessVerdict.MayStart || verdict == LivenessVerdict.StartSuppressed) && _setupIsRunning())
+            bool notRunning = verdict == LivenessVerdict.MayStart || verdict == LivenessVerdict.StartSuppressed;
+
+            // An Outlook on its way out counts as starting: one that ends a moment later would be started again by the wait for it.
+            if ((notRunning || verdict == LivenessVerdict.Starting) && ComSessionOperations.NeverStartsOutlook(operation))
+            {
+                throw new OutlookUnavailableException("Outlook was closed, or is starting or closing, while a folder was read from it.");
+            }
+
+            if (notRunning && _setupIsRunning())
             {
                 // D17: Outlook is closed and may not be started while setup runs. The COM host refuses that itself,
                 // but its answer never came out: this gate had already said "Outlook is being started", for as long
@@ -260,7 +268,7 @@ namespace OutlookAI.ComHost.Supervision
                 case LivenessVerdict.StartSuppressed:
                     if (!_allowStartingOutlook)
                     {
-                        throw new ComHostUnavailableException("Outlook is not running, and starting it was not allowed.");
+                        throw new OutlookUnavailableException(OutlookComSession.MayNotStartMessage);
                     }
 
                     if (Volatile.Read(ref _warmUpFailure) is string failure)
@@ -359,8 +367,8 @@ namespace OutlookAI.ComHost.Supervision
         /// <summary>
         /// One cheap liveness probe, used to decide whether a wedged Outlook has come
         /// back. Deliberately GetProfileName on the health budget rather than the caller's
-        /// real request: re-probing with a full 120 s operation would make every cooldown
-        /// expiry cost two minutes again, which is the cost this whole mechanism exists to
+        /// real request: re-probing with a full operation would make every cooldown expiry
+        /// cost its whole deadline again, which is the cost this whole mechanism exists to
         /// avoid.
         /// </summary>
         private async Task<bool> ProbeAliveAsync(CancellationToken cancellationToken)
@@ -452,7 +460,7 @@ namespace OutlookAI.ComHost.Supervision
 
             if (throughGates)
             {
-                GateOutlookLiveness();
+                GateOutlookLiveness(operation);
 
                 BreakerVerdict verdict = ComHostPolicy.DecideBreaker(new BreakerInput(
                     Volatile.Read(ref _consecutiveTimeouts),
@@ -499,7 +507,7 @@ namespace OutlookAI.ComHost.Supervision
             {
                 if (queuedMilliseconds > 0)
                 {
-                    RecheckAfterTheQueue(throughGates);
+                    RecheckAfterTheQueue(operation, throughGates);
                 }
 
                 _runningOperation = operation;
@@ -513,17 +521,16 @@ namespace OutlookAI.ComHost.Supervision
                 // But ONLY when the caller expressed no opinion, or explicitly opted in. An
                 // explicit budget is a deliberate statement of intent and outranks the floor.
                 // This was wrong when first written and outlook_health paid for it: its
-                // explicit 5 s probe was silently widened to the 90 s floor, and because health
-                // makes two gateway calls it could block for ~180 s - against a wedged Outlook,
-                // measured at 200 s+ on 2026-08-16. The one tool that must always answer was
-                // the one made to wait longest.
+                // explicit 5 s probe was silently widened to the floor, 90 s then, and against a
+                // wedged Outlook health was measured at 200 s+ on 2026-08-16. The one tool that
+                // must always answer was the one made to wait longest.
                 //
                 // The opt-in exists because the OTHER explicit-budget caller wanted the
-                // opposite: the freshness sweep's 30 s is a budget for the SWEEP, and
-                // suppressing the floor meant that on a fresh host the first search had to fit
-                // the COM attach and the whole sweep into it. Where attaching to a large OST
-                // takes longer than 30 s that sweep could never succeed - every attempt timed
-                // out, killed the host, bumped the restart count and blamed the sweep.
+                // opposite: the freshness sweep's budget is for the SWEEP, and suppressing the
+                // floor meant that on a fresh host the first search had to fit the COM attach
+                // and the whole sweep into it. While that budget was 30 s, attaching to a large
+                // OST could take longer, and that sweep could never succeed - every attempt
+                // timed out, killed the host, bumped the restart count and blamed the sweep.
                 if ((deadlineOverrideMilliseconds is not > 0 || allowConnectFloor)
                     && !Volatile.Read(ref _childHasServed)
                     && deadline < ComHostPolicy.ConnectFloorMilliseconds)
@@ -665,7 +672,7 @@ namespace OutlookAI.ComHost.Supervision
         /// What a request that had to wait for its turn asks again: the supervisor may be gone, and the request
         /// before it may have found Outlook hung or deaf.
         /// </summary>
-        private void RecheckAfterTheQueue(bool throughGates)
+        private void RecheckAfterTheQueue(string operation, bool throughGates)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!throughGates)
@@ -673,7 +680,7 @@ namespace OutlookAI.ComHost.Supervision
                 return;
             }
 
-            GateOutlookLiveness();
+            GateOutlookLiveness(operation);
             if (ComHostPolicy.DecideBreaker(new BreakerInput(
                     Volatile.Read(ref _consecutiveTimeouts),
                     MillisecondsSince(Volatile.Read(ref _lastTimeoutTimestamp)))) == BreakerVerdict.Open)

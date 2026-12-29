@@ -50,6 +50,9 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.ComTableSortAttempt"] = Data,
         ["OutlookAI.Core.Com.ComTableSortProbe"] = Data,
         ["OutlookAI.Core.Com.ComWalkedItem"] = Data,
+        ["OutlookAI.Core.Com.ComSweepResult"] = Data,
+        ["OutlookAI.Core.Com.ComMailBrief"] = Data,
+        ["OutlookAI.Core.Com.ComSearchFields"] = Data,
         ["OutlookAI.Core.Com.HitLocationResult"] = Data,
         ["OutlookAI.Core.Com.LocateFailureAdvice"] = Data,
 
@@ -79,6 +82,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.IndexSearch.IndexRowMapper"] = Data,
         ["OutlookAI.Core.IndexSearch.IndexSearchResult"] = Data,
         ["OutlookAI.Core.IndexSearch.IndexStalenessReport"] = Data,
+        ["OutlookAI.Core.IndexSearch.SearchWords"] = Data,
         ["OutlookAI.Core.IndexSearch.StoreScopeInfo"] = Data,
         ["OutlookAI.Core.IndexSearch.WsSqlBuilder"] = Data,
         ["OutlookAI.Core.Mapi.MapiItemUrl"] = Data,
@@ -148,6 +152,9 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.OutlookComSession.TryOpenItem"] = "opens an item by entry id (GetItemFromID) and reads it; never displays it",
         ["OutlookAI.Core.Com.OutlookComSession.TryGetAttachmentFileNames"] = "reads an item's attachment names",
         ["OutlookAI.Core.Com.OutlookComSession.WalkStoreMailItems"] = "walks a store's folders and reads their items",
+        ["OutlookAI.Core.Com.OutlookComSession.SweepFoldersNewerThan"] =
+            "reads the newest mails of each mailbox's default folders - the check of new mail behind the search tool",
+        ["OutlookAI.Core.Com.OutlookComSession.IsReadWhole"] = "compares a folder's kind with the Outbox and Drafts",
         ["OutlookAI.Core.Com.OutlookComSession.FindFolderPathsByLeafName"] = "walks a store's folder tree by reading it",
         ["OutlookAI.Core.Com.OutlookComSession.ListFolders"] = "walks a folder tree by reading it (no folder is created since Q84)",
         ["OutlookAI.Core.Com.OutlookComSession.ProbeTableSort"] = "reads one folder through Folder.GetTable with each sort it is asked to try",
@@ -177,8 +184,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.IOutlookSession.TryReadContact"] = "opens one contact by its entry id and reads its fields; it sets none",
         ["OutlookAI.Core.Com.OutlookComSession.TryReadContact"] = "opens one contact by its entry id and reads its fields; it sets none",
         ["OutlookAI.Core.Services.MailService.Dispose"] = "releases the gateway's COM session",
-        ["OutlookAI.Core.Services.MailService.Search"] = "the search tool: index query plus a read-only sweep; its cache is in memory",
-        ["OutlookAI.Core.Services.MailService.ClearSweepCache"] = "empties the in-memory sweep cache",
+        ["OutlookAI.Core.Services.MailService.Search"] = "the search tool: index query plus a read-only sweep",
         ["OutlookAI.Core.Services.MailService.Read"] = "the read tool: reads one item; reads UnRead and never sets it",
         ["OutlookAI.Core.Services.MailService.Thread"] = "the thread tool: reads a conversation",
         ["OutlookAI.Core.Services.MailService.ListAccounts"] = "the list_accounts tool: reads the profile's accounts and stores",
@@ -249,6 +255,21 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.AddIn.RegistryMcpClientStatusStore.Write|RegistryKey.SetValue"] =
             "writes one value of OutlookAI's own RegisterAI status reading, in a refresh a stale outlook_health call "
             + "starts on the thread pool; no mail and no Outlook setting",
+
+        // The mailboxes left out of searches (question 270, 2026-12-28): OutlookAI's own list, under
+        // HKCU\Software\OutlookAI\Search\LeftOut. A search that finds one of them complete again takes its mark away, so that
+        // the mailbox takes part from then on and one server says so. Only the taking back is let through, and only there:
+        // leaving a mailbox out is a finding on every path.
+        ["OutlookAI.Core.Services.MailService.Answer|ILeftOutMailboxes.TakeBack"] =
+            "takes OutlookAI's own mark away that a mailbox is left out of searches, once a search finds every mail of it; the "
+            + "mark is OutlookAI's, and no mail, no folder and no Outlook setting is touched",
+
+        // How long the accounts keep their mail (question 260, 2026-12-28): OutlookAI's own notes, under
+        // HKCU\Software\OutlookAI\Search\OfflinePeriods. A search that sees a shorter period than All notes which Outlook runs, so that
+        // a later one knows whether Outlook was restarted since it became All.
+        ["OutlookAI.Core.Services.OfflinePeriodHistory.Keep|IOfflinePeriodNotes.Write"] =
+            "notes which Outlook ran while an account kept only a part of its mail, and when it was restarted after that; the notes are "
+            + "OutlookAI's, and no mail, no folder and no Outlook setting is touched",
 
         // The index's second way in (question 265, 2026-12-28): the time limit of one question to Windows Search.
         ["OutlookAI.Core.IndexSearch.AdodbIndexClient.CreateConnection|" + PropertySet + "CommandTimeout"] =

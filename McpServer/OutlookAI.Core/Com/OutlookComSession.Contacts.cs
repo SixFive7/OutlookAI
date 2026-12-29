@@ -115,7 +115,7 @@ namespace OutlookAI.Core.Com
         private T OnContacts<T>(Func<ContactWork, T> call)
         {
             EnsureNotDisposed();
-            return _runner.Run(() => call(new ContactWork(_namespace!, _application!, DeliversInto)));
+            return _runner.Run(() => call(new ContactWork(_namespace!, _application!, DeliversInto, _folderTable)));
         }
 
         /// <summary>STA-side: whether an account of the profile delivers its mail into this store.</summary>
@@ -197,13 +197,16 @@ namespace OutlookAI.Core.Com
             private readonly object _session;
             private readonly object _application;
             private readonly Func<string?, string?, bool> _deliversInto;
+            private readonly FolderTable _table;
 
             /// <summary>Creates the work.</summary>
             /// <param name="session">Outlook's <c>NameSpace</c>.</param>
             /// <param name="application">Outlook's <c>Application</c>.</param>
             /// <param name="deliversInto">Whether an account of the profile delivers into the store of this id and name.</param>
-            internal ContactWork(object session, object application, Func<string?, string?, bool> deliversInto)
+            /// <param name="table">The folder table the session keeps open between two pages; null for one of its own.</param>
+            internal ContactWork(object session, object application, Func<string?, string?, bool> deliversInto, FolderTable? table = null)
             {
+                _table = table ?? new FolderTable();
                 _session = session;
                 _application = application;
                 _deliversInto = deliversInto;
@@ -465,7 +468,7 @@ namespace OutlookAI.Core.Com
             /// <summary>One page of a contacts folder's table.</summary>
             internal ComContactRows ReadRows(string folderEntryId, string? storeEntryId, int skipRows)
             {
-                (List<ComContactRow> rows, int? next) = ReadFolderTable(
+                (List<ComContactRow> rows, int? next) = _table.Read(
                     _session, folderEntryId, storeEntryId, RowColumns, skipRows, RowsOf, EncodedRowByteCeiling);
                 return new ComContactRows(rows, next);
             }

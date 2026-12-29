@@ -19,6 +19,12 @@ internal static class IndexRows
         };
     }
 
+    /// <summary>One row of these columns.</summary>
+    public static IReadOnlyDictionary<string, object?> Columns(params (string Name, object? Value)[] columns)
+    {
+        return columns.ToDictionary(c => c.Name, c => c.Value, StringComparer.OrdinalIgnoreCase);
+    }
+
     /// <summary>Exactly one row of one column.</summary>
     public static IReadOnlyList<IReadOnlyDictionary<string, object?>> One(string column, object? value)
     {

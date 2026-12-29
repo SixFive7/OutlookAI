@@ -284,23 +284,6 @@ public sealed class FolderIdToolTests
         Assert.NotEqual(found.Candidates[0].FolderId, found.Candidates[1].FolderId);
         Assert.Contains(found.Advice!, a => a.Contains("side by side", StringComparison.Ordinal)
             && a.Contains("'" + Name + "' in 'Work'", StringComparison.Ordinal));
-        Assert.Contains("read gives a hit's folderId", MailService.DescribeSharedFolderPath(Name), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void SeveralIndexStoresOfOneName_AreNamedInTheRefusal_WithTheOstRebuildCause()
-    {
-        // Measured on the Exchange guest: after an .ost rebuild the index keeps the old copy as a second root.
-        StoreScopeInfo stale = StoreScopeInfo.FromStorePrefix("mapi16://{S-1-5-21-1}/someone@example.com($9b7b502)")!;
-        StoreScopeInfo live = StoreScopeInfo.FromStorePrefix("mapi16://{S-1-5-21-1}/someone@example.com($b37770e)")!;
-
-        string refusal = MailService.DescribeSeveralIndexStoresNamed("someone@example.com", new[] { stale, live });
-
-        Assert.Contains("2 stores named 'someone@example.com'", refusal, StringComparison.Ordinal);
-        Assert.Contains("($9b7b502)", refusal, StringComparison.Ordinal);
-        Assert.Contains("($b37770e)", refusal, StringComparison.Ordinal);
-        Assert.Contains(".ost", refusal, StringComparison.Ordinal);
-        Assert.Contains("Rebuilding the Windows Search index", refusal, StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------------ the store an ID names
@@ -349,6 +332,7 @@ public sealed class FolderIdToolTests
     [InlineData("TargetIsDeletedItems", "unchanged", "Deleted Items")]
     [InlineData("TargetIsOutbox", "unchanged", "Outbox")]
     [InlineData("TargetNotAMailFolder", "unchanged", "neither mail nor contacts")]
+    [InlineData(SpecialFolderGuards.TargetPathUnreadable, "unchanged", "Outlook did not give every folder above it - and folders are not made in the bin. Nothing was created.")]
     [InlineData("HiddenFolder", "unchanged", "keeps for itself")]
     [InlineData("ParentFolderNotFound", "unchanged", "find_folder")]
     [InlineData("CreateFailed:COMException 0x80004005", "unchanged", "no folder of that name is there")]
@@ -566,7 +550,7 @@ public sealed class FolderIdToolTests
         Assert.StartsWith("search no longer takes '" + argument + "'", refusal, StringComparison.Ordinal);
         Assert.Contains("the full scan was removed", refusal, StringComparison.Ordinal);
         Assert.Contains("Nothing was searched", refusal, StringComparison.Ordinal);
-        Assert.Contains("outlook_health", refusal, StringComparison.Ordinal);
+        Assert.Contains("Search again without '" + argument + "'", refusal, StringComparison.Ordinal);
     }
 
     [Fact]
