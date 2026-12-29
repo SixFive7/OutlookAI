@@ -71,8 +71,3 @@
   setups at once, a real power cut (a setup that was killed and then run again was practised on 2026-12-29);
   the next update, from 3.2 on, also made from the installer that a refused one left, with the runtime already there or
   an older one being replaced; a PC with .NET 11 for the whole machine, an ARM64 PC, a user folder with an apostrophe.
-
-- [ ] **Texts that a reading against the code before this release found short or stale, and that could wait.** Nothing here
-  changes the product. Done when each line below is repaired, or left on purpose with the reason in the commit.
-  - **`Docs/screenshot-light.png` and `Docs/screenshot-dark.png`** are from 2026-03-24 and show the old pane, without Stop, the
-    running time, "Select the best signature" and the version line.
