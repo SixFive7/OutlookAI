@@ -1178,6 +1178,26 @@ Codex never does: every call of that chat ends in
 "Transport closed", in a terminal as in its app server. A new chat in the same window or app starts a new
 server.
 
+### The first start after an update
+
+Windows' virus scanner reads a program file it has not seen before while the program that loads it waits, and
+the server loads its files one after the other. So its first start after an update takes long, on a busy PC
+above all, and so does the first one after a restart of Windows. Claude Code gives a server 30 s. A chat whose
+server comes later has no mail tools until the user opens another one. `Docs/live-tier-on-the-vm.md` 4.19 has
+the times. Two things keep them down:
+
+- **Setup starts the server once itself** (`ServerWarmUp`), beside the registration. With `--warm-up` the
+  server builds its host and its list of tools, so that it has loaded its files, and ends. It answers nobody
+  and does nothing else of an ordinary start, because setup may run for another Windows account than the one
+  that chats. Setup waits at most 15 s for it after the registration and writes in its log what came of it.
+  Only reading the files would not do: the scanner looks a second time when a program loads one.
+- **The host is built without .NET's own defaults** (`ServerHost`), which are more files to load.
+
+After a restart of Windows the scanner reads everything again and nobody starts the server beforehand, so
+only the second one helps then. Compiling the server ahead for x64 (`PublishReadyToRun`) was measured twice
+and stays out: it saved the server no processor time, and it takes Microsoft's signature out of the
+libraries it compiles.
+
 ### Registration follows OutlookAI Settings
 
 OutlookAI keeps its entry in every AI app that **RegisterAI** knows and finds, and no code of its own lists
@@ -1203,7 +1223,7 @@ RegisterAI's id, `codex` for one. When the settings cannot be read, a pass chang
 
 | When | Who runs it |
 |---|---|
-| Install, update | Setup, after the runtime: `OutlookAI.RuntimeSetup.exe --reconcile-clients install\|update` |
+| Install, update | Setup, after the runtime: `OutlookAI.RuntimeSetup.exe --reconcile-clients install\|update`, which also makes the server's first start |
 | Every Outlook start | The add-in, on a worker thread (`McpRegistrationService.ReconcileClients`) |
 | A switch, **Apply now**, **Check again** | OutlookAI Settings |
 | Uninstall, before the files go | The same helper with `--unregister-clients`, for every app whatever the switches say |

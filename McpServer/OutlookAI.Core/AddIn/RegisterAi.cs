@@ -131,7 +131,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>Whether <paramref name="path"/> is a full path to a file named <paramref name="fileName"/>: the one test every program OutlookAI starts passes.</summary>
-        internal static bool IsProgram(string path, string fileName)
+        public static bool IsProgram(string path, string fileName)
         {
             if (!IsFullPath(path))
                 return false;

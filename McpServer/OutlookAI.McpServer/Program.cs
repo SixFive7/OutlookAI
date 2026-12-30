@@ -1,9 +1,24 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using ModelContextProtocol.Server;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer;
 using OutlookAI.McpServer.Tools;
 
 // OutlookAI.McpServer - stdio MCP host (v3.MD section 0.5, Option A).
+
+// Setup's own start, right after an install or an update: everything up to the list of tools, which loads the files an
+// ordinary start waits for, and nothing else. It answers nobody and removes no old copy of a contact, because setup may run
+// for another Windows account than the one that chats. OutlookAI.RuntimeSetup's ServerWarmUp says what it is for.
+if (args is [AddInServerContract.WarmUpSwitch])
+{
+    using IHost warmed = ServerHost.CreateBuilder().Build();
+    _ = warmed.Services.GetRequiredService<IOptions<McpServerOptions>>().Value;
+    return;
+}
+
 // stdout carries the MCP JSON-RPC stream; ALL logging must go to stderr. ServerHost builds the
 // host, without the generic host's defaults - ServerHost says why.
 HostApplicationBuilder builder = ServerHost.CreateBuilder();

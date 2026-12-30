@@ -108,6 +108,8 @@
     <!-- OutlookAI.RuntimeSetup -->
     <RiskyCallWrapper Include="OutlookAI.RuntimeSetup.PrivateRuntime" Assembly="OutlookAI.RuntimeSetup" Calls="file"
                       Reason="Fetches the mail server's private .NET runtime: Microsoft's own win-x64 zip, from its pinned address, or a copy setup leaves beside the installer under Microsoft's own file name. It writes the package into a work folder beside the runtime folder, never more than one byte past the pinned length, and checks its length and SHA-512 against the values Microsoft's release metadata publishes before anything is unpacked. A zip with one entry that would land outside the work folder is refused whole. It writes, renames and deletes nowhere but %LOCALAPPDATA%\OutlookAI\dotnet, the dotnet.setup work folders beside it and its log there, and starts no program." />
+    <RiskyCallWrapper Include="OutlookAI.RuntimeSetup.ServerWarmUp" Assembly="OutlookAI.RuntimeSetup" Calls="program"
+                      Reason="Starts only OutlookAI's own OutlookAI.McpServer.exe: an executable named by an absolute path that exists and whose file name is that (RegisterAiTool.IsProgram), without a shell, with no window, in the executable's own folder, and with one argument, the constant that makes the server load its files and end. The product names the server under the install folder this helper itself lies in; the tests run a stand-in they compile under that name." />
 
     <!-- OutlookAI, the add-in -->
     <RiskyCallWrapper Include="OutlookAI.Services.McpRegistrationService" Assembly="OutlookAI" Calls="file"

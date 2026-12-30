@@ -56,13 +56,34 @@ namespace OutlookAI.RuntimeSetup
             return args.Length > 0 && (args[0] == ReconcileVerb || args[0] == UnregisterVerb);
         }
 
-        /// <summary>The product's run: this helper's install folder, and the lines in UTF-8, which setup reads them as.</summary>
+        /// <summary>
+        /// The product's run: this helper's install folder, and the lines in UTF-8, which setup reads them as. Beside the
+        /// registration the server is started once (<see cref="ServerWarmUp"/>); an uninstall is about to delete it.
+        /// </summary>
         public static int Run(string[] args)
         {
             string here = Path.GetDirectoryName(typeof(McpClientsStep).Assembly.Location) ?? "";
             string installDir = Path.GetDirectoryName(here) ?? "";
+            using (ServerWarmUp? warmUp = args[0] == ReconcileVerb ? ServerWarmUp.Start(Path.Combine(installDir, McpClientRegistrar.InstalledServerRelativePath)) : null)
             using (var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)))
-                return (int)Run(args, pass => McpClientReconciler.Run(pass, installDir), output);
+            {
+                ExitCode code = Run(args, pass => McpClientReconciler.Run(pass, installDir), output);
+                if (warmUp != null)
+                    Write(output, warmUp.Outcome(ServerWarmUp.WaitAfterTheRest));
+                return (int)code;
+            }
+        }
+
+        private static void Write(TextWriter output, string line)
+        {
+            try
+            {
+                output.WriteLine(line);
+            }
+            catch (IOException)
+            {
+                // Nobody may be reading; the record holds what became of each app.
+            }
         }
 
         /// <summary>The step itself, with the reconcile handed in, so T1 runs it against a fake RegisterAI.</summary>
@@ -82,15 +103,7 @@ namespace OutlookAI.RuntimeSetup
             ExitCode worst = ExitCode.Done;
             foreach (McpClientPassReport report in result.Reports.Concat(new[] { result.Problem }).OfType<McpClientPassReport>())
             {
-                try
-                {
-                    output.WriteLine((report.Name.Length > 0 ? report.Name + ": " : "") + McpClientPassReport.Word(report.Outcome) + ": " + report.Log);
-                }
-                catch (IOException)
-                {
-                    // Nobody may be reading; the record holds the same.
-                }
-
+                Write(output, (report.Name.Length > 0 ? report.Name + ": " : "") + McpClientPassReport.Word(report.Outcome) + ": " + report.Log);
                 worst = Worse(worst, ToExitCode(report.Outcome));
             }
 

@@ -2011,6 +2011,16 @@ published under the MIT License and stay under it.
 
 ### Changed
 
+- ⚡ **A chat opened right after an update has its mail tools at once.**
+  The first start of the mail server after an update took 6 to 12 seconds on a test machine, and 16 to
+  33 with every processor busy: Windows' virus scanner reads each new file while the server waits for
+  it. Claude Code waits 30 seconds for a server, and a chat whose server comes later has no mail tools
+  until you open another one. Setup now starts the server once itself, while it registers it in the AI
+  apps. That start answers nobody, opens neither Outlook nor your mail, and ends by itself. The first
+  chat then had its server within 2 seconds, busy or not. Setup can take up to 15 seconds longer for
+  it, and its log says how long the start took. If it fails, setup goes on. The silent update does the
+  same.
+
 - ⚡ **The mail server starts quicker, above all the first time after a restart of Windows.**
   .NET gives a server settings files, watchers and a line to Windows' event log that OutlookAI never
   used, and each is a file more to read at the start. Without them the first start after a restart of
