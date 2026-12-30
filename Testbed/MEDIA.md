@@ -14,11 +14,11 @@ been unrebuildable. Hence the rule at the bottom of this file.
 | | Needed | On this machine (checked 2026-08-24) |
 | --- | --- | --- |
 | Windows | A Windows 11 x64 image | **STAGED 2026-08-24**: `.work/media/Win11_25H2_EnglishInternational_x64_v2.iso` (7.9 GB, gitignored). Consumer multi-edition, volume label `CCCOMA_X64FRE_EN-GB_DV9`, so it carries Pro. |
-| Office | Office Deployment Tool + a configuration | **STAGED**: `.work/office-odt/` (gitignored), holding `setup.exe` and `Workstation.xml`. A testbed-specific `Testbed.xml` sits beside them — see below. |
+| Office | Office Deployment Tool + a configuration + the install files, about 2.3 GB, because a guest has no internet | **NOT WHOLE, checked 2026-12-30**: `.work/office-odt/` (gitignored) holds `setup.exe`, `Workstation.xml` and the testbed's own `Testbed.xml`, and **not the install files of Office LTSC 2024**, which are nowhere on this machine. Those of LTSC 2021, the next row, are the only ones here. "Installing it on a guest" below has how they are staged and used. |
 | Office LTSC 2021 - for question 223 only | The same Office Deployment Tool, `ProPlus2021Volume`, channel `PerpetualVL2021`, pinned to version **16.0.14334.21116** (the maintainer's own), x64, en-us, no product key | **STAGED 2026-12-26** on the maintainer's words that day ("Try it on my office version and the vm's office versions now and report back."): `.work/office-odt/ltsc2021-16.0.14334.21116/` (gitignored, 2.29 GB), made there by `setup.exe /download Download2021.xml`; every cabinet and catalogue signed by Microsoft Corporation. Installed offline over Office LTSC 2024 in a checkpoint of its own on the clone `OutlookAI-Unindexed3`, `CP-18B-OFFICE2021`, for its grace period only: question 223's measurements and the live runs of what was built from them (runbook 4.19). No standing test machine has it. |
 | .NET SDK | The .NET 11 SDK, **win-x64**, as an `.exe` installer | **STAGED 2026-11-18** (Q172): `.work/media/dotnet-sdk-11.0.100-win-x64.exe` (236,244,816 bytes, gitignored), SHA-512 **matched against Microsoft's published hash**. It is what lets a guest run `dotnet test` at all - see "The .NET SDK" below for the source and the hash, and for the .NET 10 SDK today's checkpoints still hold beside it. |
 | Mail sink | Inbucket **3.1.1**, the Windows x64 release zip | **STAGED 2026-09-24**: `.work/media/inbucket_3.1.1_windows_amd64.zip` (11,444,052 bytes, gitignored), SHA-256 **matched three ways** - the maintainers' own checksums file, GitHub's asset digest, and the file itself. The one third-party program on the guests, by the maintainer's decision - see "The mail sink" below. `Testbed/host/Get-MailSinkMedia.ps1` stages it. |
-| VSTO runtime | `vstor_redist.exe` 10.0.60917.00, the Visual Studio 2010 Tools for Office runtime redistributable — **the same file every release compiles into its installer** | **Declared 2026-09-24; its home is `.work/media/vstor_redist.exe`.** On this machine an identical copy (same SHA-256, Microsoft-signed) sits at `Redist/vstor_redist.exe`, where a local release build expects it, and that is what the first host builds used. See "The add-in" below. |
+| VSTO runtime | `vstor_redist.exe` 10.0.60917.00, the Visual Studio 2010 Tools for Office runtime redistributable — **the same file every release compiles into its installer** | **STAGED at `Redist/vstor_redist.exe`** of the main checkout (gitignored), Microsoft-signed, with the SHA-256 below. `.work/media/`, where the scripts look first, holds none (checked 2026-12-30), so give `Publish-AddInPayload.ps1` the path. See "The add-in" below. |
 | RegisterAI | `RegisterAI.exe` **1.0.1**, the maintainer's own registrar, which setup, the add-in and OutlookAI Settings run to keep the mail server registered in the AI apps on the PC (Q246, Q250, Q252) - **every release carries it** | **Declared 2026-12-15, at 1.0.1 since 2026-12-28; its home is `.work/media/RegisterAI.exe`** (3,994,624 bytes, gitignored), SHA-256 **matched three ways** - its release's own `SHA256SUMS`, GitHub's asset digest, and the file itself. A build that carries the mail server - every release, and a testbed build with `-WithServer` - refuses without it. See "RegisterAI" below. |
 
 ### Windows — staged, and it is NOT the edition the old guest ran
@@ -162,9 +162,22 @@ and proofing tools because it is a workstation configuration. A testbed wants `P
 alone — Outlook is required, Word is worth keeping because HTML signatures are rendered through
 it, and the rest is install time and disk for nothing.
 
-**Install with it like this, on the guest:**
+#### Installing it on a guest, which has no internet
 
-    .\setup.exe /configure Testbed.xml
+`setup.exe /configure` downloads what it does not find, so on a guest the files come in on a disc image. Run
+2026-12-30 with the LTSC 2021 files, on a guest built from nothing: 139 s. LTSC 2024 has not been installed
+this way.
+
+1. **Once, on the host:** a copy of the configuration with `SourcePath="<folder>"` in its `<Add>` element, then
+   `setup.exe /download <that copy>`. It fills `<folder>\Office`.
+2. **The image**, on a disk with room for it: `oscdimg -u1 -udfver102 -lOFFICE <folder> <image>.iso`, from the
+   Windows ADK.
+3. **On the guest:** the image in its first DVD drive (`Set-VMDvdDrive`), `setup.exe` and the configuration in with
+   `Testbed/host/Copy-ToGuest.ps1`, `SourcePath` in it naming the disc's drive (`D:\`), then over PowerShell Direct
+   `.\setup.exe /configure <the configuration>`. Delete the configuration from the guest when it carries a key.
+4. **Empty the drive before the checkpoint**, and look that it reads back empty:
+   `foreach ($d in Get-VMDvdDrive -VMName <guest>) { Set-VMDvdDrive -VMDvdDrive $d -Path $null }`. A checkpoint
+   taken with the disc in needs the image for as long as it exists.
 
 **It carries a product key, so it lives in `.work/` and nowhere else.** Never under `Testbed/`,
 never anywhere tracked. `Tools/Checks/check-testbed-references.ps1` fails the build on a
@@ -197,7 +210,7 @@ actually building a guest. Both were carried over verbatim and both are wrong fo
 * **`Updates` was `Enabled="TRUE"`.** The runbook is explicit in section 2.2: *"Pin the update
   channel. An Office auto-update invalidates the Office checkpoint silently."* A testbed whose
   Office moves underneath its own checkpoints cannot be rebuilt to a known state, and the failure
-  is silent — `CP-04-OFFICE-GOLD` stops meaning what it says with nothing to announce it.
+  is silent — `CP-02-OFFICE-INSTALLED` stops meaning what it says with nothing to announce it.
 
 **These are the exception that shows where the matching principle stops.** It governs what the
 guest *is* — locale, languages, bitness, app settings — not how it is *built* or how it is kept
@@ -424,14 +437,9 @@ no COM and no Outlook:
 
     C:\OutlookAI-Q5\Install-MailSink.ps1 -ExpectedSha256 232fb49c92f88505be1feceb4be90b70ca59bb7853216dee7c8b2814c85235d0 -Execute
 
-It goes in `Testbed/README.md` section 1 **step 7, before the tier profile**, so Outlook's very
-first send/receive finds something listening. It needs nothing from Office and could go earlier.
+It is `Testbed/README.md` section 1 **step 7**. It needs nothing from Office and could go earlier.
 **Budget ~30 MB on the guest's C:.** **Take the checkpoint after `-Verify` reports `SINK-READY`**,
 not before: a scheduled task, a launcher and a mail store are a real change to the machine.
-
-**Neither script has run on a guest.** `Install-MailSink.ps1`'s banner says so and lists what its
-`-SelfTest` covers on the host; replace it with what actually happened the first time `-Execute`
-runs.
 
 ## The add-in — one piece of media, and the toolchain the host builds it with
 
@@ -452,7 +460,7 @@ What it needs that no script can produce is below.
 | SHA-256 | `CFE1A40BBE4A50022DB2164ABDB0154984E2CECB761A23CDC81CB5754F6E0A18` |
 | Where it comes from | `https://download.microsoft.com/download/5/d/2/5d24f8f8-efbb-4b63-aa33-3785e3104713/vstor_redist.exe` - the versioned Download Center path every release fetched until 2026-10-03, never the `aka.ms` alias that once started serving a web page |
 | Hash provenance | **The same pin every release enforces**: `Testbed/host/Publish-AddInPayload.ps1` holds it and builds every release (`Tools/Publish-Release.ps1`); until 2026-10-03 the release workflow also compared it against Microsoft's download on every release. Verified again on this host 2026-09-24: hash and length match, Authenticode `Valid`, signed by Microsoft Corporation |
-| Staged at | `.work/media/vstor_redist.exe` on the host - beside the SDK. **On this host an identical copy sits at `Redist/vstor_redist.exe`**, where a local release build expects it; the first builds used that one with `-VstoRuntimePath` |
+| Staged at | `Redist/vstor_redist.exe` of the main checkout, passed with `-VstoRuntimePath`; a release build and `Invoke-LiveTierOnGuest.ps1` look there by themselves |
 | Guest path | `C:\OutlookAI-Q5\media\vstor_redist.exe` |
 | Installed with | `Testbed/guest/Install-OutlookAIAddIn.ps1 -Phase Install -Execute`, which runs it `/q /norestart` - `Installer.iss`'s own switches |
 
@@ -464,9 +472,8 @@ installer, and the testbed needs the file on disk for two reasons of its own:
 * **The guest needs it installed separately**, because `Installer.iss` installs prerequisites only
   `if not WizardSilent` - and a silent install is the only kind an unattended guest can run.
 
-**Its hash has a default in the guest script, unlike the SDK's**, and the difference is the one
-drawn under "The hash WAS deliberately blank" above: that hash had been compared against nothing,
-while this one is compared against Microsoft's own download by every release run.
+**Its hash has a default in the guest script, unlike the SDK's**: it is the same one for every guest, and every
+release build holds the file to it.
 
 **Whether Office already brings a VSTO runtime is NOT established for these guests.** Microsoft
 documents that Office 2013 and later install the runtime's loader and its .NET 4 extensions when
@@ -495,9 +502,9 @@ changed; its banner says what they are and what three runs measured.
 
 ### Installing it
 
-    pwsh -File Testbed/host/Publish-AddInPayload.ps1
+    pwsh -File Testbed/host/Publish-AddInPayload.ps1 -VstoRuntimePath <main checkout>\Redist\vstor_redist.exe
     pwsh -File Testbed/host/Copy-ToGuest.ps1 -VMName <guest> -Path .work\testbed-addin-payload\AddIn.zip -Destination C:\OutlookAI-Q5\AddIn.zip
-    pwsh -File Testbed/host/Copy-ToGuest.ps1 -VMName <guest> -Path .work\media\vstor_redist.exe -Destination C:\OutlookAI-Q5\media\vstor_redist.exe
+    pwsh -File Testbed/host/Copy-ToGuest.ps1 -VMName <guest> -Path <main checkout>\Redist\vstor_redist.exe -Destination C:\OutlookAI-Q5\media\vstor_redist.exe
 
 then on the guest - the unpacking over PowerShell Direct, both phases **through the interactive
 task**: the install at its default run level, which is elevated, and the first run - which starts
