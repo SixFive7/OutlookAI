@@ -11,7 +11,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// How a live test asks search and thread (question 260). Windows Search takes a mail into the index some time after
 /// Outlook filed, moved or deleted it, and a search that could miss it waits for that by itself. A live run changes mail
 /// all the time, so it can be refused all the same, with "Search again later.": then a test asks again, a few times, and
-/// fails with the words of the last refusal. A refusal without that sentence is final: time does not end it.
+/// fails with the words of the last refusal. A search that was held back once says that the same call goes through, so a
+/// test sends it again at once: a server that was started for the test counts the mail that it finds on the mail server and
+/// not on this PC, and a mail that was deleted here a moment ago is one of those. Any other refusal is final.
 /// </summary>
 internal static class LiveSearches
 {
@@ -142,8 +144,9 @@ internal static class LiveSearches
         /// <summary>How long to wait after this refusal, or the end of the test where asking again does not help.</summary>
         internal TimeSpan WaitOrFail(string reason, string refusal, IEnumerable<string?>? subjects)
         {
-            bool last = !refusal.Contains(SearchRefusalTexts.Later, StringComparison.Ordinal) || _refusals.Count + 1 >= MostAsks;
-            double seconds = last ? 0 : SecondsBetween;
+            bool goesThroughNow = refusal.StartsWith(HeldBackException.Opening, StringComparison.Ordinal);
+            bool last = (!goesThroughNow && !refusal.Contains(SearchRefusalTexts.Later, StringComparison.Ordinal)) || _refusals.Count + 1 >= MostAsks;
+            double seconds = last || goesThroughNow ? 0 : SecondsBetween;
             _refusals.Add((reason, seconds));
             if (last)
             {
