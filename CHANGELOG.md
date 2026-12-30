@@ -774,7 +774,8 @@ published under the MIT License and stay under it.
   runs the seven tests that need a delegate mailbox with a measurement of what Outlook puts
   in a new mail, a reply and a forward there and what OutlookAI decides for the same mail. Outlook can lack a folder
   that the mailbox's server has, for as long as anybody looked, so the tests hold a search to the server's own number:
-  it finds everything, or it says how many mails are on the server alone. Nothing is written in either
+  it finds everything, or it says how many mails are on the server alone. The first data file of the second profile
+  lacked four folders twice, so the runner has Outlook make another one after the sign-in. Nothing is written in either
   mailbox in that run: its settings refuse every write, each compose window is closed unsaved within seconds, and
   the drafts of both mailboxes are counted before and after. The next run in the first profile removes the eight
   mails by the first run's marker, and the runner refuses an ordinary run while the machine stands on the second
@@ -2129,8 +2130,9 @@ published under the MIT License and stay under it.
   says so, for the last kind with the number of mails. The same search sent again answers from what
   is on this PC, with that sentence before the hits (`notOnThisPc`). A shared mailbox can have a
   whole folder that Outlook does not list: on a test machine four such folders stayed away for six
-  hours, through new starts of Outlook. The search then says that nobody can open that folder in
-  Outlook, and that its mail is in Outlook on the web. No IMAP or Outlook.com mailbox
+  hours, through new starts of Outlook, and came back only when Outlook made its data file anew. The
+  search then says that nobody can open that folder in Outlook, and that its mail is in Outlook on
+  the web. No IMAP or Outlook.com mailbox
   was searched with this yet, because no test machine has one. Where the server of an Exchange
   mailbox does not say how much it holds, the answer says that nobody checked whether all mail of
   that mailbox is on this PC; while the account is new here or was just set to keep all its mail, it

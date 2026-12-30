@@ -1223,7 +1223,7 @@ function Get-ExchangeStartPlan {
     if ($MakeSharedProfile) {
         $first = 'resume as the last run left it'
         if ($CheckpointNamed) { $first = 'restore the named checkpoint' }
-        return @($first, 'restart', "make the empty profile $SharedProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the real mailbox in', 'restart', 'its two default signatures', 'shared mailboxes kept whole', 'Outlook NOT elevated', 'wait for one index root per indexed store and the seeded mails', 'preflight')
+        return @($first, 'restart', "make the empty profile $SharedProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the real mailbox in', 'restart', 'set the .ost files aside again', 'its two default signatures', 'shared mailboxes kept whole', 'Outlook NOT elevated', 'wait for one index root per indexed store and the seeded mails', 'preflight')
     }
     if ($CheckpointNamed) { return @('restore the named checkpoint', 'restart', 'set the .ost files aside', 'rebuild the search index', 'Outlook NOT elevated', 'wait for one index root per indexed store', 'preflight') }
     return @('resume as the last run left it', 'Outlook NOT elevated if it is not running', 'preflight')
@@ -2000,7 +2000,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'any other profile, or none read, stops every run' @($true, $true) @(((Get-StandingProfileRefusal 'Other' 'Test Mailbox') -ne ''), ((Get-StandingProfileRefusal '' '') -ne ''))
     $sharedPlan = @(Get-ExchangeStartPlan $false $true)
     Assert-SelfTestEqual 'the second profile is made before Outlook starts on it, and the signatures after the sign-in' $true ([array]::IndexOf($sharedPlan, "make the empty profile $SharedProfileName") -lt [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -and [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -lt [array]::IndexOf($sharedPlan, 'its two default signatures') -and [array]::IndexOf($sharedPlan, 'its two default signatures') -lt [array]::IndexOf($sharedPlan, 'Outlook NOT elevated'))
-    Assert-SelfTestEqual 'and shared mailboxes are set to be kept whole before that start, in that profile alone' @('its two default signatures|shared mailboxes kept whole|Outlook NOT elevated', 'False', 'False') @((@($sharedPlan | Select-Object -Skip 7 -First 3) -join '|'), (@(Get-ExchangeStartPlan $true) -contains 'shared mailboxes kept whole'), (@(Get-ExchangeStartPlan $false) -contains 'shared mailboxes kept whole'))
+    Assert-SelfTestEqual 'and shared mailboxes are set to be kept whole before that start, in that profile alone' @('its two default signatures|shared mailboxes kept whole|Outlook NOT elevated', 'False', 'False') @((@($sharedPlan | Select-Object -Skip 8 -First 3) -join '|'), (@(Get-ExchangeStartPlan $true) -contains 'shared mailboxes kept whole'), (@(Get-ExchangeStartPlan $false) -contains 'shared mailboxes kept whole'))
     $cachedMode = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.Core\AddIn\CachedModeSettings.cs'))
     Assert-SelfTestEqual 'that is the value OutlookAI Settings writes, under its key' $true ($cachedMode.Contains("public const string DisableSyncSliderForSharedMailbox = `"$SharedCacheValue`";") -and $cachedMode.Contains("public const string SubKeyName = `"$(Split-Path -Leaf $SharedCacheKey)`";"))
     foreach ($write in $true, $false) {
@@ -2027,6 +2027,8 @@ function Invoke-SelfTest {
     $cacheSetAt = $runner.LastIndexOf("Invoke-Guest 'shared-cache' (Get-SharedCacheScript `$true)")
     $cacheStartAt = $runner.LastIndexOf("-Profile '`$outlookProfile' -MinUptimeSeconds 240")
     $cacheReadAt = $runner.LastIndexOf("Invoke-Guest 'shared-cache-read' (Get-SharedCacheScript `$false)")
+    $resetAt = $runner.LastIndexOf("Reset-GuestDataFiles 'reset-ost-signed-in'")
+    Assert-SelfTestEqual 'the data file of the sign-in goes aside before that' $true ($resetAt -gt $runner.LastIndexOf("-Mode NewProfile -Account bystander") -and $cacheSetAt -gt $resetAt)
     Assert-SelfTestEqual 'the run sets it before it starts Outlook and reads it again after' $true ($cacheSetAt -gt 0 -and $cacheStartAt -gt $cacheSetAt -and $cacheReadAt -gt $cacheStartAt)
     $signatureStep = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$SignatureSettingsScript"))
     Assert-SelfTestEqual 'the signature script opens for the profile this makes' $true $signatureStep.Contains("`$SharedProfileName = '$SharedProfileName'")
@@ -3150,6 +3152,13 @@ function Invoke-Guest([string] $Name, [string] $Script, [int] $TimeoutSeconds, [
     Add-GuestClockRecord $Name $out $hostBefore $hostAfter
     return $out
 }
+# Sets Outlook's data files on the guest aside. New ones are new stores to Windows Search, and the old files' roots would
+# stay beside theirs - a name with two roots is one the live tier's scope finder never guesses between
+# (T2/LiveIndexScopes.cs). So the catalog is rebuilt from nothing after it.
+function Reset-GuestDataFiles([string] $Name) {
+    $o = Invoke-Guest $Name "& '$GuestRoot\Reset-OutlookOfflineStore.ps1' -Execute -ResetSearchIndex; `"RESET-OST-EXIT `$LASTEXITCODE`"" 300 -Session0
+    if ($o -notmatch 'RESET-OST-EXIT 0' -or $o -notmatch 'SEARCH-INDEX-RESET') { throw "Reset-OutlookOfflineStore.ps1 did not set the data files aside and rebuild the search index - guest\$Name.log" }
+}
 # Session 0 work beside the run's other guest calls (2026-12-28): over a session of its own, since a session takes one
 # call at a time, and below normal priority there, so that the Outlook starting meanwhile gets the processors first.
 # Complete-GuestCall waits for it and gives what Invoke-Guest gives.
@@ -3550,11 +3559,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                     $o = Invoke-Guest 'make-profile' "& '$GuestRoot\Set-DefaultOutlookProfile.ps1' -Name '$SharedProfileName' -CreateEmpty -Execute; 'MAKE-PROFILE-DONE'" 300 -Session0
                     if ($o -notmatch 'MAKE-PROFILE-DONE') { throw "the empty profile $SharedProfileName was not made - guest\make-profile.log" }
                 }
-                # New data files are new stores to Windows Search, and the old files' roots would stay beside
-                # theirs - a name with two roots is one the live tier's scope finder never guesses between
-                # (T2/LiveIndexScopes.cs). So the catalog is rebuilt from nothing after the set-aside.
-                $o = Invoke-Guest 'reset-ost' "& '$GuestRoot\Reset-OutlookOfflineStore.ps1' -Execute -ResetSearchIndex; `"RESET-OST-EXIT `$LASTEXITCODE`"" 300 -Session0
-                if ($o -notmatch 'RESET-OST-EXIT 0' -or $o -notmatch 'SEARCH-INDEX-RESET') { throw 'Reset-OutlookOfflineStore.ps1 did not set the data files aside and rebuild the search index - guest\reset-ost.log' }
+                Reset-GuestDataFiles 'reset-ost'
             }
             if ($makeShared) {
                 # Outlook's own account setup, answered for the real mailbox; Defender first, as before every start. Then
@@ -3571,6 +3576,9 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
                 & (Join-Path $PSScriptRoot 'Restart-Guest.ps1') -VMName $facts.Name -Execute -RepoRoot $CredentialRepoRoot -LogPath (Join-Path $runDir 'restart-signed-in.log') *> (Join-Path $runDir 'restart-signed-in.out.log')
                 if ($LASTEXITCODE -ne 0) { throw "Restart-Guest.ps1 did not complete after the sign-in ($LASTEXITCODE) - restart-signed-in.log" }
+                # Outlook ran for half a minute with the account, and what it had fetched by then lacked folders of the
+                # other mailbox for good, twice (2026-12-29 and 30); a data file made anew had them all, 7 of 7.
+                Reset-GuestDataFiles 'reset-ost-signed-in'
                 $o = Invoke-Guest 'signature-settings' "& '$GuestRoot\$SignatureSettingsScript' -Scenario NoSetting -OutlookProfile '$SharedProfileName' -Execute; `"SIGNATURE-SETTINGS-EXIT `$LASTEXITCODE`"" 900 -Session0
                 if ($o -notmatch 'VERDICT: SET' -or $o -notmatch 'SIGNATURE-SETTINGS-EXIT 0') { throw 'the account''s two default signatures were not made before Outlook started - guest\signature-settings.log' }
                 Say 'signature  the account''s own defaults for new mail and for replies, two test signatures (guest\signature-settings.log)'
