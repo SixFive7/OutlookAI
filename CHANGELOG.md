@@ -5353,14 +5353,16 @@ published under the MIT License and stay under it.
   On 2026-12-30 an agent that knew none of it followed them, from an empty disk to a guest with a
   20,000-mail store on which `LiveDraftTests` passes, 6 of 6. It took 1 h 51 min, and where the
   documents fell short they are put right: how Office gets onto a guest without internet (its
-  install files come in on a disc image; those of Office LTSC 2024 are not staged, so this guest has
-  LTSC 2021), that a new guest runs no script file until told to, which profile has to be the
-  default when the identity account is added, where the VSTO runtime is, and the size of the
-  machine. Steps that no longer exist are gone: accounts made by hand in Outlook's windows, another
-  mail server's check, a network for the install. New is how to build a machine under a name of its
-  own beside the ones in use. `Set-OfficeFirstRunSuppressed.ps1` now also turns AutoArchive off by
-  Office's own policy: the runbook asked for that and no step did it, and mail that Outlook archives
-  by itself reads as lost to the count that guards every live run.
+  install files come in on a disc image; those of the guests' own Office LTSC 2024 were missing, so
+  this guest got LTSC 2021; they are staged now, and install from their disc in 4 min), that a new
+  guest runs no script file until told to, which profile has to be the default when the identity
+  account is added, where the VSTO runtime is, and the size of the machine. Steps that no longer
+  exist are gone: accounts made by hand in Outlook's windows, another mail server's check, a network
+  for the install. New is how to build a machine under a name of its own beside the ones in use.
+  `Set-OfficeFirstRunSuppressed.ps1` now also turns AutoArchive off by Office's own policy: the
+  runbook asked for that and no step did it, and mail that Outlook archives by itself reads as lost
+  to the count that guards every live run. The guests in use carry no such setting and rest on
+  Outlook's own default, which is off.
 
 - ✅ **A run on the build VM keeps its verdict when a finished test still holds its log.**
   The script on the build VM read each step's log with `ReadAllText`, which refuses a file that a
