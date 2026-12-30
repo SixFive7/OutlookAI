@@ -86,7 +86,7 @@
     Outlook closed. With -Checkpoint, the checkpoint is restored, the guest restarted gracefully and its
     .ost files set aside (guest\Reset-OutlookOfflineStore.ps1) before Outlook starts and downloads the
     mailboxes afresh.
-    WINDOWS' OWN UPDATES WAIT (2026-12-30, Docs/live-tier-on-the-vm.md section 4.22): the machine has
+    WINDOWS' OWN UPDATES WAIT (2026-12-30, Docs/live-tier-on-the-vm.md section 4.23): the machine has
     internet, and Windows restarted it 42 minutes into a run. So STAGE pauses them first of all, by
     Windows' own pause (guest\Set-WindowsUpdates.ps1), and the summary says from the guest's event log
     what was installed during the run all the same.
@@ -405,7 +405,7 @@
     the first profile back.
 
 .PARAMETER UpdateWindows
-    The one moment the Exchange VM's Windows is updated (Docs/live-tier-on-the-vm.md section 4.22): after the restart
+    The one moment the Exchange VM's Windows is updated (Docs/live-tier-on-the-vm.md section 4.23): after the restart
     that closes Outlook, everything Windows would install by itself goes in, with a restart after each round, until
     nothing is left; then the updates are paused again and the run goes on as ever, so that its own steps show that
     Outlook, the sign-ins, the index and the licence are as they were. Needs -Checkpoint, the state to update, and
@@ -525,7 +525,7 @@ $CrashDumpScript = 'Set-OutlookCrashDumps.ps1'
 # through guest\Set-GuestClockHold.ps1, THIS checkout's copy, whatever commit is tested; and no tests run
 # when it did not take (Docs/live-tier-on-the-vm.md section 4.5c).
 $ClockHoldScript = 'Set-GuestClockHold.ps1'
-# WINDOWS' OWN UPDATES on the Exchange VM, the one test machine with internet (section 4.22): paused while tests run,
+# WINDOWS' OWN UPDATES on the Exchange VM, the one test machine with internet (section 4.23): paused while tests run,
 # installed in the moment -UpdateWindows is. $UpdatesDueDays after the last one the summary says that it is time.
 $WindowsUpdatesScript = 'Set-WindowsUpdates.ps1'
 $UpdateRounds = 8
@@ -1316,7 +1316,7 @@ function Format-UpdatesLine($Paused, $Report, [DateTime] $Now) {
     $line += " (Windows $($Paused.Windows), last updated $($Paused.Updated))"
     $last = [DateTime]::MinValue
     if (-not [DateTime]::TryParseExact($Paused.Updated, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture, 'None', [ref] $last) -or ($Now - $last).TotalDays -gt $UpdatesDueDays) {
-        $line += " - DUE: more than $UpdatesDueDays days ago, so give the next run -UpdateWindows (Docs/live-tier-on-the-vm.md section 4.22)"
+        $line += " - DUE: more than $UpdatesDueDays days ago, so give the next run -UpdateWindows (Docs/live-tier-on-the-vm.md section 4.23)"
     }
     return $line
 }
@@ -2103,7 +2103,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and a named checkpoint is restored and its data files set aside' $true ((Get-ExchangeStartPlan $true) -contains 'set the .ost files aside')
     Assert-SelfTestEqual 'with the search index rebuilt after them, and its roots waited for after Outlook starts' 'set the .ost files aside|rebuild the search index|the test account keeps all its mail|Outlook NOT elevated|wait for one index root per indexed store' ((@(Get-ExchangeStartPlan $true) | Select-Object -Skip 3 -First 5) -join '|')
     Assert-SelfTestEqual 'and the runner asks the reset script for both' $true ($runner.Contains("Reset-OutlookOfflineStore.ps1' -Execute -ResetSearchIndex") -and $runner.Contains("Reset-OutlookOfflineStore.ps1' -WaitForIndexRoots"))
-    Write-Host '== Windows'' own updates on the Exchange VM (section 4.22) =='
+    Write-Host '== Windows'' own updates on the Exchange VM (section 4.23) =='
     Assert-SelfTestEqual 'they are paused before anything else is done there, whichever way the run starts' @('pause Windows'' own updates', 'pause Windows'' own updates', 'pause Windows'' own updates') @(@(Get-ExchangeStartPlan $false)[1], @(Get-ExchangeStartPlan $true)[1], @(Get-ExchangeStartPlan $true $true)[1])
     Assert-SelfTestEqual 'and installed only when asked: once Outlook is closed, before its data files go aside, and paused again' 'restart|update Windows to the end|pause Windows'' own updates|set the .ost files aside' ((@(Get-ExchangeStartPlan $true $false $true) | Select-Object -Skip 2 -First 4) -join '|')
     Assert-SelfTestEqual 'which is refused nowhere it is not asked, and on the Exchange VM with both names' @('', '') @((Get-UpdateWindowsRefusal $false $false '' ''), (Get-UpdateWindowsRefusal $true $true 'CP-A' 'CP-B'))
@@ -2126,7 +2126,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a run that never paused them says so, and why' @("updates    Windows' own were not paused: the run stopped before that", 'updates    NOT PAUSED: Windows does not say so') @((Format-UpdatesLine $null $null $day), (Format-UpdatesLine (Read-UpdatesPaused 'PAUSE-FAILED Windows does not say so') $null $day))
     $updatesText = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$WindowsUpdatesScript"))
     Assert-SelfTestEqual 'the guest''s script says each of the lines read here' '' (@(@('"PAUSED until ', '"PAUSE-FAILED ', '"WINDOWS $(', "'INSTALL-FAILED ", "('INSTALLED result={0} error=0x{1:X8} {2}'", "'NONE-LEFT'", "'RESTART-NEEDED ", '"UPDATE $(', '"RESTART-BY-WINDOWS $(', "'REPORT-DONE'") | Where-Object { -not $updatesText.Contains($_) }) -join ' | ')
-    Write-Host '== the test account keeps all its mail while tests run (section 4.22) =='
+    Write-Host '== the test account keeps all its mail while tests run (section 4.23) =='
     $period = Read-OfflinePeriod "WROTE section x value 00036649: 0C000000 = 12 -> 00000000 = 0`r`nPAIR before=12,0 after=0,0 others=same`r`n" $KeepsAllMail
     Assert-SelfTestEqual 'what the guest''s script says of the write' @('12,0', 'True', '') @($period.Before, [string]$period.Wrote, $period.Why)
     Assert-SelfTestEqual 'a write that did not take, or changed another account''s, is said' @('it reads 12 months after the write', 'another account''s period changed with it') @((Read-OfflinePeriod 'PAIR before=12,0 after=12,0 others=same' $KeepsAllMail).Why, (Read-OfflinePeriod 'PAIR before=12,0 after=0,0 others=CHANGED' $KeepsAllMail).Why)
@@ -2867,7 +2867,7 @@ STACK      the faulting thread
     $guestCallBlock = [string]($runAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$GuestCall' }, $false) | ForEach-Object { $_.Right.Extent.Text } | Select-Object -First 1)
     # Whether each text stands in the code, after the one before it.
     $inOrder = { param([string] $code, [string[]] $texts) $at = -1; foreach ($text in $texts) { $at = $code.IndexOf($text, $at + 1); if ($at -lt 0) { return "not found in its place: $text" } }; return 'in order' }
-    # Windows' own updates and the test account's period on the Exchange VM (section 4.22).
+    # Windows' own updates and the test account's period on the Exchange VM (section 4.23).
     $pauseAt = $runCode.IndexOf("Suspend-WindowsUpdates 'windows-updates-pause' }")
     Assert-SelfTestEqual 'the run pauses them right after its scripts are there, before the payload''s swap and its own restart' $true ($pauseAt -gt $runCode.IndexOf("`$o = Invoke-Guest 'scripts' ") -and $pauseAt -lt $runCode.IndexOf("Invoke-Guest 'swap'") -and $pauseAt -lt $runCode.IndexOf("Restart-RunGuest 'restart'"))
     Assert-SelfTestEqual 'it goes back before a green checkpoint is taken and before the guest is saved' 'in order' (& $inOrder $runCode @("Write-OfflinePeriod 'period-all' `$KeepsAllMail", "Start-OutlookUnelevated.ps1' -Profile '`$outlookProfile'", "Invoke-Guest 'live'", 'Restore-OfflinePeriod', 'Checkpoint-VM -Name $facts.Name', 'finally {', 'try { Restore-OfflinePeriod }', 'Save-VM -Name $facts.Name'))

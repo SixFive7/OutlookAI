@@ -5,7 +5,7 @@
     tests run there, and installed to the end in the one moment that is meant for it.
 
 .DESCRIPTION
-    WHY (Docs/live-tier-on-the-vm.md section 4.22). On 2026-12-30 Windows installed its monthly update
+    WHY (Docs/live-tier-on-the-vm.md section 4.23). On 2026-12-30 Windows installed its monthly update
     under a whole live run and restarted the machine 42 minutes into the tests, although the policy
     NoAutoRebootWithLoggedOnUsers was set and somebody was logged on. What Windows went by was its active
     hours, which had ended 14 minutes before.
@@ -118,11 +118,11 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'of four offered, what Windows would install by itself' 'a security update' (@(Select-Automatic $offered | ForEach-Object { $_.Title }) -join ', ')
     Assert-SelfTestEqual 'and of none, none' 0 @(Select-Automatic @()).Count
 
-    Assert-SelfTestEqual 'whose each title is' 'defender defender defender store windows windows' (@(
+    Assert-SelfTestEqual 'whose each title is' 'defender defender defender store windows windows' ((@(
         'Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.469.20.0) - Current Channel (Broad)',
         'Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)',
         'Update for Windows Security platform - KB5007651 (Version 10.0.29700.1004) - Current Channel (Broad)',
-        '9WZDNCRFJBH4-Microsoft.Windows.Photos', '2026-11 Security Update (KB5132061) (26200.9974)', 'Windows 11, version 26H2') | ForEach-Object { Get-UpdateKind $_ }) -join ' '
+        '9WZDNCRFJBH4-Microsoft.Windows.Photos', '2026-11 Security Update (KB5132061) (26200.9974)', 'Windows 11, version 26H2') | ForEach-Object { Get-UpdateKind $_ }) -join ' ')
     Assert-SelfTestTrue 'a restart by Windows'' updates is Windows''' (Test-RestartByWindows 'C:\WINDOWS\uus\packages\preview\AMD64\MoUsoCoreWorker.exe (OAI-EXCHANGE)')
     Assert-SelfTestTrue 'and one by the testbed is not' (-not (Test-RestartByWindows 'C:\WINDOWS\system32\shutdown.exe (OAI-EXCHANGE)'))
 
