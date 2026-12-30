@@ -7277,7 +7277,8 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
    (`guest/Set-DefaultOutlookProfile.ps1 -CreateEmpty`), sets both data files aside and has the search index rebuilt - a
    second data file of a mailbox gives its name two roots in the index, and the tests' scope finder never picks between
    two - and answers Outlook's own account setup for the real mailbox (`host/Invoke-ExchangeSignIn.ps1 -Mode NewProfile`,
-   which types no password when Windows still holds the sign-in). Then Outlook closes again, for that account's two
+   which types no password when Windows still holds the sign-in). Then Outlook closes again, the data file it made
+   meanwhile goes aside too, because it can lack folders of the other mailbox (below), and with it closed come that account's two
    default signatures, both test signatures (`guest/Set-SignatureSettings.ps1 -Scenario NoSetting`), which it reads when
    it starts. That script runs on this VM only in that profile, and only while the policies that keep Office from copying
    signatures to the mailbox are set (section 4.4a, R3). With Outlook still closed the runner also turns on OutlookAI's
@@ -7331,8 +7332,17 @@ watched for two to four minutes (`20261229-204942-exchange-14865ed2ad57`, `20261
   and showed six items; showing it in a window by that id; a new start of Outlook, and `goto_folder` again after that;
 - "Keep shared mailboxes fully cached" at 0 with two new starts, taken out, at 1, and taken out again, a new start each.
 
-That morning's session made the same profile without that setting and had every folder, 7 of 7 tests. One copy with it and
-one without do not say what the setting does while Outlook makes its copy.
+**A new data file brought them back, and the setting is not the cause (2026-12-30).** The profile was made once more, with
+the setting, and lacked the same folders and mails. Then Outlook made its copy anew seven times, its .ost set aside each
+time, by turns without the setting (five) and with it (two), and opened each copy once more without it (three) or with it
+(four). All 14 times every folder for mail was there 6 to 14 seconds after Outlook's start and stayed for the two to three
+minutes it was watched, 38 folders of the 39 (`20261230-022756-exchange-51b3360ea924`, on commit 51b3360e, never merged).
+That run ends red: the new data file gives the holidays in the calendars other ids, 133 before and after in one mailbox
+and 57 in the other, and the count of the mailboxes takes that for a loss.
+
+What is not known is why the copy a new profile starts with lacked them, twice with the setting on and not on the morning
+of 2026-12-29 without it. Outlook runs only half a minute there after the account was added, so its first download may
+have been cut off. The runner now sets that first data file aside as well.
 
 OutlookAI tells the truth meanwhile. A search is held back once with the number of mails on the server alone and the
 folder most of them are in, and the same call then answers and says it first; `find_folder` finds no such folder. A test
