@@ -28,8 +28,9 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The size and the SHA-256 of the white square that Outlook puts in a reply or a forward in the place of each picture
-        /// on the web that it did not fetch, called ~WRD0000.jpg (read on Office LTSC 2024, 2026-12-29). Mail archives hold a
-        /// file of that name and size from 2011 on. Where another Office has another one, Claude gets a white picture.
+        /// on the web that it did not fetch, called ~WRD0000.jpg (read on Office LTSC 2021 and 2024, 2026-12-29 and 30). Mail
+        /// archives hold a file of that name and size from 2011 on. Where another Office has another one, Claude gets a white
+        /// picture.
         /// </summary>
         private const int NotFetchedSize = 823;
 

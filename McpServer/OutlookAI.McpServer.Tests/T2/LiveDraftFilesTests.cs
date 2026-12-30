@@ -140,8 +140,10 @@ public sealed class LiveDraftFilesTests
     }
 
     /// <summary>
-    /// Outlook puts a white square of its own in a reply for a picture on the web that it did not fetch, and Claude gets that by
-    /// name. It is known by its hash, read on Office LTSC 2024, so this fails on an Office that has another one.
+    /// A picture on the web that is not there, in a mail that is answered: Claude gets its name on every machine, for one of two
+    /// reasons. Outlook as it comes puts a white square of its own in the reply, known by its hash, read on Office LTSC 2021
+    /// and 2024, so this fails on an Office that has another one. An Outlook that may fetch the picture leaves the link, and
+    /// Word draws its sign for a picture it did not get.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -166,6 +168,8 @@ public sealed class LiveDraftFilesTests
                     _output.WriteLine($"{file.Name}: {file.What}, {file.Size} bytes, {file.OnlyName ?? "goes"}");
                 }
 
+                _output.WriteLine("what Outlook left in the text: a picture of Word's type " + (int)((dynamic)document).InlineShapes[1].Type + ", 4 for one that is only linked");
+
                 Assert.Equal(DraftFileReader.OnTheWeb, Assert.Single(files).OnlyName);
             });
         }
@@ -180,6 +184,71 @@ public sealed class LiveDraftFilesTests
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    /// <summary>
+    /// A picture that a draft only links to, on a web server of the test's own. As long as Word has it, Claude gets it. Once it
+    /// is gone Word draws a frame with "The linked image cannot be displayed" in its place, and Claude gets the name.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    public void ALinkedPictureThatIsGone_GoesByName_AndAsItselfOnceItIsBack()
+    {
+        using PictureWeb web = new(SampleFiles.Scene(240, 160, ImageFormat.Png));
+        DraftOutcome draft = _fixture.Service.NewDraft(
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("draft-files-linked"),
+            body: null, display: true, signature: "none", bodyHtml: "<p>AAA</p><p>" + Marker + "</p>");
+        try
+        {
+            OnTheDraft(draft, (item, document) =>
+            {
+                var scan = new DraftFileScan(PictureDrawing.Draw);
+                var reader = new DraftFileReader(PictureDrawing.Draw);
+                string? OnlyName(string when)
+                {
+                    DraftFile file = Assert.Single(scan.Read(document, item)).Make(reader);
+                    _output.WriteLine($"{when}: {file.Name}, {file.Size} bytes, {file.OnlyName ?? "goes"}");
+                    return file.OnlyName;
+                }
+
+                OpenDraftDocument.Insert(document, 1, "inline", (shapes, at) => shapes.AddPicture(web.Address, true, false, at));
+                Assert.Null(OnlyName("put in"));
+                foreach (bool gone in new[] { true, false })
+                {
+                    web.Gone = gone;
+                    AskForItAgain(document);
+                    Assert.Equal(gone ? DraftFileReader.OnTheWeb : null, OnlyName(gone ? "gone" : "back"));
+                }
+            });
+        }
+        finally
+        {
+            LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
+            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    /// <summary>Has Word fetch the first picture once more, as it does when the mail is opened.</summary>
+    private static void AskForItAgain(object document)
+    {
+        object? shapes = null;
+        object? shape = null;
+        object? link = null;
+        try
+        {
+            shapes = ((dynamic)document).InlineShapes;
+            shape = ((dynamic)shapes!)[1];
+            link = ((dynamic)shape!).LinkFormat;
+            ((dynamic)link!).Update();
+        }
+        finally
+        {
+            ComObjects.Release(link);
+            ComObjects.Release(shape);
+            ComObjects.Release(shapes);
+        }
     }
 
     private static void TitleTheChart(object document, int index)

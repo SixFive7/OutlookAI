@@ -234,6 +234,73 @@ public sealed class DraftFileScanTests
         Assert.Equal(new[] { "picture:1 (picture): drawing of 1" }, new DraftFileScanTests().Read(silent));
     }
 
+    /// <summary>
+    /// Word draws a sign of its own for a linked picture that it did not get, on the web or not. That goes by name, and is
+    /// looked at again for the next request, as the picture may have come. A picture that Word has goes, and so does a drawing
+    /// in the person's own mail that looks like the sign.
+    /// </summary>
+    [Fact]
+    public void ALinkedPictureThatWordDidNotGet_GoesByName_UntilItIsThere()
+    {
+        FakeWordDocument document = Draft("{P 400x300}|{C 240x160}|", null, "From: Ann|{P 240x160}|{P 240x160}|{F 240x160}Words|");
+        for (int number = 1; number <= 5; number++)
+        {
+            _ = document.Files.Remove(number);
+            document.Drawings[number] = number == 1 ? WordDrawingTests.Picture : WordDrawingTests.Sign;
+        }
+
+        foreach ((int number, string address) in new[] { (1, "http://example.com/1.png"), (3, "https://example.com/2.png"), (4, "cid:gone@example.com"), (5, "HTTP://example.com/3.png") })
+        {
+            _ = document.Linked.Add(number);
+            document.Addresses[number] = address;
+        }
+
+        string[] Said() => _scan.Read(document, null).Select(source => source.Name + ": " + (source.Make(_reader).OnlyName ?? "goes")).ToArray();
+        string[] missing =
+        {
+            "picture:1: goes",
+            "chart:2: goes",
+            "quoted picture 1: " + DraftFileReader.OnTheWeb,
+            "quoted picture 2: " + DraftFileReader.Unreadable,
+            "quoted picture 3: " + DraftFileReader.OnTheWeb,
+        };
+        Assert.Equal(missing, Said());
+        Assert.Equal(missing, Said());
+
+        document.Drawings[3] = WordDrawingTests.Picture;
+        document.Drawings[5] = WordDrawingTests.Picture;
+        Assert.Equal(new[] { "quoted picture 1: goes", missing[3], "quoted picture 3: goes" }, Said()[2..]);
+    }
+
+    /// <summary>
+    /// While Word fetches a linked picture it shows a grey sign, with the numbers that the picture keeps when it is there. One
+    /// in the text has another scale then, and is asked for once more; one that floats does not say its scale, and is asked
+    /// for every time.
+    /// </summary>
+    [Fact]
+    public void ALinkedPictureThatCameLater_IsReadAgain_AndThenKept()
+    {
+        FakeWordDocument document = Draft("Text|", null, "From: Ann|{P 240x160}|{F 240x160}Words|");
+        foreach (int number in new[] { 1, 2 })
+        {
+            _ = document.Linked.Add(number);
+            _ = document.FromHtml.Add(number);
+            _ = document.Files.Remove(number);
+            document.Drawings[number] = Encoding.ASCII.GetBytes("grey sign");
+        }
+
+        document.Scales[1] = 23;
+        Assert.All(Read(document), line => Assert.EndsWith(": grey sign", line, StringComparison.Ordinal));
+
+        document.Scales[1] = 100;
+        document.Drawings[1] = document.Drawings[2] = Encoding.ASCII.GetBytes("the picture");
+        Assert.All(Read(document), line => Assert.EndsWith(": the picture", line, StringComparison.Ordinal));
+
+        document.Slow.Clear();
+        _ = Read(document);
+        Assert.Single(document.Slow, asked => asked.StartsWith("drawing", StringComparison.Ordinal));
+    }
+
     /// <summary>A picture beside the text, as Word makes one of a mail that puts its picture at the left or the right.</summary>
     [Fact]
     public void WhatFloatsBesideTheQuotedText_GoesToo_AndHasNoPlaceInIt()

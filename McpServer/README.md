@@ -544,7 +544,9 @@ told to users in the [README of the repository](../README.md#pictures-and-attach
 - **`DraftFileReader` says how each goes**: a picture drawn anew, a PDF as it is, of a text, Word, Excel or
   PowerPoint file its text, and anything else by its name with the reason.
 - **A picture on the web that Outlook did not fetch goes by name**, and nothing fetches it for Claude. Outlook
-  puts the same white picture in the place of each, known by its hash (`DraftFileReader.IsNotFetched`).
+  puts the same white picture in the place of each, known by its hash (`DraftFileReader.IsNotFetched`). An
+  Outlook that does fetch them leaves a link, and Word draws the picture. Of a picture it did not get, Word draws
+  a frame with a red cross and "The linked image cannot be displayed": `WordDrawing` knows that sign by its lines.
 - **`DraftHandover` sends what the conversation does not have yet**, by content. Over 18 MB together the largest
   go by name, because Claude Code drops what is over that and tells nobody.
 - **The title** (`DraftTitle`; question 285) goes along as the mail opened with it and as it is now. Claude gives
