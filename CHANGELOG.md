@@ -5357,6 +5357,35 @@ published under the MIT License and stay under it.
   with a clock that only moves forward. How long ago Outlook started is still read from Windows'
   clock.
 
+- ✅ **Windows no longer restarts the Exchange test machine in the middle of a test run.**
+  It is the one test machine with internet. On 2026-12-30 Windows installed its monthly update there under a whole
+  live run and restarted the machine 42 minutes into the tests, so the run gave no result. The policy set for this,
+  `NoAutoRebootWithLoggedOnUsers`, does not hold on Windows 11: the restart came 14 minutes after Windows' active
+  hours had ended. The runner now pauses Windows' own updates first of all, by Windows' own pause, for 35 days from
+  every run, and stops when Windows does not say that it is paused. In 91 minutes under it, with updates waiting, the
+  machine got Defender's and the Store's updates, none of Windows' own and no restart; the same time without the pause
+  was not measured to the end. The summary's `updates` line says from the machine's event log whether anything of
+  Windows' own was installed during the run or restarted it, and when the next update is due. Updates go in in one
+  moment, on purpose: `-UpdateWindows` installs all that Windows would install by itself, with a restart after each
+  round until nothing is left, pauses again, and lets the same run show that Outlook, both accounts, the search index
+  and Office's licence are as they were before its checkpoint is taken. That was done on 2026-12-30: the checkpoint is
+  `CP-12-WINDOWS-UPDATED`. Windows stays at 25H2 there, by its documented policy, because it offered 26H2 as an
+  automatic update and everything measured on this machine was measured on 25H2; security updates keep coming (runbook
+  section 4.23).
+
+- ✅ **On the Exchange test machine the tests search a mailbox that Outlook keeps whole.**
+  Since a search refuses a mailbox of which Outlook keeps only part on the PC, about twenty tests failed there: the
+  test account's "Download email for the past" is one year. That setting may be changed there only when it is undone
+  afterwards. So the runner sets it to All while Outlook is closed, for the length of a run, checks that every other
+  account's setting is as it was, and puts the one year back on every way out of the run, or restores the checkpoint
+  when that fails. No later run and no checkpoint finds it changed. The summary's `period` line says what was done.
+  And a run that is cut off keeps what its tests had written until then: the runner fetches it before the machine is
+  put to rest. Of the six tests that were still red in the whole run after that, on 2026-12-30, four had met a search
+  that was held back once, because mail a test had just deleted here was still on the mail server; the tests send such
+  a call again now, as its answer says. A fifth wants a mail server that this machine does not have, and reads what can
+  be read without one. The sixth is a move that Outlook refused once with an error of its own, `0x80040119`, and did not
+  refuse in 120 tries after that: the test now says where the mail is when it happens again.
+
 - ✅ **A test machine can be built from nothing by the steps in the testbed's own documents.**
   On 2026-12-30 an agent that knew none of it followed them, from an empty disk to a guest with a
   20,000-mail store on which `LiveDraftTests` passes, 6 of 6. It took 1 h 51 min, and where the

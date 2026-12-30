@@ -294,6 +294,10 @@ public sealed class LiveFolderNameEncodingTests
                         c.EntryId = moveBack.NewEntryId;
                     }
                 }
+                else
+                {
+                    c.AfterFailedMove = WhereItIs(c.EntryId!);
+                }
             }
 
             foreach (EdgeCase c in cases)
@@ -477,6 +481,22 @@ public sealed class LiveFolderNameEncodingTests
         }
 
         return Service.SearchWhenReady(request).Hits.FirstOrDefault(h => h.Subject == c.Subject);
+    }
+
+    /// <summary>
+    /// Where a mail is whose move failed, for the output. On 2026-12-30 Outlook answered one move out of a folder on the Exchange
+    /// VM with an error of its own, 0x80040119, and 120 more of the same moves went well: whether that one had moved is not known.
+    /// </summary>
+    private string WhereItIs(string entryId)
+    {
+        try
+        {
+            return "it still opens by its old ID, in '" + Service.Read(entryId, maxBodyChars: 0).Folder + "'";
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return "it does not open by its old ID: " + ex.GetType().Name;
+        }
     }
 
     /// <summary>A tool printed the case's folder as its names joined by '/', with the folder's own ID beside it.</summary>
@@ -1054,6 +1074,9 @@ public sealed class LiveFolderNameEncodingTests
 
         public MoveItemView? MoveBack { get; set; }
 
+        /// <summary>Where the mail was after a move out that failed; null when none did.</summary>
+        public string? AfterFailedMove { get; set; }
+
         public string Describe()
         {
             return "edge case '" + Label + "': requested [" + string.Join(" > ", Names.Select(n => "'" + n + "'")) + "]"
@@ -1065,7 +1088,7 @@ public sealed class LiveFolderNameEncodingTests
                 + Environment.NewLine + "    list_folders '" + (Listed ?? "-") + "'; find_folder " + (FindFolderMatch ?? "-")
                 + "; read '" + (ReadFolder ?? "-") + "' (" + (ReadFolderId ?? "-") + ")"
                 + Environment.NewLine + "    search hit " + DescribeHit(SearchHit)
-                + Environment.NewLine + "    move out: " + DescribeMove(MoveOut) + "; move back: " + DescribeMove(MoveBack)
+                + Environment.NewLine + "    move out: " + DescribeMove(MoveOut) + (AfterFailedMove == null ? string.Empty : ", " + AfterFailedMove) + "; move back: " + DescribeMove(MoveBack)
                 + (SecondCreate != null ? Environment.NewLine + "    create_folder again: " + SecondCreate : string.Empty);
         }
 
