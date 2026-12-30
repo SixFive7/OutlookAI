@@ -7690,7 +7690,7 @@ were green, no artifact was left, and the mail of the run that was cut off was s
   made on this PC alone, and says so.
 - `LiveFolderNameEncodingTests` moved a mail out of a folder, and Outlook answered with an error of its own, `0x80040119`
   (MAPI_E_EXTENDED_ERROR). 120 more of those moves on the same machine went well (`20261230-103622-exchange-547ea178bc0b`), so
-  why is not known; the test now says where the mail is after a move that failed.
+  why is not known. The answer to a move that failed says since then whether the mail is still in its folder.
 
 **The test account keeps all its mail while tests run.** The same run showed a second thing: a search refuses a mailbox
 of which Outlook keeps only part on the PC, and the test account's "Download email for the past" is one year. About twenty

@@ -205,8 +205,8 @@ public sealed class KeepAllMailTests
         SearchRefusedException held = Refused(scene.Service);
         Assert.Equal(("notAllHereYet", null, null), (held.Refusal.Reason, held.Refusal.Repair, held.Refusal.LeaveOut));
         Assert.StartsWith(
-            "Held back once, and the call is valid: Mail that is on the server and not on this PC yet is not searched: 1,254 mails of 'alice@example.com', most of them in 'Inbox'. "
-            + "Outlook should fetch it by itself while it is open and connected",
+            "Held back once, and the call is valid: Mail that is on the server and not on this PC is not searched: 1,254 mails of 'alice@example.com', most of them in 'Inbox'. "
+            + "Mail that was deleted or moved here in the last few minutes counts too, until Outlook has told the server. The rest Outlook should fetch by itself while it is open and connected",
             held.Message, StringComparison.Ordinal);
         Assert.Contains("the user can select that folder in Outlook, or let goto_folder show it", held.Message, StringComparison.Ordinal);
 
@@ -214,13 +214,13 @@ public sealed class KeepAllMailTests
         scene.World.Servers[Alice]["Inbox"] = here + 1_000;
         SearchOutcome answer = scene.Service.Search(Request());
         Assert.Equal(new[] { "invoice one" }, Subjects(answer));
-        Assert.Equal("Mail that is on the server and not on this PC yet is not searched: 1,020 mails of 'alice@example.com', most of them in 'Inbox'.", answer.NotOnThisPc);
+        Assert.Equal("Mail that is on the server and not on this PC is not searched: 1,020 mails of 'alice@example.com', most of them in 'Inbox'.", answer.NotOnThisPc);
         Assert.Null(answer.Advice);
 
         // outlook_health compares what is here, and says beside it what is not.
         MailboxCheckView checkedOne = Assert.Single(scene.Service.CheckSearch(new SearchCheckScope()).Mailboxes!);
         Assert.Equal(
-            ("complete", FormattableString.Invariant($"Not all mail of 'alice@example.com' is on this PC yet: its server holds 1,020 mails more, most of them in 'Inbox' ({here} of {here + 1_000:N0} are here).")),
+            ("complete", FormattableString.Invariant($"Not all mail of 'alice@example.com' is on this PC: its server holds 1,020 mails more, most of them in 'Inbox' ({here} of {here + 1_000:N0} are here).")),
             (checkedOne.Verdict, checkedOne.NotEstablished));
 
         // One folder that is whole by itself is searched without a word.
@@ -230,7 +230,8 @@ public sealed class KeepAllMailTests
         Assert.Contains(": 1 mail of 'alice@example.com', in 'Older/2019'.", message, StringComparison.Ordinal);
 
         // Nobody can open a folder that Outlook does not have.
-        Assert.Contains("Outlook does not have the folder 'Older/2019' itself yet: it is not in Outlook's folder list", message, StringComparison.Ordinal);
+        Assert.Contains("Outlook does not have the folder 'Older/2019' itself: it is not in Outlook's folder list", message, StringComparison.Ordinal);
+        Assert.Contains("When it was deleted here in the last few minutes, nothing is missing: the server has it until Outlook has told it.", message, StringComparison.Ordinal);
         Assert.DoesNotContain("select that folder", message, StringComparison.Ordinal);
 
         scene.World.Servers[Alice].Remove("Older/2019");

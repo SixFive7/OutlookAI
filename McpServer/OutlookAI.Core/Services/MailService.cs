@@ -4744,8 +4744,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Whether a refused or failed move left the item where it was. Every NAMED code is
-        /// decided before <c>Move()</c> is called, so those are provably unchanged; the
-        /// catch-all wraps the move itself and proves nothing.
+        /// decided before <c>Move()</c> is called, or by a look at the mail after it
+        /// (<see cref="Com.ComErrorTokens.NotMoved"/>), so those are provably unchanged; the
+        /// catch-all is a move after which the mail was not found, and proves nothing.
         /// </summary>
         public static string MoveFailureOutcome(string? comError)
         {
@@ -4755,7 +4756,8 @@ namespace OutlookAI.Core.Services
             }
 
             if (comError.StartsWith("CrossStoreTarget:", StringComparison.Ordinal)
-                || Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NotStarted, out _))
+                || Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NotStarted, out _)
+                || Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NotMoved, out _))
             {
                 return Com.MutationOutcome.Unchanged;
             }
@@ -4861,6 +4863,13 @@ namespace OutlookAI.Core.Services
                     + "responsive (see outlook_health).";
             }
 
+            if (Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NotMoved, out string refusedMove))
+            {
+                return "Outlook answered the move with an error (" + refusedMove + "). Nothing was moved: the mail is still in its folder, with "
+                    + "the same EntryID. The same call can be sent again. When it fails again, ask the user to move that mail in Outlook, "
+                    + "which says why it cannot be moved.";
+            }
+
             switch (comError)
             {
                 case "ItemNotFound":
@@ -4893,11 +4902,11 @@ namespace OutlookAI.Core.Services
                 case "RootFolderUnavailable":
                     return "The item's store root could not be opened; retry when Outlook is responsive (see outlook_health).";
                 default:
-                    // Every case above is decided BEFORE Move() runs. This one is not: it is
-                    // the catch-all around the whole sequence, so it can fire with the item
-                    // already moved. "Check outlook_health and retry" was therefore advice to
-                    // re-run a move whose first attempt may have succeeded, against an
-                    // EntryID that a successful move has already invalidated.
+                    // Every case above is decided BEFORE Move() runs, or by a look at the mail after it.
+                    // This one is a move that failed and whose mail was then seen neither in its folder
+                    // nor in the target, so it can fire with the item already moved. "Check outlook_health
+                    // and retry" was therefore advice to re-run a move whose first attempt may have
+                    // succeeded, against an EntryID that a successful move has already invalidated.
                     return "The move failed (" + (comError ?? "unknown") + "). WHETHER THE MOVE TOOK EFFECT IS UNKNOWN - find the mail "
                         + "before you move it again (search for it), because a move that did happen has changed its EntryID. Check "
                         + "outlook_health too.";
