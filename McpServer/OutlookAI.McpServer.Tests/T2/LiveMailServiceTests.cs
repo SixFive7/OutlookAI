@@ -474,28 +474,34 @@ public sealed class LiveMailServiceTests
 
         Assert.NotEmpty(candidates);
 
-        // The index and Outlook together, in the mailbox of the hit: another one that is not complete refuses the call.
+        // The index and Outlook together, in the mailbox of the hit: another one that is not complete refuses the call. While
+        // Windows Search is at work on that mailbox, Outlook's own conversation answers alone, so the next one is asked a while later.
         HitSummary? seed = null;
         ThreadOutcome? byHit = null;
         foreach (HitSummary candidate in candidates.Take(5))
         {
             byHit = LiveSearches.WhenReady(() => Service.Thread(candidate.ConversationId, candidate.Id, candidate.StoreId), Thread.Sleep);
             _output.WriteLine($"thread(hit) source={byHit.Source} members={byHit.Hits.Count} walked={byHit.Live!.MembersWalked} notWhole={byHit.Live.Error} ms={byHit.ElapsedMs}");
-            if (byHit.Live.Performed)
+            if (byHit.Live.Performed && byHit.Source == "index")
             {
                 seed = candidate;
                 break;
             }
+
+            if (byHit.Source != "index")
+            {
+                Thread.Sleep(TimeSpan.FromSeconds(LiveSearches.SecondsBetween));
+            }
         }
 
-        Assert.True(seed != null, "Outlook gave the conversation of none of the candidates");
-        Assert.Equal("index", byHit!.Source);
-        Assert.All(byHit.Hits, h => Assert.False(string.IsNullOrEmpty(h.Id)));
+        Assert.True(seed != null, "of none of the candidates the index and Outlook gave the conversation together");
+        Assert.All(byHit!.Hits, h => Assert.False(string.IsNullOrEmpty(h.Id)));
         Assert.All(byHit.Hits.Where(h => h.Source == "index"), h => Assert.Equal(seed!.ConversationId, h.ConversationId));
 
         // By the mail's own EntryID the conversation ID is the one Outlook gives, and the index is asked by it: that
         // finds the same conversation only while Outlook and the index write the ID alike.
-        ThreadOutcome byMail = Service.Thread(null, Service.Read(seed!.Id, maxBodyChars: 0).EntryId, seed.StoreId);
+        string entryId = Service.Read(seed!.Id, maxBodyChars: 0).EntryId;
+        ThreadOutcome byMail = LiveSearches.WhenReady(() => Service.Thread(null, entryId, seed.StoreId), Thread.Sleep);
         _output.WriteLine($"thread(EntryID) source={byMail.Source} members={byMail.Hits.Count} ms={byMail.ElapsedMs}");
         Assert.Equal(seed.ConversationId, byMail.ConversationId, ignoreCase: true);
         Assert.Equal(byHit.Hits.Count, byMail.Hits.Count);

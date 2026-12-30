@@ -10,9 +10,12 @@
     -RunLevel Limited (Windows PowerShell 5.1). THE TEST ACCOUNT'S SETTING ONLY, AND ONLY ON THIS VM: it
     changes the offline window of the test account in the VM's own Outlook profile, which the
     maintainer allowed for this measurement on the condition that the VM's checkpoint is restored
-    afterwards (2026-11-17). No mailbox item is read or written; the real mailbox's setting is never
-    changed - the account row is chosen by the hub's address, and the dialog's own header is checked
-    against it before the slider is touched.
+    afterwards (2026-11-17). ITS SECOND USE, since 2026-12-30: Testbed/host/Invoke-LiveTierOnGuest.ps1
+    writes "All" for the length of a live run there (-Step WritePair), because a search refuses a mailbox
+    that is not kept whole, and puts the old period back on every way out of the run, or restores the
+    checkpoint - so nothing of it lasts here either. No mailbox item is read or written; the real
+    mailbox's setting is never changed - the account row is chosen by the hub's address, and the dialog's
+    own header is checked against it before the slider is touched.
 
       -Step Export -Label <name>   Every value of every section of the profile, as hex, into
                                    measure\q145\<name>.json on the guest. Prints a count.
@@ -33,7 +36,9 @@
                                    Writes the pair - 0x6649 months and 0x665A days, as Outlook itself
                                    always does - into the same section(s). With Outlook closed, or,
                                    with -WhileRunning, only while it RUNS: the add-in's own case, since
-                                   it lives inside Outlook (asked 2026-11-17).
+                                   it lives inside Outlook (asked 2026-11-17). Its last line says what
+                                   the pair was, what it is, and whether every other account's is as it
+                                   was: PAIR before=12,0 after=0,0 others=same.
 
     Microsoft documents eleven windows, always as a months/days pair (.work's q145-admin report, open
     question 2): 3 days, 1 week, 2 weeks, 1/3/6 months, 1/2/3/5 years and All. The slider was read on
@@ -108,6 +113,24 @@ function Format-ProfileValue([string] $Hex) {
     return ('{0} bytes, sha256 {1}' -f ($Hex.Length / 2), (Get-HexHash $Hex))
 }
 
+# The pair, months and days, that the given sections hold; an absent value is 0, as Outlook reads it. Sections of one
+# account that disagree have no one pair, and then nothing is written.
+function Get-OfflinePair($Sections, [string[]] $Names) {
+    $pairs = @($Names | ForEach-Object {
+        $values = $Sections[$_]
+        (@('00036649', '0003665a') | ForEach-Object { if ($values[$_]) { $hex = [string]$values[$_]; [BitConverter]::ToInt32([byte[]]@(0, 2, 4, 6 | ForEach-Object { [Convert]::ToByte($hex.Substring($_, 2), 16) }), 0) } else { 0 } }) -join ','
+    } | Sort-Object -Unique)
+    if ($pairs.Count -ne 1) { throw "the test account's sections hold $($pairs.Count) different periods - nothing written" }
+    return $pairs[0]
+}
+
+# What every other section of the profile holds of the same two values, to compare before and after a write.
+function Get-OtherPairs($Sections, [string[]] $Names) {
+    return (@(foreach ($section in ($Sections.Keys | Where-Object { $Names -notcontains $_ } | Sort-Object)) {
+        foreach ($name in '00036649', '0003665a') { if ($null -ne $Sections[$section][$name]) { "$section|$name=$($Sections[$section][$name])" } }
+    }) -join ';')
+}
+
 function Get-HexHash([string] $Hex) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try { $h = $sha.ComputeHash([System.Text.Encoding]::ASCII.GetBytes($Hex)) } finally { $sha.Dispose() }
@@ -169,6 +192,17 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'a section with 0x6649 and the hub''s address may be written' (Test-SectionIsTheHubs @{ '00036649' = '0C000000'; '001f6641' = $hubHex } 'hub@example.invalid')
     Assert-SelfTestTrue 'one with 0x6649 and another address may not' (-not (Test-SectionIsTheHubs @{ '00036649' = '0C000000'; '001f6641' = (ConvertTo-Utf16Hex 'other@example.invalid') } 'hub@example.invalid'))
     Assert-SelfTestTrue 'one with the hub''s address and no 0x6649 may not' (-not (Test-SectionIsTheHubs @{ '001f6641' = $hubHex } 'hub@example.invalid'))
+    $two = @{ H = @{ '00036649' = '0C000000'; '0003665a' = '00000000' }; I = @{ '00036649' = '0C000000' }; O = @{ '00036649' = '01000000'; '0003665a' = '00000000'; 'x' = 'AA' }; N = @{ 'x' = 'AA' } }
+    Assert-SelfTestEqual 'an account''s pair reads as months and days, over its sections' '12,0' (Get-OfflinePair $two @('H', 'I'))
+    $disagree = ''
+    try { [void](Get-OfflinePair $two @('H', 'O')) } catch { $disagree = $_.Exception.Message }
+    Assert-SelfTestTrue 'sections that disagree have none' ($disagree -like '*2 different periods*')
+    $others = Get-OtherPairs $two @('H', 'I')
+    Assert-SelfTestEqual 'and the others'' are what every other section holds of the two values' 'O|00036649=01000000;O|0003665a=00000000' $others
+    $two['H']['00036649'] = '00000000'
+    Assert-SelfTestEqual 'which a write into the account''s own does not change' $others (Get-OtherPairs $two @('H', 'I'))
+    $two['O']['00036649'] = '00000000'
+    Assert-SelfTestTrue 'and one into another account''s does' ((Get-OtherPairs $two @('H', 'I')) -ne $others)
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $writes = @($ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -and $x.GetCommandName() -match '^(Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Remove-Item)$' }, $true))
     Assert-SelfTestTrue 'the one registry write is Set-ItemProperty, once' ($writes.Count -eq 1 -and $writes[0].GetCommandName() -eq 'Set-ItemProperty')
@@ -555,10 +589,16 @@ function Invoke-WritePair {
     if (-not $WhileRunning -and $running) { throw 'Outlook is running - give -WhileRunning to write while it runs, or close it first.' }
     $p = Read-Profile
     Write-ReportLine ("  Outlook running: {0}" -f $running)
-    foreach ($sec in (Get-HubSections $p)) {
+    $mine = @(Get-HubSections $p)
+    $before = Get-OfflinePair $p.Sections $mine
+    foreach ($sec in $mine) {
         Write-HubValue $sec '00036649' $Months $p.Sections[$sec]['00036649']
         Write-HubValue $sec '0003665a' $Days $p.Sections[$sec]['0003665a']
     }
+    $now = Read-Profile
+    $others = 'CHANGED'
+    if ((Get-OtherPairs $now.Sections $mine) -ceq (Get-OtherPairs $p.Sections $mine)) { $others = 'same' }
+    Write-ReportLine ("PAIR before={0} after={1} others={2}" -f $before, (Get-OfflinePair $now.Sections $mine), $others)
 }
 
 try {

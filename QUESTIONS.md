@@ -334,6 +334,12 @@ None of it asked him for a choice, and each can be taken back.
   has promised to other programs: a build failed on that once, and ran again.
 - **The install files of Office LTSC 2024 were fetched from Microsoft once more and kept beside the other media of the test machines**, on disk E:. A
   test machine was built from nothing by the documents alone, and that showed they were nowhere on this PC, though the documents said they were.
+- **On the Exchange machine Windows' own updates wait while a live run goes.** Windows installed one and restarted that machine in the middle of a run,
+  in spite of the setting that was thought to forbid it. The machine stays on Windows 11 25H2 by policy, its security updates go on, and they are put in
+  in one planned moment between runs, every 35 days or before a new checkpoint.
+- **The test account on the Exchange machine keeps all its mail on that machine during a live run, and one year of it after the run.** With one year, the
+  new check before a search refuses that mailbox, as it should. His permission of 2026-11-17 for that setting was for a measurement with the checkpoint
+  put back afterwards, so the setting is in no checkpoint. The real mailbox there keeps its own setting.
 
 ### 2026-12-29 - what the look at his own mailboxes showed (question 276), and what six fresh readers of the new code led to
 
