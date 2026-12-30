@@ -13,8 +13,8 @@
     WHAT IT WRITES, elevated:
       HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System, ConsentPromptBehaviorAdmin = 0: "elevate without
         prompting". The program still asks for the rights as it does on any PC, and Windows gives them without a question
-        (measured on OutlookAI-Unindexed 2026-10-03, Docs/live-tier-on-the-vm.md, the proof of Q128, row 10). So what a run
-        shows is everything but the prompt itself.
+        (measured on OutlookAI-Unindexed 2026-10-03, Docs/live-tier-on-the-vm.md, the proof of Q128, row 10). The one test that
+        watches Windows ask has the question back for as long as it takes (Serve-SearchServiceRequests.ps1, ask-for-rights).
       <Folder>\OutlookAITestService.exe, compiled here with the .NET Framework's own compiler: a service that does nothing. Told to,
         by the file refuse-to-start.txt beside it, it does not start.
       Two services of it that depend on WSearch: OutlookAITestFollows, which starts whenever it is asked, and

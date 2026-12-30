@@ -59,7 +59,10 @@ internal sealed record IndexedMail(string Label, string Id, string? Url, bool Te
         return sibling[..(cut + 4)] + EntryIdCodec.EncodeBytes(Convert.FromHexString(Id)[4..]);
     }
 
-    /// <summary>The same address as the indexer's own log writes it: its first four bytes are the id's, zeros, where the index has EF 00 00 00. Pure.</summary>
+    /// <summary>
+    /// The same address as the indexer's own log writes it: its first four bytes are the id's, zeros. The index of the test guest has zeros there too, so
+    /// both ways gave one address in the run of 2026-12-29. Pure.
+    /// </summary>
     public string AddressAsLogged(string sibling) => sibling[..(sibling.LastIndexOf('/') + 1)] + EntryIdCodec.EncodeBytes(Convert.FromHexString(Id));
 }
 
