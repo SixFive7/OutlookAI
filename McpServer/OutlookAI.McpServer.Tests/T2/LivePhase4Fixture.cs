@@ -18,7 +18,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 public sealed class LivePhase4Fixture : IDisposable
 {
-    private readonly Lazy<OutlookComSession> _verifySession;
+    private readonly ComGateway _outlook = new();
 
     public LivePhase4Fixture()
     {
@@ -29,9 +29,6 @@ public sealed class LivePhase4Fixture : IDisposable
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
         RunMarker = LiveRunMarker.ForFixture("p4");
-        _verifySession = new Lazy<OutlookComSession>(
-            () => OutlookComSession.Connect(allowStartingOutlook: true),
-            LazyThreadSafetyMode.ExecutionAndPublication);
 
         // D38 guard: this collection contains signature-touching tests
         // (LiveSignatureTests, LiveSignatureSettingsTests), so the real signatures get the same
@@ -54,8 +51,8 @@ public sealed class LivePhase4Fixture : IDisposable
     /// <summary>Per-run unique marker; every artifact subject carries tag + marker (S3).</summary>
     public string RunMarker { get; }
 
-    /// <summary>Independent COM session for persisted-state verification and window cleanup.</summary>
-    public OutlookComSession VerifySession => _verifySession.Value;
+    /// <summary>Independent COM session for persisted-state verification and window cleanup; connected anew once Outlook went away.</summary>
+    public OutlookComSession VerifySession => _outlook.GetOrConnect();
 
     /// <summary>
     /// The business accounts for the identity-only checks (Q-it2-3a): the configured primaries
@@ -178,11 +175,8 @@ public sealed class LivePhase4Fixture : IDisposable
             // Best-effort - each test already cleaned up and asserted in finally.
         }
 
-        if (_verifySession.IsValueCreated)
-        {
-            // Releases COM references only - Outlook keeps running (S7: never kill/close).
-            _verifySession.Value.Dispose();
-        }
+        // Releases COM references only - Outlook keeps running (S7: never kill/close).
+        _outlook.Dispose();
 
         Service.Dispose();
 

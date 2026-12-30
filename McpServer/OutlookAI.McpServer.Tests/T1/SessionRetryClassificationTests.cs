@@ -179,6 +179,55 @@ public sealed class SessionRetryClassificationTests
         Assert.Contains(OutlookNextSteps.NotAsAdministrator, answer, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A crash raises no Quit event, and the end of the process is heard later than the call it struck fails. Office LTSC 2021
+    /// crashed while a reply-all was being made (2026-12-30), and the same server went on with the Outlook that ran next.
+    /// </summary>
+    [Fact]
+    public void WhenOutlookCrashesUnderAChange_ItIsNotDoneAgain_AndTheNextCallsGetTheOutlookThatRunsNow()
+    {
+        OutlookThatCanCrash[] outlooks = [new("first"), new("second"), new("third")];
+        int connected = 0;
+        using ComGateway gateway = new(allowStartingOutlook: true, (_, _) => SessionOn(outlooks[connected++]));
+
+        int changes = 0;
+        COMException crash = Assert.Throws<COMException>(() => gateway.Run(session =>
+        {
+            changes++;
+            outlooks[0].Crashed = true;
+            return ProfileOf(session);
+        }));
+        Assert.True(ComGateway.IsDisconnectException(crash));
+        Assert.Equal(1, changes);
+        Assert.Equal("second", gateway.Run(ProfileOf));
+
+        outlooks[1].Crashed = true; // while nothing is asked of it
+        Assert.False(gateway.ProbeConnected());
+        Assert.Equal("third", gateway.Run(ProfileOf));
+        Assert.Equal(3, connected);
+    }
+
+    private static string ProfileOf(IOutlookSession session) => ((OutlookComSession)session).GetProfileName();
+
+    /// <summary>A session as a connection leaves it, on an Outlook that is not there: only what is asked of it is made up.</summary>
+    private static OutlookComSession SessionOn(OutlookThatCanCrash outlook)
+    {
+        const BindingFlags its = BindingFlags.Instance | BindingFlags.NonPublic;
+        OutlookComSession session = (OutlookComSession)typeof(OutlookComSession)
+            .GetConstructor(its, [typeof(PumpedStaRunner), typeof(bool)])!.Invoke([new PumpedStaRunner("T1.Sta"), false]);
+        typeof(OutlookComSession).GetField("_namespace", its)!.SetValue(session, outlook);
+        return session;
+    }
+
+    /// <summary>What a session reads its liveness from (Outlook's NameSpace). Public, because the session binds to it late.</summary>
+    public sealed class OutlookThatCanCrash(string profile)
+    {
+        internal bool Crashed { get; set; }
+
+        public string CurrentProfileName =>
+            Crashed ? throw new COMException("The RPC server is unavailable.", unchecked((int)0x800706BA)) : profile;
+    }
+
     [Fact]
     public void TheRoutingProxy_AsksForTheRebuildOnEveryRead_AndOnNoWrite()
     {

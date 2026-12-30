@@ -25,7 +25,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 public sealed class LiveMoveArchiveFixture : IDisposable
 {
-    private readonly Lazy<OutlookComSession> _verifySession;
+    private readonly ComGateway _outlook = new();
     private readonly Dictionary<string, int> _baselineCounts;
     private readonly DateTime _baselineUtc;
 
@@ -41,9 +41,6 @@ public sealed class LiveMoveArchiveFixture : IDisposable
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
         RunMarker = LiveRunMarker.ForFixture("d39");
-        _verifySession = new Lazy<OutlookComSession>(
-            () => OutlookComSession.Connect(allowStartingOutlook: true),
-            LazyThreadSafetyMode.ExecutionAndPublication);
 
         // Pre-clean leftover test folders from a crashed earlier run BEFORE the
         // baseline so their removal cannot skew the reconciliation (allowlist helper
@@ -77,8 +74,8 @@ public sealed class LiveMoveArchiveFixture : IDisposable
     /// <summary>Per-run unique marker; every artifact subject carries tag + marker (S3).</summary>
     public string RunMarker { get; }
 
-    /// <summary>Independent COM session for verification (and read-only resolution checks).</summary>
-    public OutlookComSession VerifySession => _verifySession.Value;
+    /// <summary>Independent COM session for verification (and read-only resolution checks); connected anew once Outlook went away.</summary>
+    public OutlookComSession VerifySession => _outlook.GetOrConnect();
 
     /// <summary>Builds a tagged subject: [OutlookAI-McpTest] + run marker + label.</summary>
     public string TaggedSubject(string label)
@@ -287,11 +284,8 @@ public sealed class LiveMoveArchiveFixture : IDisposable
         }
         finally
         {
-            if (_verifySession.IsValueCreated)
-            {
-                // Releases COM references only - Outlook keeps running (S7: never kill/close).
-                _verifySession.Value.Dispose();
-            }
+            // Releases COM references only - Outlook keeps running (S7: never kill/close).
+            _outlook.Dispose();
 
             Service.Dispose();
         }
