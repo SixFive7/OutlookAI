@@ -323,6 +323,10 @@ None of it asked him for a choice, and each can be taken back.
   BrowserAI follows the same rule, and the text both programs share did not change.
 - **Outlook settings that an older OutlookAI locked: whatever question 293 brings, unlocking them is tried in a second Outlook profile on the Exchange
   machine**, with the test account alone in it, so that the real mailbox there keeps its settings.
+- **"Keep shared mailboxes fully cached" stays, and so does the advice to turn it on.** On the Exchange machine Outlook lacked four folders of a shared
+  mailbox that its server had, and that setting was under suspicion. Outlook then made its copy of the mailbox anew seven times, five times without the
+  setting and twice with it, and every folder was there each time. A new copy also brought the four back. Why a newly made Outlook profile lacked them
+  twice is not known. Told to him.
 - **What was written of his own mailboxes on 2026-12-29 was made vaguer:** sizes rounded, and two senders' words and a kind of alert mail taken out
   (Q185, Q190).
 - **On the test machines nothing was loosened to win time.** A live run keeps its limit of 120 minutes. A run does not wait for memory that Windows
