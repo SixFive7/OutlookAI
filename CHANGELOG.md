@@ -943,8 +943,12 @@ published under the MIT License and stay under it.
   the first runs reported as unexpected; a crash was seen to end with 1, 0xE0000002, or 0xFF from the
   hunt's debugger. Until 2026-12-29 an end through the suite's own stop was left out whatever its
   code, so an Outlook that crashed as the stop closed its window went unreported, and the items were
-  not swept in a restarted Outlook. On a commit that has the ledger the guest runner calls zero
-  artifacts PROVEN only when its sweep left nothing open and, after an unexpected end or a crash the
+  not swept in a restarted Outlook. A test that looks into Outlook itself does so over a connection
+  that is made anew when Outlook went away. Until 2026-12-30 a collection kept its first one for
+  good, so every later test that looked was red after a crash, while those that use only the product
+  passed. T1 `SessionRetryClassificationTests` pins that the mail server does the same after a crash
+  in the middle of a change, and makes that change no second time.
+  On a commit that has the ledger the guest runner calls zero artifacts PROVEN only when its sweep left nothing open and, after an unexpected end or a crash the
   runner counted, only when the sweep in the restarted Outlook ran; an item still open, an Outlook
   not restarted, or a whole run with no ledger sweep fails the run. Items nobody had an EntryID for,
   such as a self-send's copies or a draft whose create call died with Outlook, are found by the
