@@ -94,6 +94,13 @@ function Get-UpdateKind([string] $Title) {
     return 'windows'
 }
 
+# The day an update of Windows' own was last installed (operation 1, result 2), of Windows Update's history.
+function Get-LastUpdate([object[]] $History) {
+    $last = $History | Where-Object { $_.Operation -eq 1 -and $_.ResultCode -eq 2 -and (Get-UpdateKind ([string]$_.Title)) -eq 'windows' -and $_.Title -match '\bUpdate\b' } | ForEach-Object { [DateTime]$_.Date } | Sort-Object | Select-Object -Last 1
+    if ($null -eq $last) { return 'never' }
+    return $last.ToString('yyyy-MM-dd')
+}
+
 # A restart somebody asked for names the program: shutdown.exe is the testbed's own (Testbed/host/Restart-Guest.ps1).
 function Test-RestartByWindows([string] $Program) { return ($Program -and $Program -notmatch '(?i)\\shutdown\.exe\b') }
 
@@ -123,6 +130,13 @@ function Invoke-SelfTest {
         'Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)',
         'Update for Windows Security platform - KB5007651 (Version 10.0.29700.1004) - Current Channel (Broad)',
         '9WZDNCRFJBH4-Microsoft.Windows.Photos', '2026-11 Security Update (KB5132061) (26200.9974)', 'Windows 11, version 26H2') | ForEach-Object { Get-UpdateKind $_ }) -join ' ')
+    $history = @(
+        [pscustomobject]@{ Operation = 1; ResultCode = 2; Date = [DateTime]::new(2026, 11, 12); Title = '2026-11 Security Update (KB5132061) (26200.9974)' },
+        [pscustomobject]@{ Operation = 1; ResultCode = 2; Date = [DateTime]::new(2026, 10, 14); Title = '2026-10 .NET Framework Security Update (KB5127690)' },
+        [pscustomobject]@{ Operation = 1; ResultCode = 4; Date = [DateTime]::new(2026, 12, 9); Title = '2026-12 Security Update (KB5143579) (26200.10251)' },
+        [pscustomobject]@{ Operation = 1; ResultCode = 2; Date = [DateTime]::new(2026, 12, 29); Title = 'Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.469.20.0) - Current Channel (Broad)' })
+    Assert-SelfTestEqual 'the last update of Windows'' own is the newest that went in, not one that failed nor Defender''s' '2026-11-12' (Get-LastUpdate $history)
+    Assert-SelfTestEqual 'of one update too, and of none there is none' '2026-10-14 never' "$(Get-LastUpdate @($history[1])) $(Get-LastUpdate @())"
     Assert-SelfTestTrue 'a restart by Windows'' updates is Windows''' (Test-RestartByWindows 'C:\WINDOWS\uus\packages\preview\AMD64\MoUsoCoreWorker.exe (OAI-EXCHANGE)')
     Assert-SelfTestTrue 'and one by the testbed is not' (-not (Test-RestartByWindows 'C:\WINDOWS\system32\shutdown.exe (OAI-EXCHANGE)'))
 
@@ -157,9 +171,7 @@ function Start-UpdateService {
 function Write-WindowsLine {
     $windows = Get-Windows
     $searcher = New-UpdateSearcher
-    $last = @($searcher.QueryHistory(0, [Math]::Max(1, $searcher.GetTotalHistoryCount())) | Where-Object { $_.Operation -eq 1 -and $_.ResultCode -eq 2 -and (Get-UpdateKind ([string]$_.Title)) -eq 'windows' -and $_.Title -match '\bUpdate\b' } |
-        ForEach-Object { $_.Date } | Sort-Object | Select-Object -Last 1)
-    Write-Host "WINDOWS $($windows.DisplayVersion) $($windows.CurrentBuild).$($windows.UBR) updated=$(if ($last) { ([DateTime]$last).ToString('yyyy-MM-dd') } else { 'never' })"
+    Write-Host "WINDOWS $($windows.DisplayVersion) $($windows.CurrentBuild).$($windows.UBR) updated=$(Get-LastUpdate @($searcher.QueryHistory(0, [Math]::Max(1, $searcher.GetTotalHistoryCount()))))"
 }
 
 if ($Pause) {

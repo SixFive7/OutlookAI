@@ -1270,13 +1270,20 @@ function Get-UpdateWindowsRefusal {
     return ''
 }
 
+# Why a guest's script did not say what was asked of it: its own error when it threw, else what it left unsaid.
+function Get-GuestSilence([string] $Output, [string] $Unsaid) {
+    $threw = [regex]::Match($Output, '(?m)^GUEST-CALL-THREW: ([^\r\n]+)')
+    if ($threw.Success) { return "the guest's script threw: $($threw.Groups[1].Value.Trim())" }
+    return $Unsaid
+}
+
 # What guest\Set-WindowsUpdates.ps1 -Pause says: until when, on which Windows, and when that was last updated. Why is ''
 # when Windows itself said that it is paused.
 function Read-UpdatesPaused([string] $Output) {
     $paused = [regex]::Match($Output, '(?m)^PAUSED until (\d{4}-\d\d-\d\d)')
     $windows = [regex]::Match($Output, '(?m)^WINDOWS (\S+) (\S+) updated=(\S+)')
     $why = [regex]::Match($Output, '(?m)^PAUSE-FAILED ([^\r\n]+)').Groups[1].Value
-    if (-not $why -and (-not $paused.Success -or $Output -notmatch 'WINDOWS-UPDATES-EXIT 0')) { $why = 'the guest did not say that they are paused' }
+    if (-not $why -and (-not $paused.Success -or $Output -notmatch 'WINDOWS-UPDATES-EXIT 0')) { $why = Get-GuestSilence $Output 'the guest did not say that they are paused' }
     return [pscustomobject]@{ Until = $paused.Groups[1].Value; Windows = "$($windows.Groups[1].Value) $($windows.Groups[2].Value)".Trim(); Updated = $windows.Groups[3].Value; Why = $why }
 }
 
@@ -1285,7 +1292,7 @@ function Read-UpdateRound([string] $Output) {
     $why = [regex]::Match($Output, '(?m)^INSTALL-FAILED ([^\r\n]+)').Groups[1].Value
     $left = $Output -match '(?m)^NONE-LEFT'
     $restart = $Output -match '(?m)^RESTART-NEEDED'
-    if (-not $why -and ($left -eq $restart -or $Output -notmatch 'WINDOWS-UPDATES-EXIT 0')) { $why = 'the guest did not say how its updates ended' }
+    if (-not $why -and ($left -eq $restart -or $Output -notmatch 'WINDOWS-UPDATES-EXIT 0')) { $why = Get-GuestSilence $Output 'the guest did not say how its updates ended' }
     $titles = @([regex]::Matches($Output, '(?m)^INSTALLED result=(\d) \S+ ([^\r\n]+)') | ForEach-Object { $_.Groups[2].Value.Trim() + $(if ($_.Groups[1].Value -ne '2') { " (NOT installed, result $($_.Groups[1].Value))" }) })
     return [pscustomobject]@{ Installed = $titles; NoneLeft = $left; Why = $why }
 }
@@ -1327,7 +1334,7 @@ function Format-UpdatesLine($Paused, $Report, [DateTime] $Now) {
 function Read-OfflinePeriod([string] $Output, [string] $Asked) {
     $m = [regex]::Match($Output, '(?m)^PAIR before=(\d+,\d+) after=(\d+,\d+) others=(\S+)')
     $why = ''
-    if (-not $m.Success) { $why = 'the guest''s script did not say what it wrote' }
+    if (-not $m.Success) { $why = Get-GuestSilence $Output 'the guest''s script did not say what it wrote' }
     elseif ($Asked -ceq $KeepsAllMail -and $m.Groups[1].Value -ceq $KeepsAllMail) { $why = 'it kept all its mail already, which only a run that was killed leaves behind: give -Checkpoint, which holds its own period' }
     elseif ($m.Groups[2].Value -cne $Asked) { $why = "it reads $(Format-OfflinePeriod $m.Groups[2].Value) after the write" }
     elseif ($m.Groups[3].Value -cne 'same') { $why = 'another account''s period changed with it' }
@@ -2110,7 +2117,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and is on another machine, or without either name' @($true, $true, $true) @((Get-UpdateWindowsRefusal $true $false 'CP-A' 'CP-B').Contains('no other test machine has internet'), (Get-UpdateWindowsRefusal $true $true '' 'CP-B').Contains('-Checkpoint'), (Get-UpdateWindowsRefusal $true $true 'CP-A' '').Contains('-GreenCheckpoint'))
     $paused = Read-UpdatesPaused "GUEST-CLOCK-BEFORE x`r`nPAUSED until 2027-02-03`r`nWINDOWS 25H2 26200.10251 updated=2026-12-30`r`nWINDOWS-UPDATES-EXIT 0`r`n"
     Assert-SelfTestEqual 'the pause as the guest says it' @('2027-02-03', '25H2 26200.10251', '2026-12-30', '') @($paused.Until, $paused.Windows, $paused.Updated, $paused.Why)
-    Assert-SelfTestEqual 'a refusal is said in its own words, and no answer at all is one too' @('Windows does not say so', 'the guest did not say that they are paused', 'the guest did not say that they are paused') @((Read-UpdatesPaused "PAUSE-FAILED Windows does not say so`r`nWINDOWS-UPDATES-EXIT 1").Why, (Read-UpdatesPaused 'GUEST-CALL-THREW: no').Why, (Read-UpdatesPaused "PAUSED until 2027-02-03`r`nWINDOWS-UPDATES-EXIT 1").Why)
+    Assert-SelfTestEqual 'a refusal is said in its own words, and no answer at all is one too' @('Windows does not say so', 'the guest''s script threw: no', 'the guest did not say that they are paused') @((Read-UpdatesPaused "PAUSE-FAILED Windows does not say so`r`nWINDOWS-UPDATES-EXIT 1").Why, (Read-UpdatesPaused 'GUEST-CALL-THREW: no').Why, (Read-UpdatesPaused "PAUSED until 2027-02-03`r`nWINDOWS-UPDATES-EXIT 1").Why)
     $round = Read-UpdateRound "  downloaded: result 2`r`nINSTALLED result=2 error=0x00000000 2026-12 Security Update (KB1) (26200.1)`r`nINSTALLED result=4 error=0x80070643 A tool - KB2`r`nRESTART-NEEDED to finish and to look for more`r`nWINDOWS-UPDATES-EXIT 0`r`n"
     Assert-SelfTestEqual 'a round of installing: what went in, what did not, and that there may be more' @('2026-12 Security Update (KB1) (26200.1)|A tool - KB2 (NOT installed, result 4)', 'False', '') @(($round.Installed -join '|'), [string]$round.NoneLeft, $round.Why)
     $round = Read-UpdateRound "NONE-LEFT`r`nWINDOWS 25H2 26200.1 updated=2026-12-30`r`nWINDOWS-UPDATES-EXIT 0"
@@ -2131,7 +2138,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'what the guest''s script says of the write' @('12,0', 'True', '') @($period.Before, [string]$period.Wrote, $period.Why)
     Assert-SelfTestEqual 'a write that did not take, or changed another account''s, is said' @('it reads 12 months after the write', 'another account''s period changed with it') @((Read-OfflinePeriod 'PAIR before=12,0 after=12,0 others=same' $KeepsAllMail).Why, (Read-OfflinePeriod 'PAIR before=12,0 after=0,0 others=CHANGED' $KeepsAllMail).Why)
     $threw = Read-OfflinePeriod 'GUEST-CALL-THREW: Outlook is running' $KeepsAllMail
-    Assert-SelfTestEqual 'a script that wrote nothing leaves nothing to put back' @('False', $true) @([string]$threw.Wrote, ($threw.Why -ne ''))
+    Assert-SelfTestEqual 'a script that wrote nothing leaves nothing to put back' @('False', 'the guest''s script threw: Outlook is running') @([string]$threw.Wrote, $threw.Why)
     Assert-SelfTestEqual 'one that keeps all already is what a killed run left, and is refused' @($true, '') @((Read-OfflinePeriod 'PAIR before=0,0 after=0,0 others=same' $KeepsAllMail).Why.Contains('-Checkpoint'), (Read-OfflinePeriod 'PAIR before=0,0 after=12,0 others=same' '12,0').Why)
     Assert-SelfTestEqual 'a pair in Outlook''s words' @('all', '12 months', '14 days') @((Format-OfflinePeriod '0,0'), (Format-OfflinePeriod '12,0'), (Format-OfflinePeriod '0,14'))
     Assert-SelfTestEqual 'the summary says how it went back, and shouts when it did not' @($true, $true, $true) @((Format-OfflinePeriodLine ([pscustomobject]@{ Before = '12,0'; Back = 'stands again, with Outlook closed' })).EndsWith('its own period of 12 months stands again, with Outlook closed'), (Format-OfflinePeriodLine ([pscustomobject]@{ Before = ''; Back = '' })).Contains('NOT BACK'), (Format-OfflinePeriodLine $null).Contains('did not change it'))
