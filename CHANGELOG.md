@@ -5391,7 +5391,8 @@ published under the MIT License and stay under it.
   that was held back once, because mail a test had just deleted here was still on the mail server; the tests send such
   a call again now, as its answer says. A fifth wants a mail server that this machine does not have, and reads what can
   be read without one. The sixth is a move that Outlook refused once with an error of its own, `0x80040119`, and did not
-  refuse in 120 tries after that: the answer to such a move says where the mail is now.
+  refuse in 120 tries after that: the answer to such a move says where the mail is now. In a later run Outlook put a folder
+  back that a test had renamed, moved and deleted within seconds; that test deletes it once more before it makes a new one.
 
 - ✅ **A test machine can be built from nothing by the steps in the testbed's own documents.**
   On 2026-12-30 an agent that knew none of it followed them, from an empty disk to a guest with a

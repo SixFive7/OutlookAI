@@ -188,9 +188,22 @@ public sealed class LiveFolderIdentityTests
             Describe("soft-deleted", a3);
             Assert.True(FolderEntryIdLayout.SameBytes(a3.ParentEntryId, deletedItems), "the deleted folder's parent is not Deleted Items");
 
-            // Recreated under the original name and parent: a new folder, so a new id.
-            FileNewTaggedItem(parent + "/" + nameA, "A again", entryIds);
-            string idAgain = Child(parentId, nameA);
+            // Recreated under the original name and parent: a new folder, so a new id. On Exchange, Outlook can put a folder back that was renamed,
+            // moved and deleted within seconds, likely as its server still had it (2026-12-30). Then no new one was made: it is deleted again, twice at most.
+            string idAgain;
+            for (int back = 0; ; back++)
+            {
+                FileNewTaggedItem(parent + "/" + nameA, "A again", entryIds);
+                idAgain = Child(parentId, nameA);
+                if (back == 2 || !FolderEntryIdLayout.SameBytes(idAgain, idA))
+                {
+                    break;
+                }
+
+                _output.WriteLine("the deleted folder stood at its old place again under its old name: deleted again");
+                _ = LiveOutlookTestMailer.SoftDeleteTestFolder(Hub, idA);
+            }
+
             Describe("recreated", LiveOutlookTestMailer.ReadFolderIdentity(Hub, idAgain));
             Assert.False(FolderEntryIdLayout.SameBytes(idAgain, idA), "a new folder under a deleted folder's name and parent got the deleted folder's id");
             Assert.False(FolderEntryIdLayout.SameBytes(idAgain, delete.EntryIdAfter), "a new folder got the id of the folder in Deleted Items");

@@ -12,7 +12,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 internal sealed class MovesRefused : IDisposable
 {
     private readonly PumpedStaRunner _runner = new("MovesRefused.Sta");
-    private readonly Sink _sink = new();
+    private readonly MovesRefusedSink _sink = new();
     private readonly List<object> _held = new();
     private OutlookQuitSinkRegistration? _registration;
 
@@ -26,7 +26,7 @@ internal sealed class MovesRefused : IDisposable
                 dynamic app = Hold(LiveOutlookTestMailer.CreateOutlookApplication());
                 dynamic session = Hold(app.GetNamespace("MAPI"));
                 object folder = Hold(session.GetFolderFromID(folderEntryId, storeId));
-                Guid events = typeof(IFolderEvents).GUID;
+                Guid events = typeof(IOutlookFolderEventsSink).GUID;
                 ((IConnectionPointContainer)folder).FindConnectionPoint(ref events, out IConnectionPoint? point);
                 point!.Advise(_sink, out int cookie);
                 _registration = new OutlookQuitSinkRegistration(point, cookie);
@@ -59,27 +59,28 @@ internal sealed class MovesRefused : IDisposable
         _held.Add(com);
         return com;
     }
+}
 
-    /// <summary>Outlook's <c>MAPIFolderEvents_12</c>, with the one event that is answered here.</summary>
-    [ComImport]
-    [Guid("000630F7-0000-0000-C000-000000000046")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
-    public interface IFolderEvents
+/// <summary>Outlook's <c>MAPIFolderEvents_12</c>, with the one event that <see cref="MovesRefused"/> answers.</summary>
+[ComImport]
+[Guid("000630F7-0000-0000-C000-000000000046")]
+[InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
+public interface IOutlookFolderEventsSink
+{
+    [DispId(64425)]
+    void BeforeItemMove([MarshalAs(UnmanagedType.IDispatch)] object item, [MarshalAs(UnmanagedType.IDispatch)] object? moveTo, ref bool cancel);
+}
+
+/// <summary>What <see cref="MovesRefused"/> hands Outlook. A public type of its own, or COM does not get to see it.</summary>
+[ComVisible(true)]
+[ClassInterface(ClassInterfaceType.None)]
+public sealed class MovesRefusedSink : IOutlookFolderEventsSink
+{
+    internal int Refused;
+
+    public void BeforeItemMove(object item, object? moveTo, ref bool cancel)
     {
-        [DispId(64425)]
-        void BeforeItemMove([MarshalAs(UnmanagedType.IDispatch)] object item, [MarshalAs(UnmanagedType.IDispatch)] object? moveTo, ref bool cancel);
-    }
-
-    [ComVisible(true)]
-    [ClassInterface(ClassInterfaceType.None)]
-    public sealed class Sink : IFolderEvents
-    {
-        internal int Refused;
-
-        public void BeforeItemMove(object item, object? moveTo, ref bool cancel)
-        {
-            cancel = true;
-            _ = Interlocked.Increment(ref Refused);
-        }
+        cancel = true;
+        _ = Interlocked.Increment(ref Refused);
     }
 }
