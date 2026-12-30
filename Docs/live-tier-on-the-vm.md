@@ -3671,7 +3671,8 @@ of the worktree that built it.
    4 vCPU, 8 GB static, no switch. 19:27:39 first logon `DONE`; `-CompleteInstall` ejected both discs,
    took `CP-01-WIN-CLEAN` and deleted the answer ISO.
 2. The Default Switch connected; `outlook.office365.com:443` reachable. Windows Update policy
-   `NoAutoRebootWithLoggedOnUsers` 1 with `AUOptions` 4.
+   `NoAutoRebootWithLoggedOnUsers` 1 with `AUOptions` 4 - which does not keep Windows from restarting it
+   (section 4.23).
 3. Office from `.work/office-odt/Testbed.xml`, unchanged, online: 2.3 min, 16.0.17932.21000. The
    configuration file deleted from the guest; first-run suppression `-Execute` and `-Verify`, 13 OK.
    `CP-02-OFFICE-INSTALLED`. The licence read after Outlook's first start: `VOLUME_KMSCLIENT`,
@@ -3874,6 +3875,8 @@ only):
   Outlook RAN - the add-in's own case - was not overwritten when Outlook quit, and the next start showed
   3 months; whether a running session applies it before a restart was not measured. The test account
   only; the real mailbox's 0x6649 stayed 12 throughout; the VM went back to its checkpoint afterwards.
+  Since 2026-12-30 every ordinary live run there writes All the same way for its own length and takes it back
+  (section 4.23).
   Since 2026-12-28 OutlookAI Settings writes this pair and the box "Download shared folders" (bit 0x800 of
   0x6601, read as 0x984 on the test account) for accounts that exist. `T2/LiveAccountCachedModeTests` measured
   both on the test account on 2026-12-29: 5 years and the box off, written while Outlook ran, stood in the profile and in
@@ -4127,7 +4130,8 @@ other way (220 (c)). Under a lease, local times (UTC+1):
    `CP-10-SDK11` or older again**: its licence store holds the grace that runs out on 2026-12-18.
 
 **The last re-arm, about 2027-01-14, and after it a volume key** (TODO.md). The steps are those of
-2026-12-15, then a checkpoint `CP-12-OFFICE-REARMED-3` and the runner's resting checkpoint moved to it.
+2026-12-15, from the newest checkpoint, then a checkpoint `CP-13-OFFICE-REARMED-3` and the runner's resting checkpoint
+moved to it. Update Windows in the same visit, first (section 4.23).
 The grace that re-arm gives runs out about 2027-02-13, and after that only a volume key the maintainer
 supplies keeps Outlook creating items (220 (c)).
 
@@ -7533,6 +7537,90 @@ its window and without). One of 21, 40 or 120 MB: "The file you're attaching is 
 keeps the files it had, and `Save` works. One whose last quarter another program has locked: "Cannot find this file.
 Verify the path and file name are correct", the mail then counts an attachment that cannot be read or removed, and every
 `Save` fails with 0x80070002. So `DraftAttachments.Validate` reads each file to its end before a draft is made.
+
+### 4.23 Windows' own updates, and the test account's mail kept whole - `OutlookAI-Exchange`, from 2026-12-30
+
+**Why this section exists.** On 2026-12-30 Windows restarted the Exchange VM 42 minutes into the tests of a whole live
+run, which ended as not tested. Its system log says how: 04:48 the monthly update KB5132061 began to install, 05:13:46
+`MoUsoCoreWorker.exe` asked for the restart "on behalf of SYSTEM", 05:16:56 the machine went down. The policy of the
+build-out was in force - `NoAutoUpdate` 0, `AUOptions` 4, `NoAutoRebootWithLoggedOnUsers` 1 - and somebody was logged on.
+
+**What Windows went by was its active hours**, 11 to 5 there: the restart came 14 minutes after they ended. Microsoft
+says of Windows 11 that the older policies for deadlines and automatic restarts do not apply to it
+([restarts](https://learn.microsoft.com/en-us/windows/deployment/update/waas-restart)), and others met the same on 25H2
+([Q&A](https://learn.microsoft.com/en-us/answers/questions/5916635/windows-11-25h2-forces-automatic-reboot-during-act)).
+Active hours cover 18 of 24 hours at most, so they protect no run at night, and they stop no installation.
+
+**What holds is Windows' own pause**, the one in Settings. Microsoft: "Updates that might require a restart won't be
+downloaded or installed until the pause ends", "Your device won't restart automatically to finish installation of the
+updates until the pause ends", and "If updates are in progress when you pause updates, those updates are canceled"
+([pause](https://support.microsoft.com/en-us/windows/deployment/updates-lifecycle/pause-updates-in-windows)). 35 days is
+the longest. `guest/Set-WindowsUpdates.ps1 -Pause` writes the six values Settings writes, and waits until Windows itself
+says that it is paused since that moment, in `PausedQualityStatus` and `PausedFeatureStatus`, which Microsoft documents
+([status](https://learn.microsoft.com/en-us/windows/deployment/update/waas-configure-wufb)); it took under ten seconds.
+
+**What was seen of it, by the machine's event log**, both from `CP-11-OFFICE-REARMED-2`, on 2026-12-30:
+
+| | Not paused: the run that was cut off | Paused 11 s after the restore, no run |
+| --- | --- | --- |
+| Watched | 53 minutes | 91 minutes |
+| Windows' own updates | the .NET update KB5127690 began 7 s after the restore; KB5132061 after 3 minutes and again after 25 | none, though both and newer ones were waiting |
+| Restarts by Windows | one, 49 minutes after the restore | none, though the active hours had ended before it began |
+| Defender | its signatures and its platform, both from Windows' own scan | the same two |
+| The Store's apps | two | the same two |
+| Windows afterwards | 26200.9974 | 26200.8037, as in the checkpoint |
+
+A search through the Windows Update Agent says the same from the other side: paused, it offered only a definition update
+and a driver nobody had asked for; unpaused, on the same machine, the monthly update, the .NET one and the next version of
+Windows. **The same 91 minutes without the pause were not measured to the end:** twice this machine, unpaused, began no
+update by itself for 8 and for 25 minutes, so that none came during the pause does not by itself show that the pause held
+it. Nor was a pause measured over an installation that was under way; that it cancels one is Microsoft's word.
+
+**So every run on this VM pauses first.** `host/Invoke-LiveTierOnGuest.ps1` does it as its first work on the machine, for
+35 days from that moment, and stops as not tested when Windows does not say that it is paused. The pause stays after the
+run. The summary's `updates` line says until when it holds, and what the event log says of the run itself: none of Windows'
+own updates and no restart, or WINDOWS DID NOT KEEP STILL ALL THE SAME with the time and the name of each. summary.json's
+`windowsUpdates` has the same.
+
+**The one moment for updates.** The machine runs only while a run uses it, so paused it would never get any, and the
+maintainer's condition is that Windows' own updates stay on (Q111). One call updates it to the end:
+
+```
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <commit> -Checkpoint <the newest checkpoint> -UpdateWindows -GreenCheckpoint <the next one's name> -FilterSuffix '&Writes=Nothing'
+```
+
+It restores the checkpoint, restarts Windows with Outlook closed, takes the pause off, and installs all that Windows would
+install by itself (`Set-WindowsUpdates.ps1 -Install`, through the Windows Update Agent), with a restart after each round,
+until nothing is left. Then it pauses again and goes on as any run from a checkpoint: Outlook's data files and the search
+index made anew, both accounts signed in, Office's licence read, the tests that write nothing, and the new checkpoint when all of that is green.
+Record that checkpoint in `Testbed/testbed.json` and in the runner.
+
+**It comes again** when the summary's `updates` line says DUE, 35 days after the last update, and before every new
+checkpoint of this VM - next with Office's last re-arm, between 2027-01-10 and 2027-01-13 (section 4.4a, TODO.md).
+
+**Windows is held at 25H2**, decided on the maintainer's behalf on 2026-12-30. Unpaused, Windows offered this machine its
+next version, 26H2, as an automatic update, and everything measured here was measured on 25H2. `-Install` therefore sets
+the documented policy for it
+([TargetReleaseVersion](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update#targetreleaseversion)):
+under `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate`, `TargetReleaseVersion` 1, `ProductVersion` "Windows 11"
+and `TargetReleaseVersionInfo` "25H2". Security updates of 25H2 keep coming until Microsoft ends its support. To let go of
+it, remove those three values and take the three lines that set them out of the script.
+
+**No other test machine can be hit**: the Exchange VM is the only one whose network adapter is connected to anything
+(`Get-VMNetworkAdapter -VMName OutlookAI-*`, 2026-12-30: one of nine), and Windows Update has nothing to install from
+without a network.
+
+**The moment of 2026-12-30.** Under way as this is written.
+
+**The test account keeps all its mail while tests run.** The same run showed a second thing: a search refuses a mailbox
+of which Outlook keeps only part on the PC, and the test account's "Download email for the past" is one year. About twenty
+of the run's 24 failures were that refusal. The checkpoint keeps the one year, because the maintainer's permission for this
+setting is for a measurement that is undone afterwards (2026-11-17). So the runner writes All while Outlook is closed, with
+`guest/Measure-OfflineWindow.ps1 -Step WritePair`, which writes only in the section that carries the test account's address
+and says whether every other account's setting is as it was, or the run stops. On every way out of the run it restarts
+Windows, which closes Outlook, and writes the old period back; when that fails it restores the checkpoint. The summary's
+`period` line says which. The machine rests with Outlook closed since then, and the next run starts it. A run that is killed
+does none of this, and the next one finds All where it expects the account's own period, and says to give `-Checkpoint`.
 
 ## 5. Which tests are in which bucket, and how to find out
 
