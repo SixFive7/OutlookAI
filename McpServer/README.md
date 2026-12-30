@@ -806,6 +806,13 @@ back once, as the last step before its answer or before it waits. The same call 
 `notOnThisPc`, the first field, says which mail is not in it. `MailService.Gaps.cs` has what counts as the
 same search.
 
+**A folder can be on the server and not in Outlook at all.** Measured 2026-12-29 in a shared mailbox: Outlook
+listed 31 of the server's 39 folders for five hours, and none of `goto_folder` on the folder above, Send/Receive,
+a new start of Outlook, or opening the missing folder by its id put it in the list
+(`Docs/live-tier-on-the-vm.md`, section 4.21). `ServerCounts` counts such a folder as short, and the refusal then
+does not say that the user can select the folder, which nobody can: it names Outlook on the web. `find_folder`
+and `list_folders` show only what Outlook lists, and their descriptions say so.
+
 Open:
 
 - No IMAP or Outlook.com mailbox was ever searched, because no test machine has one. Windows Search may file

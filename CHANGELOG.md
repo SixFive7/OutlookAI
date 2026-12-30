@@ -481,7 +481,9 @@ published under the MIT License and stay under it.
   does not match a folder whose name lacks it (runbook section 8 item 30). It changes nothing and
   acts on nothing; when two folders share a name, its advice tells the assistant to pick by store
   and path, and to ask the user when that does not settle it. It walks the same folder tree
-  `list_folders` does, and can be narrowed to one store with `store_id`. T1 `FolderIdToolTests` pins
+  `list_folders` does, and can be narrowed to one store with `store_id`. A shared mailbox can have
+  folders on its server that Outlook does not list, so there "no match" does not mean that the folder
+  does not exist: the answer says that, and does not offer to create it. T1 `FolderIdToolTests` pins
   the matching, and the live edge-name test expects an exact match for each of its six folders,
   which it got on the indexed test machine.
 
