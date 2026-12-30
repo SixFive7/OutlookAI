@@ -1090,7 +1090,10 @@ and `Test-CorpusImportPrfGuard` in `Testbed/guest/Build-Corpus.ps1`, each walked
 **AutoArchive is off by policy, in both profiles**: `Testbed/guest/Set-OfficeFirstRunSuppressed.ps1`
 (`Testbed/README.md` section 1, step 4b) writes it since 2026-12-30. It is a client-side actor that
 moves items out of a PST on a schedule, and to a before/after census that is **indistinguishable
-from mail loss** - the count tripwire would fail a run over Outlook tidying up on its own.
+from mail loss** - the count tripwire would fail a run over Outlook tidying up on its own. The guests
+built before that carry no AutoArchive setting at all - no policy, no preference, none in any profile, read
+the same day from the frozen checkpoints of both kinds, whose disks hold no archive file either - so there
+Outlook's own default holds, which is off since Outlook 2010 (Microsoft's KB 830119).
 
 ### 2.6 The stores
 

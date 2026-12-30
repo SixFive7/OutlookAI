@@ -14,7 +14,7 @@ been unrebuildable. Hence the rule at the bottom of this file.
 | | Needed | On this machine (checked 2026-08-24) |
 | --- | --- | --- |
 | Windows | A Windows 11 x64 image | **STAGED 2026-08-24**: `.work/media/Win11_25H2_EnglishInternational_x64_v2.iso` (7.9 GB, gitignored). Consumer multi-edition, volume label `CCCOMA_X64FRE_EN-GB_DV9`, so it carries Pro. |
-| Office | Office Deployment Tool + a configuration + the install files, about 2.3 GB, because a guest has no internet | **NOT WHOLE, checked 2026-12-30**: `.work/office-odt/` (gitignored) holds `setup.exe`, `Workstation.xml` and the testbed's own `Testbed.xml`, and **not the install files of Office LTSC 2024**, which are nowhere on this machine. Those of LTSC 2021, the next row, are the only ones here. "Installing it on a guest" below has how they are staged and used. |
+| Office | Office Deployment Tool + a configuration + the install files, 3.7 GB, because a guest has no internet | **STAGED**: `.work/office-odt/` (gitignored) holds `setup.exe`, `Workstation.xml` and the testbed's own `Testbed.xml`. The install files of Office LTSC 2024, since 2026-12-30, in the folder `_media` beside the test machines' own folders, outside `.work/`, which the PC may clear: `ltsc2024\`, version **16.0.17932.20884** - the guests' own - x64, en-us and nl-nl, every cabinet and catalogue signed by Microsoft Corporation, and the disc image made of them, `office-ltsc2024-16.0.17932.20884.iso`. "Installing it on a guest" below has how both are made and used. |
 | Office LTSC 2021 - for question 223 only | The same Office Deployment Tool, `ProPlus2021Volume`, channel `PerpetualVL2021`, pinned to version **16.0.14334.21116** (the maintainer's own), x64, en-us, no product key | **STAGED 2026-12-26** on the maintainer's words that day ("Try it on my office version and the vm's office versions now and report back."): `.work/office-odt/ltsc2021-16.0.14334.21116/` (gitignored, 2.29 GB), made there by `setup.exe /download Download2021.xml`; every cabinet and catalogue signed by Microsoft Corporation. Installed offline over Office LTSC 2024 in a checkpoint of its own on the clone `OutlookAI-Unindexed3`, `CP-18B-OFFICE2021`, for its grace period only: question 223's measurements and the live runs of what was built from them (runbook 4.19). No standing test machine has it. |
 | .NET SDK | The .NET 11 SDK, **win-x64**, as an `.exe` installer | **STAGED 2026-11-18** (Q172): `.work/media/dotnet-sdk-11.0.100-win-x64.exe` (236,244,816 bytes, gitignored), SHA-512 **matched against Microsoft's published hash**. It is what lets a guest run `dotnet test` at all - see "The .NET SDK" below for the source and the hash, and for the .NET 10 SDK today's checkpoints still hold beside it. |
 | Mail sink | Inbucket **3.1.1**, the Windows x64 release zip | **STAGED 2026-09-24**: `.work/media/inbucket_3.1.1_windows_amd64.zip` (11,444,052 bytes, gitignored), SHA-256 **matched three ways** - the maintainers' own checksums file, GitHub's asset digest, and the file itself. The one third-party program on the guests, by the maintainer's decision - see "The mail sink" below. `Testbed/host/Get-MailSinkMedia.ps1` stages it. |
@@ -165,19 +165,24 @@ it, and the rest is install time and disk for nothing.
 #### Installing it on a guest, which has no internet
 
 `setup.exe /configure` downloads what it does not find, so on a guest the files come in on a disc image. Run
-2026-12-30 with the LTSC 2021 files, on a guest built from nothing: 139 s. LTSC 2024 has not been installed
-this way.
+2026-12-30 on `OutlookAI-Fresh`, no network, over the bare Windows of `CP-01-WIN-CLEAN`: LTSC 2024 from
+`Testbed.xml` in 191 and 235 s, 16.0.17932.20884 with en-us and nl-nl, and LTSC 2021 in 139 s. `MatchOS` in
+`Testbed.xml` can stay: on the guests' en-GB Windows it asked for nothing beyond those two languages.
 
-1. **Once, on the host:** a copy of the configuration with `SourcePath="<folder>"` in its `<Add>` element, then
-   `setup.exe /download <that copy>`. It fills `<folder>\Office`.
+1. **Once, on the host:** a configuration without a key whose `<Add>` element has `SourcePath="<folder>"`, the
+   channel, the `Version` wanted, the product, and en-us and nl-nl, then `setup.exe /download <it>`. It fills
+   `<folder>\Office`.
 2. **The image**, on a disk with room for it: `oscdimg -u1 -udfver102 -lOFFICE <folder> <image>.iso`, from the
    Windows ADK.
 3. **On the guest:** the image in its first DVD drive (`Set-VMDvdDrive`), `setup.exe` and the configuration in with
-   `Testbed/host/Copy-ToGuest.ps1`, `SourcePath` in it naming the disc's drive (`D:\`), then over PowerShell Direct
-   `.\setup.exe /configure <the configuration>`. Delete the configuration from the guest when it carries a key.
-4. **Empty the drive before the checkpoint**, and look that it reads back empty:
-   `foreach ($d in Get-VMDvdDrive -VMName <guest>) { Set-VMDvdDrive -VMDvdDrive $d -Path $null }`. A checkpoint
-   taken with the disc in needs the image for as long as it exists.
+   `Testbed/host/Copy-ToGuest.ps1`, `<Add>` in it naming the disc's drive in `SourcePath` (`D:\`) and the same
+   `Version`, then over PowerShell Direct `.\setup.exe /configure <the configuration>`. **`Testbed.xml` carries a
+   key:** delete the configuration from the guest afterwards, and the log in `%TEMP%` that repeats it. Office keeps
+   the key in its own registry all the same.
+4. **Empty the drive before the checkpoint**:
+   `foreach ($d in Get-VMDvdDrive -VMName <guest>) { Set-VMDvdDrive -VMDvdDrive $d -Path $null }`, then wait until
+   `Get-VMDvdDrive` gives no path any more. Right after the install that took between 2 and 7 seconds, and a
+   checkpoint taken before it holds the disc, and needs the image for as long as it exists.
 
 **It carries a product key, so it lives in `.work/` and nowhere else.** Never under `Testbed/`,
 never anywhere tracked. `Tools/Checks/check-testbed-references.ps1` fails the build on a
