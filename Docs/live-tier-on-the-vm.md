@@ -7247,13 +7247,13 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
    it starts. That script runs on this VM only in that profile, and only while the policies that keep Office from copying
    signatures to the mailbox are set (section 4.4a, R3). With Outlook still closed the runner also turns on OutlookAI's
    setting "Keep shared mailboxes fully cached" (`DisableSyncSliderForSharedMailbox` 1 under
-   `HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode`). Without it a search of the shared mailbox refuses: Outlook
-   keeps such a mailbox as many months as the account that opened it, 12 in a new profile, and a search answers only for a
-   mailbox that is kept whole. That refusal advises this very setting and a restart of Outlook, so the run tries the advice
-   too. The summary's line `shared` says when it was set and when Outlook started after it, and a run in which it did not
-   stand before that start ends as not tested; so a search that refuses all the same is a fault in the advice. The real
-   mailbox keeps its own 12 months. The settings are `machineProfile` `ExchangeGuest`: every write is
-   refused in both mailboxes, and both are counted before and after.
+   `HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode`). Outlook keeps a shared mailbox as many months as the
+   account that opened it, and a search refuses for one that is not kept whole. That refusal advises this very setting and
+   a restart of Outlook, so the run tries the advice too. The summary's line `shared` says when it was set and when Outlook
+   started after it, and a run in which it did not stand before that start ends as not tested. On this VM a search does not
+   refuse without it either: OutlookAI's "All" for accounts that are added later (`SyncWindowSetting` 0) stands in the
+   user's settings, and the account of the second profile got it (read 2026-12-30). The settings are `machineProfile`
+   `ExchangeGuest`: every write is refused in both mailboxes, and both are counted before and after.
    The run takes the seven `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
    mail, a reply and a forward there, HTML and plain text, each window closed unsaved within seconds - Outlook saves an
    open one by itself after three minutes. Its control is a new mail of the real mailbox's account, which must hold that account's own default.
@@ -7284,6 +7284,27 @@ Choosing another signature by hand there was not measured. Outlook said in every
 enabled and visible, but the compose window's one-line ribbon kept it behind "More Commands", and UI Automation did not
 reach it there, with those buttons opened either. Nothing OutlookAI does hangs on it: a signature somebody names goes in
 (Q203 (a)).
+
+**A folder of that mailbox can be on the server and not in Outlook at all (2026-12-29 and 30).** The mailbox's server had
+39 folders, 17 of them inside another, and Outlook listed 31, 10 of them inside another. Four of those missing are for
+mail, and one held the six mails of the first run; its parent stands in the folder pane with nothing below it. The six
+mails had reached the search index in the first minute, and stayed there. This lasted from the profile's first minute, at
+18:05 UTC on 2026-12-29, until 00:30 the next night, when the profile was taken away, and none of this changed it, each
+watched for two to four minutes (`20261229-204942-exchange-14865ed2ad57`, `20261230-004027-exchange-370552fd9e69`):
+
+- Send/Receive; `goto_folder` on the folder above it; opening the missing folder by the id its server gives, which worked
+  and showed six items; showing it in a window by that id; a new start of Outlook, and `goto_folder` again after that;
+- "Keep shared mailboxes fully cached" at 0 with two new starts, taken out, at 1, and taken out again, a new start each.
+
+That morning's session made the same profile without that setting and had every folder, 7 of 7 tests. One copy with it and
+one without do not say what the setting does while Outlook makes its copy.
+
+OutlookAI tells the truth meanwhile. A search is held back once with the number of mails on the server alone and the
+folder most of them are in, and the same call then answers and says it first; `find_folder` finds no such folder. A test
+of the shared mailbox waits two minutes for it, once in a run (`T2/LiveSharedMailboxArrival`), and then holds a search to
+one of the two answers: all of it, or held back with the server's own number.
+`T2/LiveStaleIndexRowTests.DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName` proves nothing where the nested
+folder is away, and says so.
 
 **The top folder of a mailbox Outlook does not cache** (section 4.9's open question) is read between 2 and 3, by hand
 under a lease (`host/Set-TestbedLease.ps1`), on the second profile: Outlook closed by `host/Restart-Guest.ps1 -Execute`,

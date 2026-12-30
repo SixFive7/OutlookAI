@@ -989,7 +989,8 @@ mail is found, the index and the new-mail check. Written twice, a mail would com
   Dutch one: `école` finds `l'école` in the first alone. Outlook does not give a mail's language, so a new mail that
   matches in one of the two only waits for the index.
 
-A mail and its attachment are two hits (`isAttachmentHit`) and take two places of `top`.
+A mail and its attachment are two hits (`isAttachmentHit`) and take two places of `top`. The index can hold one
+attachment twice, which is one hit (`AttachmentRows`).
 
 ### The statement to the index
 

@@ -229,10 +229,10 @@ public sealed class LiveEarlyReturnGuardTests
 
     /// <summary>
     /// How many guards each of these test methods holds - EXACT, so removing any single one fails.
-    /// The delegate test has two because its probe can be missing as well as unlisted.
+    /// The delegate test has three: its probe can be missing or unlisted, and its folder can be on the server alone.
     /// </summary>
     [Theory]
-    [InlineData("LiveStaleIndexRowTests.cs", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName", 2)]
+    [InlineData("LiveStaleIndexRowTests.cs", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName", 3)]
     [InlineData("T3/OutlookAvailabilityLiveTests.cs", "ATransientOutlookState_AnswersFastAndCarriesRetryGuidance", 1)]
     [InlineData("T3/ComHostSupervisionLiveTests.cs", "NoComHostSurvivesTheServer", 1)]
     [InlineData("LiveUiSearchBackendTests.cs", "FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates", 1)]
