@@ -3993,11 +3993,11 @@ published under the MIT License and stay under it.
   mail it is in. v3.1.0.325 has the same fault. Found by reading the code.
 
 - 🐛 **A search shows an attachment once, also when the search index has two entries for it.**
-  Windows Search files each attachment as an entry of its own, and every entry was a hit. On the
-  Exchange test machine it had two for an attachment of a mail that had just been sent, for three of
-  eight mails, so that file stood in the list twice and took the place of another hit. Entries of one
-  mail with one name and one size are one hit now. So is an entry that stayed behind under an id its
-  mail no longer has, beside the one under the mail's own. A mail that was sent twice keeps both.
+  Windows Search files each attachment as an entry of its own, and every entry was a hit. When
+  Exchange takes a mail that was sent, Outlook can make its attachment anew, with another id and a few
+  bytes more, and the old entry stays: for 4 of 12 mails on the Exchange test machine, also after a
+  new start of Outlook. So that file stood in the list twice and took the place of another hit.
+  Entries of one mail with one name and nearly one size, less than 1 KB apart, are one hit now.
   v3.1.0.325 has the same fault.
 
 - 🐛 **A new mail is not left out because one with its title came in whole hours before or after it.**
