@@ -1090,7 +1090,10 @@ and `Test-CorpusImportPrfGuard` in `Testbed/guest/Build-Corpus.ps1`, each walked
 **AutoArchive is off by policy, in both profiles**: `Testbed/guest/Set-OfficeFirstRunSuppressed.ps1`
 (`Testbed/README.md` section 1, step 4b) writes it since 2026-12-30. It is a client-side actor that
 moves items out of a PST on a schedule, and to a before/after census that is **indistinguishable
-from mail loss** - the count tripwire would fail a run over Outlook tidying up on its own.
+from mail loss** - the count tripwire would fail a run over Outlook tidying up on its own. The guests
+built before that carry no AutoArchive setting at all - no policy, no preference, none in any profile, read
+the same day from the frozen checkpoints of both kinds, whose disks hold no archive file either - so there
+Outlook's own default holds, which is off since Outlook 2010 (Microsoft's KB 830119).
 
 ### 2.6 The stores
 
@@ -6895,6 +6898,54 @@ the pane's. What the GDI objects are was not measured. At that rate, if it holds
 after some 4,400 drafts shown, and nobody comes near that, so nothing was repaired. Disposing the pane's control in
 `ThisAddIn.RemovePaneForWindow` was looked at and left out: `Control.Dispose` of the .NET Framework does not free a
 control's font, which waits for a garbage collection (read in its code, not measured).
+
+**What drafts with objects leave of Outlook's memory** (2026-12-30, `LiveOutlookHandleGrowthTests.Objects.cs`, Office
+LTSC 2024, with the add-in). Windows had written a report about OUTLOOK.EXE's memory, `RADAR_PRE_LEAK_64`, in six live
+runs of 29 and 30 December, each time during or just after the tests that put Office objects and charts into drafts.
+So one draft of three lines and one with an Office object, a chart, two pictures and a floating text box beside them
+were changed over and over in one Outlook, and Outlook read after every round:
+
+| 30 rounds each, one kind after the other | Private MB before > after, in four runs | KB a round over the last 20 |
+|---|---|---|
+| `update_draft`, text alone | 195.1 > 167.6, 177.6 > 170.5, 177.0 > 169.1, 192.8 > 179.5 | -36, -14, -44, -143 |
+| `update_draft`, with objects | 167.6 > 169.4, 170.5 > 170.4, 169.1 > 169.3, 179.5 > 181.2 | 12, -9, -6, -3 |
+| By hand in Word's editor, text alone | 169.4 > 171.1, 170.4 > 169.3, 169.3 > 170.7, 181.2 > 183.8 | -8, 94, -97, 37 |
+| By hand in Word's editor, with objects | 171.1 > 170.5, 169.3 > 172.5, 170.7 > 171.6, 183.8 > 184.0 | -71, 1, -73, 46 |
+| The window opened and closed, text alone | 170.5 > 175.1, 172.5 > 174.2, 171.6 > 172.5, 184.0 > 185.0 | 162, 37, 109, -74 |
+| The window opened and closed, with objects | 174.8 > 177.7, 174.2 > 178.9, 172.5 > 181.2, 184.6 > 188.1 | 9, -76, 87, -62 |
+| The pane's edit in the window, text alone | 175.8 > 197.6, 175.4 > 197.6, 176.2 > 195.3, 186.3 > 195.0 | 235, 228, 220, 4 |
+| The pane's edit in the window, with objects | 196.5 > 190.4, 196.9 > 191.7, 194.5 > 194.4, 193.9 > 194.5 | 9, 58, 174, 136 |
+
+The runs are `20261230-054615-indexed-d6fd884d2c6e`, `20261230-061246-indexed-e79d62c6ed97`,
+`20261230-065047-indexed-6a2e359356a9` and `20261230-072418-indexed-eda332d26021`; the last is the test as it is kept,
+and the first three ended in the rounds told of below. **It levels off, and a draft with objects takes no more than one
+with text alone.** The pane's first ten edits took 8 to 18 MB, and the 30 with objects after them ended within 1 MB of
+where they began, or below it. After all 240 rounds of the last run Outlook had 176.4 MB one idle minute later, 176.2
+after five, and 176.2 after the mail server had ended, against 197.5 before the first. Handles grew by 1 to 7 a round
+where OutlookAI made the change and by 5 to 11 by hand, not taken apart by type. So nothing was repaired.
+
+**With the Office object and the chart made anew in every round**, which starts Excel and is what those tests do
+(`ObjectsPutInAnew_RoundAfterRound_WithThePanesEditAndWithout`, `20261230-072935-indexed-eda332d26021`), it levels off
+too. Four times 15 rounds, the draft closed without saving after each: 176.3 > 176.6 MB with no edit, 173.7 > 186.1
+with the pane's edit, 185.7 > 180.8 with no edit again and 180.8 > 183.1 with the pane's edit again, 194.6 at most, and
+one idle minute later 172.3 against 178.9 before the first. What stays is some 8 GDI objects a round, 396 > 856 over
+all of them. An edit makes no difference to that, so it is Office's own price of a new chart and object, and Windows'
+10,000 would be reached after some 1,200 of them in one run of Outlook.
+
+**Outlook crashed twice in Office's own `chart.dll`** during the first two runs, both times after a draft with a chart
+just made was closed without saving: at +0x13DC4A, while the chart of the round before still talked to Excel, and at
++0x3B757, when Excel called back into a chart that was gone. Neither stack holds a line of OutlookAI or of .NET, and
+the first came before any edit of such a draft. In a count of its own, with four seconds between the rounds, none of
+128 such drafts without an edit crashed Outlook and none of 125 with the pane's edit
+(`20261230-065108-indexed-6a2e359356a9`), nor did the 61 of the paragraph above, where the test closes the chart's sheet
+as a person does. The third run ended because closing that sheet can fail when Excel ends first.
+
+**What the reports of Windows say.** They came at 20:07:25, 20:17:25 and 20:32:25 on the indexed guests and at
+17:19:12, 17:24:12 and 17:24:12 on the unindexed ones. Each kind of guest starts every run at the same clock, and on
+each the reports lie whole steps of five minutes apart. So the moment is that of a timer of Windows, and does not name
+the test that ran. What sets a report off was not found in anything Microsoft publishes (searched 2026-12-30), and what
+Outlook held in those six runs was not read. No report came in the runs of this measurement, with Outlook at 167 to
+210 MB, nor in the 50 minutes of drafts with a new chart.
 
 **What OutlookAI could do**, each with its price. Chosen on the maintainer's behalf on 2026-12-28: leave it. One
 run of Outlook would need some 4,500 drafts before a draft takes half a second longer, and Outlook gives everything

@@ -114,8 +114,9 @@ add `-CancelLogonPrompt` for its POP3 logon prompt. Hold a lease around it (sect
 
 **Building a machine under a new name**, to practise the whole build beside the guests that are in use, before a
 release say. Done on 2026-12-30: `OutlookAI-Fresh`, an unindexed guest with Office LTSC 2021 and the 20,000-item
-corpus, from an empty disk to its first live tests in 1 h 51 min. The scripts take any name; three things know
-only the machines there are:
+corpus, from an empty disk to its first live tests in 1 h 51 min. Its checkpoint `CP-02-OFFICE-2024-INSTALLED` is
+the same machine straight after step 4 with the guests' own Office, LTSC 2024, for a next build to start from.
+The scripts take any name; three things know only the machines there are:
 
 - **`testbed.json`.** Copy it into `.work/` and add the machine to the copy: a row in
   `corpusIdConvention.assigned`, three in `corpusIdConvention.populations.assigned`, each with an id of its own
@@ -377,8 +378,8 @@ this directory or a Hyper-V or Windows command, with the media `MEDIA.md` names:
 Add `OutlookAI-Build` to nothing else: `host/Invoke-TestbedIdleSave.ps1` already lists it (§5b).
 
 **Office, later, if a test ever needs it** (none does today - D3). An optional step on top of
-`CP-04-SDK11-TEST-READY-UTC`: copy `.work\office-odt\` in, `setup.exe /configure Testbed.xml`
-(`MEDIA.md`'s testbed configuration), `guest/Set-OfficeFirstRunSuppressed.ps1 -Execute`, settle,
+`CP-04-SDK11-TEST-READY-UTC`: install it from the disc image (`MEDIA.md`, "Installing it on a
+guest"), `guest/Set-OfficeFirstRunSuppressed.ps1 -Execute`, settle,
 take `CP-05-OFFICE-INSTALLED` running, and in ONE commit change the runner's `$BaseCheckpointName` and
 `testbed.json`'s `buildVm.runnerBaseCheckpoint` and `checkpoints` to it - the runner's `-SelfTest`
 fails while the two disagree. Not run: nothing has needed it.
