@@ -23,6 +23,21 @@ public sealed class DraftFileReaderTests
     private static readonly string TwoPages = SampleFiles.Pdf();
 
     [Fact]
+    public void ThePictureOutlookPutsForOneItDidNotFetch_GoesByName()
+    {
+        var reader = new DraftFileReader((_, _) => Drawn);
+        DraftFile file = reader.Object("quoted picture 1", "picture", ContentSource.Of(SampleFiles.NotFetched), PictureView.Whole);
+        Assert.Equal(DraftFileReader.OnTheWeb, file.OnlyName);
+        Assert.True(file.InText);
+        Assert.NotEqual(file.Key, reader.Object("quoted picture 2", "picture", ContentSource.Of(SampleFiles.NotFetched), PictureView.Whole).Key);
+
+        // Another picture of that size is drawn.
+        byte[] other = SampleFiles.NotFetched.ToArray();
+        other[^3] ^= 1;
+        Assert.Null(reader.Object("picture:1", "picture", ContentSource.Of(other), PictureView.Whole).OnlyName);
+    }
+
+    [Fact]
     public void APdfGoesAsItIs_WithItsPages_WhateverItIsCalled()
     {
         DraftFile file = Read("scan.dat", Ascii(TwoPages));

@@ -703,6 +703,9 @@ end;
 //
 // Setup runs again for every update - the add-in's updater starts it silently - and nothing limits
 // how long setup waits, so install and update are this one step: WasInstalled only names which it was.
+// Beside the registration the helper starts the server once, for Windows' virus scanner to see its files
+// before an AI app waits for it, and waits for that at most 15 s longer. Its line in this log says what
+// came of it (McpServer\OutlookAI.RuntimeSetup\ServerWarmUp.cs).
 // No message box on either path: every app is optional, and Settings says what happened. After an
 // uninstall there are no Settings, so the uninstaller says it itself (UnregisterFromClients).
 var
@@ -775,7 +778,7 @@ end;
 
 procedure ReconcileClients;
 begin
-  WizardForm.StatusLabel.Caption := 'Registering the mail server in the AI apps on this PC...';
+  WizardForm.StatusLabel.Caption := 'Registering the mail server in the AI apps and getting it ready...';
   WizardForm.ProgressGauge.Style := npbstMarquee;
 
   if WasInstalled then

@@ -2,8 +2,10 @@ using System.Runtime.InteropServices;
 using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
+using OutlookAI.Core.Services;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -144,22 +146,37 @@ public sealed class SearchRefusalTextsTests
             SearchRefusedException done = Refusal(WindowsSearchCondition.Done, TimeSpan.Zero, AtObstacle(obstacle, WindowsSearchCondition.Done));
             Assert.Equal(Never, SearchWorld.WaitsFor(done.Refusal));
             Assert.NotNull(done.Refusal.LeaveOut);
-            Assert.Contains("that does not change by itself. A rebuild of the index brings it in: " + SearchRefusalTexts.RebuildSteps, done.Message, StringComparison.Ordinal);
+            Assert.Contains("that does not change by itself. " + SearchRefusalTexts.RestartFirst, done.Message, StringComparison.Ordinal);
         }
     }
 
     /// <summary>
-    /// A mailbox that was left out and taken in again did not come back when Outlook was restarted (measured 2026-12-29), so nothing tells the user to do
-    /// that. An index that is built again is told of every mail.
+    /// A rebuild without a restart of Outlook after it left a mailbox out of the index for as long as it was watched (measured 2026-12-29), so no text
+    /// names the one without the other.
     /// </summary>
     [Fact]
-    public void AMailboxWindowsSearchLeavesOut_GetsTheStepsThatBringItBack_AndNoRestartOfOutlook()
+    public void WhereverARebuildIsNamed_TheRestartOfOutlookAfterItIsToo()
+    {
+        string[] texts = Enum.GetValues<MailboxObstacle>()
+            .SelectMany(o => new[] { SearchRefusalTexts.ForObstacle(o, working: false), SearchRefusalTexts.ForObstacle(o, working: true) })
+            .Append(SearchRefusalTexts.WarningOf(SearchRefusalTexts.MailsNamed + 1))
+            .Append(MailService.DescribeStoreCopiesLeftOut(Array.Empty<StoreIndexCopies>()))
+            .OfType<string>().Where(t => t.Contains("rebuild", StringComparison.OrdinalIgnoreCase)).ToArray();
+        Assert.True(texts.Length >= 4);
+        Assert.All(texts, t => Assert.EndsWith(SearchRefusalTexts.RebuildSteps, t, StringComparison.Ordinal));
+        Assert.StartsWith("Indexing Options, Advanced, Rebuild, and then a restart of Outlook", SearchRefusalTexts.RebuildSteps, StringComparison.Ordinal);
+        Assert.StartsWith("The user can restart Outlook", SearchRefusalTexts.RestartFirst, StringComparison.Ordinal);
+    }
+
+    /// <summary>A mailbox that was left out and taken in again did not come back when Outlook was restarted (measured 2026-12-29), so that alone is not named.</summary>
+    [Fact]
+    public void AMailboxWindowsSearchLeavesOut_GetsTheStepsThatBringItBack()
     {
         SearchRefusedException refused = Refusal(
             WindowsSearchCondition.Done, TimeSpan.Zero, AtObstacle(MailboxObstacle.LeftOutOfWindowsSearch, WindowsSearchCondition.Done));
         Assert.Contains("Microsoft Outlook has to be ticked there.", refused.Refusal.ByHand, StringComparison.Ordinal);
         Assert.EndsWith("a rebuild of the index brings it: " + SearchRefusalTexts.RebuildSteps, refused.Refusal.ByHand, StringComparison.Ordinal);
-        Assert.DoesNotContain("restart", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("restart", refused.Refusal.ByHand!.Replace(SearchRefusalTexts.RebuildSteps, string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -482,7 +499,7 @@ public sealed class SearchRefusalTextsTests
         {
             "not handed over by Windows",
             OutlookUnavailableException.NotConnected(new COMException("Server execution failed", unchecked((int)0x80080005))), Never,
-            OutlookNextSteps.NotAsAdministrator + " If Outlook is closed: Start Outlook, then ask again."
+            OutlookNextSteps.LookAtIt + " If Outlook is closed: Start Outlook, then ask again."
         },
     };
 

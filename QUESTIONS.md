@@ -262,7 +262,7 @@ since a dated meeting request is not `kind='email'`).
    model is ~19 ms per folder plus ~15 ms per item opened (215 sweeps, `Docs/magic-numbers.md`), so
    one read out of nine is ~1.7 ms per item. Steady state opens 0-5 items across all 20 arrival-path
    folders, so the whole addition is under 10 ms against a 30 s budget; the empty-index path's 380
-   capped items add ~0.6 s to a predicted 6.0 s sweep. It cannot decide that budget either way,
+   or so capped items add ~0.6 s to a predicted 6.0 s sweep. It cannot decide that budget either way,
    because the eight reads already there blow it first - the 200 x 4 x N worst case is ~60 s at eight
    reads before this one is counted. On the exhaustive tier it is not an addition at all: that loop
    used to read `item.Class` on every item in order to drop non-mail, so an admitted item paid nine
@@ -309,6 +309,25 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-30 - decided on the maintainer's behalf while the last parts of the release were finished
+
+None of it asked him for a choice, and each can be taken back.
+
+- **Setup starts the mail server once itself**, beside the registration, and waits at most 15 seconds for it. An AI app gives a server 30 seconds,
+  and right after an update its first start took up to 33 on a busy test machine, because the virus scanner reads every new file. Told to him.
+- **The server's host is built without .NET's own defaults**, which start slower. What is lost with them is a second copy of its errors in Windows'
+  event log.
+- **The server is not compiled ahead.** He was first told that it would be. Then the processor time was measured twice and showed no gain, and right
+  after an update a chat waited longer, so it stayed out, and that was told to him too.
+- **A slow call that is asked again gets the running call's result only when no other call came in after the first one.** Otherwise it runs anew.
+  BrowserAI follows the same rule, and the text both programs share did not change.
+- **Outlook settings that an older OutlookAI locked: whatever question 293 brings, unlocking them is tried in a second Outlook profile on the Exchange
+  machine**, with the test account alone in it, so that the real mailbox there keeps its settings.
+- **What was written of his own mailboxes on 2026-12-29 was made vaguer:** sizes rounded, and two senders' words and a kind of alert mail taken out
+  (Q185, Q190).
+- **On the test machines nothing was loosened to win time.** A live run keeps its limit of 120 minutes. A run does not wait for memory that Windows
+  has promised to other programs: a build failed on that once, and ran again.
+
 ### 2026-12-29 - what the look at his own mailboxes showed (question 276), and what six fresh readers of the new code led to
 
 **Question 276 (a), carried out in the night: one look at his own mailboxes, reading only.** Folder by folder, Outlook and the index of
@@ -340,8 +359,9 @@ repaired or is being repaired. These are the choices that came with it. Each can
 - **An AI chat that stands open while OutlookAI updates is told what to do, and nothing more is built for it in this release.** The way round it is a
   small program between the AI app and the mail server that outlives an update. It would change where every AI app looks for OutlookAI, and it would
   help only from the update after this one.
-- **A mailbox that was left out of Windows Search and is taken in again needs the index rebuilt.** Neither a restart of Outlook nor asking Windows Search
-  for its mail brought it back on a test machine. A search says so, and nothing more was built for it.
+- **A mailbox that was left out of Windows Search and is taken in again needs the index rebuilt, and Outlook started again after that.** Neither a
+  restart of Outlook nor asking Windows Search for its mail brought it back on a test machine, and after a rebuild its mail stayed away until Outlook was
+  started again. A search says so, and nothing more was built for it.
 - **The mail server keeps every hit it gave for the life of a chat**, without the mail's text. A limit on their number would be one without a reason,
   and an id the AI was given would stop working.
 - **Four points of taste in what a person sees:** the Settings button and the Settings window have an icon of their own, the sidebar says its name once,

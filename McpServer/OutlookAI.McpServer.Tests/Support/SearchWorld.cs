@@ -253,8 +253,9 @@ internal sealed class SearchWorld
     /// <summary>Whether it takes such a question.</summary>
     internal bool TakesReadAgain { get; set; } = true;
 
-    /// <summary>Where the index files a mail that stands in this folder.</summary>
-    internal static string AddressOf(Folder folder, Mail mail) => Entries.UrlOf(folder, mail);
+    /// <summary>The address by which Windows Search is asked for a mail that stands in this folder.</summary>
+    internal static string AddressOf(Folder folder, Mail mail) =>
+        EntryIdCodec.TryEncodeMessageEntryId(mail.EntryId, out string? tail) ? Entries.UrlOf(folder) + "/" + tail : throw new ArgumentException("no id of a data file", nameof(mail));
 
     /// <summary>How many seconds the index had for each whole list of a folder it was asked for.</summary>
     internal List<int?> SecondsForAFolder { get; } = new();
@@ -1039,11 +1040,14 @@ internal sealed class SearchWorld
         private static string PathOf(Folder folder) => "/" + folder.Mailbox.IndexName + "/" + folder.IndexPath;
 
         /// <summary>Below a store its own folders stand under 0, and a shared mailbox's under 1.</summary>
-        private static string UrlOf(Folder folder) => folder.Mailbox.IndexPrefix + (folder.Mailbox.SharedUnder == null ? "/0/" : "/1/") + (folder.Address ?? folder.IndexPath);
+        internal static string UrlOf(Folder folder) => folder.Mailbox.IndexPrefix + (folder.Mailbox.SharedUnder == null ? "/0/" : "/1/") + (folder.Address ?? folder.IndexPath);
 
-        /// <summary>As measured: the mail's own id, with EF in the place of its first byte.</summary>
+        /// <summary>The mail's own id, with four bytes of Windows Search's own in front (<see cref="InFrontOfAnId"/>).</summary>
         internal static string UrlOf(Folder folder, Mail mail) =>
-            UrlOf(folder) + "/" + EntryIdCodec.EncodeBytes(new byte[] { 0xEF }.Concat(Convert.FromHexString(mail.EntryId).Skip(1)).ToArray());
+            UrlOf(folder) + "/" + EntryIdCodec.EncodeBytes(InFrontOfAnId.Concat(Convert.FromHexString(mail.EntryId).Skip(InFrontOfAnId.Length)).ToArray());
+
+        /// <summary>None that a real index was seen to write, so that nothing here comes out right by these four bytes.</summary>
+        private static readonly byte[] InFrontOfAnId = { 0xEF, 0x01, 0x02, 0x03 };
 
         private static IReadOnlyDictionary<string, object?> Row(params (string Name, object? Value)[] columns)
             => columns.ToDictionary(c => c.Name, c => c.Value, StringComparer.OrdinalIgnoreCase);

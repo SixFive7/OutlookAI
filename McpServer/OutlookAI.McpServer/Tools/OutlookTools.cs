@@ -495,7 +495,7 @@ public static partial class OutlookTools
         + "One call returns up to 1000 folders, in a stable order. truncated=true means this is NOT the whole tree: call "
         + "again with offset=nextOffset. Without a nextOffset the walk itself was cut short: list one store with store_id. "
         + "nameUnreadable=true: the name is a placeholder, the storeId works. storesUnopened and foldersNotRead name what "
-        + "Outlook could not open; those folders are not here.")]
+        + "Outlook could not open; those folders are not here. " + MailService.OnlyOnItsServer)]
     public static async Task<CallToolResult> ListFolders(
         [Description("The one store to list. Omit it only when you need the tree of every store. "
             + StoreIdRule)]

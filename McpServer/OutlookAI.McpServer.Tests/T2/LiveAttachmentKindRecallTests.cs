@@ -14,7 +14,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <c>(System.Kind='email' OR System.Kind='document')</c> predicate kept only the
 /// <c>document</c> slice of attachment-content rows, so a term living solely inside an
 /// image, an embedded message or an <c>.ics</c> invite could never find its parent mail -
-/// 710 of 3,100 attachment rows (22.6%) measured across this profile.
+/// some 710 of 3,100 attachment rows (22.6%) measured across this profile.
 /// <para>
 /// READ-ONLY against the real corpus (counts, kinds and timings only - never a subject,
 /// sender or body, S4); the seeded end-to-end proof writes to the designated test mailbox

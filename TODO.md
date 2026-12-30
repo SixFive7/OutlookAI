@@ -1,11 +1,5 @@
 # TODO
 
-- [ ] **Search answers or refuses: what nobody has seen or measured yet (Q260 (e), Q270; `QUESTIONS.md` decision log).**
-  The searches, the refusals and `fix_search` are built. Left: (1) a test machine whose index is stopped, stuck, half
-  built, missing a mail or missing a mailbox has to get a refusal each time, and a healthy one answers. (2) The
-  restart of Windows Search has to be seen on a test machine: a service that is off, one that is stuck, the question
-  for administrator rights, a service that depends on it. Done when both have been seen on a machine.
-
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
   RegisterAI 1.0.1 registers for the user alone.
@@ -38,7 +32,6 @@
   and `Testbed/host/Invoke-LiveTierOnGuest.ps1`. After it no reset is left: 30 days on, by about 2027-02-12, the VM
   needs the volume key (SPLA MAK) that he said he will supply, and that is obtained in no other way. Done when the key
   is in, or he has decided otherwise.
-
 
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;

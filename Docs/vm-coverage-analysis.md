@@ -624,7 +624,7 @@ number and the knowledge that a timeout sat between them. **A measurement whose 
 defect reads exactly like a healthy measurement.**
 
 **(d) Population questions.** `[R]` H3: whether any real mail lacks a usable delivery time. Answered
-by counting 43,000 items across five stores and twenty arrival-path folders and finding zero. A
+by counting some 43,000 items across five stores and twenty arrival-path folders and finding zero. A
 generated corpus can only answer "does the code handle this shape", never "does this shape occur".
 **The decision not to fix H3 rests entirely on a population count, and no VM can ever supply one.**
 The session log is careful about this and says so: that profile is entirely Exchange-delivered mail
@@ -655,7 +655,7 @@ Honest, one line each.
 | Per-store census exceeding the 3-minute STA budget on a delegate Exchange store | **No.** It needs 12 ms per COM call. A local PST is ~0.3 ms. |
 | Sweep budget needing a real store count (12 s x 5 = 60 s against a 30 s budget) | **Half.** The VM produced the 12 s. Only the real profile produced the 5, and only the real profile showed the timeout. |
 | Frame high-water and the discovery that the 432 KB figure was timeout-bounded | **No, as a pair.** The VM produced 10.7 MB; the reinterpretation needed the real-profile number beside it. |
-| H3 population = 0 across 43,000 items | **No, and never.** |
+| H3 population = 0 across some 43,000 items | **No, and never.** |
 | Exhaustive scan reaching 3 folders of 32 in 105 s | **No.** The VM's three stores of four folders finish easily. |
 | `OutlookAvailabilityCiTests` search at 139.1 s against a 40-hour-old Outlook | **No.** It needs a long-running, busy, real Outlook. |
 | **The `Table.Sort` namespace defect** (`03a0857`, today) | **Partly, and this is the important row.** The probe is `LiveTier=Portable`, so the VM could have run it and would have shown that the explicit name applies and the namespace form is refused. What the VM could **not** have produced is the evidence that made it a shipped fix on the same day: five real stores, five of five refusing the namespace form, and the top row coming back as **2022, 2024 and 2025 depending on the store** with the namespace spelling versus today's mail with the explicit one. A single synthetic store of known dates would have shown "the sort was refused"; five real stores of years-deep history showed *what the user was actually getting instead*. |
@@ -701,7 +701,7 @@ drifting away from its evidence.
    40 correspondents with a Zipfian distribution. Unblocks
    `LiveIndexSearchTests.SenderFilter_...`, the `System.Message.FromAddress` index column, per-column
    `CONTAINS`, `TryDiscoverStoreScopeByAddress`, and the sender half of `subjectOnlyProbe`.
-2. **Attachments, of several kinds.** `[R]` The attachment-recall fix exists because 710 of 3,100
+2. **Attachments, of several kinds.** `[R]` The attachment-recall fix exists because some 710 of 3,100
    attachment rows on the real profile (22.6%) were images, embedded messages and `.ics` invites that
    the old `System.Kind IN ('email','document')` predicate dropped. The corpus needs at least: a PDF,
    a DOCX, a PNG or JPG, an embedded `.msg`, an `.ics`, and one multi-attachment mail. Unblocks

@@ -14,9 +14,9 @@ namespace OutlookAI.Core.Mapi
     ///
     /// Message EntryIDs in OST/PST stores are exactly 24 bytes: 4 flag bytes,
     /// a 16-byte store UID, and a 4-byte node id (NID, little-endian). The first decoded
-    /// byte observed in the wild (and in Microsoft's own documentation example) is the
-    /// marker 0xEF rather than 0x00 - it must be treated as an encoding artifact and the
-    /// four flag bytes rebuilt as 00 00 00 00 before handing the id to
+    /// byte is 0xEF in Microsoft's own documentation example and in some indexes, and 0x00 in
+    /// the one of the indexed test guest (measured 2026-12-29) - it must be treated as an
+    /// encoding artifact and the four flag bytes rebuilt as 00 00 00 00 before handing the id to
     /// <c>Namespace.GetItemFromID</c>. Every decode must be verified on open
     /// (Subject/ReceivedTime comparison) with the ItemPathDisplay fallback as safety net.
     ///
@@ -29,9 +29,6 @@ namespace OutlookAI.Core.Mapi
 
         /// <summary>Length in bytes of an OST/PST message EntryID (flags + store UID + NID).</summary>
         public const int MessageEntryIdLength = 24;
-
-        /// <summary>What Windows Search writes in the place of a message id's first byte.</summary>
-        private const byte UrlMarker = 0xEF;
 
         /// <summary>
         /// Encodes raw bytes into the Windows Search MAPI URL representation
@@ -109,8 +106,10 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The other way round: the tail segment Windows Search files a mail under, from the EntryID Outlook gives for it. False for an id
-        /// of another length.
+        /// The other way round: the tail segment by which Windows Search is asked for a mail, from the EntryID Outlook gives for it. False for an id
+        /// of another length. It is the whole id, zeros in front: so the indexed test guest's index and Windows Search's own log write it, and asked by it
+        /// Windows Search read 22 of 22 mails again (measured 2026-12-29). An index can have something else in front, so an address is never compared as a
+        /// whole, but by its id (<see cref="TryDecodeMessageEntryId"/>).
         /// </summary>
         public static bool TryEncodeMessageEntryId(string? entryIdHex, out string? encodedTail)
         {
@@ -120,7 +119,6 @@ namespace OutlookAI.Core.Mapi
                 return false;
             }
 
-            new byte[] { UrlMarker, 0, 0, 0 }.CopyTo(bytes, 0);
             encodedTail = EncodeBytes(bytes);
             return true;
         }

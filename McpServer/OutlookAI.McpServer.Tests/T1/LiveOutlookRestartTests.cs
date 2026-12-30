@@ -153,13 +153,15 @@ public sealed class LiveOutlookRestartTests
         Assert.Contains("if (!WaitForNoOutlook(RungBudget))", text, StringComparison.Ordinal);
     }
 
+    /// <summary>A call of the gateway while Outlook ends would start another Outlook, and one did (2026-12-29).</summary>
     [Fact]
-    public void TheDisconnectTestsPinReleaseUsesTheSharedTest()
+    public void TheDisconnectTestReleasesAPin_ThroughTheCloseThatStartsNoOutlook()
     {
         string source = SourceText.LiveSource("LiveDisconnectRecoveryTests.cs");
+        int ends = source.IndexOf("Outlook to end by itself, now that its last window has gone", StringComparison.Ordinal);
+        int release = source.IndexOf("() => LiveOutlookRestart.CloseHiddenExplorers(", StringComparison.Ordinal);
 
-        Assert.Contains("catch (Exception ex) when (LiveOutlookRestart.IsSessionGone(ex))", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("static bool IsSessionGone(", source, StringComparison.Ordinal);
+        Assert.True(ends > 0 && ends < release, "Outlook gets the time to end by itself before anything asks it for its hidden windows");
     }
 
     // ------------------------------------------------------------------ rule 7, in the order of the rungs

@@ -307,16 +307,6 @@ namespace OutlookAI.TaskPane
 
         private Panel BuildSectionsPage()
         {
-            // AutoScroll rather than "make everything fit": four multi-line editors do not fit
-            // a laptop screen and shrinking them to make them fit is the opposite of useful.
-            var page = new Panel
-            {
-                Name = "sectionsPage",
-                Dock = DockStyle.Fill,
-                AutoScroll = true,
-                Margin = Padding.Empty,
-            };
-
             var stack = new TableLayoutPanel
             {
                 Name = "sectionsStack",
@@ -343,8 +333,7 @@ namespace OutlookAI.TaskPane
             for (int i = 0; i < SectionCount; i++)
                 stack.Controls.Add(BuildSectionGroup(i), 0, i + 1);
 
-            page.Controls.Add(stack);
-            return page;
+            return NewScroller("sectionsPage", stack);
         }
 
         private GroupBox BuildSectionGroup(int index)

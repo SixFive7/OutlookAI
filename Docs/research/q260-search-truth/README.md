@@ -328,8 +328,10 @@ All mail of the user read again (`ReindexSearchRoot`) brought back 2 of 4 while 
 ended twelve times. 17 mails were missing altogether and three more had lost their attachment.
 
 - **Nothing comes back by itself**: 0 of the 9 that were left alone for 75 s while the others were asked for. Asked for or moved after that, all 9 did.
-- **The address can be made from the mail's id**: the address of a mail beside it up to the last slash, then the id written as the index writes it. With
-  `EF 00 00 00` for its first four bytes, as the index has them, 8 of 8 came back, and with the zeros that the id itself and the log have, 8 of 8.
+- **The address can be made from the mail's id**: the address of a mail beside it up to the last slash, then the id written as the index writes it, zeros
+  in front. All 16 that were asked for so came back. The run meant to try two ways of writing the first four bytes, 8 mails each, `EF 00 00 00` as in
+  Microsoft's example and the zeros of the id itself. But it took the first from a mail beside, and the index of this guest has zeros there (read in run
+  20261229-182453), so both ways gave the same address. What an address with `EF` in front does there is not measured.
 - **The call takes 1 to 10 ms**, opening the catalog included. 36 addresses one after another took 41 ms, and none of the 36 mails left the index while they
   were read again.
 - **The counts showed every missing mail**, 6, 6 and 5, and none of the three missing attachments.
@@ -346,6 +348,33 @@ ended twelve times. 17 mails were missing altogether and three more had lost the
 - **It lists before it reads.** The queue grew by some 120 mails a second, to 156,424 after 21.8 minutes, while only 277 mails were in the index, all of
   one mailbox. The other three held none, a mailbox of 68 items among them: after a rebuild every mailbox is without its mail for longer than this.
 - The end of the rebuild was not reached, so whether Windows says it is done too early at the very end is not measured.
+
+**A rebuild needs a new start of Outlook, measured on the guest** (`guest-qr-restart-of-outlook.txt`, run 20261229-182453, commit `9c5a7702`). The index was
+thrown away three times, and how many mails it held of each mailbox was read every few seconds:
+
+| | With the same Outlook | After Outlook was closed and started again |
+| --- | --- | --- |
+| the mailbox of 68 mails had been left out before and taken in again, and the largest was left out | nothing of any mailbox for 10 minutes, idle from the first minute on | 68, 342 and 8: whole 28 s after Outlook's window was up |
+| the largest left out | 8 and 342 whole after 88 and 134 s, the 68 not one for 10 minutes, idle from about the second minute on | whole after 27 s |
+| every mailbox in the index | 8 and 342 whole after 87 and 261 s; of the 68 and of the 160,000 not one for 35 minutes, idle all the time | the 160,000 were listed within 13 minutes and then came in at 9.6 a second, so in some 4.6 hours; of the 68 not one in the 24 minutes until the end |
+
+- **So Windows says that it is done while the index lacks whole mailboxes**, the case the two counts are for. Which mailbox stays empty did not go by
+  whether it was left out before. Why is not known.
+- **After the new start a small mailbox can wait for hours behind a large one**, and Windows Search is not done then.
+- The refusal in the last case was wrong for that time: it called the 41 mails of the folders searched unreadable and offered to move them, because they had been
+  asked for before the restart and more than 20 minutes were over. With more than 11,500 others waiting no mail's time runs now, and a mailbox of
+  which the index holds nothing is called missing. `T1/ReadAgainTests` holds that with the numbers of this run; it was not run on a guest again.
+- **The new start can come right after the rebuild** (run 20261229-195430, commit `aff1c367`, twice, the largest left out): Outlook was closed some 5 to 20 s
+  after the index was thrown away, and all three mailboxes were whole 34 and 35 s after its window was up. A rebuild with Outlook closed was not tried.
+- **An Outlook that has only just started needs a second start one time and not the other** (the largest left out, once each). Thrown away 35 s after
+  Outlook's window was up, the index had all three whole 36 s later, and the search asked in between waited inside its call and gave every hit (run
+  20261229-234313, commit `76d5a085`). Thrown away 42 s after it, the index held the 8 and nothing of the other two after 43 s, and the search was refused;
+  after one more start all three were whole 29 s after the window was up (run 20261230-004024, commit `48ead3be`). So the refusal names the start always.
+
+**A mail that is read again, by the product itself** (same run). Of 12 new mails the fetcher passed over 6. Searches answered meanwhile, and named them; 40 s
+after they were missing the product asked for them, and 12 of 12 were in the index a second after the answer that said so. A mail Windows Search
+was told was deleted did not come back when it was asked for: it was called unreadable after 172 s, moved aside after a yes, and read at its new
+place 12 s later.
 
 **A mail that Windows cannot read could not be made.** Broken text (`0x1009`, `0x1013`) is refused by Outlook, and a broken list of reply addresses
 (`0x004F0102`), written into a draft of the test, crashed Outlook 16.0.17932. That attempt is no longer in the harness.
@@ -374,6 +403,9 @@ and 24):
 | counts differ, queue above 0 or status not IDLE | busy, or stuck | cannot be told apart in one reading. The stuck index of 23 December read PROCESSING_NOTIFICATIONS with a growing queue, as a working one does. Falling queue or rising count means busy; nothing moved for 8 minutes means stuck |
 | the service is not running | stopped | certain, by the service manager, before the index is asked |
 | `IncludedInCrawlScopeEx` says no for the mailbox | left out of the index | certain, at once, and it needs no rights |
+
+**Windows' question for administrator rights closes by itself** (the same run, `R4b`): left unanswered it stood for 123 s, on a screen of its own, and Windows
+then said that the user had refused. The stuck service was left as it was, and `fix_search` said that nothing was changed.
 
 ## 4. Entries of mails that are gone
 

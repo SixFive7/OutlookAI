@@ -230,6 +230,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>How many of its mails are on the server alone, and where most of them are: "1,254 mails of 'Name', most of them in 'Inbox'".</summary>
         internal string MailOnServerOnly => Count(OnServerOnly.Sum(f => f.Missing)) + " of '" + Name + "', " + MostlyIn;
 
+        /// <summary>The folder most of that mail is in, when Outlook does not have that folder itself; null when it does.</summary>
+        internal string? FolderNotInOutlook => OnServerOnly.Count > 0 && !MostOnServer.IsInOutlook ? MostOnServer.Path : null;
+
         private ServerShortFolder MostOnServer => OnServerOnly.OrderByDescending(f => f.Missing).First();
 
         private string MostlyIn => (OnServerOnly.Count == 1 ? string.Empty : "most of them ") + "in '" + MostOnServer.Path + "'";
@@ -496,7 +499,7 @@ namespace OutlookAI.Core.SearchCheck
         /// One folder's verdict from its two numbers, what Windows Search is doing, and how long the two have stood apart
         /// while it was idle: until <see cref="DifferenceWatch.AnnouncementTime"/> has passed it may not have heard of
         /// the change, so an idle Windows Search is not yet a finished one. What the index holds too much of says nothing
-        /// about Windows Search: such an entry can stay for weeks (measured 2026-12-29: 110 where Outlook held 87). While
+        /// about Windows Search: such an entry can stay for weeks (measured 2026-12-29: about 110 where Outlook held 87). While
         /// Windows Search stands still, or does not say what it does, no two numbers say anything.
         /// </summary>
         public static SearchVerdict Judge(long? inOutlook, long inIndex, WindowsSearchCondition windows, TimeSpan stood)

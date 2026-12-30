@@ -56,7 +56,7 @@ Design rules, binding:
 - **Nothing outlives its parent.** The COM host is in a Windows job object with `KILL_ON_JOB_CLOSE` and also watches the server's process ID, because a server that is killed runs no clean-up.
 - **Core knows no host.** What several processes share stands under `%LOCALAPPDATA%\OutlookAI\`.
 - **The server never kills or restarts Outlook.** It may start Outlook for a tool that needs it, but not while OutlookAI's setup runs (the mutex `OutlookAISetup`): such a call is refused as `OutlookUnavailable`. Never run the server elevated: COM does not connect two processes at different levels.
-- **Compact answers.** Every list has a cap, every cap a flag that says there is more, and the caps are public constants on `MailService` that T1 pins. `search` asks for one row more than it gives, so `truncated: true` means that more matches certainly exist.
+- **Compact answers.** Text stands in them as it was typed; only what nobody can see is written as a code (`Tools/AnswerEncoder.cs`). Every list has a cap, every cap a flag that says there is more, and the caps are public constants on `MailService` that T1 pins. `search` asks for one row more than it gives, so `truncated: true` means that more matches certainly exist.
 - **Paging is in one place**, `Services/Paging.cs` (Q119): windows over a known order for `list_folders` and the text of `read`, and for `audit_log` a token with the place and a fingerprint of the arguments. So a next page asked with other arguments is refused, and any server process can give it. `search` and `thread` have no pages.
 - **Of mail, the server changes only unsent drafts, and deletes only those of its own session** (Q121). `update_draft` takes any draft in a Drafts folder, the user's own too. `discard_draft` takes only one that this server process made or revised, and moves it to Deleted Items. Nothing is deleted for good and Deleted Items is never emptied. Other mail can only be moved, within its mailbox, and every move can be undone. Of a signature or a contact a copy is kept before it changes.
 
@@ -68,7 +68,7 @@ Design rules, binding:
 - **`Explorers.Add` can hand back a window that is there already.** For the folder that hidden window shows it returns that window, and once shown it is the user's to close, and Outlook ends with it. So the show-me tools add a window only through `ComposeSurface.AddShowMeExplorer`.
 - **Send a window to a folder through `OutlookComSession.ShowFolder`**, which waits until the window shows it. Outlook's own search goes over the folder that is shown, so one that starts too early searches another folder.
 - **Hold what a COM collection's `Add` returns, and release it.** Dropped, it is released by the garbage collector after its parent is gone. That was the one difference found between a build that crashed Outlook five times in six and one that never did. `T1/ComChildObjectReleaseTests` reads the sources for it.
-- **Watch no file.** An AI app starts the server in the folder of the project at hand, and .NET's host by default watches that whole folder: up to 0.9 of a processor core per server, measured. `ServerHost` turns that off and keeps the server to its own folder; `T1/ServerHostWatchesNothingTests` holds it.
+- **Watch no file.** An AI app starts the server in the folder of the project at hand, and .NET's host by default watches that whole folder: up to 0.9 of a processor core per server, measured. `ServerHost` therefore builds the host without its defaults, which also start slower: no settings file, no Windows event log, and errors go to stderr alone. `T1/ServerHostWatchesNothingTests` holds it.
 - **Measure how long something lasted with `MonotonicClock`**, a cache's age above all. `DateTime.UtcNow` jumps when the clock is set, and is for a moment that is compared with a mail's date or written in a log.
 - **A change is never run twice.** After a broken connection a read runs once more and a change does not (`ComSessionOperations`, `ComSessionRecovery`). A walk that did not read every folder is made again in one place, for a hit in a shared mailbox, because a busy Outlook refuses some of its many calls (`HitLocator.DelegateLeafWalkAttempts`).
 
@@ -363,10 +363,15 @@ nothing is saved and the call is refused.
 
 - **The new text takes the place of the draft's own text.** The signature and the quoted mail stay.
 - **What somebody put in the draft that is not text stays**: a picture, table, chart, equation, Office
-  object or drawing. `objectsKept` names each by a marker, such as `[[picture:1 320x200]]` or
-  `[[table:2 holding: Item | Cost]]`. Markers in `body` say which text goes above and which below it;
-  without them the text goes above the first. `DraftObjectScan` finds the objects, and `DraftWritePlan`
-  writes only the text between them.
+  object or drawing, also one that floats beside the text. `objectsKept` names each by a marker, such as
+  `[[picture:1 320x200]]` or `[[table:2 holding: Item | Cost]]`. Markers in `body` say which text goes above
+  and which below it; without them the text goes above the first. `DraftObjectScan` finds the objects, and
+  `DraftWritePlan` lays the text between them.
+- **Ask the document for floating drawings, never a range** (`DraftObjectScan.EachFloating`). In a draft that is
+  opened unseen a range's own list, `ShapeRange`, is empty, and an update that went by it lost them all (Office
+  LTSC 2021 and 2024, 2026-12-29).
+- **Between two tables that touch, Word has a hidden paragraph or none.** Text put there would be hidden with it,
+  or land in a cell: `ComposeDocument.PutText` shows it, and `MakeRoomForText` makes the paragraph.
 - **Such an object leaves in two ways only.** `remove_objects` names it, or it is a table that an earlier
   `body_html` of this server process put there and nobody has changed since (`TableContent`).
 - **Recipients are replaced**, list by list, or nobody could be taken out. The tools that make a draft add
@@ -390,8 +395,8 @@ its own drafts. It moves it to Deleted Items; `move_mail` with `newEntryId` and 
 There is no `newEntryId` when the draft could not be found again there.
 
 That memory is `ServerDraftRegistry`: by EntryID, the drafts that the five draft tools returned, and one
-that was saved before its creation failed. A draft leaves it when it is discarded, when 512 newer ones have
-pushed it out, and when the server ends. `update_draft` replaces an EntryID that changed. `move_mail` does
+that was saved before its creation failed. A draft leaves it when 512 newer ones have pushed it out, and
+when the server ends. `update_draft` and `discard_draft` replace an EntryID that changed. `move_mail` does
 not, so a draft it moved can no longer be discarded.
 
 **Both tools look the Drafts folder up without making one** (Q84). Outside it the refusal is
@@ -438,12 +443,15 @@ A mark of a signature below the start of the quoted mail is its sender's, never 
 
 **When the stored draft has a signature or a quoted mail and the open document shows no mark for it**,
 `update_draft` refuses before it writes, as `compose_surface_unavailable` (`DraftBefore.NotShownIn`). In a
-window the user has open he may have taken it out himself, and there the update goes on. A reply that was
-begun on a phone, in a browser or in another mail program is refused there too: it carries that program's
-mark, which Word does not show (`StoredBody` knows three; a plain-text draft counts when a line of it
-begins with ">"). Word drops two of the three when it writes the draft and keeps the `<blockquote>`, so that
-counts too, under a title like "Re:" or "Fwd:". The pane refuses it as well, before it asks Claude (`UnmarkedDraft.QuoteIsNotTold`), and
-still changes a selection.
+window the user has open he may have taken it out himself, and there the update goes on.
+
+**A reply that was begun on a phone, in a browser or in another mail program is refused everywhere**, in his
+window too, and by the pane before it asks Claude (`UnmarkedDraft.QuoteIsNotTold`); a selection can still be
+changed there. `StoredBody` knows the marks of Outlook's web and phone apps, Gmail, Thunderbird and Apple Mail.
+Of the last three only the `<blockquote>` is left once somebody typed in such a draft, because then Word writes
+its HTML. So a `<blockquote>` counts too, under a title that begins like "Re:" or "Fwd:", and in plain text a
+line that begins with ">". A mail forwarded in Gmail has none of these once it was typed in, and there a new
+text still takes the place of the quoted mail (runbook section 4.22).
 
 ### A draft the user has open
 
@@ -484,22 +492,28 @@ A draft that differs is read three times more over about two seconds. Then it is
 `draft_not_as_asked`. The log gets `<tool>_refused` with the parts that differ and nothing they hold
 (`DraftNotAsAsked`). What leaves Outlook when the mail is sent is not checked.
 
-### Pictures in a signature
+### Linked pictures
 
 Word's `Range.InsertFile` puts a signature's pictures in as links to files on this PC, and Outlook stores
 those links. The recipient then sees no picture, and the next `update_draft` loses it here too. So every
-linked picture above the quoted mail is embedded before the draft is saved
+linked picture above the quoted mail, one on the web too, is embedded before the draft is saved
 (`ComposeDocument.EmbedLinkedPictures`), and the pane does it for a signature it puts in.
 
 In a draft of an OutlookAI from before that the link is lost for good. `inlineImagesDropped` counts such
 pictures, and `signature` in the update puts the signature back with them.
+
+**In the quoted mail a picture on the web stays the link it was.** To embed it is to fetch it, and that tells
+its sender that the mail was opened. With Outlook as it comes the draft tools and the pane fetched none, counted
+at a web server of the test's own (2026-12-29); an Outlook that is set to fetch them does so by itself.
 
 ### Attachments
 
 All five draft tools take `attachments`: absolute paths, from any folder by design, at most 20 files
 and 150 MB in a call. `DraftAttachments` checks them before any COM work, and the set passes or
 fails as a whole. With one bad path nothing is attached, no draft is made or changed, and the error
-names every bad path with its reason, so that no mail misses a file the agent believes it sent.
+names every bad path with its reason, so that no mail misses a file the agent believes it sent. The
+check reads each file to its end: with a file on it of which another program has locked a part,
+Outlook can no longer save the mail.
 
 Some paths are refused on their text, because Outlook cannot be handed them (measured on a test
 guest 2026-11-18, `Docs/live-tier-on-the-vm.md` section 4.11):
@@ -515,6 +529,23 @@ by then, with its text and signature, and the other files still go on. The four 
 draft end in the error for a draft that is not what was asked, which names the file
 (`DraftNotAsAsked`). `update_draft` succeeds and names it in `attachmentsFailed`; a file it was to
 replace stays on the draft, and is named in `attachmentsKept` (`ApplyAttachments`).
+
+### What the pane gives Claude of a draft
+
+The add-in's pane writes in a draft with the code above. What it sends of one is decided in `Core/AddIn`, and
+told to users in the [README of the repository](../README.md#pictures-and-attachments).
+
+- **`DraftFileScan` reads the pictures, other objects and attachments out of Outlook**, in memory and a step at a
+  time, because it runs on Outlook's own thread. Left out are the pictures of the user's signature, and any at
+  most two pixels wide or high: a line, or one that only tells its sender that the mail was opened.
+- **`DraftFileReader` says how each goes**: a picture drawn anew, a PDF as it is, of a text, Word, Excel or
+  PowerPoint file its text, and anything else by its name with the reason.
+- **A picture on the web that Outlook did not fetch goes by name**, and nothing fetches it for Claude. Outlook
+  puts the same white picture in the place of each, known by its hash (`DraftFileReader.IsNotFetched`).
+- **`DraftHandover` sends what the conversation does not have yet**, by content. Over 18 MB together the largest
+  go by name, because Claude Code drops what is over that and tells nobody.
+- **The title** (`DraftTitle`; question 285) goes along as the mail opened with it and as it is now. Claude gives
+  one to a mail without, and is told to leave that of a reply or a forward, and one the user typed.
 
 ### `save_attachment`
 
@@ -705,7 +736,7 @@ time helps, the message says "Search again later." without a number of seconds.
 | `noMailHereYet` | an Exchange mailbox without one mail on this PC, and its server did not say that it is empty | leave out |
 | `notOpened`, `notKeptOnThisPc`, `headersOnly`, `leftOutOfWindowsSearch`, `sharesItsIndexStore`, `sharedNotInTheIndex` | what the names say | the steps in `byHand`, or leave out |
 | `publicFolders` | the search is only about public folders | searching one of them in Outlook |
-| `notInTheIndex`, `indexedAtAnotherPlace` | the index holds nothing of the mailbox, or only a place of its name with another hash: a data file that was moved, an .ost made anew | time; leave out once Windows Search is done |
+| `notInTheIndex`, `indexedAtAnotherPlace` | the index holds nothing of the mailbox, or only a place of its name with another hash: a data file that was moved, an .ost made anew | time; once Windows Search is done, a restart of Outlook, or else a rebuild and a restart, in `byHand`; or leave out |
 | `notConnected`, `syncedWithItsServer`, `notAllHereYet` | mail can be on the server alone | held back once: the same call again is answered (below) |
 | `foldersNotAllRead`, `notChecked` | something the verdict needs could not be asked or read | time, or what `outlook_health` says |
 | `outlookDoesNotAnswer` | Outlook is closed and did not start, is starting, is busy, or hangs | the message tells these apart |
@@ -718,7 +749,12 @@ time helps, the message says "Search again later." without a number of seconds.
 Outlook tells Windows Search of a mail once. So a mailbox that was left out of Windows Search does not come back
 when the rule that left it out is gone: not one of its 56 mails came in by itself, after Windows Search was asked for
 the whole mailbox, or in the five minutes after a restart of Outlook (indexed guest, 2026-12-29). A rebuild of the index
-brings it back, and that is what `byHand` says. After one, Outlook tells it of everything.
+brings it back, and that is what `byHand` says. After one Outlook has to be started again: while the same Outlook ran on,
+two of four mailboxes had nothing in the new index for 35 minutes, with Windows Search idle, and it began on them when
+Outlook was started anew (`Docs/research/q260-search-truth`, section 3). So a mailbox that is missing while Windows Search
+is done gets the restart first (`SearchRefusalTexts.RestartFirst`): right after a rebuild it is all that is missing, and it
+costs a minute where a rebuild can cost hours. Missing is a mailbox of which the index holds nothing, or of which more is
+missing than it holds and than a refusal can name (10): its mails are never called unreadable.
 
 ### The repairs: `fix_search`
 
@@ -770,6 +806,13 @@ back once, as the last step before its answer or before it waits. The same call 
 `notOnThisPc`, the first field, says which mail is not in it. `MailService.Gaps.cs` has what counts as the
 same search.
 
+**A folder can be on the server and not in Outlook at all.** Measured 2026-12-29 in a shared mailbox: Outlook
+listed 31 of the server's 39 folders for five hours, and none of `goto_folder` on the folder above, Send/Receive,
+a new start of Outlook, or opening the missing folder by its id put it in the list
+(`Docs/live-tier-on-the-vm.md`, section 4.21). `ServerCounts` counts such a folder as short, and the refusal then
+does not say that the user can select the folder, which nobody can: it names Outlook on the web. `find_folder`
+and `list_folders` show only what Outlook lists, and their descriptions say so.
+
 Open:
 
 - No IMAP or Outlook.com mailbox was ever searched, because no test machine has one. Windows Search may file
@@ -803,7 +846,9 @@ the whole folder did not help. So:
 - after 40 seconds beside a Windows Search that is done, the mail is asked for, once for each process of the
   indexer, and has 130 seconds;
 - beside other work this is done for up to 50 mails, which have 20 minutes
-  (`MailsReadAgain.TimeBesideOtherWork`), because that work can come first;
+  (`MailsReadAgain.TimeBesideOtherWork`), because that work can come first. With more than 11,500 others waiting
+  (`MostOtherWork`) an index is being built and no mail's time runs: after a rebuild a mailbox of 68 mails waited
+  for longer than that behind one of 160,000, and was offered for a move until this limit came;
 - what the index still lacks after that is `unreadableMails`, and only then is a move offered.
 
 All of this is in one server's memory. So in a new chat the first search over a large folder with entries of
@@ -872,7 +917,7 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
 - One mail missing and one entry too many in the same folder cancel out.
 - Mails are counted, not their words. When Windows' text reader crashes on an attachment, its words can be missing
   beside equal numbers (4 of 12 tries on a test guest where it was made to), for Outlook's own box too. On a
-  working PC 180 mails had an entry and no words, all but two of them delivery notices. No cheap sign of it is known.
+  working PC some 180 mails had an entry and no words, all but two of them delivery notices. No cheap sign of it is known.
 - Outside Drafts, a mail that was changed in place is found by its old text for some seconds.
 
 ### Time and cost
@@ -916,7 +961,8 @@ that names those there are. The scope is never widened: the answer would hold an
 **The place that is counted is the place that is searched.** Fact 16 says how a mailbox finds its place in the
 index. A second place of its name, such as the copy an .ost made anew leaves behind, is not searched: complete, it
 would vouch for a stale one. `index.storeCopiesLeftOut` names it. Where nothing says which place is the mailbox's
-own, the search refuses (`sharesItsIndexStore`).
+own, or which of two shared mailboxes with one name the index holds (fact 3), the search refuses
+(`sharesItsIndexStore`).
 
 **A shared mailbox is flat in the index** (fact 3), so its `folder_id` becomes the mailbox and the names of the
 folders. Two of its folders with one name are one folder there: they are counted together, and a search of one
@@ -943,7 +989,9 @@ mail is found, the index and the new-mail check. Written twice, a mail would com
   Dutch one: `école` finds `l'école` in the first alone. Outlook does not give a mail's language, so a new mail that
   matches in one of the two only waits for the index.
 
-A mail and its attachment are two hits (`isAttachmentHit`) and take two places of `top`.
+A mail and its attachment are two hits (`isAttachmentHit`) and take two places of `top`. The index can hold one
+attachment twice, which is one hit (`AttachmentRows`): when Exchange takes a sent mail, Outlook can make the
+attachment anew under another id, with 24 bytes more, and the old row stays (measured 2026-12-30).
 
 ### The statement to the index
 
@@ -1139,6 +1187,26 @@ Codex never does: every call of that chat ends in
 "Transport closed", in a terminal as in its app server. A new chat in the same window or app starts a new
 server.
 
+### The first start after an update
+
+Windows' virus scanner reads a program file it has not seen before while the program that loads it waits, and
+the server loads its files one after the other. So its first start after an update takes long, on a busy PC
+above all, and so does the first one after a restart of Windows. Claude Code gives a server 30 s. A chat whose
+server comes later has no mail tools until the user opens another one. `Docs/live-tier-on-the-vm.md` 4.19 has
+the times. Two things keep them down:
+
+- **Setup starts the server once itself** (`ServerWarmUp`), beside the registration. With `--warm-up` the
+  server builds its host and its list of tools, so that it has loaded its files, and ends. It answers nobody
+  and does nothing else of an ordinary start, because setup may run for another Windows account than the one
+  that chats. Setup waits at most 15 s for it after the registration and writes in its log what came of it.
+  Only reading the files would not do: the scanner looks a second time when a program loads one.
+- **The host is built without .NET's own defaults** (`ServerHost`), which are more files to load.
+
+After a restart of Windows the scanner reads everything again and nobody starts the server beforehand, so
+only the second one helps then. Compiling the server ahead for x64 (`PublishReadyToRun`) was measured twice
+and stays out: it saved the server no processor time, and it takes Microsoft's signature out of the
+libraries it compiles.
+
 ### Registration follows OutlookAI Settings
 
 OutlookAI keeps its entry in every AI app that **RegisterAI** knows and finds, and no code of its own lists
@@ -1164,7 +1232,7 @@ RegisterAI's id, `codex` for one. When the settings cannot be read, a pass chang
 
 | When | Who runs it |
 |---|---|
-| Install, update | Setup, after the runtime: `OutlookAI.RuntimeSetup.exe --reconcile-clients install\|update` |
+| Install, update | Setup, after the runtime: `OutlookAI.RuntimeSetup.exe --reconcile-clients install\|update`, which also makes the server's first start |
 | Every Outlook start | The add-in, on a worker thread (`McpRegistrationService.ReconcileClients`) |
 | A switch, **Apply now**, **Check again** | OutlookAI Settings |
 | Uninstall, before the files go | The same helper with `--unregister-clients`, for every app whatever the switches say |
@@ -1427,7 +1495,7 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
     already unknown.
     [The audit log](#the-audit-log) has how a line is written; the remark on `MailService.Send` how a send
     is approved and what protects it, and `SendHistory` what a repeated call reads in the log (Q257).
-12. **The index can hold entries of mail that was deleted**, for weeks (110 entries where Outlook held 87
+12. **The index can hold entries of mail that was deleted**, for weeks (about 110 entries where Outlook held 87
     mails, measured 2026-12-29). A search leaves out those it knows of (`SearchCheck/SearchedPlaces`). A
     statement of your own gets them all, so a live test that takes samples from the index leaves out the
     test tag. A mail that was deleted a moment ago can still be a hit; opening it is refused, and

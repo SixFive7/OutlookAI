@@ -286,6 +286,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>ISO 8601 ("o") UTC time since when.</summary>
         public const string LeftOutSinceField = "SinceUtc";
 
+        /// <summary>The server's one argument, with which setup starts it once after an install or an update: it loads its files and ends.</summary>
+        public const string WarmUpSwitch = "--warm-up";
+
         /// <summary>The top-level object holding the servers in Claude Code's files.</summary>
         public const string ServersProperty = "mcpServers";
 

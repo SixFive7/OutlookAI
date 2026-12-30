@@ -62,9 +62,10 @@ public sealed class ReadAgainTests
     /// that calls its mails unreadable then offers to move a whole mailbox aside.
     /// </summary>
     [Theory]
+    [InlineData(0, 1, "It lacks 1 mail, and holds none.")]
     [InlineData(0, 11, "It lacks 11 mails, and holds none.")]
     [InlineData(5, 1200, "It lacks 1,200 mails, and holds 5.")]
-    public void AMailboxTheIndexLost_IsBroughtBackByARebuild_AndItsMailsAreNotMoved(int held, int missing, string says)
+    public void AMailboxTheIndexLost_IsBroughtBackByARestartOrARebuild_AndItsMailsAreNotMoved(int held, int missing, string says)
     {
         SearchWorld world = OneDataFile(out Folder inbox, held);
         for (int i = 0; i < missing; i++)
@@ -80,7 +81,7 @@ public sealed class ReadAgainTests
         Assert.Equal((false, null), (lost.Refusal.TimeHelps, lost.Refusal.Mails));
         Assert.Contains(
             "Most mail of 'alice@example.com' is missing from the index. " + says + " Windows Search has nothing more to do, so that does not change by itself. "
-                + "A rebuild of the index brings it in: " + SearchRefusalTexts.RebuildSteps, lost.Message, StringComparison.Ordinal);
+                + SearchRefusalTexts.RestartFirst, lost.Message, StringComparison.Ordinal);
         Assert.Equal(SearchFixNames.LeaveMailboxOut, lost.Refusal.LeaveOut!.Arguments["fix"]);
 
         // Nor does the repair move them when it is called all the same.
@@ -90,9 +91,9 @@ public sealed class ReadAgainTests
         Assert.Equal(held + missing, inbox.InOutlook.Count);
     }
 
-    /// <summary>As few as can be named, or fewer than the index has: those can be mails that Windows Search cannot read.</summary>
+    /// <summary>As few as can be named, or fewer than the index has of a mailbox it holds: those can be mails that Windows Search cannot read.</summary>
     [Theory]
-    [InlineData(0, 10)]
+    [InlineData(1, 10)]
     [InlineData(12, 12)]
     public void AFewMailsOrTheSmallerPart_AreCalledUnreadable(int held, int missing)
     {
@@ -105,6 +106,46 @@ public sealed class ReadAgainTests
         using MailService service = world.Service();
         world.StaysOut(service);
         Assert.Equal(("unreadableMails", missing), (Refused(service).Refusal.Reason, Refused(service).Refusal.MailsInAll));
+    }
+
+    /// <summary>
+    /// After a rebuild and a restart of Outlook Windows Search took in a mailbox of 160,000 mails first, and a search in one of 68 offered to move its
+    /// mails: they had been asked for before the restart, and their time beside other work was over (measured 2026-12-29, with these numbers waiting).
+    /// </summary>
+    [Theory]
+    [InlineData(0, 41, "notInTheIndex")]
+    [InlineData(12, 3, "unreadableMails")]
+    public void BehindAMailboxThatIsBeingTakenIn_NoMailIsCalledUnreadable_AndItsTimeBeginsAfterThat(int held, int missing, string idle)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox, held);
+        for (int i = 0; i < missing; i++)
+        {
+            world.Put(inbox, "a mail behind many", Noon.AddDays(-9).AddMinutes(-i));
+        }
+
+        using MailService service = world.Service();
+        world.StaysOut(service);
+        Assert.Equal(idle, Refused(service).Refusal.Reason);
+        long takenIn = 100;
+        foreach (long waiting in new[] { 51_729, 141_032, MailsReadAgain.MostOtherWork + 1 })
+        {
+            world.Windows = new WindowsSearchReading { Status = 5, Waiting = waiting, ItemsInIndex = ++takenIn };
+            world.Now += MailsReadAgain.TimeBesideOtherWork;
+            SearchRefusal behind = Refused(service).Refusal;
+            Assert.Equal(("behind", missing + " to take in", null, null), (behind.Reason, WaitsFor(behind), behind.Repair, behind.LeaveOut));
+        }
+
+        int asked = world.ReadAgain.Count;
+        world.Windows = Working(MailsReadAgain.MostOtherWork);
+        Assert.Equal(("behind", ToReadAgain), (Refused(service).Refusal.Reason, WaitsFor(Refused(service).Refusal)));
+        Assert.Equal(asked + missing, world.ReadAgain.Count);
+        world.Windows = Working(waiting: 900);
+        world.Now += MailsReadAgain.TimeBesideOtherWork;
+
+        // Of a mailbox that is missing altogether no mail is called unreadable then either: Windows Search has not come to it.
+        SearchRefusal after = Refused(service).Refusal;
+        Assert.Equal((idle, held == 0), (after.Reason, after.TimeHelps));
+        Assert.Equal(held == 0, after.Repair == null);
     }
 
     /// <summary>On a PC that is busy all day one such mail kept every search from answering all day, and no repair was named.</summary>
@@ -399,8 +440,24 @@ public sealed class ReadAgainTests
         Func<string, string?> address = MissingMails.AddressesIn(new[] { held }, new[] { EntryOf(held) }, "mapi16://written/otherwise");
         Assert.Equal(EntryOf(missing).ItemUrl, address(missing));
         Assert.True(EntryIdCodec.TryDecodeMessageEntryId(address(missing)!.Split('/')[^1], out DecodedEntryId? decoded));
-        Assert.Equal((missing, (byte)0xEF), (decoded!.EntryIdHex, decoded.RawFirstByte));
+        Assert.Equal((missing, (byte)0), (decoded!.EntryIdHex, decoded.RawFirstByte));
         Assert.Null(address(missing + "00"));
+    }
+
+    /// <summary>
+    /// The four bytes in front of the id are Windows Search's own: EF 00 00 00 in Microsoft's example, zeros in the index of the test guest. While the first was
+    /// expected no address came out there for any mail beside others, and none was asked for (measured 2026-12-29).
+    /// </summary>
+    [Theory]
+    [InlineData(0xEF, 0x00, 0x00, 0x00)]
+    [InlineData(0xEF, 0x01, 0x02, 0x03)]
+    [InlineData(0x00, 0x00, 0x00, 0x00)]
+    public void WhatTheIndexWritesInFrontOfAnId_DoesNotMatter(params int[] front)
+    {
+        string held = Id("24010000"), missing = Id("44010000");
+        string tail = EntryIdCodec.EncodeBytes(front.Select(b => (byte)b).Concat(Convert.FromHexString(held).Skip(front.Length)).ToArray());
+        IndexFolderRow[] entries = { EntryOf(Id("84010000")), new("Offer", 100, null, null, Folder1 + "/" + tail) };
+        Assert.Equal(EntryOf(missing).ItemUrl, MissingMails.AddressesIn(new[] { held }, entries, null)(missing));
     }
 
     /// <summary>Outlook gives a mail one id and the index files it under another: then no address made from Outlook's is right.</summary>

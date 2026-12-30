@@ -42,7 +42,7 @@ public sealed class IndexRowFilterTests
     [InlineData("document")]
     public void AttachmentRows_AreKeptWhateverTheirKind(string kind)
     {
-        // THE DEFECT: (Kind='email' OR Kind='document') kept only 'document', so 710 of
+        // THE DEFECT: (Kind='email' OR Kind='document') kept only 'document', so some 710 of
         // 3,100 measured attachment rows (22.6%) could never find their parent mail.
         Assert.True(IndexRowFilter.Keep(Hit(AttachmentUrl, kind), KindFilter.MessagesAndAttachments));
     }

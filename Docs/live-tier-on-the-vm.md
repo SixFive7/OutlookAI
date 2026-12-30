@@ -3685,7 +3685,7 @@ of the worktree that built it.
    scratch helpers, then as the committed `host/Invoke-ExchangeSignIn.ps1` from `CP-02` again: 2 min
    51 s, `SIGNED-IN` - profile `Outlook`, account type Exchange, `ExchangeConnectionMode` 700, the
    store `IsCachedExchange` and `IsInstantSearchEnabled`. `dsregcmd`: AzureAdJoined NO, WorkplaceJoined NO.
-5. `Set-OutlookIndexingDisabled.ps1 -Verify`: `INDEXED`, 180 rows under `bystander@exchange-vm.invalid($65e0d53e)`.
+5. `Set-OutlookIndexingDisabled.ps1 -Verify`: `INDEXED`, about 180 rows under `bystander@exchange-vm.invalid($65e0d53e)`.
    The mailbox is small: 25 mail folders, 5 mail items (Inbox 1, Sent Items 2, Deleted Items 2).
    `CP-03-EXCHANGE-SIGNED-IN`.
 6. The suite staged from the branch's commit (`Install-DotnetSdk.ps1 -Execute`: `TEST-READY`), the
@@ -7013,7 +7013,10 @@ installed Codex has, and the guest has a copy of its program.
 | `20261229-112115` | `71287042`, v3.2.0.2767, and the same commit as v3.3.0.2767; the four practice cases | what the table above says. An Outlook of 7 s that had not answered Windows for five of them was reported as hung to a chat's first question after the update; repaired the same day (`OutlookStartPolicy`). Not shown, by the practice's own faults: a chat, a mail server and a second setup that start while setup copies (setup stood at Inno Setup's page of programs to close, which nobody clicked; that page is gone since), the updater's download on a full disk and a disk that fills up half-way (Windows gave room back in between), the Outlook after a busy one, and Outlook itself for the user with the apostrophe |
 | `20261229-111557` | `71287042`, v3.2.0.2767; `AbortedUpdate`, after which the run was ended | the refused update's message, which nobody answers, ended by itself after 301 s. The rest says nothing: the practice's click on a message did nothing, so it stood there, and the phases after it had an Outlook or a setup in their way. A click that does nothing is noted since |
 | `20261229-142422` | `4cecbffb`, v3.2.0.2874, with an open Outlook no longer taken for what keeps an update out; all five cases | four cases, and `AbortedUpdate` but for one thing: beside a mail server that runs as administrator the uninstaller set aside the 45 files that one ran, and left OutlookAI's folder, empty. Inno Setup's `DelTree` looks into no folder when it may not delete files. Repaired the same day |
+| `20261229-173515` | `92f9d5ab`, v3.2.0.2943, with that repaired; `AbortedUpdate` alone | that uninstall leaves nothing in its place and says that Windows deletes the 71 files it set aside, and the command it left for that leaves nothing. From Office's loader until OutlookAI had started took 1.3 s again. Not: the message that ends by itself, because the practice clicked it away. A second setup asked under it, and its Cancel lay under the first one's; since then a window that is covered comes to the top before it is clicked |
+| `20261229-190918` | the same candidate, with that click repaired | every check but one: the message ended by itself after five minutes, and a second setup said why it waited; 0.7 s from Office's loader until OutlookAI had started. The one was the practice's own: it wanted the administrator's mail server to run on after the uninstall, and that one had ended. It was still starting (59 of its files in use, 71 in the run before), and the ones it had yet to load were gone. The practice no longer asks for that |
 | `20261229-142652` | `d65d6abb`, `4cecbffb` with the practice's repairs, v3.2.0.2885, and the same commit as v3.3.0.2885; `NextUpdate`, `BusyPc` and `OtherPc` | what the first practice run had not shown, but for a disk that stops a write. Ten checks failed, none by OutlookAI's fault: three wanted mail in a chat 1 to 15 s after setup had ended, where Claude Code does not try again or was still starting the server, and seven wanted a full disk where Windows went on writing. The checks say now what may happen there. No Outlook of the version before stood open in this run, because the update had already come through the "full" disk; the run before had shown that |
+| `20261230-012857` | `6e636922` on the main branch of the evening before, v3.2.0.3009, and the same as v3.3.0.3009: setup makes the mail server's first start; `NextUpdate` | every check. A chat opened right after the update read mail at its first question, where the runs before had it wait for its server; setup made that start six times, in 2.3 to 10.5 s, and took 11 to 32 s in all. As before, a chat that is asked or opened while OutlookAI's folder is empty has no mail, and does not get it later |
 
 **What was found.**
 
@@ -7050,6 +7053,40 @@ installed Codex has, and the guest has a copy of its program.
   because it brought more ways to go wrong than it closed.
 * Outlook that waits at VSTO's question answers UI Automation never, so the guest script reads windows by Windows' own
   list and uses UI Automation for the ribbon alone.
+
+**The mail server's first start (2026-12-29 and 30).** In the practice a chat opened right after an update was still
+waiting for its server when it was asked, and had no mail. So the installed server was timed on a build VM (4 processors,
+6 GB, Microsoft Defender as Windows sets it up), from its start to its answer to `initialize`. Each number is one start,
+in seconds; "busy" is two threads at work for each processor of the VM.
+
+| Start | As it was | The host without .NET's defaults | Setup's own start as well |
+|---|---|---|---|
+| the first after an update | 12.0, 6.0, 7.7, 9.1 | 5.3, 5.2, 5.0 | 1.8, 1.3, 0.4, 0.4 |
+| the one after that | 1.1, 0.7, 0.7 | 0.5, 0.5, 0.5 | 1.6, 1.5, 0.4, 0.3 |
+| the first after an update that brings a new .NET | 7.8, 6.7, 7.2 | 10.4, 9.3, 10.0 | 1.5, 0.5 |
+| the first after an update, busy | 16.5, 24.5, 32.8 | 13.9, 12.6, 9.9 | 0.9, 1.1, 1.6 |
+| the first after a restart of Windows | 5.7, 9.9, 4.8 | 4.6, 6.2, 9.8 | the same server as in the column before |
+| the first after a restart of Windows, busy | 19.2, 26.4, 19.2 | 14.4, 8.8, 11.7 | the same server, more or less slow with the load of the host: 25.8, 12.7, 16.7; 48.5, 21.0, 29.6; 5.6, 6.5, 14.2 |
+
+* **The time is Defender's.** It reads each file as the server loads it, one after the other, and takes 4 to 9 s of
+  processor time for that where the server takes 0.7. After a restart of Windows it does all of it again.
+* **Only a real start takes that away.** Reading every file of the server beforehand, all at once, took 2.0 to 2.3 s, and
+  the start after it still 3.4 s: Defender looks a second time when a program loads a file. Setup's start does what the
+  server does up to its list of tools. Loading every library as well made it no quicker, and could take 16 s.
+* **Setup's start took 3.2 to 14.6 s**, on a host that was 40 to 100 % busy, and setup as a whole 10 to 31 s, the first one
+  on the machine 47. In the runs without it, on a quieter host, setup took 9 to 10 s.
+* **The COM host is not in it**, which a chat starts at its first call about mail. That call answered 0.7 to 1.4 s after
+  it was made instead of 0.6 to 0.8 s.
+* **Without the defaults** the server's own processor time for a first start after a restart, busy, went from 1.7 to 0.7 s
+  (the middle of three), and Defender's from 10.6 to 6.3 s.
+* **Precompiling (`PublishReadyToRun`) stays out.** The MCP SDK, Microsoft's Extensions libraries and the server's own
+  assembly were compiled ahead for x64, twice, side by side with the same version without it. The server's own processor
+  time for a first start after a restart, busy, was 0.66 s without and 0.72 s with it, and 0.73 and 0.75 s the day before.
+  A third set said 2.06 and 0.86 s, but the host was busier for the first of the two, and a VM's processor time grows with
+  that. Right after an update, busy, a chat waited longer with it: 4.6, 2.6 and 5.5 s. It also takes Microsoft's signature
+  out of 20 files, and 1.4 MB of the updater's 50. Compiled whole, the installer was 3,624 bytes over those 50 MB.
+* **Not measured:** many chats that start a server at the same moment, as after a restart of Windows; Defender with new
+  signatures or its cloud asked; another virus scanner; a PC that is not a VM.
 
 ### 4.20 What a draft looks like when it leaves Outlook - the Outlook guests, 2026-12-28
 
@@ -7245,14 +7282,14 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
    it starts. That script runs on this VM only in that profile, and only while the policies that keep Office from copying
    signatures to the mailbox are set (section 4.4a, R3). With Outlook still closed the runner also turns on OutlookAI's
    setting "Keep shared mailboxes fully cached" (`DisableSyncSliderForSharedMailbox` 1 under
-   `HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode`). Without it a search of the shared mailbox refuses: Outlook
-   keeps such a mailbox as many months as the account that opened it, 12 in a new profile, and a search answers only for a
-   mailbox that is kept whole. That refusal advises this very setting and a restart of Outlook, so the run tries the advice
-   too. The summary's line `shared` says when it was set and when Outlook started after it, and a run in which it did not
-   stand before that start ends as not tested; so a search that refuses all the same is a fault in the advice. The real
-   mailbox keeps its own 12 months. The settings are `machineProfile` `ExchangeGuest`: every write is
-   refused in both mailboxes, and both are counted before and after.
-   The run takes the six `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
+   `HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode`). Outlook keeps a shared mailbox as many months as the
+   account that opened it, and a search refuses for one that is not kept whole. That refusal advises this very setting and
+   a restart of Outlook, so the run tries the advice too. The summary's line `shared` says when it was set and when Outlook
+   started after it, and a run in which it did not stand before that start ends as not tested. On this VM a search does not
+   refuse without it either: OutlookAI's "All" for accounts that are added later (`SyncWindowSetting` 0) stands in the
+   user's settings, and the account of the second profile got it (read 2026-12-30). The settings are `machineProfile`
+   `ExchangeGuest`: every write is refused in both mailboxes, and both are counted before and after.
+   The run takes the seven `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
    mail, a reply and a forward there, HTML and plain text, each window closed unsaved within seconds - Outlook saves an
    open one by itself after three minutes. Its control is a new mail of the real mailbox's account, which must hold that account's own default.
    The VM rests on the second profile, so that the same run can be repeated after a change.
@@ -7282,6 +7319,27 @@ Choosing another signature by hand there was not measured. Outlook said in every
 enabled and visible, but the compose window's one-line ribbon kept it behind "More Commands", and UI Automation did not
 reach it there, with those buttons opened either. Nothing OutlookAI does hangs on it: a signature somebody names goes in
 (Q203 (a)).
+
+**A folder of that mailbox can be on the server and not in Outlook at all (2026-12-29 and 30).** The mailbox's server had
+39 folders, 17 of them inside another, and Outlook listed 31, 10 of them inside another. Four of those missing are for
+mail, and one held the six mails of the first run; its parent stands in the folder pane with nothing below it. The six
+mails had reached the search index in the first minute, and stayed there. This lasted from the profile's first minute, at
+18:05 UTC on 2026-12-29, until 00:30 the next night, when the profile was taken away, and none of this changed it, each
+watched for two to four minutes (`20261229-204942-exchange-14865ed2ad57`, `20261230-004027-exchange-370552fd9e69`):
+
+- Send/Receive; `goto_folder` on the folder above it; opening the missing folder by the id its server gives, which worked
+  and showed six items; showing it in a window by that id; a new start of Outlook, and `goto_folder` again after that;
+- "Keep shared mailboxes fully cached" at 0 with two new starts, taken out, at 1, and taken out again, a new start each.
+
+That morning's session made the same profile without that setting and had every folder, 7 of 7 tests. One copy with it and
+one without do not say what the setting does while Outlook makes its copy.
+
+OutlookAI tells the truth meanwhile. A search is held back once with the number of mails on the server alone and the
+folder most of them are in, and the same call then answers and says it first; `find_folder` finds no such folder. A test
+of the shared mailbox waits two minutes for it, once in a run (`T2/LiveSharedMailboxArrival`), and then holds a search to
+one of the two answers: all of it, or held back with the server's own number.
+`T2/LiveStaleIndexRowTests.DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName` proves nothing where the nested
+folder is away, and says so.
 
 **The top folder of a mailbox Outlook does not cache** (section 4.9's open question) is read between 2 and 3, by hand
 under a lease (`host/Set-TestbedLease.ps1`), on the second profile: Outlook closed by `host/Restart-Guest.ps1 -Execute`,

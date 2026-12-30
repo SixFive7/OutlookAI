@@ -172,7 +172,7 @@ ages.
 
 **The one model that already exists**, from `Docs/magic-numbers.md`: roughly **19 ms per
 folder** fixed plus **15 ms per item opened**, fitted over 215 sweeps on the real profile. It
-predicts a seven-day empty-index sweep at 6.0 s capped and 22.9 s uncapped for 1500 items.
+predicts a seven-day empty-index sweep at 6.0 s capped and 22.9 s uncapped for about 1,500 items.
 Every number below should be compared against that model, because if the model holds on a
 PST the budget question becomes arithmetic, and if it does not, the model is the thing that
 was wrong.

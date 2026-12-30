@@ -58,7 +58,7 @@ namespace OutlookAI.Core.Com
         /// tool other than the freshness class, so its job is to be
         /// unreachable by slow but working work and reachable by a wedge. Measured on the
         /// maintainer's real profile
-        /// (5 stores, one of them 110 000 items): a whole-store 7-day sweep is 36.6 s and a
+        /// (5 stores, one of them about 110 000 items): a whole-store 7-day sweep is 36.6 s and a
         /// walk of an Inbox with its subfolders 66.5 s - so 120 s was under 2x the
         /// slowest healthy operation observed, which is not a hang detector, it is a second
         /// work limit wearing one's clothes. 300 s is roughly 4.5x that.

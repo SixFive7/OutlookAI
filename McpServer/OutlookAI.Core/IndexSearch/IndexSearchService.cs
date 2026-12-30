@@ -358,6 +358,8 @@ namespace OutlookAI.Core.IndexSearch
                 }
             }
 
+            candidates = AttachmentRows.OneEach(candidates);
+
             // Unrankable rows go last HERE, before the trim, because the trim is the second
             // place they could displace mail: taking the provider's first Top admitted rows
             // keeps them even when the dated rows are already in hand.

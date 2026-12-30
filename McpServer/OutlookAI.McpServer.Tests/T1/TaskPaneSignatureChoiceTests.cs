@@ -161,7 +161,7 @@ public sealed class TaskPaneSignatureChoiceTests
             pressed);
         Assert.Single(IndexesOf(pressed, "ApplySignatureToDocument("));
         Assert.Matches(
-            @"_signatureReplacement\.Press\(_draftClock\.Elapsed, new DraftContent\(nothingElse \? null : region, 0, 0\)\)\)\s*return true;",
+            @"_signatureReplacement\.Press\(PressedAt, new DraftContent\(nothingElse \? null : region, 0, 0\)\)\)\s*return true;",
             MethodText(source, "MayReplaceSignature"));
     }
 

@@ -52,6 +52,9 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private Control _pressed;
 
+        /// <summary>When the press came that began that action: <see cref="PressedAt"/>.</summary>
+        private TimeSpan _beganAt;
+
         /// <summary>Whether the last request ended because the person pressed Stop.</summary>
         private bool _stoppedByPerson;
 
@@ -72,6 +75,13 @@ namespace OutlookAI.TaskPane
         private readonly DraftReplacement _draftReplacement =
             new DraftReplacement(TimeSpan.FromMilliseconds(SystemInformation.DoubleClickTime));
         private readonly Stopwatch _draftClock = Stopwatch.StartNew();
+
+        /// <summary>
+        /// When the press came that is being handled, by <see cref="_draftClock"/>. The second click of a double click waits
+        /// until the first is handled, and reading a long draft can take longer than a double click.
+        /// </summary>
+        private TimeSpan PressedAt =>
+            _draftClock.Elapsed - TimeSpan.FromMilliseconds(unchecked(Environment.TickCount - NativeWindows.GetMessageTime()));
 
         /// <summary>"Select the best signature" on a signature with something of the person's own: asked in the status line, as long as it says so.</summary>
         private readonly DraftReplacement _signatureReplacement =
@@ -850,7 +860,7 @@ namespace OutlookAI.TaskPane
             if (!lblStatus.Visible || lblStatus.Text != DraftReplacement.SignatureQuestion)
                 _signatureReplacement.Reset();
             bool nothingElse = SignatureAutoChoice.IsNothingButASignature(region, _signatureRegionWhenPut, _signatureNamePut, signatures);
-            if (_signatureReplacement.Press(_draftClock.Elapsed, new DraftContent(nothingElse ? null : region, 0, 0)))
+            if (_signatureReplacement.Press(PressedAt, new DraftContent(nothingElse ? null : region, 0, 0)))
                 return true;
 
             ShowStatus(DraftReplacement.SignatureQuestion, true);
@@ -1362,6 +1372,7 @@ namespace OutlookAI.TaskPane
             object preAsyncDoc = null;
             bool applied = false;
             _pressed = ContainsFocus ? ActiveControl : null;
+            _beganAt = PressedAt;
             try
             {
                 SetUIEnabled(false);
@@ -1416,6 +1427,7 @@ namespace OutlookAI.TaskPane
                 {
                     SetUIEnabled(true);
                     _pressed?.Focus();
+                    ScrollControlIntoView(lblStatus);
                 }
                 _pressed = null;
             }
@@ -1523,6 +1535,10 @@ namespace OutlookAI.TaskPane
 
         private void btnStop_Click(object sender, EventArgs e)
         {
+            // The second click of a double click on the button that began it: in a low window the pane scrolls to Stop, which
+            // can come to stand under the pointer.
+            if (PressedAt - _beganAt <= TimeSpan.FromMilliseconds(SystemInformation.DoubleClickTime))
+                return;
             btnStop.Enabled = false;
             _stoppedByPerson = true;
             _requestTimer.Stop();
@@ -1540,7 +1556,7 @@ namespace OutlookAI.TaskPane
             {
                 doc = GetWordDocument();
                 // No document: the action itself says so.
-                if (doc == null || _draftReplacement.Press(_draftClock.Elapsed, ComposeDocument.ReadDraftContent(doc)))
+                if (doc == null || _draftReplacement.Press(PressedAt, ComposeDocument.ReadDraftContent(doc)))
                 {
                     ResetDraftQuestion();
                     return true;
@@ -1550,7 +1566,7 @@ namespace OutlookAI.TaskPane
             {
                 // Not readable is not empty: the text alone decides nothing, so it is asked about.
                 Debug.WriteLine("Draft content: " + ex.Message);
-                if (_draftReplacement.Press(_draftClock.Elapsed, new DraftContent("?", 0, 0)))
+                if (_draftReplacement.Press(PressedAt, new DraftContent("?", 0, 0)))
                 {
                     ResetDraftQuestion();
                     return true;
@@ -1767,6 +1783,7 @@ namespace OutlookAI.TaskPane
                 LayoutPane();
             if (spoken && lblStatus.IsHandleCreated)
             {
+                ScrollControlIntoView(lblStatus);
                 lblStatus.LiveSetting = AutomationLiveSetting.Polite;
                 lblStatus.AccessibilityObject.RaiseLiveRegionChanged();
             }
@@ -1802,6 +1819,16 @@ namespace OutlookAI.TaskPane
             base.WndProc(ref m);
             if (m.Msg == WM_MOUSEACTIVATE && m.Result == MA_ACTIVATEANDEAT)
                 m.Result = MA_ACTIVATE;
+        }
+
+        /// <summary>
+        /// The pane stays as it is while a button of the mouse is down. Windows Forms scrolls to what gets the keyboard, with
+        /// room to spare around it, so in a low window the press took the button from under the pointer, and the click with it
+        /// (measured 2026-12-29).
+        /// </summary>
+        protected override Point ScrollToControl(Control activeControl)
+        {
+            return MouseButtons == MouseButtons.None ? base.ScrollToControl(activeControl) : DisplayRectangle.Location;
         }
 
         private void SetInputEnabled(Control parent, bool enabled)

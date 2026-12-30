@@ -55,7 +55,7 @@ public sealed class CensusIdentityPlan
     /// <summary>
     /// Largest folder the baseline will walk. 5,000 since 2026-12-21 (QUESTIONS.md Q9 (b),
     /// decided on the maintainer's behalf by the root chat), 500 before: large enough for a
-    /// Sent Items of the size a real profile holds (4,900 items when Q9 was asked) and for most
+    /// Sent Items of the size a real profile holds (about 4,900 items when Q9 was asked) and for most
     /// working folders, while a 100,000-item Archive stays counted. The folders a person works
     /// in were covered at 500 already - the 2026-08-18 false alarm was an Inbox under 200, a
     /// Postvak IN near 50 and a junk folder of 1 - and above the limit a folder is still
@@ -96,7 +96,7 @@ public sealed class CensusIdentityPlan
     /// </para>
     /// <para>
     /// <b>Why 120 s, and why the number is weak evidence.</b> The only trial ever taken is one
-    /// run of the table-read census on the maintainer's real profile: 5 stores, 160 folders,
+    /// run of the table-read census on the maintainer's real profile: 5 stores, about 160 folders and
     /// 2,000 items, 16.9 s for the whole pass. One run is not a distribution, and the risk is
     /// asymmetric - a budget set too low kills an operation that was working, while one set
     /// too high costs nothing at all when the work finishes early. So this is deliberately

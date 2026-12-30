@@ -233,6 +233,10 @@ namespace OutlookAI.Core.AddIn
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool IsHungAppWindow(IntPtr hWnd);
 
+        /// <summary>When the message came that this thread took last, in milliseconds as <c>Environment.TickCount</c> counts them.</summary>
+        [DllImport("user32.dll")]
+        public static extern int GetMessageTime();
+
         /// <summary>This process's id, as Windows numbers it.</summary>
         [DllImport("kernel32.dll")]
         public static extern uint GetCurrentProcessId();

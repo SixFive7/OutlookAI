@@ -216,6 +216,20 @@ public sealed class DraftWriteTests
         Assert.Equal(0, document.Changes);
     }
 
+    /// <summary>In an unseen document Word has the drawings and does not say where they are before it has laid the text out.</summary>
+    [Fact]
+    public void AFloatingDrawing_StaysInADraftThatIsOpenedUnseen()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("One|{F}Two|");
+        document.IsLaidOut = false;
+
+        (bool inserted, string? error, DraftWriteReport report) = Write(document, "New one\n[[drawing:1]]New two");
+
+        Assert.True(inserted, error);
+        Assert.Equal("[[drawing:1 80x40]]", Assert.Single(report.Kept));
+        Assert.Equal("New one\n[[drawing:1 80x40]]New two", ComposeDocument.ReadDraftText(document));
+    }
+
     [Fact]
     public void ATableThatRunsOnIntoTheMailBelow_IsNotWrittenInto_NorTakenOut()
     {
@@ -319,6 +333,19 @@ public sealed class DraftWriteTests
         Assert.Equal(1, document.UndoSteps);
         Assert.True(document.Undo(1));
         Assert.Equal(before, document.Everything);
+    }
+
+    /// <summary>Word keeps two tables that touch in a mail's HTML apart with a hidden paragraph, and hid what was put in it.</summary>
+    [Fact]
+    public void TextBetweenTwoTablesThatTouched_IsThereToSee()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Up|{T a}{h}{T b}Bye|", Signature);
+
+        (bool inserted, string? error, DraftWriteReport report) = Write(document, "Up\n[[table:1]]\nBetween\n[[table:2]]\nBye");
+
+        Assert.True(inserted, error);
+        Assert.Equal("Up\na;;Between\nb;;Bye\nName\nFirm\n\n", document.Formatted);
+        Assert.Equal(2, report.Kept.Count);
     }
 
     [Fact]

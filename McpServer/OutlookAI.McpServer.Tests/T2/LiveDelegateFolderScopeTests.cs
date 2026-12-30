@@ -1,3 +1,4 @@
+using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 using OutlookAI.Core.Services;
@@ -80,6 +81,42 @@ public sealed class LiveDelegateFolderScopeTests
             _output.WriteLine);
     }
 
+    /// <summary>
+    /// The three ways to a mailbox's folders give the same ones, those inside others included: Outlook's own tree walked folder by
+    /// folder, list_folders, and the mailbox's table, by which a search counts. Two folders side by side can have one name, so what is
+    /// compared is the paths there are. Where the mailbox gives no table a search asks Outlook folder by folder, and the reason is written down.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "DelegateStore")]
+    [Trait("Writes", "Nothing")]
+    public void EveryFolderOutlookHasOfTheMailbox_IsInTheList_AndInItsTable()
+    {
+        foreach (string delegateStore in DelegateStores("the comparison of its folders"))
+        {
+            string[] tree = InOrder(OutlookAsks.FolderCounts(delegateStore).Keys.Select(path => path[1..]));
+            string[] listed = InOrder(LiveFolderProbe.FolderTree(Service, delegateStore).Select(f => f.Path));
+            MailboxTable table = null!;
+            LiveHelperProcess.Run(_output, outlook =>
+            {
+                ComStoreDetail store = Assert.Single(outlook.Run(s => s.GetStoreDetails()), s => string.Equals(s.DisplayName, delegateStore, StringComparison.OrdinalIgnoreCase));
+                table = MailboxTables.Read(
+                    outlook.Run(s => s.GetProfileName()), new[] { new ComMailboxToCount(store.StoreId, store.RootFolderEntryId) }, onTheServer: false, MapiQuestions.TimeLimitMs)[0];
+            });
+            _output.WriteLine($"{tree.Length} folders in Outlook's tree, {tree.Count(p => p.Contains('/'))} of them inside another; {listed.Length} in the list; "
+                + (table.NotReadBecause == null
+                    ? $"{table.Folders.Count} in the table, {table.Folders.Count(f => f.EntryId == null)} of them without the id Outlook gives"
+                    : "no table: " + table.NotReadBecause.Replace(delegateStore, "<mailbox>", StringComparison.OrdinalIgnoreCase)));
+
+            Assert.Equal(tree, listed);
+            if (table.NotReadBecause == null)
+            {
+                Assert.Equal(tree, InOrder(table.Folders.Select(f => f.Path)));
+            }
+        }
+
+        static string[] InOrder(IEnumerable<string> paths) => paths.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray();
+    }
+
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "DelegateStore")]
@@ -98,6 +135,14 @@ public sealed class LiveDelegateFolderScopeTests
 
         foreach (string delegateStore in delegates)
         {
+            if (!LiveSharedMailboxArrival.IsHere(_output, delegateStore))
+            {
+                _ = LivePopulationCoverage.Require(
+                    _fixture.Settings, Array.Empty<string>(), LiveStaleIndexRowTests.NestedPathPopulation, "the search of a folder inside another", DelegateRemedy, _output.WriteLine);
+                provenSubfolders++;
+                continue;
+            }
+
             // COM ground truth: a NESTED folder (depth >= 2) of this delegate mailbox
             // that actually holds mail. Discovered at runtime - no mailbox identifier
             // is ever committed to this public repo (S6).
@@ -200,6 +245,7 @@ public sealed class LiveDelegateFolderScopeTests
     {
         foreach (string delegateStore in DelegateStores("the delegate first-level folder probe"))
         {
+            _ = LiveSharedMailboxArrival.IsHere(_output, delegateStore);
             IReadOnlyList<FolderView> tree = LiveFolderProbe.FolderTree(Service, delegateStore);
             FolderView? topLevel = tree
                 .Where(f => !f.Path.Contains('/') && (f.Items ?? 0) >= 1)
@@ -219,11 +265,11 @@ public sealed class LiveDelegateFolderScopeTests
             Assert.NotEmpty(folderScoped.Hits);
 
             // The whole delegate mailbox needs no folder filter at all - its root scope
-            // already covers every flat folder.
-            SearchOutcome wholeStore = Service.SearchWhenReady(new SearchRequest
+            // already covers every flat folder. What of it is on its server alone, the search says. With the
+            // check of new mail: a mail that came in just now can be missing from the index, and the index alone refuses for it.
+            SearchOutcome wholeStore = LiveSharedMailboxArrival.Search(_output, Service, delegateStore, new SearchRequest
             {
                 StoreId = LiveIds.StoreId(Service, delegateStore),
-                IndexOnly = true,
                 Top = 3,
                 SnippetChars = 0,
             });

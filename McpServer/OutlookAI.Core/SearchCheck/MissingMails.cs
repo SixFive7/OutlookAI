@@ -116,9 +116,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Where Windows Search files a mail of one folder, for a mail it has no entry for: the address of the folder with the mail's own id
-        /// behind it. Outlook can give a mail another id than the one the index files it under, so this counts only when it comes out for one of
-        /// the mails that do have an entry, <paramref name="heldEntryIds"/>. Where none has, nothing is there to try it on, and
-        /// the folder's address goes by <paramref name="folderUrl"/>, null when that is not known. Gives null for a mail without an address.
+        /// behind it. Outlook can give a mail another id than the one the index files it under, so this counts only when the index has the id of one of
+        /// the mails that do have an entry, <paramref name="heldEntryIds"/>, in that entry's address. Where none has, nothing is there to try it on,
+        /// and the folder's address goes by <paramref name="folderUrl"/>, null when that is not known. Gives null for a mail without an address.
         /// </summary>
         internal static Func<string, string?> AddressesIn(
             IReadOnlyCollection<string> heldEntryIds, IReadOnlyList<IndexFolderRow> entries, string? folderUrl)
@@ -130,9 +130,13 @@ namespace OutlookAI.Core.SearchCheck
                 return entryId => entryId.StartsWith("00000000", StringComparison.Ordinal) ? In(folderUrl, entryId) : null;
             }
 
-            var held = new HashSet<string>(entries.Select(e => e.ItemUrl).OfType<string>(), StringComparer.Ordinal);
-            string? folder = held.Where(url => url.IndexOf('/') >= 0).Select(url => url.Substring(0, url.LastIndexOf('/'))).FirstOrDefault();
-            return heldEntryIds.Any(id => In(folder, id) is string url && held.Contains(url)) ? entryId => In(folder, entryId) : entryId => null;
+            // By the ids and not by the whole addresses, which can differ in front (EntryIdCodec.TryEncodeMessageEntryId).
+            var held = new HashSet<string>(heldEntryIds, StringComparer.OrdinalIgnoreCase);
+            string? beside = entries.Select(e => e.ItemUrl).OfType<string>().FirstOrDefault(
+                url => MapiItemUrl.TryParse(url, out MapiItemUrl? parsed) && !parsed!.IsAttachment
+                    && parsed.TryDecodeEntryId(out DecodedEntryId? id) && held.Contains(id!.EntryIdHex));
+            string? folder = beside?.Substring(0, beside.LastIndexOf('/'));
+            return entryId => In(folder, entryId);
         }
 
         private static List<ComFolderRow> PairOn(

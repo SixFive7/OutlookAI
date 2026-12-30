@@ -364,7 +364,8 @@ namespace OutlookAI.Core.SearchCheck
         internal static SearchRefusedException HeldBack(IReadOnlyList<MailboxToJudge> withGaps, string notOnThisPc)
         {
             MailboxToJudge first = withGaps[0];
-            string help = Join(withGaps.SelectMany(m => m.Gaps).Distinct().Select(g => ForObstacle(g, false)).ToArray());
+            string help = Join(withGaps.SelectMany(m => m.Gaps.Select(g =>
+                g == MailboxObstacle.NotAllHereYet && m.FolderNotInOutlook is string folder ? BringsItIn(folder) : ForObstacle(g, false))).Distinct().ToArray());
             return new SearchRefusedException(
                 new SearchRefusal
                 {
@@ -375,6 +376,16 @@ namespace OutlookAI.Core.SearchCheck
                     StoreId = first.StoreId,
                 },
                 Services.HeldBackException.Say(Join(notOnThisPc, help), "The answer will be without that mail."));
+        }
+
+        /// <summary>
+        /// For mail in a folder its server alone has. Measured 2026-12-29 with a folder inside another of somebody else's mailbox, in an Outlook that ran for hours: a
+        /// Send/Receive, the folder it stands in shown, the folder itself opened and shown by its id and a new start of Outlook each left it out of Outlook's list.
+        /// </summary>
+        private static string BringsItIn(string folder)
+        {
+            return "Outlook does not have the folder " + Quote(folder) + " itself yet: it is not in Outlook's folder list, so nobody can open it there and goto_folder cannot show it. "
+                + "Outlook should bring it in by itself while it is open and connected, which can take hours, but it does not always. The user finds that mail in Outlook on the web.";
         }
 
         /// <summary>
@@ -623,9 +634,20 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Outlook tells Windows Search of a mail once. What the index lost after that, as with a mailbox that was left out and taken in again, came back
-        /// neither by itself nor when Outlook was started anew (measured 2026-12-29); an index that is built again is told of everything.
+        /// neither by itself nor when Outlook was started anew. An index that is built again gets everything, but not all of it while the same Outlook
+        /// runs on: of four mailboxes two had nothing after 35 minutes, the largest among them, while Windows Search said that it was done, and it began on
+        /// them when Outlook was started anew. It then took in 9.6 mails a second, which is some three hours for 100,000 (measured 2026-12-29).
         /// </summary>
-        internal const string RebuildSteps = "Indexing Options, Advanced, Rebuild. That can take hours, and searches refuse in the meantime.";
+        internal const string RebuildSteps =
+            "Indexing Options, Advanced, Rebuild, and then a restart of Outlook, without which a mailbox can stay empty. That can take hours, and searches refuse in the meantime.";
+
+        /// <summary>
+        /// For a mailbox the index does not hold while Windows Search is done: the restart first, because after a rebuild it is all that is missing. A large
+        /// mailbox can be before it after that, for hours, and Windows Search is not done then.
+        /// </summary>
+        internal const string RestartFirst =
+            "The user can restart Outlook: after a rebuild of the index a mailbox can stay empty until then. " + CanRunUnseen
+            + " If mail is still missing some minutes later and Windows Search has nothing more to do, a rebuild of the index brings it in: " + RebuildSteps;
 
         /// <summary>
         /// What a person can do about an obstacle, by hand where nothing here does it. <paramref name="noAccountOfItsOwn"/>: the
@@ -677,7 +699,7 @@ namespace OutlookAI.Core.SearchCheck
                     return "For a shared mailbox, \"Download shared folders\" in the account's settings in Outlook keeps it on this PC. An Online Archive always stays on the server.";
                 case MailboxObstacle.NotInTheIndex:
                 case MailboxObstacle.IndexedAtAnotherPlace:
-                    return working ? "The first hours after an account or a data file was added are like that." : "A rebuild of the index brings it in: " + RebuildSteps;
+                    return working ? "The first hours after an account or a data file was added, or after the index was built anew, are like that." : RestartFirst;
                 case MailboxObstacle.PublicFolders:
                     return SearchPublicFolders;
                 case MailboxObstacle.NotConnected:

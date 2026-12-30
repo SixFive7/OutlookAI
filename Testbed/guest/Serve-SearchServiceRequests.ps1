@@ -29,6 +29,8 @@
       hang-off      freezes and ends no more, lets go of what is still frozen and says what was done to which process
       fill-disk     a file that leaves 500 MB on C:, under the 1,024 MB of the indexer's own setting; it went on all the same
       free-disk     takes that file away
+      ask-for-rights, give-rights   whether Windows asks the person at the PC when a program wants administrator rights, as on a
+                    new PC, or gives them without a question, as Set-SearchRepairTestState.ps1 leaves it
       trace-start   an ETW session of Windows Search's own providers
       trace-stop    ends it and writes the queries it saw to trace.txt in -Folder
 
@@ -269,6 +271,12 @@ function Invoke-Request([string] $Verb) {
             return "$($o.Trim() -replace '\s+', ' '); free now $([math]::Round((Get-PSDrive C).Free / 1MB)) MB, before $([math]::Round($free / 1MB)) MB"
         }
         'free-disk' { Remove-Item -LiteralPath (Join-Path $Folder 'fill.bin') -Force -ErrorAction SilentlyContinue; return "free now $([math]::Round((Get-PSDrive C).Free / 1MB)) MB" }
+        { $_ -in 'ask-for-rights', 'give-rights' } {
+            $system = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+            Set-ItemProperty -LiteralPath $system -Name 'ConsentPromptBehaviorAdmin' -Value $(if ($Verb -eq 'give-rights') { 0 } else { 5 }) -Type DWord
+            $now = Get-ItemProperty -LiteralPath $system
+            return "ConsentPromptBehaviorAdmin $($now.ConsentPromptBehaviorAdmin), EnableLUA $($now.EnableLUA), PromptOnSecureDesktop $($now.PromptOnSecureDesktop)"
+        }
         'gather' {
             $logs = @(Get-ChildItem 'C:\ProgramData\Microsoft\Search\Data\Applications\Windows\GatherLogs\SystemIndex' -Filter '*.gthr' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 2)
             $lines = foreach ($log in $logs) {

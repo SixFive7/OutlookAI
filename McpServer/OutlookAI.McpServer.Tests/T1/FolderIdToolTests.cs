@@ -223,6 +223,12 @@ public sealed class FolderIdToolTests
         Assert.Equal(0, none.Total);
         Assert.Contains(none.Advice!, a => a.Contains("create_folder", StringComparison.Ordinal));
 
+        // Of a shared mailbox its server alone can have it, and then it is not to be made.
+        FindFolderOutcome shared = MailService.MatchFolders(
+            Tree(("Work", "Inbox")), "Receipts", new[] { new ComStoreDetail("Work", "store-Work", StoreTypes.DelegateMailbox, null) });
+        Assert.EndsWith(". " + MailService.OnlyOnItsServer, Assert.Single(shared.Advice!), StringComparison.Ordinal);
+        Assert.DoesNotContain("create_folder", shared.Advice![0], StringComparison.Ordinal);
+
         ComFolderTree many = Tree(Enumerable.Range(0, 12).Select(i => ("Work", "Box " + i)).ToArray());
         FindFolderOutcome capped = MailService.MatchFolders(many, "Box", null, cap: 5);
         Assert.Equal(5, capped.Candidates.Count);
