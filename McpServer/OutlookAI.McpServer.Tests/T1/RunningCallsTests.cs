@@ -379,6 +379,28 @@ public sealed class RunningCallsTests
         Assert.Equal((0, 0), _calls.Held);
     }
 
+    [Theory]
+    [InlineData("search")]
+    [InlineData("new_draft")]
+    public async Task ACallThatEnded_RunsAnew_WhenAnotherCameInBeforeItsStillRunning(string tool)
+    {
+        // Sent side by side: a search, and a move that ends while the search still reads.
+        var work = new Work();
+        Task<CallToolResult> first = Ask(tool, work);
+        await work.Started;
+        await Ends(Ask("move_mail", Done(Result("moved"))));
+        _time.Advance(AnswerWithin);
+        string value = ValueIn(await Ends(first), tool, 45);
+        CallToolResult result = Result("before the move");
+        work.Finish(result);
+        await Until(() => _time.Counts(RunningCalls.KeptFor));
+
+        CallToolResult later = Result("after the move");
+        Assert.Same(later, await Ends(Ask(tool, Done(later))));
+        Assert.Same(result, await Ends(_calls.WaitAsync(value, default)));
+        Assert.Equal((0, 0), _calls.Held);
+    }
+
     /// <summary>
     /// The window it opened may be closed by now, and what the second call wants is that it stands there. It was told that the
     /// first had shown it, and nothing was on the screen.

@@ -31,6 +31,7 @@ public sealed class SearchRepairHarnessTests
         Assert.Contains("'hang-protocol-once' {", script, StringComparison.Ordinal);
         Assert.Contains("'hang-off' {", script, StringComparison.Ordinal);
         Assert.Contains("'stop' {", script, StringComparison.Ordinal);
+        Assert.Contains("'ask-for-rights', 'give-rights' }", script, StringComparison.Ordinal);
     }
 
     [Theory]

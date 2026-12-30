@@ -130,7 +130,7 @@ namespace OutlookAI.Core.SearchCheck
                 return entryId => entryId.StartsWith("00000000", StringComparison.Ordinal) ? In(folderUrl, entryId) : null;
             }
 
-            // By the ids and not by the whole addresses, which differ in front (EntryIdCodec.TryEncodeMessageEntryId).
+            // By the ids and not by the whole addresses, which can differ in front (EntryIdCodec.TryEncodeMessageEntryId).
             var held = new HashSet<string>(heldEntryIds, StringComparer.OrdinalIgnoreCase);
             string? beside = entries.Select(e => e.ItemUrl).OfType<string>().FirstOrDefault(
                 url => MapiItemUrl.TryParse(url, out MapiItemUrl? parsed) && !parsed!.IsAttachment

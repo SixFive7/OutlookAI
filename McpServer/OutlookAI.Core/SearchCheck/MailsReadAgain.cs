@@ -26,6 +26,13 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         internal static readonly TimeSpan TimeBesideOtherWork = TimeSpan.FromMinutes(20);
 
+        /// <summary>
+        /// The most other work that time holds for: what Windows Search takes in within it at the slowest measured, 9.6 mails a second. With more, an index
+        /// is being built, and a mail can wait for hours: of a mailbox of 68 mails none was there 24 minutes after a restart of Outlook, behind one of
+        /// 160,000 (measured 2026-12-29).
+        /// </summary>
+        internal const long MostOtherWork = 11_500;
+
         private readonly object _lock = new object();
         private readonly Dictionary<string, (DateTime AtUtc, bool WhenDone)> _asked =
             new Dictionary<string, (DateTime AtUtc, bool WhenDone)>(StringComparer.OrdinalIgnoreCase);
@@ -47,8 +54,7 @@ namespace OutlookAI.Core.SearchCheck
             {
                 if (indexer != _indexer)
                 {
-                    _asked.Clear();
-                    _inVain.Clear();
+                    Forget();
                     _indexer = indexer;
                 }
 
@@ -74,6 +80,16 @@ namespace OutlookAI.Core.SearchCheck
                 {
                     _asked.Remove(refused.EntryId);
                 }
+            }
+        }
+
+        /// <summary>More than <see cref="MostOtherWork"/> came since the mails were asked for, so none has had its time: each is asked for anew after it.</summary>
+        internal void Forget()
+        {
+            lock (_lock)
+            {
+                _asked.Clear();
+                _inVain.Clear();
             }
         }
 

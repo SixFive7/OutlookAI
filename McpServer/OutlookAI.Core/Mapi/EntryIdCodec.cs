@@ -14,9 +14,9 @@ namespace OutlookAI.Core.Mapi
     ///
     /// Message EntryIDs in OST/PST stores are exactly 24 bytes: 4 flag bytes,
     /// a 16-byte store UID, and a 4-byte node id (NID, little-endian). The first decoded
-    /// byte observed in the wild (and in Microsoft's own documentation example) is the
-    /// marker 0xEF rather than 0x00 - it must be treated as an encoding artifact and the
-    /// four flag bytes rebuilt as 00 00 00 00 before handing the id to
+    /// byte is 0xEF in Microsoft's own documentation example and in some indexes, and 0x00 in
+    /// the one of the indexed test guest (measured 2026-12-29) - it must be treated as an
+    /// encoding artifact and the four flag bytes rebuilt as 00 00 00 00 before handing the id to
     /// <c>Namespace.GetItemFromID</c>. Every decode must be verified on open
     /// (Subject/ReceivedTime comparison) with the ItemPathDisplay fallback as safety net.
     ///
@@ -107,9 +107,9 @@ namespace OutlookAI.Core.Mapi
 
         /// <summary>
         /// The other way round: the tail segment by which Windows Search is asked for a mail, from the EntryID Outlook gives for it. False for an id
-        /// of another length. It is the whole id, zeros in front, as Windows Search's own log writes it. The index's tail differs from it in the first four
-        /// bytes, so the two are compared by the id (<see cref="TryDecodeMessageEntryId"/>); asked by either, Windows Search read the mail again
-        /// (measured 2026-12-29, 8 of 8 each).
+        /// of another length. It is the whole id, zeros in front: so the indexed test guest's index and Windows Search's own log write it, and asked by it
+        /// Windows Search read 22 of 22 mails again (measured 2026-12-29). An index can have something else in front, so an address is never compared as a
+        /// whole, but by its id (<see cref="TryDecodeMessageEntryId"/>).
         /// </summary>
         public static bool TryEncodeMessageEntryId(string? entryIdHex, out string? encodedTail)
         {

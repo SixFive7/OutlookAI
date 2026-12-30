@@ -89,7 +89,7 @@ namespace OutlookAI.Core.Services.SearchFixes
         /// <summary>How long a service that does not run gets to start once it was asked something. Measured was a second.</summary>
         private const int StartsWithinMs = 10_000;
 
-        /// <summary>ERROR_CANCELLED: what ShellExecuteEx answers when the prompt is refused, or closes because nobody answers it.</summary>
+        /// <summary>ERROR_CANCELLED: what ShellExecuteEx answers when the prompt is refused, or closes because nobody answers it, after two minutes (measured 2026-12-29).</summary>
         private const int ErrorCancelled = 1223;
 
         public bool StartByAsking() => WaitForAnotherThan(null, StartsWithinMs) != null;

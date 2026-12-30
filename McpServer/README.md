@@ -736,7 +736,7 @@ time helps, the message says "Search again later." without a number of seconds.
 | `noMailHereYet` | an Exchange mailbox without one mail on this PC, and its server did not say that it is empty | leave out |
 | `notOpened`, `notKeptOnThisPc`, `headersOnly`, `leftOutOfWindowsSearch`, `sharesItsIndexStore`, `sharedNotInTheIndex` | what the names say | the steps in `byHand`, or leave out |
 | `publicFolders` | the search is only about public folders | searching one of them in Outlook |
-| `notInTheIndex`, `indexedAtAnotherPlace` | the index holds nothing of the mailbox, or only a place of its name with another hash: a data file that was moved, an .ost made anew | time; leave out once Windows Search is done |
+| `notInTheIndex`, `indexedAtAnotherPlace` | the index holds nothing of the mailbox, or only a place of its name with another hash: a data file that was moved, an .ost made anew | time; once Windows Search is done, a restart of Outlook, or else a rebuild and a restart, in `byHand`; or leave out |
 | `notConnected`, `syncedWithItsServer`, `notAllHereYet` | mail can be on the server alone | held back once: the same call again is answered (below) |
 | `foldersNotAllRead`, `notChecked` | something the verdict needs could not be asked or read | time, or what `outlook_health` says |
 | `outlookDoesNotAnswer` | Outlook is closed and did not start, is starting, is busy, or hangs | the message tells these apart |
@@ -749,7 +749,12 @@ time helps, the message says "Search again later." without a number of seconds.
 Outlook tells Windows Search of a mail once. So a mailbox that was left out of Windows Search does not come back
 when the rule that left it out is gone: not one of its 56 mails came in by itself, after Windows Search was asked for
 the whole mailbox, or in the five minutes after a restart of Outlook (indexed guest, 2026-12-29). A rebuild of the index
-brings it back, and that is what `byHand` says. After one, Outlook tells it of everything.
+brings it back, and that is what `byHand` says. After one Outlook has to be started again: while the same Outlook ran on,
+two of four mailboxes had nothing in the new index for 35 minutes, with Windows Search idle, and it began on them when
+Outlook was started anew (`Docs/research/q260-search-truth`, section 3). So a mailbox that is missing while Windows Search
+is done gets the restart first (`SearchRefusalTexts.RestartFirst`): right after a rebuild it is all that is missing, and it
+costs a minute where a rebuild can cost hours. Missing is a mailbox of which the index holds nothing, or of which more is
+missing than it holds and than a refusal can name (10): its mails are never called unreadable.
 
 ### The repairs: `fix_search`
 
@@ -834,7 +839,9 @@ the whole folder did not help. So:
 - after 40 seconds beside a Windows Search that is done, the mail is asked for, once for each process of the
   indexer, and has 130 seconds;
 - beside other work this is done for up to 50 mails, which have 20 minutes
-  (`MailsReadAgain.TimeBesideOtherWork`), because that work can come first;
+  (`MailsReadAgain.TimeBesideOtherWork`), because that work can come first. With more than 11,500 others waiting
+  (`MostOtherWork`) an index is being built and no mail's time runs: after a rebuild a mailbox of 68 mails waited
+  for longer than that behind one of 160,000, and was offered for a move until this limit came;
 - what the index still lacks after that is `unreadableMails`, and only then is a move offered.
 
 All of this is in one server's memory. So in a new chat the first search over a large folder with entries of

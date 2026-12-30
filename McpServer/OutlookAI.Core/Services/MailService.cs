@@ -5366,7 +5366,7 @@ namespace OutlookAI.Core.Services
                 // null age was read as "no lag" rather than as "no index".
                 problems.Add("The local index holds NO mail at all, so a search is refused wherever there is mail - check that "
                     + "Windows Search indexes Outlook (WSearch running, Microsoft Outlook ticked in Indexing Options), and leave Outlook running until the index has "
-                    + "caught up. When nothing comes in, a rebuild of the index helps: " + SearchRefusalTexts.RebuildSteps);
+                    + "caught up. When nothing comes in, this helps. " + SearchRefusalTexts.RestartFirst);
             }
 
             if (!outlookRunning)
@@ -6741,8 +6741,8 @@ namespace OutlookAI.Core.Services
             return "Outlook has " + missing.Count.ToString(CultureInfo.InvariantCulture)
                 + " store(s) the local index holds nothing for (" + string.Join(", ", missing)
                 + "). A search that covers one is refused while it holds mail. To have it indexed, tick Microsoft Outlook in "
-                + "Windows' Indexing Options and leave Outlook running until index.perStore shows it as inLocalIndex. When it does not come in, a rebuild of the index "
-                + "brings it: " + SearchRefusalTexts.RebuildSteps + " "
+                + "Windows' Indexing Options and leave Outlook running until index.perStore shows it as inLocalIndex. When it does not come in, this helps. "
+                + SearchRefusalTexts.RestartFirst + " "
                 + "Until then show_search_results, which searches with Outlook itself, still finds its mail.";
         }
 
@@ -6791,7 +6791,7 @@ namespace OutlookAI.Core.Services
                 + ", and " + string.Join(", ", c.Copies.Select(r => r.StoreSegment)) + " left out"));
             return "Searches leave out index stores that carry the name of a store of this profile and not its hash - " + each
                 + ". Windows Search keeps such an old copy after an Outlook data file is moved or made anew, and another Outlook "
-                + "profile's store of the same name looks the same. Rebuilding the Windows Search index removes an old copy.";
+                + "profile's store of the same name looks the same. A rebuild of the index removes an old copy: " + SearchRefusalTexts.RebuildSteps;
         }
 
         /// <summary>

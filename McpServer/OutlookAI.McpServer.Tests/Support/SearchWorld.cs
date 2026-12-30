@@ -1042,11 +1042,11 @@ internal sealed class SearchWorld
         /// <summary>Below a store its own folders stand under 0, and a shared mailbox's under 1.</summary>
         internal static string UrlOf(Folder folder) => folder.Mailbox.IndexPrefix + (folder.Mailbox.SharedUnder == null ? "/0/" : "/1/") + (folder.Address ?? folder.IndexPath);
 
-        /// <summary>As measured: the mail's own id, with EF in the place of its first byte.</summary>
+        /// <summary>The mail's own id, with four bytes of Windows Search's own in front (<see cref="InFrontOfAnId"/>).</summary>
         internal static string UrlOf(Folder folder, Mail mail) =>
             UrlOf(folder) + "/" + EntryIdCodec.EncodeBytes(InFrontOfAnId.Concat(Convert.FromHexString(mail.EntryId).Skip(InFrontOfAnId.Length)).ToArray());
 
-        /// <summary>Others than those of an address the product makes (<see cref="EntryIdCodec.TryEncodeMessageEntryId"/>), as on a real index.</summary>
+        /// <summary>None that a real index was seen to write, so that nothing here comes out right by these four bytes.</summary>
         private static readonly byte[] InFrontOfAnId = { 0xEF, 0x01, 0x02, 0x03 };
 
         private static IReadOnlyDictionary<string, object?> Row(params (string Name, object? Value)[] columns)

@@ -634,9 +634,20 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Outlook tells Windows Search of a mail once. What the index lost after that, as with a mailbox that was left out and taken in again, came back
-        /// neither by itself nor when Outlook was started anew (measured 2026-12-29); an index that is built again is told of everything.
+        /// neither by itself nor when Outlook was started anew. An index that is built again gets everything, but not all of it while the same Outlook
+        /// runs on: of four mailboxes two had nothing after 35 minutes, the largest among them, while Windows Search said that it was done, and it began on
+        /// them when Outlook was started anew. It then took in 9.6 mails a second, which is some three hours for 100,000 (measured 2026-12-29).
         /// </summary>
-        internal const string RebuildSteps = "Indexing Options, Advanced, Rebuild. That can take hours, and searches refuse in the meantime.";
+        internal const string RebuildSteps =
+            "Indexing Options, Advanced, Rebuild, and then a restart of Outlook, without which a mailbox can stay empty. That can take hours, and searches refuse in the meantime.";
+
+        /// <summary>
+        /// For a mailbox the index does not hold while Windows Search is done: the restart first, because after a rebuild it is all that is missing. A large
+        /// mailbox can be before it after that, for hours, and Windows Search is not done then.
+        /// </summary>
+        internal const string RestartFirst =
+            "The user can restart Outlook: after a rebuild of the index a mailbox can stay empty until then. " + CanRunUnseen
+            + " If mail is still missing some minutes later and Windows Search has nothing more to do, a rebuild of the index brings it in: " + RebuildSteps;
 
         /// <summary>
         /// What a person can do about an obstacle, by hand where nothing here does it. <paramref name="noAccountOfItsOwn"/>: the
@@ -688,7 +699,7 @@ namespace OutlookAI.Core.SearchCheck
                     return "For a shared mailbox, \"Download shared folders\" in the account's settings in Outlook keeps it on this PC. An Online Archive always stays on the server.";
                 case MailboxObstacle.NotInTheIndex:
                 case MailboxObstacle.IndexedAtAnotherPlace:
-                    return working ? "The first hours after an account or a data file was added are like that." : "A rebuild of the index brings it in: " + RebuildSteps;
+                    return working ? "The first hours after an account or a data file was added, or after the index was built anew, are like that." : RestartFirst;
                 case MailboxObstacle.PublicFolders:
                     return SearchPublicFolders;
                 case MailboxObstacle.NotConnected:
