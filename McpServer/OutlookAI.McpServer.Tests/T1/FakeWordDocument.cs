@@ -59,6 +59,15 @@ public sealed class FakeWordDocument
     /// <summary>The pictures that are a link to a file or an address, by their number: such a picture has a link to break.</summary>
     public HashSet<int> Linked { get; } = new();
 
+    /// <summary>Where a linked picture comes from, by its number, for one that is not a file on this PC.</summary>
+    public Dictionary<int, string> Addresses { get; } = new();
+
+    /// <summary>How large a linked picture is shown, in per cent of its own size, by its number; 100 for the others.</summary>
+    public Dictionary<int, float> Scales { get; } = new();
+
+    /// <summary>What Word draws of a shape in the place of its number, by the shape's number.</summary>
+    public Dictionary<int, byte[]> Drawings { get; } = new();
+
     /// <summary>
     /// How often a shape was changed, by its number. As in Word (measured 2026-12-29), a picture gets another edit number every
     /// time, a chart keeps the one it has, and an Office object has none. The other number of an object was the same before and
@@ -696,6 +705,11 @@ public sealed class FakeWordDocument
                 _document.Slow.Add("drawing " + Start + "-" + End);
                 _document.FailIf("EnhMetaFileBits");
                 Mark mark = _document._now.Marks.Skip(Start).First(m => m.Number > 0);
+                if (_document.Drawings.TryGetValue(mark.Number, out byte[]? drawing))
+                {
+                    return drawing;
+                }
+
                 return Encoding.ASCII.GetBytes("drawing of " + mark.Number + (_document.Edits.TryGetValue(mark.Number, out int edit) ? ", edit " + edit : string.Empty)
                     + (mark.Shape == 12 ? "\n" + ++_document._looks : string.Empty));
             }
@@ -935,11 +949,16 @@ public sealed class FakeWordDocument
         private readonly FakeWordDocument _document;
         private readonly int _start;
         private readonly int _end;
+        private readonly int _type;
 
         internal WordShape(FakeWordDocument document, int start, int end, int type) =>
-            (_document, _start, _end, Type) = (document, start, end, type);
+            (_document, _start, _end, _type) = (document, start, end, type);
 
-        public int Type { get; }
+        public int Type => _type == 3 && _document.Linked.Contains(Number) ? 4 : _type;
+
+        public float ScaleWidth => _document.Scales.TryGetValue(Number, out float scale) ? scale : 100;
+
+        public float ScaleHeight => ScaleWidth;
 
         public float Width => _document._now.Marks[_start].Width;
 
@@ -955,7 +974,7 @@ public sealed class FakeWordDocument
         }
 
         public int EditID => Type == 1 || _document.FromHtml.Contains(_document._now.Marks[_start].Number) ? 0
-            : Type == 3 && _document.Edits.TryGetValue(_document._now.Marks[_start].Number, out int edit) ? 1 + edit : 1;
+            : _type == 3 && _document.Edits.TryGetValue(_document._now.Marks[_start].Number, out int edit) ? 1 + edit : 1;
 
         public object? LinkFormat => _document.Linked.Contains(Number) ? new WordPictureLink(_document, Number) : null;
 
@@ -971,6 +990,8 @@ public sealed class FakeWordDocument
         private readonly int _picture;
 
         internal WordPictureLink(FakeWordDocument document, int picture) => (_document, _picture) = (document, picture);
+
+        public string SourceFullName => _document.Addresses.TryGetValue(_picture, out string? address) ? address : @"C:\Pictures\logo.png";
 
         public bool SavePictureWithDocument { get; set; }
 
@@ -993,7 +1014,11 @@ public sealed class FakeWordDocument
 
         internal WordFloatingShape(FakeWordDocument document, int anchor) => (_document, _anchor) = (document, anchor);
 
-        public int Type => _document.IsUnseen ? throw Failure("Type") : _document._now.Marks[_anchor].Width > 0 ? 13 : 1;
+        public int Type => _document.IsUnseen ? throw Failure("Type") : _document.Linked.Contains(Number) ? 11 : _document._now.Marks[_anchor].Width > 0 ? 13 : 1;
+
+        public object? LinkFormat => _document.Linked.Contains(Number) ? new WordPictureLink(_document, Number) : null;
+
+        private int Number => _document._now.Marks[_anchor].Number;
 
         public float Width => _document._now.Marks[_anchor].Width is > 0 and float width ? width : 60;
 

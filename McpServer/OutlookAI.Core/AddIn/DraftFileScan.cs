@@ -41,6 +41,11 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private const long ReadEveryTime = DraftHandover.MostMedia / 4 * 3;
 
+        /// <summary>A picture that the mail only links to: <c>wdInlineShapeLinkedPicture</c> in the text, <c>msoLinkedPicture</c> beside it.</summary>
+        private const int LinkedInText = 4;
+
+        private const int LinkedFloating = 11;
+
         /// <summary>
         /// How many steps ahead there may be for each thing in the draft. One is enough, and one more is for what a person
         /// changes meanwhile.
@@ -78,7 +83,7 @@ namespace OutlookAI.Core.AddIn
                 if (!thing.IsUnknown)
                     now[thing.Key] = held;
                 sources.Add(held.Content == null
-                    ? DraftSource.ByName(thing.Name, true, 0, thing.What, DraftFileReader.Unreadable)
+                    ? DraftSource.ByName(thing.Name, true, 0, thing.What, held.Why)
                     : DraftSource.Object(thing.Name, thing.What, held.Content, held.View));
             }
 
@@ -194,23 +199,30 @@ namespace OutlookAI.Core.AddIn
 
             /// <summary>Its place among those that Claude gets.</summary>
             internal int Order;
+
+            /// <summary>Of a picture that the mail only links to: what is said of it when Word did not get it; else empty.</summary>
+            internal string WhyMissing = "";
         }
 
         /// <summary>What was read of a thing or a file; no content when it could not be read.</summary>
         private sealed class Held
         {
-            internal Held(ContentSource? content, PictureView view)
+            internal Held(ContentSource? content, PictureView view, string why = "")
             {
                 Content = content;
                 View = view;
+                Why = why;
             }
 
-            internal static Held Nothing()
+            internal static Held Nothing(string why = DraftFileReader.Unreadable)
             {
-                return new Held(null, PictureView.Whole);
+                return new Held(null, PictureView.Whole, why);
             }
 
             internal ContentSource? Content { get; }
+
+            /// <summary>Why there is no content.</summary>
+            internal string Why { get; }
 
             internal PictureView View { get; }
 
@@ -330,6 +342,13 @@ namespace OutlookAI.Core.AddIn
                     End = (int)((dynamic)range).End,
                     Area = width * height,
                 };
+
+                // While Word fetches a linked picture it shows a grey sign in its place, and the picture then has the numbers
+                // that the sign had. Only the scale changes, because the sign has other sizes of its own (measured 2026-12-30),
+                // and one that floats does not tell its scale.
+                bool linked = type == (floating ? LinkedFloating : LinkedInText);
+                if (linked)
+                    thing.WhyMissing = WhyMissing(shape!);
                 string size = " " + Number(type) + (floating ? " floating " : " ")
                     + width.ToString("R", CultureInfo.InvariantCulture) + "x" + height.ToString("R", CultureInfo.InvariantCulture);
                 try
@@ -337,6 +356,10 @@ namespace OutlookAI.Core.AddIn
                     // Two Office objects may have the same numbers, so of what is no picture the place counts too.
                     thing.Key = "shape " + Number((int)look.AnchorID) + " " + Number((int)look.EditID) + size + (thing.IsPicture ? "" : " " + Number(index));
                     thing.IsKnownByItsKey = thing.IsPicture;
+                    if (linked && floating)
+                        thing.IsKnownByItsKey = false;
+                    else if (linked)
+                        thing.Key += " scale " + ((float)look.ScaleWidth).ToString("R", CultureInfo.InvariantCulture) + "x" + ((float)look.ScaleHeight).ToString("R", CultureInfo.InvariantCulture);
                 }
                 catch (Exception ex) when (ComObjects.IsCallFailure(ex))
                 {
@@ -353,6 +376,29 @@ namespace OutlookAI.Core.AddIn
             {
                 ComObjects.Release(range);
                 ComObjects.Release(shape);
+            }
+        }
+
+        /// <summary>
+        /// What is said of a linked picture that Word did not get: one on the web, or in a file that is not there, or in the
+        /// mail that was answered and no longer in it.
+        /// </summary>
+        private static string WhyMissing(object shape)
+        {
+            object? link = null;
+            try
+            {
+                link = ((dynamic)shape).LinkFormat;
+                string address = link == null ? "" : (string?)((dynamic)link).SourceFullName ?? "";
+                return address.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? DraftFileReader.OnTheWeb : DraftFileReader.Unreadable;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return DraftFileReader.Unreadable;
+            }
+            finally
+            {
+                ComObjects.Release(link);
             }
         }
 
@@ -534,6 +580,8 @@ namespace OutlookAI.Core.AddIn
             {
                 (int from, int to) = thing.Index > 0 ? (thing.Start, thing.End) : ParagraphsOf(document, thing.Start, thing.Start);
                 byte[] drawing = AskWord(document, from, to, range => (byte[])((dynamic)range).EnhMetaFileBits);
+                if (thing.WhyMissing.Length > 0 && WordDrawing.IsSignForAMissingPicture(drawing))
+                    return Held.Nothing(thing.WhyMissing);
                 ContentSource content = ContentSource.Of(drawing);
                 PictureView view = PictureView.Drawn(drawing);
                 if (thing.IsPicture)

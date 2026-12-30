@@ -253,15 +253,18 @@ published under the MIT License and stay under it.
   the size. The pictures of your own signature and 1x1 tracking pictures stay out. A picture on the
   web that Outlook did not download goes by name, and none is fetched for Claude: in a reply or a
   forward Outlook itself puts a white picture in its place, with "Image removed by sender", and
-  reading such a draft asked nothing of the web (counted on a test guest, 2026-12-29). Each picture is
-  drawn anew on your PC first, in memory and at most 1,568 pixels wide or high, so what you cropped
-  away, where a photo was taken and with which camera never leave it. The pane says what goes along -
-  "3 pictures and offerte.pdf go to Claude" - and names what went by name only, with the reason.
-  OutlookAI sets no limit of its own, but Claude Code leaves out what goes over 24 MiB of base64,
-  about 18 MB of pictures and PDFs, without a word (measured on 2.1.358), so the largest stay out
-  and are named. An attachment you add or take out while Claude works counts as a change, like typed
-  words. "Give Claude the pictures and attachments of your draft" on the Claude Code tab of OutlookAI
-  Settings turns it off; README says what leaves your PC and to whom.
+  reading such a draft asked nothing of the web (counted on a test guest, 2026-12-29). Where Outlook is
+  set to show web pictures and cannot get one, because it is gone or the PC is offline, Word draws a
+  frame with a red cross and "The linked image cannot be displayed" in its place. Claude gets that by
+  name too, as it does a picture that the quoted mail has lost (Office LTSC 2021 and 2024, 2026-12-30).
+  Each picture is drawn anew on your PC first, in memory and at most 1,568 pixels wide or high, so
+  what you cropped away, where a photo was taken and with which camera never leave it. The pane says
+  what goes along - "3 pictures and offerte.pdf go to Claude" - and names what went by name only,
+  with the reason. OutlookAI sets no limit of its own, but Claude Code leaves out what goes over 24
+  MiB of base64, about 18 MB of pictures and PDFs, without a word (measured on 2.1.358), so the
+  largest stay out and are named. An attachment you add or take out while Claude works counts as a
+  change, like typed words. "Give Claude the pictures and attachments of your draft" on the Claude
+  Code tab of OutlookAI Settings turns it off; README says what leaves your PC and to whom.
 
 - ✨ **You can go on typing in a draft while Claude works on it.**
   The maintainer's answer to question 264, 2026-12-28: "once the ai returns, can we give it the new
@@ -884,7 +887,12 @@ published under the MIT License and stay under it.
   closed, because Windows allows a program 10,000 window objects of each kind. A draft with the pane
   leaves about 2.2 of the one kind and 0.3 of the other; without the add-in Outlook gives them all
   back. At that rate one run of Outlook reaches the limit after some 4,400 drafts, so that stays as it
-  is too. Runbook section 4.18 has the numbers, the runs and what else could be done.
+  is too. Memory was measured on 2026-12-30, because Windows had reported Outlook's in six live runs
+  that put Office objects and charts into drafts. One Outlook took 240 changes, by `update_draft`, by
+  hand and by the pane, of a draft with text alone and of one with an Office object, a chart, pictures
+  and a text box. It levels off, the objects take no more than text alone, and a minute after the last
+  change Outlook held 176 MB against 198 before the first. Runbook section 4.18 has the numbers, the
+  runs and what else could be done.
 
 - ✅ **A live measurement shows where Outlook opens the windows of OutlookAI's drafts.**
   `T2/LiveWindowPlaceMeasurementTests` drives a mail server over stdio through the calls an agent
