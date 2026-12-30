@@ -990,7 +990,8 @@ mail is found, the index and the new-mail check. Written twice, a mail would com
   matches in one of the two only waits for the index.
 
 A mail and its attachment are two hits (`isAttachmentHit`) and take two places of `top`. The index can hold one
-attachment twice, which is one hit (`AttachmentRows`).
+attachment twice, which is one hit (`AttachmentRows`): when Exchange takes a sent mail, Outlook can make the
+attachment anew under another id, with 24 bytes more, and the old row stays (measured 2026-12-30).
 
 ### The statement to the index
 

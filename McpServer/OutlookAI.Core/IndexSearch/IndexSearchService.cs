@@ -358,8 +358,7 @@ namespace OutlookAI.Core.IndexSearch
                 }
             }
 
-            candidates = AttachmentRows.OneEach(
-                candidates, hit => hit.StorePrefix == null || FindItem(hit.StorePrefix, hit.ParentItemUrl!, commandTimeoutSeconds) != null);
+            candidates = AttachmentRows.OneEach(candidates);
 
             // Unrankable rows go last HERE, before the trim, because the trim is the second
             // place they could displace mail: taking the provider's first Top admitted rows
