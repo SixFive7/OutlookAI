@@ -322,7 +322,8 @@ None of it asked him for a choice, and each can be taken back.
 - **A slow call that is asked again gets the running call's result only when no other call came in after the first one.** Otherwise it runs anew.
   BrowserAI follows the same rule, and the text both programs share did not change.
 - **Outlook settings that an older OutlookAI locked: whatever question 293 brings, unlocking them is tried in a second Outlook profile on the Exchange
-  machine**, with the test account alone in it, so that the real mailbox there keeps its settings.
+  machine**, with the test account alone in it, so that the real mailbox there keeps its settings. That was done the same morning and it works: Outlook
+  kept all mail and all shared folders after its restart. The test account holds only two mails old enough to show a loss.
 - **"Keep shared mailboxes fully cached" stays, and so does the advice to turn it on.** On the Exchange machine Outlook lacked four folders of a shared
   mailbox that its server had, and that setting was under suspicion. Outlook then made its copy of the mailbox anew seven times, five times without the
   setting and twice with it, and every folder was there each time. A new copy also brought the four back. Why a newly made Outlook profile lacked them
@@ -331,6 +332,8 @@ None of it asked him for a choice, and each can be taken back.
   (Q185, Q190).
 - **On the test machines nothing was loosened to win time.** A live run keeps its limit of 120 minutes. A run does not wait for memory that Windows
   has promised to other programs: a build failed on that once, and ran again.
+- **The install files of Office LTSC 2024 were fetched from Microsoft once more and kept beside the other media of the test machines**, on disk E:. A
+  test machine was built from nothing by the documents alone, and that showed they were nowhere on this PC, though the documents said they were.
 
 ### 2026-12-29 - what the look at his own mailboxes showed (question 276), and what six fresh readers of the new code led to
 
