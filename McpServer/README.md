@@ -368,8 +368,11 @@ nothing is saved and the call is refused.
   and which below it; without them the text goes above the first. `DraftObjectScan` finds the objects, and
   `DraftWritePlan` lays the text between them.
 - **Ask the document for floating drawings, never a range** (`DraftObjectScan.EachFloating`). In a draft that is
-  opened unseen a range's own list, `ShapeRange`, is empty, and an update that went by it lost them all (Office
-  LTSC 2021 and 2024, 2026-12-29).
+  opened unseen a range's own list, `ShapeRange`, is empty, and an update that went by it lost them all. Word does
+  not say there what a drawing is either: such a one counts as a drawing (both on Office LTSC 2024, 2026-12-29).
+- **A floating drawing goes by its size as well as its number** (`ObjectTokens.IndexOf`). Word gives those of one
+  paragraph another order when it saves them, and in the draft's window it does say that one is a picture. So the
+  marker of one answer can have another number or word when the next call reads the draft.
 - **Between two tables that touch, Word has a hidden paragraph or none.** Text put there would be hidden with it,
   or land in a cell: `ComposeDocument.PutText` shows it, and `MakeRoomForText` makes the paragraph.
 - **Such an object leaves in two ways only.** `remove_objects` names it, or it is a table that an earlier

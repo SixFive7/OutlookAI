@@ -48,6 +48,22 @@ public sealed class OwnInputTests
         Assert.Null(_own.LastOfAPerson(200_000));
     }
 
+    /// <summary>
+    /// The sending is timed by the clock Windows times the input by. .NET's own was up to 16 ms ahead of it, so what the run sent
+    /// counted as a person's, and a live run stood aside for somebody who was not there (2026-12-30).
+    /// </summary>
+    [Fact]
+    public void TheClock_IsTheOneWindowsTimesTheInputBy()
+    {
+        for (int i = 0; i < 200_000; i++)
+        {
+            int before = TestWin32.GetTickCount();
+            int now = OwnInput.Clock();
+            int after = TestWin32.GetTickCount();
+            Assert.True(now - before >= 0 && after - now >= 0, $"{now} is not between {before} and {after}");
+        }
+    }
+
     /// <summary>The tick is a number of 32 bits that starts again below zero after 24.9 days.</summary>
     [Fact]
     public void TheClockThatStartsAgain_ChangesNothing()

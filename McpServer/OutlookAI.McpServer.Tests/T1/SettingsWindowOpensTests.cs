@@ -9,8 +9,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// Framework process (<c>OutlookAI.AuditLogStress</c>, mode settings-window). On 2026-12-28 one line that stood two lines too
 /// early kept the window away in every Outlook, and no test saw it, because the tests on the window read its source.
 /// Windows then loads its drawing style anew, as for another scale of the screen, and the window is told to paint itself again.
-/// The mouse wheel then changes no list, because every list stores its choice at once, and what is typed is kept when Outlook
-/// closes the window.
+/// The mouse wheel then changes no list, because every list stores its choice at once; over a list, and over a box
+/// with nothing to scroll, it scrolls the page. What is typed is kept when Outlook closes the window.
 /// </summary>
 public sealed class SettingsWindowOpensTests
 {
@@ -46,6 +46,9 @@ public sealed class SettingsWindowOpensTests
         string[] lists = lines.Where(l => l.StartsWith("list: ", StringComparison.Ordinal)).ToArray();
         Assert.Equal(new[] { "OfflinePeriod", "DownloadSharedFolders", "CacheOthersMail", "DisableSyncSliderForSharedMailbox", "Model" }, lists.Select(l => l.Split(',')[0].Replace("list: cmb", "", StringComparison.Ordinal).Replace("CachedMode", "", StringComparison.Ordinal)));
         Assert.All(lists, l => Assert.EndsWith(", the wheel left it and scrolled the page, the arrow key changed it", l, StringComparison.Ordinal));
+        string[] boxes = lines.Where(l => l.StartsWith("box: ", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(new[] { "Preamble", "ReplyRules", "SignatureRule", "SignatureSelection" }, boxes.Select(l => l.Split(',')[0].Replace("box: txtSection", "", StringComparison.Ordinal)));
+        Assert.All(boxes, l => Assert.EndsWith(", 200 lines: itself, one line: the page", l, StringComparison.Ordinal));
         Assert.Contains("typed and closed: kept", lines);
         Assert.DoesNotContain(lines, l => l.StartsWith("written to the debugger: ", StringComparison.Ordinal));
         Assert.Equal("closed: yes", lines[^1]);

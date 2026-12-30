@@ -438,8 +438,46 @@ public sealed class LiveDraftEditTests
                 return;
             }
 
+            // Both hang on the one line of the new body now, and Word stores the drawings of one line in an order of its own.
+            string size = Regex.Match(plain.ObjectsKept[0], @"\d+x\d+").Value;
             UpdateDraftOutcome second = Update(ref id, "a new body and one of them named", text: "Newer body", remove: new[] { plain.ObjectsKept[0] });
-            Check(second.ObjectsRemoved?.Count == 1 && Kept(second, "[[drawing:"), "the one named goes from the saved mail and the other stays");
+            Check(
+                second.ObjectsRemoved?.Count == 1 && second.ObjectsRemoved[0].Contains(size, StringComparison.Ordinal)
+                    && Kept(second, "[[drawing:") && !second.ObjectsKept![0].Contains(size, StringComparison.Ordinal),
+                "the one named goes from the saved mail and the other stays");
+        });
+    }
+
+    /// <summary>
+    /// A picture that floats: an update of the saved draft cannot tell that it is one, an update in the draft's open window can.
+    /// The name that the first gives it is the name the second takes it out by.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
+    public void AFloatingPicture_GoesByTheNameItHadUnseen_AlsoInItsWindow()
+    {
+        using TestSignature signature = TestSignature.Create(Marker);
+        string picture = signature.PicturePath;
+        WithDraft("floating-picture", "none", "<p>Line one</p><p>Line two</p>", draft =>
+        {
+            In(
+                draft,
+                document =>
+                {
+                    OpenDraftDocument.Insert(document, 2, "floating", (shapes, at) => shapes.AddPicture(picture, false, true, 10, 10, 60, 30, at));
+                    Say("before: " + OpenDraftDocument.Whole(document) + " read as " + OpenDraftDocument.Escaped(ComposeDocument.ReadDraftText(document)));
+                },
+                saveAndClose: true);
+
+            string id = draft.EntryId;
+            UpdateDraftOutcome unseen = Update(ref id, "a plain body", text: "New body");
+            Check(unseen.ObjectsKept?.Count == 1, "the picture stays");
+            DraftOutcome opened = new() { EntryId = Service.OpenInOutlook(id).EntryId };
+            In(opened, document => Say("in its window: " + OpenDraftDocument.Whole(document) + " read as " + OpenDraftDocument.Escaped(ComposeDocument.ReadDraftText(document))));
+            UpdateDraftOutcome seen = Update(ref id, "its name, in the open window", text: "Newer body", remove: unseen.ObjectsKept?.ToArray());
+            Check(seen.Displayed && seen.ObjectsRemoved?.Count == 1 && seen.ObjectsKept == null, "the name takes it out in the window");
+            LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, id, Marker);
         });
     }
 

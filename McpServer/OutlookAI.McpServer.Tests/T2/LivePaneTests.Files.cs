@@ -470,6 +470,9 @@ public sealed partial class LivePaneTests
 
     private static void StopTheRequest(IntPtr window)
     {
+        // Within a double click of the press that began it, the pane takes a press on Stop for that one's second click. A draft
+        // whose files went before is with Claude Code sooner than that (OutlookAI-Indexed, 2026-12-30: 0.5 s).
+        Thread.Sleep(1000);
         PaneControls.Click(WaitForWindow("the pane's Stop button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Stop")));
         _ = WaitFor<string>("the pane's word that it stopped", () => PaneControls.ReadStatus(window), st => st.Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal));
     }
