@@ -1802,7 +1802,7 @@ restores**, on every member of a pool under the same name:
 | `OutlookAI-Build`, `-Build2`, `-Build3` | `CP-04-SDK11-TEST-READY-UTC` | `buildVm.runnerBaseCheckpoint` |
 | `OutlookAI-Indexed`, `-Indexed3` | `CP-24C-FROZEN-CLOCK` | `frozenClocks` |
 | `OutlookAI-Unindexed`, `-Unindexed3` | `CP-18B-FROZEN-CLOCK` | `frozenClocks` |
-| `OutlookAI-Exchange` | `CP-11-OFFICE-REARMED-2` | `exchangeVm.checkpoints`, the last one |
+| `OutlookAI-Exchange` | `CP-12-WINDOWS-UPDATED` | `exchangeVm.checkpoints`, the last one |
 
 They were taken with the VM running or saved, because such a checkpoint resumes in seconds. The older ones on
 `OutlookAI-Build`, on the two Outlook sources and on `OutlookAI-Exchange` are the points to build on from:
@@ -4127,8 +4127,8 @@ other way (220 (c)). Under a lease, local times (UTC+1):
 2. 13:36:52: `OSPPREARM.EXE`, no argument, elevated: exit 0, "Microsoft Office rearm successful." Read
    again: `LicenseStatus` 2, 43,200 minutes - 30 days, to about 13:37 on 2027-01-14 - and **one re-arm
    left** of each count.
-3. 13:38:03: checkpoint `CP-11-OFFICE-REARMED-2`, taken running, a child of `CP-10-SDK11`: the newest,
-   and the one a run that names a checkpoint restores. No restart: Office was in its grace throughout,
+3. 13:38:03: checkpoint `CP-11-OFFICE-REARMED-2`, taken running, a child of `CP-10-SDK11`: the newest until
+   2026-12-30 (section 4.23). No restart: Office was in its grace throughout,
    and a run from the checkpoint restarts Windows and sets both .ost files aside anyway. **Never restore
    `CP-10-SDK11` or older again**: its licence store holds the grace that runs out on 2026-12-18.
 
@@ -7661,7 +7661,36 @@ it, remove those three values and take the three lines that set them out of the 
 (`Get-VMNetworkAdapter -VMName OutlookAI-*`, 2026-12-30: one of nine), and Windows Update has nothing to install from
 without a network.
 
-**The moment of 2026-12-30.** Under way as this is written.
+**The moment of 2026-12-30**, `20261230-082138-exchange-4316b04533ab`, from `CP-11-OFFICE-REARMED-2` (57 minutes in all, the
+updates 42 of them):
+
+| Round | What went in | Windows after it |
+| --- | --- | --- |
+| 1 | the .NET update KB5127690, the November update KB5132061, the malware removal tool KB890830, the Windows Security platform KB5007651, Defender's signatures | 26200.9974 |
+| 2 | the .NET update KB5137282, the December update KB5143579, Defender's signatures | 26200.10251 |
+| 3 | nothing left; 26H2 was not offered | 26200.10251 |
+
+The restart after round 1 took 5 minutes. Afterwards Outlook started not elevated and without the activation wizard, both
+accounts were signed in as before, every indexed mailbox had its one root, and the licence read as before: the grace to
+2027-01-14, one re-arm left. No sign-in and no re-arm was used. Of the 32 tests that write nothing 31 were green, the
+search tests among them. The red one, `LiveMailServiceTests.Thread_IndexPath_AndComFallback`, asked for one conversation a
+moment after the index was made anew and got it from Outlook alone, where it wants the index's answer beside it; it now asks
+for the next one 20 seconds later. The runner takes a checkpoint of a green run alone, so `CP-12-WINDOWS-UPDATED` was taken
+by hand from the state the run rested on: 2026-12-30T08:19:54Z, saved, Outlook closed, the updates paused, the test account's
+period its own one year. `CP-11-OFFICE-REARMED-2` stays as it was.
+
+**The first whole tier from that checkpoint**, `20261230-092017-exchange-b1e5a59515c9`, took 68 minutes, 55 of them tests. By
+the event log none of Windows' own updates began and Windows did not restart; one update of the Store's went in. 207 of 213
+were green, no artifact was left, and the mail of the run that was cut off was swept with it. The six red ones:
+
+- Four met a search or a conversation that was held back once, for mail on the server that is not on this PC yet: a draft
+  or a folder that a test had just deleted here was still on the server. The answer says that the same call goes through, and
+  the tests took it for final. They send the call again now (`T2/LiveSearches.cs`).
+- `LiveDeliveryReportTests` handed its reports to the mail server that only the test guests have. Here it reads the report
+  made on this PC alone, and says so.
+- `LiveFolderNameEncodingTests` moved a mail out of a folder, and Outlook answered with an error of its own, `0x80040119`
+  (MAPI_E_EXTENDED_ERROR). 120 more of those moves on the same machine went well (`20261230-103622-exchange-547ea178bc0b`), so
+  why is not known; the test now says where the mail is after a move that failed.
 
 **The test account keeps all its mail while tests run.** The same run showed a second thing: a search refuses a mailbox
 of which Outlook keeps only part on the PC, and the test account's "Download email for the past" is one year. About twenty
