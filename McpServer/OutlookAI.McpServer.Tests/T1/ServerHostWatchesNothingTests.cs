@@ -1,14 +1,19 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Console;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The server's host watches no file, and its content root is its own folder - never the
-/// directory it was started in.
+/// The server's host has none of the generic host's defaults: it reads and watches no settings file, takes no setting
+/// from the environment, writes to no event log, and its content root is its own folder - never the directory it was
+/// started in.
 /// <para>
 /// Every Claude Code session starts its own server with the working directory set to the
 /// session's project folder. <c>Host.CreateApplicationBuilder(args)</c> made that folder the
@@ -30,7 +35,7 @@ public sealed class ServerHostWatchesNothingTests
     [Fact]
     public void TheContentRoot_IsTheServersOwnFolder_NotTheWorkingDirectory()
     {
-        HostApplicationBuilder builder = BuildIn(out string workingDirectory, _ => ServerHost.CreateBuilder([]));
+        HostApplicationBuilder builder = BuildIn(out string workingDirectory, ServerHost.CreateBuilder);
 
         Assert.NotEqual(Normalize(AppContext.BaseDirectory), Normalize(workingDirectory), StringComparer.OrdinalIgnoreCase);
         Assert.Equal(Normalize(AppContext.BaseDirectory), Normalize(builder.Environment.ContentRootPath), ignoreCase: true);
@@ -39,41 +44,37 @@ public sealed class ServerHostWatchesNothingTests
     }
 
     [Fact]
-    public void TheContentRoot_CannotBePointedAtTheWorkingDirectory()
+    public void NoSettingComesFromAFileOrTheEnvironment()
     {
-        // The same precedence covers DOTNET_CONTENTROOT; the command line is the source a test
-        // can set without changing the environment of every test after it.
-        HostApplicationBuilder builder = BuildIn(out _, dir => ServerHost.CreateBuilder(["--contentRoot", dir]));
+        using IHost host = BuildIn(out _, ServerHost.CreateBuilder).Build();
 
-        Assert.Equal(Normalize(AppContext.BaseDirectory), Normalize(builder.Environment.ContentRootPath), ignoreCase: true);
+        Assert.All(ProvidersOf(host), p => Assert.IsType<MemoryConfigurationProvider>(p));
+    }
+
+    /// <summary>What goes wrong in the server is on stderr, which is where an AI app keeps it, and nowhere else.</summary>
+    [Fact]
+    public void ItsLogIsStderrAlone()
+    {
+        using IHost host = BuildIn(out _, ServerHost.CreateBuilder).Build();
+
+        Assert.IsType<ConsoleLoggerProvider>(Assert.Single(host.Services.GetServices<ILoggerProvider>()));
+        Assert.Equal(LogLevel.Trace, host.Services.GetRequiredService<IOptions<ConsoleLoggerOptions>>().Value.LogToStandardErrorThreshold);
+        Assert.True(host.Services.GetRequiredService<ILogger<ServerHostWatchesNothingTests>>().IsEnabled(LogLevel.Information));
     }
 
     [Fact]
-    public void NoConfigurationFile_IsWatched()
-    {
-        using IHost host = BuildIn(out _, _ => ServerHost.CreateBuilder([])).Build();
-        FileConfigurationProvider[] files = FileProvidersOf(host);
-
-        // The defaults still read appsettings.json and appsettings.Production.json, optionally, from
-        // the content root. Present, so the check below is about the real sources; none watched.
-        Assert.Contains(files, f => f.Source.Path == "appsettings.json");
-        Assert.All(files, f => Assert.False(
-            f.Source.ReloadOnChange,
-            $"'{f.Source.Path}' reloads on change - which starts a recursive FileSystemWatcher over the whole content root"));
-    }
-
-    [Fact]
-    public void TheStockBuilder_FailsBothChecks_SoTheyCanCatchARevert()
+    public void TheStockBuilder_FailsEveryCheck_SoTheyCanCatchARevert()
     {
         // Host.CreateApplicationBuilder(args) is what Program called before 2026-10-04. If this ever
-        // passes the checks above, they no longer tell the fixed host from the broken one.
-        using IHost stock = BuildIn(out string workingDirectory, _ => Host.CreateApplicationBuilder(Array.Empty<string>())).Build();
+        // passes the checks above, they no longer tell the server's host from that one.
+        using IHost stock = BuildIn(out string workingDirectory, () => Host.CreateApplicationBuilder(Array.Empty<string>())).Build();
 
         Assert.Equal(Normalize(workingDirectory), Normalize(stock.Services.GetRequiredService<IHostEnvironment>().ContentRootPath), ignoreCase: true);
-        Assert.Contains(FileProvidersOf(stock), f => f.Source.ReloadOnChange);
+        Assert.Contains(ProvidersOf(stock).OfType<FileConfigurationProvider>(), f => f.Source.ReloadOnChange);
+        Assert.True(stock.Services.GetServices<ILoggerProvider>().Count() > 1);
     }
 
-    private static T BuildIn<T>(out string workingDirectory, Func<string, T> build)
+    private static T BuildIn<T>(out string workingDirectory, Func<T> build)
     {
         string scratch = Path.Combine(Path.GetTempPath(), "OutlookAI-ServerHostTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(scratch);
@@ -82,7 +83,7 @@ public sealed class ServerHostWatchesNothingTests
         {
             Environment.CurrentDirectory = scratch;
             workingDirectory = scratch;
-            return build(scratch);
+            return build();
         }
         finally
         {
@@ -94,10 +95,8 @@ public sealed class ServerHostWatchesNothingTests
         }
     }
 
-    private static FileConfigurationProvider[] FileProvidersOf(IHost host) =>
-        ((IConfigurationRoot)host.Services.GetRequiredService<IConfiguration>()).Providers
-            .OfType<FileConfigurationProvider>()
-            .ToArray();
+    private static IEnumerable<IConfigurationProvider> ProvidersOf(IHost host) =>
+        ((IConfigurationRoot)host.Services.GetRequiredService<IConfiguration>()).Providers;
 
     private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 }

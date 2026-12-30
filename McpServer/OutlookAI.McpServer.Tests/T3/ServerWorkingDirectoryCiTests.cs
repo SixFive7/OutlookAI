@@ -15,7 +15,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// folder a walk of the whole renamed tree (<see cref="ServerHost"/>). On the build VM on
 /// 2026-10-04 this test's activity cost the unfixed server 2.281 CPU-seconds - churn 0.813, tree
 /// 0.375, renames 1.094 - and the fixed one 0.000 in every phase, which is nothing Windows can
-/// measure. <c>T1.ServerHostWatchesNothingTests</c> pins the two settings that fixed it; this holds
+/// measure. <c>T1.ServerHostWatchesNothingTests</c> pins what fixed it; this holds
 /// the exe that ships to the effect, from the outside.
 /// </para>
 /// <para>

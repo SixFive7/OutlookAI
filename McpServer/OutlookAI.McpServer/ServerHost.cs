@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -6,67 +5,36 @@ using Microsoft.Extensions.Logging;
 namespace OutlookAI.McpServer;
 
 /// <summary>
-/// The server's generic host, built so that nothing in it watches a file.
+/// The server's generic host, built without the generic host's own defaults: no settings file, no setting from the
+/// environment or the command line, no Windows event log. The server uses none of them, and they cost it twice.
 /// <para>
-/// <c>Host.CreateApplicationBuilder(args)</c> makes the CURRENT DIRECTORY the content root and
-/// reads <c>appsettings.json</c> and <c>appsettings.{environment}.json</c> from it with
-/// reload-on-change on - and watching those two files costs one recursive
-/// <see cref="FileSystemWatcher"/> over the whole content root. Every Claude Code session starts
-/// this server with the current directory set to the session's project folder, so every file
-/// created, changed or deleted anywhere in a project cost each server a <c>FileInfo.Exists</c>,
-/// and every renamed directory a walk of the whole renamed tree. Measured on the maintainer's
-/// machine on 2026-10-04, against 3.1.0.325: up to 0.9 of a core per server, about 95% of it
-/// kernel time, 3,000 to 4,900 CPU-seconds per copy, and 2.39 cores across all of them in two
-/// minutes while he saw lag. No configuration file ships with the server and it reads none, so
-/// the watcher bought nothing.
+/// <b>They watched the project folder.</b> <c>Host.CreateApplicationBuilder(args)</c> reads
+/// <c>appsettings.json</c> from the current directory and watches that directory, with all below it, for changes to the
+/// file. Every Claude Code session starts this server in the session's project folder, so every file created, changed or
+/// deleted anywhere in a project cost each server a check, and every renamed directory a walk of the whole renamed tree.
+/// Measured on the maintainer's machine on 2026-10-04, against 3.1.0.325: up to 0.9 of a core per server, and 2.39 cores
+/// across all of them in two minutes while he saw lag.
 /// </para>
 /// <para>
-/// Two settings, either of which ends that, and both because each covers a case the other does
-/// not:
+/// <b>They made the first start slower.</b> They are program files more, which the server loads one after the other, and
+/// after an update or a restart of Windows the virus scanner reads each one while the server waits. Measured on a test
+/// machine on 2026-12-29 (<c>Docs/live-tier-on-the-vm.md</c> 4.19): without them the first start after an update took 5.0
+/// to 5.3 s instead of 6.0 to 12.0, the first one after a restart of Windows with every processor busy twice over 8.8 to
+/// 14.4 s instead of 19.2 to 26.4, and any later one 0.5 s instead of 0.7 to 1.1.
 /// </para>
-/// <list type="bullet">
-/// <item><description>
-/// <c>ContentRootPath</c> is the server's own folder, <see cref="AppContext.BaseDirectory"/>,
-/// whatever directory it is started in. A builder setting outranks every other source -
-/// <c>DOTNET_CONTENTROOT</c> and <c>--contentRoot</c> included - so nothing in the environment can
-/// point the content root back at a project folder, and the server no longer reads a project's
-/// own <c>appsettings.json</c> as if it were its configuration.
-/// </description></item>
-/// <item><description>
-/// <c>hostBuilder:reloadConfigOnChange</c> is false, so no configuration file is watched and
-/// no watcher is created at all. It has to be in the configuration the builder starts with: the
-/// builder adds the JSON files, and starts their watcher, inside its own constructor. It is the
-/// lowest-priority source, so <c>DOTNET_hostBuilder__reloadConfigOnChange=true</c> still turns
-/// reloading back on - and the watcher it brings then watches the install folder, which nothing
-/// writes to while the server runs.
-/// </description></item>
-/// </list>
 /// <para>
-/// <c>T1.ServerHostWatchesNothingTests</c> builds the host through this method and pins both;
+/// Without them the content root is the server's own folder, whatever directory it is started in.
+/// <c>T1.ServerHostWatchesNothingTests</c> builds the host through this method and pins all of it;
 /// <c>T3.ServerWorkingDirectoryCiTests</c> starts the shipped exe in a scratch folder and holds
 /// its CPU time to a burst of file activity there.
 /// </para>
 /// </summary>
 internal static class ServerHost
 {
-    /// <summary>The key the generic host reads to decide whether its configuration files reload on change.</summary>
-    internal const string ReloadConfigOnChangeKey = "hostBuilder:reloadConfigOnChange";
-
     /// <summary>Everything <c>Program</c> runs, short of running it.</summary>
-    internal static HostApplicationBuilder CreateBuilder(string[] args)
+    internal static HostApplicationBuilder CreateBuilder()
     {
-        var startingConfiguration = new ConfigurationManager();
-        startingConfiguration.AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            [ReloadConfigOnChangeKey] = "false",
-        });
-
-        HostApplicationBuilder builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
-        {
-            Args = args,
-            Configuration = startingConfiguration,
-            ContentRootPath = AppContext.BaseDirectory,
-        });
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(settings: null);
 
         // stdout carries the MCP JSON-RPC stream; ALL logging must go to stderr.
         builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);

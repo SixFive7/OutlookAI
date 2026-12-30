@@ -2015,6 +2015,25 @@ published under the MIT License and stay under it.
 
 ### Changed
 
+- ⚡ **A chat opened right after an update has its mail tools at once.**
+  The first start of the mail server after an update took 6 to 12 seconds on a test machine, and 16 to
+  33 with every processor busy: Windows' virus scanner reads each new file while the server waits for
+  it. Claude Code waits 30 seconds for a server, and a chat whose server comes later has no mail tools
+  until you open another one. Setup now starts the server once itself, while it registers it in the AI
+  apps. That start answers nobody, opens neither Outlook nor your mail, and ends by itself. The first
+  chat then had its server within 2 seconds, busy or not. Setup can take up to 15 seconds longer for
+  it, and its log says how long the start took. If it fails, setup goes on. The silent update does the
+  same.
+
+- ⚡ **The mail server starts quicker, above all the first time after a restart of Windows.**
+  .NET gives a server settings files, watchers and a line to Windows' event log that OutlookAI never
+  used, and each is a file more to read at the start. Without them the first start after a restart of
+  Windows took 9 to 14 seconds on a test machine with every processor busy, where it took 19 to 26,
+  and any later start half a second. On a PC that is busier still it can take longer than the 30
+  seconds Claude Code waits. Errors of the server go where they went, to the AI app that started it,
+  but no longer to Windows' event log as well. Compiling the server ahead was tried too and left out:
+  it saved no processor time.
+
 - 🔧 **The Settings button has a gear, and OutlookAI Settings has an icon of its own.**
   The Settings button on Outlook's Home tab showed the picture of the AI Assistant button. It now
   shows a window with a gear, `ComAddInsDialog` from Office's own set. The window had the icon that
