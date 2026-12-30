@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -103,9 +102,7 @@ namespace OutlookAI.Core.AddIn
             List<int> named = new List<int>();
             foreach (Match match in ObjectTokens.Any.Matches(text.ToString()))
             {
-                int index = int.TryParse(match.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int number)
-                    ? IndexOf(objects, number, match.Groups["kind"].Value)
-                    : -1;
+                int index = ObjectTokens.IndexOf(objects, match);
                 if (index < 0 || named.Contains(index))
                 {
                     unknown.Add(match.Value);
@@ -183,19 +180,6 @@ namespace OutlookAI.Core.AddIn
                 Enumerable.Range(0, objects.Count)
                     .Where(i => (i == 0 && lacksRoomAbove) || (named.Contains(i) && !anchors.Contains(i))).Select(i => objects[i].Number).ToList(),
                 unknown);
-        }
-
-        private static int IndexOf(IReadOnlyList<DraftObject> objects, int number, string word)
-        {
-            for (int i = 0; i < objects.Count; i++)
-            {
-                if (objects[i].Number == number)
-                {
-                    return ObjectTokens.WordFor(objects[i].Kind) == word ? i : -1;
-                }
-            }
-
-            return -1;
         }
 
         /// <summary>One stretch's text with its marks: an object the text did not place gets a paragraph of its own.</summary>

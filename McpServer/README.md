@@ -368,8 +368,11 @@ nothing is saved and the call is refused.
   and which below it; without them the text goes above the first. `DraftObjectScan` finds the objects, and
   `DraftWritePlan` lays the text between them.
 - **Ask the document for floating drawings, never a range** (`DraftObjectScan.EachFloating`). In a draft that is
-  opened unseen a range's own list, `ShapeRange`, is empty, and an update that went by it lost them all (Office
-  LTSC 2021 and 2024, 2026-12-29).
+  opened unseen a range's own list, `ShapeRange`, is empty, and an update that went by it lost them all. Word does
+  not say there what a drawing is either: such a one counts as a drawing (both on Office LTSC 2024, 2026-12-29).
+- **A floating drawing goes by its size as well as its number** (`ObjectTokens.IndexOf`). Word gives those of one
+  paragraph another order when it saves them, and in the draft's window it does say that one is a picture. So the
+  marker of one answer can have another number or word when the next call reads the draft.
 - **Between two tables that touch, Word has a hidden paragraph or none.** Text put there would be hidden with it,
   or land in a cell: `ComposeDocument.PutText` shows it, and `MakeRoomForText` makes the paragraph.
 - **Such an object leaves in two ways only.** `remove_objects` names it, or it is a table that an earlier
@@ -808,8 +811,8 @@ same search.
 
 **A folder can be on the server and not in Outlook at all.** Measured 2026-12-29 in a shared mailbox: Outlook
 listed 31 of the server's 39 folders for five hours, and none of `goto_folder` on the folder above, Send/Receive,
-a new start of Outlook, or opening the missing folder by its id put it in the list
-(`Docs/live-tier-on-the-vm.md`, section 4.21). `ServerCounts` counts such a folder as short, and the refusal then
+a new start of Outlook, or opening the missing folder by its id put it in the list. With a new data file it was
+there after 9 seconds (`Docs/live-tier-on-the-vm.md`, section 4.21). `ServerCounts` counts such a folder as short, and the refusal then
 does not say that the user can select the folder, which nobody can: it names Outlook on the web. `find_folder`
 and `list_folders` show only what Outlook lists, and their descriptions say so.
 

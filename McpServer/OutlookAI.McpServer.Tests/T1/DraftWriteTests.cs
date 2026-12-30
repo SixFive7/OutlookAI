@@ -216,18 +216,69 @@ public sealed class DraftWriteTests
         Assert.Equal(0, document.Changes);
     }
 
-    /// <summary>In an unseen document Word has the drawings and does not say where they are before it has laid the text out.</summary>
+    /// <summary>
+    /// In an unseen document Word does not say what a floating drawing is, so a picture that floats is a drawing there. The name
+    /// an update gives it is the name the next one takes it out by.
+    /// </summary>
     [Fact]
     public void AFloatingDrawing_StaysInADraftThatIsOpenedUnseen()
     {
-        FakeWordDocument document = FakeWordDocument.Draft("One|{F}Two|");
-        document.IsLaidOut = false;
+        FakeWordDocument document = FakeWordDocument.Draft("One|{F}Two|{F 320x200}Three|");
+        document.IsUnseen = true;
 
-        (bool inserted, string? error, DraftWriteReport report) = Write(document, "New one\n[[drawing:1]]New two");
+        (bool inserted, string? error, DraftWriteReport report) = Write(document, "New one\n[[drawing:1]]New two\n[[drawing:2]]New three");
 
         Assert.True(inserted, error);
-        Assert.Equal("[[drawing:1 80x40]]", Assert.Single(report.Kept));
-        Assert.Equal("New one\n[[drawing:1 80x40]]New two", ComposeDocument.ReadDraftText(document));
+        Assert.Equal(new[] { "[[drawing:1 80x40]]", "[[drawing:2 320x200]]" }, report.Kept);
+        Assert.Equal("New one\n[[drawing:1 80x40]]New two\n[[drawing:2 320x200]]New three", ComposeDocument.ReadDraftText(document));
+
+        string picture = report.Kept[1];
+        (inserted, error, report) = Write(document, "Newer one\n[[drawing:1]]Newer two", options: Remove(picture));
+
+        Assert.True(inserted, error);
+        Assert.Equal(picture, Assert.Single(report.Removed));
+        Assert.Equal("Newer one\n[[drawing:1 80x40]]Newer two", ComposeDocument.ReadDraftText(document));
+    }
+
+    /// <summary>
+    /// The names of an answer are what the draft held before it was saved. Word gives the drawings of one paragraph another order
+    /// as it saves them, and says in a window what each is, so the next call finds the drawing by its size.
+    /// </summary>
+    [Theory]
+    [InlineData("One|{F 320x200}{F}Two|", true, "[[drawing:1 80x40]]", "[[drawing:2 80x40]]")] // saved in another order
+    [InlineData("One|{F}Two|{F 320x200}Three|", false, "[[drawing:2 320x200]]", "[[picture:2 320x200]]")] // open in a window since
+    [InlineData("One|{F 320x200}{F}Two|", false, "[[drawing:2 320x200]]", "[[picture:1 320x200]]")] // both
+    [InlineData("One|{F 320x200}{F}Two|", true, "[[picture:1 320x200]]", "[[drawing:1 320x200]]")] // the window closed since
+    [InlineData("One|{F 320x200}{F}Two|", true, "[[drawing:3 80x40]]", null)] // no third one: the draft is another since
+    [InlineData("One|{F 320x200}{F}Two|", true, "[[drawing:1 90x40]]", null)] // none of that size
+    [InlineData("One|{F 320x200}{F}{F}Two|", true, "[[drawing:1 80x40]]", null)] // two of that size, and the number is neither's
+    [InlineData("One|{P 320x200}Two|{F}Three|", true, "[[picture:1 80x40]]", null)] // the number is that of a picture in the text
+    public void TheNameOfAFloatingDrawing_StillNamesItInTheSavedDraft(string saved, bool unseen, string name, string? found)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(saved);
+        document.IsUnseen = unseen;
+
+        (bool inserted, string? error, DraftWriteReport report) = Write(document, "New", options: Remove(name));
+
+        Assert.Equal(found != null, inserted);
+        Assert.Equal(found == null ? Array.Empty<string>() : new[] { found }, report.Removed);
+        if (found == null)
+        {
+            Assert.StartsWith("the draft holds no " + name + " to take out. It holds [[", error, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>So does the name in a text, which says what goes above the drawing and what below it.</summary>
+    [Fact]
+    public void ANameInTheText_FindsAFloatingDrawingByItsSize()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("One|{F 320x200}Two|");
+
+        (bool inserted, string? error, DraftWriteReport report) = Write(document, "New one\n[[drawing:1 320x200]]New two");
+
+        Assert.True(inserted, error);
+        Assert.Empty(report.UnknownTokens);
+        Assert.Equal("New one\n[[picture:1 320x200]]New two", ComposeDocument.ReadDraftText(document));
     }
 
     [Fact]

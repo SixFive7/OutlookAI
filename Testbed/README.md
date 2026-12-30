@@ -1521,7 +1521,7 @@ seven `Requires=DelegateStore` tests and the measurement of what Outlook itself 
 write refused in every mailbox. The VM then stands on the second profile, and the next ordinary run
 names `-Checkpoint` to bring the first one back; its sweep takes the eight mails.
 
-**What "Unlock these settings" does in a real Outlook (2026-12-29, runbook §4.23; not run yet).** `-EarlierPolicy` with
+**What "Unlock these settings" does in a real Outlook (2026-12-29, runbook §4.23; it passed on 2026-12-30).** `-EarlierPolicy` with
 `-Checkpoint` makes a second profile, `OutlookAI-Policy`, that holds the test account alone, writes the policy of an earlier
 OutlookAI, and runs `T2/LiveEarlierPolicyRemovalTests`: the button, a restart, Outlook's own Account Settings and the
 folders' counts. The real mailbox is not open in it, every write in a mailbox is refused, and the run stops before it

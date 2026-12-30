@@ -77,6 +77,19 @@ public sealed class PaneAccessTests
         Assert.Matches(@"new Scroller\s*\{[^}]*AutoScroll = true", settings);
     }
 
+    /// <summary>
+    /// The instruction box would keep the wheel with nothing to scroll, and what is below the pane's edge stays there. How the
+    /// wheel is passed on is one piece of code for the pane and OutlookAI Settings, which <see cref="SettingsWindowOpensTests"/>
+    /// runs. The quick buttons, made anew when somebody changes them, pass it on by themselves.
+    /// </summary>
+    [Fact]
+    public void ThePane_PassesTheWheelOn_FromWhatHasNoUseForIt()
+    {
+        string made = SourceText.CodeOnly(SourceText.MemberBody(Pane, "public AITaskPane(", "        ", PaneFile));
+        Assert.Matches(@"InitializeComponent\(\);[\s\S]*PageWheel\.PassOnFrom\(this\);", made);
+        Assert.DoesNotContain("MouseWheel", string.Join("\n", Pane), StringComparison.Ordinal);
+    }
+
     /// <summary>What the pane says is under its buttons, out of sight in a low window until the pane scrolls to it.</summary>
     [Fact]
     public void WhatThePaneSays_ComesIntoView_AndStaysThereWhenTheKeyboardGoesBack()

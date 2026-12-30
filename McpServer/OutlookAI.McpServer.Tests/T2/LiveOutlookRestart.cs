@@ -798,7 +798,7 @@ internal static class WindowProbe
     internal static double PersonIdleSeconds() => SecondsSince(TestInput.Own.LastOfAPerson(LastInputTick()));
 
     // Unknown counts as somebody who was active just now, the careful side.
-    private static double SecondsSince(int? tick) => tick is int at ? (Environment.TickCount - at) / 1000.0 : 0;
+    private static double SecondsSince(int? tick) => tick is int at ? (TestWin32.GetTickCount() - at) / 1000.0 : 0;
 
     /// <summary>The tick of the desktop's last input, or null when Windows does not say.</summary>
     internal static int? LastInputTick()

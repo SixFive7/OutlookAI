@@ -1448,8 +1448,9 @@ public sealed partial class LivePaneTests
     /// The open draft, read while the pane may be writing it. A read that fails on a COM error is "not yet",
     /// not a failure: the pane's signature write takes the signature's bookmark away for a moment, and "The
     /// requested member of the collection does not exist" is what a read then gets (OutlookAI-Indexed,
-    /// 2026-11-18, at c4e975d, just after "Select the best signature" was clicked). A timeout names the last
-    /// such error.
+    /// 2026-11-18, at c4e975d, just after "Select the best signature" was clicked). So is one that could not tell what
+    /// the draft holds, because the draft got shorter between two of its questions (OutlookAI-Unindexed3, 2026-12-30). A
+    /// timeout names the last such error.
     /// </summary>
     private OpenDraftReading? ReadOpenDraftWhileThePaneWrites(string entryId)
     {
@@ -1472,9 +1473,9 @@ public sealed partial class LivePaneTests
             _lastOpenDraftReadError = "the draft was another one at each of " + MostReadings + " readings";
             return null;
         }
-        catch (InvalidOperationException ex) when (ex.InnerException is COMException com)
+        catch (InvalidOperationException ex) when (ex.InnerException is COMException or InvalidOperationException)
         {
-            _lastOpenDraftReadError = com.Message;
+            _lastOpenDraftReadError = ex.InnerException.Message;
             return null;
         }
     }
@@ -1581,11 +1582,70 @@ public sealed partial class LivePaneTests
         /// </summary>
         public static void ClickWithTheMouse(IntPtr button)
         {
-            Assert.True(Q149ForegroundHolder.BringForward(Q149Native.GetAncestor(button, TopLevel)), "the button's window did not come to the front");
-            Thread.Sleep(500);
-            Assert.True(IsOnTop(button), "another window lies over the button");
-            PressTheMouse(button);
+            // A hint of Outlook's that lies there goes by itself. What does not fit in the pane is below its edge: Office LTSC 2021
+            // opens a mail in a window too low for all of it on a test machine's screen (2026-12-30).
+            for (int i = 0; i < 20; i++)
+            {
+                Assert.True(Q149ForegroundHolder.BringForward(Q149Native.GetAncestor(button, TopLevel)), "the button's window did not come to the front");
+                Thread.Sleep(500);
+                if (!IsInItsPane(button))
+                {
+                    // As its scroll bar does. InALowWindow_... shows that a person's wheel does it too.
+                    _ = SendMessageW(PaneOf(button), WmVScroll, PageDown, IntPtr.Zero);
+                    Thread.Sleep(200);
+                }
+
+                if (IsOnTop(button))
+                {
+                    PressTheMouse(button);
+                    return;
+                }
+            }
+
+            Assert.Fail("another window lies over the button: " + WhatLiesOver(button));
         }
+
+        /// <summary>Scrolls the pane a control is in to its top, as its scroll bar does.</summary>
+        public static void ScrollToTheTop(IntPtr control) => _ = SendMessageW(PaneOf(control), WmVScroll, ToTheTop, IntPtr.Zero);
+
+        public static NativeWindows.RECT RectOf(IntPtr control)
+        {
+            Assert.True(NativeWindows.GetWindowRect(control, out NativeWindows.RECT place));
+            return place;
+        }
+
+        /// <summary>The first line of its text that a text box shows, counted from 0.</summary>
+        public static int FirstLineOf(IntPtr textBox) => (int)SendMessageW(textBox, EmGetFirstVisibleLine, IntPtr.Zero, IntPtr.Zero);
+
+        /// <summary>The control that shows at a point of the screen.</summary>
+        public static IntPtr At(int x, int y) => WindowFromPoint(new() { X = x, Y = y });
+
+        /// <summary>Whether the pane shows the button's middle, and does not have to be scrolled to it.</summary>
+        public static bool IsInItsPane(IntPtr button)
+        {
+            Assert.True(NativeWindows.GetWindowRect(PaneOf(button), out NativeWindows.RECT pane));
+            NativeWindows.POINT middle = MiddleOf(button);
+            return middle.Y >= pane.Top && middle.Y < pane.Bottom;
+        }
+
+        private const uint WmVScroll = 0x0115;
+        private const uint EmGetFirstVisibleLine = 0x00CE;
+        private static readonly IntPtr PageDown = 3;
+        private static readonly IntPtr ToTheTop = 6;
+
+        /// <summary>What a click on the button's middle would go to, and where the button, its pane and its window stand.</summary>
+        private static string WhatLiesOver(IntPtr button)
+        {
+            NativeWindows.POINT middle = MiddleOf(button);
+            IntPtr there = WindowFromPoint(middle);
+            IntPtr itsWindow = Q149Native.GetAncestor(there, TopLevel);
+            IntPtr window = Q149Native.GetAncestor(button, TopLevel);
+            return NativeWindows.ClassNameOf(there) + " " + PlaceOf(there) + " in " + (itsWindow == window ? "the same window" : NativeWindows.ClassNameOf(itsWindow) + " " + PlaceOf(itsWindow))
+                + "; the button " + PlaceOf(button) + ", its pane " + PlaceOf(PaneOf(button)) + ", its window " + PlaceOf(window);
+        }
+
+        private static string PlaceOf(IntPtr window) =>
+            NativeWindows.GetWindowRect(window, out NativeWindows.RECT place) ? $"({place.Left},{place.Top})-({place.Right},{place.Bottom})" : "(gone)";
 
         /// <summary>Two such clicks on one place, whatever stands there at the second.</summary>
         public static void DoubleClickWithTheMouse(IntPtr button)
@@ -1647,6 +1707,9 @@ public sealed partial class LivePaneTests
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, string lParam);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]

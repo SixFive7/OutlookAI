@@ -48,6 +48,7 @@ namespace OutlookAI.AuditLogStress
         private const int Yes = 6;
         private const int No = 7;
         private const int TextOfABox = 0xFFFF;
+        private const int FirstVisibleLine = 0x00CE;
         private const int ThemeChanged = 0x031A;
         private static readonly IntPtr CurrentUser = new IntPtr(unchecked((int)0x80000001));
 
@@ -201,6 +202,7 @@ namespace OutlookAI.AuditLogStress
 
                 LoadTheStyleAnew(say);
                 TurnTheWheelOverEveryList(window, tabs, say);
+                TurnTheWheelOverEveryBox(tabs, say);
                 KeepWhatIsTyped(window, say);
             }
 
@@ -313,6 +315,39 @@ namespace OutlookAI.AuditLogStress
                         + ", the arrow key " + (list.SelectedIndex == wheel ? "left it" : "changed it"));
                 }
             }
+        }
+
+        /// <summary>One notch over every text box of several lines on a page that scrolls: with more lines than it shows, and with one.</summary>
+        private static void TurnTheWheelOverEveryBox(TabControl tabs, Action<string> say)
+        {
+            foreach (TabPage tab in tabs.TabPages)
+            {
+                tabs.SelectedTab = tab;
+                foreach (TextBox box in Below(tab).OfType<TextBox>().Where(c => c.Multiline && c.Visible && c.Enabled))
+                {
+                    Panel? page = Above(box).OfType<Panel>().FirstOrDefault(p => p.AutoScroll);
+                    if (page == null)
+                    {
+                        continue;
+                    }
+
+                    string before = box.Text;
+                    box.Text = string.Join("\r\n", Enumerable.Range(1, 200));
+                    string many = WhatTheWheelScrolls(box, page);
+                    box.Text = "One line.";
+                    say("box: " + box.Name + ", 200 lines: " + many + ", one line: " + WhatTheWheelScrolls(box, page));
+                    box.Text = before;
+                }
+            }
+        }
+
+        private static string WhatTheWheelScrolls(TextBox box, Panel page)
+        {
+            page.AutoScrollPosition = Point.Empty;
+            SendMessage(box.Handle, WheelTurned, new IntPtr(-120 << 16), IntPtr.Zero);
+            bool itself = SendMessage(box.Handle, FirstVisibleLine, IntPtr.Zero, IntPtr.Zero) != IntPtr.Zero;
+            bool scrolled = page.AutoScrollPosition.Y < 0;
+            return itself ? scrolled ? "itself and the page" : "itself" : scrolled ? "the page" : "nothing";
         }
 
         /// <summary>What is typed on the Prompts tab is there again after the window closed as it does when Outlook closes.</summary>

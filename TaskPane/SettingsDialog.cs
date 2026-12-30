@@ -566,7 +566,7 @@ namespace OutlookAI.TaskPane
             btnClose.Click += (s, e) => Close();
             _pageTabs.SelectedIndexChanged += OnPageChanged;
             WirePromptEvents();
-            KeepTheWheelOffClosedLists(this);
+            PageWheel.PassOnFrom(this);
 
             ResumeLayout(false);
 
@@ -590,37 +590,6 @@ namespace OutlookAI.TaskPane
         }
 
         // ===== Construction helpers =====
-
-        /// <summary>
-        /// Windows gives the mouse wheel to a list that is closed, which then takes its next entry. Here every entry is stored
-        /// at once, so scrolling a page past a list chose something nobody clicked. The wheel scrolls the page instead; in an
-        /// open list it scrolls the list.
-        /// </summary>
-        private static void KeepTheWheelOffClosedLists(Control parent)
-        {
-            foreach (Control child in parent.Controls)
-            {
-                KeepTheWheelOffClosedLists(child);
-                if (child is ComboBox)
-                    child.MouseWheel += OnWheelOverList;
-            }
-        }
-
-        private static void OnWheelOverList(object sender, MouseEventArgs e)
-        {
-            var list = (ComboBox)sender;
-            if (list.DroppedDown)
-                return;
-            ((HandledMouseEventArgs)e).Handled = true;
-            for (Control up = list.Parent; up != null; up = up.Parent)
-            {
-                if (up is Panel page && page.AutoScroll)
-                {
-                    page.AutoScrollPosition = new Point(-page.AutoScrollPosition.X, -page.AutoScrollPosition.Y - e.Delta);
-                    return;
-                }
-            }
-        }
 
         private enum LabelRole
         {

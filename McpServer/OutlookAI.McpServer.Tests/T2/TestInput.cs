@@ -21,6 +21,9 @@ internal static class TestInput
     /// <summary>The left arrow key (VK_LEFT).</summary>
     internal const ushort LeftArrow = 0x25;
 
+    /// <summary>The Tab key (VK_TAB).</summary>
+    internal const ushort TabKey = 0x09;
+
     /// <summary>The Escape key (VK_ESCAPE).</summary>
     internal const ushort EscapeKey = 0x1B;
 
@@ -31,6 +34,8 @@ internal static class TestInput
     private const uint Unicode = 0x0004;
     private const uint MouseLeftDown = 0x0002;
     private const uint MouseLeftUp = 0x0004;
+    private const uint MouseWheel = 0x0800;
+    private const int WheelNotch = 120;
 
     /// <summary>Types one character into whatever has the keyboard focus; false when Windows took fewer events than were sent.</summary>
     internal static bool Type(char character)
@@ -61,6 +66,26 @@ internal static class TestInput
         bool down = Send(new INPUT { Type = Mouse, Data = new InputUnion { Mouse = new MOUSEINPUT { Flags = MouseLeftDown } } });
         Thread.Sleep(100);
         return Send(new INPUT { Type = Mouse, Data = new InputUnion { Mouse = new MOUSEINPUT { Flags = MouseLeftUp } } }) && down;
+    }
+
+    /// <summary>Moves the pointer to a point of the screen and turns the wheel there, a notch at a time; down for a number below zero.</summary>
+    internal static bool TurnTheWheel(int x, int y, int notches)
+    {
+        if (!TestWin32.SetCursorPos(x, y))
+        {
+            return false;
+        }
+
+        Thread.Sleep(150);
+        bool all = true;
+        for (int i = 0; i < Math.Abs(notches); i++)
+        {
+            uint turned = unchecked((uint)(Math.Sign(notches) * WheelNotch));
+            all &= Send(new INPUT { Type = Mouse, Data = new InputUnion { Mouse = new MOUSEINPUT { MouseData = turned, Flags = MouseWheel } } });
+            Thread.Sleep(50);
+        }
+
+        return all;
     }
 
     private static uint FlagsOf(ushort key)
@@ -129,6 +154,9 @@ internal sealed class OwnInput
     /// <summary>How long after a sending Windows may still count it: twice its clock's step, and then some.</summary>
     internal const int SettlesWithinMs = 50;
 
+    /// <summary>The clock Windows' own tick of the last input is of: on another a key sent now can lie before its sending.</summary>
+    internal static readonly Func<int> Clock = TestWin32.GetTickCount;
+
     private readonly object _gate = new();
     private int? _persons;
     private int _from;
@@ -136,7 +164,7 @@ internal sealed class OwnInput
     private bool _sent;
 
     /// <summary>Sends, and remembers when; <paramref name="lastInput"/> reads the tick of the desktop's last input.</summary>
-    internal bool Send(Func<bool> send, Func<int?> lastInput) => Send(send, lastInput, () => Environment.TickCount);
+    internal bool Send(Func<bool> send, Func<int?> lastInput) => Send(send, lastInput, Clock);
 
     internal bool Send(Func<bool> send, Func<int?> lastInput, Func<int> clock)
     {

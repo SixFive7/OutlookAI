@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using OutlookAI.Core.AddIn;
-using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;
@@ -168,7 +167,6 @@ public sealed class LiveOlderMailTests
 
                 // Beside them the marker finds each mail's copy among the sent mails, and the attachments, which are hits of their own.
                 Say("the hits: " + ByPlace(asked.Answer!));
-                Say("the entries of attachments: " + AttachmentsInTheIndex());
                 Assert.Equal(Mails, asked.Answer!.Hits.Count(h => !h.IsAttachmentHit && h.ReceivedUtc < DateTime.UtcNow.AddDays(-5)));
             });
         }
@@ -207,24 +205,6 @@ public sealed class LiveOlderMailTests
         .GroupBy(h => (h.IsAttachmentHit ? "attachment" : h.ItemClass ?? "mail") + " in " + h.Folder + " from " + h.Source + (h.ReceivedUtc < DateTime.UtcNow.AddDays(-5) ? ", older" : string.Empty))
         .Select(g => g.Count() + " " + g.Key + string.Concat(g.GroupBy(h => h.Subject?[(h.Subject.LastIndexOf(' ') + 1)..]).Where(m => m.Count() > 1)
             .Select(m => ", " + m.Key + " " + m.Count() + " times"))));
-
-    /// <summary>
-    /// The entries of attachments the index holds for the run, by the mail their address names. In two runs of 2026-12-29 a mail in Sent Items had its one
-    /// attachment twice among the hits: this says whether both entries name one mail, and whether that is in the index itself.
-    /// </summary>
-    private string AttachmentsInTheIndex()
-    {
-        IndexSearchService index = IndexSearchService.CreateDefault(out _);
-        return string.Join("; ", index.Search(new IndexQuery
-        {
-            Scope = LiveIndexScopes.Require(index, Hub).StorePrefix,
-            Words = SearchWords.Parse(_fixture.RunMarker, "query"),
-            Admits = h => h.IsAttachmentHit,
-            Top = 50,
-        }).Hits.GroupBy(h => h.ParentItemUrl!, StringComparer.OrdinalIgnoreCase).Select(g =>
-            g.First().Subject + " in " + string.Join("/", g.First().FolderSegments) + ": " + string.Join(" and ", g.Select(h => h.ItemUrl[g.Key.Length..]))
-                + (index.FindItem(g.First().StorePrefix!, g.Key) == null ? ", and its mail is not in the index" : string.Empty)));
-    }
 
     /// <summary>Whether it was refused, or its answer says that mail is on the server alone or may be.</summary>
     private bool SaysMailIsMissing(AskedSearch asked) => asked.Refused != null || asked.Answer!.NotOnThisPc != null

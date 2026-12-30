@@ -214,7 +214,7 @@ namespace OutlookAI.Core.AddIn
                     return;
                 }
 
-                found.Add(DraftObject.Beside(KindOfFloating((int)((dynamic)shape).Type), at, SizeOf(shape)));
+                found.Add(DraftObject.Beside(KindOfFloating(shape), at, SizeOf(shape)));
             });
             return unplaced;
         }
@@ -223,7 +223,7 @@ namespace OutlookAI.Core.AddIn
         /// Goes over the drawings that float beside the text of <c>[start, end)</c>, each with the position of its anchor, and
         /// returns how many there are. The document is asked for them: a range's own list, <c>ShapeRange</c>, is empty in the
         /// document of a draft that is opened unseen, where <c>Shapes</c> has them all (Office LTSC 2024, 2026-12-29), and an
-        /// update that went by it lost them. Where they are anchored Word says there only once it has laid the text out.
+        /// update that went by it lost them.
         /// </summary>
         internal static int EachFloating(object document, int start, int end, Action<object, int>? look = null)
         {
@@ -236,20 +236,12 @@ namespace OutlookAI.Core.AddIn
                 for (int i = 1; i <= count; i++)
                 {
                     object? shape = null;
+                    object? anchor = null;
                     try
                     {
                         shape = ((dynamic)all)[i];
-                        int at;
-                        try
-                        {
-                            at = AnchorOf(shape!);
-                        }
-                        catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-                        {
-                            ((dynamic)document).Repaginate();
-                            at = AnchorOf(shape!);
-                        }
-
+                        anchor = ((dynamic)shape!).Anchor;
+                        int at = (int)((dynamic)anchor!).Start;
                         if (at >= start && at < end)
                         {
                             found++;
@@ -258,6 +250,7 @@ namespace OutlookAI.Core.AddIn
                     }
                     finally
                     {
+                        ComObjects.Release(anchor);
                         ComObjects.Release(shape);
                     }
                 }
@@ -267,20 +260,6 @@ namespace OutlookAI.Core.AddIn
             finally
             {
                 ComObjects.Release(all);
-            }
-        }
-
-        private static int AnchorOf(object shape)
-        {
-            object? anchor = null;
-            try
-            {
-                anchor = ((dynamic)shape).Anchor;
-                return (int)((dynamic)anchor!).Start;
-            }
-            finally
-            {
-                ComObjects.Release(anchor);
             }
         }
 
@@ -378,6 +357,22 @@ namespace OutlookAI.Core.AddIn
                     return DraftObjectKind.Chart;
                 default:
                     return DraftObjectKind.Drawing;
+            }
+        }
+
+        /// <summary>
+        /// The kind of a floating shape; a drawing where Word does not say. It says where the shape stands and how large it is in
+        /// a draft opened unseen, and refuses its type there (0x80004005, 2026-12-29).
+        /// </summary>
+        private static DraftObjectKind KindOfFloating(object shape)
+        {
+            try
+            {
+                return KindOfFloating((int)((dynamic)shape).Type);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return DraftObjectKind.Drawing;
             }
         }
 

@@ -595,7 +595,8 @@ published under the MIT License and stay under it.
   nothing else (Q143). A value your organization sets by policy, through Microsoft 365 Cloud Policy
   or Group Policy, comes first in Outlook, so the row says "Set by your organization" and cannot be
   changed. None of it needs administrator rights (Q145 (a)). A choice is stored at once, so the mouse
-  wheel leaves a closed list as it is and scrolls the page; the list of Claude models does the same.
+  wheel leaves a closed list as it is and scrolls the page; the list of Claude models does the same,
+  and so does the box of a prompt that has nothing to scroll.
 
 - ✨ **Your AI assistant can read OutlookAI's audit log, so it can tell you what it did.**
   The new `audit_log` tool returns the record OutlookAI keeps of every change it makes - drafts
@@ -728,11 +729,12 @@ published under the MIT License and stay under it.
   tool keeps it, so nothing had to change.
 
 - ✅ **A live test presses "Unlock these settings" beside a real Outlook and counts the mail after it.**
-  On the Exchange test machine, not run yet. An earlier OutlookAI's policy stands, the test account's
-  own settings say three days of mail and no shared folders, and Outlook runs under that policy. The
-  test opens the real settings window, presses the button, answers Yes and restarts Outlook: Outlook's
-  own Account Settings then have to show all mail and shared folders, and no folder may hold fewer
-  mails five minutes later. The real mailbox there is never open in Outlook meanwhile, because
+  On the Exchange test machine, where it passed on 2026-12-30. An earlier OutlookAI's policy stands,
+  the test account's own settings say three days of mail and no shared folders, and Outlook runs under
+  that policy. The test opens the real settings window, presses the button, answers Yes and restarts
+  Outlook: Outlook's own Account Settings then have to show all mail and shared folders, and no folder
+  may hold fewer mails five minutes later. Two mails there were old enough to show a loss, and both
+  stayed. The real mailbox there is never open in Outlook meanwhile, because
   `Invoke-LiveTierOnGuest.ps1 -EarlierPolicy` makes a second Outlook profile with the test account
   alone. The button sets the accounts of both profiles, so every setting is put back at the end, and
   the first profile's are compared with what they were. The run refuses to go on when AutoArchive or
@@ -798,7 +800,8 @@ published under the MIT License and stay under it.
   runs the seven tests that need a delegate mailbox with a measurement of what Outlook puts
   in a new mail, a reply and a forward there and what OutlookAI decides for the same mail. Outlook can lack a folder
   that the mailbox's server has, for as long as anybody looked, so the tests hold a search to the server's own number:
-  it finds everything, or it says how many mails are on the server alone. Nothing is written in either
+  it finds everything, or it says how many mails are on the server alone. The first data file of the second profile
+  lacked four folders twice, so the runner has Outlook make another one after the sign-in. Nothing is written in either
   mailbox in that run: its settings refuse every write, each compose window is closed unsaved within seconds, and
   the drafts of both mailboxes are counted before and after. The next run in the first profile removes the eight
   mails by the first run's marker, and the runner refuses an ordinary run while the machine stands on the second
@@ -2153,8 +2156,9 @@ published under the MIT License and stay under it.
   says so, for the last kind with the number of mails. The same search sent again answers from what
   is on this PC, with that sentence before the hits (`notOnThisPc`). A shared mailbox can have a
   whole folder that Outlook does not list: on a test machine four such folders stayed away for six
-  hours, through new starts of Outlook. The search then says that nobody can open that folder in
-  Outlook, and that its mail is in Outlook on the web. No IMAP or Outlook.com mailbox
+  hours, through new starts of Outlook, and came back only when Outlook made its data file anew. The
+  search then says that nobody can open that folder in Outlook, and that its mail is in Outlook on
+  the web. No IMAP or Outlook.com mailbox
   was searched with this yet, because no test machine has one. Where the server of an Exchange
   mailbox does not say how much it holds, the answer says that nobody checked whether all mail of
   that mailbox is on this PC; while the account is new here or was just set to keep all its mail, it
@@ -3929,6 +3933,16 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **The mouse wheel scrolls the AI pane also while the pointer is over the instruction box.**
+  In a low window the pane is taller than the room it has, and the wheel brings its lower buttons into
+  view. Over the buttons and over the pane's edge it did. Over the box nothing moved: Windows gives the
+  wheel to the box, which keeps it when it has nothing to scroll. The box passes it on now, and scrolls
+  its own text once that has more lines than the box shows. Office LTSC 2021 opens a mail on a screen of
+  1024x768 in a window of 768x519, where "Edit selection only" is below the edge. A real wheel, turned
+  there on 2026-12-30 with the pointer over a button, the pane's edge, the empty box and the box with one
+  line, brings that button into view each time. The Tab key did so already. v3.1.0.325 has the same box
+  in the same pane, read in its code.
+
 - 🐛 **A web picture in the mail you answer or forward stays the link it was.**
   The mail server puts linked pictures into a draft as pictures, because a signature's picture would
   otherwise stay a link to a file on your PC. It did that in the whole mail, so where Outlook shows
@@ -4156,9 +4170,11 @@ published under the MIT License and stay under it.
   earlier `body_html` brought goes when a new body replaces that one, unless somebody has changed its
   text or put a picture in it since; after a restart of the server such a table counts as yours, and
   stays. A picture, drawing or text box that floats beside the text stays as well: it has a marker
-  like the others and moves with the line it belongs to. A draft with a table that runs on into the
-  signature is not rewritten, nor is one with a floating drawing that Outlook gives no place in the
-  text. The message says why, and the pane says it before Claude starts.
+  like the others and moves with the line it belongs to. `update_draft` may call such a picture a
+  drawing, and knows each by its size as well as its number, because Word gives those of one line
+  another order when it saves them. A draft with a table that runs on into the signature is not
+  rewritten, nor is one with a floating drawing that Outlook gives no place in the text. The message
+  says why, and the pane says it before Claude starts.
   `update_draft` then says that nothing of the call was saved, where any failed edit used to be
   reported as "whether it was applied is unknown", also one that ended before anything was saved.
   When Outlook does not say what the draft holds, nothing is written. The kinds are counted again
