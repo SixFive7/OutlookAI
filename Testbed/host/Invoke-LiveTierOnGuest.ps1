@@ -80,12 +80,22 @@
     server, which no checkpoint restores - a restored .ost is older than the server, and Outlook refuses
     it at its next start ("Outlook is using an old copy of your Outlook data file", measured on the
     second write run). So STAGE resumes the VM as the last run left it, PREPARE starts Outlook NOT
-    elevated if it is not running - after Defender's signatures are brought up to date, so that it
-    starts on current ones - and runs Invoke-ExchangeSignIn.ps1 -Mode Preflight: Defender current, so
-    Outlook's Object Model Guard does not stall the run, and every recorded account still SIGNED-IN; REST
-    saves it as it is. With -Checkpoint, the checkpoint is restored, the guest restarted gracefully and
-    its .ost files set aside (guest\Reset-OutlookOfflineStore.ps1) before Outlook starts and downloads
-    the mailboxes afresh. STAGE leaves a running Outlook running (the swap replaces only the suite and
+    elevated - after Defender's signatures are brought up to date, so that it starts on current ones -
+    and runs Invoke-ExchangeSignIn.ps1 -Mode Preflight: Defender current, so Outlook's Object Model Guard
+    does not stall the run, and every recorded account still SIGNED-IN; REST saves it as it is, with
+    Outlook closed. With -Checkpoint, the checkpoint is restored, the guest restarted gracefully and its
+    .ost files set aside (guest\Reset-OutlookOfflineStore.ps1) before Outlook starts and downloads the
+    mailboxes afresh.
+    WINDOWS' OWN UPDATES WAIT (2026-12-30, Docs/live-tier-on-the-vm.md section 4.22): the machine has
+    internet, and Windows restarted it 42 minutes into a run. So STAGE pauses them first of all, by
+    Windows' own pause (guest\Set-WindowsUpdates.ps1), and the summary says from the guest's event log
+    what was installed during the run all the same.
+    THE TEST ACCOUNT KEEPS ALL ITS MAIL WHILE TESTS RUN (the same section): a search refuses a mailbox
+    that is not kept whole, and the test account's offline period is one year. PREPARE writes "All" into
+    the account's own section of the profile while Outlook is closed (guest\Measure-OfflineWindow.ps1
+    -Step WritePair), and every way out of the run puts the old period back, with Outlook closed again,
+    or else restores the checkpoint: no later run and no checkpoint finds it changed.
+    STAGE leaves a running Outlook running (the swap replaces only the suite and
     its server, which Outlook does not use). Its filter is LiveRunFilters.ExchangeTestAccount, the write run's
     own, again since 2026-11-18: the VM's never-activated Office had passed its grace and Outlook created no
     item, until decision 206 (a) re-armed the grace once with Office's own OSPPREARM.EXE (Docs/live-tier-on-the-vm.md
@@ -394,6 +404,13 @@
     stands, on the second profile; a run without this switch is refused there until one names -Checkpoint, which brings
     the first profile back.
 
+.PARAMETER UpdateWindows
+    The one moment the Exchange VM's Windows is updated (Docs/live-tier-on-the-vm.md section 4.22): after the restart
+    that closes Outlook, everything Windows would install by itself goes in, with a restart after each round, until
+    nothing is left; then the updates are paused again and the run goes on as ever, so that its own steps show that
+    Outlook, the sign-ins, the index and the licence are as they were. Needs -Checkpoint, the state to update, and
+    -GreenCheckpoint, the name of the updated one. A narrow -FilterSuffix is enough for it.
+
 .PARAMETER LeaseWaitMinutes
     How long the run waits at the gate before its build, and again how long it waits for a guest -
     for leases others hold and for the gate - before it gives up as INFRA, not tested. Default 480.
@@ -452,6 +469,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $SignatureDialog,
     [Parameter(ParameterSetName = 'Run')] [switch] $SharedMailboxSeeds,
     [Parameter(ParameterSetName = 'Run')] [string] $SharedMailboxName = '',
+    [Parameter(ParameterSetName = 'Run')] [switch] $UpdateWindows,
     [Parameter(ParameterSetName = 'Run')] [string] $ResultsRoot,
     [Parameter(ParameterSetName = 'Run')] [string] $CredentialRepoRoot,
     [Parameter(ParameterSetName = 'Run')] [string] $SdkInstallerPath,
@@ -507,6 +525,16 @@ $CrashDumpScript = 'Set-OutlookCrashDumps.ps1'
 # through guest\Set-GuestClockHold.ps1, THIS checkout's copy, whatever commit is tested; and no tests run
 # when it did not take (Docs/live-tier-on-the-vm.md section 4.5c).
 $ClockHoldScript = 'Set-GuestClockHold.ps1'
+# WINDOWS' OWN UPDATES on the Exchange VM, the one test machine with internet (section 4.22): paused while tests run,
+# installed in the moment -UpdateWindows is. $UpdatesDueDays after the last one the summary says that it is time.
+$WindowsUpdatesScript = 'Set-WindowsUpdates.ps1'
+$UpdateRounds = 8
+$UpdatesDueDays = 35
+# THE TEST ACCOUNT'S OFFLINE PERIOD there, "All" while tests run: months and days, as the guest's script prints the pair.
+$OfflinePeriodScript = 'Measure-OfflineWindow.ps1'
+$KeepsAllMail = '0,0'
+# These four are THIS checkout's on the guest, whatever commit is tested.
+$OwnGuestScripts = @($CrashDumpScript, $ClockHoldScript, $WindowsUpdatesScript, $OfflinePeriodScript)
 # THE HUNT (-HuntFirstChance; decided 2026-11-18, runbook section 4.15): the debugger, THIS checkout's copy, the module
 # whose first first-chance access violation it dumps, and the legs of each round - the tests the two crashes of that
 # day struck in, as suffixes of the guest's derived filter. Each leg runs in a dotnet test of its own: the Q149 gate
@@ -1219,14 +1247,108 @@ function Test-WaitLineDue {
 # How the Exchange VM's run begins: carried forward from its last run, or - only when a checkpoint is
 # named - restored, restarted and its data files set aside.
 function Get-ExchangeStartPlan {
-    param([bool] $CheckpointNamed, [bool] $MakeSharedProfile = $false)
+    param([bool] $CheckpointNamed, [bool] $MakeSharedProfile = $false, [bool] $UpdateWindows = $false)
+    $pause = 'pause Windows'' own updates'
+    $keep = 'the test account keeps all its mail'
     if ($MakeSharedProfile) {
         $first = 'resume as the last run left it'
         if ($CheckpointNamed) { $first = 'restore the named checkpoint' }
-        return @($first, 'restart', "make the empty profile $SharedProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the real mailbox in', 'restart', 'set the .ost files aside again', 'its two default signatures', 'shared mailboxes kept whole', 'Outlook NOT elevated', 'wait for one index root per indexed store and the seeded mails', 'preflight')
+        return @($first, $pause, 'restart', "make the empty profile $SharedProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the real mailbox in', 'restart', 'set the .ost files aside again', 'its two default signatures', 'shared mailboxes kept whole', 'Outlook NOT elevated', 'wait for one index root per indexed store and the seeded mails', 'preflight')
     }
-    if ($CheckpointNamed) { return @('restore the named checkpoint', 'restart', 'set the .ost files aside', 'rebuild the search index', 'Outlook NOT elevated', 'wait for one index root per indexed store', 'preflight') }
-    return @('resume as the last run left it', 'Outlook NOT elevated if it is not running', 'preflight')
+    if (-not $CheckpointNamed) { return @('resume as the last run left it', $pause, $keep, 'Outlook NOT elevated', 'preflight') }
+    $update = @()
+    if ($UpdateWindows) { $update = @('update Windows to the end', $pause) }
+    return @('restore the named checkpoint', $pause, 'restart') + $update + @('set the .ost files aside', 'rebuild the search index', $keep, 'Outlook NOT elevated', 'wait for one index root per indexed store', 'preflight')
+}
+
+# Whether -UpdateWindows can run as asked; '' when it can.
+function Get-UpdateWindowsRefusal {
+    param([bool] $Asked, [bool] $Exchange, [string] $Checkpoint, [string] $GreenCheckpoint)
+    if (-not $Asked) { return '' }
+    if (-not $Exchange) { return '-UpdateWindows is the Exchange VM''s: no other test machine has internet, so none of them gets an update.' }
+    if (-not $Checkpoint -or -not $GreenCheckpoint) { return '-UpdateWindows needs -Checkpoint, the state to update, and -GreenCheckpoint, the name of the updated one: without it the next run from a checkpoint would lose what was installed.' }
+    return ''
+}
+
+# What guest\Set-WindowsUpdates.ps1 -Pause says: until when, on which Windows, and when that was last updated. Why is ''
+# when Windows itself said that it is paused.
+function Read-UpdatesPaused([string] $Output) {
+    $paused = [regex]::Match($Output, '(?m)^PAUSED until (\d{4}-\d\d-\d\d)')
+    $windows = [regex]::Match($Output, '(?m)^WINDOWS (\S+) (\S+) updated=(\S+)')
+    $why = [regex]::Match($Output, '(?m)^PAUSE-FAILED ([^\r\n]+)').Groups[1].Value
+    if (-not $why -and (-not $paused.Success -or $Output -notmatch 'WINDOWS-UPDATES-EXIT 0')) { $why = 'the guest did not say that they are paused' }
+    return [pscustomobject]@{ Until = $paused.Groups[1].Value; Windows = "$($windows.Groups[1].Value) $($windows.Groups[2].Value)".Trim(); Updated = $windows.Groups[3].Value; Why = $why }
+}
+
+# One round of -Install: what went in, whether Windows has to restart and be asked again, and whether nothing is left.
+function Read-UpdateRound([string] $Output) {
+    $why = [regex]::Match($Output, '(?m)^INSTALL-FAILED ([^\r\n]+)').Groups[1].Value
+    $left = $Output -match '(?m)^NONE-LEFT'
+    $restart = $Output -match '(?m)^RESTART-NEEDED'
+    if (-not $why -and ($left -eq $restart -or $Output -notmatch 'WINDOWS-UPDATES-EXIT 0')) { $why = 'the guest did not say how its updates ended' }
+    $titles = @([regex]::Matches($Output, '(?m)^INSTALLED result=(\d) \S+ ([^\r\n]+)') | ForEach-Object { $_.Groups[2].Value.Trim() + $(if ($_.Groups[1].Value -ne '2') { " (NOT installed, result $($_.Groups[1].Value))" }) })
+    return [pscustomobject]@{ Installed = $titles; NoneLeft = $left; Why = $why }
+}
+
+# What the guest's event log says of updates since the pause: how many of Defender's and the Store's went in, what of
+# Windows' own began or went in all the same, and whether Windows restarted the machine.
+function Read-UpdatesReport([string] $Output) {
+    $kinds = @([regex]::Matches($Output, '(?m)^UPDATE (\S+) (\S+) (\S+) ([^\r\n]*)') | ForEach-Object { [pscustomobject]@{ At = $_.Groups[1].Value; Kind = $_.Groups[2].Value; What = $_.Groups[3].Value; Title = $_.Groups[4].Value.Trim() } })
+    return [pscustomobject]@{
+        Read     = ($Output -match '(?m)^REPORT-DONE')
+        Defender = @($kinds | Where-Object { $_.Kind -eq 'defender' -and $_.What -eq 'installed' }).Count
+        Store    = @($kinds | Where-Object { $_.Kind -eq 'store' -and $_.What -eq 'installed' }).Count
+        Windows  = @($kinds | Where-Object { $_.Kind -eq 'windows' -and $_.What -ne 'failed' } | ForEach-Object { "$($_.At) $($_.What) $($_.Title)" })
+        Restarts = @([regex]::Matches($Output, '(?m)^RESTART-BY-WINDOWS ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
+    }
+}
+
+# The summary's line for both.
+function Format-UpdatesLine($Paused, $Report, [DateTime] $Now) {
+    if ($null -eq $Paused) { return 'updates    Windows'' own were not paused: the run stopped before that' }
+    if ($Paused.Why) { return "updates    NOT PAUSED: $($Paused.Why)" }
+    $line = "updates    Windows' own paused until $($Paused.Until), by Windows' own pause"
+    if ($null -eq $Report -or -not $Report.Read) { $line += '; what its event log says of the run was NOT READ' }
+    elseif ($Report.Windows.Count -gt 0 -or $Report.Restarts.Count -gt 0) {
+        $line += '; WINDOWS DID NOT KEEP STILL ALL THE SAME: ' + ((@($Report.Windows) + @($Report.Restarts | ForEach-Object { "restarted the machine at $_" })) -join '; ')
+    }
+    else { $line += "; by its event log none of Windows' own began during the run and Windows did not restart, while $($Report.Defender) of Defender's and $($Report.Store) of the Store's went in" }
+    $line += " (Windows $($Paused.Windows), last updated $($Paused.Updated))"
+    $last = [DateTime]::MinValue
+    if (-not [DateTime]::TryParseExact($Paused.Updated, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture, 'None', [ref] $last) -or ($Now - $last).TotalDays -gt $UpdatesDueDays) {
+        $line += " - DUE: more than $UpdatesDueDays days ago, so give the next run -UpdateWindows (Docs/live-tier-on-the-vm.md section 4.22)"
+    }
+    return $line
+}
+
+# What guest\Measure-OfflineWindow.ps1 -Step WritePair says: the pair before and after, and whether it wrote anything at
+# all. Why is '' when what it was asked stands and every other account's pair is as it was. A pair that said "All" before
+# this run asked for it is what a run that was killed left behind: the account's own is then on the checkpoint alone.
+function Read-OfflinePeriod([string] $Output, [string] $Asked) {
+    $m = [regex]::Match($Output, '(?m)^PAIR before=(\d+,\d+) after=(\d+,\d+) others=(\S+)')
+    $why = ''
+    if (-not $m.Success) { $why = 'the guest''s script did not say what it wrote' }
+    elseif ($Asked -ceq $KeepsAllMail -and $m.Groups[1].Value -ceq $KeepsAllMail) { $why = 'it kept all its mail already, which only a run that was killed leaves behind: give -Checkpoint, which holds its own period' }
+    elseif ($m.Groups[2].Value -cne $Asked) { $why = "it reads $(Format-OfflinePeriod $m.Groups[2].Value) after the write" }
+    elseif ($m.Groups[3].Value -cne 'same') { $why = 'another account''s period changed with it' }
+    return [pscustomobject]@{ Before = $m.Groups[1].Value; Wrote = ($Output -match '(?m)^WROTE '); Why = $why }
+}
+
+# A pair in words, as Outlook's slider has it.
+function Format-OfflinePeriod([string] $Pair) {
+    if ($Pair -ceq $KeepsAllMail) { return 'all' }
+    $months, $days = $Pair -split ','
+    if ($days -eq '0') { return "$months months" }
+    return "$days days"
+}
+
+function Format-OfflinePeriodLine($Period) {
+    if ($null -eq $Period) { return 'period     the test account''s own offline period: this run did not change it' }
+    $own = 'its own period, which this run did not read,'
+    if ($Period.Before) { $own = "its own period of $(Format-OfflinePeriod $Period.Before)" }
+    $back = $Period.Back
+    if (-not $back) { $back = 'is NOT BACK: give the next run -Checkpoint' }
+    return "period     the test account kept all its mail during the run, which its searches need; $own $back"
 }
 
 # What a start of Outlook by guest\Start-OutlookUnelevated.ps1 reports about Office's activation wizard -
@@ -1977,10 +2099,44 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and that run is not narrowed' $false $f.Narrowed
     $f = Get-LiveFilter $true '' '&Writes=Nothing' $true
     Assert-SelfTestEqual 'past Office''s grace a suffix narrows it to LiveRunFilters.ExchangeTestAccountWritesNothing' @(($FilterExchange + '&Writes=Nothing'), 'True') @($f.Filter, $f.Narrowed)
-    Assert-SelfTestEqual 'the Exchange VM carries its state forward by default' @('resume as the last run left it', 'Outlook NOT elevated if it is not running', 'preflight') (Get-ExchangeStartPlan $false)
+    Assert-SelfTestEqual 'the Exchange VM carries its state forward by default' @('resume as the last run left it', 'pause Windows'' own updates', 'the test account keeps all its mail', 'Outlook NOT elevated', 'preflight') (Get-ExchangeStartPlan $false)
     Assert-SelfTestEqual 'and a named checkpoint is restored and its data files set aside' $true ((Get-ExchangeStartPlan $true) -contains 'set the .ost files aside')
-    Assert-SelfTestEqual 'with the search index rebuilt after them, and its roots waited for after Outlook starts' 'set the .ost files aside|rebuild the search index|Outlook NOT elevated|wait for one index root per indexed store' ((@(Get-ExchangeStartPlan $true) | Select-Object -Skip 2 -First 4) -join '|')
+    Assert-SelfTestEqual 'with the search index rebuilt after them, and its roots waited for after Outlook starts' 'set the .ost files aside|rebuild the search index|the test account keeps all its mail|Outlook NOT elevated|wait for one index root per indexed store' ((@(Get-ExchangeStartPlan $true) | Select-Object -Skip 3 -First 5) -join '|')
     Assert-SelfTestEqual 'and the runner asks the reset script for both' $true ($runner.Contains("Reset-OutlookOfflineStore.ps1' -Execute -ResetSearchIndex") -and $runner.Contains("Reset-OutlookOfflineStore.ps1' -WaitForIndexRoots"))
+    Write-Host '== Windows'' own updates on the Exchange VM (section 4.22) =='
+    Assert-SelfTestEqual 'they are paused before anything else is done there, whichever way the run starts' @('pause Windows'' own updates', 'pause Windows'' own updates', 'pause Windows'' own updates') @(@(Get-ExchangeStartPlan $false)[1], @(Get-ExchangeStartPlan $true)[1], @(Get-ExchangeStartPlan $true $true)[1])
+    Assert-SelfTestEqual 'and installed only when asked: once Outlook is closed, before its data files go aside, and paused again' 'restart|update Windows to the end|pause Windows'' own updates|set the .ost files aside' ((@(Get-ExchangeStartPlan $true $false $true) | Select-Object -Skip 2 -First 4) -join '|')
+    Assert-SelfTestEqual 'which is refused nowhere it is not asked, and on the Exchange VM with both names' @('', '') @((Get-UpdateWindowsRefusal $false $false '' ''), (Get-UpdateWindowsRefusal $true $true 'CP-A' 'CP-B'))
+    Assert-SelfTestEqual 'and is on another machine, or without either name' @($true, $true, $true) @((Get-UpdateWindowsRefusal $true $false 'CP-A' 'CP-B').Contains('no other test machine has internet'), (Get-UpdateWindowsRefusal $true $true '' 'CP-B').Contains('-Checkpoint'), (Get-UpdateWindowsRefusal $true $true 'CP-A' '').Contains('-GreenCheckpoint'))
+    $paused = Read-UpdatesPaused "GUEST-CLOCK-BEFORE x`r`nPAUSED until 2027-02-03`r`nWINDOWS 25H2 26200.10251 updated=2026-12-30`r`nWINDOWS-UPDATES-EXIT 0`r`n"
+    Assert-SelfTestEqual 'the pause as the guest says it' @('2027-02-03', '25H2 26200.10251', '2026-12-30', '') @($paused.Until, $paused.Windows, $paused.Updated, $paused.Why)
+    Assert-SelfTestEqual 'a refusal is said in its own words, and no answer at all is one too' @('Windows does not say so', 'the guest did not say that they are paused', 'the guest did not say that they are paused') @((Read-UpdatesPaused "PAUSE-FAILED Windows does not say so`r`nWINDOWS-UPDATES-EXIT 1").Why, (Read-UpdatesPaused 'GUEST-CALL-THREW: no').Why, (Read-UpdatesPaused "PAUSED until 2027-02-03`r`nWINDOWS-UPDATES-EXIT 1").Why)
+    $round = Read-UpdateRound "  downloaded: result 2`r`nINSTALLED result=2 error=0x00000000 2026-12 Security Update (KB1) (26200.1)`r`nINSTALLED result=4 error=0x80070643 A tool - KB2`r`nRESTART-NEEDED to finish and to look for more`r`nWINDOWS-UPDATES-EXIT 0`r`n"
+    Assert-SelfTestEqual 'a round of installing: what went in, what did not, and that there may be more' @('2026-12 Security Update (KB1) (26200.1)|A tool - KB2 (NOT installed, result 4)', 'False', '') @(($round.Installed -join '|'), [string]$round.NoneLeft, $round.Why)
+    $round = Read-UpdateRound "NONE-LEFT`r`nWINDOWS 25H2 26200.1 updated=2026-12-30`r`nWINDOWS-UPDATES-EXIT 0"
+    Assert-SelfTestEqual 'the last round has nothing left' @('0', 'True', '') @([string]@($round.Installed).Count, [string]$round.NoneLeft, $round.Why)
+    Assert-SelfTestEqual 'and one that failed, or said nothing, stops the run' @('none of 2 update(s) went in', 'the guest did not say how its updates ended') @((Read-UpdateRound "INSTALL-FAILED none of 2 update(s) went in`r`nWINDOWS-UPDATES-EXIT 1").Why, (Read-UpdateRound '').Why)
+    $day = [DateTime]::new(2027, 1, 3, 12, 0, 0, [DateTimeKind]::Utc)
+    $still = Read-UpdatesReport "UPDATE 05:45:02 defender began Security Intelligence Update`r`nUPDATE 05:45:40 defender installed Security Intelligence Update`r`nUPDATE 05:46:01 store installed 9WZDNCRFJBH4-Photos`r`nUPDATE 05:46:09 windows failed 2026-11 Security Update (KB1)`r`nREPORT-DONE`r`n"
+    Assert-SelfTestEqual 'an event log with none of Windows'' own in it, one that failed being none' "updates    Windows' own paused until 2027-02-03, by Windows' own pause; by its event log none of Windows' own began during the run and Windows did not restart, while 1 of Defender's and 1 of the Store's went in (Windows 25H2 26200.10251, last updated 2026-12-30)" (Format-UpdatesLine $paused $still $day)
+    $moved = Read-UpdatesReport "UPDATE 04:48:55 windows began 2026-11 Security Update (KB1)`r`nRESTART-BY-WINDOWS 05:13:46 C:\WINDOWS\MoUsoCoreWorker.exe (GUEST)`r`nREPORT-DONE`r`n"
+    Assert-SelfTestEqual 'an update that began and a restart are named with their times' $true (Format-UpdatesLine $paused $moved $day).Contains('WINDOWS DID NOT KEEP STILL ALL THE SAME: 04:48:55 began 2026-11 Security Update (KB1); restarted the machine at 05:13:46 C:\WINDOWS\MoUsoCoreWorker.exe (GUEST)')
+    Assert-SelfTestEqual 'a log that was not read is said, not passed as still' @($true, $true) @((Format-UpdatesLine $paused $null $day).Contains('NOT READ'), (Format-UpdatesLine $paused (Read-UpdatesReport 'GUEST-CALL-THREW: no') $day).Contains('NOT READ'))
+    Assert-SelfTestEqual 'the moment to update again is named after 35 days, and when it was never done' @($false, $true, $true) @((Format-UpdatesLine $paused $still ([DateTime]::new(2027, 2, 3))).Contains('- DUE:'), (Format-UpdatesLine $paused $still ([DateTime]::new(2027, 2, 4))).Contains('- DUE:'), (Format-UpdatesLine (Read-UpdatesPaused "PAUSED until 2027-02-03`r`nWINDOWS 25H2 26200.8037 updated=never`r`nWINDOWS-UPDATES-EXIT 0") $still $day).Contains('-UpdateWindows'))
+    Assert-SelfTestEqual 'a run that never paused them says so, and why' @("updates    Windows' own were not paused: the run stopped before that", 'updates    NOT PAUSED: Windows does not say so') @((Format-UpdatesLine $null $null $day), (Format-UpdatesLine (Read-UpdatesPaused 'PAUSE-FAILED Windows does not say so') $null $day))
+    $updatesText = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$WindowsUpdatesScript"))
+    Assert-SelfTestEqual 'the guest''s script says each of the lines read here' '' (@(@('"PAUSED until ', '"PAUSE-FAILED ', '"WINDOWS $(', "'INSTALL-FAILED ", "('INSTALLED result={0} error=0x{1:X8} {2}'", "'NONE-LEFT'", "'RESTART-NEEDED ", '"UPDATE $(', '"RESTART-BY-WINDOWS $(', "'REPORT-DONE'") | Where-Object { -not $updatesText.Contains($_) }) -join ' | ')
+    Write-Host '== the test account keeps all its mail while tests run (section 4.22) =='
+    $period = Read-OfflinePeriod "WROTE section x value 00036649: 0C000000 = 12 -> 00000000 = 0`r`nPAIR before=12,0 after=0,0 others=same`r`n" $KeepsAllMail
+    Assert-SelfTestEqual 'what the guest''s script says of the write' @('12,0', 'True', '') @($period.Before, [string]$period.Wrote, $period.Why)
+    Assert-SelfTestEqual 'a write that did not take, or changed another account''s, is said' @('it reads 12 months after the write', 'another account''s period changed with it') @((Read-OfflinePeriod 'PAIR before=12,0 after=12,0 others=same' $KeepsAllMail).Why, (Read-OfflinePeriod 'PAIR before=12,0 after=0,0 others=CHANGED' $KeepsAllMail).Why)
+    $threw = Read-OfflinePeriod 'GUEST-CALL-THREW: Outlook is running' $KeepsAllMail
+    Assert-SelfTestEqual 'a script that wrote nothing leaves nothing to put back' @('False', $true) @([string]$threw.Wrote, ($threw.Why -ne ''))
+    Assert-SelfTestEqual 'one that keeps all already is what a killed run left, and is refused' @($true, '') @((Read-OfflinePeriod 'PAIR before=0,0 after=0,0 others=same' $KeepsAllMail).Why.Contains('-Checkpoint'), (Read-OfflinePeriod 'PAIR before=0,0 after=12,0 others=same' '12,0').Why)
+    Assert-SelfTestEqual 'a pair in Outlook''s words' @('all', '12 months', '14 days') @((Format-OfflinePeriod '0,0'), (Format-OfflinePeriod '12,0'), (Format-OfflinePeriod '0,14'))
+    Assert-SelfTestEqual 'the summary says how it went back, and shouts when it did not' @($true, $true, $true) @((Format-OfflinePeriodLine ([pscustomobject]@{ Before = '12,0'; Back = 'stands again, with Outlook closed' })).EndsWith('its own period of 12 months stands again, with Outlook closed'), (Format-OfflinePeriodLine ([pscustomobject]@{ Before = ''; Back = '' })).Contains('NOT BACK'), (Format-OfflinePeriodLine $null).Contains('did not change it'))
+    $periodText = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$OfflinePeriodScript"))
+    Assert-SelfTestEqual 'the guest''s script says the lines read here' $true ($periodText.Contains('"PAIR before={0} after={1} others={2}"') -and $periodText.Contains('"WROTE section '))
     Write-Host '== a mailbox that is not one of the user''s own accounts (section 4.21) =='
     Assert-SelfTestEqual 'neither run asked for is no refusal' '' (Get-SharedMailboxRefusal $false '' $false 'G' 'F')
     Assert-SelfTestEqual 'either may run on the Exchange VM' @('', '') @((Get-SharedMailboxRefusal $true '' $true '' ''), (Get-SharedMailboxRefusal $false 'Test Mailbox' $true '' ''))
@@ -2000,7 +2156,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'any other profile, or none read, stops every run' @($true, $true) @(((Get-StandingProfileRefusal 'Other' 'Test Mailbox') -ne ''), ((Get-StandingProfileRefusal '' '') -ne ''))
     $sharedPlan = @(Get-ExchangeStartPlan $false $true)
     Assert-SelfTestEqual 'the second profile is made before Outlook starts on it, and the signatures after the sign-in' $true ([array]::IndexOf($sharedPlan, "make the empty profile $SharedProfileName") -lt [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -and [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -lt [array]::IndexOf($sharedPlan, 'its two default signatures') -and [array]::IndexOf($sharedPlan, 'its two default signatures') -lt [array]::IndexOf($sharedPlan, 'Outlook NOT elevated'))
-    Assert-SelfTestEqual 'and shared mailboxes are set to be kept whole before that start, in that profile alone' @('its two default signatures|shared mailboxes kept whole|Outlook NOT elevated', 'False', 'False') @((@($sharedPlan | Select-Object -Skip 8 -First 3) -join '|'), (@(Get-ExchangeStartPlan $true) -contains 'shared mailboxes kept whole'), (@(Get-ExchangeStartPlan $false) -contains 'shared mailboxes kept whole'))
+    Assert-SelfTestEqual 'and shared mailboxes are set to be kept whole before that start, in that profile alone' @('its two default signatures|shared mailboxes kept whole|Outlook NOT elevated', 'False', 'False') @((@($sharedPlan | Select-Object -Skip 9 -First 3) -join '|'), (@(Get-ExchangeStartPlan $true) -contains 'shared mailboxes kept whole'), (@(Get-ExchangeStartPlan $false) -contains 'shared mailboxes kept whole'))
     $cachedMode = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.Core\AddIn\CachedModeSettings.cs'))
     Assert-SelfTestEqual 'that is the value OutlookAI Settings writes, under its key' $true ($cachedMode.Contains("public const string DisableSyncSliderForSharedMailbox = `"$SharedCacheValue`";") -and $cachedMode.Contains("public const string SubKeyName = `"$(Split-Path -Leaf $SharedCacheKey)`";"))
     foreach ($write in $true, $false) {
@@ -2189,7 +2345,7 @@ function Invoke-SelfTest {
         Remove-Item -LiteralPath $fetchScratch -Recurse -Force -ErrorAction SilentlyContinue
     }
     $fetchPart = $runCode.Substring($runCode.IndexOf('# ---- FETCH: results, console, logs, crash events'), $runCode.IndexOf('$trxFile = Get-ChildItem') - $runCode.IndexOf('# ---- FETCH: results, console, logs, crash events'))
-    Assert-SelfTestTrue 'the results come back that way, on a lease of half an hour, and so do the crash events' ($fetchPart.IndexOf('Use-Lease 30') -gt 0 -and $fetchPart.IndexOf('Invoke-WhileLeased -VMName') -gt $fetchPart.IndexOf('Use-Lease 30') -and $fetchPart.IndexOf("'Copy-FromGuest.ps1'") -gt $fetchPart.IndexOf('Invoke-WhileLeased -VMName') -and $runCode.Contains("-Work { Invoke-Guest 'crash-events' `$crashEvents 300 -Session0 }"))
+    Assert-SelfTestTrue 'the results come back that way, on a lease of half an hour, and so do the crash events' ($fetchPart.IndexOf('Use-Lease 30') -gt 0 -and $fetchPart.IndexOf('Invoke-WhileLeased -VMName') -gt $fetchPart.IndexOf('Use-Lease 30') -and $fetchPart.IndexOf('-Work { Copy-RunResults }') -gt $fetchPart.IndexOf('Invoke-WhileLeased -VMName') -and $runCode.Contains("-Work { Invoke-Guest 'crash-events' `$crashEvents 300 -Session0 }"))
     $retriedPart = $fetchPart.Substring($fetchPart.IndexOf('Invoke-WhileLeased -VMName'), $fetchPart.IndexOf('# VSTest''s logs decide nothing') - $fetchPart.IndexOf('Invoke-WhileLeased -VMName'))
     Assert-SelfTestTrue 'VSTest''s logs get one try outside of it, whose failure is said and ends nothing' (-not $retriedPart.Contains('$guestRunDir\diag') -and $fetchPart.Contains('-GuestPath "$guestRunDir\diag"') -and $fetchPart.Contains('catch { Say "VSTest''s logs did not all come back'))
     # A suite that does not end: its own processes are ended before the fetch, and a file still in use stops no fetch (2026-12-29).
@@ -2477,7 +2633,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the clock is held after the restore and once the script is staged, before anything else on the guest' $true ($holdAt -gt $runCode.IndexOf('Restore-Guest $Checkpoint') -and $holdAt -gt $runCode.IndexOf("`$o = Invoke-Guest 'scripts' ") -and $runCode.IndexOf("`$o = Invoke-Guest 'scripts' ") -gt 0 -and $holdAt -lt $runCode.IndexOf("Invoke-Guest 'swap'"))
     Assert-SelfTestEqual 'on a frozen guest only, and before the frozen-clock guard and the suite' $true ($runCode.Substring(0, $holdAt).TrimEnd().EndsWith('if ($startIsFrozen) {') -and $holdAt -lt $runCode.IndexOf("'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify"))
     Assert-SelfTestEqual 'a clock not held stops the run before the tests, as staging that failed' $true ($runCode.Contains('if (-not $clockHold.Held) { throw "the guest''s hourly clock check is still on'))
-    Assert-SelfTestEqual 'and the guest gets THIS checkout''s script, whatever commit is tested' $true ($runCode.Contains('Join-Path $PSScriptRoot "..\guest\$ClockHoldScript"') -and $runCode.Contains('$_.Name -ne $ClockHoldScript'))
+    Assert-SelfTestEqual 'and the guest gets THIS checkout''s script, whatever commit is tested' $true ($OwnGuestScripts -contains $ClockHoldScript -and $runCode.Contains('Where-Object { $OwnGuestScripts -notcontains $_.Name -and $_.Name -ne $FirstChanceScript }') -and $runCode.Contains('$OwnGuestScripts | ForEach-Object { [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$_")) }'))
     Assert-SelfTestEqual 'summary.json records it' $true ($runCode.Contains("`$summary['clockHold'] = [ordered]@{ held = [bool]`$clockHold.Held; state = `$clockHold.Text }"))
 
     Write-Host '== summary.json =='
@@ -2711,6 +2867,10 @@ STACK      the faulting thread
     $guestCallBlock = [string]($runAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$GuestCall' }, $false) | ForEach-Object { $_.Right.Extent.Text } | Select-Object -First 1)
     # Whether each text stands in the code, after the one before it.
     $inOrder = { param([string] $code, [string[]] $texts) $at = -1; foreach ($text in $texts) { $at = $code.IndexOf($text, $at + 1); if ($at -lt 0) { return "not found in its place: $text" } }; return 'in order' }
+    # Windows' own updates and the test account's period on the Exchange VM (section 4.22).
+    $pauseAt = $runCode.IndexOf("Suspend-WindowsUpdates 'windows-updates-pause' }")
+    Assert-SelfTestEqual 'the run pauses them right after its scripts are there, before the payload''s swap and its own restart' $true ($pauseAt -gt $runCode.IndexOf("`$o = Invoke-Guest 'scripts' ") -and $pauseAt -lt $runCode.IndexOf("Invoke-Guest 'swap'") -and $pauseAt -lt $runCode.IndexOf("Restart-RunGuest 'restart'"))
+    Assert-SelfTestEqual 'it goes back before a green checkpoint is taken and before the guest is saved' 'in order' (& $inOrder $runCode @("Write-OfflinePeriod 'period-all' `$KeepsAllMail", "Start-OutlookUnelevated.ps1' -Profile '`$outlookProfile'", "Invoke-Guest 'live'", 'Restore-OfflinePeriod', 'Checkpoint-VM -Name $facts.Name', 'finally {', 'try { Restore-OfflinePeriod }', 'Save-VM -Name $facts.Name'))
     $clockRead = { param([string] $when) "`"GUEST-CLOCK-$when `$([DateTime]::UtcNow.ToString('o')) `$([TimeZoneInfo]::Local.Id)`"" }
     Assert-SelfTestEqual 'a guest call reads the guest''s clock first and last' 'in order' (& $inOrder $guestCallBlock @((& $clockRead 'BEFORE'), 'Set-ExecutionPolicy -Scope Process', (& $clockRead 'AFTER')))
     Assert-SelfTestEqual 'and this host''s with the session open, before and after' 'in order' (& $inOrder ([string]$runBody['Invoke-Guest']) @('$session = Get-GuestSession', '$hostBefore = [DateTime]::UtcNow', '$out = Invoke-Command -Session $session -ScriptBlock $GuestCall ', '$hostAfter = [DateTime]::UtcNow', 'Add-GuestClockRecord $Name $out $hostBefore $hostAfter'))
@@ -2829,7 +2989,7 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'which reads back as written' @('grace', '0x4004F00C', '43200') @((Read-OfficeLicence "$formatted`r`nOFFICE-LICENCE-ROWS 1" $readAt).State, (Read-OfficeLicence "$formatted`r`nOFFICE-LICENCE-ROWS 1" $readAt).Reason, (Read-OfficeLicence "$formatted`r`nOFFICE-LICENCE-ROWS 1" $readAt).GraceMinutes)
     $preflightAt = $mainCode.IndexOf("-Mode Preflight -RepoRoot `$CredentialRepoRoot @preflightAccount *> (Join-Path `$runDir 'preflight.log')")
     $licenceAt = $mainCode.IndexOf("`$o = Invoke-Guest 'office-licence' (Get-OfficeLicenceScript `$OfficeApplicationId) 300 -Session0")
-    $planAt = $mainCode.IndexOf("`$prepared = @(Get-ExchangeStartPlan (-not `$exchangeCarry) `$makeShared)")
+    $planAt = $mainCode.IndexOf("`$prepared = @(Get-ExchangeStartPlan (-not `$exchangeCarry) `$makeShared ([bool]`$UpdateWindows))")
     Assert-SelfTestEqual 'the Exchange VM''s run reads it after the preflight and before the suite''s script is made' $true ($preflightAt -gt 0 -and $licenceAt -gt $preflightAt -and $planAt -gt $licenceAt -and $mainCode.IndexOf("`$liveScript = @`"") -gt $planAt)
     Assert-SelfTestEqual 'a narrowing reaches the suite''s filter, the verdict and summary.json' $true $mainCode.Contains("if (`$licenceFilter.Narrowed) { `$runFilter = `$licenceFilter.Filter; `$narrowed = `$true; `$licenceNarrowed = `$true }")
     Assert-SelfTestEqual 'and the summary''s first line, and its licence line on every Exchange VM run' $true ($mainCode.Contains("if (`$licenceNarrowed) { `$head += `" - NARROWED BY OFFICE'S LICENCE") -and $mainCode.Contains("if (`$facts.Exchange) { `$lines.Add((Format-OfficeLicenceLine `$officeLicence `$licenceNarrowed)) }") -and $mainCode.Contains("if (`$facts.Exchange) { `$summary['officeLicence'] = New-OfficeLicenceJson `$officeLicence `$licenceNarrowed }"))
@@ -2860,6 +3020,8 @@ else {
 }
 $sharedRefusal = Get-SharedMailboxRefusal ([bool]$SharedMailboxSeeds) $SharedMailboxName ([bool]$facts.Exchange) $GreenCheckpoint $Filter
 if ($sharedRefusal) { Stop-Refused $sharedRefusal }
+$updateRefusal = Get-UpdateWindowsRefusal ([bool]$UpdateWindows) ([bool]$facts.Exchange) $Checkpoint $GreenCheckpoint
+if ($updateRefusal) { Stop-Refused $updateRefusal }
 $exchangeFilter = $FilterExchange
 if ($SharedMailboxSeeds) { $exchangeFilter = $FilterSharedMailboxSeeds }
 if ($SharedMailboxName) { $exchangeFilter = $FilterSharedMailbox }
@@ -3022,6 +3184,13 @@ if ($SignatureSettings) { $signatureSettingsState = [ordered]@{ scenario = $Sign
 $outlookStart = $null
 $indexRoots = $null
 $sharedCache = $null
+# Windows' own updates on the Exchange VM: the pause, when it was read back, and what the event log says since.
+$updatesPaused = $null
+$updatesPausedAt = $null
+$updatesReport = $null
+# The test account's offline period: the pair it had, and what became of it at the end - $null while it stands.
+$offlinePeriod = $null
+$fetched = $false
 # The Exchange VM's Office licence, read before the suite (decision 220 (a)), and whether it narrowed the run.
 $officeLicence = $null
 $licenceNarrowed = $false
@@ -3152,12 +3321,73 @@ function Invoke-Guest([string] $Name, [string] $Script, [int] $TimeoutSeconds, [
     Add-GuestClockRecord $Name $out $hostBefore $hostAfter
     return $out
 }
+# What the tests wrote, from the guest: the TRX and the console first of all.
+$resultsDir = Join-Path $runDir 'results'
+function Copy-RunResults {
+    # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
+    & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $guestRunDir -Include '*.trx', 'console.txt', 'signature-dialog.*', 'suite-stopped.png', 'first-chance.log', 'clr-events.xml' -Destination $resultsDir -Force *>> (Join-Path $runDir 'fetch.log')
+    $script:fetched = $true
+}
 # Sets Outlook's data files on the guest aside. New ones are new stores to Windows Search, and the old files' roots would
 # stay beside theirs - a name with two roots is one the live tier's scope finder never guesses between
 # (T2/LiveIndexScopes.cs). So the catalog is rebuilt from nothing after it.
 function Reset-GuestDataFiles([string] $Name) {
     $o = Invoke-Guest $Name "& '$GuestRoot\Reset-OutlookOfflineStore.ps1' -Execute -ResetSearchIndex; `"RESET-OST-EXIT `$LASTEXITCODE`"" 300 -Session0
     if ($o -notmatch 'RESET-OST-EXIT 0' -or $o -notmatch 'SEARCH-INDEX-RESET') { throw "Reset-OutlookOfflineStore.ps1 did not set the data files aside and rebuild the search index - guest\$Name.log" }
+}
+# A graceful restart of the guest, which closes Outlook. The session ends with it.
+function Restart-RunGuest([string] $LogName, [int] $Minutes = 15) {
+    Close-GuestSession
+    # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
+    & (Join-Path $PSScriptRoot 'Restart-Guest.ps1') -VMName $facts.Name -Execute -RestartTimeoutMinutes $Minutes -RepoRoot $CredentialRepoRoot -LogPath (Join-Path $runDir "$LogName.log") *> (Join-Path $runDir "$LogName.out.log")
+    if ($LASTEXITCODE -ne 0) { throw "Restart-Guest.ps1 did not complete ($LASTEXITCODE) - $LogName.log" }
+}
+function Suspend-WindowsUpdates([string] $Name) {
+    $script:updatesPaused = Read-UpdatesPaused (Invoke-Guest $Name "& '$GuestRoot\$WindowsUpdatesScript' -Pause; `"WINDOWS-UPDATES-EXIT `$LASTEXITCODE`"" 300 -Session0)
+    if ($script:updatesPaused.Why) { throw "Windows' own updates are not paused, and one could restart the guest under the tests: $($script:updatesPaused.Why) - guest\$Name.log" }
+    $script:updatesPausedAt = [DateTime]::UtcNow
+    Say "updates   Windows' own paused until $($script:updatesPaused.Until) (Windows $($script:updatesPaused.Windows), last updated $($script:updatesPaused.Updated))"
+}
+# -UpdateWindows: round after round, each with a restart, until Windows has nothing left to install.
+function Update-GuestWindows {
+    for ($round = 1; $round -le $UpdateRounds; $round++) {
+        $done = Read-UpdateRound (Invoke-Guest "windows-updates-$round" "& '$GuestRoot\$WindowsUpdatesScript' -Install; `"WINDOWS-UPDATES-EXIT `$LASTEXITCODE`"" 10800 -Session0)
+        foreach ($title in $done.Installed) { Say "updates   installed: $title" }
+        if ($done.Why) { throw "Windows was not updated: $($done.Why) - guest\windows-updates-$round.log" }
+        if ($done.NoneLeft) { Say "updates   nothing left after $round round(s)"; Suspend-WindowsUpdates 'windows-updates-pause-again'; return }
+        Use-Lease 150
+        Restart-RunGuest "restart-updates-$round" 60
+    }
+    throw "Windows still had something to install after $UpdateRounds rounds - guest\windows-updates-$UpdateRounds.log"
+}
+# The guest's event log since the pause, once: read before anything puts the guest back.
+function Read-RunUpdates {
+    if ($null -eq $script:updatesPausedAt -or $null -ne $script:updatesReport) { return }
+    try { $script:updatesReport = Read-UpdatesReport (Invoke-Guest 'windows-updates-report' "& '$GuestRoot\$WindowsUpdatesScript' -Report -Since '$($script:updatesPausedAt.ToString('o'))'" 300 -Session0) }
+    catch { Say "what the guest's event log says of updates could not be read: $($_.Exception.Message)" }
+}
+# The test account's offline period, with Outlook closed.
+function Write-OfflinePeriod([string] $Name, [string] $Pair) {
+    $months, $days = $Pair -split ','
+    return Read-OfflinePeriod (Invoke-Guest $Name "& '$GuestRoot\$OfflinePeriodScript' -Step WritePair -Months $months -Days $days" 120 -Session0) $Pair
+}
+# Puts it back, with Outlook closed again; when that fails, the checkpoint does, which holds the old one.
+function Restore-OfflinePeriod {
+    if ($null -eq $script:offlinePeriod -or $script:offlinePeriod.Back) { return }
+    Read-RunUpdates
+    Use-Lease 45
+    $why = 'what it was is not known'
+    if ($script:offlinePeriod.Before) {
+        try {
+            Restart-RunGuest 'restart-period-back'
+            $why = (Write-OfflinePeriod 'period-back' $script:offlinePeriod.Before).Why
+        }
+        catch { $why = $_.Exception.Message }
+    }
+    if (-not $why) { $script:offlinePeriod.Back = 'stands again, with Outlook closed'; Say "period    $(Format-OfflinePeriod $script:offlinePeriod.Before) again, with Outlook closed"; return }
+    Say "period    NOT put back ($why): restoring $Checkpoint, which holds the old one"
+    Restore-Guest $Checkpoint
+    $script:offlinePeriod.Back = "came back with $Checkpoint, which was restored because putting it back failed: $why. The next run needs -Checkpoint"
 }
 # Session 0 work beside the run's other guest calls (2026-12-28): over a session of its own, since a session takes one
 # call at a time, and below normal priority there, so that the Outlook starting meanwhile gets the processors first.
@@ -3325,12 +3555,11 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "Publish-GuestPayload.ps1 failed for $ReleasedServer ($LASTEXITCODE) - publish-released.log" }
             Move-Item -LiteralPath (Join-Path $runDir 'released\McpServer.zip') -Destination (Join-Path $runDir 'released\ReleasedServer.zip')
         }
-        # The commit's guest scripts - but the crash-dump arming is THIS checkout's, whatever commit is
+        # The commit's guest scripts - but $OwnGuestScripts are THIS checkout's, whatever commit is
         # tested, so an older commit (a bisection) is dumped the same way. In one archive, made here while the run
         # holds no guest: one by one they were 47 copies with the guest held.
-        $guestScripts = @(Get-ChildItem -LiteralPath (Join-Path $tree 'Testbed\guest') -File | Where-Object { $_.Name -ne $CrashDumpScript -and $_.Name -ne $FirstChanceScript -and $_.Name -ne $ClockHoldScript } | ForEach-Object { $_.FullName })
-        $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$CrashDumpScript"))
-        $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$ClockHoldScript"))
+        $guestScripts = @(Get-ChildItem -LiteralPath (Join-Path $tree 'Testbed\guest') -File | Where-Object { $OwnGuestScripts -notcontains $_.Name -and $_.Name -ne $FirstChanceScript } | ForEach-Object { $_.FullName })
+        $guestScripts += @($OwnGuestScripts | ForEach-Object { [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$_")) })
         # And the commit's Core window calls, NativeWindows.cs, which the guest scripts that look at windows compile
         # beside themselves (ScriptHelpers.ps1's Get-NativeWindowsSource; Q171 (c)).
         $nativeWindows = Join-Path $tree 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'
@@ -3464,6 +3693,8 @@ try {
         }
         $o = Invoke-Guest 'scripts' "`$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath '$GuestPayloadDir\$GuestScriptsArchive' -DestinationPath '$GuestRoot' -Force; 'SCRIPTS-THERE'" 300 -Session0
         if ($o -notmatch 'SCRIPTS-THERE') { throw 'the guest scripts did not reach the guest - guest\scripts.log' }
+        # Before all else there: on 2026-12-30 an update began 7 s after the restore.
+        if ($facts.Exchange) { Suspend-WindowsUpdates 'windows-updates-pause' }
         # The clock held (THE CLOCK HELD, above), as soon as the script is on the guest after the restore: the
         # check would come 38 to 54 minutes after it, and none of what follows sets the clock.
         if ($startIsFrozen) {
@@ -3551,10 +3782,8 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 # A restored checkpoint: its .ost files are older than the server. Outlook quits, Windows
                 # restarts, the files go aside, and the Outlook started below downloads the mailboxes afresh.
                 # A second profile too: its data file would be a second one of a mailbox the first has.
-                Close-GuestSession
-                # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-                & (Join-Path $PSScriptRoot 'Restart-Guest.ps1') -VMName $facts.Name -Execute -RepoRoot $CredentialRepoRoot -LogPath (Join-Path $runDir 'restart.log') *> (Join-Path $runDir 'restart.out.log')
-                if ($LASTEXITCODE -ne 0) { throw "Restart-Guest.ps1 did not complete ($LASTEXITCODE) - restart.log" }
+                Restart-RunGuest 'restart'
+                if ($UpdateWindows) { Update-GuestWindows }
                 if ($makeShared) {
                     $o = Invoke-Guest 'make-profile' "& '$GuestRoot\Set-DefaultOutlookProfile.ps1' -Name '$SharedProfileName' -CreateEmpty -Execute; 'MAKE-PROFILE-DONE'" 300 -Session0
                     if ($o -notmatch 'MAKE-PROFILE-DONE') { throw "the empty profile $SharedProfileName was not made - guest\make-profile.log" }
@@ -3572,10 +3801,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 & (Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1') -VMName $facts.Name -Mode NewProfile -Account bystander -StartOutlook -RepoRoot $CredentialRepoRoot *> (Join-Path $runDir 'sign-in.log')
                 if ($LASTEXITCODE -ne 0) { throw "the real mailbox was not signed in on the profile $SharedProfileName (exit $LASTEXITCODE; 5 is a second factor only the maintainer can give) - sign-in.log" }
                 Say "profile    ${SharedProfileName}: made, and the real mailbox signed in on it"
-                Close-GuestSession
-                # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-                & (Join-Path $PSScriptRoot 'Restart-Guest.ps1') -VMName $facts.Name -Execute -RepoRoot $CredentialRepoRoot -LogPath (Join-Path $runDir 'restart-signed-in.log') *> (Join-Path $runDir 'restart-signed-in.out.log')
-                if ($LASTEXITCODE -ne 0) { throw "Restart-Guest.ps1 did not complete after the sign-in ($LASTEXITCODE) - restart-signed-in.log" }
+                Restart-RunGuest 'restart-signed-in'
                 # Outlook ran for half a minute with the account, and what it had fetched by then lacked folders of the
                 # other mailbox for good, twice (2026-12-29 and 30); a data file made anew had them all, 7 of 7.
                 Reset-GuestDataFiles 'reset-ost-signed-in'
@@ -3584,7 +3810,18 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 Say 'signature  the account''s own defaults for new mail and for replies, two test signatures (guest\signature-settings.log)'
                 $sharedCacheSet = Read-SharedCache (Invoke-Guest 'shared-cache' (Get-SharedCacheScript $true) 120 -Session0)
             }
-            $o = Invoke-Guest 'outlook-running' "if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0) { 'OUTLOOK-RUNNING yes' } else { 'OUTLOOK-RUNNING no' }" 120 -Session0
+            $askOutlook = "if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0) { 'OUTLOOK-RUNNING yes' } else { 'OUTLOOK-RUNNING no' }"
+            $o = Invoke-Guest 'outlook-running' $askOutlook 120 -Session0
+            if (-not $SharedMailboxName) {
+                # A run rests with Outlook closed; one that somebody left open reads the period only at its next start.
+                if ($o -notmatch 'OUTLOOK-RUNNING no') { Restart-RunGuest 'restart-period'; $o = Invoke-Guest 'outlook-running' $askOutlook 120 -Session0 }
+                # Kept before the call, which can end without its answer: what is not known comes back with the checkpoint.
+                $offlinePeriod = [pscustomobject]@{ Before = ''; Back = '' }
+                $period = Write-OfflinePeriod 'period-all' $KeepsAllMail
+                if ($period.Wrote) { $offlinePeriod.Before = $period.Before } else { $offlinePeriod = $null }
+                if ($period.Why) { throw "the test account could not be set to keep all its mail for this run: $($period.Why) - guest\period-all.log" }
+                Say "period    the test account keeps all its mail during this run, $(Format-OfflinePeriod $period.Before) before and after it"
+            }
             if ($o -match 'OUTLOOK-RUNNING no') {
                 # Defender first, so the Outlook about to start finds its signatures current.
                 # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
@@ -3627,7 +3864,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
             if ($licenceFilter.Narrowed) { $runFilter = $licenceFilter.Filter; $narrowed = $true; $licenceNarrowed = $true }
             Say (Format-OfficeLicenceLine $officeLicence $licenceNarrowed)
             if ($licenceNarrowed) { Say "  filter    $runFilter" }
-            $prepared = @(Get-ExchangeStartPlan (-not $exchangeCarry) $makeShared)
+            $prepared = @(Get-ExchangeStartPlan (-not $exchangeCarry) $makeShared ([bool]$UpdateWindows))
         }
         elseif ($startIsFrozen) {
             # ps51-native-stderr-ok: a PowerShell script, not a program - it starts no program at all
@@ -3781,12 +4018,8 @@ exit `$LASTEXITCODE
 
     # ---- FETCH: results, console, logs, crash events - all but the logs again over a new connection when one fails, while
     # the lease lasts (TestbedPool.ps1's Invoke-WhileLeased): the tests are done, and only this brings them back.
-    $resultsDir = Join-Path $runDir 'results'
     Use-Lease 30
-    Invoke-WhileLeased -VMName $facts.Name -Reason "$LeaseReasonPrefix $runId" -What 'fetching the results' -Say { param($line) Say $line } -Work {
-        # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-        & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $guestRunDir -Include '*.trx', 'console.txt', 'signature-dialog.*', 'suite-stopped.png', 'first-chance.log', 'clr-events.xml' -Destination $resultsDir -Force *>> (Join-Path $runDir 'fetch.log')
-    }
+    Invoke-WhileLeased -VMName $facts.Name -Reason "$LeaseReasonPrefix $runId" -What 'fetching the results' -Say { param($line) Say $line } -Work { Copy-RunResults }
     # VSTest's logs decide nothing, so they get one try of their own: on 2026-12-29 one of them held up all the rest.
     try {
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
@@ -3842,7 +4075,10 @@ exit `$LASTEXITCODE
     # ---- GREEN CHECKPOINT, when asked and earned.
     if ($GreenCheckpoint -and (Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger).Verdict -eq 'PASS') {
         $freeGb = [math]::Round((Get-PSDrive -Name E -ErrorAction SilentlyContinue).Free / 1GB, 1)
-        if ($freeGb -lt $MinFreeGbForCheckpoint) { Say "NOT taking ${GreenCheckpoint}: E: has $freeGb GB free, under $MinFreeGbForCheckpoint" }
+        # No checkpoint holds the test account's period changed.
+        Restore-OfflinePeriod
+        if ($null -ne $offlinePeriod -and $offlinePeriod.Back -notlike 'stands again*') { Say "NOT taking ${GreenCheckpoint}: the guest is back on $Checkpoint" }
+        elseif ($freeGb -lt $MinFreeGbForCheckpoint) { Say "NOT taking ${GreenCheckpoint}: E: has $freeGb GB free, under $MinFreeGbForCheckpoint" }
         else {
             Use-Lease 30
             Checkpoint-VM -Name $facts.Name -SnapshotName $GreenCheckpoint
@@ -3864,16 +4100,22 @@ finally {
         if ($mayTouch) {
             # A run that stopped after the suite started still keeps what WER wrote.
             if ($suiteStarted) { Save-CrashDumps }
+            # And what its tests had said by then, which the next run could take away.
+            if ($suiteStarted -and -not $fetched) { try { Copy-RunResults; Say 'fetched what the tests had written when the run stopped' } catch { Say "what the tests had written could not be fetched: $($_.Exception.Message)" } }
+            Read-RunUpdates
             $restOn = $RestingCheckpoint
             if ($RestOnGreen -and $checkpointActions['green']) { $restOn = $GreenCheckpoint }
             if ($exchangeRestCarry -and -not ($RestOnGreen -and $checkpointActions['green'])) {
                 # The Exchange VM rests as the run left it: a restored .ost would be older than the server.
+                try { Restore-OfflinePeriod } catch { Say "THE TEST ACCOUNT'S PERIOD IS STILL CHANGED on $($facts.Name): $($_.Exception.Message) - give the next run -Checkpoint" }
                 $checkpointActions['restedOn'] = 'its own state, carried forward (no checkpoint restored)'
+                if ($null -ne $offlinePeriod -and $offlinePeriod.Back -like 'came back*') { $checkpointActions['restedOn'] = "$Checkpoint, restored for the test account's period" }
             }
             else {
                 try {
                     Restore-Guest $restOn
                     $checkpointActions['restedOn'] = $restOn
+                    if ($null -ne $offlinePeriod -and -not $offlinePeriod.Back) { $offlinePeriod.Back = "came back with $restOn, which the guest rests on" }
                 }
                 catch { Say "RESTORING $restOn FAILED: $($_.Exception.Message)" }
             }
@@ -3923,6 +4165,10 @@ $summary['releasedServer'] = $(if ($ReleasedServer) { [ordered]@{ ref = $Release
 $summary['indexRoots'] = $indexRoots
 $summary['sharedCache'] = $sharedCache
 if ($facts.Exchange) { $summary['officeLicence'] = New-OfficeLicenceJson $officeLicence $licenceNarrowed }
+if ($facts.Exchange) {
+    $summary['windowsUpdates'] = [ordered]@{ paused = $updatesPaused; report = $updatesReport }
+    $summary['offlinePeriod'] = $offlinePeriod
+}
 $summary['clockHold'] = $null
 if ($null -ne $clockHold) { $summary['clockHold'] = [ordered]@{ held = [bool]$clockHold.Held; state = $clockHold.Text } }
 $huntDumps = @(@($crashDumpState['files']) | Where-Object { [string]$_['name'] -match 'chance\.dmp$' } | ForEach-Object { [string]$_['name'] })
@@ -3941,6 +4187,10 @@ if ($licenceNarrowed) { $head += " - NARROWED BY OFFICE'S LICENCE: past its grac
 $lines.Add("$head ==")
 $lines.Add("guest      $($facts.Name) from $Checkpoint; filter $runFilter")
 if ($facts.Exchange) { $lines.Add((Format-OfficeLicenceLine $officeLicence $licenceNarrowed)) }
+if ($facts.Exchange) {
+    $lines.Add((Format-UpdatesLine $updatesPaused $updatesReport ([DateTime]::UtcNow)))
+    if (-not $SharedMailboxName) { $lines.Add((Format-OfflinePeriodLine $offlinePeriod)) }
+}
 if ($facts.Exchange) { $lines.Add("marker     $runMarker (ledger clean=$ledgerOutcome); earlier runs whose marker it swept by too: $($priorMarkers.Count)") }
 $rev = "revision   $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { $rev += " ($dirtyCount uncommitted change(s) NOT included)" }
