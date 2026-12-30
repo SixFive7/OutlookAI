@@ -5,9 +5,8 @@ using OutlookAI.McpServer.Tools;
 
 // OutlookAI.McpServer - stdio MCP host (v3.MD section 0.5, Option A).
 // stdout carries the MCP JSON-RPC stream; ALL logging must go to stderr. ServerHost builds the
-// host: its content root is the server's own folder, never the directory a client starts it in,
-// and nothing in it watches a file - ServerHost says why.
-HostApplicationBuilder builder = ServerHost.CreateBuilder(args);
+// host, without the generic host's defaults - ServerHost says why.
+HostApplicationBuilder builder = ServerHost.CreateBuilder();
 
 // The copies of contacts that are past their 90 days go on a thread of their own: the start does not wait for the disk, and
 // nothing that goes wrong there reaches it.
