@@ -709,7 +709,7 @@ Write-Host 'Remember the two DECLARATIONS this store may need in the live-test s
 Write-Host '  expectedStoreDisplayNames   - censuses it. Every store needs this.'
 Write-Host '  bystanderStoreDisplayNames  - refuses every write to it. Corpus and bystander stores'
 Write-Host '                                need it; the HUB and the IDENTITY store must NOT have it.'
-Write-Host 'Naming a store in exactly one of the two REFUSES the tier - see Testbed/README.md section 3b.'
+Write-Host 'Testbed/README.md section 3b says why.'
 Write-Host ''
 Write-Host 'Outlook was left running, deliberately: mailbox-safety rule 7 prefers it headless to any'
 Write-Host 'kill, and Build-Corpus.ps1 refuses to run unless Outlook is already up and warm.'

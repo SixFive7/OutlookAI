@@ -330,7 +330,8 @@ from-scratch rebuild replaces the guests (see `Testbed/README.md` section 1b).
 * **Classic Outlook, desktop.** The "new Outlook" has no MAPI and no `Outlook.Application`, so
   the entire suite dies the moment the machine is migrated to it. Pin classic explicitly and
   suppress the migration toggle.
-* **From `.work/office-odt/Testbed.xml`, with the Office Deployment Tool** (`Testbed/MEDIA.md`):
+* **From `.work/office-odt/Testbed.xml`, with the Office Deployment Tool and a disc image of its install files**
+  (`Testbed/MEDIA.md`, "Installing it on a guest"):
   `ProPlus2024Volume` on `PerpetualVL2024`, 64-bit (`OfficeClientEdition="64"`). Both Outlook guests
   read 16.0.17932.20884. 64-bit because the `Search.CollatorDSO` OLE DB provider the index tier
   reads needs an x64 host; whether Office itself has to be 64-bit is untested - a 32-bit one has
@@ -341,7 +342,8 @@ from-scratch rebuild replaces the guests (see `Testbed/README.md` section 1b).
 * Updates are off in `Testbed.xml` (`<Updates Enabled="FALSE" />`). An Office auto-update would
   invalidate the Office checkpoint silently.
 
-**Checkpoint `CP-04-OFFICE-GOLD`** once Outlook opens to an empty profile without prompting.
+**Checkpoint `CP-02-OFFICE-INSTALLED`, before Outlook has ever started**: its first start makes the tier
+profile (`Testbed/README.md` section 1, step 4c).
 
 ### 2.3 Toolchain, repository and add-in
 
@@ -1085,11 +1087,10 @@ The reasoning lives beside the code that acts on it: `Resolve-ImportPrfClearance
 and `Test-CorpusImportPrfGuard` in `Testbed/guest/Build-Corpus.ps1`, each walked by its scripts'
 `-SelfTest`.
 
-**Turn AutoArchive OFF, on every store, in both profiles.** It is a client-side actor that
+**AutoArchive is off by policy, in both profiles**: `Testbed/guest/Set-OfficeFirstRunSuppressed.ps1`
+(`Testbed/README.md` section 1, step 4b) writes it since 2026-12-30. It is a client-side actor that
 moves items out of a PST on a schedule, and to a before/after census that is **indistinguishable
-from mail loss** - the count tripwire would fail a run over Outlook tidying up on its own. It is
-the one such actor a test machine can realistically have, so it is worth turning off explicitly
-rather than assuming the default.
+from mail loss** - the count tripwire would fail a run over Outlook tidying up on its own.
 
 ### 2.6 The stores
 
@@ -1369,19 +1370,18 @@ Add a POP3 account in the tier profile, pointing at the sink:
   working - a 180-second timeout with no diagnostic pointing anywhere useful.
 * **"Leave a copy of messages on the server" OFF.** Outlook then issues `DELE`, the sink drains
   to zero after each test, and the whole class of stale-UIDL bugs becomes impossible.
-* Set `Send Mail Immediately` to `1` under `HKCU\Software\Microsoft\Office\16.0\Outlook\
-  Options\Mail`. A `0` there is the documented cause of mail sitting in the Outbox until
-  somebody presses F9.
+* **Nothing has to be set for mail to leave at once.** `Send Mail Immediately` under
+  `HKCU\Software\Microsoft\Office\16.0\Outlook\Options\Mail` was absent on the guest built on
+  2026-12-30, and the tests' own mail arrived within 4 seconds. A `0` there is the documented
+  cause of mail sitting in the Outbox until somebody presses F9.
 
 Do **not** try to shorten Outlook's send/receive interval by registry. The interval lives in a
 binary `.srs` file, no Microsoft-documented value for it was found, and the suite does not need
 one: `LiveInboxArrival` re-issues `NameSpace.SendAndReceive(false)` while it waits.
 
-**Prove the sink once, by hand, before wiring any test to it.** Send a self-addressed mail with
-an attachment and a body containing a line that starts with a period, confirm it arrives in the
-hub Inbox intact, restart the smtp4dev service, and confirm nothing re-downloads. If that
-passes, the one real objection to smtp4dev - that its POP3 side is much less exercised than its
-SMTP side - is retired.
+**`Install-MailSink.ps1` proves the sink, at `-Execute` and at every `-Verify`**: a mail sent in over
+SMTP comes back over POP3 byte for byte, its lines that begin with a period and its attachment
+included. Nothing about it is checked by hand.
 
 ### 2.8b The identity account - a BUILD step, not a TODO
 

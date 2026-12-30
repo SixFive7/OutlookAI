@@ -152,6 +152,11 @@ $settings = @(
     @{ Key = "HKCU:\Software\Policies\Microsoft\office\$OfficeVersion\outlook\preferences"
        Name = 'NewOutlookMigrationUserSetting'; Type = 'DWord'; Value = 0
        Why  = 'Policy form of the same block. Documented by Microsoft.' }
+
+    # ---- AutoArchive moves items out of a store on its own, which reads as mail loss to the count tripwire ----
+    @{ Key = "HKCU:\Software\Policies\Microsoft\office\$OfficeVersion\outlook\preferences"
+       Name = 'DoAging'; Type = 'DWord'; Value = 0
+       Why  = 'AutoArchive off, for every profile: Office''s own policy "Turn on AutoArchive".' }
 )
 
 foreach ($s in $settings) { $s.Key = $s.Key.Replace('HKCU:', $Root) }

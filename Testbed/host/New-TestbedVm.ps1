@@ -38,9 +38,8 @@
       guest - with Outlook mid-run and a PST open that is a different and less predictable
       thing to restore than a plain saved state.
     * NO network switch by default. The mail sink binds to loopback and nothing here needs the
-      internet after the toolchain is in. A test VM running a mail server with a route to the
-      outside is an open relay waiting to happen. Pass -SwitchName for the install phase, then
-      disconnect.
+      internet: everything a guest is built from is staged on the host (Testbed/MEDIA.md). A test
+      VM running a mail server with a route to the outside is an open relay waiting to happen.
 
     THE INSTALL IS UNATTENDED. Pass -AnswerIsoPath and the guest installs Windows, creates its
     local administrator, sets the locale to match the maintainer's machine and logs itself in,
@@ -115,7 +114,7 @@
     called that would make their record ambiguous.
 
 .PARAMETER IsoPath
-    Windows 11 installation ISO. You supply this; see Testbed/README.md section 6.
+    Windows 11 installation ISO. You supply this; see Testbed/MEDIA.md.
 
 .PARAMETER AnswerIsoPath
     The unattended-install answer volume from Testbed/host/New-AnswerFile.ps1. Attached as a
@@ -775,7 +774,7 @@ Set-VMFirmware -VMName $Name -FirstBootDevice $windowsDvd[0]
 
 if (-not $SwitchName) {
     Get-VMNetworkAdapter -VMName $Name | Disconnect-VMNetworkAdapter
-    Write-Host 'Network adapter left DISCONNECTED. Connect it for the install phase only.'
+    Write-Host 'Network adapter left DISCONNECTED, and it stays so: what the guest needs is staged on this host (Testbed/MEDIA.md).'
 }
 
 $spec | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $SpecOut -Encoding UTF8
