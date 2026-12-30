@@ -42,7 +42,6 @@
   needs the volume key (SPLA MAK) that he said he will supply, and that is obtained in no other way. Done when the key
   is in, or he has decided otherwise.
 
-
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
   BrowserAI and RegisterAI have the same line. No copyright line, because the maintainer's name stands only in
