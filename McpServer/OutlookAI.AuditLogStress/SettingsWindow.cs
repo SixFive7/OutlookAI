@@ -253,7 +253,7 @@ namespace OutlookAI.AuditLogStress
 
                     StringBuilder text = new StringBuilder(4096);
                     GetDlgItemText(box, TextOfABox, text, text.Capacity);
-                    say("box: " + text.ToString().Replace("\r\n", " | "));
+                    say("message: " + text.ToString().Replace("\r\n", " | "));
                     bool asks = GetDlgItem(box, Yes) != IntPtr.Zero;
                     SendMessage(box, asks ? Command : Close, asks ? new IntPtr(answer) : IntPtr.Zero, IntPtr.Zero);
                 };

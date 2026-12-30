@@ -158,10 +158,10 @@ public sealed class LiveEarlierPolicyRemovalTests
         (int exitCode, string said) = await StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(2), "settings-window", "unlock");
         _output.WriteLine(said);
         Assert.True(exitCode == 0, said);
-        string[] boxes = said.Split("\r\n").Where(line => line.StartsWith("box: ", StringComparison.Ordinal)).ToArray();
+        string[] boxes = said.Split("\r\n").Where(line => line.StartsWith("message: ", StringComparison.Ordinal)).ToArray();
         Assert.Collection(boxes,
-            box => Assert.StartsWith("box: An earlier OutlookAI locked these settings", box, StringComparison.Ordinal),
-            box => Assert.Equal("box: These settings are unlocked. Restart Outlook, so that it goes by them too.", box));
+            box => Assert.StartsWith("message: An earlier OutlookAI locked these settings", box, StringComparison.Ordinal),
+            box => Assert.Equal("message: These settings are unlocked. Restart Outlook, so that it goes by them too.", box));
     }
 
     /// <summary>The folders' own counts once they stand still: a new profile's data file is still being filled at first.</summary>

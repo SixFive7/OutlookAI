@@ -30,7 +30,7 @@ public sealed class SettingsWindowOpensTests
         string[] lines = await Open(rows, leftOut.ToString());
 
         Assert.Equal("unlock button: hidden", lines[1]);
-        Assert.DoesNotContain(lines, l => l.StartsWith("box: ", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.StartsWith("message: ", StringComparison.Ordinal));
     }
 
     /// <summary>The lists that <see cref="Open"/> turns the wheel over afterwards are the unlocked ones.</summary>
@@ -43,13 +43,13 @@ public sealed class SettingsWindowOpensTests
         Assert.Collection(said,
             l => Assert.Equal("unlock button: shown", l),
             l => Assert.Equal("unlock button: the Tab key reaches it, its text fits", l),
-            l => Assert.StartsWith("box: An earlier OutlookAI locked these settings, here and in Outlook: |  | Offline period for new accounts | ", l, StringComparison.Ordinal),
+            l => Assert.StartsWith("message: An earlier OutlookAI locked these settings, here and in Outlook: |  | Offline period for new accounts | ", l, StringComparison.Ordinal),
             l => Assert.Equal("after no: the button is shown, 0 of the settings can be changed, the line on a restart is hidden", l),
-            l => Assert.StartsWith("box: An earlier OutlookAI locked", l, StringComparison.Ordinal),
-            l => Assert.StartsWith("box: Windows lets only an administrator unlock \"Offline period for new accounts\"", l, StringComparison.Ordinal),
+            l => Assert.StartsWith("message: An earlier OutlookAI locked", l, StringComparison.Ordinal),
+            l => Assert.StartsWith("message: Windows lets only an administrator unlock \"Offline period for new accounts\"", l, StringComparison.Ordinal),
             l => Assert.Equal("after yes, and Windows refuses: the button is shown, 0 of the settings can be changed, the line on a restart is hidden", l),
-            l => Assert.StartsWith("box: An earlier OutlookAI locked", l, StringComparison.Ordinal),
-            l => Assert.Equal("box: These settings are unlocked. Restart Outlook, so that it goes by them too.", l),
+            l => Assert.StartsWith("message: An earlier OutlookAI locked", l, StringComparison.Ordinal),
+            l => Assert.Equal("message: These settings are unlocked. Restart Outlook, so that it goes by them too.", l),
             l => Assert.Equal("after yes: the button is hidden, 4 of the settings can be changed, the line on a restart is shown", l));
     }
 
