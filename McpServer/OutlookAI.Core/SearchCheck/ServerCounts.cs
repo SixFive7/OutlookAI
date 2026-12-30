@@ -6,14 +6,15 @@ using OutlookAI.Core.Com;
 
 namespace OutlookAI.Core.SearchCheck
 {
-    /// <summary>A folder of which the server holds more than this PC. <see cref="Here"/> is 0 for one that is on the server alone.</summary>
+    /// <summary>A folder of which the server holds more than this PC.</summary>
     internal sealed class ServerShortFolder
     {
-        internal ServerShortFolder(string path, long here, long onServer)
+        internal ServerShortFolder(string path, long here, long onServer, bool isInOutlook = true)
         {
             Path = path;
             Here = here;
             OnServer = onServer;
+            IsInOutlook = isInOutlook;
         }
 
         /// <summary>The folder's path below the mailbox.</summary>
@@ -27,6 +28,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>How many of them this PC does not have.</summary>
         internal long Missing => OnServer - Here;
+
+        /// <summary>False for a folder that is on the server alone: it is in no list of Outlook's, so nobody can open it there.</summary>
+        internal bool IsInOutlook { get; }
     }
 
     /// <summary>
@@ -35,7 +39,8 @@ namespace OutlookAI.Core.SearchCheck
     /// older mail, and Outlook has no word for that. More here than there is no shortage: Outlook has not sent everything on yet.
     /// <para>
     /// A folder that was seen whole once stays so for <see cref="WholeFor"/>. From then on its number on the server runs ahead for some
-    /// seconds with every new mail and with every mail that is deleted here, and that says nothing of older mail.
+    /// seconds with every new mail and with every mail that is deleted here, and that says nothing of older mail. One that Outlook no longer
+    /// lists is asked about again at once: a folder of somebody else's mailbox can leave Outlook's list while its server still has it.
     /// </para>
     /// In memory, for one server process.
     /// </summary>
@@ -62,9 +67,15 @@ namespace OutlookAI.Core.SearchCheck
         {
             lock (_lock)
             {
-                return _whole.TryGetValue(store, out Dictionary<string, DateTime>? seen)
-                    && Compared(folders).Select(KeyOf).Concat(wholeMailbox ? new[] { OnTheServerAlone } : Array.Empty<string>())
-                        .All(key => seen.TryGetValue(key, out DateTime at) && nowUtc - at < WholeFor);
+                if (!_whole.TryGetValue(store, out Dictionary<string, DateTime>? seen))
+                {
+                    return false;
+                }
+
+                HashSet<string> keys = KeysOf(folders);
+                return keys.Concat(wholeMailbox ? new[] { OnTheServerAlone } : Array.Empty<string>())
+                        .All(key => seen.TryGetValue(key, out DateTime at) && nowUtc - at < WholeFor)
+                    && (!wholeMailbox || GoneFrom(seen, keys).Count == 0);
             }
         }
 
@@ -142,9 +153,23 @@ namespace OutlookAI.Core.SearchCheck
 
                 if (wholeMailbox)
                 {
-                    Look(OnTheServerAlone, answer.Folders
-                        .Where(f => f.IsMailFolder && !f.IsHidden && f.Items > 0 && !matched.Contains(f) && !NotSearchableFolder.Holds(f.Path))
-                        .Select(f => new ServerShortFolder(f.Path, 0, f.Items!.Value)).ToList());
+                    List<ComServerFolder> alone = answer.Folders
+                        .Where(f => f.IsMailFolder && !f.IsHidden && f.Items > 0 && !matched.Contains(f) && !NotSearchableFolder.Holds(f.Path)).ToList();
+                    List<ComServerFolder> left = new List<ComServerFolder>();
+                    foreach (string gone in GoneFrom(seen, KeysOf(folders)))
+                    {
+                        if (server.Find(gone) is ComServerFolder there && alone.Contains(there))
+                        {
+                            left.Add(there);
+                        }
+                        else
+                        {
+                            seen.Remove(gone); // deleted, on the server too
+                        }
+                    }
+
+                    shortOf.AddRange(left.Select(OnlyThere));
+                    Look(OnTheServerAlone, alone.Except(left).Select(OnlyThere).ToList());
                 }
 
                 return known ? shortOf : null;
@@ -157,6 +182,14 @@ namespace OutlookAI.Core.SearchCheck
         private static bool IsCompared(OutlookFolderCount folder) => folder.IsMailFolder && !folder.IsOutbox && !folder.IsSyncIssues;
 
         private static string KeyOf(OutlookFolderCount folder) => folder.EntryId ?? folder.Path;
+
+        private static HashSet<string> KeysOf(IEnumerable<OutlookFolderCount> folders) => new HashSet<string>(Compared(folders).Select(KeyOf), StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The folders that were seen whole and are not among <paramref name="keys"/>, Outlook's folders of now.</summary>
+        private static IReadOnlyList<string> GoneFrom(Dictionary<string, DateTime> seen, HashSet<string> keys) =>
+            seen.Keys.Where(key => key != OnTheServerAlone && !keys.Contains(key)).ToList();
+
+        private static ServerShortFolder OnlyThere(ComServerFolder folder) => new ServerShortFolder(folder.Path, 0, folder.Items!.Value, isInOutlook: false);
 
         /// <summary>
         /// Finds Outlook's folder among the server's: by the 22 bytes both sides have of it, bytes 22 to 43 of Outlook's own id, and by
@@ -174,9 +207,14 @@ namespace OutlookAI.Core.SearchCheck
                 _byPath = FirstOf(folders, f => f.Path);
             }
 
+            internal ComServerFolder? Find(string entryId) =>
+                ServersKey(entryId) is string key && _byKey.TryGetValue(key, out ComServerFolder? same) ? same : null;
+
+            private static string? ServersKey(string? entryId) => entryId is { Length: IdDigits } id ? id.Substring(44, 44) : null;
+
             internal ComServerFolder? Find(OutlookFolderCount folder)
             {
-                string? key = folder.EntryId is { Length: IdDigits } id ? id.Substring(44, 44) : null;
+                string? key = ServersKey(folder.EntryId);
                 return key != null && _byKey.TryGetValue(key, out ComServerFolder? same) ? same
                     : _byPath.TryGetValue(folder.Path, out ComServerFolder? there) && (key == null || there.Key == null) ? there : null;
             }

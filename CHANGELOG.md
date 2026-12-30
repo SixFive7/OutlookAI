@@ -481,7 +481,9 @@ published under the MIT License and stay under it.
   does not match a folder whose name lacks it (runbook section 8 item 30). It changes nothing and
   acts on nothing; when two folders share a name, its advice tells the assistant to pick by store
   and path, and to ask the user when that does not settle it. It walks the same folder tree
-  `list_folders` does, and can be narrowed to one store with `store_id`. T1 `FolderIdToolTests` pins
+  `list_folders` does, and can be narrowed to one store with `store_id`. A shared mailbox can have
+  folders on its server that Outlook does not list, so there "no match" does not mean that the folder
+  does not exist: the answer says that, and does not offer to create it. T1 `FolderIdToolTests` pins
   the matching, and the live edge-name test expects an exact match for each of its six folders,
   which it got on the indexed test machine.
 
@@ -768,9 +770,11 @@ published under the MIT License and stay under it.
   account shows the test account's mailbox as somebody else's (Q109). Two runs of the live runner use that. The
   first, `-SharedMailboxSeeds`, puts eight tagged mails in the test account and leaves them for the second. The
   second, `-SharedMailboxName`, makes the second profile, signs the real mailbox in on it, sets that account's two
-  default signatures and OutlookAI's "Keep shared mailboxes fully cached", without which a search of that mailbox
-  refuses, and runs the six tests that need a delegate mailbox with a measurement of what Outlook puts
-  in a new mail, a reply and a forward there and what OutlookAI decides for the same mail. Nothing is written in either
+  default signatures and OutlookAI's "Keep shared mailboxes fully cached", as a refused search there advises, and
+  runs the seven tests that need a delegate mailbox with a measurement of what Outlook puts
+  in a new mail, a reply and a forward there and what OutlookAI decides for the same mail. Outlook can lack a folder
+  that the mailbox's server has, for as long as anybody looked, so the tests hold a search to the server's own number:
+  it finds everything, or it says how many mails are on the server alone. Nothing is written in either
   mailbox in that run: its settings refuse every write, each compose window is closed unsaved within seconds, and
   the drafts of both mailboxes are counted before and after. The next run in the first profile removes the eight
   mails by the first run's marker, and the runner refuses an ordinary run while the machine stands on the second
@@ -2104,7 +2108,10 @@ published under the MIT License and stay under it.
   mailbox, of which Outlook does not say how much is on this PC, and an Exchange mailbox whose
   server holds mail that is not here yet. The first search over such a mailbox gives no hits and
   says so, for the last kind with the number of mails. The same search sent again answers from what
-  is on this PC, with that sentence before the hits (`notOnThisPc`). No IMAP or Outlook.com mailbox
+  is on this PC, with that sentence before the hits (`notOnThisPc`). A shared mailbox can have a
+  whole folder that Outlook does not list: on a test machine four such folders stayed away for six
+  hours, through new starts of Outlook. The search then says that nobody can open that folder in
+  Outlook, and that its mail is in Outlook on the web. No IMAP or Outlook.com mailbox
   was searched with this yet, because no test machine has one. Where the server of an Exchange
   mailbox does not say how much it holds, the answer says that nobody checked whether all mail of
   that mailbox is on this PC; while the account is new here or was just set to keep all its mail, it
@@ -3984,6 +3991,14 @@ published under the MIT License and stay under it.
   index has, and when it is the only one. Otherwise nothing is done, and the answer gives the ids of
   the mails it could be, so that the AI can read them and choose. A hit of an attachment goes by the
   mail it is in. v3.1.0.325 has the same fault. Found by reading the code.
+
+- 🐛 **A search shows an attachment once, also when the search index has two entries for it.**
+  Windows Search files each attachment as an entry of its own, and every entry was a hit. On the
+  Exchange test machine it had two for an attachment of a mail that had just been sent, for three of
+  eight mails, so that file stood in the list twice and took the place of another hit. Entries of one
+  mail with one name and one size are one hit now. So is an entry that stayed behind under an id its
+  mail no longer has, beside the one under the mail's own. A mail that was sent twice keeps both.
+  v3.1.0.325 has the same fault.
 
 - 🐛 **A new mail is not left out because one with its title came in whole hours before or after it.**
   A search and `thread` read from Outlook what the search index does not have yet, and leave out what
