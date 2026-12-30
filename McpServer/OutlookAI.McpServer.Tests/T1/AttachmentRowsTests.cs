@@ -5,6 +5,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>The index can hold one attachment of a mail twice, and a search shows it once (<see cref="AttachmentRows"/>).</summary>
+[Trait("TimeZone", "Machine")]
 public sealed class AttachmentRowsTests
 {
     private const string Sent = "mapi16://{S-1-5-21-1-2-3-1001}/alice@example.com($deadbeef)/0/Sent Items/";
