@@ -38,6 +38,38 @@ public sealed class OutlookIdsTests
         return id;
     }
 
+    /// <summary>Of a shared mailbox Outlook gives a folder's id in one of three forms, and in the one that lasts another time (measured 2026-12-31).</summary>
+    [Theory]
+    [InlineData("0080", "0100")]
+    [InlineData("0180", "0200")]
+    [InlineData("0280", "0000")]
+    [InlineData("0100", "0000")]
+    public void AFolderOfASharedMailbox_HasOneIdThatLasts(string kind, string end)
+    {
+        string lasting = Convert.ToHexString(ExchangeFolder(0x2A));
+        string given = lasting[..40] + kind + lasting[44..88] + end;
+
+        Assert.Equal(lasting, OutlookIds.LastingFolderId(given));
+        Assert.True(OutlookIds.OneFolder.Equals(given.ToLowerInvariant(), lasting));
+        Assert.Equal(OutlookIds.OneFolder.GetHashCode(lasting), OutlookIds.OneFolder.GetHashCode(given.ToLowerInvariant()));
+        Assert.False(OutlookIds.OneFolder.Equals(given, Convert.ToHexString(ExchangeFolder(0x2B))));
+    }
+
+    /// <summary>A data file's folder, a folder among the public ones, one of another length, and none.</summary>
+    [Fact]
+    public void AnyOtherId_StaysAsItIs()
+    {
+        string exchange = Convert.ToHexString(ExchangeFolder(0x2A));
+        foreach (string? id in new[]
+        {
+            Convert.ToHexString(PstFolder(0x8082)), exchange[..40] + "0380" + exchange[44..], exchange[..40] + "0180" + exchange[44..] + "00",
+            "01" + exchange[2..40] + "0180" + exchange[44..], string.Empty, null,
+        })
+        {
+            Assert.Equal(id, OutlookIds.LastingFolderId(id));
+        }
+    }
+
     [Fact]
     public void APstFolderId_Is34Characters_KindP_AndRoundTripsToTheWholeEntryId()
     {

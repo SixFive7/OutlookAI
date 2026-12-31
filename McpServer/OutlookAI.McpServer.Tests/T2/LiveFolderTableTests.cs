@@ -41,6 +41,14 @@ public sealed class LiveFolderTableTests
     public void TheTableOfADataFile_SaysWhatOutlookSays_FolderByFolder()
         => Compare(s => s.ExchangeStoreType == StoreTypes.NotExchange);
 
+    /// <summary>A mailbox that is not one of the user's own accounts opens only with all the access the account has in it.</summary>
+    [Fact]
+    [Trait("Requires", "CachedExchange")]
+    [Trait("Requires", "DelegateStore")]
+    [Trait("Writes", "Nothing")]
+    public void TheTableOfASharedMailbox_SaysWhatOutlookSays_FolderByFolder()
+        => Compare(s => s.ExchangeStoreType == StoreTypes.DelegateMailbox);
+
     /// <summary>
     /// A mailbox the profile lists twice opens by one id for both of its entries. What was opened says whether it is the copy on this PC, so that a
     /// table counts only then: as the profile has it, it is, and on its server it is not.
@@ -58,7 +66,7 @@ public sealed class LiveFolderTableTests
         {
             string Opened(bool onTheServer) => MapiQuestions.Ask(
                 profile, new[] { new ComMailboxToCount(store.StoreId, store.RootFolderEntryId, onlyTheCopyHere: true) }, onTheServer, MapiQuestions.TimeLimitMs,
-                (_, _, _) => "read", because => because)[0];
+                (_, _, _, _) => "read", because => because)[0];
             _output.WriteLine($"one with {all.Count(s => string.Equals(s.StoreId, store.StoreId, StringComparison.OrdinalIgnoreCase))} entries in the profile");
             Assert.Equal(("read", "its id opened no copy on this PC"), (Opened(onTheServer: false), Opened(onTheServer: true)));
         }
@@ -102,7 +110,9 @@ public sealed class LiveFolderTableTests
                 ComFolderCounts? one = Tables(outlook, store)[0];
                 double tableMs = clock.Elapsed.TotalMilliseconds;
                 ComFolderCounts after = Ask();
-                Assert.True(one != null, $"mailbox {i + 1} gave no table");
+                Assert.True(
+                    one != null,
+                    $"mailbox {i + 1} gave no table in {tableMs:F0} ms, {while_}; asked from the test itself: {MailboxTables.Read(outlook.Run(s => s.GetProfileName()), new[] { ToCount(store) }, false, MapiQuestions.TimeLimitMs)[0].NotReadBecause ?? "one"}");
                 asked[i] += ms;
                 table[i] += tableMs;
                 bool isHub = string.Equals(store.DisplayName, _fixture.Settings.TestHubStoreDisplayName, StringComparison.OrdinalIgnoreCase);
@@ -122,12 +132,12 @@ public sealed class LiveFolderTableTests
 
     /// <summary>In how many bytes each kind of id of its folders comes: the count goes by those that are as long as Outlook's.</summary>
     private static string Ids(string profile, ComStoreDetail store) => MapiQuestions.Ask(
-        profile, new[] { new ComMailboxToCount(store.StoreId, store.RootFolderEntryId) }, onTheServer: false, MapiQuestions.TimeLimitMs,
-        (mapi, mailbox, top) =>
+        profile, new[] { ToCount(store) }, onTheServer: false, MapiQuestions.TimeLimitMs,
+        (mapi, mailbox, top, _) =>
         {
             MapiSpecialFolderStore folders = new(mapi, mailbox, top);
-            MapiRows.Check("OpenEntry", mailbox.OpenEntry((uint)top.Length, top, IntPtr.Zero, 0, out _, out object? folder));
-            MapiRows.Check("GetHierarchyTable", ((OutlookAI.Core.Mapi.IMapiFolder)folder!).GetHierarchyTable(0x1 | MapiQuestions.Unicode, out var table));
+            OutlookAI.Core.Mapi.IMapiFolder folder = MapiRows.OpenToRead(mailbox, top)!;
+            MapiRows.Check("GetHierarchyTable", folder.GetHierarchyTable(0x1 | MapiQuestions.Unicode, out var table));
             List<object?[]> rows = MapiRows.Read(table!, mapi, 0x0FFF0102, 0x66700102, 0x65E00102);
             Stopwatch clock = Stopwatch.StartNew();
             string opened = Lengths(rows.Select(r => folders.LastingIdOf((byte[])r[0]!)));
@@ -144,9 +154,12 @@ public sealed class LiveFolderTableTests
 
     private static IReadOnlyList<ComFolderCounts?> Tables(RemoteComGateway outlook, params ComStoreDetail[] stores)
     {
-        ComMailboxToCount[] mailboxes = stores.Select(s => new ComMailboxToCount(s.StoreId, s.RootFolderEntryId)).ToArray();
+        ComMailboxToCount[] mailboxes = stores.Select(ToCount).ToArray();
         return outlook.Run(s => s.CountMailboxes(mailboxes, MailService.FolderWalkAbsoluteCap, MapiQuestions.TimeLimitMs));
     }
+
+    private static ComMailboxToCount ToCount(ComStoreDetail store) =>
+        new(store.StoreId, store.RootFolderEntryId, isShared: store.ExchangeStoreType == StoreTypes.DelegateMailbox);
 
     /// <summary>A thread at work for every processor, at the priority of the helper that is asked.</summary>
     private sealed class AtWorkOnEveryProcessor : IDisposable
@@ -208,7 +221,8 @@ internal static class FolderTableComparison
             }
         }
 
-        found.AddRange(listed.Where(f => !first.ContainsKey(f.Key) && !last.ContainsKey(f.Key))
+        // Outlook does not list every folder below "Sync Issues", which a search leaves out: the copy of a shared mailbox had three more there (2026-12-31).
+        found.AddRange(listed.Where(f => !first.ContainsKey(f.Key) && !last.ContainsKey(f.Key) && !f.Value.IsSyncIssues)
             .Select(f => $"{(mayBeNamed ? "'" + f.Value.Path + "'" : "a folder")} with {f.Value.Items} items is in the table alone (for mail: {f.Value.IsMailFolder})"));
         return found;
     }
@@ -221,7 +235,7 @@ internal static class FolderTableComparison
     internal static bool MailWentThrough(bool isOutbox, long? items, long? outlook) => isOutbox && items > outlook;
 
     private static Dictionary<string, ComFolderCount> ById(ComFolderCounts counts)
-        => counts.Folders.ToDictionary(f => f.EntryId!, StringComparer.OrdinalIgnoreCase);
+        => counts.Folders.ToDictionary(f => f.EntryId!, OutlookIds.OneFolder);
 
     private static (string Path, string Name, long? Items, bool ForMail, bool SyncIssues, bool Outbox) Of(ComFolderCount f)
         => (f.Path, f.Name, f.Items, f.IsMailFolder, f.IsSyncIssues, f.IsOutbox);

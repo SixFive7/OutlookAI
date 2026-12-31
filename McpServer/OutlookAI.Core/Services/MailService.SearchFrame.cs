@@ -434,7 +434,7 @@ namespace OutlookAI.Core.Services
         private static HashSet<string> SyncIssuesOf(SearchStanding standing)
         {
             return new HashSet<string>(
-                standing.Mailboxes.SelectMany(m => m.Compared.Mailbox.SyncIssues).Select(f => f.EntryId).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+                standing.Mailboxes.SelectMany(m => m.Compared.Mailbox.SyncIssues).Select(f => f.EntryId).OfType<string>(), OutlookIds.OneFolder);
         }
 
         /// <summary>What the answer says of <see cref="MailboxToJudge.SyncIssues"/>; null when nothing stands there.</summary>
@@ -467,7 +467,7 @@ namespace OutlookAI.Core.Services
             return notWhole.Any(f => f.Items == null)
                 ? (long?)null
                 : notWhole.Sum(f => Math.Max(0, f.Items!.Value
-                    - (newMail?.Seen.Count(m => string.Equals(m.FolderEntryId, f.EntryId, StringComparison.OrdinalIgnoreCase)) ?? 0)));
+                    - (newMail?.Seen.Count(m => OutlookIds.OneFolder.Equals(m.FolderEntryId, f.EntryId)) ?? 0)));
         }
 
         /// <summary>
@@ -496,10 +496,10 @@ namespace OutlookAI.Core.Services
             int mayOpen = MostDraftsOpened;
             foreach (IGrouping<string?, ComMailBrief> inFolder in (newMail?.Seen ?? new List<ComMailBrief>())
                 .Where(m => m.FolderKind == OutlookComSession.DraftsFolderKind && !leftOut.IsOut(m.StoreId))
-                .GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(m => m.FolderEntryId, OutlookIds.OneFolder)
                 .ToList())
             {
-                bool StandsHere(ComMailBrief mail) => string.Equals(mail.FolderEntryId, inFolder.Key, StringComparison.OrdinalIgnoreCase);
+                bool StandsHere(ComMailBrief mail) => OutlookIds.OneFolder.Equals(mail.FolderEntryId, inFolder.Key);
                 List<ComMailBrief> doubtful = newMail!.Doubtful.Where(StandsHere).ToList();
                 MailboxStanding? mailbox = standing.Mailboxes.FirstOrDefault(m => FolderWith(m, inFolder.Key) != null);
                 if ((doubtful.Count == 0 && !newMail.WithAttachments.Any(StandsHere)) || mailbox?.Compared.Mailbox.IndexStore == null)
@@ -585,10 +585,10 @@ namespace OutlookAI.Core.Services
 
             var folders = new HashSet<string?>(
                 newMail.Doubtful.Concat(newMail.WithAttachments).Where(m => !OutlookComSession.IsReadWhole(m.FolderKind)).Select(m => m.FolderEntryId),
-                StringComparer.OrdinalIgnoreCase);
+                OutlookIds.OneFolder);
             foreach (IGrouping<string?, ComMailBrief> inFolder in newMail.Seen
                 .Where(m => folders.Contains(m.FolderEntryId))
-                .GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase))
+                .GroupBy(m => m.FolderEntryId, OutlookIds.OneFolder))
             {
                 MailboxStanding? mailbox = standing.Mailboxes.FirstOrDefault(m => FolderWith(m, inFolder.Key) != null);
                 if (mailbox?.Compared.Mailbox.IndexStore == null)
@@ -638,7 +638,7 @@ namespace OutlookAI.Core.Services
         {
             return folderEntryId == null
                 ? null
-                : mailbox.Compared.Searched.FirstOrDefault(f => f.FolderEntryIds.Contains(folderEntryId, StringComparer.OrdinalIgnoreCase));
+                : mailbox.Compared.Searched.FirstOrDefault(f => f.FolderEntryIds.Contains(folderEntryId, OutlookIds.OneFolder));
         }
 
         /// <summary>Whether what is new in this folder makes no search refuse: <see cref="MailboxVerdict.SetAside"/>.</summary>
@@ -695,13 +695,13 @@ namespace OutlookAI.Core.Services
             bool Searched(ComMailBrief mail) => alsoInTheIndex.Contains(mail.EntryId) || drafts.Held.Contains(mail.EntryId);
             List<IGrouping<string, ComMailBrief>> folders = (newMail?.Doubtful ?? new List<ComMailBrief>())
                 .Where(m => !WaitsToBeSent(m) && !leftOut.IsOut(m.StoreId) && !Searched(m) && !notInTheIndex.Any(n => StandsApart(n.Mailbox, m.FolderEntryId)))
-                .GroupBy(m => m.FolderEntryId ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(m => m.FolderEntryId ?? string.Empty, OutlookIds.OneFolder)
                 .ToList();
             DateTime now = SearchCheckClock();
             foreach (IGrouping<string, ComMailBrief> inFolder in folders)
             {
                 (MailboxStanding? mailbox, FolderVerdict folder, IReadOnlyList<MissingMailView> read) =
-                    notInTheIndex.FirstOrDefault(n => n.Folder.FolderEntryIds.Contains(inFolder.Key, StringComparer.OrdinalIgnoreCase));
+                    notInTheIndex.FirstOrDefault(n => n.Folder.FolderEntryIds.Contains(inFolder.Key, OutlookIds.OneFolder));
                 var inDoubt = new HashSet<string>(inFolder.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
                 List<MissingMailView> mails = mailbox == null ? new List<MissingMailView>() : read.Where(m => inDoubt.Contains(m.EntryId)).ToList();
 
@@ -709,7 +709,7 @@ namespace OutlookAI.Core.Services
                 if (stood >= DifferenceWatch.AnnouncementTime && ComesToThem(judged, mails.Count))
                 {
                     _lackedNewMail[inFolder.Key] = now - stood;
-                    throw NotInTheIndex(judged, mailbox!, folder, mails, stood, MayHoldMailToSend(folder), now);
+                    throw NotInTheIndex(judged, mailbox!, folder, mails, stood, MayHoldMailToSend(folder, mails), now);
                 }
             }
 

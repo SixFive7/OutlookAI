@@ -28,6 +28,7 @@ namespace OutlookAI.Core.Mapi
         private readonly OutlookMapiLibrary _mapi;
         private readonly IMapiStore _store;
         private readonly byte[] _top;
+        private byte[]? _inbox;
 
         /// <param name="mapi">The library the mailbox was opened with.</param>
         /// <param name="store">The mailbox, which stays the caller's.</param>
@@ -73,7 +74,7 @@ namespace OutlookAI.Core.Mapi
         public object? GetDefaultFolder(int olDefaultFolderId)
         {
             byte[]? id = olDefaultFolderId == SpecialFolders.OlFolderInbox
-                ? Inbox()
+                ? _inbox ??= Inbox()
                 : MapiRows.PropertyOf(_store.GetProps, _mapi, NamedByTheStore[olDefaultFolderId]).Value as byte[];
             return id is { Length: > 0 } ? Open(id) : null;
         }
@@ -132,18 +133,17 @@ namespace OutlookAI.Core.Mapi
         /// <inheritdoc />
         public void Release(object? comObject) => ComObjects.Release(comObject);
 
-        /// <summary>The folder in which new mail arrives, which is what Outlook calls the Inbox; null when the mailbox has none.</summary>
+        /// <summary>
+        /// The folder in which new mail arrives, which is what Outlook calls the Inbox; null when the mailbox has none. The copy of a shared mailbox
+        /// asks its server for it each time, and three default folders are found through it, so it is asked once.
+        /// </summary>
         private byte[]? Inbox()
         {
             MapiRows.Check("GetReceiveFolder", _store.GetReceiveFolder("IPM.Note", MapiQuestions.Unicode, out uint length, out IntPtr id, IntPtr.Zero));
             return MapiRows.TakeBytes(id, length, _mapi);
         }
 
-        private object Open(byte[] id)
-        {
-            MapiRows.Check("OpenEntry", _store.OpenEntry((uint)id.Length, id, IntPtr.Zero, 0, out _, out object? folder));
-            return folder!;
-        }
+        private object Open(byte[] id) => MapiRows.OpenToRead(_store, id)!;
 
         private static byte[] Convert(string hex) => Hex.TryDecode(hex, out byte[] id) ? id : throw new ArgumentException("No entry id.", nameof(hex));
 

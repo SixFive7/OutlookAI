@@ -131,6 +131,108 @@ public sealed class MailboxTablesTests
         Assert.Null(OutlookComSession.CountsOf(new MailboxTable(without), 10));
     }
 
+    /// <summary>
+    /// The list of a shared mailbox is its server's. The number of a folder that Outlook's copy holds is the copy's, which has a mail that was filed there
+    /// a moment ago, and one the copy does not say is not known. The number of a folder it does not hold is the one the copy's table read from the server.
+    /// </summary>
+    [Fact]
+    public void OfASharedMailbox_TheListIsTheServers_AndEachNumberThatOfTheCopy()
+    {
+        List<TableFolder> folders = SharedFolders();
+
+        SharedCopy copy = new() { Numbers = { [1] = 5, [2] = 0, [3] = null } };
+        copy.Compare(folders);
+
+        Assert.Equal(
+            new (string, long?, bool?)[] { ("Postvak IN", 5, true), ("Postvak IN/2025", 0, true), ("Contactpersonen", null, true), ("Contactpersonen/Van Exchange", 9, false), ("Openbaar", 6, false) },
+            folders.Select(f => (f.Path, f.Items, f.IsHere)));
+    }
+
+    /// <summary>
+    /// The copy says which folders it has in the top and in each it holds. Where they are not the server's the list does not count: a folder made here a
+    /// moment ago would be passed over, and one Outlook does not list would stand for one it does. For the contacts, with a folder in them the copy does not
+    /// hold, that would take seconds, so they are not asked.
+    /// </summary>
+    [Fact]
+    public void OfASharedMailbox_TheListCounts_OnlyWhereTheCopyHasTheSameFolders()
+    {
+        SharedCopy same = new();
+        same.Compare(SharedFolders());
+        Assert.Equal(new byte[] { 9, 1, 2 }, same.Asked.Select(id => id[43]));
+        Assert.Equal(new byte[] { 0, 1, 1 }, same.Asked.Select(id => id[0])); // below the top by the ids the copy gave
+
+        Assert.Throws<InvalidOperationException>(() => new SharedCopy { Folders = { [9] = new byte[] { 1, 3, 5, 6 } } }.Compare(SharedFolders()));
+        Assert.Throws<InvalidOperationException>(() => new SharedCopy { Folders = { [9] = new byte[] { 1, 3 } } }.Compare(SharedFolders()));
+        Assert.Throws<InvalidOperationException>(() => new SharedCopy { Folders = { [9] = new byte[] { 1, 3, 6 } } }.Compare(SharedFolders()));
+        Assert.Throws<InvalidOperationException>(() => new SharedCopy { Folders = { [2] = new byte[] { 6 } } }.Compare(SharedFolders()));
+
+        SharedCopy whole = new() { Numbers = { [4] = 0 }, Folders = { [3] = new byte[] { 4, 6 } } };
+        Assert.Throws<InvalidOperationException>(() => whole.Compare(SharedFolders()));
+    }
+
+    /// <summary>A folder without an id that lasts cannot be asked of the copy.</summary>
+    [Fact]
+    public void OfASharedMailbox_AFolderWithoutAnId_IsNoCount()
+    {
+        List<TableFolder> folders = SharedFolders();
+        folders[1].EntryId = null;
+
+        Assert.Throws<InvalidOperationException>(() => new SharedCopy().Compare(folders));
+    }
+
+    /// <summary>The Inbox names "Sync Issues", and Outlook a folder, by ids in other forms than the one that lasts, which is the list's (measured 2026-12-31).</summary>
+    [Fact]
+    public void AFolderOfASharedMailbox_IsOneFolder_WhateverTheFormOfItsId()
+    {
+        Assert.Equal(SharedId(3), MailboxTables.OutlooksId(Convert.FromHexString(SharedId(9)), Convert.FromHexString(SharedId(3, "0180", "0200"))));
+
+        ComFolderCounts counts = OutlookComSession.CountsOf(
+            new MailboxTable(SharedFolders(), outbox: SharedId(5, "0180", "0100"), syncIssues: new[] { SharedId(1, "0180", "0200") }), 10)!;
+
+        Assert.Equal(new[] { "Postvak IN", "Postvak IN/2025" }, counts.Folders.Where(f => f.IsSyncIssues).Select(f => f.Path));
+        Assert.Equal("Openbaar", counts.Folders.Single(f => f.IsOutbox).Path);
+    }
+
+    private static string SharedId(byte folder, string kind = "0100", string end = "0000") => "0000000011111111222222223333333344444444" + kind + KeyOf(folder) + end;
+
+    /// <summary>The server's list of a shared mailbox: ids for the session, and beside each the one that lasts.</summary>
+    private static List<TableFolder> SharedFolders()
+    {
+        static object?[] Listed(object?[] row)
+        {
+            row[8] = Convert.FromHexString(SharedId(((byte[])row[0]!)[0]));
+            return row;
+        }
+
+        return MailboxTables.FoldersIn(
+            new[]
+            {
+                Listed(Row(1, 9, "Postvak IN", 4)), Listed(Row(2, 1, "2025", 7)), Listed(Row(3, 9, "Contactpersonen", 0, "IPF.Contact")),
+                Listed(Row(4, 3, "Van Exchange", 9, "IPF.Contact", hidden: true)), Listed(Row(5, 9, "Openbaar", 4)),
+            },
+            Convert.FromHexString(SharedId(9)));
+    }
+
+    /// <summary>Outlook's copy of that mailbox: which folders it holds, by number, and which stand in each. Its tables name a folder in a form of their own.</summary>
+    private sealed class SharedCopy
+    {
+        internal Dictionary<byte, int?> Numbers { get; } = new() { [1] = 1, [2] = 1, [3] = 1 };
+
+        internal Dictionary<byte, byte[]> Folders { get; } = new() { [9] = new byte[] { 5, 3, 1 }, [1] = new byte[] { 2 }, [2] = Array.Empty<byte>(), [3] = new byte[] { 4 } };
+
+        internal List<byte[]> Asked { get; } = new();
+
+        internal void Compare(List<TableFolder> folders) => MailboxTables.TakeWhatIsHere(
+            folders,
+            SharedId(9),
+            id => Numbers.TryGetValue(id[43], out int? items) ? new object?[] { items } : null,
+            id =>
+            {
+                Asked.Add(id);
+                return Folders[id[43]].Select(f => new object?[] { Convert.FromHexString("01" + SharedId(f, "0080", "0200")[2..]), f + 1 }).ToArray();
+            });
+    }
+
     [Fact]
     public void AFolderProgramsAreAskedNotToShow_IsCounted_BecauseOutlookGivesItLikeAnyOther()
     {

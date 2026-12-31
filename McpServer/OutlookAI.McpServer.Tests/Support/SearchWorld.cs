@@ -74,7 +74,8 @@ internal sealed class SearchWorld
             Mailbox = mailbox;
             Path = path;
             ForMail = forMail;
-            EntryId = TestFolders.FolderEntryId(mailbox.Key, path);
+            EntryId = mailbox.SharedUnder == null ? TestFolders.FolderEntryId(mailbox.Key, path) : TestFolders.SharedFolderEntryId(mailbox.Key, path, asOutlookGivesIt: false);
+            FromOutlook = mailbox.SharedUnder == null ? EntryId : TestFolders.SharedFolderEntryId(mailbox.Key, path, asOutlookGivesIt: true);
         }
 
         internal Mailbox Mailbox { get; }
@@ -85,9 +86,16 @@ internal sealed class SearchWorld
 
         internal bool ForMail { get; }
 
+        /// <summary>Its entry id in the form that lasts, as a mailbox's own table gives it.</summary>
         internal string EntryId { get; }
 
-        internal string Id => TestFolders.FolderId(Mailbox.Key, Path);
+        /// <summary>Its entry id as Outlook gives it, folder by folder and with a mail: another form in a shared mailbox.</summary>
+        internal string FromOutlook { get; }
+
+        internal string Id => OutlookIds.FolderIdFromEntryId(EntryId)!;
+
+        /// <summary>Whether Outlook opens this folder by that entry id: it takes either form.</summary>
+        internal bool OpensBy(string? entryId) => OutlookIds.OneFolder.Equals(EntryId, entryId);
 
         /// <summary>The walk that reads new mail does not know where this folder stands.</summary>
         internal bool PathUnknown { get; set; }
@@ -606,7 +614,7 @@ internal sealed class SearchWorld
                         itemCount: 0, unreadCount: 0, isStoreRoot: true, refusedAsTarget: null);
                 }
 
-                Folder? folder = _mailboxes.SelectMany(m => m.Folders).FirstOrDefault(f => f.EntryId == (string?)args![0]);
+                Folder? folder = _mailboxes.SelectMany(m => m.Folders).FirstOrDefault(f => f.OpensBy((string?)args![0]));
                 return TestFolders.Describe(args, folder?.Mailbox.StoreEntryId, folder == null ? false : folder.HoldsMailToSend, folder?.Mailbox.Name,
                     folder != null && IsOutbox(folder) ? SpecialFolderGuards.TargetIsOutbox : null);
             });
@@ -661,7 +669,7 @@ internal sealed class SearchWorld
             Mailbox mailbox = _mailboxes.Single(m => m.StoreEntryId == asked.StoreEntryId && (!asked.OnlyTheCopyHere || m.Detail.IsCachedExchange == true));
             AskedForItsTable.Add((mailbox.Name, asked.OnlyTheCopyHere));
             Xunit.Assert.Equal(TestFolders.RootEntryId(mailbox.Key), asked.TopFolderEntryId);
-            return GivesNoTable(mailbox) ? null : Count(asked.StoreEntryId, null, below: true, untilMail: false);
+            return GivesNoTable(mailbox) ? null : Count(asked.StoreEntryId, null, below: true, untilMail: false, table: true);
         }).ToList();
     }
 
@@ -685,10 +693,10 @@ internal sealed class SearchWorld
         return mailbox;
     }
 
-    private ComFolderCounts Count(string storeEntryId, string? folderEntryId, bool below, bool untilMail)
+    private ComFolderCounts Count(string storeEntryId, string? folderEntryId, bool below, bool untilMail, bool table = false)
     {
         Mailbox mailbox = MailboxWith(storeEntryId)!;
-        string? top = folderEntryId == null ? null : mailbox.Folders.Single(f => f.EntryId == folderEntryId).Path;
+        string? top = folderEntryId == null ? null : mailbox.Folders.Single(f => f.OpensBy(folderEntryId)).Path;
         Counted.Add(mailbox.Name + (top == null ? string.Empty : ":" + top));
         Step("folders");
         List<Folder> asked = mailbox.Folders
@@ -699,7 +707,8 @@ internal sealed class SearchWorld
         return new ComFolderCounts(
             asked.Take(first < 0 ? asked.Count : first + 1)
                 .Select(f => new ComFolderCount(
-                    top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, f.EntryId, f.CountNotGiven ? null : f.InOutlook.Count + f.CountedAndNotListed, f.ForMail, SyncIssues(f), top == null && IsOutbox(f)))
+                    top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, table ? f.EntryId : f.FromOutlook,
+                    f.CountNotGiven ? null : f.InOutlook.Count + f.CountedAndNotListed, f.ForMail, SyncIssues(f), top == null && IsOutbox(f)))
                 .ToList(),
             allRead: true, mailFound: first >= 0);
     }
@@ -707,7 +716,7 @@ internal sealed class SearchWorld
     private ComFolderRows Rows(string folderEntryId, string storeEntryId, int skip)
     {
         Step("mails");
-        Folder folder = _mailboxes.SelectMany(m => m.Folders).Single(f => f.EntryId == folderEntryId);
+        Folder folder = _mailboxes.SelectMany(m => m.Folders).Single(f => f.OpensBy(folderEntryId));
         Xunit.Assert.Equal(folder.Mailbox.StoreEntryId, storeEntryId);
         return new ComFolderRows(
             folder.InOutlook.Skip(skip).Select(m => new ComFolderRow(m.EntryId, m.Subject, ClassOf(m), m.Size, m.CameInUtc, m.ReceivedUtc)).ToList(),
@@ -717,7 +726,7 @@ internal sealed class SearchWorld
     private IReadOnlyList<ComMailBrief> Open(string folderEntryId, IReadOnlyList<string> entryIds)
     {
         Step("open");
-        Folder folder = _mailboxes.SelectMany(m => m.Folders).Single(f => f.EntryId == folderEntryId);
+        Folder folder = _mailboxes.SelectMany(m => m.Folders).Single(f => f.OpensBy(folderEntryId));
         Xunit.Assert.Equal(OutlookComSession.DraftsFolderKind, KindOf(folder));
         List<Mail> mails = folder.InOutlook.Where(m => entryIds.Contains(m.EntryId)).ToList();
         Opened.AddRange(mails.Select(m => m.Subject));
@@ -748,7 +757,7 @@ internal sealed class SearchWorld
         }
 
         Mail mail = from.InOutlook.Single(m => m.EntryId == entryId);
-        Folder to = folders.Single(f => f.EntryId == targetFolderEntryId);
+        Folder to = folders.Single(f => f.OpensBy(targetFolderEntryId));
         error = mail.NoMail && !anyClass ? "NotAMailItem" : from.Mailbox != to.Mailbox ? "CrossStoreTarget:" + from.Mailbox.Name : MoveRefused(mail);
         if (error != null)
         {
@@ -798,7 +807,7 @@ internal sealed class SearchWorld
         // As the session does it: a mailbox by its id, whatever its name, and one that Outlook lists twice through one entry.
         int[] kept = StoreTwins.KeptEntryOf(_mailboxes.Select(m => m.Detail).ToList());
         Mailbox? all = folderEntryId == null ? null : _mailboxes.FirstOrDefault(m => TestFolders.RootEntryId(m.Key) == folderEntryId);
-        Folder? top = folderEntryId == null || all != null ? null : _mailboxes.SelectMany(m => m.Folders).Single(f => f.EntryId == folderEntryId);
+        Folder? top = folderEntryId == null || all != null ? null : _mailboxes.SelectMany(m => m.Folders).Single(f => f.OpensBy(folderEntryId));
         List<Folder> folders = _mailboxes
             .Where((m, i) => m.Detail.OpenFailure == null
                 && (all != null ? m == all : top != null || (kept[i] < 0 && (onlyStore == null ? leaveOut?.Contains(m.StoreEntryId) != true : m.StoreEntryId == onlyStore))))
@@ -824,7 +833,7 @@ internal sealed class SearchWorld
             }
             else if (whole)
             {
-                readWhole.Add(folder.EntryId);
+                readWhole.Add(folder.FromOutlook);
             }
 
             read.AddRange(found.Select(m => BriefOf(
@@ -835,7 +844,7 @@ internal sealed class SearchWorld
             read, folders.Count, notGiven.Count, folders.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(),
             itemCappedFolders: cappedFolders.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(),
             storesRead: folders.Select(f => f.Mailbox.StoreEntryId).Distinct().ToList(),
-            foldersStoppedEarly: cappedFolders.Select(f => f.EntryId).ToList(), foldersReadWhole: readWhole,
+            foldersStoppedEarly: cappedFolders.Select(f => f.FromOutlook).ToList(), foldersReadWhole: readWhole,
             draftsNotRead: notGiven.Where(f => KindOf(f) == OutlookComSession.DraftsFolderKind).Select(f => f.Mailbox.StoreEntryId).ToList());
     }
 
@@ -845,7 +854,7 @@ internal sealed class SearchWorld
     private static ComMailBrief BriefOf(Folder folder, Mail mail, string? kind, DateTime? madeUtc = null) => new(
         mail.EntryId, folder.Mailbox.Name, folder.Mailbox.StoreEntryId, folder.Name, kind, mail.Subject, "Bob", "bob@example.com",
         mail.CameInUtc, isRead: true, mail.HasAttachments, mail.Size, mail.Body, ClassOf(mail),
-        bodyTruncated: mail.Cut ? true : null, folder.EntryId, folder.PathUnknown ? null : folder.Path,
+        bodyTruncated: mail.Cut ? true : null, folder.FromOutlook, folder.PathUnknown ? null : folder.Path,
         mail.Fields ?? new ComSearchFields(
             null, null, null, null, null, senderAddressesKnown: true, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true,
             othersComplete: true),
@@ -870,7 +879,7 @@ internal sealed class SearchWorld
         return new ComConversation(
             members.TakeLast(most).ToList(), members.Count > most, asked.Conversation, mailbox.StoreEntryId, mailbox.Name,
             asked.Conversation == null ? ComConversation.NoConversation : ConversationNotWhole,
-            mailbox.Folders.Where(f => OutsideAConversation.Contains(f.Path)).Select(f => new ComDefaultFolderInfo(f.EntryId, f.Name)).ToList());
+            mailbox.Folders.Where(f => OutsideAConversation.Contains(f.Path)).Select(f => new ComDefaultFolderInfo(f.FromOutlook, f.Name)).ToList());
     }
 
     /// <summary>

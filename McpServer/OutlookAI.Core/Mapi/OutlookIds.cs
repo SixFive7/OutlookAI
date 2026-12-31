@@ -182,6 +182,38 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
+        /// A folder's entry id in the form that lasts, for one that came in the form a shared mailbox's copy on this PC gives; any other
+        /// comes back as it is. That form has 0x80 in the second of the two bytes that say of what kind the id is, and a number in the
+        /// last two. Outlook hands over the one or the other by the way in which it first opened the folder, and opens the folder by either:
+        /// of 37 folders of a shared mailbox it gave the one for 34, and after they had been opened by their lasting ids for 27
+        /// (measured 2026-12-31).
+        /// </summary>
+        internal static string? LastingFolderId(string? entryIdHex)
+        {
+            const int Kind = 40;
+            return entryIdHex is { Length: 2 * ExchangeEntryIdLength } id && id.StartsWith("00000000", StringComparison.Ordinal)
+                    && id[Kind] == '0' && id[Kind + 1] is '0' or '1' or '2' && id[Kind + 2] == '8' && id[Kind + 3] == '0'
+                ? id.Substring(0, Kind) + "0100" + id.Substring(Kind + 4, 44) + "0000"
+                : entryIdHex;
+        }
+
+        /// <summary>
+        /// What tells the folder with this entry id from every other on its server, as hex: the 22 bytes of its PR_SOURCE_KEY, which stand in every form
+        /// of the id. Null for an id of another kind.
+        /// </summary>
+        internal static string? FolderKeyOf(byte[]? entryId) => entryId?.Length == ExchangeEntryIdLength ? Hex.Upper(entryId).Substring(44, 44) : null;
+
+        /// <summary>Whether two entry ids name one folder, whichever form each came in (<see cref="LastingFolderId"/>).</summary>
+        internal static IEqualityComparer<string?> OneFolder { get; } = new FolderComparer();
+
+        private sealed class FolderComparer : IEqualityComparer<string?>
+        {
+            public bool Equals(string? x, string? y) => StringComparer.OrdinalIgnoreCase.Equals(LastingFolderId(x), LastingFolderId(y));
+
+            public int GetHashCode(string? obj) => obj == null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(LastingFolderId(obj)!);
+        }
+
+        /// <summary>
         /// The folder ID of a folder entry id given as hex (<c>Folder.EntryID</c>), or null when the
         /// value is not hex. Upper- and lower-case hex give the same ID.
         /// </summary>

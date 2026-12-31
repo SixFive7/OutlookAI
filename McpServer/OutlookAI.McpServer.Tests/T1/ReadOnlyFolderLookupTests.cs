@@ -525,11 +525,13 @@ public sealed class ReadOnlyFolderLookupTests
         FakeStore store = exchange ? FakeStore.ExchangeMailbox() : FakeStore.MeasuredTierPst();
         Assert.Empty(SpecialFolders.SyncIssuesEntryIds(store));
 
-        // The three others stand below "Sync Issues", so they count only where that one is not known.
+        // The three others stand below "Sync Issues" as a rule, and count by themselves too.
         store.AddSpecial(SpecialFolders.OlFolderConflicts, "Conflicten");
         Assert.Equal(store.EntryIdOfSpecial(SpecialFolders.OlFolderConflicts), Assert.Single(SpecialFolders.SyncIssuesEntryIds(store)));
         store.AddSpecial(SpecialFolders.OlFolderSyncIssues, "Synchronisatieproblemen");
-        Assert.Equal(store.EntryIdOfSpecial(SpecialFolders.OlFolderSyncIssues), Assert.Single(SpecialFolders.SyncIssuesEntryIds(store)));
+        Assert.Equal(
+            new[] { store.EntryIdOfSpecial(SpecialFolders.OlFolderSyncIssues)!, store.EntryIdOfSpecial(SpecialFolders.OlFolderConflicts)! },
+            SpecialFolders.SyncIssuesEntryIds(store));
 
         Assert.All(store.GetDefaultFolderCalls, kind => Assert.Equal(SpecialFolders.OlFolderInbox, kind));
         AssertCreatedNothing(store);
@@ -540,6 +542,23 @@ public sealed class ReadOnlyFolderLookupTests
         store.InboxDesignationRead = PropertyReadStatus.Found;
         store.DefaultFolderCallFails.Add(SpecialFolders.OlFolderInbox);
         Assert.Empty(SpecialFolders.SyncIssuesEntryIds(store));
+    }
+
+    /// <summary>Opened through MAPI a mailbox does not call itself one on Exchange, and one of somebody else's can say nothing of its folders.</summary>
+    [Theory]
+    [InlineData(PropertyReadStatus.Failed)]
+    [InlineData(PropertyReadStatus.NotFound)]
+    public void SyncIssues_OfAMailboxOnExchange_IsFound_ThoughItSaysNothingOfTheFoldersItHas(PropertyReadStatus mask)
+    {
+        FakeStore store = FakeStore.MeasuredTierPst();
+        store.MaskRead = mask;
+        store.AddSpecial(SpecialFolders.OlFolderSyncIssues, "Synchronisatieproblemen");
+
+        Assert.Empty(SpecialFolders.SyncIssuesEntryIds(store));
+        Assert.Empty(store.GetDefaultFolderCalls);
+        Assert.Equal(store.EntryIdOfSpecial(SpecialFolders.OlFolderSyncIssues), Assert.Single(SpecialFolders.SyncIssuesEntryIds(store, isExchange: true)));
+        Assert.Equal(new[] { SpecialFolders.OlFolderInbox }, store.GetDefaultFolderCalls);
+        AssertCreatedNothing(store);
     }
 
     [Fact]

@@ -173,13 +173,44 @@ public sealed class MapiQuestionTests
         Assert.Equal(new[] { "a", "b", "b" }, letGo.Order());
     }
 
+    /// <summary>
+    /// Outlook's copy of a shared mailbox is refused to a program that asks to read alone, and opens with all the access the account has (measured
+    /// 2026-12-31). One the profile lists twice stays refused: its id could then open its other entry.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, false, 0x81u)]
+    [InlineData(false, true, false, 0x81u)]
+    [InlineData(true, false, false, 0x91u)]
+    [InlineData(true, true, false, 0x81u)]
+    [InlineData(true, false, true, 0x181u)]
+    [InlineData(false, false, true, 0x181u)]
+    public void OnlyASharedMailboxOnThisPc_IsOpenedWithAllAccess(bool isShared, bool onlyTheCopyHere, bool onTheServer, uint how)
+    {
+        Assert.Equal(how, MapiQuestions.HowToOpen(new ComMailboxToCount("0A", "0B", onlyTheCopyHere, isShared), onTheServer));
+    }
+
+    /// <summary>The answer of a shared mailbox takes seconds, so two are asked side by side, and one that fails takes no other's session with it.</summary>
+    [Fact]
+    public void TheUsersOwnMailboxesAreAskedByOneThread_AndEachSharedOneByItsOwn()
+    {
+        ComMailboxToCount own = new("0A", "01"), alsoOwn = new("0B", "02"), shared = new("0C", "03", isShared: true), alsoShared = new("0D", "04", isShared: true);
+
+        Assert.Equal(MapiQuestions.LineOf(own, onTheServer: false), MapiQuestions.LineOf(alsoOwn, onTheServer: false));
+        string[] lines =
+        {
+            MapiQuestions.LineOf(own, onTheServer: false), MapiQuestions.LineOf(shared, onTheServer: false), MapiQuestions.LineOf(alsoShared, onTheServer: false),
+            MapiQuestions.LineOf(own, onTheServer: true), MapiQuestions.LineOf(alsoOwn, onTheServer: true), MapiQuestions.LineOf(shared, onTheServer: true),
+        };
+        Assert.Equal(lines.Length, lines.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
     /// <summary>No MAPI session is begun for it either: the test's own PC has no profile of that name.</summary>
     [Fact]
     public void AMailboxWithoutAnId_OrWithoutThatOfItsTopFolder_IsNotOpened()
     {
         IReadOnlyList<string> said = MapiQuestions.Ask(
             "no such profile", new[] { new ComMailboxToCount("0A0B", null), new ComMailboxToCount("0A0B", string.Empty), new ComMailboxToCount(string.Empty, "0C") },
-            onTheServer: false, Patiently, (_, _, _) => "opened", because => because);
+            onTheServer: false, Patiently, (_, _, _, _) => "opened", because => because);
 
         Assert.Equal(
             new[] { "Outlook gave no id of the mailbox's top folder", "Outlook gave no id of the mailbox's top folder", "Outlook gave no id to open the mailbox by" }, said);
