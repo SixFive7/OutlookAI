@@ -76,6 +76,26 @@ public sealed class ComposeOnReopenedDraftTests
     }
 
     /// <summary>
+    /// Outlook makes a reply or a forward in the hidden window it keeps, which can crash it when the window has had a picture in
+    /// it, so the product has the window made anew first (<see cref="OutlookAI.Core.Com.KeptComposeWindow"/>, runbook 4.15).
+    /// </summary>
+    [Fact]
+    public void EveryReplyAndForward_IsMadeInAWindowMadeAnew()
+    {
+        string body = CodeOnly(MemberBody("TryCreateDerivedDraft"));
+        int renewed = body.IndexOf("KeptComposeWindow.Renew(_application!);", StringComparison.Ordinal);
+        Assert.True(renewed >= 0, "a reply or a forward must have Outlook's kept window made anew");
+
+        string all = string.Concat(Directory.GetFiles(Path.Combine(RepoPaths.TestProjectDir(), "..", "OutlookAI.Core"), "*.cs", SearchOption.AllDirectories)
+            .Select(path => CodeOnly(File.ReadAllText(path))));
+        foreach (string made in new[] { ".Reply()", ".ReplyAll()", ".Forward()" })
+        {
+            Assert.True(body.IndexOf(made, StringComparison.Ordinal) > renewed, made + " must come after it");
+            Assert.Equal(1, Count(all, made));
+        }
+    }
+
+    /// <summary>
     /// A draft whose text did not go in is in the mailbox all the same, and the failure has to name it. The id was taken only
     /// after the compose, so a failure in it left a half-made draft nobody was told of.
     /// </summary>

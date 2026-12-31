@@ -513,21 +513,28 @@ namespace OutlookAI.Core.Com
             }
             finally
             {
-                if (inspector != null)
-                {
-                    try
-                    {
-                        // Never saved: what is stored of the draft never gets the page.
-                        ((dynamic)inspector).Close(OlDiscard);
-                    }
-                    catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-                    {
-                    }
-                }
-
+                // Never saved: what is stored of the draft never gets the page.
+                CloseUnsaved(inspector);
                 OutlookComSession.Release(document);
                 OutlookComSession.Release(inspector);
                 OutlookComSession.Release(draft);
+            }
+        }
+
+        /// <summary>Closes a compose window, if there is one, and keeps nothing of what it holds. An Outlook that refuses keeps it open.</summary>
+        internal static void CloseUnsaved(object? inspector)
+        {
+            if (inspector == null)
+            {
+                return;
+            }
+
+            try
+            {
+                ((dynamic)inspector).Close(OlDiscard);
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
             }
         }
 
