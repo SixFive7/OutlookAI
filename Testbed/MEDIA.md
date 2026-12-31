@@ -42,11 +42,16 @@ translation, so it shows en-GB.
 
 **When the page offers a newer image**, as it does since the 2026 update: use the 25H2 image when a copy with the hash above
 is at hand, and otherwise the one the page gives. Compare that one with the hash the page shows under "Verify your
-download", put its name, length and hash in `media.json` and in the table above, and give its path to
-`Testbed/host/New-TestbedVm.ps1`. On 2026-12-31 it was Windows 11 26H2, `Windows11_Client_x64_en-gb_26300_9457.iso`,
-9,061,271,552 bytes, SHA-256 `7e3f373bd3c2321b5d5125dfcf718dfbf1a0abc50a267118669951890df98a5d`. Windows Search is a part
-of Windows, so measure again what the runbook says of the index (section 2.4), and take the machine as right once a whole
-run of its tests is green.
+download", put its name, length and hash in `media.json` and in the table above, and write its name for the old one in the
+lines of `Testbed/README.md` that call `New-TestbedVm.ps1`.
+
+**On 2026-12-31 the page gave Windows 11 26H2, and it works**: `Windows11_Client_x64_en-gb_26300_9457.iso`, 9,061,271,552
+bytes, SHA-256 `7e3f373bd3c2321b5d5125dfcf718dfbf1a0abc50a267118669951890df98a5d` on the page. A build VM was made from it
+on 2026-12-31 with the same scripts and the same answer file, nothing changed, up to the base every run restores. What
+differs is the build number, 10.0.26300; the languages, formats, keyboard, time zone and power settings came out the same.
+The source builds on it without a network, and one class of tests ran and passed. **Not tried on it: the whole suite,
+Office and the live tests.** Windows Search is a part of Windows, so for an Outlook guest measure again what the runbook
+says of the index (section 2.4), and take the machine as right once a whole run of its tests is green.
 
 ## The host configuration the guests match
 
