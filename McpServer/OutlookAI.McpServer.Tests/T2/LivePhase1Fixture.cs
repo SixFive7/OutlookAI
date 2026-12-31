@@ -716,7 +716,7 @@ public sealed class DelegateNestedFolderProbeSettings
 /// </summary>
 public sealed class LivePhase1Fixture : IDisposable
 {
-    private readonly ComGateway _outlook = new();
+    private readonly ComGateway _outlook;
     private readonly Lazy<IReadOnlyList<ComStoreInfo>> _comStores;
     private readonly Lazy<IReadOnlyList<ComWalkedItem>> _testHubWalk;
 
@@ -762,6 +762,7 @@ public sealed class LivePhase1Fixture : IDisposable
         // in LiveStoreCountTripwire.EnsureBaseline, at the first COM moment of the RUN rather
         // than of this collection - which, alphabetically after LiveMoveArchive, came after mail
         // had already been sent.
+        _outlook = new ComGateway();
         _comStores = new Lazy<IReadOnlyList<ComStoreInfo>>(
             () => Session.GetStores(),
             LazyThreadSafetyMode.ExecutionAndPublication);

@@ -174,6 +174,8 @@ internal static class ReadOnlyProductApi
     {
         ["OutlookAI.Core.Com.OutlookComSession.Connect"] = "attaches to Outlook, starting it headless if it is not running (S7/D17)",
         ["OutlookAI.Core.Com.OutlookComSession.Dispose"] = "releases COM references; closes only the invisible pin Explorer this session itself opened (D49)",
+        ["OutlookAI.Core.Com.ComGateway.GetOrConnect"] = "hands out the session it holds, or attaches to Outlook as Connect does when that one is dead",
+        ["OutlookAI.Core.Com.ComGateway.Dispose"] = "disposes the session it holds",
         ["OutlookAI.Core.Com.OutlookComSession.IsComCallFailure"] = "classifies an exception",
         ["OutlookAI.Core.Com.OutlookComSession.GetStores"] = "reads the profile's stores",
         ["OutlookAI.Core.Com.OutlookComSession.GetStoreDetails"] = "reads the profile's stores and their Exchange type",

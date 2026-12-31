@@ -14,7 +14,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 public sealed class LivePhase5Fixture : IDisposable
 {
-    private readonly ComGateway _outlook = new();
+    private readonly ComGateway _outlook;
 
     public LivePhase5Fixture()
     {
@@ -25,6 +25,7 @@ public sealed class LivePhase5Fixture : IDisposable
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
         RunMarker = LiveRunMarker.ForFixture("p5");
+        _outlook = new ComGateway();
     }
 
     public LiveTestSettings Settings { get; }

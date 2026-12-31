@@ -16,7 +16,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 public sealed class LivePhase3Fixture : IDisposable
 {
-    private readonly ComGateway _outlook = new();
+    private readonly ComGateway _outlook;
     private readonly Lazy<IReadOnlyList<ComWalkedItem>> _hubCorpus;
 
     public LivePhase3Fixture()
@@ -27,6 +27,7 @@ public sealed class LivePhase3Fixture : IDisposable
         // the first fixture (one process-wide baseline).
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
+        _outlook = new ComGateway();
         _hubCorpus = new Lazy<IReadOnlyList<ComWalkedItem>>(
             () => VerifySession.WalkStoreMailItems(Settings.TestHubStoreDisplayName)
                 .Where(i => i.ReceivedTime.HasValue && !HubCorpus.IsTestArtifact(i.Subject))

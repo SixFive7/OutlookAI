@@ -25,7 +25,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 public sealed class LiveMoveArchiveFixture : IDisposable
 {
-    private readonly ComGateway _outlook = new();
+    private readonly ComGateway _outlook;
     private readonly Dictionary<string, int> _baselineCounts;
     private readonly DateTime _baselineUtc;
 
@@ -41,6 +41,7 @@ public sealed class LiveMoveArchiveFixture : IDisposable
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
         RunMarker = LiveRunMarker.ForFixture("d39");
+        _outlook = new ComGateway();
 
         // Pre-clean leftover test folders from a crashed earlier run BEFORE the
         // baseline so their removal cannot skew the reconciliation (allowlist helper

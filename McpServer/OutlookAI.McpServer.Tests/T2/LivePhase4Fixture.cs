@@ -18,7 +18,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 public sealed class LivePhase4Fixture : IDisposable
 {
-    private readonly ComGateway _outlook = new();
+    private readonly ComGateway _outlook;
 
     public LivePhase4Fixture()
     {
@@ -29,6 +29,7 @@ public sealed class LivePhase4Fixture : IDisposable
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
         RunMarker = LiveRunMarker.ForFixture("p4");
+        _outlook = new ComGateway();
 
         // D38 guard: this collection contains signature-touching tests
         // (LiveSignatureTests, LiveSignatureSettingsTests), so the real signatures get the same
