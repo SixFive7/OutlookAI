@@ -2151,7 +2151,11 @@ published under the MIT License and stay under it.
   for inside the call, and so does `fix_search`: up to 40 seconds for a change that Windows Search
   has not taken in yet, and up to 130 for a mail it passed over. A folder of more than 10,000 mails
   whose numbers do not tell whether one is missing is compared mail by mail, and the search waits
-  until that is done. Other calls can use Outlook meanwhile. What takes Windows Search longer, such
+  until that is done: 9 to 38 seconds for 88,037 mails on a test machine. The index's list of the
+  folder is read once for that, and the index is asked again only about the mails that are still
+  open. While the list was read twice, the middle one of eight looks took 19 seconds. Now the middle
+  one of nine takes 13.
+  Other calls can use Outlook meanwhile. What takes Windows Search longer, such
   as a mailbox it is still taking in, is refused, with how many mails are still to come. Windows
   Search passes over a mail when its own reader crashes or hangs on it. Asked for such mails once
   more it read all 22, 21 of them within 4 seconds and one after 64, so a search asks for them
@@ -2206,9 +2210,13 @@ published under the MIT License and stay under it.
   ten seconds, and a mail that came in between two searches could be missing. A search over
   everything needs the number of mails in every folder, and gets those of all mailboxes in one
   question. That took 18 to 31 ms for two mailboxes with 77 folders on a test machine, and 0.7
-  seconds folder by folder; with every processor at work it was 0.2 seconds against 3.9. One with
-  `folder_id` or `store_id` counts those folders alone. Unless you name a folder, new mail is read
-  from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so after a rule
+  seconds folder by folder; with every processor at work it was 0.2 seconds against 3.9. A mailbox
+  that Outlook lists twice, as an account and as a shared mailbox, is in that question too, when
+  Outlook opened its copy on this PC. With one of those two mailboxes listed twice a check took 35
+  to 40 ms where it took 169 to 200, and with every processor at work 0.4 to 0.6 seconds where it
+  took 1.5 to 2.5. A search with `folder_id` or `store_id` counts those folders alone. Unless you
+  name a folder, new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and
+  the Outbox, so after a rule
   files mail elsewhere a search can take some 20 seconds, the time Windows Search needs for it. The
   fields that said an answer was incomplete are gone, because no such answer is given any more:
   `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`,

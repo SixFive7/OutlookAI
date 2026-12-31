@@ -41,6 +41,29 @@ public sealed class LiveFolderTableTests
     public void TheTableOfADataFile_SaysWhatOutlookSays_FolderByFolder()
         => Compare(s => s.ExchangeStoreType == StoreTypes.NotExchange);
 
+    /// <summary>
+    /// A mailbox the profile lists twice opens by one id for both of its entries. What was opened says whether it is the copy on this PC, so that a
+    /// table counts only then: as the profile has it, it is, and on its server it is not.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "CachedExchange")]
+    [Trait("Writes", "Nothing")]
+    public void WhatWasOpened_SaysWhetherItIsTheCopyOnThisPc() => LiveHelperProcess.Run(_output, outlook =>
+    {
+        ComStoreDetail[] all = outlook.Run(s => s.GetStoreDetails()).ToArray();
+        ComStoreDetail[] kept = all.Where((s, i) => s.IsCachedExchange == true && !StoreTwins.IsOtherEntry(all, i)).ToArray();
+        Assert.NotEmpty(kept);
+        string profile = outlook.Run(s => s.GetProfileName());
+        foreach (ComStoreDetail store in kept)
+        {
+            string Opened(bool onTheServer) => MapiQuestions.Ask(
+                profile, new[] { new ComMailboxToCount(store.StoreId, store.RootFolderEntryId, onlyTheCopyHere: true) }, onTheServer, MapiQuestions.TimeLimitMs,
+                (_, _, _) => "read", because => because)[0];
+            _output.WriteLine($"one with {all.Count(s => string.Equals(s.StoreId, store.StoreId, StringComparison.OrdinalIgnoreCase))} entries in the profile");
+            Assert.Equal(("read", "its id opened no copy on this PC"), (Opened(onTheServer: false), Opened(onTheServer: true)));
+        }
+    });
+
     private void Compare(Func<ComStoreDetail, bool> which) => LiveHelperProcess.Run(_output, outlook =>
     {
         ComStoreDetail[] stores = outlook.Run(s => s.GetStoreDetails()).Where(s => s.OpenFailure == null && which(s)).ToArray();

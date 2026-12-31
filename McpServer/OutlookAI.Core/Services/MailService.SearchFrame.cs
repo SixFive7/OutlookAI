@@ -603,7 +603,7 @@ namespace OutlookAI.Core.Services
 
                 // The two sides round a fraction of a second their own way. A mail without a time pairs with an entry without one, and
                 // that stands in no period: then the whole folder is asked for.
-                DateTime? from = mails.Any(m => m.ReceivedUtc == null) ? (DateTime?)null : mails.Min(m => m.ReceivedUtc!.Value).AddSeconds(-1);
+                Arrivals? from = mails.Any(m => m.ReceivedUtc == null) ? null : Arrivals.Since(mails.Min(m => m.ReceivedUtc!.Value).AddSeconds(-1));
                 IReadOnlyList<IndexFolderRow> entries = OrRefuse(
                     "the index's list of the new mails in '" + folder.Path + "'",
                     () => EntriesOf(mailbox, folder, from));
@@ -625,10 +625,11 @@ namespace OutlookAI.Core.Services
         /// The entries of a folder that can be hits. One that is known as left over is none (<see cref="SearchedPlaces"/>), so no mail was searched by it:
         /// it can be of the very same mail, from before that was moved out and back.
         /// </summary>
-        private IReadOnlyList<IndexFolderRow> EntriesOf(MailboxStanding mailbox, FolderVerdict folder, DateTime? receivedFromUtc = null)
+        private IReadOnlyList<IndexFolderRow> EntriesOf(MailboxStanding mailbox, FolderVerdict folder, Arrivals? arrived = null)
         {
             var leftOver = new HashSet<string>(mailbox.LeftoverUrls, StringComparer.OrdinalIgnoreCase);
-            return ReadIndexFolder(mailbox.Compared.Mailbox.IndexStore!, folder.IndexPath, folder.Held, receivedFromUtc)
+            return ReadIndexFolder(
+                    mailbox.Compared.Mailbox.IndexStore!, folder.IndexPath, arrived == null ? SecondsToReadAFolder(folder.Held) : SearchIndexTimeoutSeconds, arrived)
                 .Where(e => e.ItemUrl == null || !leftOver.Contains(e.ItemUrl))
                 .ToList();
         }

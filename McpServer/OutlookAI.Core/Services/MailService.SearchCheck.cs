@@ -404,9 +404,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Names the mails of one folder that the index does not hold. It reads the folder's whole table from Outlook
-        /// and the folder's whole list from the index, before and after: a search does that only where its numbers leave open
-        /// whether a mail is missing, and remembers what it found.
+        /// Names the mails of one folder that the index does not hold. It reads the folder's whole list from the index and then the
+        /// folder's whole table from Outlook, and asks the index again about what is open then: a search does that only where its numbers
+        /// leave open whether a mail is missing, and remembers what it found.
         /// </summary>
         public MissingMailsView FindMissingMails(string folderId)
         {
@@ -454,7 +454,7 @@ namespace OutlookAI.Core.Services
         /// every folder the index files there, each in the mailbox <paramref name="storeOf"/> gives; <paramref name="held"/> is how many
         /// entries the index has of it.
         /// <paramref name="beforeStep"/> is called before each page, and ends the look by throwing.
-        /// A mail neither list of the index holds can be one that came and went while the folder was read, so Outlook's table is read
+        /// A mail the index held at neither time can be one that came and went while the folder was read, so Outlook's table is read
         /// once more then, and only what still stands there is missing.
         /// </summary>
         private MissingMailsView FindMissingMails(
@@ -464,16 +464,16 @@ namespace OutlookAI.Core.Services
             List<(ComFolderRow Mail, string Folder)> ReadAll() => folderEntryIds
                 .SelectMany(folder => ReadMails(folder, storeOf(folder), beforeStep).Select(mail => (mail, folder)))
                 .ToList();
-            IReadOnlyList<IndexFolderRow> before = ReadIndexFolder(mailbox.IndexStore!, indexPath, held);
+            StoreScopeInfo store = mailbox.IndexStore!;
+            IReadOnlyList<IndexFolderRow> before = ReadIndexFolder(store, indexPath, SecondsToReadAFolder(held));
             List<(ComFolderRow Mail, string Folder)> read = ReadAll();
             List<ComFolderRow> mails = read.Select(r => r.Mail).ToList();
             Dictionary<ComFolderRow, string> folderOf = read.ToDictionary(r => r.Mail, r => r.Folder);
-            IReadOnlyList<IndexFolderRow> entries = ReadIndexFolder(mailbox.IndexStore!, indexPath, held);
-            MissingMailsResult pairs = MissingMails.Pair(mails, before, entries);
+            MissingMailsResult pairs = MissingMails.Pair(mails, before, open => ReadIndexFolder(store, indexPath, SecondsToReadAFolder(held), open));
             HashSet<string>? there = pairs.Missing.Count == 0
                 ? null
                 : new HashSet<string>(ReadAll().Select(r => r.Mail.EntryId), StringComparer.OrdinalIgnoreCase);
-            Func<string, string?> address = AddressesIn(mailbox, indexPath, mails, pairs.Missing, entries);
+            Func<string, string?> address = AddressesIn(mailbox, indexPath, mails, pairs.Missing, pairs.Entries);
             List<MissingMailView> missing = pairs.Missing.Where(m => there!.Contains(m.EntryId)).Select(Describe).ToList();
             MissingMailView Describe(ComFolderRow mail) =>
                 DescribeMissing(mail, folderOf[mail], mailbox.PathOf(folderOf[mail], folderPath), address(mail.EntryId));
@@ -482,7 +482,7 @@ namespace OutlookAI.Core.Services
                 Folder = folderPath,
                 Store = mailbox.Name,
                 InOutlook = mails.Count - (pairs.Missing.Count - missing.Count),
-                InIndex = entries.Count,
+                InIndex = pairs.Entries.Count,
                 Missing = missing,
                 IndexedAsTheyWere = pairs.IndexedAsItWas.Select(Describe).ToList(),
                 Leftovers = pairs.Leftovers,
@@ -490,15 +490,10 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        /// <summary>
-        /// Every item the index holds of one folder, <paramref name="held"/> by its own count. With
-        /// <paramref name="receivedFromUtc"/> only what came in since, which takes no longer than any other statement.
-        /// </summary>
-        private IReadOnlyList<IndexFolderRow> ReadIndexFolder(StoreScopeInfo store, string indexPath, long held, DateTime? receivedFromUtc = null)
+        /// <summary>Every item the index holds of one folder, or those of <paramref name="arrived"/>.</summary>
+        private IReadOnlyList<IndexFolderRow> ReadIndexFolder(StoreScopeInfo store, string indexPath, int seconds, Arrivals? arrived = null)
         {
-            return _index.ReadFolderRows(
-                store.StorePrefix, FolderPathInIndex(store, indexPath), receivedFromUtc == null ? SecondsToReadAFolder(held) : SearchIndexTimeoutSeconds,
-                receivedFromUtc);
+            return _index.ReadFolderRows(store.StorePrefix, FolderPathInIndex(store, indexPath), seconds, arrived);
         }
 
         /// <summary>
@@ -688,12 +683,12 @@ namespace OutlookAI.Core.Services
         private IReadOnlyList<IReadOnlyDictionary<string, long>>? MailsPerFolderName(
             IReadOnlyList<StoreIndexMatch> mailboxes, IReadOnlyList<ComStoreDetail> open, int? timeLeftMs)
         {
-            // An id says nothing about which of two entries of one mailbox is counted, and those can hold different numbers.
+            // One mailbox in two entries of the profile is not told apart by its numbers: the two can hold different ones.
             List<ComStoreDetail> entries = open
                 .Where(s => mailboxes.Any(m => string.Equals(m.Store.StoreEntryId, s.StoreId, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
             IReadOnlyDictionary<string, ComFolderCounts> tables = entries.Count == mailboxes.Count
-                ? ReadFolderTables(entries, timeLeftMs)
+                ? ReadFolderTables(entries, open, timeLeftMs)
                 : new Dictionary<string, ComFolderCounts>();
             List<IReadOnlyDictionary<string, long>> mails = new List<IReadOnlyDictionary<string, long>>();
             foreach (StoreIndexMatch mailbox in mailboxes)
@@ -775,10 +770,9 @@ namespace OutlookAI.Core.Services
                 toCount.Add(new ServerCandidate(store, mailbox, facts));
             }
 
-            bool ListedTwice(ComStoreDetail store) => open.Count(other => string.Equals(other.StoreId, store.StoreId, StringComparison.OrdinalIgnoreCase)) > 1;
             IReadOnlyDictionary<string, ComFolderCounts> tables = ReadFolderTables(
-                toCount.Where(c => c.Mailbox.IndexStore != null && !ListedTwice(c.Store) && (folder == null || c.Mailbox.FiledAs != null)).Select(c => c.Store).ToList(),
-                timeLeftMs());
+                toCount.Where(c => c.Mailbox.IndexStore != null && (folder == null || c.Mailbox.FiledAs != null || ListedTwice(c.Store, open))).Select(c => c.Store).ToList(),
+                open, timeLeftMs());
             foreach (ServerCandidate one in toCount)
             {
                 if (timeLeftMs() <= 0 && !tables.ContainsKey(one.Store.StoreId))
@@ -788,7 +782,7 @@ namespace OutlookAI.Core.Services
                 }
                 else
                 {
-                    ReadFolderCounts(one.Store, ListedTwice(one.Store), one.Mailbox, one.Facts, counts, scope, folder, tables, timeLeftMs);
+                    ReadFolderCounts(one.Store, ListedTwice(one.Store, open), one.Mailbox, one.Facts, counts, scope, folder, tables, timeLeftMs);
                 }
 
                 ReadFacts(one.Store, one.Mailbox, one.Facts, MatchOf(one.Store, map), map, connection, periods, history, windowsSearch);
@@ -802,12 +796,18 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// The folders of whole mailboxes with their numbers, by the mailbox's id, from one table per mailbox: Outlook is not asked folder
         /// by folder. One that is missing here gave no table, and Outlook is asked, which says why when it cannot either. What Outlook says is
-        /// on this PC goes first: a mailbox whose server has to be asked after all, and does not answer, keeps no other waiting.
+        /// on this PC goes first: a mailbox whose server has to be asked after all, and does not answer, keeps no other waiting. Of a mailbox the
+        /// profile lists twice only the entry that Outlook keeps on this PC is asked for, and its table counts only when it was read from there.
         /// </summary>
-        private IReadOnlyDictionary<string, ComFolderCounts> ReadFolderTables(IReadOnlyList<ComStoreDetail> stores, int? timeLeftMs)
+        /// <param name="open">Every mailbox Outlook has open, those of <paramref name="stores"/> among them.</param>
+        private IReadOnlyDictionary<string, ComFolderCounts> ReadFolderTables(
+            IReadOnlyList<ComStoreDetail> stores, IReadOnlyList<ComStoreDetail> open, int? timeLeftMs)
         {
             Dictionary<string, ComFolderCounts> tables = new Dictionary<string, ComFolderCounts>(StringComparer.OrdinalIgnoreCase);
-            List<ComStoreDetail> asked = stores.OrderBy(s => s.IsCachedExchange != true && s.ExchangeStoreType != StoreTypes.NotExchange).ToList();
+            List<ComStoreDetail> asked = stores
+                .Where(s => s.IsCachedExchange == true || !ListedTwice(s, open))
+                .OrderBy(s => s.IsCachedExchange != true && s.ExchangeStoreType != StoreTypes.NotExchange)
+                .ToList();
             int limit = Math.Min(MapiQuestions.TimeLimitMs, timeLeftMs ?? int.MaxValue);
             if (asked.Count == 0 || limit <= 0)
             {
@@ -817,7 +817,7 @@ namespace OutlookAI.Core.Services
             try
             {
                 IReadOnlyList<ComFolderCounts?> read = _gateway.Run(s => s.CountMailboxes(
-                    asked.Select(a => new ComMailboxToCount(a.StoreId, a.RootFolderEntryId)).ToList(), FolderWalkAbsoluteCap, limit));
+                    asked.Select(a => new ComMailboxToCount(a.StoreId, a.RootFolderEntryId, onlyTheCopyHere: ListedTwice(a, open))).ToList(), FolderWalkAbsoluteCap, limit));
                 for (int i = 0; i < asked.Count; i++)
                 {
                     if (read[i] is ComFolderCounts table)
@@ -834,13 +834,19 @@ namespace OutlookAI.Core.Services
             return tables;
         }
 
+        /// <summary>Whether the profile has this mailbox in two entries (<see cref="StoreTwins"/>), of which its id does not say which one opens.</summary>
+        private static bool ListedTwice(ComStoreDetail store, IReadOnlyList<ComStoreDetail> open)
+        {
+            return open.Count(other => string.Equals(other.StoreId, store.StoreId, StringComparison.OrdinalIgnoreCase)) > 1;
+        }
+
         /// <summary>
         /// One whole mailbox by itself: its table, or what Outlook says folder by folder where it gives none or is read from its server.
         /// </summary>
         private ComFolderCounts CountWhole(ComStoreDetail store, bool inTheIndex)
         {
-            bool listedTwice = _gateway.Run(s => GetStoreDetails(s)).Count(s => string.Equals(s.StoreId, store.StoreId, StringComparison.OrdinalIgnoreCase)) > 1;
-            return store.IsOnThisPc(inTheIndex) && !listedTwice && ReadFolderTables(new[] { store }, null).TryGetValue(store.StoreId, out ComFolderCounts? table)
+            IReadOnlyList<ComStoreDetail> open = _gateway.Run(s => GetStoreDetails(s));
+            return store.IsOnThisPc(inTheIndex) && ReadFolderTables(new[] { store }, open, null).TryGetValue(store.StoreId, out ComFolderCounts? table)
                 ? table
                 : _gateway.Run(s => s.CountFolders(
                     store.StoreId, store.ProfilePosition, null, includeSubfolders: true, FolderWalkAbsoluteCap, untilMail: false, timeBudgetMs: 0));

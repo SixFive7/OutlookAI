@@ -351,9 +351,8 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Predicate that admits only rows carrying a value in <paramref name="order"/>'s
-        /// ORDER BY column, expressed as a comparison rather than a null test because
-        /// WS-SQL's supported predicate set is comparison / LIKE / CONTAINS / FREETEXT and
-        /// three-valued logic then does the work: a row with no value fails the comparison.
+        /// ORDER BY column, expressed as a comparison: three-valued logic does the work, a row
+        /// with no value fails it. A null test works too (<see cref="ArrivedIn"/>, measured 2026-12-31).
         /// <para>
         /// The date bound is <see cref="OrderKeyFloorUtc"/>, below every instant a MAPI date
         /// can hold, and the size bound is zero, below every size a row can carry - so
@@ -519,14 +518,29 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>
         /// Statement listing the items of ONE folder, by its whole folder path, with what pairs a mail with
         /// Outlook's own row of it: arrival time, size, subject and last change (question 260). With
-        /// <paramref name="receivedFromUtc"/> only what arrived from then on.
+        /// <paramref name="arrived"/> only those.
         /// </summary>
-        public static string BuildFolderRows(string scope, string folderPath, DateTime? receivedFromUtc = null)
+        public static string BuildFolderRows(string scope, string folderPath, Arrivals? arrived = null)
         {
             return "SELECT System.ItemUrl, " + SubjectColumn + ", System.Message.DateReceived, System.Size, System.DateModified"
                 + " FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + BuildFolderPathPredicate(new[] { folderPath }).Sql
                 + " AND " + MessageClassPresent
-                + (receivedFromUtc == null ? string.Empty : " AND " + DateReceivedColumn + " >= '" + DaslDateLiteral.FormatUtc(receivedFromUtc.Value) + "'");
+                + (arrived == null ? string.Empty : " AND " + ArrivedIn(arrived).Sql);
+        }
+
+        /// <summary>
+        /// How many periods one statement can ask for. By <see cref="MaxDepth"/>: the first of them lies as deep as there are periods, its two ends one
+        /// deeper, and what has no time of arrival and the rest of the statement put it down one more each.
+        /// </summary>
+        internal const int MostPeriods = MaxDepth - 3;
+
+        private static Condition ArrivedIn(Arrivals arrived)
+        {
+            static Condition At(string sign, DateTime moment) => new Condition(DateReceivedColumn + " " + sign + " '" + DaslDateLiteral.FormatUtc(moment) + "'");
+            return Condition.Either(arrived.Periods
+                .Select(p => p.BeforeUtc == null ? At(">=", p.FromUtc) : Condition.Every(new[] { At(">=", p.FromUtc), At("<", p.BeforeUtc.Value) }))
+                .Concat(arrived.Undated ? new[] { new Condition(DateReceivedColumn + " IS NULL") } : Array.Empty<Condition>())
+                .ToList());
         }
 
         /// <summary>True for an item and false for an attachment, which the index files as a row of its own.</summary>

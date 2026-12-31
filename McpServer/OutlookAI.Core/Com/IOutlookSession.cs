@@ -348,8 +348,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// What <see cref="CountFolders"/> says of a whole mailbox, for these mailboxes together and from one table each: Outlook is not
-        /// asked folder by folder, which takes many times as long. It opens a mailbox by its id alone, so one that the profile lists
-        /// twice is not asked for here. The answers stand in the order of the mailboxes, and one is null where no table came within
+        /// asked folder by folder, which takes many times as long. It opens a mailbox by its id alone, so of one that the profile lists
+        /// twice only the copy on this PC can be asked for (<see cref="ComMailboxToCount.OnlyTheCopyHere"/>). The answers stand in the order of the mailboxes, and one is null where no table came within
         /// <paramref name="timeLimitMs"/>, or one that has more than <paramref name="maxFolders"/> folders: <see cref="CountFolders"/>
         /// says of it what there is to say.
         /// </summary>

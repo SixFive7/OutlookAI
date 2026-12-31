@@ -228,6 +228,67 @@ public sealed class LiveOrderKeyCollationTests
     }
 
     /// <summary>
+    /// The statements about one folder and the count per folder ask for what has no received date with IS NULL (<see cref="Arrivals"/>,
+    /// <see cref="WsSqlBuilder.BuildFolderCounts"/>). In every folder small enough to be read whole that gives exactly the entries whose date the
+    /// whole list leaves empty, alone and beside the dated ones of some period.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "GeneratedPopulation")]
+    [Trait("Writes", "Nothing")]
+    public void WhatHasNoReceivedDate_IsWhatIsNullGives_FolderByFolder()
+    {
+        const long ReadWhole = 5_000;
+        IndexSearchService index = new(IndexClientFactory.CreateAuto(out _));
+        List<string> measured = new();
+        foreach (string storeName in Indexed)
+        {
+            string scope = _fixture.GetScope(storeName).StorePrefix;
+            Dictionary<string, long> Count(DateTime? before) => index.CountItemsPerFolder(scope, WsSqlBuilder.MaxTop, out _, arrivedBeforeUtc: before)
+                .Where(f => f.FolderPath != null).ToDictionary(f => f.FolderPath!, f => f.Items);
+            Dictionary<string, long> all = Count(null);
+            Dictionary<string, long> without = Count(WsSqlBuilder.OrderKeyFloorUtc);
+            int dated = 0;
+            int undated = 0;
+            foreach (string folder in all.Where(f => f.Value <= ReadWhole).Select(f => f.Key))
+            {
+                IReadOnlyList<IndexFolderRow> whole = index.ReadFolderRows(scope, folder);
+                List<IndexFolderRow> none = whole.Where(e => e.ReceivedUtc == null).ToList();
+                (DateTime, DateTime)[] oneSecond = whole.Where(e => e.ReceivedUtc != null).Take(1)
+                    .Select(e => new DateTime(e.ReceivedUtc!.Value.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, DateTimeKind.Utc))
+                    .Select(second => (second, second.AddSeconds(1))).ToArray();
+                Arrivals alone = Arrivals.In(Array.Empty<(DateTime, DateTime)>(), undated: true);
+                Arrivals beside = Arrivals.In(oneSecond, undated: true);
+                IEnumerable<string?> Urls(IEnumerable<IndexFolderRow> entries) => entries.Select(e => e.ItemUrl).OrderBy(url => url, StringComparer.Ordinal);
+
+                // Compared before they are given to Assert: it would print an address.
+                Assert.True(Urls(none).SequenceEqual(Urls(index.ReadFolderRows(scope, folder, arrived: alone))), "a folder's entries without a date differ");
+                Assert.True(
+                    Urls(whole.Where(e => beside.Cover(e.ReceivedUtc))).SequenceEqual(Urls(index.ReadFolderRows(scope, folder, arrived: beside))),
+                    "a folder's entries without a date and those of one second differ");
+                Assert.Equal(none.Count, without.GetValueOrDefault(folder));
+                dated += whole.Count - none.Count;
+                undated += none.Count;
+            }
+
+            _output.WriteLine($"store {Indexed.IndexOf(storeName) + 1}: {all.Count} folders with {all.Values.Sum()} entries, {without.Values.Sum()} without a date by the count; "
+                + $"in the folders read whole {undated} without a date and {dated} with one, by IS NULL the same");
+            if (undated > 0 && dated > 0)
+            {
+                measured.Add(storeName);
+            }
+        }
+
+        LivePopulationCoverage.Require(
+            _fixture.Settings,
+            measured,
+            "an indexed store with entries without a System.Message.DateReceived beside dated ones",
+            "the proof that IS NULL gives the entries without a received date",
+            UndatedRemedy,
+            _output.WriteLine);
+    }
+
+    /// <summary>
     /// THE GUARANTEE, on real data: the widened shape (every item class, gap B3) must never hand back
     /// fewer rows - or fewer DATED rows - than the narrow pre-B3 shape it replaced. This is the assertion
     /// that would have failed on a NULLS-FIRST provider before the guard existed.

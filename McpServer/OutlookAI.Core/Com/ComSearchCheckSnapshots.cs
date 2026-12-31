@@ -213,10 +213,11 @@ namespace OutlookAI.Core.Com
     public sealed class ComMailboxToCount
     {
         /// <summary>Creates a question.</summary>
-        public ComMailboxToCount(string storeEntryId, string? topFolderEntryId)
+        public ComMailboxToCount(string storeEntryId, string? topFolderEntryId, bool onlyTheCopyHere = false)
         {
             StoreEntryId = storeEntryId;
             TopFolderEntryId = topFolderEntryId;
+            OnlyTheCopyHere = onlyTheCopyHere;
         }
 
         /// <summary>The store's entry id (<see cref="ComStoreDetail.StoreId"/>).</summary>
@@ -224,6 +225,12 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The entry id of its top folder (<see cref="ComStoreDetail.RootFolderEntryId"/>).</summary>
         public string? TopFolderEntryId { get; }
+
+        /// <summary>
+        /// Whether nothing is to be read when this id opens anything else than the copy Outlook keeps on this PC: two entries of the profile
+        /// have it, and the other one reads from the server.
+        /// </summary>
+        public bool OnlyTheCopyHere { get; }
     }
 
     /// <summary>What the server holds in each folder of a mailbox (COM-free data).</summary>

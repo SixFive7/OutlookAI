@@ -528,14 +528,14 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Every item the index holds of one folder, or of those from <paramref name="receivedFromUtc"/> on
+        /// Every item the index holds of one folder, or those of <paramref name="arrived"/>
         /// (<see cref="WsSqlBuilder.BuildFolderRows"/>), attachments left out.
         /// </summary>
         public IReadOnlyList<IndexFolderRow> ReadFolderRows(
-            string scope, string folderPath, int? commandTimeoutSeconds = null, DateTime? receivedFromUtc = null)
+            string scope, string folderPath, int? commandTimeoutSeconds = null, Arrivals? arrived = null)
         {
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
-                _client.ExecuteRows(WsSqlBuilder.BuildFolderRows(scope, folderPath, receivedFromUtc), int.MaxValue, commandTimeoutSeconds);
+                _client.ExecuteRows(WsSqlBuilder.BuildFolderRows(scope, folderPath, arrived), int.MaxValue, commandTimeoutSeconds);
             List<IndexFolderRow> found = new List<IndexFolderRow>(rows.Count);
             foreach (IReadOnlyDictionary<string, object?> row in rows)
             {

@@ -51,6 +51,12 @@ namespace OutlookAI.Core.Mapi
         private const uint OnTheServer = AsTheProfileHasIt | 0x100;
         private static readonly uint[] MultithreadNotifications = { 0, 1 }; // MAPIINIT_0: version, flags
 
+        /// <summary>
+        /// PR_OST_OSTID, which names the .ost file a mailbox was opened from. One that was opened on its server has none, whichever entry of the
+        /// profile gave the id (measured 2026-12-31).
+        /// </summary>
+        private const uint FileOnThisPc = 0x7C040102;
+
         private static readonly WaitingLines Lines = new WaitingLines("OutlookAI.MapiQuestions", KeptForMs, LetGoOfThisThreads);
 
         [ThreadStatic]
@@ -61,7 +67,8 @@ namespace OutlookAI.Core.Mapi
 
         /// <summary>
         /// Asks each of <paramref name="mailboxes"/>, and those on this PC in one session. The answers stand in their order. Never throws:
-        /// what went wrong is said by <paramref name="notRead"/>. A mailbox without the id of its top folder is not opened.
+        /// what went wrong is said by <paramref name="notRead"/>. A mailbox without the id of its top folder is not opened, and nothing is
+        /// read of one that is not what was asked for (<see cref="ComMailboxToCount.OnlyTheCopyHere"/>).
         /// </summary>
         /// <param name="read">Asks one mailbox, by the id of its top folder. It lets go of all it opens itself.</param>
         internal static IReadOnlyList<T> Ask<T>(
@@ -103,7 +110,10 @@ namespace OutlookAI.Core.Mapi
                         T answer;
                         try
                         {
-                            answer = read(opened.Library, opened.Store(id, onTheServer), top);
+                            IMapiStore store = opened.Store(id, onTheServer);
+                            answer = mailboxes[place].OnlyTheCopyHere && !(MapiRows.PropertyOf(store.GetProps, opened.Library, FileOnThisPc).Value is byte[])
+                                ? notRead("its id opened no copy on this PC")
+                                : read(opened.Library, store, top);
                         }
                         catch (Exception ex) when (ex is not OutOfMemoryException)
                         {
