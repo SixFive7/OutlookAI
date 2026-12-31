@@ -1733,6 +1733,17 @@ published under the MIT License and stay under it.
   refused, from the main checkout and from a linked worktree, and a clean commit and push went
   through (Q190).
 
+- 📝 **AGENTS.md matches what was decided, and asks for a test machine built from nothing.**
+  Nine places had fallen behind: where the live tests run, how many mailboxes the Exchange machine
+  has, when Windows updates itself there, what the clean-up after a live run reads and what the count
+  of mails notes without failing, which packages the build uses, that the git hooks run a copy of the
+  check for personal data, and where the code that registers the mail server names Claude Code. New is
+  the step before a release that changes the test machines or their documents: one machine is built
+  from nothing by those documents, which showed on 2026-12-30 that Office's install files were missing.
+  New as well is the rule behind that step: the data and the knowledge to build every test machine are
+  in this repository, and what it cannot hold is named with where it comes from. The maintainer's
+  decisions of 2026-12-31 (question 294).
+
 - 📝 **AGENTS.md says to write placeholders, never personal data, in everything committed.**
   That covers every tracked file, commit message, TODO item and release note: `<user>`,
   `<computer>`, an address under a reserved domain, or "the Exchange VM's mailbox". The real values

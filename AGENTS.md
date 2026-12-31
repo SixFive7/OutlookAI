@@ -120,6 +120,8 @@ in LICENSE and as the author and committer of his commits (Q186 (a)).
   -Execute` puts them in the main repository's `.git/hooks`, which every worktree shares. A hook that
   refuses names the file, line and rule, never the value: write the placeholder and commit again.
   Never `--no-verify`.
+- Run `Tools/Install-GitHooks.ps1 -Execute` again after a change to `Tools/Checks/check-personal-data.ps1` or
+  `Tools/Checks/personal-data.json`: the hooks run a copy of them.
 - A new identifier goes into the private list, and only there: the hooks, a release and the next
   build-VM run read it from that file.
 
@@ -226,6 +228,9 @@ run either script's `-SelfTest` here.
      decided on his behalf 2026-10-03 - see the overnight review). Those checks write to his real
      mailbox, so he runs them himself and an agent never does; if he has not, say in one line what they
      cover and let him decide whether to release anyway.
+     **Before that, build one test machine from nothing** by `Testbed/README.md` section 1, "Building a machine under a new
+     name" (about two hours), and repair what the documents miss. This holds for a release that changes the test machines or
+     their documents.
   1. **ALWAYS ask the version bump question.** Get the current version from the latest release tag via `gh release view --json tagName -q .tagName` and present options in A/B/C format showing current → new version. Example with latest tag v2.1.0.103:
      - A) Patch — 2.1.0 → 2.1.1
      - B) Minor — 2.1.0 → 2.2.0
@@ -376,6 +381,20 @@ one comparison out of two self-tests here, and only that, before a release.
 `dotnet test --list-tests`, which builds and discovers and executes no test, stays usable here -
 it shows what a filter selects before a run on a VM starts.
 
+## Every test machine can be built from nothing, from this repository
+
+**The data and the knowledge to build each test machine from nothing are in this repository.** Decided by the maintainer
+2026-12-31, in his words: *"I do want the data and knowledge required to build the VMs from nothing to be in the repo. As it
+should all be reproducable. And also, our license may run out forcing us to rebuild it all."*
+
+- A step done by hand on a machine, a setting, a configuration or made-up test data is finished only when the repository has
+  it, as a script, a file or a document. What stands only under `.work/`, in a checkpoint or somewhere else on the PC counts
+  as missing.
+- What a public repository cannot hold - Microsoft's install files, product keys, passwords, the mailboxes at Microsoft -
+  is named in `Testbed/MEDIA.md` or `Testbed/README.md`, with where it comes from, its exact version and hash where it has
+  one, and how to get it again.
+- The test of it is a fresh clone of this repository on a PC that has nothing else of it.
+
 ## Test VMs stay saved unless in use
 
 **Every test VM is saved to disk whenever nothing is using it - never left running, never
@@ -454,7 +473,9 @@ alone. Its distributable tier also excludes open-source projects, and this repos
 **What this permits.** Anything that ships with Windows or with the .NET Framework already
 present on the machine: Extended MAPI through the stub `mapi32.dll`, `System.Windows.Automation`
 (UIAutomation), `Add-Type` (the Framework's own `csc.exe`, which needs no SDK), the Office
-Deployment Tool, `oscdimg` from the Windows ADK. None of these is an install the project owns.
+Deployment Tool, `oscdimg` from the Windows ADK. None of these is an install the project owns. Also what the build uses
+already: the .NET 11 SDK and its runtime, which the installer carries, and Microsoft's and the test framework's NuGet packages
+under a permissive licence.
 
 **What this forbids.** Purchased libraries, third-party COM components, anything requiring a
 licence key, and anything a rebuilder would have to download and install beyond the media
@@ -474,13 +495,15 @@ That exception does not generalise to "open source is fine".
 
 **A second exception, decided by the maintainer 2026-10-03 (Q111): internet for the Exchange VM.**
 `OutlookAI-Exchange` - and only it - has a network route out (Hyper-V's Default Switch NAT) and signs
-in to his Microsoft 365 tenant, because its one mailbox lives there (Q108). Conditions, all of them:
+in to his Microsoft 365 tenant, because its mailboxes live there: the real one (Q108) and, since
+2026-10-08, the test account (Q137). Conditions, all of them:
 that one VM, nothing else on it but what `Testbed/MEDIA.md` already names (no new media, no licensed
 component, nothing downloaded and installed beyond the Office the Office Deployment Tool installs from
 `.work/office-odt/Testbed.xml`, save Q206's fallbacks below); its sign-in through
 `Testbed/host/Invoke-ExchangeSignIn.ps1`, whose credential is read only on the host, in memory
 (`Testbed/host/Get-ExchangeCredential.ps1`), and reaches the VM only as keystrokes; device
-registration with the tenant declined; Windows' own updates left on, without automatic restarts.
+registration with the tenant declined; Windows' own updates held back while a live run goes, and
+put in in one planned moment, at most 35 days apart (2026-12-30, runbook section 4.23).
 Every other test VM stays offline. This is not "test VMs may have internet". Since 2026-11-17 the
 OutlookAI add-in itself is installed there too (Q140 (b)).
 
@@ -538,7 +561,8 @@ RegisterAI License (FSL 1.1, MIT after five years) - and the installer carries i
   only by an id that came from RegisterAI: one a person switched off, to leave it out of a `register`
   (`McpClientReconciler.HarnessArguments` alone) and to take OutlookAI's entry out of it (his choice of 2026-12-27:
   `register` never removes); and Codex, to take off its entry the two time limits OutlookAI's own builds wrote there from
-  2026-12-21 to 2026-12-26 (`RegisterAiOptions.LimitsToTakeOff`);
+  2026-12-21 to 2026-12-26 (`RegisterAiOptions.LimitsToTakeOff`), and Claude Code, for the switch and the copy of its
+  configuration that OutlookAI up to 3.1.0.325 kept;
 - **it changes an app's configuration only through that app's own command**, with two exceptions, each a line
   RegisterAI writes itself because the app has no command for it, and takes out again when OutlookAI is unregistered:
   - decided by the maintainer 2026-12-21 (BrowserAI's question 232 (b); `QUESTIONS.md` decision log): the line in the
@@ -611,13 +635,13 @@ Exchange server: every write there is permanent, and its cleanup rests on the te
 Nothing may be sent or addressed to anyone but the test account itself (Q110). The rules below bind every
 live run, on every VM.
 
-`Category=Live` tests run against the developer's **real production Outlook profile**: real mail accounts plus delegate/shared mailboxes **to which the profile has full write access**. Treat every live run as an operation on production data. A past incident mass-deleted real mail (fully recovered) because an agent improvised a cleanup script — these rules exist so that never repeats. They are non-negotiable and apply to every agent, every session, whether or not live tests are the task:
+`Category=Live` tests run on test machines only, against made-up mailboxes and, on the Exchange VM, beside a **real mailbox to which the profile has full write access**. Treat every live run as an operation on production data. A past incident mass-deleted real mail (fully recovered) because an agent improvised a cleanup script — these rules exist so that never repeats. They are non-negotiable and apply to every agent, every session, whether or not live tests are the task:
 
 1. **Never mutate mailbox items from ad-hoc shell code.** No PowerShell, no raw COM one-liners, no throwaway scripts. Creating, deleting, moving or editing an item happens **only** through the project's tested helper code (`LiveOutlookTestMailer` and the live fixtures) or the shipped MCP tools. If cleanup needs something the helpers cannot do, extend the helpers with tests — do not improvise.
 2. **Never pattern-match subjects shell-side.** PowerShell's `-like "*[tag]*"` treats `[...]` as a character-class wildcard, so it matches nearly every subject — that is exactly how real mail was destroyed. Deletion selection is **EntryID allowlist AND ordinal tag match, both required**; every test-created item carries a subject tag matched **ordinally** — `[OutlookAI-McpTest]` for live-tier artifacts, `[OutlookAI-Corpus]` for measurement-corpus items. **The two are deliberately different strings so that an artifact sweep can never select a corpus item**, and `T1/CorpusTagSeparationTests` enforces that they stay different (not merely unequal — neither may contain the other).
 3. **Writes only in the designated test mailbox** (see the gitignored live-test settings). Every other account and **all** delegate/shared mailboxes are read-only for tests. One exception (decided by the maintainer 2026-12-31, question 291): on the two offline Outlook guests and their clones, whose mailboxes are made-up data files, tests may also write contacts, and one contacts folder of their own, in the identity mailbox, where the identity tests already make and delete drafts. The `StoreWriteAllowlist` guard enforces this in code: a write aimed anywhere else throws instead of running. Logs and failure messages never print other stores' subjects or bodies.
-4. **Every live run must end with zero tagged artifacts**, proven by the post-run sweep — which covers Drafts, Inbox, Sent Items, **Outbox**, Deleted Items, the **Sync Issues subtree** (Conflicts / Local Failures / Server Failures), and **Contacts and Calendar with their subfolders**, plus test folders removed deepest-first.
-5. **A live run may not lose mail anywhere.** The per-store count tripwire snapshots every store's mail folders before and after; any item-count **decrease**, or any folder added/removed, outside the test mailbox fails the suite loudly. It reads contacts folders and calendars too, where a contact that only **changed** outside the test mailbox fails it as well. No snapshot ⇒ the live tier refuses to run.
+4. **Every live run must end with zero tagged artifacts**, proven by the post-run sweep — which covers Drafts, Inbox, Sent Items, **Outbox**, Deleted Items, **Junk Email**, the **Sync Issues subtree** (Conflicts / Local Failures / Server Failures), and **Contacts and Calendar with their subfolders**, plus test folders removed deepest-first. A sweep that could not read all of them says "not proven", and that run does not count as clean.
+5. **A live run may not lose mail anywhere.** The per-store count tripwire snapshots every store's mail folders before and after; any item-count **decrease**, or any folder added/removed, outside the test mailbox fails the suite loudly. Two things are noted and do not fail: a mail that was only filed in another folder of the same mailbox, and fewer items in the folders Outlook empties by itself (Deleted Items, Junk Email, Sync Issues). It reads contacts folders and calendars too, where a contact that only **changed** outside the test mailbox fails it as well. No snapshot ⇒ the live tier refuses to run.
 6. **Signatures are user data.** Tests may only create/update/delete signatures prefixed `OutlookAI-McpTest-`; the `SignatureDirectorySnapshot` guard (SHA-256 before/after) must run and the suite must leave the user's real signatures bit-identical. `manage_signature` tests restore any registry defaults they touch.
 7. **Outlook lifecycle:** never `taskkill` OUTLOOK.EXE. Graceful `Application.Quit()` only when no unsent compose windows are open and the Outbox is empty — and release COM references BEFORE quitting (quitting while refs are held zombifies the process). Prefer leaving Outlook headless.
 8. **Run live tests only via the suite**, and only as `Testbed/README.md` sections 4c and 4e describe: on a test guest or the Exchange VM, through `Testbed/guest/Register-InteractiveTask.ps1`, with the per-run opt-in they give - and never on the maintainer's workstation (section 4d). Every live test refuses to start without that opt-in (decided 2026-09-24): an accidental name filter once selected live tests, and in a checkout holding a real settings file it would have run them. **Never set the opt-in on the maintainer's workstation** - see the paragraphs above these rules. The suite's fixtures enforce the snapshots, allowlists, tripwire and zero-artifact sweeps. Never perform mailbox operations outside it during testing.

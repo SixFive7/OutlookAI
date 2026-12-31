@@ -309,6 +309,20 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-31 - question 294: the rules for agents say what was decided and built
+
+His answer: *"294*"*, which is (a).
+
+- **294 (a): nine places in AGENTS.md that no longer matched are corrected, and one rule is added.** The corrected ones: the live tests run on test
+  machines only; the Exchange machine has two mailboxes; Windows' updates there are held back during a live run; the clean-up after a live run reads Junk
+  Email too, and says "not proven" when it could not read everything; two things the count of mails notes without failing; which packages the build uses;
+  the git hooks run a copy of the check for personal data; and where Claude Code's own name stands in the code that registers the mail server. The added
+  rule: before a release that changes the test machines or their documents, one test machine is built from nothing. That is his decision of
+  2026-09-15, which had never been written there. No rule that protects his mail became weaker. Not chosen: the nine places alone, or leaving the file.
+- **He added to it the same day:** *"But I do want the data and knowledge required to build the VMs from nothing to be in the repo. As it should all be
+  reproducable. And also, our license may run out forcing us to rebuild it all."* So AGENTS.md has a section of its own for that: what stands only on
+  this PC counts as missing, and what a public repository cannot hold is named with where it comes from, its version and its hash.
+
 ### 2026-12-31 - questions 290 to 293: what waits until after the release, contacts in the second made-up mailbox, a second look, and the old locks
 
 His answer, in his words: *"293b 290b 291* 292*"*.
