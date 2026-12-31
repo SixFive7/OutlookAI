@@ -20,11 +20,25 @@ namespace OutlookAI.Core.AddIn
     /// picture and a table is 11 undo steps by itself, and one inside a custom undo record, after which that one step
     /// brings back the text, the picture, the table and the signature's marker.
     /// </para>
+    /// <para>
+    /// A person types on while the mail server changes his open draft, a call at a time, and his keys are steps too. So the
+    /// change sets a mark of its own, a hidden bookmark, which goes when the change is undone, and never is a step undone
+    /// below it: that is his, or a change made before this one. What he typed while the change was made goes with it.
+    /// </para>
     /// </summary>
     internal static class OneUndoStep
     {
-        /// <summary>The most undo steps a failed change is followed back; past it the change is left standing and said.</summary>
+        /// <summary>
+        /// The most undo steps a failed change is followed back; past it the change is left standing and said. A person's keys
+        /// are far fewer in the moment that takes, and without a record a rewrite is some ten steps.
+        /// </summary>
         internal const int MostSteps = 100;
+
+        /// <summary>
+        /// The change's own mark: a name that starts with an underscore is a bookmark Word does not show. It does not say whose
+        /// it is, because a Ctrl+Y after a change that was taken back brings it into the mail.
+        /// </summary>
+        internal const string Mark = "_ThisChange";
 
         /// <summary>What became of the change.</summary>
         internal readonly struct Outcome
@@ -42,9 +56,22 @@ namespace OutlookAI.Core.AddIn
             public bool PartlyChanged { get; }
         }
 
-        /// <summary>What the change that runs on this thread is given to call; null when none runs.</summary>
+        /// <summary>Whether a change runs on this thread.</summary>
         [ThreadStatic]
-        private static Action? _running;
+        private static bool _running;
+
+        /// <summary>
+        /// As the other, for a change that ends by saying why: what <paramref name="change"/> returns, when it is not null, is
+        /// the failure, and what it had done by then is taken back.
+        /// </summary>
+        public static Outcome Run(object document, string name, Func<string?> change) => Run(document, name, () =>
+        {
+            string? failure = change();
+            if (failure != null)
+            {
+                throw new DraftWriteException(failure);
+            }
+        });
 
         /// <summary>
         /// Runs <paramref name="change"/> on <paramref name="document"/>. A failed COM call, a
@@ -56,47 +83,40 @@ namespace OutlookAI.Core.AddIn
         /// one's step and is not taken back by itself: the outer change ends too when it gets a failure, and takes back both.
         /// </para>
         /// </summary>
-        public static Outcome Run(object document, string name, Action change) => Run(document, name, _ => change());
-
-        /// <summary>
-        /// As the first, for a change that ends by saying why: what <paramref name="change"/> returns, when it is not null, is
-        /// the failure, and what it had done by then is taken back.
-        /// </summary>
-        public static Outcome Run(object document, string name, Func<string?> change) => Run(document, name, _ =>
+        public static Outcome Run(object document, string name, Action change)
         {
-            string? failure = change();
-            if (failure != null)
+            if (_running)
             {
-                throw new DraftWriteException(failure);
+                return RunAsPart(change);
             }
-        });
-
-        /// <summary>
-        /// As the other, for a change of format as well: <paramref name="change"/> calls what it is given after each step that
-        /// the document's text does not show, because from the text alone there would then seem to be nothing to take back.
-        /// </summary>
-        public static Outcome Run(object document, string name, Action<Action> change)
-        {
-            if (_running != null)
-            {
-                return RunAsPart(change, _running);
-            }
-
-            int formatted = 0;
 
             // Read before anything is touched: a document that cannot be read is not written into either.
-            string before = ComposeDocument.ReadWholeText(document);
+            _ = ComposeDocument.ReadWholeText(document);
             bool recording = StartRecord(document, name);
+            bool marked = false;
             try
             {
-                _running = () => formatted++;
-                change(_running);
+                if (!recording)
+                {
+                    // Then the change is many steps, and the mark is the first of them.
+                    SetMark(document);
+                    marked = true;
+                }
+
+                _running = true;
+                change();
+                if (marked && HasMark(document))
+                {
+                    RemoveMark(document);
+                }
             }
             catch (Exception ex)
             {
-                _running = null;
+                _running = false;
+                bool nothingWritten = !recording && !marked;
+                marked = marked || (recording && IsRecording(document) && TrySetMark(document));
                 EndRecord(document, recording);
-                bool takenBack = TakeBack(document, before, formatted, recording);
+                bool takenBack = nothingWritten || (marked && TakeBack(document));
                 if (IsOutcome(ex))
                 {
                     return new Outcome(Describe(ex), partlyChanged: !takenBack);
@@ -106,18 +126,18 @@ namespace OutlookAI.Core.AddIn
             }
             finally
             {
-                _running = null;
+                _running = false;
             }
 
             EndRecord(document, recording);
             return new Outcome(null, partlyChanged: false);
         }
 
-        private static Outcome RunAsPart(Action<Action> change, Action formatted)
+        private static Outcome RunAsPart(Action change)
         {
             try
             {
-                change(formatted);
+                change();
                 return new Outcome(null, partlyChanged: false);
             }
             catch (Exception ex) when (IsOutcome(ex))
@@ -132,67 +152,126 @@ namespace OutlookAI.Core.AddIn
         private static string Describe(Exception ex) => ex is DraftWriteException ? ex.Message : ComObjects.DescribeFailure(ex);
 
         /// <summary>
-        /// Undoes step by step until the document holds what it held before. Nothing is undone when nothing changed: the
-        /// step on top is then the person's own. When the steps do not lead back there, or Word stops answering on the way,
-        /// they are redone, for the same reason. Of the change's steps <paramref name="formatted"/> do not show in the text;
-        /// <paramref name="recorded"/>, all of them are one.
+        /// Undoes step by step until the change's mark has been there and is gone, which is when the change is undone. When Word
+        /// does not go that far, what was undone is done again and the change stands: true only when it was taken back.
         /// </summary>
-        private static bool TakeBack(object document, string before, int formatted, bool recorded)
+        private static bool TakeBack(object document)
         {
-            dynamic doc = document;
             int undone = 0;
-            int unseen = 0;
             try
             {
-                string now = ComposeDocument.ReadWholeText(document);
-                while (now != before || (recorded ? undone == 0 && formatted > 0 : unseen < formatted))
+                // Two calls a step and no more, on one list of the marks: with more of them each step undid the one key that a
+                // person who types fast had put on top meanwhile, and the change below it was never reached (15 ms a key).
+                bool gone = OnBookmarks(document, bookmarks =>
                 {
-                    if (undone >= MostSteps || !(bool)doc.Undo(1))
+                    bool seen = false;
+                    while (true)
                     {
-                        if (now == before)
+                        bool there = (bool)((dynamic)bookmarks).Exists(Mark);
+                        if (seen && !there)
                         {
-                            // Word has no more steps, so none of the change's either.
                             return true;
                         }
 
-                        PutBack(document, undone);
-                        return false;
-                    }
+                        seen |= there;
+                        if (undone >= MostSteps || !(bool)((dynamic)document).Undo(1))
+                        {
+                            return false;
+                        }
 
-                    undone++;
-                    string last = now;
-                    now = ComposeDocument.ReadWholeText(document);
-                    if (last == before && now != before)
-                    {
-                        // The text was back already: what went now was the person's.
-                        PutBack(document, 1);
-                        return true;
+                        undone++;
                     }
-
-                    unseen += now == last ? 1 : 0;
+                });
+                if (gone)
+                {
+                    return true;
                 }
-
-                return true;
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
-                PutBack(document, undone);
-                return false;
             }
-        }
 
-        private static void PutBack(object document, int undone)
-        {
             try
             {
                 if (undone > 0)
                 {
                     _ = ((dynamic)document).Redo(undone);
                 }
+
+                if (HasMark(document))
+                {
+                    RemoveMark(document);
+                }
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
                 // The change is reported as one that may stand in part, which is all that is left to say.
+            }
+
+            return false;
+        }
+
+        private static bool HasMark(object document) => OnBookmarks(document, bookmarks => (bool)((dynamic)bookmarks).Exists(Mark));
+
+        private static bool TrySetMark(object document)
+        {
+            try
+            {
+                SetMark(document);
+                return true;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return false;
+            }
+        }
+
+        private static void SetMark(object document) => OnBookmarks(document, bookmarks =>
+        {
+            object? start = null;
+            object? mark = null;
+            try
+            {
+                start = ((dynamic)document).Range(0, 0);
+                mark = ((dynamic)bookmarks).Add(Mark, start);
+                return true;
+            }
+            finally
+            {
+                ComObjects.Release(mark);
+                ComObjects.Release(start);
+            }
+        });
+
+        private static void RemoveMark(object document) => OnBookmarks(document, bookmarks =>
+        {
+            object? mark = null;
+            try
+            {
+                mark = ((dynamic)bookmarks).Item(Mark);
+                ((dynamic)mark!).Delete();
+                return true;
+            }
+            finally
+            {
+                ComObjects.Release(mark);
+            }
+        });
+
+        private static bool OnBookmarks(object document, Func<object, bool> ask)
+        {
+            object? bookmarks = null;
+            try
+            {
+                bookmarks = ((dynamic)document).Bookmarks;
+
+                // A hidden bookmark is there for Exists() only while they are shown.
+                ((dynamic)bookmarks!).ShowHidden = true;
+                return ask(bookmarks!);
+            }
+            finally
+            {
+                ComObjects.Release(bookmarks);
             }
         }
 
@@ -200,6 +279,13 @@ namespace OutlookAI.Core.AddIn
         private static bool StartRecord(object document, string name)
         {
             return OnRecord(document, record => ((dynamic)record).StartCustomRecord(name));
+        }
+
+        /// <summary>Whether the change's record is still open: a mark set after it would be a step of its own.</summary>
+        private static bool IsRecording(object document)
+        {
+            bool open = false;
+            return OnRecord(document, record => open = (bool)((dynamic)record).IsRecordingCustomRecord) && open;
         }
 
         private static void EndRecord(object document, bool recording)

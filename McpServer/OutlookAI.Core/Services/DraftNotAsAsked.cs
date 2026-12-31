@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using OutlookAI.Core.Com;
 
 namespace OutlookAI.Core.Services
@@ -28,7 +29,7 @@ namespace OutlookAI.Core.Services
                 return null;
             }
 
-            (string different, IReadOnlyList<string> refusedFiles) = DraftReadBack.NamesOf(parts);
+            (string different, _, IReadOnlyList<string> refusedFiles) = DraftReadBack.NamesOf(parts);
             Log(operation, different, refusedFiles.Count, entryId);
             return new OperationOutcomeException(MutationOutcome.Applied, DescribeCreated(different, refusedFiles, entryId));
         }
@@ -41,8 +42,9 @@ namespace OutlookAI.Core.Services
                 return null;
             }
 
-            Log("update_draft", parts, refusedFiles: 0, entryId);
-            return new DraftRefusedException(Reason, DescribeUpdated(parts));
+            (string different, bool onScreen, _) = DraftReadBack.NamesOf(parts);
+            Log("update_draft", different, refusedFiles: 0, entryId);
+            return new DraftRefusedException(Reason, DescribeUpdated(different, onScreen));
         }
 
         /// <summary>What new_draft, reply_draft, replyall_draft and forward_draft say. Pure, so T1 pins it.</summary>
@@ -55,11 +57,20 @@ namespace OutlookAI.Core.Services
                 + "discard_draft. Making a new one without that leaves two." + NotAThirdTime;
         }
 
-        /// <summary>What update_draft says. Pure, so T1 pins it.</summary>
-        internal static string DescribeUpdated(string parts)
+        /// <summary>
+        /// What update_draft says. Pure, so T1 pins it. A text that differs in a draft on the screen can be what the person
+        /// typed there after the new text was written and before the save, and the same body again would throw that away: so
+        /// the person is asked first (2026-12-31). What was typed is not known here, and the log says nothing of it.
+        /// </summary>
+        internal static string DescribeUpdated(string parts, bool onScreen)
         {
+            bool maybeTyped = onScreen && parts.Split(',').Any(part => part.Trim() == DraftPart.Text);
             return "The draft was changed and saved, but reading it back showed that it is NOT WHAT WAS ASKED. What differs: "
-                + parts + ". Read it, then repeat update_draft with what is missing or wrong; the body and the lists of "
+                + parts + (maybeTyped
+                    ? ". The user has the draft open on the screen, so the text may differ by what they typed there during the "
+                        + "change. Read it, and ask the user before you replace the text with body or body_html. Repeat update_draft "
+                        + "without those for what else is missing or wrong; the lists of "
+                    : ". Read it, then repeat update_draft with what is missing or wrong; the body and the lists of ")
                 + "recipients are replaced whole, so giving those again doubles nothing. Attachments are not: the files this call "
                 + "attached are on the draft already, so give only those it does not have." + NotAThirdTime;
         }

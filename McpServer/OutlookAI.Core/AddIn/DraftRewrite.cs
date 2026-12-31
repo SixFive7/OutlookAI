@@ -19,12 +19,12 @@ namespace OutlookAI.Core.AddIn
         /// <paramref name="draftEnd"/> is the first position that is not the draft's, and <paramref name="markAtEnd"/> says that
         /// what follows the region would otherwise share a paragraph with its last line: a signature. A region without any
         /// paragraph of its own takes the look of what follows it, and gets <paramref name="freshLook"/> instead, over the
-        /// document positions it was written to. <paramref name="formatted"/> is told of every change the text does not show,
-        /// and <paramref name="unchanged"/> says that the answer was the draft, and that nothing was written.
+        /// document positions it was written to. <paramref name="unchanged"/> says that the answer was the draft, and that
+        /// nothing was written.
         /// </summary>
         public static DraftWritePlan Write(
             object document, int start, int end, int draftEnd, string answer, IReadOnlyList<DraftObject> objects, bool markAtEnd,
-            Action<int, int>? freshLook, Action formatted, out bool unchanged)
+            Action<int, int>? freshLook, out bool unchanged)
         {
             int before = ComposeDocument.GetDocumentEnd(document);
             bool noParagraph = end == start && markAtEnd;
@@ -74,7 +74,7 @@ namespace OutlookAI.Core.AddIn
                         ? lines.LastOrDefault(l => l.Text.Length > 0) ?? lines[lines.Count - 1]
                         : null;
                     bool aboveATable = i < objects.Count && objects[i].Kind == DraftObjectKind.Table;
-                    any |= new Stretch(document, draft, plan.Gaps[i], emptied, ownMarkBehind, aboveATable, formatted).Write(noParagraph ? freshLook : null);
+                    any |= new Stretch(document, draft, plan.Gaps[i], emptied, ownMarkBehind, aboveATable).Write(noParagraph ? freshLook : null);
                 }
                 else
                 {
@@ -270,7 +270,6 @@ namespace OutlookAI.Core.AddIn
             private readonly int _end;
             private readonly bool _ownMarkBehind;
             private readonly bool _aboveATable;
-            private readonly Action _formatted;
             private readonly List<DraftRegion.At> _old;
             private readonly List<FormattedChar> _new;
             private readonly List<Line> _oldLines;
@@ -302,9 +301,8 @@ namespace OutlookAI.Core.AddIn
             /// <param name="emptied">The line it ends in, when it holds nothing any more that says so.</param>
             /// <param name="ownMarkBehind">Whether the region ends at a paragraph mark that is the draft's.</param>
             /// <param name="aboveATable">Whether a table follows: what is written where it starts goes into its first cell.</param>
-            /// <param name="formatted">Told of every change the text does not show.</param>
             public Stretch(
-                object document, DraftRegion draft, DraftGap gap, DraftLine? emptied, bool ownMarkBehind, bool aboveATable, Action formatted)
+                object document, DraftRegion draft, DraftGap gap, DraftLine? emptied, bool ownMarkBehind, bool aboveATable)
             {
                 _document = document;
                 _draft = draft;
@@ -312,7 +310,6 @@ namespace OutlookAI.Core.AddIn
                 _end = gap.End;
                 _ownMarkBehind = ownMarkBehind && _end == draft.End;
                 _aboveATable = aboveATable;
-                _formatted = formatted;
                 _old = draft.Chars.Where(c => c.Start >= _start && c.End <= _end && c.End > c.Start && c.Shown.Run?.IsObject != true).ToList();
                 _new = gap.Content.Chars.ToList();
                 _oldLines = LinesOf(
@@ -554,7 +551,6 @@ namespace OutlookAI.Core.AddIn
                 {
                     On(mark.Start, mark.End, range => look = range.ParagraphFormat);
                     On(_end, _end, range => range.ParagraphFormat = look);
-                    _formatted();
                 }
                 catch (Exception ex) when (ComObjects.IsCallFailure(ex))
                 {
@@ -857,7 +853,6 @@ namespace OutlookAI.Core.AddIn
                         if (on ? value == 0 || value == DraftRegion.Mixed : value != 0)
                         {
                             On(from, to, range => set(range, on ? 1 : 0));
-                            _formatted();
                             any = true;
                         }
                     }
@@ -1074,7 +1069,6 @@ namespace OutlookAI.Core.AddIn
                                 ComObjects.Release(links);
                             }
                         });
-                        _formatted();
                         any = true;
                     }
 
@@ -1091,7 +1085,6 @@ namespace OutlookAI.Core.AddIn
                 {
                     format = range.ListFormat;
                     act(format!);
-                    _formatted();
                 }
                 finally
                 {

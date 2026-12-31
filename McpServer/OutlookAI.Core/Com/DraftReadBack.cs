@@ -53,6 +53,9 @@ namespace OutlookAI.Core.Com
         /// <summary>The names of the files that were asked for and Outlook refused, which the number may not show.</summary>
         internal IReadOnlyList<string> RefusedFiles { get; set; } = Array.Empty<string>();
 
+        /// <summary>Whether the person has the draft open on the screen, where they can type while it is changed.</summary>
+        internal bool OnScreen { get; set; }
+
         /// <summary>
         /// What an updated draft's body has to hold: the new text, or the one it had, and every part the update did not
         /// replace, as the open document had them right before the first change. Pure.
@@ -103,6 +106,7 @@ namespace OutlookAI.Core.Com
                 BelowSignature = !signatureTakenOut && HoldsSomething(opened.BelowSignature) ? opened.BelowSignature : null,
                 Quote = opened.Quote,
                 MoreBelowQuote = HoldsSomething(opened.BelowQuote),
+                OnScreen = opened.OnScreen,
             };
         }
 
@@ -174,18 +178,20 @@ namespace OutlookAI.Core.Com
         private const int QuoteCharactersCompared = 80;
 
         /// <summary>
-        /// The parts that differ as one text, with the names of refused files behind them, each after a character no file name
-        /// can have. <see cref="NamesOf"/> takes them apart again.
+        /// The parts that differ as one text, with behind them whether the draft is open on the screen and the names of the
+        /// refused files, each after a character no file name can have. <see cref="NamesOf"/> takes them apart again.
         /// </summary>
-        internal static string Write(IReadOnlyList<string> parts, IReadOnlyList<string> refusedFiles) =>
-            string.Join("|", new[] { string.Join(", ", parts) }.Concat(refusedFiles));
+        internal static string Write(IReadOnlyList<string> parts, DraftExpectation asked) =>
+            string.Join("|", new[] { string.Join(", ", parts), asked.OnScreen ? OpenOnScreen : string.Empty }.Concat(asked.RefusedFiles));
 
-        /// <summary>The two halves of what <see cref="Write"/> wrote.</summary>
-        internal static (string Parts, IReadOnlyList<string> RefusedFiles) NamesOf(string written)
+        /// <summary>The three things <see cref="Write"/> wrote.</summary>
+        internal static (string Parts, bool OnScreen, IReadOnlyList<string> RefusedFiles) NamesOf(string written)
         {
             string[] names = written.Split('|');
-            return (names[0], names.Skip(1).ToArray());
+            return (names[0], names.Skip(1).FirstOrDefault() == OpenOnScreen, names.Skip(2).ToArray());
         }
+
+        private const string OpenOnScreen = "open";
 
         /// <summary>The parts (<see cref="DraftPart"/>) in which <paramref name="stored"/> is not what was asked; empty when it is.</summary>
         internal static IReadOnlyList<string> Differences(DraftExpectation asked, StoredDraft stored)

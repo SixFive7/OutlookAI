@@ -363,6 +363,57 @@ public sealed class DraftReadBackTests
         Assert.Contains("the files this call attached are on the draft already", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Another text in a draft on the screen can be what the person typed there during the change, and the same body again
+    /// would throw it away: only then the person is asked first. Every other answer is the one there was, word for word. The
+    /// log says which parts differ and nothing else, so not that somebody typed.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "text", true)]
+    [InlineData(true, "text, recipients", true)]
+    [InlineData(true, "quoted mail, subject, recipients, attachments", false)]
+    [InlineData(false, "text, recipients", false)]
+    [InlineData(false, "signature", false)]
+    public void AnotherTextInADraftOnTheScreen_MayBeThePersons_SoTheyAreAskedFirst(bool onScreen, string parts, bool askedFirst)
+    {
+        // As it travels: from what the open document said, through the token of the COM host, to the answer.
+        DraftExpectation asked = DraftExpectation.OfAnUpdate(
+            "NEW", signaturePutIn: false, signatureTakenOut: false, Html(OwnHtml + "</body>"),
+            new DraftAsOpened(onScreen, "Mine\r", signature: null, string.Empty, quote: null));
+        string error = ComErrorTokens.With(ComErrorTokens.DraftNotAsAsked, DraftReadBack.Write(parts.Split(", "), asked));
+        string entryId = Guid.NewGuid().ToString("N").ToUpperInvariant();
+
+        string message = DraftNotAsAsked.OfAnUpdatedDraft(error, entryId)!.Message;
+
+        Assert.Equal(
+            "The draft was changed and saved, but reading it back showed that it is NOT WHAT WAS ASKED. What differs: " + parts + ". "
+            + (askedFirst
+                ? "The user has the draft open on the screen, so the text may differ by what they typed there during the change. Read it, "
+                    + "and ask the user before you replace the text with body or body_html. Repeat update_draft without those for what "
+                    + "else is missing or wrong; the lists of recipients are replaced whole"
+                : "Read it, then repeat update_draft with what is missing or wrong; the body and the lists of recipients are replaced whole")
+            + ", so giving those again doubles nothing. Attachments are not: the files this call attached are on the draft already, so "
+            + "give only those it does not have. Ask the user before trying a third time.",
+            message);
+        string logged = Assert.Single(AuditLines.Of(entryId));
+        Assert.Contains(" op=update_draft_refused ", logged, StringComparison.Ordinal);
+        Assert.Contains(" reason=\"draft_not_as_asked\" differs=\"" + parts + "\" pid=", logged, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhatTheComHostSays_ComesApartAgain(bool onScreen)
+    {
+        string[] files = { "offer.pdf", "open" };
+        (string parts, bool open, IReadOnlyList<string> refused) = DraftReadBack.NamesOf(
+            DraftReadBack.Write(new[] { "text", "attachments" }, new DraftExpectation { OnScreen = onScreen, RefusedFiles = files }));
+
+        Assert.Equal("text, attachments", parts);
+        Assert.Equal(onScreen, open);
+        Assert.Equal(files, refused);
+    }
+
     /// <summary>A file that a new text took along was not missed: only the files the call itself attached were counted.</summary>
     [Theory]
     [InlineData("terms.pdf;image001.png", "image001.png", 1)]

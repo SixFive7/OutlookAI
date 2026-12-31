@@ -32,6 +32,9 @@ public sealed class LiveDraftAsAskedTests
     /// <summary>A key every 40 ms: a fast typist's pace, twice over.</summary>
     private const int TypingIntervalMs = 40;
 
+    /// <summary>About twice as fast as Windows repeats a key that is held down, so that one falls in every gap of a call.</summary>
+    private const int FastTypingIntervalMs = 15;
+
     /// <summary>The typing starts this long before each call.</summary>
     private const int TypingLeadMs = 400;
 
@@ -492,6 +495,7 @@ public sealed class LiveDraftAsAskedTests
                 Assert.True(typed > 10, "nobody typed while the call ran");
                 Assert.True(
                     failed is null or DraftRefusedException { Reason: "revision_not_applied" or DraftNotAsAsked.Reason }, "it failed in another way");
+                AssertTheUserIsAskedAboutTheText(failed);
 
                 // Not saved is taken back: the text of before stands there, with what the person typed.
                 stands = failed is DraftRefusedException { Reason: "revision_not_applied" } ? stands : revised;
@@ -513,6 +517,205 @@ public sealed class LiveDraftAsAskedTests
         }
 
         signatures.VerifyRealSignaturesUntouched();
+    }
+
+    /// <summary>
+    /// A draft in the person's window whose text reads back differently: they may have typed the difference, so the answer has
+    /// the assistant ask before it writes over that.
+    /// </summary>
+    private static void AssertTheUserIsAskedAboutTheText(Exception? failed)
+    {
+        if (failed?.Message.Contains("What differs: " + DraftPart.Text, StringComparison.Ordinal) == true)
+        {
+            Assert.Contains("ask the user before you replace the text", failed.Message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// An update that is refused because the person types on takes back what it wrote, and never the update before it: the
+    /// window holds the text of right before the call, or, when that cannot be reached, what the refused call wrote, and the
+    /// message says which. The keys come so fast that one falls in every gap of the call. Until 2026-12-31 the undoing went on
+    /// below the refused update, so that the window showed the text of before the one that was saved, or of before both.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    [Trait("Requires", "LocalSignatures")]
+    public void AnUpdateRefusedAfterAnother_NeverBringsAnOlderTextBack()
+    {
+        const char key = 'q'; // in no text of the test's own
+        const int rounds = 8;
+        using TestSignature signature = TestSignature.Create(_fixture.RunMarker);
+        string? open = null;
+        List<string> wrong = new();
+        int refused = 0;
+        try
+        {
+            Windowed();
+            open = Make("new", source: null, "refused", signature.Name).EntryId;
+            _ = Service.UpdateDraft(open, importance: "high", display: true);
+            for (int round = 0; round < rounds; round++)
+            {
+                string number = round.ToString(CultureInfo.InvariantCulture);
+                string kept = Token("new", "kept" + number);
+                string asked = Token("new", "asked" + number);
+                _ = Service.UpdateDraft(open, body: "Bewaard " + kept + ".\r\n\r\nTweede alinea.", display: false);
+                IntPtr window = ClickInTheText(open);
+                string signed = OpenNow(open).SignatureText;
+                Exception? failed = null;
+                int typed = WhileTyping(
+                    key, window, () => failed = Record.Exception(() => Service.UpdateDraft(open, body: "Herzien " + asked + ".\r\n\r\nTweede alinea.", display: false)),
+                    FastTypingIntervalMs);
+                OpenDraftReading now = OpenNow(open);
+                _output.WriteLine("round " + number + ", " + typed.ToString(CultureInfo.InvariantCulture) + " keys: "
+                    + (failed == null ? "made" : ((failed as DraftRefusedException)?.Reason ?? failed.GetType().Name) + ": " + failed.Message)
+                    + " | text: " + now.DraftText + " | signature: " + now.SignatureText);
+                Assert.True(typed > 10, "nobody typed while the call ran");
+                Assert.True(
+                    failed is null or DraftRefusedException { Reason: "revision_not_applied" or DraftNotAsAsked.Reason }, "it failed in another way");
+                AssertTheUserIsAskedAboutTheText(failed);
+                bool notMade = failed is DraftRefusedException { Reason: "revision_not_applied" };
+                refused += notMade ? 1 : 0;
+                string without = now.DraftText.Replace(key.ToString(), string.Empty, StringComparison.OrdinalIgnoreCase);
+                bool partly = notMade && failed!.Message.Contains("still shows the change", StringComparison.Ordinal);
+                if (!without.Contains(notMade && !partly ? kept : asked, StringComparison.Ordinal) || Regex.Count(without, "TXT") != 1
+                    || (!partly && now.SignatureText != signed))
+                {
+                    wrong.Add(number);
+                }
+            }
+        }
+        finally
+        {
+            if (open != null)
+            {
+                _ = LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker);
+            }
+
+            CleanUp();
+        }
+
+        Assert.True(refused > 0, "no update was refused, so nothing here says what a refusal leaves");
+        Assert.True(wrong.Count == 0, "another text or signature than the message says stood in the window in round " + string.Join(", ", wrong));
+    }
+
+    /// <summary>
+    /// What <see cref="OneUndoStep"/> counts on in Word: a step that fails takes back itself and nothing below it, also when it
+    /// had written nothing yet, had changed no text, or when Word gives no undo record; and no mark of its own stays behind.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    [Trait("Requires", "LocalSignatures")]
+    public void AStepThatFails_TakesBackItselfAlone_WithAnUndoRecordAndWithout()
+    {
+        using TestSignature signature = TestSignature.Create(_fixture.RunMarker);
+        string? open = null;
+        List<string> wrong = new();
+        try
+        {
+            Windowed();
+            open = Make("new", source: null, "onestep", signature.Name).EntryId;
+            _ = Service.UpdateDraft(open, importance: "high", display: true);
+            _ = Service.UpdateDraft(open, body: "Bewaard " + Token("new", "kept") + ".\r\n\r\nTweede alinea.", display: false);
+            Assert.Equal(1, LiveOutlookTestMailer.WorkInTaggedWindows(Hub, _fixture.RunMarker, (inspector, _, _) =>
+            {
+                dynamic document = ((dynamic)inspector).WordEditor;
+                string before = StateOf(document);
+                foreach (bool record in new[] { true, false })
+                {
+                    foreach (string change in new[] { "nothing", "a bold word", "a new text" })
+                    {
+                        foreach (string? failure in new[] { "refused", null })
+                        {
+                            string made = before;
+                            Func<string?> work = () =>
+                            {
+                                if (change == "a bold word")
+                                {
+                                    document.Range(0, 7).Bold = 1;
+                                }
+                                else if (change == "a new text")
+                                {
+                                    Assert.True(ComposeDocument.WriteDraftText((object)document, "Herzien.", DraftTextLayout.LineBreaks, true).Inserted);
+                                }
+
+                                made = StateOf(document, except: OneUndoStep.Mark); // which is in the draft until the step ends
+                                return failure;
+                            };
+                            OneUndoStep.Outcome outcome = OneUndoStep.Run(record ? (object)document : new WithoutAnUndoRecord(document), "test", work);
+
+                            string after = StateOf(document);
+                            string what = (record ? "with" : "without") + " a record, " + change + ", " + (failure ?? "made");
+                            _output.WriteLine(what + ": partly changed " + outcome.PartlyChanged + " | " + after);
+                            if (outcome.Error != failure || outcome.PartlyChanged || after != (failure == null ? made : before)
+                                || (change != "nothing" && made == before))
+                            {
+                                wrong.Add(what);
+                            }
+
+                            for (int i = 0; i < OneUndoStep.MostSteps && StateOf(document) != before; i++)
+                            {
+                                _ = document.Undo(1);
+                            }
+
+                            Assert.Equal(before, StateOf(document));
+                        }
+                    }
+                }
+            }));
+        }
+        finally
+        {
+            if (open != null)
+            {
+                _ = LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker);
+            }
+
+            CleanUp();
+        }
+
+        Assert.True(wrong.Count == 0, "wrong: " + string.Join("; ", wrong));
+    }
+
+    /// <summary>A document's text, whether it is bold, and its marks, the hidden ones too.</summary>
+    private static string StateOf(dynamic document, string? except = null)
+    {
+        dynamic marks = document.Bookmarks;
+        marks.ShowHidden = true;
+        List<string> names = new();
+        for (int i = 1; i <= (int)marks.Count; i++)
+        {
+            dynamic mark = marks.Item(i);
+            if ((string)mark.Name != except)
+            {
+                names.Add((string)mark.Name + " " + ((int)mark.Start).ToString(CultureInfo.InvariantCulture)
+                    + "-" + ((int)mark.End).ToString(CultureInfo.InvariantCulture));
+            }
+        }
+
+        return ((string)document.Content.Text).Replace('\r', '|').Replace('\v', '^') + " bold "
+            + ((int)document.Content.Bold).ToString(CultureInfo.InvariantCulture) + " " + string.Join(", ", names);
+    }
+
+    /// <summary>Word's document with everything a step asks of it but the application, which has the undo record.</summary>
+    public sealed class WithoutAnUndoRecord
+    {
+        private readonly dynamic _document;
+
+        internal WithoutAnUndoRecord(object document) => _document = document;
+
+        public object Application => throw new COMException("no undo record here", unchecked((int)0x800A1066));
+
+        public object Content => _document.Content;
+
+        public object Bookmarks => _document.Bookmarks;
+
+        public object Range(int start, int end) => _document.Range(start, end);
+
+        public bool Undo(int times) => _document.Undo(times);
+
+        public bool Redo(int times) => _document.Redo(times);
     }
 
     /// <summary>
@@ -794,13 +997,13 @@ public sealed class LiveDraftAsAskedTests
     /// One call with a person typing <paramref name="key"/> in <paramref name="window"/> all the while, and how many keys that
     /// were. None goes out while another window has the foreground.
     /// </summary>
-    private static int WhileTyping(char key, IntPtr window, Action call)
+    private static int WhileTyping(char key, IntPtr window, Action call, int intervalMs = TypingIntervalMs)
     {
         int typed = 0;
         using ManualResetEventSlim stop = new(false);
         Thread typist = new(() =>
         {
-            while (!stop.Wait(TypingIntervalMs))
+            while (!stop.Wait(intervalMs))
             {
                 if (TestWin32.GetForegroundWindow() == window && TestInput.Type(key))
                 {

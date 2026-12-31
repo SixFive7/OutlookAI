@@ -125,24 +125,6 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Whether <paramref name="document"/> still holds what was read here, every part of it: false as well when it does
-        /// not answer.
-        /// </summary>
-        internal bool IsStillIn(object document)
-        {
-            try
-            {
-                DraftAsOpened now = Read(document, OnScreen);
-                return now.Text == Text && now.Signature == Signature && now.BelowSignature == BelowSignature
-                    && now.Quote == Quote && now.BelowQuote == BelowQuote;
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                return false;
-            }
-        }
-
-        /// <summary>
         /// Whether what stood below the draft's text here still stands in <paramref name="document"/> after a write into the
         /// text, each part under its own mark: the quoted mail, and the signature when <paramref name="signatureStays"/>. By
         /// their letters, because Word may join or split the paragraphs where the text meets them.

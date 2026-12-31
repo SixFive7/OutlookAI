@@ -200,28 +200,5 @@ namespace OutlookAI.Core.Com
 
             public object? WordEditor => ((dynamic)_mainWindow).ActiveInlineResponseWordEditor;
         }
-
-        /// <summary>
-        /// Takes back what a failed update wrote in the document of a person's window, as his Ctrl+Z would: the update is one
-        /// step (<see cref="OneUndoStep"/>). False when the document does not hold again what it held.
-        /// </summary>
-        internal static bool PutBack(object document, DraftAsOpened held)
-        {
-            if (held.IsStillIn(document))
-            {
-                return true;
-            }
-
-            try
-            {
-                _ = ((dynamic)document).Undo(1);
-            }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-            {
-                return false;
-            }
-
-            return held.IsStillIn(document);
-        }
     }
 }

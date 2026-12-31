@@ -161,8 +161,9 @@ public sealed class DraftWriteTests
         Assert.False(inserted);
         Assert.True(report.PartlyChanged);
 
-        // The four changes that were made, and the marker put back.
-        Assert.Equal(5, document.UndoSteps);
+        // The step's own mark, the three changes that were made, the signature's marker put back, and the step's mark taken off.
+        Assert.Equal(6, document.UndoSteps);
+        Assert.DoesNotContain(OneUndoStep.Mark, document.Everything, StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------------ a write that is refused
