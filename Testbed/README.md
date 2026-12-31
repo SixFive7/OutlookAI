@@ -44,11 +44,12 @@ And before anything is taken away: **never destroy a working testbed before its 
 ## 1. The straight list: both Outlook guests, from an empty disk to what a run restores
 
 One list builds both guests. Do it whole for one guest, then for the other. It ends at the checkpoint
-`host/Invoke-LiveTierOnGuest.ps1` restores, and at the clone beside each guest. On 31 December 2026 it built an indexed
-guest from an empty disk to its frozen checkpoint in 1 hour 40 minutes, with 20,000 items in `Corpus A`; the full 160,000
-add one to two hours. What the PC needs before it is section 6; the install files are in `MEDIA.md`. What was measured on
-the way, and why a step is as it is, is in `Docs/live-tier-on-the-vm.md`, which section 2.11 there ties to today's
-checkpoints.
+`host/Invoke-LiveTierOnGuest.ps1` restores, and at the clone beside each guest. On 31 December 2026 it built both kinds from
+an empty disk to the frozen checkpoint: an indexed guest in 1 hour 40 minutes, with 20,000 items in `Corpus A`, to which the
+full 160,000 add one to two hours, and an unindexed one, whole, in 1 hour 45 minutes. The unindexed one took 66 GB of disk,
+and 12 GB more for a moment while a checkpoint was taken. What the PC needs before it is section 6; the install files are in `MEDIA.md`.
+What was measured on the way, and why a step is as it is, is in `Docs/live-tier-on-the-vm.md`, which section 2.11 there ties
+to today's checkpoints.
 
 | | `OutlookAI-Indexed` | `OutlookAI-Unindexed` |
 | --- | --- | --- |
@@ -249,12 +250,14 @@ writes in (guest; the last line on `OutlookAI-Indexed` only):
 .\Set-OutlookIndexingDisabled.ps1 -Execute              # OutlookAI-Unindexed; from here on $user = @{ RunLevel = 'Limited' }
 ```
 
-On the unindexed guest it may wait up to 20 minutes for rows that are still in the index. Do not restart in that wait:
+Either line takes ten minutes, for two readings ten minutes apart. On the unindexed guest it may first wait up to
+15 minutes for rows that are still in the index. Do not restart in that wait:
 Windows then forgets the clean-up, and every row stays. A `NO-INDEXER` within minutes of a boot means that the
 search service has not started yet: run it again.
 
 **7c. The add-in's first run, NOT elevated on either guest** (guest). It ends `ADDIN-READY`. Then restart; on the
-unindexed guest `.\Set-OutlookIndexingDisabled.ps1 -Verify` has to say `UNINDEXED` after it:
+unindexed guest `.\Set-OutlookIndexingDisabled.ps1 -Verify` has to say `UNINDEXED` after it, ten minutes again, beside
+which step 8b can already run:
 
 ```powershell
 .\Register-InteractiveTask.ps1 -RunLevel Limited -Script "& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase FirstRun -Execute"

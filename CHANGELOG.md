@@ -2811,7 +2811,9 @@ published under the MIT License and stay under it.
   time and the machine in summer time: building a machine from the list on 31 December showed it. That
   build stopped at Outlook's second start too, on Office's "Check out our new look" dialog, which
   `guest/Set-OfficeFirstRunSuppressed.ps1` now keeps away. The line that makes the machine names the
-  folder it goes in: without it the script refuses on a PC that has no test machine yet.
+  folder it goes in: without it the script refuses on a PC that has no test machine yet. Both machines
+  and the state with Office LTSC 2021 were built by the list that day, and the live tests run on each
+  of the three passed.
 
 - 📝 **The pictures in the README show the AI pane as it is now.**
   They were from March, before the pane had a Stop button, a running time and "Select the best

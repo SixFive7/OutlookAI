@@ -4793,10 +4793,12 @@ section 4.13.
 versions can only be measured on both. So one clone holds a second frozen checkpoint: the unindexed guest as it is,
 with Office LTSC 2021, 16.0.14334.21116, in place of LTSC 2024. Everything else of the guest stays - the profiles, the
 stores, the add-in and the clock - because the removal takes Office and leaves the user's settings. It was made on
-2026-12-26 in about 9 minutes.
+2026-12-26 in about 9 minutes, and by the lines below on 2026-12-31 in 3, on a guest built from an empty disk, where 42
+live tests then passed on it, as they had on LTSC 2024.
 
-**How it is made**, on the clone, from its own `CP-18B-FROZEN-CLOCK`, with the disc image of `Testbed/MEDIA.md` that
-holds the install files, `setup.exe` and the two configurations; from the repository's top, in PowerShell 7:
+**How it is made**, on the clone or any other unindexed guest, from its own `CP-18B-FROZEN-CLOCK`, with the disc image of
+`Testbed/MEDIA.md` that holds the install files, `setup.exe` and the two configurations; from the repository's top, in
+PowerShell 7:
 
 ```powershell
 $vm = 'OutlookAI-Unindexed3'
