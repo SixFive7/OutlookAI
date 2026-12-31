@@ -6626,6 +6626,11 @@ window, Outlook's kept one, and five or more other mail windows of earlier tests
 *What a person loses:* nothing that was found. The crash comes after the last window has closed. No folder had an item fewer,
 no window of Windows' or Office's stood in the way, and the next start went without a question.
 
+*No prevention is built.* Making the kept window anew after every draft too left no such document at the two ends of Outlook
+that were read with it (`20261231-200120-unindexed-a0b580f4eaab`), but it costs 0.15 s and four handles a draft, and no run
+shows that it keeps the crash away. The add-in's repair told of further down takes away hidden windows of closed mails, which
+all three crashes had. Whether that keeps the crash away is not known.
+
 **Outlook can crash when it makes a reply in a window that was once drawn with a picture in it, LTSC 2021 and LTSC 2024
 alike - found and kept away from 2026-12-31.** In `20261230-084408-unindexed-50a9d0f345b7` (`OutlookAI-Unindexed3` from
 `CP-18B-OFFICE2021`, with the add-in, 241 tests) OUTLOOK.EXE crashed once, at `OUTLOOK.EXE+0x709BCB`, reading 0x40000,
@@ -6688,6 +6693,17 @@ s.
 *The live classes on the repaired product.* Those that had stopped Outlook LTSC 2021 in three of three runs passed three
 times over with page heap on, and so did the drafts of an Outlook that shows no window: 96 tests, and no access violation
 in Outlook (`20261231-133236-unindexed-b48b02b50dee`).
+
+*What it left behind with the add-in - found and repaired 2026-12-31.* Outlook throws a window away only when nobody holds
+it. With the add-in in Outlook LTSC 2021, 15 replies that were each shown and closed left 15 hidden mail windows, at about
+18 USER objects, 8 GDI objects and 2 MB each, and none without the renewal (`20261231-202427-unindexed-288dcd4218ae`).
+Later in the same Outlook some went again, which fits .NET collecting its garbage; that was not read. The add-in held them:
+Office asks `Ribbon.GetAIAssistantPressed` whether the "AI Assistant" button is pressed, again and again, and each time hands
+it the window in `control.Context`. The callback let go of neither. Now it lets go of both, and the button's own callback
+does too. The same measurement with that, `20261231-204539-unindexed-c3025e7faaff`: 90 replies shown and closed, with and
+without the renewal in turns, left no window. Outlook had one hidden mail window at the start and at the end, 393 to 419 GDI
+objects and 333 to 335 USER objects throughout. T2 `LivePaneTests.RepliesThatWereShownAndClosed_LeaveNoWindowBehind` looks at
+it in every tier with the add-in, and T1 `RibbonCallbackBindingTests` at the source. LTSC 2024 was not measured.
 
 *Not known.* Whether the crash of LTSC 2024 at the start of this section is this one. It meets a pointer of 0x40000, the
 bit `mso.dll` sets in the freed shape, and it needs a window that was shown and a signature, so it very likely is; its

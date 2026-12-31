@@ -4041,6 +4041,16 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **OutlookAI lets go of a mail's window once you close the mail.**
+  Office asks OutlookAI again and again whether the ribbon's "AI Assistant" button is pressed, and hands
+  it the mail's window each time. OutlookAI never gave that back. Outlook can throw away a window only
+  when nobody holds it, so it kept the window of a closed mail hidden, at about 2 MB each. It showed when
+  the mail server had Outlook take a new window for every reply, as the next entry tells: 15 replies
+  that were each shown and closed left 15 such windows in Office LTSC 2021. Now OutlookAI gives each
+  window back, and 90 such replies left none. v3.1.0.325 holds the windows too, read in its code. It
+  makes its replies in the window Outlook already has, and without the new window for each reply 15
+  replies left none before this repair either.
+
 - 🐛 **Outlook no longer crashes now and then while the mail server makes a reply or a forward.**
   The fault is Outlook's own. It opens every mail that nobody sees in one hidden window, makes the
   mail server's replies and forwards there too, and takes a new window after 66 mails. Once a mail
