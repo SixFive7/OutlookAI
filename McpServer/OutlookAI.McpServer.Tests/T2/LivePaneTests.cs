@@ -756,7 +756,7 @@ public sealed partial class LivePaneTests
             _ = WaitForWindow("the question taken back", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Draft new email"));
             Assert.Equal(before, standIn.Prompts().Count);
 
-            ClickFromAnotherProgram(opened.Window, fresh, prompt);
+            ClickFromAnotherProgram(standIn, opened.Window, fresh, prompt);
 
             // And two presses replace it.
             PressDraftNewEmailTwice(standIn, opened.Window, fresh);
@@ -788,29 +788,54 @@ public sealed partial class LivePaneTests
     /// <summary>
     /// The click with which a person comes back from another program counts: on "Draft new email", which asks and does
     /// nothing else, and in the instruction box, which has the keyboard after it. Office dropped it until 2026-12-29.
+    /// In one whole run on 2026-12-31 the question did not come, and nothing told what had become of the click, so the test
+    /// writes down what Windows told of each (runbook section 4.27).
     /// </summary>
-    private void ClickFromAnotherProgram(IntPtr window, IntPtr fresh, IntPtr prompt)
+    private void ClickFromAnotherProgram(ClaudeCliStandIn standIn, IntPtr window, IntPtr fresh, IntPtr prompt)
     {
-        using Q149ForegroundHolder other = new();
+        using Q149ForegroundHolder other = new(alsoWatch: window);
+        int asked = standIn.Prompts().Count;
+        IntPtr clicked = IntPtr.Zero;
+        long mark = 0;
         void Click(IntPtr control)
         {
+            clicked = control;
             Assert.True(other.TakeForeground(), "the other program did not come to the front");
             Thread.Sleep(500);
             Assert.True(PaneControls.IsOnTop(control), "another window lies over the pane");
+            mark = other.Mark();
             PaneControls.PressTheMouse(control);
             PaneControls.ParkPointer();
         }
 
-        Click(fresh);
-        _ = WaitForWindow("the question on the button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", DraftReplacement.Question));
-        WaitForTheKeyboardOn(fresh);
-        _ = WaitForWindow("the question taken back", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Draft new email"));
-        Click(prompt);
-        WaitForTheKeyboardOn(prompt);
-        Thread.Sleep(1000);
-        Assert.Equal(prompt, Q149ForegroundHolder.KeyboardIsAt()); // Outlook does not give it back to the mail
-        _output.WriteLine("a click from another program: taken by the button and by the instruction box");
+        void Tell(string how) => _output.WriteLine($"a click from another program {how}, pressed after +{mark} ms: {StateOf(window, clicked)}, {PaneControls.WhatLiesOver(clicked)}, {standIn.Prompts().Count - asked} request(s) since. "
+            + "What came to the front: " + string.Join(" | ", other.AwaySince(mark).Changes) + ". What Windows told of Outlook, the first 60:\n  " + string.Join("\n  ", other.ToldSince(mark).Take(60)));
+
+        try
+        {
+            Click(fresh);
+            _ = WaitForWindow("the question on the button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", DraftReplacement.Question));
+            WaitForTheKeyboardOn(fresh);
+            Tell("on the button");
+            _ = WaitForWindow("the question taken back", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Draft new email"));
+            Click(prompt);
+            WaitForTheKeyboardOn(prompt);
+            Thread.Sleep(1000);
+            Assert.Equal(prompt, Q149ForegroundHolder.KeyboardIsAt()); // Outlook does not give it back to the mail
+            Tell("in the instruction box");
+        }
+        catch (Exception)
+        {
+            Tell("that did not do what it has to");
+            throw;
+        }
     }
+
+    /// <summary>What the pane says, and where the keyboard and the front are: for a test's output.</summary>
+    private static string StateOf(IntPtr window, IntPtr button) =>
+        "the pane says \"" + PaneControls.ReadStatus(window) + "\", the button is " + PaneControls.Describe(button)
+        + ", the keyboard is on " + PaneControls.Describe(Q149ForegroundHolder.KeyboardIsAt())
+        + ", the draft's window is in front: " + (TestWin32.GetForegroundWindow() == window);
 
     private void DriveAWindowOpenBeforeTheAddIn()
     {
@@ -1278,9 +1303,7 @@ public sealed partial class LivePaneTests
         }
         catch (TimeoutException ex)
         {
-            throw new TimeoutException(ex.Message + "; the pane says \"" + PaneControls.ReadStatus(window) + "\", the button is " + PaneControls.Describe(edit)
-                + ", the keyboard is on " + PaneControls.Describe(Q149ForegroundHolder.KeyboardIsAt())
-                + ", the draft's window is in front: " + (TestWin32.GetForegroundWindow() == window), ex);
+            throw new TimeoutException(ex.Message + "; " + StateOf(window, edit), ex);
         }
 
         return WaitFor<string>("the pane's running time, and what Claude Code said it was doing", () => PaneControls.ReadStatus(window),
@@ -1627,7 +1650,7 @@ public sealed partial class LivePaneTests
         private static readonly IntPtr ToTheTop = 6;
 
         /// <summary>What a click on the button's middle would go to, and where the button, its pane and its window stand.</summary>
-        private static string WhatLiesOver(IntPtr button)
+        public static string WhatLiesOver(IntPtr button)
         {
             NativeWindows.POINT middle = MiddleOf(button);
             IntPtr there = WindowFromPoint(middle);

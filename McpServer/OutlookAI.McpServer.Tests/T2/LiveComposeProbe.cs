@@ -505,9 +505,14 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private int _sentWhileOutlookFocus;
     private string? _skippedTo;
     private bool _kept;
+    private readonly uint _watched;
+    private readonly List<(long Ms, string What)> _told = new();
+    private Q149Native.WinEventProc? _onTold;
 
-    public Q149ForegroundHolder()
+    /// <param name="alsoWatch">A window whose program is watched as well: <see cref="ToldSince"/>. None when left out.</param>
+    public Q149ForegroundHolder(IntPtr alsoWatch = default)
     {
+        _ = NativeWindows.GetWindowThreadProcessId(alsoWatch, out _watched);
         _thread = new Thread(Loop) { IsBackground = true, Name = "Q149.ForegroundHolder" };
         _thread.SetApartmentState(ApartmentState.STA);
         _thread.Start();
@@ -797,6 +802,11 @@ internal sealed class Q149ForegroundHolder : IDisposable
         IntPtr hook = _hwnd == IntPtr.Zero
             ? IntPtr.Zero
             : Q149Native.SetWinEventHook(Q149Native.EventSystemForeground, Q149Native.EventSystemForeground, IntPtr.Zero, _onForeground, 0, 0, Q149Native.WinEventOutOfContext);
+        _onTold = OnTold;
+        IntPtr[] watched = _watched == 0
+            ? Array.Empty<IntPtr>()
+            : new[] { (Q149Native.EventSystemCaptureStart, Q149Native.EventSystemCaptureEnd), (Q149Native.EventObjectFocus, Q149Native.EventObjectFocus), (Q149Native.EventObjectLocationChange, Q149Native.EventObjectNameChange) }
+                .Select(events => Q149Native.SetWinEventHook(events.Item1, events.Item2, IntPtr.Zero, _onTold, _watched, 0, Q149Native.WinEventOutOfContext)).ToArray();
         _ready.Set();
         if (_hwnd == IntPtr.Zero)
         {
@@ -809,9 +819,49 @@ internal sealed class Q149ForegroundHolder : IDisposable
             Q149Native.DispatchMessage(ref msg);
         }
 
-        if (hook != IntPtr.Zero)
+        foreach (IntPtr installed in watched.Append(hook).Where(h => h != IntPtr.Zero))
         {
-            _ = Q149Native.UnhookWinEvent(hook);
+            _ = Q149Native.UnhookWinEvent(installed);
+        }
+    }
+
+    /// <summary>
+    /// What Windows told of the watched program since <paramref name="mark"/>, in the milliseconds of <see cref="AwaySince"/>:
+    /// which window took the mouse and let it go again, which got the keyboard, which of the add-in's controls moved or said
+    /// something else.
+    /// </summary>
+    public string[] ToldSince(long mark)
+    {
+        lock (_gate)
+        {
+            return _told.Where(t => t.Ms >= mark).Select(t => "+" + t.Ms.ToString(CultureInfo.InvariantCulture) + " " + t.What).ToArray();
+        }
+    }
+
+    private void OnTold(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
+    {
+        string? what = eventType switch
+        {
+            Q149Native.EventSystemCaptureStart => "has the mouse",
+            Q149Native.EventSystemCaptureEnd => "lets the mouse go",
+            Q149Native.EventObjectFocus => "has the keyboard",
+            Q149Native.EventObjectLocationChange when idObject == 0 => "stands at",
+            Q149Native.EventObjectNameChange => "says",
+            _ => null,
+        };
+        bool ofTheAddIn = NativeWindows.ClassNameOf(hwnd).StartsWith("WindowsForms10.", StringComparison.Ordinal);
+        if (hwnd == IntPtr.Zero || what == null || (!ofTheAddIn && eventType is Q149Native.EventObjectLocationChange or Q149Native.EventObjectNameChange))
+        {
+            return;
+        }
+
+        long at = _since.ElapsedMilliseconds - unchecked(TestWin32.GetTickCount() - (int)time);
+        lock (_gate)
+        {
+            if (_told.Count < 4000)
+            {
+                _told.Add((at, (ofTheAddIn ? LivePaneTests.PaneControls.Describe(hwnd) : Q149Native.ClassOf(hwnd)) + " " + what + (what == "stands at" ? " " + Q149Native.DescribePlace(hwnd) : string.Empty)));
+            }
         }
     }
 
@@ -1730,7 +1780,11 @@ internal static class Q149Native
     internal const uint EventObjectShow = 0x8002;
     internal const uint EventObjectHide = 0x8003;
     internal const uint EventObjectLocationChange = 0x800B;
+    internal const uint EventObjectNameChange = 0x800C;
+    internal const uint EventObjectFocus = 0x8005;
     internal const uint EventSystemForeground = 0x0003;
+    internal const uint EventSystemCaptureStart = 0x0008;
+    internal const uint EventSystemCaptureEnd = 0x0009;
     internal const uint WinEventOutOfContext = 0x0000;
     internal const uint GaRoot = 2;
     internal const uint WmQuit = 0x0012;
