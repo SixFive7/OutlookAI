@@ -434,8 +434,8 @@ licence runs out").
 | The real mailbox's Full Access to the test account's | the tenant | an Exchange administrator, once, in Exchange Online PowerShell: `Add-MailboxPermission -Identity <test account> -User <real mailbox> -AccessRights FullAccess`. Its `-AutoMapping` is on by default, and that is what puts the test account's mailbox in the profile a second time (item 6 below). The `Requires=DelegateStore` runs need it, and so do the tests of a mailbox that is listed twice |
 | The names of the runs that may have left a test mail | `C:\OutlookAI-Testbed\exchange-runs\ledger.jsonl` on the host | it starts anew by itself. What that means is under "A new host" below |
 
-`live-fixtures\` is `McpServer/OutlookAI.McpServer.Tests/live-fixtures/` of the checkout the scripts run from, or the
-one `-RepoRoot` names. **Only the maintainer can bring the two sign-ins.** Their files are readable by one Windows
+`live-fixtures\` is `McpServer/OutlookAI.McpServer.Tests/live-fixtures/` of the checkout the scripts run from, or of the
+one `-RepoRoot` names; the files in it are never copied. **Only the maintainer can bring the two sign-ins.** Their files are readable by one Windows
 user on one PC (DPAPI, `ConvertFrom-SecureString`), so on another PC, or after Windows is installed again, they are
 made anew, by the person who holds the secrets, in a PowerShell window at the top of the checkout:
 
@@ -464,8 +464,9 @@ In PowerShell 7, at the top of the checkout, as a user who may manage Hyper-V, t
 ```powershell
 $vm = 'OutlookAI-Exchange'
 $machines = 'E:\Hyper-V\OutlookAI'          # the folder that holds one folder per test machine
+$signIns = (Get-Location).Path              # the checkout whose live-fixtures folder holds the sign-in files
 . Testbed/host/TestbedPool.ps1
-$cred = Testbed/host/Get-GuestCredential.ps1 -VMName $vm
+$cred = Testbed/host/Get-GuestCredential.ps1 -VMName $vm -RepoRoot $signIns
 function Invoke-OnGuest([string] $Text) {
     $s = Open-TestbedSession -VMName $vm -Credential $cred
     try { Invoke-Command -Session $s -ArgumentList $Text { param($t) Set-ExecutionPolicy -Scope Process Bypass -Force; & ([scriptblock]::Create($t)) } }
@@ -481,9 +482,9 @@ Testbed/host/Set-TestbedLease.ps1 -VMName $vm -Minutes 480 -Reason 'building the
 guest account's password never expires.
 
 ```powershell
-Testbed/host/New-AnswerFile.ps1 -VMName $vm -ComputerName OAI-EXCHANGE
-Testbed/host/New-TestbedVm.ps1 -Name $vm -ProjectPath $machines -IsoPath .work\media\Win11_25H2_EnglishInternational_x64_v2.iso -AnswerIsoPath ".work\testbed-answer\$vm\$vm-unattend.iso" -ProcessorCount 4 -MemoryStartupBytes 8GB -StaticMemory -Execute -Start
-Testbed/host/New-TestbedVm.ps1 -Name $vm -CompleteInstall -Execute      # waits for Windows, then CP-01-WIN-CLEAN
+Testbed/host/New-AnswerFile.ps1 -VMName $vm -RepoRoot $signIns -ComputerName OAI-EXCHANGE
+Testbed/host/New-TestbedVm.ps1 -Name $vm -ProjectPath $machines -IsoPath .work\media\Win11_25H2_EnglishInternational_x64_v2.iso -AnswerIsoPath "$signIns\.work\testbed-answer\$vm\$vm-unattend.iso" -ProcessorCount 4 -MemoryStartupBytes 8GB -StaticMemory -Execute -Start
+Testbed/host/New-TestbedVm.ps1 -Name $vm -CompleteInstall -RepoRoot $signIns -Execute      # waits for Windows, then CP-01-WIN-CLEAN
 ```
 
 **E2. Office**, offline, from the other guests' disc image (`MEDIA.md`, "Installing Office on a guest"):
@@ -492,7 +493,7 @@ machine can wait at this checkpoint.
 
 ```powershell
 $guestFiles = (Get-ChildItem Testbed/guest -File).FullName + 'McpServer/OutlookAI.Core/AddIn/NativeWindows.cs'
-Testbed/host/Copy-ToGuest.ps1 -VMName $vm -Path $guestFiles -Destination C:\OutlookAI-Q5
+Testbed/host/Copy-ToGuest.ps1 -VMName $vm -RepoRoot $signIns -Path $guestFiles -Destination C:\OutlookAI-Q5
 Set-VMDvdDrive -VMDvdDrive @(Get-VMDvdDrive -VMName $vm)[0] -Path (Resolve-Path .work\media\office-ltsc2024-16.0.17932.20884.iso).Path
 Invoke-OnGuest 'D:\setup.exe /configure D:\office-ltsc2024.xml | Out-Null; "setup.exe ended with $LASTEXITCODE"'
 Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Set-OfficeFirstRunSuppressed.ps1' -Execute; & 'C:\OutlookAI-Q5\Set-OfficeFirstRunSuppressed.ps1' -Verify"
@@ -507,7 +508,7 @@ restart Windows when they like (runbook §4.23). E6 installs them.
 ```powershell
 Invoke-OnGuest "& 'C:\OutlookAI-Q5\Set-WindowsUpdates.ps1' -Pause"
 Connect-VMNetworkAdapter -VMName $vm -SwitchName 'Default Switch'
-Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -Mode Preflight -DefenderOnly      # signatures of today, or Outlook asks before it lets a program in
+Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -RepoRoot $signIns -Mode Preflight -DefenderOnly      # signatures of today, or Outlook asks before it lets a program in
 ```
 
 **E4. Both accounts, and the index.** Outlook's first start makes the profile `Outlook` with the real mailbox, and its
@@ -517,12 +518,12 @@ look", behind which it adds no mailbox to the index: the `Choose` line answers i
 there is none.
 
 ```powershell
-Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -Mode NewProfile -StartOutlook
-Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -Mode AddAccount -Account hub
-Testbed/host/Restart-Guest.ps1 -VMName $vm -Execute
+Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -RepoRoot $signIns -Mode NewProfile -StartOutlook
+Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -RepoRoot $signIns -Mode AddAccount -Account hub
+Testbed/host/Restart-Guest.ps1 -VMName $vm -RepoRoot $signIns -Execute
 Invoke-OnGuest "& 'C:\OutlookAI-Q5\Start-OutlookUnelevated.ps1' -Profile Outlook -MinUptimeSeconds 240"
 Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Connect-ExchangeAccount.ps1' -Step Choose -ControlName OK -WaitSeconds 120"
-Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -Mode Preflight                    # both SIGNED-IN
+Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -RepoRoot $signIns -Mode Preflight                    # both SIGNED-IN
 Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Set-OutlookIndexingDisabled.ps1' -Verify -SettleMinutes 1 -WaitMinutes 10 -MinimumOutlookRows 1"   # INDEXED
 Checkpoint-VM -Name $vm -SnapshotName CP-03-EXCHANGE-SIGNED-IN
 ```
@@ -533,9 +534,9 @@ one year and refuses anything else as what a killed run left.
 
 ```powershell
 Testbed/host/Publish-AddInPayload.ps1 -VstoRuntimePath .work\media\vstor_redist.exe
-Testbed/host/Restart-Guest.ps1 -VMName $vm -Execute                                   # Outlook closed
-Testbed/host/Copy-ToGuest.ps1 -VMName $vm -Path .work\testbed-addin-payload\AddIn.zip -Destination C:\OutlookAI-Q5\AddIn.zip
-Testbed/host/Copy-ToGuest.ps1 -VMName $vm -Path .work\media\vstor_redist.exe, .work\media\dotnet-sdk-11.0.100-win-x64.exe -Destination C:\OutlookAI-Q5\media
+Testbed/host/Restart-Guest.ps1 -VMName $vm -RepoRoot $signIns -Execute                                   # Outlook closed
+Testbed/host/Copy-ToGuest.ps1 -VMName $vm -RepoRoot $signIns -Path .work\testbed-addin-payload\AddIn.zip -Destination C:\OutlookAI-Q5\AddIn.zip
+Testbed/host/Copy-ToGuest.ps1 -VMName $vm -RepoRoot $signIns -Path .work\media\vstor_redist.exe, .work\media\dotnet-sdk-11.0.100-win-x64.exe -Destination C:\OutlookAI-Q5\media
 Invoke-OnGuest 'Expand-Archive C:\OutlookAI-Q5\AddIn.zip -DestinationPath C:\OutlookAI-Q5\addin -Force'
 Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase Install -Execute" Highest     # INSTALLED-NEVER-RAN
 Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase FirstRun -Execute"            # ADDIN-READY
@@ -549,10 +550,10 @@ on it. It takes the lease itself, so give yours back first.
 
 ```powershell
 Testbed/host/Set-TestbedLease.ps1 -VMName $vm -Release -Reason 'building the Exchange machine'
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -Checkpoint CP-08-ADDIN-READY -RestingCheckpoint CP-08-ADDIN-READY -UpdateWindows -GreenCheckpoint CP-12-WINDOWS-UPDATED -RestOnGreen -FilterSuffix '&Writes=Nothing'
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -RepoRoot $signIns -Checkpoint CP-08-ADDIN-READY -RestingCheckpoint CP-08-ADDIN-READY -UpdateWindows -GreenCheckpoint CP-12-WINDOWS-UPDATED -RestOnGreen -FilterSuffix '&Writes=Nothing'
 ```
 
-**E7. The proof that it writes too**: `pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange`, §4e's
+**E7. The proof that it writes too**: `pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -RepoRoot $signIns`, §4e's
 whole run, or a few of its tests with `-FilterSuffix '&FullyQualifiedName~LiveDraftTests'`.
 
 **The names.** The checkpoints have the names of `testbed.json`'s list, so on a new host nothing in the repository

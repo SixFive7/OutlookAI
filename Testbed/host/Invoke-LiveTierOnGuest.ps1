@@ -415,6 +415,11 @@
     still has more than one profile to go through; and writes the Cached Mode policy values as OutlookAI 3.0.0.319 to
     3.1.0.325 did. Every write in a mailbox is refused (machineProfile ExchangeGuest). The next run there names -Checkpoint
     as well: a restored .ost is older than the server.
+
+.PARAMETER CredentialRepoRoot
+    The checkout whose live-fixtures folder holds the sign-in files, and whose .work holds the staged media. Default
+    the main checkout of -RepoPath's. Also -RepoRoot, its name in every other script here.
+
 .PARAMETER UpdateWindows
     The one moment the Exchange VM's Windows is updated (Docs/live-tier-on-the-vm.md section 4.23): after the restart
     that closes Outlook, everything Windows would install by itself goes in, with a restart after each round, until
@@ -483,7 +488,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $EarlierPolicy,
     [Parameter(ParameterSetName = 'Run')] [switch] $UpdateWindows,
     [Parameter(ParameterSetName = 'Run')] [string] $ResultsRoot,
-    [Parameter(ParameterSetName = 'Run')] [string] $CredentialRepoRoot,
+    [Parameter(ParameterSetName = 'Run')] [Alias('RepoRoot')] [string] $CredentialRepoRoot,
     [Parameter(ParameterSetName = 'Run')] [string] $SdkInstallerPath,
     [Parameter(ParameterSetName = 'Run')] [int] $LeaseWaitMinutes = 480,
     [Parameter(ParameterSetName = 'Run')] [int] $RunTimeoutMinutes = 120,
