@@ -189,5 +189,5 @@ if ($open.Count -gt 0) {
     foreach ($o in $open) { Write-Host "  $o" }
     exit 1
 }
-Write-Host "COMPLETE: all $($Id.Count) are there and right."
+Write-Host "COMPLETE: all $($Id.Count) are there, and every file but a disc image made before was checked now."
 exit 0

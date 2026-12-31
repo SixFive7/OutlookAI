@@ -45,9 +45,9 @@ And before anything is taken away: **never destroy a working testbed before its 
 
 One list builds both guests. Do it whole for one guest, then for the other. It ends at the checkpoint
 `host/Invoke-LiveTierOnGuest.ps1` restores, and at the clone beside each guest. On 31 December 2026 it built both kinds from
-an empty disk to the frozen checkpoint: an indexed guest in 1 hour 40 minutes, with 20,000 items in `Corpus A`, to which the
-full 160,000 add one to two hours, and an unindexed one, whole, in 1 hour 45 minutes. The unindexed one took 66 GB of disk,
-and 12 GB more for a moment while a checkpoint was taken. What the PC needs before it is section 6; the install files are in `MEDIA.md`.
+an empty disk to the frozen checkpoint, in 1 hour 40 minutes each: the unindexed one whole, the indexed one with 20,000
+items in `Corpus A`, to which the full 160,000 add one to two hours. The unindexed one took 66 GB of disk, and 12 GB more
+for a moment while a checkpoint was taken. What the PC needs before it is section 6; the install files are in `MEDIA.md`.
 What was measured on the way, and why a step is as it is, is in `Docs/live-tier-on-the-vm.md`, which section 2.11 there ties
 to today's checkpoints.
 
