@@ -435,6 +435,59 @@ public sealed class LiveMoveArchiveTests
         _fixture.AssertHubClean(_output.WriteLine);
     }
 
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    public void AMoveThatOutlookRefuses_SaysThatNothingWasMoved_AndTheSameCallMovesTheMailLater()
+    {
+        LiveOutlookTestMailer.DeleteTestFolders(Hub);
+        List<string?> mails = new();
+        try
+        {
+            string held = LiveIds.EnsureTestFolder(Service, Hub, _fixture.TestFolderName);
+            string target = LiveIds.EnsureTestFolder(Service, Hub, _fixture.TestFolderName + "/" + _fixture.TestFolderName + "-target");
+            string[] ids = new[] { "stays", "goes" }.Select(label => Service.NewDraft(
+                LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: _fixture.TaggedSubject("refused move " + label),
+                body: "A move that Outlook refuses.", display: false).EntryId).ToArray();
+            mails.AddRange(ids);
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Move, "move_mail");
+            string stays = Moved(Service.MoveMail(ids[..1], held).Items.Single());
+
+            Assert.True(OutlookAI.Core.Mapi.OutlookIds.TryDecodeFolderId(held, "folder", out string heldHex, out string? notAnId), notAnId);
+            using (MovesRefused refused = new(heldHex, _fixture.GetStoreId(Hub)))
+            {
+                IReadOnlyList<MoveItemView> batch = Service.MoveMail(new[] { stays, ids[1] }, target).Items;
+                NotMoved(batch[0], 1);
+                _ = Moved(batch[1]);
+                NotMoved(Service.ArchiveMail(new[] { stays }).Items.Single(), 2);
+
+                void NotMoved(MoveItemView item, int times)
+                {
+                    _output.WriteLine("refused by Outlook " + refused.Times + " time(s): " + (item.Error ?? "moved to '" + item.ToFolder + "', new id " + !string.Equals(item.NewEntryId, stays, StringComparison.OrdinalIgnoreCase)));
+                    Assert.Equal((false, MutationOutcome.Unchanged, times), (item.Ok, item.Outcome, refused.Times));
+                    Assert.Contains("Nothing was moved: the mail is still in its folder, with the same EntryID.", item.Error, StringComparison.Ordinal);
+                    Assert.Equal(held, Service.Read(stays, maxBodyChars: 0).FolderId);
+                }
+            }
+
+            MoveItemView again = Service.MoveMail(new[] { stays }, target).Items.Single();
+            _ = Moved(again);
+            Assert.Equal(target, again.ToFolderId);
+
+            string Moved(MoveItemView item)
+            {
+                Assert.True(item.Ok, item.Error);
+                mails.Add(item.NewEntryId);
+                return item.NewEntryId!;
+            }
+        }
+        finally
+        {
+            _fixture.CleanUpHub(mails);
+        }
+
+        _fixture.AssertHubClean(_output.WriteLine);
+    }
+
     /// <summary>The hits of the two reports in the Inbox, once the index has both with the time they have now.</summary>
     private IReadOnlyList<HitSummary> BothFromTheIndex(string subject, DateTime oneUtc, DateTime otherUtc)
     {

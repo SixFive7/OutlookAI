@@ -340,7 +340,7 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.NotKeptOnThisPc:
                     return name + " is not kept on this PC but read from its server, so the index does not hold it.";
                 case MailboxObstacle.NotAllHereYet:
-                    return "Not all mail of " + name + " is on this PC yet" + reason;
+                    return "Not all mail of " + name + " is on this PC" + reason;
                 case MailboxObstacle.KeptOnlyPartly:
                     return "Outlook keeps only part of " + name + " on this PC. The account's setting \"Download email for the past\" has to be All.";
                 case MailboxObstacle.OutlookNotRestarted:
