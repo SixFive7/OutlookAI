@@ -8,11 +8,13 @@
     seven keys they live in, then -Verify read every one back. At Outlook's FIRST start after it,
     with every visible top-level window enumerated, the only dialog was the POP3 password prompt:
     the privacy consent screen this was written for did not appear. But the SECOND start
-    of Outlook on the machine - whichever profile it opens - shows Office's one-time "Check out
-    our new look" dialog (window class NUIDialog), which nothing here suppresses, and no registry
-    value recording it was found. COM worked with it on screen. It matters anyway: when that second
-    start was the tier profile's import, the POP3 account came up unbound until the next start -
-    see New-TierProfile.ps1, and Testbed/README.md section 1 for the order that avoids it.
+    of Outlook on the machine - whichever profile it opens - showed Office's one-time "Check out
+    our new look" dialog (window class NUIDialog). COM worked with it on screen, but when that second
+    start was the tier profile's import, the POP3 account came up unbound until the next start (see
+    New-TierProfile.ps1), and Restart-Guest.ps1 refuses to quit an Outlook that shows it. Since
+    2026-12-31 FluentWelcomeDialogShown, the value Office itself writes when it shows it, is written
+    here first: on a guest built from nothing that day the second start showed it without the value,
+    and with the value it did not.
 
     It was not new on the guests: .work\run-forcepst.ps1 and .work\guest2-chain.ps1 ran it with
     -Execute on 2026-09-15, and then ran `New-Item -Force` on the Outlook key, which deleted the
@@ -114,6 +116,10 @@ $settings = @(
     @{ Key = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Registration"
        Name = 'AcceptAllEulas'; Type = 'DWord'; Value = 1
        Why  = 'Accepts the licence terms so no EULA page appears.' }
+
+    @{ Key = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Common\PromoDialog"
+       Name = 'FluentWelcomeDialogShown'; Type = 'DWord'; Value = 1
+       Why  = 'The "Check out our new look" theme dialog of the second start counts as shown.' }
 
     # ---- privacy / connected experiences. INFERRED for this purpose - see the header. ----
     @{ Key = "HKCU:\Software\Policies\Microsoft\office\$OfficeVersion\common\privacy"
