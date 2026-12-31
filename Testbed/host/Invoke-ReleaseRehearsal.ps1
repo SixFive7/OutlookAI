@@ -118,6 +118,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
+. (Join-Path $PSScriptRoot 'TestbedMedia.ps1')
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 $Repository = 'SixFive7/OutlookAI'
@@ -313,23 +314,15 @@ if (-not (Test-UpdaterOffers $version $released)) { Stop-Refused "an installed $
 $media = Join-Path $repo '.work\media'
 New-Item -ItemType Directory -Force -Path $media | Out-Null
 # A download, kept: fetched when it is not there, and refused when it is not what it should be.
-function Get-Media([string] $File, [string] $Url, [string] $Algorithm, [string] $Hash) {
-    $at = Join-Path $media $File
-    if (-not (Test-Path -LiteralPath $at)) {
-        Say "fetching $File"
-        Invoke-NativeCommand { & curl.exe -sSfL -o "$at.part" $Url 2>&1 } | Out-Host
-        if ($LASTEXITCODE -ne 0) { Stop-Refused "could not download $Url" }
-        Move-Item -LiteralPath "$at.part" -Destination $at
-    }
-    $is = (Get-FileHash -LiteralPath $at -Algorithm $Algorithm).Hash
-    if ($is -ne $Hash) { Stop-Refused "$at has $Algorithm $is, where $Hash is published. Look at it before anything else." }
-    return $at
+function Get-Media([string] $File, [string] $Url, [string] $Hash) {
+    try { return Get-VerifiedDownload -Path (Join-Path $media $File) -Url $Url -Hash $Hash }
+    catch { Stop-Refused $_.Exception.Message }
 }
 $asset = @($latest.assets | Where-Object { $_.name -eq $releasedFile })[0]
 if (-not $asset -or -not ([string]$asset.digest).StartsWith('sha256:')) { Stop-Refused "the release v$released has no $releasedFile with a sha256 digest." }
-$releasedPath = Get-Media $releasedFile ([string]$asset.browser_download_url) 'SHA256' ([string]$asset.digest).Substring(7)
+$releasedPath = Get-Media $releasedFile ([string]$asset.browser_download_url) ([string]$asset.digest).Substring(7)
 $pin = Get-RuntimePin ([System.IO.File]::ReadAllText((Join-Path $tree 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs'))) ([System.IO.File]::ReadAllText((Join-Path $tree 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs')))
-$runtimePath = Get-Media $pin.File "https://builds.dotnet.microsoft.com$($pin.Path)" 'SHA512' $pin.Sha512
+$runtimePath = Get-Media $pin.File "https://builds.dotnet.microsoft.com$($pin.Path)" $pin.Sha512
 if (-not $AiApps -and (Test-Path -LiteralPath (Join-Path $media 'ai-apps'))) { $AiApps = Join-Path $media 'ai-apps' }
 $apps = @()
 if ($AiApps) {
@@ -339,7 +332,7 @@ if ($AiApps) {
 $claudeCode = 'on'
 if ($ClaudeCodeOff -or -not $AiApps) { $claudeCode = 'off' }
 $older = $null
-if (@($Cases | Where-Object { $AllCases[$_].Phases -contains 'NextReady' }).Count -gt 0) { $older = Get-Media "dotnet-runtime-$($OlderRuntime.Version)-win-x64.zip" "https://builds.dotnet.microsoft.com/dotnet/Runtime/$($OlderRuntime.Version)/dotnet-runtime-$($OlderRuntime.Version)-win-x64.zip" 'SHA512' $OlderRuntime.Sha512 }
+if (@($Cases | Where-Object { $AllCases[$_].Phases -contains 'NextReady' }).Count -gt 0) { $older = Get-Media "dotnet-runtime-$($OlderRuntime.Version)-win-x64.zip" "https://builds.dotnet.microsoft.com/dotnet/Runtime/$($OlderRuntime.Version)/dotnet-runtime-$($OlderRuntime.Version)-win-x64.zip" $OlderRuntime.Sha512 }
 
 $runsRoot = Join-Path $repo '.work\release-rehearsals'
 $runId = New-RunId (Get-Date) $sha "v$version"

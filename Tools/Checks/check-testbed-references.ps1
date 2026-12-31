@@ -212,7 +212,7 @@ $intentionallyAbsent = @(
     @{
         Path       = 'Redist/vstor_redist.exe'
         MustIgnore = $true
-        Why        = '40 MB unmodified third-party binary, staged by hand (Testbed/MEDIA.md) and hash-verified by every build that packages it. Committing it would put 40 MB into git history permanently.'
+        Why        = '40 MB unmodified third-party binary, fetched by Testbed/host/Get-TestbedMedia.ps1 and hash-verified by every build that packages it. Committing it would put 40 MB into git history permanently.'
     }
 )
 

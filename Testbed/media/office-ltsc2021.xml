@@ -1,0 +1,19 @@
+<!-- Office LTSC 2021, for the measurements on the older version (runbook 4.15, 4.20, 4.22): Testbed/MEDIA.md,
+     "Installing Office on a guest". No product key and no SourcePath, as in office-ltsc2024.xml. Over an
+     Office LTSC 2024, run office-remove.xml first. -->
+<Configuration>
+  <Add OfficeClientEdition="64" Channel="PerpetualVL2021" Version="16.0.14334.21116">
+    <Product ID="ProPlus2021Volume">
+      <Language ID="en-us" />
+      <ExcludeApp ID="Lync" />
+      <ExcludeApp ID="OneDrive" />
+      <ExcludeApp ID="Teams" />
+    </Product>
+  </Add>
+  <Property Name="SharedComputerLicensing" Value="0" />
+  <Property Name="FORCEAPPSHUTDOWN" Value="TRUE" />
+  <Property Name="AUTOACTIVATE" Value="0" />
+  <Property Name="PinIconsToTaskbar" Value="FALSE" />
+  <Updates Enabled="FALSE" />
+  <Display Level="None" AcceptEULA="TRUE" />
+</Configuration>

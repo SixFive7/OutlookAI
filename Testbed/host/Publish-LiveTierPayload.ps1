@@ -41,12 +41,10 @@
                                                        only PROVES which file you staged, by
                                                        printing its hash. See below.
 
-    WHY THE SDK INSTALLER IS NOT AN OUTPUT OF THIS SCRIPT. Testbed/MEDIA.md draws a hard line
-    between a PRECONDITION and an ARTEFACT: media is staged by a human, declared in that file,
-    and never fetched by a script. The Windows ISO and the Office Deployment Tool both sit on
-    that side of the line and so does this. What a script CAN usefully do is answer "is the file
-    I staged the file the documentation means", which is a hash - so this one computes it and
-    prints it in the form Testbed/guest/Install-DotnetSdk.ps1 wants it.
+    WHY THE SDK INSTALLER IS NOT AN OUTPUT OF THIS SCRIPT. It is an install file like Windows and
+    Office: Testbed/host/Get-TestbedMedia.ps1 fetches it, once. This one answers "is the file that is
+    there the one the testbed is built with": it holds it to the hash in Testbed/media/media.json and
+    prints that hash in the form Testbed/guest/Install-DotnetSdk.ps1 wants it.
 
     WHY THE SOURCE COMES FROM `git archive` AND NOT THE WORKING TREE. A payload built from
     uncommitted edits is a payload nobody can reproduce, and every measurement taken with it is a
@@ -90,12 +88,11 @@
 
 .PARAMETER SdkInstallerPath
     The staged .NET SDK installer to identify. Not copied, not produced, never downloaded.
-    Default: the file Testbed/MEDIA.md declares.
+    Default: the file Testbed/media/media.json names, in .work\media.
 
 .PARAMETER ExpectedSha512
-    When given, the staged installer's SHA-512 must match or the script stops. Without it the
-    hash is printed and nothing is asserted - which is the honest state before anyone has
-    recorded one in Testbed/MEDIA.md.
+    The SHA-512 the staged installer must have, or the script stops. Default: the one
+    Testbed/media/media.json records. Another installer needs its own, from Microsoft.
 
 .PARAMETER Ref
     The commit to archive. HEAD by default.
@@ -139,13 +136,17 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 # Get-FileHash, on the staged SDK installer, is 5.1's Utility module's; Windows PowerShell 5.1
 # started from PowerShell 7 loads 7's copy of that module instead, which lacks it.
 . (Join-Path $PSScriptRoot 'OwnEditionModules.ps1')
+# The list of install files, for the SDK's name and hash.
+. (Join-Path $PSScriptRoot 'TestbedMedia.ps1')
 
 if (-not $OutDir) { $OutDir = Join-Path $RepoRoot '.work\testbed-livetier-payload' }
 # Made absolute: the feed check's NuGet.config names the feed by this path, and NuGet reads a
 # relative source against the config file's own folder - so a relative -OutDir failed every
 # project's check with "the local source doesn't exist" (measured 2026-11-18).
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)
-if (-not $SdkInstallerPath) { $SdkInstallerPath = Join-Path $RepoRoot '.work\media\dotnet-sdk-11.0.100-win-x64.exe' }
+$sdkItem = Get-TestbedMediaItem 'dotnet-sdk'
+if (-not $SdkInstallerPath) { $SdkInstallerPath = Join-Path $RepoRoot ".work\media\$($sdkItem.file)" }
+if (-not $ExpectedSha512) { $ExpectedSha512 = $sdkItem.sha512 }
 
 # Where each artefact goes on the guest. Repeated in the instructions this script prints, and
 # kept here so there is one place to change it.
@@ -180,9 +181,7 @@ function SizeMb([string] $path) { return [math]::Round((Get-Item -LiteralPath $p
 Say '== The SDK installer =='
 if (-not (Test-Path -LiteralPath $SdkInstallerPath)) {
     Say "  NOT STAGED: $SdkInstallerPath"
-    Say '  This is a PRECONDITION, not an artefact - nothing here produces it and nothing here'
-    Say '  downloads it. Get the win-x64 .NET SDK installer from Microsoft on this host, put it'
-    Say "  there, and re-run. Testbed/MEDIA.md declares which version and where it comes from."
+    Say '  Testbed/host/Get-TestbedMedia.ps1 -Id dotnet-sdk -Execute fetches it.'
     Say '  Everything below still runs; only the hash is missing.'
 }
 else {
@@ -190,10 +189,9 @@ else {
     Say "  file    $SdkInstallerPath"
     Say "  size    $(SizeMb $SdkInstallerPath) MB"
     Say "  sha512  $sdkHash"
-    if ($ExpectedSha512) {
-        $wanted = $ExpectedSha512.Trim().Replace('-', '').ToUpperInvariant()
-        if ($sdkHash -ne $wanted) {
-            throw @"
+    $wanted = $ExpectedSha512.Trim().Replace('-', '').ToUpperInvariant()
+    if ($sdkHash -ne $wanted) {
+        throw @"
 The staged installer is not the expected file.
 
   expected  $wanted
@@ -202,16 +200,8 @@ The staged installer is not the expected file.
 
 A mismatch means "check which version you staged", not necessarily "the file is bad".
 "@
-        }
-        Say '  MATCHES the expected hash.'
     }
-    else {
-        Say '  UNPINNED. Compare that value against the SHA-512 Microsoft publishes for this'
-        Say '  installer, record it in Testbed/MEDIA.md, and pass it to the guest script:'
-        Say "      .\Install-DotnetSdk.ps1 -ExpectedSha512 $sdkHash -Execute"
-        Say '  A hash taken from the file you are about to trust proves only that the file has'
-        Say '  not changed since you looked. The comparison against Microsoft is the check.'
-    }
+    Say '  MATCHES the expected hash.'
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -379,7 +369,7 @@ Say ''
 Say 'Then on the guest, in an ELEVATED shell (PowerShell Direct is fine - no COM in any of this):'
 Say "  Expand-Archive C:\OutlookAI-Q5\Source.zip -DestinationPath $GuestSourceRoot -Force"
 Say "  Expand-Archive C:\OutlookAI-Q5\NuGet.zip  -DestinationPath $GuestFeedRoot   -Force"
-Say '  .\Install-DotnetSdk.ps1 -ExpectedSha512 <the sha512 printed above> -Execute'
+Say "  .\Install-DotnetSdk.ps1 -ExpectedSha512 $ExpectedSha512 -Execute"
 Say ''
 Say 'STILL MISSING ON THE GUEST, and this payload deliberately does not carry it: the gitignored live-test'
 Say 'settings at'

@@ -33,20 +33,10 @@
         dismounting it - which needs elevation and the Hyper-V or storage modules on the host.
         An ISO is built from a directory by a plain user with no mounting at all.
 
-    HOW THE ISO IS BUILT, AND WHAT HAPPENS WHEN THE TOOL IS MISSING. Two builders, tried in this
-    order, and the choice is reported rather than assumed:
-
-      1. oscdimg.exe, from the Windows ADK's Deployment Tools. Microsoft's own image builder and
-         the one their documentation assumes. Found on PATH, via the Windows Kits registry root,
-         or in the usual install location.
-      2. IMAPI2FS (the MsftFileSystemImage COM object), which ships with Windows itself and
-         needs nothing installed. This is the fallback that keeps a fresh machine able to build
-         the answer volume from this repository alone.
-
-    If neither is usable the script THROWS AND NAMES WHAT IS MISSING. It does not write half an
-    ISO: the artefact is verified after it is built (non-empty, and carrying the ISO 9660
-    signature at the standard offset) and deleted if that check fails, because a broken answer
-    volume presents as an install that stops on the language page for no visible reason.
+    HOW THE ISO IS BUILT. By New-DiscImage (Testbed/host/TestbedMedia.ps1): with oscdimg.exe of the
+    Windows ADK when the PC has it, else with IMAPI2FS, which every Windows has - so nothing needs to
+    be installed for it. The image is looked at after it is built and removed when it is not one,
+    because a broken answer volume shows as an install that stops on the language page.
 
     THE ACCOUNT'S PASSWORD NEVER EXPIRES (2026-11-17). Windows' default maximum password age is 42
     days and an answer file has no setting for an account's expiry, so the first-logon script sets
@@ -302,6 +292,8 @@ function Invoke-SelfTest {
 # helpers the scripts share, dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)),
 # which says why.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
+# New-DiscImage, which the Office images are built with too.
+. (Join-Path $PSScriptRoot 'TestbedMedia.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
@@ -458,199 +450,10 @@ Copy-Item -LiteralPath $FirstLogonScriptPath -Destination (Join-Path $staging 'C
 # ---------------------------------------------------------------------------------------------
 # Build the ISO.
 # ---------------------------------------------------------------------------------------------
-
-
-function Find-Oscdimg {
-    param([string] $Explicit)
-
-    if ($Explicit) {
-        if (Test-Path -LiteralPath $Explicit) { return (Resolve-Path -LiteralPath $Explicit).ProviderPath }
-        throw "-OscdimgPath was given but there is nothing at: $Explicit"
-    }
-
-    $onPath = Get-Command 'oscdimg.exe' -ErrorAction SilentlyContinue
-    if ($onPath) { return $onPath.Source }
-
-    $kitRoots = New-Object System.Collections.Generic.List[string]
-    foreach ($key in @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots',
-                       'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots')) {
-        try {
-            $value = (Get-ItemProperty -Path $key -Name 'KitsRoot10' -ErrorAction Stop).KitsRoot10
-            if ($value) { $kitRoots.Add($value) }
-        }
-        catch { }
-    }
-    foreach ($guess in @("${env:ProgramFiles(x86)}\Windows Kits\10", "$env:ProgramFiles\Windows Kits\10")) {
-        if ($guess) { $kitRoots.Add($guess) }
-    }
-
-    foreach ($root in ($kitRoots | Select-Object -Unique)) {
-        foreach ($arch in @('amd64', 'arm64', 'x86')) {
-            $candidate = Join-Path $root "Assessment and Deployment Kit\Deployment Tools\$arch\Oscdimg\oscdimg.exe"
-            if (Test-Path -LiteralPath $candidate) { return (Resolve-Path -LiteralPath $candidate).ProviderPath }
-        }
-    }
-    return $null
-}
-
-function New-IsoWithOscdimg {
-    param([string] $Exe, [string] $SourceDir, [string] $IsoPath, [string] $Label)
-
-    # -u1 writes both an ISO 9660 file system with 8.3 names and a UDF one with the real names.
-    # Long names matter: 'autounattend.xml' does not survive 8.3, and a Setup that cannot see
-    # that name behaves exactly as though no answer file were attached.
-    $logPath = [System.IO.Path]::ChangeExtension($IsoPath, '.oscdimg.log')
-    # oscdimg prints its progress ("0% complete") on stderr, so under Windows PowerShell 5.1 this
-    # line died on the tool's own first progress report until it went through Invoke-NativeCommand.
-    # Everything it prints still lands in the log, stdout and stderr together, as it did with *>.
-    Invoke-NativeCommand { & $Exe '-u1' '-udfver102' ('-l' + $Label) $SourceDir $IsoPath 2>&1 } |
-        Out-File -LiteralPath $logPath
-    if ($LASTEXITCODE -ne 0) {
-        throw "oscdimg exited $LASTEXITCODE. Its output is in $logPath."
-    }
-}
-
-function New-IsoWithImapi {
-    param([string] $SourceDir, [string] $IsoPath, [string] $Label)
-
-    if (-not ('OutlookAI.Testbed.IsoStreamWriter' -as [type])) {
-        # Deliberately not /unsafe: the block count comes back through an unmanaged int that a
-        # pinned pointer would normally supply, and Marshal does the same job without needing a
-        # compiler option that Windows PowerShell and PowerShell 7 spell differently.
-        Add-Type -TypeDefinition @'
-using System;
-using System.IO;
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
-
-namespace OutlookAI.Testbed
-{
-    public static class IsoStreamWriter
-    {
-        public static void Write(string path, object imageStream, int blockSize, int totalBlocks)
-        {
-            IStream source = imageStream as IStream;
-            if (source == null) { throw new ArgumentException("The image result is not an IStream.", "imageStream"); }
-            IntPtr read = Marshal.AllocCoTaskMem(sizeof(int));
-            try
-            {
-                byte[] buffer = new byte[blockSize];
-                using (FileStream target = File.Open(path, FileMode.Create, FileAccess.Write))
-                {
-                    while (totalBlocks-- > 0)
-                    {
-                        source.Read(buffer, blockSize, read);
-                        int got = Marshal.ReadInt32(read);
-                        if (got <= 0) { break; }
-                        target.Write(buffer, 0, got);
-                    }
-                    target.Flush();
-                }
-            }
-            finally { Marshal.FreeCoTaskMem(read); }
-        }
-    }
-}
-'@
-    }
-
-    $image = New-Object -ComObject 'IMAPI2FS.MsftFileSystemImage'
-    try {
-        # 1 = ISO 9660, 2 = Joliet, 4 = UDF. All three, for the same long-name reason as -u1.
-        $image.FileSystemsToCreate = 7
-        $image.VolumeName = $Label
-        $image.Root.AddTree($SourceDir, $false)
-        $result = $image.CreateResultImage()
-        [OutlookAI.Testbed.IsoStreamWriter]::Write($IsoPath, $result.ImageStream, $result.BlockSize, $result.TotalBlocks)
-    }
-    finally {
-        [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($image)
-    }
-}
-
 $isoPath = Join-Path $outFull ($VMName + '-unattend.iso')
 if (Test-Path -LiteralPath $isoPath) { Remove-Item -LiteralPath $isoPath -Force }
 
-$oscdimg = $null
-if ($IsoBuilder -ne 'Imapi') { $oscdimg = Find-Oscdimg -Explicit $OscdimgPath }
-
-$builderUsed = $null
-if ($IsoBuilder -eq 'Oscdimg') {
-    if (-not $oscdimg) {
-        throw @"
--IsoBuilder Oscdimg was asked for and oscdimg.exe was not found.
-It is part of the Deployment Tools feature of the Windows Assessment and Deployment Kit (ADK),
-normally at:
-    <ProgramFiles(x86)>\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\amd64\Oscdimg\oscdimg.exe
-Install the ADK's Deployment Tools, pass -OscdimgPath, or drop the -IsoBuilder switch to use the
-IMAPI2FS builder that ships with Windows.
-"@
-    }
-    New-IsoWithOscdimg -Exe $oscdimg -SourceDir $staging -IsoPath $isoPath -Label $VolumeLabel
-    $builderUsed = "oscdimg ($oscdimg)"
-}
-elseif ($IsoBuilder -eq 'Imapi') {
-    New-IsoWithImapi -SourceDir $staging -IsoPath $isoPath -Label $VolumeLabel
-    $builderUsed = 'IMAPI2FS (MsftFileSystemImage)'
-}
-else {
-    if ($oscdimg) {
-        New-IsoWithOscdimg -Exe $oscdimg -SourceDir $staging -IsoPath $isoPath -Label $VolumeLabel
-        $builderUsed = "oscdimg ($oscdimg)"
-    }
-    else {
-        try {
-            New-IsoWithImapi -SourceDir $staging -IsoPath $isoPath -Label $VolumeLabel
-            $builderUsed = 'IMAPI2FS (MsftFileSystemImage) - oscdimg.exe was not found'
-        }
-        catch {
-            throw @"
-No usable ISO builder on this machine, so no answer volume was written.
-
-  oscdimg.exe : NOT FOUND. It is the Deployment Tools feature of the Windows Assessment and
-                Deployment Kit (ADK), normally at
-                <ProgramFiles(x86)>\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\amd64\Oscdimg\oscdimg.exe
-                Pass -OscdimgPath if it is somewhere else.
-  IMAPI2FS    : FAILED. $($_.Exception.Message)
-
-Install the ADK Deployment Tools and re-run. Nothing partial has been left behind.
-"@
-        }
-    }
-}
-
-# ---------------------------------------------------------------------------------------------
-# Verify the artefact rather than assume it. A broken answer volume presents on the VM console
-# as an ordinary interactive Setup, with nothing to say why.
-# ---------------------------------------------------------------------------------------------
-$bad = $null
-if (-not (Test-Path -LiteralPath $isoPath)) {
-    $bad = 'the builder reported success and produced no file'
-}
-else {
-    $iso = Get-Item -LiteralPath $isoPath
-    if ($iso.Length -lt 32KB) {
-        $bad = "the image is only $($iso.Length) bytes"
-    }
-    else {
-        # The ISO 9660 primary volume descriptor sits at sector 16 and starts with a type byte
-        # then 'CD001'.
-        $stream = [System.IO.File]::OpenRead($isoPath)
-        try {
-            $buffer = New-Object byte[] 5
-            [void]$stream.Seek(0x8001, [System.IO.SeekOrigin]::Begin)
-            [void]$stream.Read($buffer, 0, 5)
-            if ([System.Text.Encoding]::ASCII.GetString($buffer) -ne 'CD001') {
-                $bad = 'the image has no ISO 9660 signature at sector 16'
-            }
-        }
-        finally { $stream.Dispose() }
-    }
-}
-if ($bad) {
-    if (Test-Path -LiteralPath $isoPath) { Remove-Item -LiteralPath $isoPath -Force }
-    throw "The answer volume was not written correctly - $bad. Builder: $builderUsed. Nothing usable has been left behind."
-}
+$builderUsed = New-DiscImage -SourceDir $staging -IsoPath $isoPath -Label $VolumeLabel -Builder $IsoBuilder -OscdimgPath $OscdimgPath
 
 if (-not $KeepStaging) {
     Remove-Item -LiteralPath $staging -Recurse -Force

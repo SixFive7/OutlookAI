@@ -518,6 +518,8 @@ $Guests = [ordered]@{
 . (Join-Path $PSScriptRoot 'RunCopies.ps1')
 # THE COMMIT'S PACKAGES, staged once for every run, of both runners, that needs the same ones (2026-12-28).
 . (Join-Path $PSScriptRoot 'PackageFeedStore.ps1')
+# The list of install files, for the SDK's name and hash.
+. (Join-Path $PSScriptRoot 'TestbedMedia.ps1')
 # Hyper-V's Time Synchronization integration service, by component id (Set-GuestClockFrozen.ps1).
 $TimeSyncComponentId = '2497F4DE-E9FA-4204-80E4-4B75C46419C0'
 # The profile the suite runs on, which a frozen start opens NOT elevated before the suite, as step 9a
@@ -609,8 +611,9 @@ $GuestScriptsArchive = 'GuestScripts.zip'
 # 2026-11-18): every checkpoint this restores holds 11.0.100 - the frozen ones beside 10.0.401,
 # CP-10-SDK11 and its child CP-11-OFFICE-REARMED-2 beside 10.0.404 - so a run installs nothing.
 # Hashed on the host before every run.
-$SdkInstallerName = 'dotnet-sdk-11.0.100-win-x64.exe'
-$SdkSha512 = '9777f9c9b8ea136a3aa5284f6bd33b0f1b3133fbc96d05d5c725683ccc101bc2fb2830c4182e199ec236c61a5e703a77b05770dcf3c881552ef77c7ada0584ff'
+$sdkItem = Get-TestbedMediaItem 'dotnet-sdk'
+$SdkInstallerName = $sdkItem.file
+$SdkSha512 = $sdkItem.sha512
 $SdkVersionPrefix = '11.'
 $FilterBase = 'Category=Live&Requires!=DelegateStore&Requires!=CachedExchange'
 $FilterUnindexedExtra = '&Requires!=SearchIndex'
@@ -2987,9 +2990,6 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'summary.json carries the record, its moves an array at every length' $true ($runCode.Contains("`$summary['guestClock'] = New-GuestClockSummaryJson") -and ((New-GuestClockSummaryJson $records | ConvertTo-Json -Depth 5) -match '"moved":\s*\[') -and ((New-GuestClockSummaryJson @() | ConvertTo-Json -Depth 5) -match '"moved":\s*\[\s*\]'))
 
     Write-Host '== the constants, against the files they copy =='
-    $media = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\MEDIA.md'))
-    Assert-SelfTestEqual 'MEDIA.md names the SDK installer' $true $media.Contains($SdkInstallerName)
-    Assert-SelfTestEqual 'MEDIA.md records its SHA-512' $true $media.ToUpperInvariant().Contains($SdkSha512.ToUpperInvariant())
     $filters = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveRunFilters.cs'))
     Assert-SelfTestEqual 'LiveRunFilters.Guest leaves out exactly DelegateStore and CachedExchange' $true $filters.Contains('ExchangeOnlyCapabilities { get; } = new[] { DelegateStore, CachedExchange }')
     Assert-SelfTestEqual 'LiveRunFilters.GuestUnindexed adds SearchIndex' $true $filters.Contains('GuestUnindexed { get; } = Guest + "&Requires!=" + SearchIndex')
@@ -3070,6 +3070,7 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'a run that never read it says so' "licence    not read: the run stopped before it read Office's licence" (Format-OfficeLicenceLine $null $false)
     Assert-SelfTestEqual 'and so does summary.json' @('not read', 'False') @((New-OfficeLicenceJson $null $false)['state'], (New-OfficeLicenceJson $null $false)['narrowedTheRun'])
     $licenceScript = Get-OfficeLicenceScript $OfficeApplicationId
+    $media = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\MEDIA.md'))
     Assert-SelfTestEqual 'the guest asks MEDIA.md''s query, filtered in the query by Office''s application id and a product key' $true ($licenceScript.Contains("SoftwareLicensingProduct -Filter `"ApplicationID = '$OfficeApplicationId' AND PartialProductKey IS NOT NULL`"") -and $media.Contains("ApplicationID = '$OfficeApplicationId'") -and $media.Contains('PartialProductKey IS NOT NULL'))
     Assert-SelfTestEqual 'and asks again while it finds no row, as the licensing service may still be starting' $true ($licenceScript.Contains('if ($rows.Count -gt 0) { break }') -and $licenceScript.Contains('Start-Sleep -Seconds 10'))
     $parseErrors = $null

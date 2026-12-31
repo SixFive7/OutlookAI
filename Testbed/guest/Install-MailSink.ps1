@@ -153,7 +153,7 @@
       * For -Execute and -Uninstall: OUTLOOK.EXE not running. Swapping the sink out from under
         a polling Outlook turns a quiet send/receive into an error nobody asked for. It is not
         killed: mailbox-safety rule 7 forbids that outright.
-      * The package STAGED at -PackagePath - by Testbed/host/Get-MailSinkMedia.ps1 on the host,
+      * The package STAGED at -PackagePath - by Testbed/host/Get-TestbedMedia.ps1 on the host,
         then Testbed/host/Copy-ToGuest.ps1. It is never downloaded here; the guest has no
         network.
       * Its SHA-256 in -ExpectedSha256. There is no default, for the reason Testbed/MEDIA.md
@@ -780,7 +780,7 @@ function Open-Log {
     Write-SinkLog (Format-Invariant 'Install-MailSink.ps1 - {0:yyyy-MM-dd HH:mm:ss} - {1} on {2} as {3}' @((Get-Date), ($given -join ' '), $env:COMPUTERNAME, $env:USERNAME))
 }
 
-# travels-alone: Testbed/host/Get-MailSinkMedia.ps1 has this one script copied to the guest on its own.
+# travels-alone: Testbed/README.md section 1 copies this one script to the guest on its own.
 # The guest guard: Test-GuestIdentity and Assert-TestbedGuestIdentity, copies of ScriptHelpers.ps1's that
 # Tools/Checks/check-powershell-51.ps1 check 4 holds identical, then what this script would have done elsewhere.
 function Test-GuestIdentity {
@@ -1581,7 +1581,7 @@ function Invoke-Execute {
 
     # -- the package and its pin ------------------------------------------------------------
     if (-not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) {
-        throw "REFUSING: no package at $PackagePath. It is STAGED MEDIA: Testbed/host/Get-MailSinkMedia.ps1 stages it on the host and prints the Copy-ToGuest.ps1 line that lands it here. It is never downloaded on the guest."
+        throw "REFUSING: no package at $PackagePath. It is STAGED MEDIA: Testbed/host/Get-TestbedMedia.ps1 fetches it on the host and Testbed/host/Copy-ToGuest.ps1 brings it here. It is never downloaded on the guest."
     }
     $actual = (Get-FileHash -LiteralPath $PackagePath -Algorithm SHA256).Hash
     $hashProblem = Get-Sha256Problem -Expected $ExpectedSha256 -Actual $actual

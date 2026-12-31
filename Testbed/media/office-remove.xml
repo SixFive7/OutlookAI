@@ -1,0 +1,6 @@
+<!-- Removes every Office from a guest, for another version to follow: Testbed/MEDIA.md. -->
+<Configuration>
+  <Remove All="TRUE" />
+  <Property Name="FORCEAPPSHUTDOWN" Value="TRUE" />
+  <Display Level="None" AcceptEULA="TRUE" />
+</Configuration>

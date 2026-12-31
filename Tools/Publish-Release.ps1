@@ -142,7 +142,7 @@
 
 .PARAMETER VstoRuntimePath
     The staged VSTO runtime redistributable. Default: .work\media\vstor_redist.exe, then
-    Redist\vstor_redist.exe - the two places Testbed/MEDIA.md names.
+    Redist\vstor_redist.exe, where it was staged until 2026-12-31 (Testbed/MEDIA.md).
 
 .PARAMETER RegisterAiPath
     The staged RegisterAI.exe (Q246). Default: .work\media\RegisterAI.exe, the place Testbed/MEDIA.md

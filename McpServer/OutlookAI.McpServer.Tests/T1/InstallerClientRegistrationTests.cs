@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 using OutlookAI.Core.AddIn;
@@ -16,7 +17,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// what OutlookAI Settings say on every install and every silent update, and to remove OutlookAI's entries
 /// before the uninstaller removes the files; the helper's step reads its arguments, writes the lines setup
 /// puts in its log, and turns what each app came to into the exit code setup logs; and the build carries RegisterAI where the helper looks for it, at
-/// the version and hash <c>Testbed/MEDIA.md</c> declares.
+/// the version and hash <c>Testbed/media/media.json</c> has.
 /// </summary>
 public sealed class InstallerClientRegistrationTests
 {
@@ -256,19 +257,19 @@ public sealed class InstallerClientRegistrationTests
         Assert.Contains("Source: \"publish\\*\"; DestDir: \"{app}\"; Excludes: \"\\McpServer\\OutlookAI.McpServer.exe\"; Flags: ignoreversion recursesubdirs createallsubdirs", InstallerScript.Text(), StringComparison.Ordinal);
     }
 
+    /// <summary>The build holds RegisterAI to the one list of install files, and the document names the version it has.</summary>
     [Fact]
     public void ThePinIsTheOneTestbedMediaDeclares()
     {
-        string script = PayloadScript();
-        string media = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Testbed", "MEDIA.md"));
-        string version = Pinned(script, "RegisterAiVersion");
-        string sha256 = Pinned(script, "RegisterAiSha256");
-        string bytes = Pinned(script, "RegisterAiBytes");
+        string testbed = Path.Combine(RepoPaths.RepoRoot(), "Testbed");
+        using JsonDocument list = JsonDocument.Parse(File.ReadAllText(Path.Combine(testbed, "media", "media.json")));
+        JsonElement item = list.RootElement.GetProperty("files").EnumerateArray().Single(f => f.GetProperty("id").GetString() == "registerai");
+        string version = item.GetProperty("version").GetString()!;
 
-        Assert.Matches("^[0-9A-F]{64}$", sha256);
-        Assert.Contains("| SHA-256 | `" + sha256 + "` |", media, StringComparison.Ordinal);
-        Assert.Contains("version **" + version + "**", media, StringComparison.Ordinal);
-        Assert.Contains("**" + long.Parse(bytes, System.Globalization.CultureInfo.InvariantCulture).ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " bytes**", media, StringComparison.Ordinal);
-        Assert.Contains("/releases/download/v" + version + "/RegisterAI.exe", Pinned(script, "RegisterAiSource"), StringComparison.Ordinal);
+        Assert.Equal("$registerAiItem.version", Pinned(PayloadScript(), "RegisterAiVersion"));
+        Assert.Equal("$registerAiItem.sha256.ToUpperInvariant()", Pinned(PayloadScript(), "RegisterAiSha256"));
+        Assert.Matches("^[0-9a-f]{64}$", item.GetProperty("sha256").GetString()!);
+        Assert.EndsWith("/releases/download/v" + version + "/RegisterAI.exe", item.GetProperty("url").GetString()!, StringComparison.Ordinal);
+        Assert.Contains("RegisterAI **" + version + "**", File.ReadAllText(Path.Combine(testbed, "MEDIA.md")), StringComparison.Ordinal);
     }
 }
