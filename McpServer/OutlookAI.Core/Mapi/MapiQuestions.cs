@@ -19,15 +19,16 @@ namespace OutlookAI.Core.Mapi
     /// It shows no window: neither MAPI_LOGON_UI nor a dialog is asked for, so MAPI fails where it would have had to ask something.
     /// </para>
     /// <para>
-    /// One thread asks what is on this PC, and each mailbox that is asked on its server has a thread of its own: one that does not answer
-    /// costs no other its answer. On each thread MAPI is switched on once and stays on until this program ends. The program with which
-    /// this was measured first switched it off after its last question, and ended there with an access violation.
+    /// One thread asks the user's own mailboxes on this PC. Each shared one has a thread of its own, because part of its answer comes from its
+    /// server, and so has each mailbox that is asked on its server: one that does not answer costs no other its answer. On each thread MAPI is switched on
+    /// once and stays on until this program ends. The program with which this was measured first switched it off after its last question,
+    /// and ended there with an access violation.
     /// </para>
     /// <para>
     /// To begin a session and open the mailboxes takes many times as long as what is asked of them, and a search asks twice. So a mailbox on
     /// this PC stays open until it was not asked anything for <see cref="KeptForMs"/>, and then goes, at the latest at the end of the next
     /// question to another: an open mailbox holds its data file, which a user can want to move. A server is let go of at once, and so is
-    /// everything after an answer that did not come.
+    /// everything the thread holds after an answer that did not come.
     /// </para>
     /// </summary>
     internal static class MapiQuestions
@@ -49,6 +50,13 @@ namespace OutlookAI.Core.Mapi
         private const uint SessionOfItsOwn = 0x2 | 0x20 | 0x8000 | Unicode;
         private const uint AsTheProfileHasIt = 0x1 | 0x80;
         private const uint OnTheServer = AsTheProfileHasIt | 0x100;
+
+        /// <summary>
+        /// The same with MAPI_BEST_ACCESS: with all that the account may do in it. The copy of a shared mailbox on this PC opens in no other
+        /// way: asked for reading alone, which is what it means to say nothing, it answers 0x80070005 (measured 2026-12-31). It is for the
+        /// opening alone. Nothing here can write (ExtendedMapi.cs), and each folder is opened for reading (<see cref="MapiRows.OpenToRead"/>).
+        /// </summary>
+        private const uint WithAllAccess = AsTheProfileHasIt | 0x10;
         private static readonly uint[] MultithreadNotifications = { 0, 1 }; // MAPIINIT_0: version, flags
 
         /// <summary>
@@ -66,14 +74,14 @@ namespace OutlookAI.Core.Mapi
         private static Opened? _opened;
 
         /// <summary>
-        /// Asks each of <paramref name="mailboxes"/>, and those on this PC in one session. The answers stand in their order. Never throws:
+        /// Asks each of <paramref name="mailboxes"/>, the user's own on this PC in one session. The answers stand in their order. Never throws:
         /// what went wrong is said by <paramref name="notRead"/>. A mailbox without the id of its top folder is not opened, and nothing is
         /// read of one that is not what was asked for (<see cref="ComMailboxToCount.OnlyTheCopyHere"/>).
         /// </summary>
         /// <param name="read">Asks one mailbox, by the id of its top folder. It lets go of all it opens itself.</param>
         internal static IReadOnlyList<T> Ask<T>(
             string profile, IReadOnlyList<ComMailboxToCount> mailboxes, bool onTheServer, int timeLimitMs,
-            Func<OutlookMapiLibrary, IMapiStore, byte[], T> read, Func<string, T> notRead)
+            Func<OutlookMapiLibrary, IMapiStore, byte[], ComMailboxToCount, T> read, Func<string, T> notRead)
             where T : class
         {
             T?[] answers = new T?[mailboxes.Count];
@@ -96,7 +104,7 @@ namespace OutlookAI.Core.Mapi
             }
 
             List<IGrouping<string, (int Place, byte[] Id, byte[] Top)>> together = asked
-                .GroupBy(a => onTheServer ? mailboxes[a.Place].StoreEntryId : string.Empty, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(a => LineOf(mailboxes[a.Place], onTheServer), StringComparer.OrdinalIgnoreCase)
                 .ToList();
             IReadOnlyList<string?> failures = Lines.AskEach(timeLimitMs, together.Select(g => g.Key).ToList(), (which, isGivenUp) =>
             {
@@ -110,10 +118,10 @@ namespace OutlookAI.Core.Mapi
                         T answer;
                         try
                         {
-                            IMapiStore store = opened.Store(id, onTheServer);
+                            IMapiStore store = opened.Store(id, HowToOpen(mailboxes[place], onTheServer));
                             answer = mailboxes[place].OnlyTheCopyHere && !(MapiRows.PropertyOf(store.GetProps, opened.Library, FileOnThisPc).Value is byte[])
                                 ? notRead("its id opened no copy on this PC")
-                                : read(opened.Library, store, top);
+                                : read(opened.Library, store, top, mailboxes[place]);
                         }
                         catch (Exception ex) when (ex is not OutOfMemoryException)
                         {
@@ -146,6 +154,17 @@ namespace OutlookAI.Core.Mapi
 
             return Enumerable.Range(0, answers.Length).Select(i => Volatile.Read(ref answers[i]) ?? notRead(because[i] ?? "no answer")).ToList();
         }
+
+        /// <summary>Which thread asks it. The copy of a shared mailbox and its server are asked by two, because a thread opens an id in one way only.</summary>
+        internal static string LineOf(ComMailboxToCount mailbox, bool onTheServer) =>
+            onTheServer ? mailbox.StoreEntryId : mailbox.IsShared ? "shared " + mailbox.StoreEntryId : string.Empty;
+
+        /// <summary>
+        /// The flags to open a mailbox with. A shared one the profile lists twice is asked for reading alone too, and so refused: with all access
+        /// its id can open the copy of its other entry, which nothing tells apart from its own. Internal for T1.
+        /// </summary>
+        internal static uint HowToOpen(ComMailboxToCount mailbox, bool onTheServer) =>
+            onTheServer ? OnTheServer : mailbox.IsShared && !mailbox.OnlyTheCopyHere ? WithAllAccess : AsTheProfileHasIt;
 
         /// <summary>Has every thread let go of what it holds, for when Outlook is gone or this program ends.</summary>
         internal static void LetGo() => Lines.AskAll(LetsGoWithinMs, LetGoOfThisThreads);
@@ -195,10 +214,9 @@ namespace OutlookAI.Core.Mapi
             internal string Profile { get; }
 
             /// <summary>The mailbox with this id, opened now when it is not open yet. A thread opens each in one way only.</summary>
-            internal IMapiStore Store(byte[] id, bool onTheServer) => _stores.Get(Hex.Upper(id), () =>
+            internal IMapiStore Store(byte[] id, uint how) => _stores.Get(Hex.Upper(id), () =>
             {
-                MapiRows.Check("OpenMsgStore", _session.OpenMsgStore(
-                    IntPtr.Zero, (uint)id.Length, id, IntPtr.Zero, onTheServer ? OnTheServer : AsTheProfileHasIt, out IMapiStore? store));
+                MapiRows.Check("OpenMsgStore", _session.OpenMsgStore(IntPtr.Zero, (uint)id.Length, id, IntPtr.Zero, how, out IMapiStore? store));
                 return store!;
             });
 

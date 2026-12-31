@@ -939,7 +939,8 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
 - **The folder "Not searchable"** is searched like any other, because a move can make Windows Search read a mail
   after all (4 of 4, 2026-12-28). What the index lacks there refuses no search; `advice` says how many.
 - **"Sync Issues" and the folders below it** are searched only with their own `folder_id`, as in Outlook's own box.
-  `OutlookComSession.LeftOutOfAWholeMailbox` alone decides it.
+  `OutlookComSession.LeftOutOfAWholeMailbox` alone decides it. The mailbox's Inbox names them by their ids, in a
+  shared mailbox too: their names differ by language, and a mailbox can have a second folder "Conflicts".
 - **Public folders**: Outlook reads them from a server, so the index lacks them. No test machine has any.
 - **What no open mailbox owns**: a Windows user has one index for all his Outlook profiles, so another profile's
   mail stands in it too (`T1/AnotherProfilesMailTests`).
@@ -961,8 +962,9 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
 - **The new-mail check stops by itself after 585 s** (`SweepWorkBudgetMs`) and hands back what it read. At 600 s
   (`SweepBudgetMs`) the Outlook helper is ended ([The COM host](Docs/com-host.md), "Supervision").
 - **Every search pays for its counts anew**, one with `folder_id` or `store_id` for those folders alone. Outlook's
-  side of all whole mailboxes is one question (`CountMailboxes`). For a search with `folder_id`, and for a mailbox
-  that question does not work for, Outlook is asked folder by folder. The first question of a new COM host takes
+  side of all whole mailboxes is one question (`CountMailboxes`), in which each shared one has a thread of its own.
+  For a search with `folder_id`, and for a mailbox that question does not work for, Outlook is asked folder by
+  folder. The first question of a new COM host takes
   0.8 to 2.2 s, because MAPI starts in it.
 
   | Outlook's numbers of all folders (measured 2026-12-29) | One question | Folder by folder |
@@ -970,6 +972,13 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
   | five data files, 55 folders | 10 to 19 ms | 554 ms |
   | two Exchange mailboxes, 77 folders | 18 to 31 ms | 705 ms |
   | the same two, with every processor at work | 172 to 238 ms | 3.9 s |
+  | a shared mailbox, 40 folders, on a quiet line (2026-12-31) | 0.9 to 1.8 s | 2.5 to 4.0 s |
+  | the same on a busy line, before it was finished | 1.9 to 5.5 s | 5.5 to 9.6 s |
+
+  The time of a shared mailbox is the wire's: about 30 questions to its server, one after the other, where Outlook
+  asks about 85. The busy line was measured on two versions before the last repair, which stopped after about 25 of
+  the 30; the finished one was measured once, on the quiet line. Outlook's copy lacked 18 of those 40 folders,
+  nearly all of them Exchange's own and none with an item in it, and Outlook asks three times for each.
 
 - **A whole search over those five data files, 160,000 mails, took 0.8 to 1.3 s**, new mail and the index
   included, and 1.1 to 1.9 s with every processor at work: a busy PC makes a search slower. The very first one on
@@ -1857,6 +1866,10 @@ of them, in this order:
   `MapiQuestions`). A mailbox that gives none is asked folder by folder (`CountFolders`). So is one the profile
   lists twice, unless its ID opened the copy on this PC: only that one has the ID of a data file
   (`PR_OST_OSTID`).
+- Of a shared mailbox the list of folders is its server's and the numbers are those of Outlook's copy, which has to
+  have the same folders: `MailboxTables.TakeWhatIsHere`, with what it does not compare. The copy opens only with
+  all the access the account has (`MAPI_BEST_ACCESS`); asked for reading alone it answers 0x80070005. Nothing can
+  be written through it, and `T1/MapiReadsOnlyTests` holds that.
 - Left out are folders for contacts, appointments, tasks, notes and journal entries, the Outbox and "Sync
   Issues". The folder "Not searchable" is set aside: `message` says how many mails there the index lacks.
 - The server's list of mailboxes is up to five minutes old. The check asks Outlook how many there are and

@@ -714,7 +714,8 @@ published under the MIT License and stay under it.
   `Testbed/host/Get-TestbedMedia.ps1 -Execute` now fetches the .NET SDK, the mail server, the VSTO runtime, RegisterAI and
   Office LTSC 2024 and 2021, checks length and hash against one list, `Testbed/media/media.json`, and makes the Office disc
   images. The build and test scripts read the same list. Windows alone is still got by hand, because Microsoft's page gives
-  an address that lasts a day; the script checks what was put there. The Office configurations are in the repository and
+  an address that lasts a day; the script checks what was put there. The image that page gives today, Windows 11 26H2, made
+  a build machine with the same scripts as the 25H2 one, nothing changed. The Office configurations are in the repository and
   hold no key: Office puts in Microsoft's public one by itself at its first start, and that is when its 30 days begin
   (measured on a clean Windows on 2026-12-31). `MEDIA.md` is a third of what it was and says what to do when Microsoft no
   longer offers a file. The build machine's steps now run straight from an empty disk to the state every test run starts
@@ -728,7 +729,8 @@ published under the MIT License and stay under it.
   between the two mailboxes, and how each is made again. The runbook says what to do when Office's licence there runs
   out: one reset is left, and after that the machine is built anew, or gets a volume key. Office comes from the disc image
   of the other test machines, without a product key. A checkpoint after a green run is also taken on a PC whose test
-  machines are on another disk than E:.
+  machines are on another disk than E:. The first build by the list, on 31 December 2026, showed that Office's
+  first-run settings there need administrator rights.
 
 - ✅ **Live tests move contacts between two mailboxes, as an AI app does.**
   On the two offline test machines a test may also make contacts in the second made-up mailbox (question
@@ -2247,19 +2249,24 @@ published under the MIT License and stay under it.
   not be read whole, and every draft of a mailbox where Outlook did not give that folder, is
   searched as Windows Search last read it. Mails in the folder "Not searchable" that Windows Search
   has not read are counted and not searched. Outlook's own folder "Sync Issues", its logs and copies
-  of conflicts, is left out of all but a search of that folder. An organization's public folders,
-  which Outlook reads from their server, are named as not searched, and a search of them alone is
-  refused. Every search asks Outlook anew: v3.1.0.325 kept what its check for new mail had read for
-  ten seconds, and a mail that came in between two searches could be missing. A search over
-  everything needs the number of mails in every folder, and gets those of all mailboxes in one
-  question. That took 18 to 31 ms for two mailboxes with 77 folders on a test machine, and 0.7
-  seconds folder by folder; with every processor at work it was 0.2 seconds against 3.9. A mailbox
-  that Outlook lists twice, as an account and as a shared mailbox, is in that question too, when
-  Outlook opened its copy on this PC. With one of those two mailboxes listed twice a check took 35
-  to 40 ms where it took 169 to 200, and with every processor at work 0.4 to 0.6 seconds where it
-  took 1.5 to 2.5. A search with `folder_id` or `store_id` counts those folders alone. Unless you
-  name a folder, new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and
-  the Outbox, so after a rule
+  of conflicts, is left out of all but a search of that folder, in a shared mailbox too. An
+  organization's public folders, which Outlook reads from their server, are named as not searched,
+  and a search of them alone is refused. Every search asks Outlook anew: v3.1.0.325 kept what its
+  check for new mail had read for ten seconds, and a mail that came in between two searches could be
+  missing. A search over everything needs the number of mails in every folder, and gets those of all
+  mailboxes in one question. That took 18 to 31 ms for two mailboxes with 77 folders on a test
+  machine, and 0.7 seconds folder by folder; with every processor at work it was 0.2 seconds against
+  3.9. A shared mailbox is in it too, with the list of its folders from its server and the numbers
+  from Outlook's copy on this PC: that took 0.9 to 1.8 seconds for one with 40 folders on a test
+  machine with a quiet line to the server, where Outlook took 2.5 to 4.0 folder by folder in the
+  same minutes. On a busy line it was 1.9 to 5.5 seconds against 5.5 to 9.6, measured on two
+  versions before the last repair, whose comparison with Outlook's copy ended early; the finished
+  version was measured once, on the quiet line. A mailbox that Outlook lists twice, as an account
+  and as a shared mailbox, is in that question too, when Outlook opened its copy on this PC. With
+  one of those two mailboxes listed twice a check took 35 to 40 ms where it took 169 to 200, and
+  with every processor at work 0.4 to 0.6 seconds where it took 1.5 to 2.5. A search with
+  `folder_id` or `store_id` counts those folders alone. Unless you name a folder, new mail is read
+  from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so after a rule
   files mail elsewhere a search can take some 20 seconds, the time Windows Search needs for it. The
   fields that said an answer was incomplete are gone, because no such answer is given any more:
   `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`,
@@ -2767,6 +2774,12 @@ published under the MIT License and stay under it.
   network clears the backoff and checks shortly after, and "Check for updates" always runs straight
   away.
 
+- ✅ **A new test machine no longer defragments its disk every week.**
+  The disk of a test machine is a file on the PC, and that file grows by every block Windows moves inside it. On
+  31 December 2026 one new machine that did nothing and had no network grew by 10 GB in two and a half minutes, and Windows'
+  own log named the weekly defragmentation. The script of the first logon now switches that task off, beside sleep and
+  hibernation, and writes in its log how it reads back.
+
 - 📝 **One list builds both offline Outlook test machines, from an empty disk to what the tests use.**
   `Testbed/README.md` section 1 was a table of steps grown over three months, half of it measurements,
   and it ended before the state the live tests start from: the store that no test writes in, the
@@ -2782,7 +2795,8 @@ published under the MIT License and stay under it.
   `host/Restart-Guest.ps1 -Refreeze` no longer leaves the clock an hour behind when the PC is in winter
   time and the machine in summer time: building a machine from the list on 31 December showed it. That
   build stopped at Outlook's second start too, on Office's "Check out our new look" dialog, which
-  `guest/Set-OfficeFirstRunSuppressed.ps1` now keeps away.
+  `guest/Set-OfficeFirstRunSuppressed.ps1` now keeps away. The line that makes the machine names the
+  folder it goes in: without it the script refuses on a PC that has no test machine yet.
 
 - 📝 **The pictures in the README show the AI pane as it is now.**
   They were from March, before the pane had a Stop button, a running time and "Select the best

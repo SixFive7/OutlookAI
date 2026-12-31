@@ -223,11 +223,11 @@ namespace OutlookAI.Core.Com
                     {
                         store = OpenStore(storeEntryId, storePosition);
                         start = ((dynamic)store!).GetRootFolder();
-                        // Counting makes no folder, in a shared mailbox least of all. Where the store does not show which folder is its
-                        // Outbox or "Sync Issues", every folder is counted.
-                        ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, storeEntryId, provenOnly: true);
-                        syncIssues = LeftOutOfAWholeMailbox(special);
-                        SpecialFolderGuards.ResolveEntryId(special, SpecialFolders.OlFolderOutbox, out outbox);
+                        // Counting makes no folder, in a shared mailbox least of all. So the Outbox is looked for only where the store
+                        // shows that it is there: elsewhere it is counted like any folder.
+                        syncIssues = LeftOutOfAWholeMailbox(store, _namespace!, storeEntryId);
+                        SpecialFolderGuards.ResolveEntryId(
+                            new ComSpecialFolderStore(store, _namespace!, storeEntryId, provenOnly: true), SpecialFolders.OlFolderOutbox, out outbox);
                     }
                     else
                     {
@@ -295,13 +295,13 @@ namespace OutlookAI.Core.Com
                 return null;
             }
 
-            List<string> syncIssues = table.Folders.Where(f => f.EntryId != null && table.SyncIssues.Contains(f.EntryId, StringComparer.OrdinalIgnoreCase)).Select(f => f.Path).ToList();
+            List<string> syncIssues = table.Folders.Where(f => f.EntryId != null && table.SyncIssues.Contains(f.EntryId, OutlookIds.OneFolder)).Select(f => f.Path).ToList();
             bool IsSyncIssues(string path) => syncIssues.Any(top =>
                 path.StartsWith(top, StringComparison.Ordinal) && (path.Length == top.Length || path[top.Length] == '/'));
             return new ComFolderCounts(
                 table.Folders.Select(f => new ComFolderCount(
                     f.Path, f.Name, f.EntryId, f.Items, f.IsMailFolder, IsSyncIssues(f.Path),
-                    f.EntryId != null && string.Equals(f.EntryId, table.Outbox, StringComparison.OrdinalIgnoreCase))).ToList(),
+                    f.EntryId != null && OutlookIds.OneFolder.Equals(f.EntryId, table.Outbox))).ToList(),
                 allRead: true);
         }
 
@@ -310,8 +310,14 @@ namespace OutlookAI.Core.Com
         /// of conflicts, which Outlook's own box finds only when it is asked in that folder (measured 2026-12-28). This is the one
         /// place where that is decided. The query, the check of new mail, the count and the pairing
         /// go by what is marked here (<see cref="ComFolderCount.IsSyncIssues"/>), so with an empty list they take it in like any folder.
+        /// <para>
+        /// The Inbox names them, and every Exchange mailbox has one, so asking for it makes nothing. It is not first looked for in
+        /// what the mailbox says of its own folders: on a PC with two shared mailboxes neither said a thing, and a copy the index
+        /// lacked in "Conflicts" stopped every search over them (2026-12-31).
+        /// </para>
         /// </summary>
-        private static IReadOnlyCollection<string> LeftOutOfAWholeMailbox(ISpecialFolderStore store) => SpecialFolders.SyncIssuesEntryIds(store);
+        internal static IReadOnlyCollection<string> LeftOutOfAWholeMailbox(object store, object session, string storeEntryId) =>
+            SpecialFolders.SyncIssuesEntryIds(new ComSpecialFolderStore(store, session, storeEntryId));
 
         /// <summary>
         /// STA-side: the count from a folder that is open, itself included when <paramref name="ownEntryId"/> names it and
@@ -384,13 +390,13 @@ namespace OutlookAI.Core.Com
                     _inSyncIssues = null;
                 }
 
-                if (_inSyncIssues == null && entryId != null && _syncIssues.Contains(entryId, StringComparer.OrdinalIgnoreCase))
+                if (_inSyncIssues == null && entryId != null && _syncIssues.Contains(entryId, OutlookIds.OneFolder))
                 {
                     _inSyncIssues = folder.Names.Count;
                 }
 
                 bool isSyncIssues = _inSyncIssues != null;
-                bool isOutbox = entryId != null && string.Equals(entryId, _outboxEntryId, StringComparison.OrdinalIgnoreCase);
+                bool isOutbox = entryId != null && OutlookIds.OneFolder.Equals(entryId, _outboxEntryId);
                 _counts.Add(new ComFolderCount(folder.Path, facts.Name, entryId, facts.Items, facts.IsMailFolder, isSyncIssues, isOutbox));
                 _mailFound = _untilMail && !isSyncIssues && !isOutbox && HoldsMail(folder.Folder, facts);
             }

@@ -17,7 +17,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 internal static class TestFolders
 {
     private static readonly ConcurrentDictionary<string, (string Store, string[] Names)> Known =
-        new(StringComparer.OrdinalIgnoreCase);
+        new(OutlookIds.OneFolder);
 
     /// <summary>The 16-byte provider UID of a store name.</summary>
     internal static byte[] Uid(string store)
@@ -49,6 +49,19 @@ internal static class TestFolders
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes("folder:" + store + "|" + path));
         uint nid = ((BitConverter.ToUInt32(hash, 0) & 0x00FFFFE0u) | 0x02u) | 0x00010000u;
         string entryId = EntryId(store, nid);
+        Known[entryId] = (store, path.Split('/'));
+        return entryId;
+    }
+
+    /// <summary>
+    /// The entry id (hex) of a folder of a shared mailbox, in the layout of Exchange and in the form that lasts, or in the one in which Outlook
+    /// gives it as a rule (<see cref="OutlookIds.LastingFolderId"/>).
+    /// </summary>
+    internal static string SharedFolderEntryId(string store, string path, bool asOutlookGivesIt)
+    {
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes("folder:" + store + "|" + path));
+        string entryId = "00000000" + Convert.ToHexString(Uid(store)) + (asOutlookGivesIt ? "0180" : "0100") + Convert.ToHexString(hash.Take(22).ToArray())
+            + (asOutlookGivesIt ? "0200" : "0000");
         Known[entryId] = (store, path.Split('/'));
         return entryId;
     }

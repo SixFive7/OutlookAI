@@ -15,7 +15,7 @@ namespace OutlookAI.Core.Mapi
     // are declared by hand from Microsoft's headers (github.com/microsoft/MAPIStubLibrary): EVERY method in the header's order up to
     // the last one called, because the CLR numbers the slots by that order and one left out sends each later call to another method.
     // Behind each stands its slot; 0 to 2 are IUnknown's. A method without parameters is one nothing calls, SetProps and
-    // SaveChanges among them, so nothing here can write.
+    // SaveChanges among them, so nothing here can write, however a mailbox was opened (T1/MapiReadsOnlyTests).
     //
     // Never call GetProps without a list of properties on a store that Outlook itself handed over: it ended Outlook both times it was
     // tried (0xC0000005 in OUTLOOK.EXE, 2026-12-28).
@@ -262,6 +262,19 @@ namespace OutlookAI.Core.Mapi
         private static extern IntPtr GetProcAddress(IntPtr library, string name);
     }
 
+    /// <summary>From where a folder of a mailbox is read, as the flag of OpenEntry that says so: none, MAPI_NO_CACHE and MAPI_CACHE_ONLY (MAPIDefS.h).</summary>
+    internal enum ReadFrom : uint
+    {
+        /// <summary>From where its mailbox was opened. A copy of a shared mailbox asks the server for a folder it does not hold.</summary>
+        WhereTheMailboxIs = 0,
+
+        /// <summary>From its server, past the copy on this PC.</summary>
+        TheServer = 0x200,
+
+        /// <summary>From the copy on this PC alone.</summary>
+        TheCopyHere = 0x4000,
+    }
+
     /// <summary>The rows of a MAPI table and the properties of a MAPI object as plain values.</summary>
     internal static class MapiRows
     {
@@ -270,6 +283,22 @@ namespace OutlookAI.Core.Mapi
 
         /// <summary>GetProps of a store or a folder: a list of properties is what it takes, never none.</summary>
         internal delegate int GetPropsCall(uint[] tags, uint flags, out uint count, out IntPtr values);
+
+        /// <summary>
+        /// The folder with this id, for reading: that neither MAPI_MODIFY nor MAPI_BEST_ACCESS stands in <see cref="ReadFrom"/> is what says so. The one
+        /// place where anything in a mailbox is opened. Null for a folder that Outlook's copy does not hold, when it is asked of the copy.
+        /// </summary>
+        internal static IMapiFolder? OpenToRead(IMapiStore store, byte[] id, ReadFrom from = ReadFrom.WhereTheMailboxIs)
+        {
+            int result = store.OpenEntry((uint)id.Length, id, IntPtr.Zero, (uint)from, out _, out object? folder);
+            if (from == ReadFrom.TheCopyHere && result == SpecialFolders.MapiENotFound)
+            {
+                return null;
+            }
+
+            Check("OpenEntry", result);
+            return (IMapiFolder)folder!;
+        }
 
         /// <summary>The values of these properties, in their order; null for one the object does not have.</summary>
         internal static object?[] PropertiesOf(GetPropsCall ask, OutlookMapiLibrary mapi, params uint[] tags)

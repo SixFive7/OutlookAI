@@ -213,8 +213,9 @@ namespace OutlookAI.Core.Com
     public sealed class ComMailboxToCount
     {
         /// <summary>Creates a question.</summary>
-        public ComMailboxToCount(string storeEntryId, string? topFolderEntryId, bool onlyTheCopyHere = false)
+        public ComMailboxToCount(string storeEntryId, string? topFolderEntryId, bool onlyTheCopyHere = false, bool isShared = false)
         {
+            IsShared = isShared;
             StoreEntryId = storeEntryId;
             TopFolderEntryId = topFolderEntryId;
             OnlyTheCopyHere = onlyTheCopyHere;
@@ -231,6 +232,9 @@ namespace OutlookAI.Core.Com
         /// have it, and the other one reads from the server.
         /// </summary>
         public bool OnlyTheCopyHere { get; }
+
+        /// <summary>Whether it is somebody else's mailbox (<see cref="StoreTypes.DelegateMailbox"/>), which opens in another way than one's own.</summary>
+        public bool IsShared { get; }
     }
 
     /// <summary>What the server holds in each folder of a mailbox (COM-free data).</summary>

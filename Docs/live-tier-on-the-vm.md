@@ -7483,7 +7483,7 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
    refuse without it either: OutlookAI's "All" for accounts that are added later (`SyncWindowSetting` 0) stands in the
    user's settings, and the account of the second profile got it (read 2026-12-30). The settings are `machineProfile`
    `ExchangeGuest`: every write is refused in both mailboxes, and both are counted before and after.
-   The run takes the seven `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
+   The run takes every `Requires=DelegateStore` test, one of which drives the MCP server, and the measurement: a new
    mail, a reply and a forward there, HTML and plain text, each window closed unsaved within seconds - Outlook saves an
    open one by itself after three minutes. Its control is a new mail of the real mailbox's account, which must hold that account's own default.
    The VM rests on the second profile, so that the same run can be repeated after a change.
@@ -7543,6 +7543,40 @@ of the shared mailbox waits two minutes for it, once in a run (`T2/LiveSharedMai
 one of the two answers: all of it, or held back with the server's own number.
 `T2/LiveStaleIndexRowTests.DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName` proves nothing where the nested
 folder is away, and says so.
+
+**What counting that mailbox costs, and why (2026-12-31).** On a PC with two shared mailboxes a check of all mailboxes took
+16 to 20 s, nearly all of it for those two, because `CountMailboxes` got no table of them (0x80070005) and Outlook was
+asked folder by folder. Measured here, on the second profile, in read-only runs up to
+`20261231-185226-exchange-ae565c56d35f`, which passed with all 13 tests:
+
+- The copy refuses only who asks for reading alone. With `MAPI_BEST_ACCESS` it opens in 5 to 25 ms.
+- It does not hold every folder: 22 or 23 of the 40, among them all that had an item in them. `OpenEntry` with
+  `MAPI_CACHE_ONLY` says so at once (0x8004010F for one it does not hold), and `MAPI_NO_CACHE` opens the server's folder
+  through the same store.
+- For each folder it does not hold, Outlook and the copy's own tables ask the server three times, 35 to 45 ms each on a quiet
+  line, and they do it again at every question. That is the time: no processor is at work in it.
+- The way taken: the server's list in one table (5 questions with the Inbox, 0.3 s), the numbers from the copy (0 ms a folder),
+  and the copy's own tables of the top and of each folder for mail it holds, to see that it has the same folders (about 23
+  questions). Each of Outlook's 37 folders had the same number in every comparison.
+- **On a quiet line** the finished version was measured, once, in the run named above: 0.9 to 1.8 s, where Outlook took 2.5 to
+  4.0 s folder by folder in the same minutes, and 1.2 s against 2.5 to 2.6 with every processor at work. A check of both
+  mailboxes took 1.0 to 1.9 s there and a search over both 1.4 to 1.6 s.
+- **On a busy line** only the two versions before the last repair were measured, which ended in the comparison, after about 25 of
+  the 30 questions, and then had Outlook counted folder by folder. Beside each other: 4.6, 5.5 and 2.7 s against 7.5, 9.6 and
+  8.0 (`20261231-182220-exchange-75158d43ad73`), and 2.7, 1.9 and 2.8 s against 5.5, 5.6 and 5.8
+  (`20261231-183946-exchange-b743cde0fb3a`). The finished version asks some five questions more.
+- **Before all this**, on a line that was busier still (Outlook's own count took 5.7 to 15 s), a check of both mailboxes took 8.0
+  to 9.9 s after the first one and a search over both 8.5 to 12 s. That is not to be held against the quiet line's figures.
+- A folder of the copy has to be opened by the id its parent's table gives. Opened by the id that lasts, which is Outlook's, it
+  has the right number of items and a table without a row in it, also where folders stand in it.
+- Not taken: the copy's own tables for everything (2 to 5.6 s); asking Outlook how many folders stand in each
+  (`Folders.Count`, 2.6 to 6.5 s, because it makes the same tables anew each time); each folder by its id (57 to 72 ms a
+  folder); the server's numbers alone, which miss a mail filed on this PC a moment ago. The copy does not keep the number of
+  folders in a folder up to date (`PR_FOLDER_CHILD_COUNT`), so that says nothing.
+
+Not measured: how soon a folder made in a shared mailbox on this PC is on the server, because no test writes in this profile,
+which is why the copy's folders are compared with the server's at every count; and whether two shared mailboxes are read side by
+side, because there is one here. Two sessions on this one waited for each other.
 
 **The top folder of a mailbox Outlook does not cache** (section 4.9's open question) is read between 2 and 3, by hand
 under a lease (`host/Set-TestbedLease.ps1`), on the second profile: Outlook closed by `host/Restart-Guest.ps1 -Execute`,

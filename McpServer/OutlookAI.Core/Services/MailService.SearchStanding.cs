@@ -5,6 +5,7 @@ using System.Linq;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
@@ -18,7 +19,7 @@ namespace OutlookAI.Core.Services
         private readonly MailsReadAgain _readAgain = new MailsReadAgain();
 
         /// <summary>The folders, by Outlook's id, of which a search refused for new mail that the index lacks (<see cref="RefuseWhatIsInDoubt"/>), and since when.</summary>
-        private readonly ConcurrentDictionary<string, DateTime> _lackedNewMail = new ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, DateTime> _lackedNewMail = new ConcurrentDictionary<string, DateTime>(OutlookIds.OneFolder);
 
         /// <summary>
         /// The most mails one search looks at one by one while somebody waits for it: some 1 to 4 seconds (0.1 to 0.4 ms a mail, measured
@@ -125,7 +126,7 @@ namespace OutlookAI.Core.Services
                 };
             }
 
-            bool mailToSend = verdict == SearchVerdict.UnreadableMails && MayHoldMailToSend(worst!.Folder);
+            bool mailToSend = verdict == SearchVerdict.UnreadableMails && MayHoldMailToSend(worst!.Folder, worst.Found!.Missing);
             return new MailboxStanding(compared, verdict, worst?.Folder, worst?.Found, SearchRemedies.For(verdict, null, windows, mailToSend))
             {
                 LeftoverUrls = leftovers,
@@ -141,12 +142,17 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Whether these mails stand in the Outbox or in Drafts, as far as Outlook tells: no repair moves one of those, and none
-        /// is offered.
+        /// is offered. Of the folders the index files as one only theirs are asked about: in somebody else's mailbox that takes
+        /// Outlook 0.8 to 2.6 s each (measured 2026-12-31).
         /// </summary>
-        private bool MayHoldMailToSend(FolderVerdict folder)
+        private bool MayHoldMailToSend(FolderVerdict folder, IReadOnlyList<MissingMailView> mails)
         {
-            return folder.FolderEntryIds.Any(id => _gateway.Run(s => s.TryDescribeFolder(id, out _))?.HoldsMailToSend != false);
+            List<string> theirs = folder.FolderEntryIds.Where(id => mails.Any(m => string.Equals(m.FolderId, FolderIdOf(id), StringComparison.OrdinalIgnoreCase))).ToList();
+            return (theirs.Count > 0 ? theirs : folder.FolderEntryIds).Any(id => _gateway.Run(s => s.TryDescribeFolder(id, out _))?.HoldsMailToSend != false);
         }
+
+        /// <summary>A folder's id as a refusal gives it, the same one whichever way its entry id was read.</summary>
+        private static string FolderIdOf(string entryId) => OutlookIds.FolderIdFromEntryId(OutlookIds.LastingFolderId(entryId)) ?? entryId;
 
         /// <summary>
         /// One folder. The entries of mail that is gone, once found, are subtracted from the index's number from then on. The
@@ -192,6 +198,9 @@ namespace OutlookAI.Core.Services
 
             string key = LookKeyOf(mailbox, folder);
             FolderLook? look = _looks.Find(key, now);
+            HashSet<string> leftOut = new HashSet<string>(
+                folder.FolderEntryIds.Where(id => folder.MailboxOf(id).LeavesOutFolder(id)).Select(FolderIdOf),
+                StringComparer.OrdinalIgnoreCase);
             long found = FoundWithout(look, mailbox, folder);
             bool takesIn = windows == WindowsSearchCondition.Working || windows == WindowsSearchCondition.Done;
             long mails = Math.Max(folder.InOutlook.Value, folder.Held);
@@ -216,14 +225,16 @@ namespace OutlookAI.Core.Services
             // How long both have been what they are, whatever Windows Search does: then the mails that are missing are the same ones.
             TimeSpan sameFor = _differences.StoodFor("same\0" + key, folder.InOutlook.Value, found, windowsIdle: true, now);
 
-            // A mail the check of new mail read itself is found whatever the index holds.
-            List<MissingMailView> MissingIn(FolderLook taken) =>
-                taken.Found.Missing.Where(m => scope.NewMail == null || !scope.NewMail.HasRead(m.EntryId)).ToList();
+            // A mail the check of new mail read itself is found whatever the index holds, and one a search of the mailbox leaves out is
+            // not missed, though the index files its folder as one with a folder of the user's.
+            IEnumerable<MissingMailView> NotRead(FolderLook taken) =>
+                taken.Found.Missing.Where(m => scope.NewMail == null || !scope.NewMail.HasRead(m.EntryId));
+            List<MissingMailView> MissingIn(FolderLook taken) => NotRead(taken).Where(m => !leftOut.Contains(m.FolderId!)).ToList();
 
             // Mail comes into a large folder all the time, so a look at it is good for as long as it explains the numbers.
             bool explained = look != null && (small
                 ? look.IsOf(folder.InOutlook.Value, folder.Held)
-                : folder.InOutlook.Value - found == MissingIn(look).Count);
+                : folder.InOutlook.Value - found == NotRead(look).Count());
 
             // The two numbers as they were counted can be equal while a mail is missing beside an entry of one that is gone, and
             // their clock does not run then: so the numbers without those entries have one of their own.
@@ -246,6 +257,9 @@ namespace OutlookAI.Core.Services
             DateTime? lackedSince = folder.FolderEntryIds.Select(id => _lackedNewMail.TryGetValue(id, out DateTime since) ? since : (DateTime?)null).Max();
             bool looksAnyway = verdict <= SearchVerdict.Behind && takesIn && scope.Looks == MailByMail.Whole && lackedSince != null;
             TimeSpan apart = looksAnyway ? now - lackedSince!.Value : idle ? numbers : sameFor;
+
+            // Whether only what a search leaves out is missing, no number tells, and time does not either.
+            looksAnyway |= verdict == SearchVerdict.Behind && takesIn && leftOut.Count > 0 && (small || explained);
             if (verdict != SearchVerdict.MoreInIndex && verdict != SearchVerdict.UnreadableMails && !overdue && !looksAnyway)
             {
                 bool heldWhole = folder.Held - (look?.Leftovers.Count ?? 0) == folder.InOutlook.Value;

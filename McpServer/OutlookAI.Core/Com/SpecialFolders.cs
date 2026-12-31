@@ -620,12 +620,16 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The entry id of the folder in which Outlook keeps its sync logs and conflict copies, "Sync Issues" - or, only where the
-        /// store does not say which one that is, of the three that stand below it. Empty when it has none or does not say. They are
-        /// read off the Inbox, on an Exchange store too: Outlook makes these folders itself, once it has something to put in them,
-        /// so asking for one by its kind can make it, in a shared mailbox for everyone who uses it.
+        /// The entry ids of the folder in which Outlook keeps its sync logs and conflict copies, "Sync Issues", and of the three that
+        /// stand below it, for a mailbox that names one of those and not the first, or one that stands elsewhere. Empty when it has none
+        /// or does not say. They are read off the Inbox, on an Exchange store too: Outlook makes these folders itself, once it has
+        /// something to put in them, so asking for one by its kind can make it, in a shared mailbox for everyone who uses it.
         /// </summary>
-        public static IReadOnlyCollection<string> SyncIssuesEntryIds(ISpecialFolderStore store)
+        /// <param name="store">The mailbox.</param>
+        /// <param name="isExchange">
+        /// Whether it is one on an Exchange server though the store does not call itself one. Such a mailbox has an Inbox, whether it says so or not.
+        /// </param>
+        public static IReadOnlyCollection<string> SyncIssuesEntryIds(ISpecialFolderStore store, bool isExchange = false)
         {
             if (store == null)
             {
@@ -634,7 +638,7 @@ namespace OutlookAI.Core.Com
 
             List<string> found = new List<string>();
             object? inbox;
-            OutlookComSession.DefaultFolderResolution opened = IsExchangeStore(store.ExchangeStoreType)
+            OutlookComSession.DefaultFolderResolution opened = isExchange || IsExchangeStore(store.ExchangeStoreType)
                 ? CallDefaultFolder(store, OlFolderInbox, out inbox)
                 : ResolveByValidMask(store, OlFolderInbox, FolderIpmInboxValid, out inbox);
             if (opened != OutlookComSession.DefaultFolderResolution.Resolved)
@@ -665,10 +669,6 @@ namespace OutlookAI.Core.Com
                     if (!string.IsNullOrEmpty(entryId))
                     {
                         found.Add(entryId!);
-                        if (kind == OlFolderSyncIssues)
-                        {
-                            break;
-                        }
                     }
                 }
             }

@@ -100,7 +100,7 @@ public sealed class LiveDelegateFolderScopeTests
             {
                 ComStoreDetail store = Assert.Single(outlook.Run(s => s.GetStoreDetails()), s => string.Equals(s.DisplayName, delegateStore, StringComparison.OrdinalIgnoreCase));
                 table = MailboxTables.Read(
-                    outlook.Run(s => s.GetProfileName()), new[] { new ComMailboxToCount(store.StoreId, store.RootFolderEntryId) }, onTheServer: false, MapiQuestions.TimeLimitMs)[0];
+                    outlook.Run(s => s.GetProfileName()), new[] { new ComMailboxToCount(store.StoreId, store.RootFolderEntryId, isShared: true) }, onTheServer: false, MapiQuestions.TimeLimitMs)[0];
             });
             _output.WriteLine($"{tree.Length} folders in Outlook's tree, {tree.Count(p => p.Contains('/'))} of them inside another; {listed.Length} in the list; "
                 + (table.NotReadBecause == null
@@ -110,7 +110,11 @@ public sealed class LiveDelegateFolderScopeTests
             Assert.Equal(tree, listed);
             if (table.NotReadBecause == null)
             {
-                Assert.Equal(tree, InOrder(table.Folders.Select(f => f.Path)));
+                // Outlook does not list every folder below "Sync Issues", which a search leaves out: three were in the table alone (2026-12-31).
+                ComFolderCounts counted = OutlookComSession.CountsOf(table, MailService.FolderWalkAbsoluteCap)!;
+                string[] inTheTable = InOrder(counted.Folders.Select(f => f.Path));
+                Assert.Empty(tree.Except(inTheTable, StringComparer.OrdinalIgnoreCase));
+                Assert.Empty(InOrder(counted.Folders.Where(f => !f.IsSyncIssues).Select(f => f.Path)).Except(tree, StringComparer.OrdinalIgnoreCase));
             }
         }
 
