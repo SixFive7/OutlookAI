@@ -33,17 +33,25 @@ public sealed class LiveDefaultFoldersTests
     [Fact]
     [Trait("Requires", "OutlookInstance")]
     [Trait("Writes", "Nothing")]
-    public void AMailboxNamesItsDefaultFolders_AsOutlookDoes_WithTheSameNumberOfItems()
+    public void AMailboxNamesItsDefaultFolders_AsOutlookDoes_WithTheSameNumberOfItems() => CompareFolders(_ => true);
+
+    [Fact]
+    [Trait("Requires", "OutlookInstance")]
+    [Trait("Requires", "DelegateStore")]
+    [Trait("Writes", "Nothing")]
+    public void ASharedMailboxNamesItsDefaultFolders_AsOutlookDoes_WithTheSameNumberOfItems() => CompareFolders(IsShared);
+
+    private void CompareFolders(Func<ComStoreDetail, bool> which)
     {
         int[] kinds = OutlookComSession.DefaultSweepFolders.Select(f => f.FolderId).ToArray();
         string profile = Session.GetProfileName();
         List<string> wrong = new();
         int compared = 0;
-        foreach ((string mailbox, ComStoreDetail store) in Mailboxes())
+        foreach ((string mailbox, ComStoreDetail store) in Mailboxes(which))
         {
             Stopwatch clock = Stopwatch.StartNew();
             IReadOnlyDictionary<int, DefaultFolder> own = DefaultFolders.Read(
-                profile, new[] { new ComMailboxToCount(store.StoreId, store.RootFolderEntryId) }, kinds, MapiQuestions.TimeLimitMs)[0];
+                profile, new[] { new ComMailboxToCount(store.StoreId, store.RootFolderEntryId, isShared: IsShared(store)) }, kinds, MapiQuestions.TimeLimitMs)[0];
             long ms = clock.ElapsedMilliseconds;
             IReadOnlyDictionary<int, (string Id, string Name)> outlooks = LiveOutlookTestMailer.DefaultFoldersOf(store.StoreId, kinds);
             foreach (int kind in own.Keys)
@@ -55,7 +63,7 @@ public sealed class LiveDefaultFoldersTests
                 }
 
                 compared++;
-                if (!string.Equals(own[kind].EntryId, known.Id, StringComparison.OrdinalIgnoreCase) || own[kind].Name != known.Name)
+                if (!OutlookIds.OneFolder.Equals(own[kind].EntryId, known.Id) || own[kind].Name != known.Name)
                 {
                     wrong.Add($"{mailbox}: folder {kind} is another one than Outlook's, or has another name");
                 }
@@ -79,12 +87,20 @@ public sealed class LiveDefaultFoldersTests
     [Fact]
     [Trait("Requires", "OutlookInstance")]
     [Trait("Writes", "Nothing")]
-    public void TheCheckOfNewMail_FindsWhatOutlookFindsFolderByFolder()
+    public void TheCheckOfNewMail_FindsWhatOutlookFindsFolderByFolder() => CompareNewMail(_ => true);
+
+    [Fact]
+    [Trait("Requires", "OutlookInstance")]
+    [Trait("Requires", "DelegateStore")]
+    [Trait("Writes", "Nothing")]
+    public void TheCheckOfNewMail_FindsWhatOutlookFindsFolderByFolder_InASharedMailbox() => CompareNewMail(IsShared);
+
+    private void CompareNewMail(Func<ComStoreDetail, bool> which)
     {
         int[] kinds = OutlookComSession.DefaultSweepFolders.Select(f => f.FolderId).ToArray();
         List<string> wrong = new();
         int mails = 0;
-        foreach ((string mailbox, ComStoreDetail store) in Mailboxes())
+        foreach ((string mailbox, ComStoreDetail store) in Mailboxes(which))
         {
             string[] folders = LiveOutlookTestMailer.DefaultFoldersOf(store.StoreId, kinds).Values.Select(f => f.Id).ToArray();
             foreach (TimeSpan window in Windows)
@@ -94,10 +110,12 @@ public sealed class LiveDefaultFoldersTests
                     since, MostMailsPerFolder, includeBodies: false, onlyStore: null, includeSubfolders: false, folderEntryId: folder).Items.Select(m => m.EntryId).ToArray();
                 Dictionary<string, string[]> before = folders.ToDictionary(f => f, One, StringComparer.OrdinalIgnoreCase);
                 Stopwatch clock = Stopwatch.StartNew();
-                ComSweepResult whole = Session.SweepFoldersNewerThan(since, MostMailsPerFolder, includeBodies: false, onlyStore: new SweptStore(store.StoreId));
+                ComSweepResult whole = Session.SweepFoldersNewerThan(
+                    since, MostMailsPerFolder, includeBodies: false, onlyStore: new SweptStore(store.StoreId),
+                    perStoreSinceUtc: new Dictionary<string, DateTime> { [store.StoreId] = since }); // as the index holds it: a shared one is kept here then
                 long ms = clock.ElapsedMilliseconds;
                 Assert.Equal(folders.Length, whole.FoldersSwept);
-                ILookup<string, string> found = whole.Items.ToLookup(m => m.FolderEntryId!, m => m.EntryId, StringComparer.OrdinalIgnoreCase);
+                ILookup<string, string> found = whole.Items.ToLookup(m => m.FolderEntryId!, m => m.EntryId, OutlookIds.OneFolder);
                 foreach (string folder in folders)
                 {
                     // A folder in which something came in, or out, between the two answers of Outlook proves nothing.
@@ -116,12 +134,15 @@ public sealed class LiveDefaultFoldersTests
         Assert.True(mails > 0, "no mail was found, which shows too little");
     }
 
+    private static bool IsShared(ComStoreDetail store) => store.ExchangeStoreType == StoreTypes.DelegateMailbox;
+
     /// <summary>The mailboxes that open and stand in the profile once, as the check asks them itself.</summary>
-    private IEnumerable<(string Name, ComStoreDetail Store)> Mailboxes()
+    private IEnumerable<(string Name, ComStoreDetail Store)> Mailboxes(Func<ComStoreDetail, bool> which)
     {
         IReadOnlyList<ComStoreDetail> all = Session.GetStoreDetails();
         int[] twins = StoreTwins.KeptEntryOf(all);
         return all.Where((s, i) => s.OpenFailure == null && twins[i] < 0 && !twins.Contains(i))
-            .Select((s, i) => ($"mailbox {i + 1} (Exchange type {s.ExchangeStoreType}, kept here {s.IsCachedExchange})", s));
+            .Select((s, i) => (Name: $"mailbox {i + 1} (Exchange type {s.ExchangeStoreType}, kept here {s.IsCachedExchange})", Store: s))
+            .Where(m => which(m.Store));
     }
 }

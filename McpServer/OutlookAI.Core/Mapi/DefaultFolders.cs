@@ -17,7 +17,7 @@ namespace OutlookAI.Core.Mapi
             Items = items;
         }
 
-        /// <summary>The folder's id as Outlook gives it.</summary>
+        /// <summary>An id by which Outlook opens the folder.</summary>
         internal string EntryId { get; }
 
         /// <summary>The folder's name.</summary>
@@ -46,7 +46,7 @@ namespace OutlookAI.Core.Mapi
         internal static IReadOnlyList<IReadOnlyDictionary<int, DefaultFolder>> Read(
             string profile, IReadOnlyList<ComMailboxToCount> mailboxes, IReadOnlyList<int> folders, int timeLimitMs)
         {
-            return MapiQuestions.Ask(profile, mailboxes, onTheServer: false, timeLimitMs, (mapi, store, top) => FoldersOf(mapi, store, top, folders), _ => None);
+            return MapiQuestions.Ask(profile, mailboxes, onTheServer: false, timeLimitMs, (mapi, store, top, _) => FoldersOf(mapi, store, top, folders), _ => None);
         }
 
         private static IReadOnlyDictionary<int, DefaultFolder> FoldersOf(OutlookMapiLibrary mapi, IMapiStore store, byte[] top, IReadOnlyList<int> folders)

@@ -1062,6 +1062,45 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Equal(0, world.Times("mails"));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void ACopyTheIndexLacks_IsNotMissed_ThoughAFolderOfTheUsersIsFiledAsOneWithItsFolder(int mails)
+    {
+        // Measured on 2026-12-31 on a PC with two shared mailboxes: 57 in Outlook and 56 in the index held back every search over all mailboxes.
+        SearchWorld world = new();
+        Mailbox account = world.Account("alice@example.com", "AA10", "1a2b");
+        account.Holding(world, "Inbox", 3);
+        Mailbox sales = world.Shared("Sales", "AA20", account);
+        world.PutIndexed(sales.Holding(world, "Inbox", 3), "invoice one", Noon.AddDays(-2));
+        Folder own = sales.Holding(world, "Projects/Conflicten", mails);
+        Folder copies = sales.Holding(world, "Synchronisatieproblemen/Conflicten", 2, isSyncIssues: true);
+        world.Put(copies, "invoice one, the copy the index lacks", Noon.AddDays(-9));
+        copies.HoldsMailToSend = null; // no word on this one: nobody needs it
+        using MailService service = world.Service();
+
+        // At once: how long the numbers have stood apart says nothing of whose mail is missing. With nothing in the user's folder no list is read either.
+        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(Request())));
+        Assert.Equal(mails > 0, world.Times("mails") > 0);
+        world.Now += TimeSpan.FromMinutes(10);
+        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(Request(storeId: sales.Id))));
+        MailboxCheckView numbers = service.CheckSearch().Mailboxes!.Single(m => m.StoreId == sales.Id); // outlook_health reads no list
+        Assert.Equal(mails > 0 ? 1 : null, numbers.Missing);
+
+        // A mail of the user's own beside it is missed, and it alone.
+        Mail lacking = world.Put(own, "a mail the index lacks", Noon.AddDays(-9));
+        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        world.Now += TimeSpan.FromMinutes(10);
+        _ = Refused(service);
+        world.Now += TimeSpan.FromMinutes(10);
+        SearchRefusal refusal = Refused(service).Refusal;
+        Assert.Equal(("unreadableMails", 1, SearchFixNames.MoveUnreadableMail), (refusal.Reason, refusal.MailsInAll, refusal.Repair!.Arguments["fix"]));
+        Assert.Equal(lacking.EntryId, Assert.Single(refusal.Mails!).EntryId);
+
+        // Asked for by itself the folder of the copies is one like any other.
+        Assert.NotEqual("complete", Refused(service, Request(folderId: copies.Id)).Refusal.Reason);
+    }
+
     [Fact]
     public void AMailboxWithNothingButOutlooksLogs_HoldsNoMailToMiss()
     {

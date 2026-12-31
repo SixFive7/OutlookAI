@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using OutlookAI.ComHost.Protocol;
@@ -544,6 +545,46 @@ public sealed class SearchCheckTests
         // Whether there is any mail: none of theirs is opened to see, or this folder would fail for want of a table.
         ComFolderCounts any = OutlookComSession.CountFrom(new WalkedFolder("top", null, logs), null, true, 100, untilMail: true, timeBudgetMs: 0, new[] { "0logs" });
         Assert.Equal((true, false, 3), (any.AllRead, any.MailFound, any.Folders.Count));
+    }
+
+    /// <summary>Somebody else's mailbox that says nothing of its own folders, as two did on one PC. Public, because Outlook's objects bind late.</summary>
+    public sealed class SharedMailbox
+    {
+        private static readonly byte[] SyncIssues = { 0, 0, 0, 0, 7, 7 };
+
+        /// <summary>Every kind of folder that was asked for.</summary>
+        public List<int> Asked { get; } = new();
+
+        /// <summary>A mailbox of somebody else's on Exchange.</summary>
+        public int ExchangeStoreType => 1;
+
+        /// <summary>Asked of the mailbox itself, of the Inbox and of a folder alike.</summary>
+        public SharedMailbox PropertyAccessor => this;
+
+        /// <summary>The id of "Sync Issues".</summary>
+        public string EntryID => Convert.ToHexString(SyncIssues);
+
+        /// <summary>Only the Inbox answers, with the folders it names: Conflicts, "Sync Issues" and so on.</summary>
+        public object GetProperty(string name) =>
+            Asked.Count > 0 && name.EndsWith("36D81102", StringComparison.Ordinal) ? new object[] { new byte[] { 0, 0, 0, 0, 1 }, SyncIssues } : throw new COMException("not found", unchecked((int)0x8004010F));
+
+        /// <summary>A folder by its kind, which Outlook can make where it is not there.</summary>
+        public object GetDefaultFolder(int kind)
+        {
+            Asked.Add(kind);
+            return this;
+        }
+
+        /// <summary>The session's part: a folder by its id.</summary>
+        public object GetFolderFromID(string id, string storeId) => id == EntryID && storeId == "S" ? this : throw new COMException("not found", unchecked((int)0x8004010F));
+    }
+
+    [Fact]
+    public void SyncIssues_IsLeftOutOfASharedMailbox_ThatSaysNothingOfItsOwnFolders()
+    {
+        SharedMailbox shared = new();
+        Assert.Equal(shared.EntryID, Assert.Single(OutlookComSession.LeftOutOfAWholeMailbox(shared, shared, "S")));
+        Assert.Equal(SpecialFolders.OlFolderInbox, Assert.Single(shared.Asked));
     }
 
     [Fact]

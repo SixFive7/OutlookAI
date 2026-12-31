@@ -556,7 +556,7 @@ namespace OutlookAI.Core.Services
             return new MissingMailView
             {
                 EntryId = mail.EntryId, Subject = mail.Subject, ReceivedUtc = mail.ReceivedUtc, SizeBytes = mail.Size,
-                Folder = folderPath, FolderId = OutlookIds.FolderIdFromEntryId(folderEntryId) ?? folderEntryId, IndexUrl = indexUrl,
+                Folder = folderPath, FolderId = FolderIdOf(folderEntryId), IndexUrl = indexUrl,
             };
         }
 
@@ -817,7 +817,9 @@ namespace OutlookAI.Core.Services
             try
             {
                 IReadOnlyList<ComFolderCounts?> read = _gateway.Run(s => s.CountMailboxes(
-                    asked.Select(a => new ComMailboxToCount(a.StoreId, a.RootFolderEntryId, onlyTheCopyHere: ListedTwice(a, open))).ToList(), FolderWalkAbsoluteCap, limit));
+                    asked.Select(a => new ComMailboxToCount(
+                        a.StoreId, a.RootFolderEntryId, onlyTheCopyHere: ListedTwice(a, open), isShared: a.ExchangeStoreType == StoreTypes.DelegateMailbox)).ToList(),
+                    FolderWalkAbsoluteCap, limit));
                 for (int i = 0; i < asked.Count; i++)
                 {
                     if (read[i] is ComFolderCounts table)
@@ -1008,7 +1010,8 @@ namespace OutlookAI.Core.Services
                     List<OutlookFolderCount> all = read.Folders.Select(f => Place(f, whole)).ToList();
                     if (mailbox.WholeMailbox)
                     {
-                        var ofTheUser = new HashSet<string>(all.Where(f => !f.IsSyncIssues).Select(mailbox.IndexPathOf), StringComparer.OrdinalIgnoreCase);
+                        var ofTheUser = new HashSet<string>(
+                            all.Where(f => !f.IsSyncIssues && f.Items != 0).Select(mailbox.IndexPathOf), StringComparer.OrdinalIgnoreCase);
                         mailbox.SyncIssues = all.Where(f => f.IsSyncIssues && !ofTheUser.Contains(mailbox.IndexPathOf(f))).ToList();
                         all.RemoveAll(mailbox.SyncIssues.Contains);
                     }
@@ -1094,7 +1097,7 @@ namespace OutlookAI.Core.Services
                 return new List<OutlookFolderCount>();
             }
 
-            string top = all.FirstOrDefault(f => string.Equals(f.EntryId, folderEntryId, StringComparison.OrdinalIgnoreCase))?.Path ?? path;
+            string top = all.FirstOrDefault(f => OutlookIds.OneFolder.Equals(f.EntryId, folderEntryId))?.Path ?? path;
             HashSet<string> filed = new HashSet<string>(
                 all.Where(f => string.Equals(f.Path, top, StringComparison.OrdinalIgnoreCase)
                         || (includeSubfolders && f.Path.StartsWith(top + "/", StringComparison.OrdinalIgnoreCase)))
@@ -1261,7 +1264,7 @@ namespace OutlookAI.Core.Services
                         Folder = f.Path,
                         FolderIds = f.FolderEntryIds.Count == 0
                             ? null
-                            : f.FolderEntryIds.Select(id => OutlookIds.FolderIdFromEntryId(id) ?? id).ToList(),
+                            : f.FolderEntryIds.Select(FolderIdOf).ToList(),
                         Verdict = NameOf(f.Verdict),
                         InOutlook = f.InOutlook,
                         InIndex = f.InIndex,

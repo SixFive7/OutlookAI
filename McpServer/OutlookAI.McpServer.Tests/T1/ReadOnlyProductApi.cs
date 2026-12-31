@@ -181,6 +181,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.OutlookComSession.GetStoreDetails"] = "reads the profile's stores and their Exchange type",
         ["OutlookAI.Core.Com.OutlookComSession.GetProfileName"] = "reads the name of the profile Outlook runs with",
         ["OutlookAI.Core.Com.OutlookComSession.CountFolders"] = "reads each folder's number of items, as the search check does (question 260)",
+        ["OutlookAI.Core.Com.OutlookComSession.CountsOf"] = "turns a mailbox's table that was read into counts; asks nothing",
         ["OutlookAI.Core.Com.OutlookComSession.CountOutboxItems"] = "counts the items in each Outbox",
         ["OutlookAI.Core.Com.OutlookComSession.FindMails"] = "reads the rows of one folder's table; no mail is opened",
         ["OutlookAI.Core.Com.OutlookComSession.TryOpenItem"] = "opens an item by entry id (GetItemFromID) and reads it; never displays it",

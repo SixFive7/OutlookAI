@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.SearchCheck
 {
@@ -42,15 +43,15 @@ namespace OutlookAI.Core.SearchCheck
                 throw new ArgumentNullException(nameof(sinceUtc));
             }
 
-            var byFolder = new Dictionary<string, FolderArrivals>(StringComparer.OrdinalIgnoreCase);
-            var readWhole = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-            var stoppedEarly = new HashSet<string>(sweep.FoldersStoppedEarly, StringComparer.OrdinalIgnoreCase);
+            var byFolder = new Dictionary<string, FolderArrivals>(OutlookIds.OneFolder);
+            var readWhole = new Dictionary<string, long>(OutlookIds.OneFolder);
+            var stoppedEarly = new HashSet<string>(sweep.FoldersStoppedEarly, OutlookIds.OneFolder);
             foreach (string folderEntryId in sweep.FoldersReadWhole)
             {
                 readWhole[folderEntryId] = 0;
             }
 
-            foreach (IGrouping<string?, ComMailBrief> folder in sweep.Items.GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase))
+            foreach (IGrouping<string?, ComMailBrief> folder in sweep.Items.GroupBy(m => m.FolderEntryId, OutlookIds.OneFolder))
             {
                 if (folder.Key != null && OutlookComSession.IsReadWhole(folder.First().FolderKind))
                 {

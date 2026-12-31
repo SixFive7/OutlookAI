@@ -1936,8 +1936,8 @@ mailbox has Full Access to the test account's, so in a second Outlook profile th
 mailbox's account the test account's mailbox opens as somebody else's. Two runs: `-SharedMailboxSeeds`
 puts eight tagged mails in the test account and leaves them there, and `-SharedMailboxName '<its
 display name>'` makes the second profile, `OutlookAI-Shared`, signs the real mailbox in on it, turns on
-OutlookAI's "Keep shared mailboxes fully cached", as a refused search there advises, and runs the
-seven `Requires=DelegateStore` tests and the measurement of what Outlook itself puts in a reply there
+OutlookAI's "Keep shared mailboxes fully cached", as a refused search there advises, and runs
+every `Requires=DelegateStore` test and the measurement of what Outlook itself puts in a reply there
 (`Category=Live&(Requires=DelegateStore|Requires=SharedMailbox)&Requires!=Transport`), with every
 write refused in every mailbox. The VM then stands on the second profile, and the next ordinary run
 names `-Checkpoint` to bring the first one back; its sweep takes the eight mails.

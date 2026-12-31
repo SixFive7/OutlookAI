@@ -2380,7 +2380,9 @@ namespace OutlookAI.Core.Com
             }
 
             IReadOnlyList<IReadOnlyDictionary<int, DefaultFolder>> read = DefaultFolders.Read(
-                profile!, asked.Select(k => new ComMailboxToCount(held.Entries[k].StoreId, held.Entries[k].RootFolderEntryId)).ToList(),
+                profile!,
+                asked.Select(k => new ComMailboxToCount(
+                    held.Entries[k].StoreId, held.Entries[k].RootFolderEntryId, isShared: held.Entries[k].ExchangeStoreType == StoreTypes.DelegateMailbox)).ToList(),
                 DefaultSweepFolders.Select(f => f.FolderId).ToList(),
                 timeBudgetMs > 0 ? Math.Min(timeBudgetMs, MapiQuestions.TimeLimitMs) : MapiQuestions.TimeLimitMs);
             for (int i = 0; i < asked.Count; i++)

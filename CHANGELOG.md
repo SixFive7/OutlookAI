@@ -2247,19 +2247,24 @@ published under the MIT License and stay under it.
   not be read whole, and every draft of a mailbox where Outlook did not give that folder, is
   searched as Windows Search last read it. Mails in the folder "Not searchable" that Windows Search
   has not read are counted and not searched. Outlook's own folder "Sync Issues", its logs and copies
-  of conflicts, is left out of all but a search of that folder. An organization's public folders,
-  which Outlook reads from their server, are named as not searched, and a search of them alone is
-  refused. Every search asks Outlook anew: v3.1.0.325 kept what its check for new mail had read for
-  ten seconds, and a mail that came in between two searches could be missing. A search over
-  everything needs the number of mails in every folder, and gets those of all mailboxes in one
-  question. That took 18 to 31 ms for two mailboxes with 77 folders on a test machine, and 0.7
-  seconds folder by folder; with every processor at work it was 0.2 seconds against 3.9. A mailbox
-  that Outlook lists twice, as an account and as a shared mailbox, is in that question too, when
-  Outlook opened its copy on this PC. With one of those two mailboxes listed twice a check took 35
-  to 40 ms where it took 169 to 200, and with every processor at work 0.4 to 0.6 seconds where it
-  took 1.5 to 2.5. A search with `folder_id` or `store_id` counts those folders alone. Unless you
-  name a folder, new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and
-  the Outbox, so after a rule
+  of conflicts, is left out of all but a search of that folder, in a shared mailbox too. An
+  organization's public folders, which Outlook reads from their server, are named as not searched,
+  and a search of them alone is refused. Every search asks Outlook anew: v3.1.0.325 kept what its
+  check for new mail had read for ten seconds, and a mail that came in between two searches could be
+  missing. A search over everything needs the number of mails in every folder, and gets those of all
+  mailboxes in one question. That took 18 to 31 ms for two mailboxes with 77 folders on a test
+  machine, and 0.7 seconds folder by folder; with every processor at work it was 0.2 seconds against
+  3.9. A shared mailbox is in it too, with the list of its folders from its server and the numbers
+  from Outlook's copy on this PC: that took 0.9 to 1.8 seconds for one with 40 folders on a test
+  machine with a quiet line to the server, where Outlook took 2.5 to 4.0 folder by folder in the
+  same minutes. On a busy line it was 1.9 to 5.5 seconds against 5.5 to 9.6, measured on two
+  versions before the last repair, whose comparison with Outlook's copy ended early; the finished
+  version was measured once, on the quiet line. A mailbox that Outlook lists twice, as an account
+  and as a shared mailbox, is in that question too, when Outlook opened its copy on this PC. With
+  one of those two mailboxes listed twice a check took 35 to 40 ms where it took 169 to 200, and
+  with every processor at work 0.4 to 0.6 seconds where it took 1.5 to 2.5. A search with
+  `folder_id` or `store_id` counts those folders alone. Unless you name a folder, new mail is read
+  from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so after a rule
   files mail elsewhere a search can take some 20 seconds, the time Windows Search needs for it. The
   fields that said an answer was incomplete are gone, because no such answer is given any more:
   `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`,

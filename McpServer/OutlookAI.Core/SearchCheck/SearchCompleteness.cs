@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 
 using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.SearchCheck
 {
@@ -58,7 +59,7 @@ namespace OutlookAI.Core.SearchCheck
             IsMailFolder = isMailFolder;
             Path = path ?? throw new ArgumentNullException(nameof(path));
             Name = name ?? throw new ArgumentNullException(nameof(name));
-            EntryId = entryId;
+            EntryId = OutlookIds.LastingFolderId(entryId);
             Items = items;
             FoundWithNewMail = foundWithNewMail;
         }
@@ -153,7 +154,8 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>
         /// Outlook's own folder "Sync Issues" and those below it, which hold its logs and the copies of conflicts. A search of the
         /// whole mailbox leaves them out, and so does its count; one that names such a folder treats it as any other. Not among
-        /// them is a folder the index files as one with a folder of the user's: the two are counted and searched together.
+        /// them is a folder the index files as one with a folder of the user's that holds something: the two are counted and searched
+        /// together, and only what is missing from the user's counts (<see cref="LeavesOutFolder"/>).
         /// Whether they are left out at all is decided where Outlook counts the folders (<see cref="ComFolderCount.IsSyncIssues"/>).
         /// </summary>
         internal IReadOnlyList<OutlookFolderCount> SyncIssues { get; set; } = Array.Empty<OutlookFolderCount>();
@@ -268,10 +270,19 @@ namespace OutlookAI.Core.SearchCheck
             return SyncIssues.Any(f => string.Equals(IndexPathOf(f), indexPath, StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>
+        /// Whether a search leaves out this one of <see cref="Folders"/>, which the index files as one with a folder of the user's. What the index
+        /// holds of the two is searched all the same, because an entry does not say which of them it stands in.
+        /// </summary>
+        internal bool LeavesOutFolder(string folderEntryId)
+        {
+            return WholeMailbox && Folders.Any(f => f.IsSyncIssues && OutlookIds.OneFolder.Equals(f.EntryId, folderEntryId));
+        }
+
         /// <summary>The path in Outlook of one of its folders; <paramref name="otherwise"/> for an id it does not know.</summary>
         internal string PathOf(string folderEntryId, string otherwise)
         {
-            return Folders.FirstOrDefault(f => string.Equals(f.EntryId, folderEntryId, StringComparison.OrdinalIgnoreCase))?.Path ?? otherwise;
+            return Folders.FirstOrDefault(f => OutlookIds.OneFolder.Equals(f.EntryId, folderEntryId))?.Path ?? otherwise;
         }
 
     }
