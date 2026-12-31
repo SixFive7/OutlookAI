@@ -31,11 +31,12 @@
   first call. If it comes back, put two things to the maintainer: Outlook started in a visible window, as he does it,
   and a reproduction with a stand-in add-in on the Exchange VM. Gone after a month without a hang.
 
-- [ ] **After the release: Reset Office's grace on the Exchange VM for the last time between 2027-01-10 and 2027-01-13, and ask the
-  maintainer then for the volume key (Q220).** Its Office is not activated, and once the grace ends, about 13:37 on
+- [ ] **After the release: Reset Office's grace on the Exchange VM for the last time between 2027-01-10 and 2027-01-13
+  (Q220).** Its Office is not activated, and once the grace ends, about 13:37 on
   2027-01-14, Outlook there creates no item, so every test that writes fails. The reset gives 30 days more; not
   earlier, because the days left are lost. The steps are in the runbook, section 4.4a, "Decision 220 (a)" and "The
   last re-arm": lease, `OSPPREARM.EXE`, checkpoint `CP-13-OFFICE-REARMED-3`, and that name in `Testbed/testbed.json`
-  and `Testbed/host/Invoke-LiveTierOnGuest.ps1`. Update Windows there first, in the same visit (section 4.23). After it no reset is left: 30 days on, by about 2027-02-12, the VM
-  needs the volume key (SPLA MAK) that he said he will supply, and that is obtained in no other way. Done when the key
-  is in, or he has decided otherwise.
+  and `Testbed/host/Invoke-LiveTierOnGuest.ps1`. Update Windows there first, in the same visit (section 4.23). After it no
+  reset is left: from about 2027-02-13 the machine is built anew (runbook section 4.4a, "When Office's licence runs
+  out"), or gets the volume key that the maintainer said he will supply, and that is obtained in no other way. Done when
+  one of the two is in place.

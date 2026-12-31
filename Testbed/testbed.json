@@ -181,7 +181,7 @@
     },
     "windows": "Windows 11 Pro 10.0.26200, unattended from .work/media/Win11_25H2_EnglishInternational_x64_v2.iso with Testbed/guest/autounattend.template.xml - the same locale and keyboard as the two guests, so a culture-sensitive test behaves here as on the maintainer's machine. Installed in their time zone too, W. Europe Standard Time (D4); UTC since Q126 (a) - timeZone below",
     "dotnetSdk": "11.0.100 and 10.0.404 since CP-04-SDK11-TEST-READY-UTC (2026-11-18, Q172), from .work/media/dotnet-sdk-11.0.100-win-x64.exe and .work/media/dotnet-sdk-10.0.404-win-x64.exe by Testbed/guest/Install-DotnetSdk.ps1 - 10.0.404 replaced 10.0.401 in place, and carries the .NET 10.0.15 targeting packs SDK 11 builds a .NET 10 branch with (Testbed/MEDIA.md); 10.0.401 in CP-01 to CP-03, from .work/media/dotnet-sdk-10.0.401-win-x64.exe",
-    "office": "none. Adding it later is an optional step on CP-02 with the Office Deployment Tool and .work/office-odt/Testbed.xml, then a new base checkpoint and a new runnerBaseCheckpoint - Testbed/README.md section 1c",
+    "office": "none. Adding it later is an optional step on CP-02 from the disc image Testbed/MEDIA.md names, then a new base checkpoint and a new runnerBaseCheckpoint - Testbed/README.md section 1c",
     "checkpoints": [
       "CP-01-WIN-CLEAN",
       "CP-02-SDK-TEST-READY",

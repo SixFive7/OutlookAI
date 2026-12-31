@@ -499,7 +499,7 @@ in to his Microsoft 365 tenant, because its mailboxes live there: the real one (
 2026-10-08, the test account (Q137). Conditions, all of them:
 that one VM, nothing else on it but what `Testbed/MEDIA.md` already names (no new media, no licensed
 component, nothing downloaded and installed beyond the Office the Office Deployment Tool installs from
-`.work/office-odt/Testbed.xml`, save Q206's fallbacks below); its sign-in through
+`Testbed/media/office-ltsc2024.xml`, save Q206's fallbacks below); its sign-in through
 `Testbed/host/Invoke-ExchangeSignIn.ps1`, whose credential is read only on the host, in memory
 (`Testbed/host/Get-ExchangeCredential.ps1`), and reaches the VM only as keystrokes; device
 registration with the tenant declined; Windows' own updates held back while a live run goes, and
@@ -518,12 +518,15 @@ device registration declined; signed out afterwards, and the VM restored to its 
 **Q206 and Q220, decided by the maintainer 2026-11-18 and 2026-12-15: Office on the Exchange VM,
 when it cannot create items.** Its Office LTSC 2024 was never activated, and past its grace Outlook
 there creates no item through its object model (runbook §4.4a). Q206 set the order in his words:
-*"a with fallback to b with fallback to reporting to me for spla mak keys"*. His Q220 answer goes
-from the resets straight to the key, so the order is now:
+*"a with fallback to b with fallback to reporting to me for spla mak keys"*. His Q220 answer took
+the middle step out, and his words of 2026-12-31 put a new build there, so the order is now:
 - first, Office's own grace-period reset, `ospprearm.exe`, which comes with the Office installed
   there. It has three uses: on 2026-11-18, on 2026-12-15, and the last about 2027-01-14;
-- once the resets are used up, a volume key (SPLA MAK) that the maintainer supplies, which an agent
-  asks him for and never obtains any other way (Q220 (c)).
+- once the resets are used up, the machine built anew from this repository, on his words of 2026-12-31
+  (*"our license may run out forcing us to rebuild it all"*): a new installation has its 30 days and its
+  three resets whole, and needs no key (runbook §4.4a, "When Office's licence runs out");
+- or a volume key (SPLA MAK) that the maintainer supplies, which an agent never obtains any other way
+  (Q220 (c)).
 
 Microsoft 365 Apps, Q206's middle step, is no longer part of it. Every other condition of Q111
 stands, and no other test VM gets any of these.
