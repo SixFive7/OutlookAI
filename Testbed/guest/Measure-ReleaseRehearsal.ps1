@@ -1041,15 +1041,22 @@ function Open-Settings {
 }
 
 # What the installed mail server answers an agent that asks outlook_health; or, when it does not start, what it said.
+# outlook_health waits for nothing: until an Outlook that has just been opened is 20 s old, it says that Outlook is still
+# starting, and does not connect. So it is asked again until that is over.
 function Get-ServerHealth([string] $Label) {
     . (Join-Path $PSScriptRoot 'McpStdioClient.ps1')
     $server = $null
     try {
         $server = Start-McpStdioServer -ServerExe $ServerExe -ClientName 'release-rehearsal' -TimeoutSeconds 120
-        $reply = Invoke-McpToolCall -Session $server -Tool 'outlook_health'
-        $text = [string]@($reply.result.content)[0].text
-        [System.IO.File]::WriteAllText((Join-Path $results "$Label-outlook-health.json"), $text)
-        $health = $text | ConvertFrom-Json
+        $deadline = (Get-Date).AddSeconds(60)
+        while ($true) {
+            $reply = Invoke-McpToolCall -Session $server -Tool 'outlook_health'
+            $text = [string]@($reply.result.content)[0].text
+            [System.IO.File]::WriteAllText((Join-Path $results "$Label-outlook-health.json"), $text)
+            $health = $text | ConvertFrom-Json
+            if ($health.outlook.start.state -ne 'settling' -or (Get-Date) -ge $deadline) { break }
+            Start-Sleep -Seconds 2
+        }
         $ok = (-not $reply.result.isError -and $health.outlook.comConnected -and $health.registration.runningFrom -eq $ServerExe)
         $apps = @($health.registration.registerAi.clients | Where-Object { $_ } | ForEach-Object { "$($_.client) $($_.state)" })
         return [pscustomobject]@{ Ok = $ok; Text = "outlook_health, $($text.Length) characters: connected $($health.outlook.comConnected), running from $($health.registration.runningFrom), entries in the AI apps: $(if ($apps) { $apps -join ', ' } else { 'not read yet' })" }

@@ -766,7 +766,9 @@ published under the MIT License and stay under it.
   that has mails open, waits for an answer or runs as administrator, on a PC with .NET for every
   user, and for a user whose folder has an apostrophe in it.
   Runbook section 4.19 says what was seen; ARM64, a real power cut and Microsoft's own download
-  could not be practised, and `Docs/release-manual-checks.md` says so.
+  could not be practised, and `Docs/release-manual-checks.md` says so. After it opened Outlook, the
+  practice asks `outlook_health` until Outlook has finished starting: on 1 January 2027 it asked once,
+  19 seconds after Outlook's start, and took the right answer, still starting, for a failed setup.
 
 - ✅ **Two tests hold that a saved attachment keeps the mark of a file from the internet.**
   Windows calls it the mark of the web, and Office opens a file that has it protected, until a person
