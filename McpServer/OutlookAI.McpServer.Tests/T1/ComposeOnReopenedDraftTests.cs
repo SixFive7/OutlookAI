@@ -137,6 +137,29 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Contains("if (openWindow == IntPtr.Zero && (body != null || signatureOverride != null))", update[window..load], StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A draft is written in a window that is not on the screen. Asked for the mail's text there, Outlook has Word write it out,
+    /// and Word goes on drawing a page background it has freed: Outlook LTSC 2021 crashed on that on 2026-12-30
+    /// (Docs/live-tier-on-the-vm.md section 4.15). So whether Outlook put a signature in is read in Word's document, and an
+    /// update looks at the saved draft before it shows it.
+    /// </summary>
+    [Fact]
+    public void TheMailIsNotAskedForItsText_WhileAWindowJustMadeHasItOpen()
+    {
+        string revise = CodeOnly(MemberBody("ReviseHeldDocument"));
+        int opened = revise.IndexOf(".GetInspector", StringComparison.Ordinal);
+        Assert.True(opened >= 0);
+        Assert.Matches(TheMailsText, revise[..opened]);
+        Assert.DoesNotMatch(TheMailsText, revise[opened..]);
+        int asked = revise.IndexOf("outlookPutOneIn = ComposeDocument.ReadSignatureText(document!).Length > 0;", StringComparison.Ordinal);
+        Assert.True(asked > revise.IndexOf("UnmarkedQuote.MarkWhatIsThere(", StringComparison.Ordinal) && asked < FirstWrite(revise), "Outlook's own signature must be looked for once the quoted mail is marked, and before ours goes in");
+
+        string update = CodeOnly(MemberBody("TryUpdateDraft"));
+        Assert.DoesNotMatch(TheMailsText, update[update.IndexOf("OpenedWindows.Open(", StringComparison.Ordinal)..]);
+    }
+
+    private const string TheMailsText = @"\.(HTMLBody|RTFBody|Body)\b";
+
     [Fact]
     public void OpenItem_OpensByEntryId_AndNothingElse()
     {

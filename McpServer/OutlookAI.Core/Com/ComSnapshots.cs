@@ -1439,8 +1439,6 @@ namespace OutlookAI.Core.Com
             ComDraftInfo draft,
             bool accountResolved,
             bool signatureInjected,
-            long bodyTextCharsBeforeSignature,
-            long bodyTextCharsAfterSignature,
             bool movedToDrafts,
             string? initialSaveFolderName,
             bool displayed,
@@ -1462,8 +1460,6 @@ namespace OutlookAI.Core.Com
             Draft = draft;
             AccountResolved = accountResolved;
             SignatureInjected = signatureInjected;
-            BodyTextCharsBeforeSignature = bodyTextCharsBeforeSignature;
-            BodyTextCharsAfterSignature = bodyTextCharsAfterSignature;
             MovedToDrafts = movedToDrafts;
             InitialSaveFolderName = initialSaveFolderName;
             Displayed = displayed;
@@ -1488,21 +1484,14 @@ namespace OutlookAI.Core.Com
         public bool AccountResolved { get; }
 
         /// <summary>
-        /// True when a DEFAULT signature went in: the body's TEXT grew across the re-opened item's
-        /// GetInspector touch (Outlook injected one itself - text-based: template HTML expansion
-        /// without a signature adds markup but no text), or OutlookAI inserted the effective default
-        /// because Outlook did not (since the 2026-10-04 crash fix, the usual case).
+        /// True when a DEFAULT signature went in: Outlook had put one in and marked it when the re-opened item got its
+        /// inspector, or OutlookAI inserted the effective default because Outlook did not (since the 2026-10-04 crash fix,
+        /// the usual case).
         /// </summary>
         public bool SignatureInjected { get; }
 
         /// <summary>Which signature went in and why (null from a COM host older than Q157).</summary>
         public ComSignatureOutcome? SignatureOutcome { get; }
-
-        /// <summary>Non-whitespace body text chars before the GetInspector touch.</summary>
-        public long BodyTextCharsBeforeSignature { get; }
-
-        /// <summary>Non-whitespace body text chars after the GetInspector touch.</summary>
-        public long BodyTextCharsAfterSignature { get; }
 
         /// <summary>True when Save() landed the draft elsewhere and it was moved to the target Drafts folder.</summary>
         public bool MovedToDrafts { get; }

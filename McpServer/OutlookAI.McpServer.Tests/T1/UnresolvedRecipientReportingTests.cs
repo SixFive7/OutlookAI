@@ -240,8 +240,6 @@ public sealed class UnresolvedRecipientReportingTests
             Draft(recipientsComplete),
             accountResolved: true,
             signatureInjected: false,
-            bodyTextCharsBeforeSignature: 0,
-            bodyTextCharsAfterSignature: 0,
             movedToDrafts: false,
             initialSaveFolderName: "Drafts",
             displayed: false,
