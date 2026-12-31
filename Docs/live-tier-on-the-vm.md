@@ -5985,7 +5985,8 @@ a ribbon callback that fails again shows there.
 **OutlookAI's own add-in loads in every Outlook of these runs, and the crash does not need it.** Every Outlook
 guest's frozen checkpoint holds it installed and loading (`LoadBehavior` 3), and the first catch's dump has the .NET
 runtime it needs, `clr.dll`, in OUTLOOK.EXE, with 653 .NET exceptions thrown inside Outlook in the debugger's count.
-Inside Outlook the add-in hooks every new inspector and, when one is activated - every compose window the
+Inside Outlook the add-in hooks every new inspector and, when one is activated or, since 2026-12-31, found on the
+screen (section 4.25) - every compose window the
 typed-text tests display - adds its "AI Assistant" task pane to it, which Office's own UI code hosts; it removes the
 pane when the inspector closes. So `-HuntWithoutAddIn` (`-WithoutAddIn` since 2026-12-21, for any run on an Outlook guest;
 the old name still works) turns it off for a hunting run: `LoadBehavior` 0, written in
@@ -7764,6 +7765,42 @@ only the setting is seen. What Account Settings show under a policy is written d
 |---|---|---|
 | `20261230-034631-exchange-f977b6654e79` | `f977b665`, from `CP-11-OFFICE-REARMED-2` | passed, in 13 minutes, when a button in OutlookAI Settings took the policy away instead of the start. Under the policy Outlook's Account Settings showed All and shared folders On, though the account's own settings said three days and Off. After the button and a restart they showed All and On again, and five minutes later no folder held fewer mails. Two mails were older than three days |
 | `20261231-021300-exchange-ce59a5224591` | `ce59a522`, from `CP-12-WINDOWS-UPDATED` | passed, in 15 minutes. Locked and with the add-in off, Account Settings showed All and shared folders On, though the account's own settings said three days and Off. Outlook started with the add-in on: all five values were gone, at the first of them both profiles' accounts already said All and On, and a restart was asked for. After it the request was gone, Account Settings showed All and On, and five minutes later no folder held fewer mails. The account held 59 items, two of them older than three days, and both stayed |
+
+### 4.25 The pane of a draft that opens behind another program - the Outlook guests, 2026-12-31
+
+In `20261230-100802-indexed-50a9d0f345b7` a draft that Outlook showed had no AI pane for three minutes, in a fresh Outlook
+with the add-in connected. It was no slow machine. The add-in made the pane when Outlook raised the inspector's `Activate`
+event, and for some windows that event never comes. An add-in that wrote each event down (`b7ed9547bfcd`, not kept) showed
+when, on Office LTSC 2024:
+
+- Outlook shows the next mail in the window of the last one, with the same window handle.
+- When a mail's window closes while another program is in front, it stays the active window of Outlook's own thread. The
+  mail that opens there next, also behind that program, gets `NewInspector` and no `Activate`. `Inspector.Activate()` does
+  not raise it, and neither does a person who comes to the window: no pane within 20 s of either
+  (`20261230-113331-indexed-b7ed9547bfcd`, `20261230-113351-indexed-b7ed9547bfcd`).
+- A draft that comes to the front as it opens gets the event, so does the first one behind another program, and so does
+  the next mail once Outlook has been in front in between.
+
+So it takes a draft that closes while the person works in another program, because the AI throws it away or sends it, and
+a next one that opens while he still does. In the run that failed nobody was at the machine, and the desktop had been in
+front since an Outlook without a window ran there.
+
+Since then `PaneForNewWindow` (`Core/AddIn`) decides when a new window gets its pane: at Outlook's word, or when a look
+twice a second finds the window on the screen. `LivePaneTests.DraftsThatOpenBehindAnotherProgram_HaveTheirPane` holds a
+window of its own in front and has the mail server open the drafts; it fails when a draft takes the front, because it
+would prove nothing then. The first one did after the tests that click in Outlook (`20261231-012831-indexed-1fd0f06ec0aa`):
+Windows lets the program that had the last click come to the front. So the test's window keeps the others from it with
+`LockSetForegroundWindow`. The runs, each right after a test that clicks:
+
+| Office | The add-in as it was | With the repair |
+|---|---|---|
+| LTSC 2024 | the next draft had no pane in 120 s (`20261231-025822-indexed-3d562e56d7e6`) | after 0.33 s (`20261231-025751-unindexed-c2eb8114548e`) |
+| LTSC 2021 | the next draft had no pane in 120 s (`20261231-025924-unindexed-3d562e56d7e6`) | after 0.33 s (`20261231-025853-unindexed-c2eb8114548e`) |
+
+A draft that the AI changes in its open window keeps its pane, also with the add-in as it was. The three tests of the run that
+failed pass in the same order (`20261231-013109-indexed-1fd0f06ec0aa`), and so do the other 17 of the pane on both versions
+(`20261231-021014-indexed-234406319814`, `20261231-013008-unindexed-1fd0f06ec0aa`), one of which leaves a reply in the reading
+pane to a person, as before.
 
 ## 5. Which tests are in which bucket, and how to find out
 

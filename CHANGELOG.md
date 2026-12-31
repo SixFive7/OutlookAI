@@ -3944,6 +3944,17 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A draft that Claude opens while you work in another program has its AI pane.**
+  Outlook shows a new mail in the window of the last one. When that last mail closed while another
+  program was in front, as when Claude throws a draft away and writes another, the next one had no pane,
+  also not once you came to it: only the ribbon's "AI Assistant" button brought it. The pane came with
+  Outlook's word that a window had become the active one, and Outlook never says that of such a window.
+  Now OutlookAI also looks at a new mail's window itself, twice a second, until it is on the screen. A
+  window that stays hidden, in which the mail server writes a mail you do not see, gets no pane, and a
+  pane that could not be made is tried again. Measured on Office LTSC 2024 and LTSC 2021 on 2026-12-31:
+  the add-in as it was left the second of two such drafts without a pane for two minutes, and now it is
+  there within half a second. v3.1.0.325 has the same fault, read in its code.
+
 - 🐛 **The mouse wheel scrolls the AI pane also while the pointer is over the instruction box.**
   In a low window the pane is taller than the room it has, and the wheel brings its lower buttons into
   view. Over the buttons and over the pane's edge it did. Over the box nothing moved: Windows gives the
@@ -4107,9 +4118,9 @@ published under the MIT License and stay under it.
   when you turn the add-in on under Outlook's COM add-ins. The add-in then listened only to the main
   window in front. A mail window that was open got no pane by itself, one opened with the ribbon's
   button was not cleaned up when that window closed, and a reply in a second main window got none.
-  Now every window that is open is treated as one that opens later: the pane comes the next time you
-  go to the window. Found by reading the code; v3.1.0.325 has the same fault for an add-in that is
-  turned on.
+  Now every window that is open is treated as one that opens later, and a mail you are writing has its
+  pane at once. Found by reading the code; v3.1.0.325 has the same fault for an add-in that is turned
+  on.
 
 - 🐛 **A click on the AI pane counts when you come from another program.**
   With another program in front, a click on a button of the pane only brought the mail's window to
