@@ -248,6 +248,67 @@ public sealed class StoreWriteAllowlistTests
         Assert.False(allowlist.IsAllowed("bystander@example.test", StoreWriteKind.Draft));
     }
 
+    // ------------------------------------------------------------------ contacts in a second mailbox
+
+    private const string Bystander = "bystander@example.test";
+
+    /// <summary>A hub, an identity mailbox, a declared bystander and a delegate mailbox, on a machine of this profile.</summary>
+    private static StoreWriteAllowlist On(LiveMachineProfile profile)
+    {
+        return LiveStoreWriteGuard.Build(new LiveTestSettings
+        {
+            MachineProfile = profile,
+            TestHubStoreDisplayName = Hub,
+            ExpectedStoreDisplayNames = new List<string> { Hub, Identity, Bystander },
+            ExpectedDelegateStoreDisplayNames = new List<string> { DelegateStore },
+            BystanderStoreDisplayNames = new List<string> { Bystander },
+        });
+    }
+
+    [Fact]
+    public void OnADataFileGuest_TheIdentityMailboxTakesContactsAndATestsFolderToo_ButNoSendAndNoMove()
+    {
+        StoreWriteAllowlist allowlist = On(LiveMachineProfile.Portable);
+
+        Assert.Equal(
+            new[] { StoreWriteKind.Draft, StoreWriteKind.Delete, StoreWriteKind.Folder, StoreWriteKind.Contact },
+            Enum.GetValues<StoreWriteKind>().Where(kind => allowlist.IsAllowed(Identity, kind)));
+        Assert.Contains(
+            "draft+delete+contact+folder only",
+            Assert.Throws<InvalidOperationException>(() => allowlist.Assert(Identity, StoreWriteKind.Move, "unit")).Message,
+            StringComparison.Ordinal);
+        Assert.True(allowlist.HoldsTestContacts(Hub));
+        Assert.True(allowlist.HoldsTestContacts(Identity.ToUpperInvariant()));
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryKindOfWrite))]
+    public void OnADataFileGuest_TheWatchedMailboxesStillTakeNothing(StoreWriteKind kind)
+    {
+        StoreWriteAllowlist allowlist = On(LiveMachineProfile.Portable);
+
+        foreach (string store in new[] { Bystander, DelegateStore, "stranger@example.test" })
+        {
+            Assert.False(allowlist.IsAllowed(store, kind), store + " permits " + kind);
+            Assert.False(allowlist.HoldsTestContacts(store), store + " may hold a test's contacts");
+        }
+    }
+
+    [Fact]
+    public void OnEveryOtherMachine_NoMailboxButTheHubTakesContactsOrAFolder()
+    {
+        foreach (LiveMachineProfile profile in Enum.GetValues<LiveMachineProfile>().Where(p => p != LiveMachineProfile.Portable))
+        {
+            StoreWriteAllowlist allowlist = On(profile);
+            foreach (string store in new[] { Identity, Bystander, DelegateStore, "stranger@example.test" })
+            {
+                Assert.False(allowlist.IsAllowed(store, StoreWriteKind.Contact), store + " takes contacts on " + profile);
+                Assert.False(allowlist.IsAllowed(store, StoreWriteKind.Folder), store + " takes a folder on " + profile);
+                Assert.False(allowlist.HoldsTestContacts(store), store + " may hold a test's contacts on " + profile);
+            }
+        }
+    }
+
     [Fact]
     public void AReadOnlyAllowlist_StillKnowsWhichStoreIsWhich_AndStillRefusesAContradiction()
     {
