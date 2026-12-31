@@ -507,7 +507,9 @@ there or not (`OutlookText`).
 A draft that differs is read three times more over about two seconds. Then it is an error with the outcome
 `applied`: the four tools that make a draft give its entryId, and `update_draft` the reason
 `draft_not_as_asked`. The log gets `<tool>_refused` with the parts that differ and nothing they hold
-(`DraftNotAsAsked`). What leaves Outlook when the mail is sent is not checked.
+(`DraftNotAsAsked`). A text that differs in a draft the user has open on the screen can be what they typed
+there during the change, so for that `update_draft` does not say to repeat the change, but to read the draft
+and ask the user before the text is replaced. What leaves Outlook when the mail is sent is not checked.
 
 ### Linked pictures
 

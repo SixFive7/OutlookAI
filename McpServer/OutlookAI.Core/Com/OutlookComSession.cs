@@ -7679,7 +7679,7 @@ namespace OutlookAI.Core.Com
 
                     if (last)
                     {
-                        return ComErrorTokens.With(ComErrorTokens.DraftNotAsAsked, DraftReadBack.Write(parts, expected.RefusedFiles));
+                        return ComErrorTokens.With(ComErrorTokens.DraftNotAsAsked, DraftReadBack.Write(parts, expected));
                     }
                 }
                 catch (Exception ex) when (!last && IsComCallFailure(ex))

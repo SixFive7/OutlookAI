@@ -4304,7 +4304,11 @@ published under the MIT License and stay under it.
   change was being made goes with it, because Outlook keeps both in one undo step; the assistant is
   told so, and to wait a moment and try again. An earlier change is never taken back with it: each
   change carries a hidden mark of its own, and undoing stops as soon as that is gone. Where Outlook
-  does not undo a change, it stays in your window and the error says that it is there.
+  does not undo a change, it stays in your window and the error says that it is there. A change can
+  also be saved together with what you typed meanwhile, and then the text reads back differently from
+  what was asked. Making the same change again would throw away what you typed, so the assistant is
+  told that the difference may be yours, to read the draft, and to ask you before it replaces the
+  text.
 
 - 🐛 **A search finds what Outlook's own search box finds.**
   A mail you could find in Outlook could stay unfound here. A search word had to be a whole word in

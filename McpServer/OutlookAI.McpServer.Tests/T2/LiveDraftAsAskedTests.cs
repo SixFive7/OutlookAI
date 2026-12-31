@@ -495,6 +495,7 @@ public sealed class LiveDraftAsAskedTests
                 Assert.True(typed > 10, "nobody typed while the call ran");
                 Assert.True(
                     failed is null or DraftRefusedException { Reason: "revision_not_applied" or DraftNotAsAsked.Reason }, "it failed in another way");
+                AssertTheUserIsAskedAboutTheText(failed);
 
                 // Not saved is taken back: the text of before stands there, with what the person typed.
                 stands = failed is DraftRefusedException { Reason: "revision_not_applied" } ? stands : revised;
@@ -516,6 +517,18 @@ public sealed class LiveDraftAsAskedTests
         }
 
         signatures.VerifyRealSignaturesUntouched();
+    }
+
+    /// <summary>
+    /// A draft in the person's window whose text reads back differently: they may have typed the difference, so the answer has
+    /// the assistant ask before it writes over that.
+    /// </summary>
+    private static void AssertTheUserIsAskedAboutTheText(Exception? failed)
+    {
+        if (failed?.Message.Contains("What differs: " + DraftPart.Text, StringComparison.Ordinal) == true)
+        {
+            Assert.Contains("ask the user before you replace the text", failed.Message, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>
@@ -560,6 +573,7 @@ public sealed class LiveDraftAsAskedTests
                 Assert.True(typed > 10, "nobody typed while the call ran");
                 Assert.True(
                     failed is null or DraftRefusedException { Reason: "revision_not_applied" or DraftNotAsAsked.Reason }, "it failed in another way");
+                AssertTheUserIsAskedAboutTheText(failed);
                 bool notMade = failed is DraftRefusedException { Reason: "revision_not_applied" };
                 refused += notMade ? 1 : 0;
                 string without = now.DraftText.Replace(key.ToString(), string.Empty, StringComparison.OrdinalIgnoreCase);
