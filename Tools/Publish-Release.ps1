@@ -1,4 +1,6 @@
-﻿#Requires -Version 5.1
+﻿# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
+#Requires -Version 5.1
 <#
     ============================================================================================
     WRITTEN 2026-10-03, WHEN THE GITHUB CI WAS REMOVED. DRY-RUN ON THE MAINTAINER'S WORKSTATION.

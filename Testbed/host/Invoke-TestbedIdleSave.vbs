@@ -1,3 +1,5 @@
+' SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 ' Runs Invoke-TestbedIdleSave.ps1 with no window at all, for the OutlookAI-TestbedIdleSave
 ' scheduled task (Register-IdleSaveTask.ps1 registers this file as the task's action).
 '

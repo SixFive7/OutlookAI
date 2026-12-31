@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 <#
     ============================================================================================
     Renames an Outlook store to an exact display name. MEASURED WORKING 2026-09-15.

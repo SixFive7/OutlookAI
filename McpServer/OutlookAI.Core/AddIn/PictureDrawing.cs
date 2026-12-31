@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 // The linked copy in the test project compiles it for .NET 11 (System.Drawing.Common); Core itself has it for the add-in only.
 #if NETFRAMEWORK || OUTLOOKAI_PICTURE_TESTS
 using System;

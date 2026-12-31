@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 <#
     ============================================================================================
     RECONSTRUCTION - FIRST RUN 2026-10-03, on OutlookAI-Indexed against Corpus A (160,000 items).

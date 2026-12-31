@@ -1,4 +1,6 @@
-﻿using System.Reflection;
+﻿// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
+using System.Reflection;
 using System.Runtime.InteropServices;
 
 // General Information about an assembly is controlled through the following 

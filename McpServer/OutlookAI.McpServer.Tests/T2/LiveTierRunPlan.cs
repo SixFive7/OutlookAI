@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>Where one guarded collection sits in the run that is actually happening.</summary>

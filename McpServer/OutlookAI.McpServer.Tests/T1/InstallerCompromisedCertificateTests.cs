@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 

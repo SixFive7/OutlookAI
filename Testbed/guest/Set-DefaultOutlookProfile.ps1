@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 <#
     ============================================================================================
     RUN ON OAI-UNINDEXED 2026-09-24 IN THIS REGISTRY FORM, FROM CP-05, AND IT WORKS.

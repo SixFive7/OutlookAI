@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 // C# 5, AND NOTHING ELSE OF CORE, WITH THE USINGS INSIDE THE NAMESPACE: the testbed's scripts that look at windows
 // compile this file with Add-Type after a source of their own, whose usings come first (Q171 (c), the survey's
 // P10), and Windows PowerShell 5.1's Add-Type is the .NET Framework's C# 5 compiler. NativeWindows.OleWindow.cs

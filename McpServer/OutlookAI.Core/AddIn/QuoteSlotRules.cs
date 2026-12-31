@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>How the empty paragraph above a quoted message's header block is had (<see cref="QuoteSlotRules.Decide"/>).</summary>

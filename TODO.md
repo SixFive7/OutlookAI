@@ -4,13 +4,6 @@
   serves an old commit to whoever knows its ID, until Support clears it on request. The text of the request is ready in
   the maintainer's checkout, and it goes from his account. Done when an old ID answers 404.
 
-- [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
-  LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
-  BrowserAI and RegisterAI have the same line. No copyright line, because the maintainer's name stands only in
-  `LICENSE` (Q186 (a)). It touches all 727 .cs, .ps1, .iss and .vbs files, so a script makes it at the quiet point of
-  the history's rewrite, right after it, when no branch is open. Done when a T1 test fails for a source file without
-  the line.
-
 - [ ] **After the release: "Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
   RegisterAI 1.0.1 registers for the user alone.

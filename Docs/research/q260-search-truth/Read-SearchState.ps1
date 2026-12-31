@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 # Read only, NOT elevated, on this PC: what Windows Search tells an ordinary program about itself, and how long asking takes.
 # No query of the index, no mail; an address being indexed is reduced to its scheme.
 $src = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\..\Testbed\guest\SearchCrawlScope.cs')) -replace '(?m)^#nullable.*$', ''

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>What kind of trouble left a request without an answer, for whoever may ask again.</summary>

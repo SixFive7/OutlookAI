@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 <#
     ============================================================================================
     THIS SCRIPT HAS NEVER BEEN EXECUTED, AND IT IS A SPIKE RATHER THAN A ROUTE.

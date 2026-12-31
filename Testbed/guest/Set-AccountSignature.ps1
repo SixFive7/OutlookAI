@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 <#
     ============================================================================================
     RUN THREE TIMES: WRONG ENTRY WITH THE OLD SERVER (2026-09-24), THE ACCOUNT WITH THE FIXED ONE

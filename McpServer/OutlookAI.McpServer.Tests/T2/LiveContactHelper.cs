@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;

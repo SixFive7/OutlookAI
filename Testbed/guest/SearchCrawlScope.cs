@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 #nullable disable
 // =================================================================================================
 // SearchCrawlScope.cs - hand-declared COM interop for the Windows Search Crawl Scope Manager: the

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 # What Windows' own HTML reader (the IFilter the indexer hands HTML to) makes of a fragment: its text, chunk by chunk.
 # Reads files it writes itself; no mail, no index, no Outlook.
 param([string] $Dir = (Join-Path ([IO.Path]::GetTempPath()) 'q260-html'))

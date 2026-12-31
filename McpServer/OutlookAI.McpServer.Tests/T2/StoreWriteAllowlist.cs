@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>What a test intends to do to a store. Used by <see cref="StoreWriteAllowlist"/>.</summary>

@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 #define MyAppName "OutlookAI"
 #define MyAppPublisher "SixFive7"
 ; The VSTO runtime is CARRIED INSIDE this installer rather than fetched at install time -

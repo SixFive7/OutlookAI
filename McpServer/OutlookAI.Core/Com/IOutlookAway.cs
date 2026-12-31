@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 namespace OutlookAI.Core.Com
 {
     /// <summary>A failure because Outlook could not be reached that knows what helps, for every text that passes it on.</summary>

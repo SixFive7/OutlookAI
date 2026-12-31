@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 <#
     RECOVERED ARTEFACT. This is the driver that produced the sweep and frame numbers now quoted
     in Docs/magic-numbers.md and Docs/autonomous-session-log.md. It existed only on the guest, at

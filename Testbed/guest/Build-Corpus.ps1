@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 <#
 .SYNOPSIS
     preflight -> plan -> probe -> build -> census, with the committed corpus parameters as

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 namespace OutlookAI.Core.Com
 {
     /// <summary>What a person knows a draft's parts by, for a message about one. Names, never anything a draft holds.</summary>

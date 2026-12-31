@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 <#
 .SYNOPSIS
     Runs a script in the guest's INTERACTIVE session and brings its output back. The one route

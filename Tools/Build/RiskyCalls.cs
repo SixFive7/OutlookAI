@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 // RISKY CALLS ONLY INSIDE VETTED WRAPPERS, CHECKED ON EVERY BUILD (Q173 (b), decided by the
 // maintainer 2026-11-18, when OutlookAI moved to its FSL-based licence and CodeQL, whose licence
 // covers only open-source code, left the release checks).

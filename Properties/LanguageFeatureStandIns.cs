@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 // THE FEW TYPES NEWER C# NEEDS AND .NET FRAMEWORK 4.8 DOES NOT HAVE (Q172, 2026-11-18).
 //
 // The add-in compiles as C# 15 since the maintainer moved OutlookAI to .NET 11; it stays on

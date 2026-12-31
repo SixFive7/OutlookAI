@@ -1,4 +1,6 @@
-﻿using OutlookAI.Core.Com;
+﻿// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
+using OutlookAI.Core.Com;
 
 namespace OutlookAI.ComHost.Supervision
 {

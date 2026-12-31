@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
 <#
     ============================================================================================
     Suppresses the Office first-run dialogs, so a scripted guest build is not stopped by one.

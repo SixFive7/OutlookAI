@@ -1031,6 +1031,13 @@ published under the MIT License and stay under it.
   PROVEN, with no Outlook end reported and nothing refused in the identity tests' store; and the
   build VM passed the whole non-live suite, 5,338 tests, and every self-test.
 
+- 📝 **Every source file says which licence it is under.**
+  The first line of each `.cs`, `.ps1`, `.iss` and `.vbs` file is now a comment with the licence's
+  identifier, `SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`, so that a file copied
+  out of the repository keeps its licence. It names no copyright holder, because that name stands in
+  `LICENSE` alone (Q186 (a)). A test, `T1/SourceLicenceLineTests`, fails for a source file without the
+  line. Nothing else in the files changed.
+
 - 📦 **Setup puts OutlookAI's licence, and the licences of the 28 packages it bundles, in its folder.**
   OutlookAI's folder now holds `LICENSE.txt`, OutlookAI's own terms, and `THIRD-PARTY-NOTICES.txt`
   (Q218 (a), decided by the maintainer 2026-12-15). Until now the installer carried neither, and a
