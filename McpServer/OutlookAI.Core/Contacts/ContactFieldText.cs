@@ -15,7 +15,7 @@ namespace OutlookAI.Core.Contacts
         private const string DateFormat = "yyyy-MM-dd";
 
         /// <summary>What Outlook gives for a date that is not there, and takes to clear one.</summary>
-        private static readonly DateTime NoDate = new DateTime(4501, 1, 1);
+        internal static readonly DateTime NoDate = new DateTime(4501, 1, 1);
 
         /// <summary>
         /// What Outlook gives for a field, as text; null when the field is not filled: no text or only blanks, no date, the word
@@ -139,7 +139,8 @@ namespace OutlookAI.Core.Contacts
             }
         }
 
-        private static bool IsDate(DateTime value) => value.Year < NoDate.Year - 1;
+        /// <summary>Whether a date Outlook gives is one.</summary>
+        internal static bool IsDate(DateTime value) => value.Year < NoDate.Year - 1;
 
         private static string? Filled(string? text)
         {

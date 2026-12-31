@@ -129,6 +129,17 @@ the agent has every value and does that better.
   fails ends the run, and `notAttempted` says which came after it.
 - **`mark` is the moment of a contact's last change.** A write gives it back, and is refused when the
   contact has another by then.
+- **A move or a delete that Outlook answers with an error** is settled as a mail's is
+  ([Moving and archiving mail](#moving-and-archiving-mail)): a contact that still stands in its folder is
+  `unchanged`, and the same call can be sent again. Between two mailboxes Outlook copies and then deletes, so
+  there the target folder is counted too. One that holds more than before means that the contact can be in
+  both (`InBothMailboxes`): the answer is `unknown` and names both places, and OutlookAI deletes neither.
+  No test had Outlook end a move that way: refused by a program, or with its target folder deleted on the way,
+  it left the contact where it was.
+- **A birthday stands in the calendar of the mailbox its contact is in.** Outlook makes an appointment of a
+  birthday and of an anniversary and leaves it behind when the contact goes to another mailbox, so
+  `ContactWork.KeepDays` has it made anew there and deletes the old one. A delete leaves it, as Outlook does,
+  and the tool's text says so; only the undo of a contact that the run itself made takes it away as well.
 - **A run can be undone for 90 days** (question 271). Its copies and its journal stand in
   `%LOCALAPPDATA%\OutlookAI\contacts\<run>` (`ContactCopies`, `ContactJournal`), and an uninstall takes them
   all away. An undo is a run too. A line in the journal before a write, without one after it, means that
@@ -1617,6 +1628,15 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
       mail. So a contact is deleted with `Delete()`, which returns nothing, and `ContactWork.Delete` finds it
       by what Deleted Items holds more afterwards.
     - Its birthday stays in the calendar after a delete, and goes to Deleted Items when `Birthday` is emptied.
+    - Its birthday also stays in the calendar of the mailbox it is moved out of, and the contact keeps the ID
+      of that appointment (measured 2026-12-31 with two data files). When the birthday was set after the
+      contact's first save, Outlook itself loses track of it there: emptying `Birthday` then leaves the
+      appointment, and each further move to another mailbox makes one more in the calendar of the mailbox the
+      contact leaves. So an appointment left behind is deleted by its ID. Outlook's own copy of a contact has
+      the same ID, so a copy that goes to another mailbox takes along the one birthday that both had. With
+      Exchange none of this is measured: no test contact there has a birthday.
+    - A group keeps a name and an address of each member and not the contact, so it goes to another mailbox
+      whole, and nothing that is done to the contact reaches it.
     - A `.msg` gives the whole contact back only through `CreateItemFromTemplate(file, folder)` and `Save()`.
       An item from `OpenSharedItem` refuses `Save` and `Move`.
     - `RTFBody` can be read late-bound and not set, not even to the bytes just read. `Com/FormattedNotes.cs`

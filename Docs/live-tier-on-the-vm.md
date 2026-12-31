@@ -7802,6 +7802,44 @@ failed pass in the same order (`20261231-013109-indexed-1fd0f06ec0aa`), and so d
 (`20261231-021014-indexed-234406319814`, `20261231-013008-unindexed-1fd0f06ec0aa`), one of which leaves a reply in the reading
 pane to a person, as before.
 
+### 4.26 Contacts in two mailboxes - the two offline Outlook guests, 2026-12-31 (question 291)
+
+**What was measured first**, by `LiveContactMeasurementTests` K_, L_ and M_ on `OutlookAI-Unindexed`, Outlook 16.0.0.17932,
+between the hub and the identity mailbox, two data files in one profile (`20261231-011625-unindexed-67ab06786941`, 5 of 5,
+and K_ with more histories in `20261231-025336-unindexed-6b3010802431`; nothing left behind in either):
+
+| What was done | What Outlook does |
+| --- | --- |
+| a contact with a birthday and an anniversary moved to the other mailbox | both appointments stay in the first calendar, and the contact there still holds their IDs. Its old ID opens nothing, and every field, the picture and the notes are as they were |
+| moved back and there again, with days it had at its first save | nothing more: two appointments, in the first calendar |
+| moved back and there again, with days that were set after its first save | one more appointment for each day at every move, in the calendar of the mailbox it is moved out of, and the contact holds that one's ID from then on. After four moves there were eight |
+| the days emptied while their appointments are in the other calendar | with days from the first save, the appointments go to Deleted Items of their mailbox. With days set later they stay, and the contact no longer holds their IDs |
+| a birthday set on a contact that has none | the appointment is made in the calendar of the mailbox the contact is in |
+| a group with a contact as member moved, and the contact changed, moved and deleted | nothing in the group changes: it holds a name and an address |
+| a move refused by a program (`BeforeItemMove` cancelled), in the mailbox or to the other | `0x80004004`, and the contact is where it was, with the same ID, once |
+| a move whose target folder is deleted for good on the way | `0x8004010A`, and the same |
+
+So another chat's note that a move adds a birthday each time (`Docs/research/contacts.md`) holds for days that were set later,
+between mailboxes, from the second move on. A save adds none, and neither does a move within a mailbox.
+
+**What OutlookAI does with that**: `ContactWork.KeepDays` empties both days of a contact that came to another mailbox
+and sets them again, so Outlook makes them in the calendar there, and then deletes the old ones by their IDs, to Deleted
+Items. The first version left the deleting to Outlook, and both guests showed that it does not do it on the way back
+(`20261231-020249-unindexed-dc8c44b32f34`, `20261231-020251-indexed-dc8c44b32f34`). When a person moved the contact in
+Outlook before, what that move left in the first calendar stays there: another contact can hold the same ID, as
+Outlook's own copy of one does. A move or a delete that fails is settled by where the contact is seen after it, with the
+code that does so for mail.
+
+**What proves it**: `LiveContactToolsTests.TwoMailboxes.cs`, seven tests through the tools' own service, each of which counts
+what Contacts, Calendar and Deleted Items of every mailbox a test may write in hold, before and after. With the add-in
+installed, all of `LiveContactToolsTests` is green on both guests and leaves nothing behind: 18 of 18 on the indexed one
+(`20261231-030625-indexed-e8110a57cdb3`), and 17 of 17 on the unindexed one, which has no index for the eighteenth
+(`20261231-030624-unindexed-e8110a57cdb3`).
+
+Not measured: any of this on an Exchange mailbox, where no test contact has a birthday (AGENTS.md, Mailbox Safety, rule 10);
+and a move that leaves the contact in both mailboxes, which no refusal here brought about. The answer for that is held by a
+stand-in for Outlook alone (`T1/ContactWorkTests`).
+
 ## 5. Which tests are in which bucket, and how to find out
 
 The classification is **two traits on the test itself**, not a list in a document that can drift -

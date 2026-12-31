@@ -241,6 +241,9 @@ internal sealed class LiveContacts
     /// <summary>Its NameSpace.</summary>
     internal dynamic Session { get; }
 
+    /// <summary>The same contacts for a thread that has an Outlook session of its own.</summary>
+    internal LiveContacts Through(object session) => new(_settings, Marker, App, session);
+
     /// <summary>The marker of this run's contacts.</summary>
     internal string Marker { get; }
 
@@ -482,6 +485,22 @@ internal sealed class LiveContacts
         }
     }
 
+    /// <summary>Removes an empty contacts folder of this run for good: from its place, then from Deleted Items.</summary>
+    internal void RemoveFolder(string store, string folderId)
+    {
+        LiveStoreWriteGuard.Assert(store, StoreWriteKind.Folder, "remove a contacts folder");
+        using ComScope com = new();
+        dynamic folder = com.Keep(Folder(store, folderId));
+        string name = (string)folder.Name;
+        if (!name.StartsWith(LiveOutlookTestMailer.TestFolderNamePrefix + " " + Marker, StringComparison.Ordinal) || (int)com.Keep(folder.Items).Count != 0)
+        {
+            throw new InvalidOperationException("Refusing to remove the folder: it is not one of this run, or it is not empty (S3).");
+        }
+
+        folder.Delete();
+        com.Keep(com.Keep(com.Keep(Folder(store, DefaultFolderId(store, DeletedItemsFolder)!)).Folders)[name]).Delete();
+    }
+
     /// <summary>
     /// Moves one of this run's contacts, or a birthday of one, to a folder of a store the test may write in, and gives the entry
     /// id it has there. To Deleted Items it is deleted: of a contact that is moved there Outlook makes a mail besides.
@@ -576,6 +595,33 @@ internal sealed class LiveContacts
         dynamic recipient = Session.CreateRecipient(member);
         recipient.Resolve();
         return recipient;
+    }
+
+    /// <summary>
+    /// This run's one contact with an e-mail address as Outlook's address book has it, which is what a person adds to a group. The
+    /// caller releases it.
+    /// </summary>
+    internal object FromTheAddressBook()
+    {
+        using ComScope com = new();
+        dynamic lists = com.Keep(Session.AddressLists);
+        for (int n = 1; n <= (int)lists.Count; n++)
+        {
+            using ComScope held = new();
+            dynamic entries = held.Keep(held.Keep(lists[n]).AddressEntries);
+            int count = (int)entries.Count;
+            for (int e = 1; e <= count; e++)
+            {
+                using ComScope one = new();
+                dynamic entry = one.Keep(entries[e]);
+                if (((string?)entry.Name)?.Contains(Marker, StringComparison.Ordinal) == true)
+                {
+                    return Session.GetRecipientFromID((string)entry.ID);
+                }
+            }
+        }
+
+        throw new InvalidOperationException("Outlook's address book does not have this run's contact.");
     }
 
     // ------------------------------------------------------------------ reading
@@ -739,9 +785,12 @@ internal sealed class LiveContacts
     }
 
     /// <summary>The entry id one of the contact's two links holds, or null.</summary>
-    internal static string? LinkId(object contact, string link)
+    internal static string? LinkId(object contact, string link) => HexOf(MapiProperty(contact, link));
+
+    /// <summary>A binary property as Outlook gives it, in hexadecimal; null when it is not there or empty.</summary>
+    internal static string? HexOf(object? value)
     {
-        byte[]? id = MapiProperty(contact, link) switch
+        byte[]? id = value switch
         {
             byte[] bytes => bytes,
             object[] cells => cells.OfType<byte>().ToArray(),

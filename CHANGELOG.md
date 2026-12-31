@@ -154,10 +154,15 @@ published under the MIT License and stay under it.
   order given, and stops at the first entry that is not done. Everything is checked before anything is
   written. A contact that changed since it was read is not written over, one in somebody else's mailbox
   is written only when the call names that mailbox, and a value Outlook stored in another form than asked
-  is told. A deleted contact goes to Deleted Items. Before a contact is touched it is copied whole to
+  is told. A deleted contact goes to Deleted Items. A contact that goes to another mailbox takes its
+  birthday and its anniversary along from the one calendar to the other, where Outlook itself leaves them
+  behind and can double them when the contact comes back. When Outlook refuses a move or a delete, the answer
+  says that the contact is still where it was, or that a copy of it can be in both mailboxes, and nothing
+  is deleted to settle that. Before a contact is touched it is copied whole to
   `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days, or until OutlookAI is
   uninstalled. `undo_contact_changes` puts one call back from them, also after Deleted Items was emptied,
-  leaves a contact that was changed since as it is, and can itself be undone. Notes are read and set as
+  leaves a contact that was changed since as it is, and can itself be undone. The birthday of a contact
+  that the call made leaves the calendar with it. Notes are read and set as
   plain text: `read_contacts` says when they have formatting, and an undo brings the formatting back.
   Finding doubles and merging them is for the assistant: the tools give it every value, and
   `change_contacts` tells it to ask you before it changes what it picked by itself. `create_folder` makes
@@ -701,6 +706,15 @@ published under the MIT License and stay under it.
   the moment it happens, where the sidebar used to look once a second.
   Beside the version stands what an AI chat needs that is open during an update; in the sidebar it
   shows when you point at the version.
+
+- ✅ **Live tests move contacts between two mailboxes, as an AI app does.**
+  On the two offline test machines a test may also make contacts in the second made-up mailbox (question
+  291). There a contact with every field, a picture, a birthday and an anniversary goes to the other
+  mailbox and back with nothing lost, a group keeps its members whatever happens to the contacts it was
+  made from, and a move that a program or a deleted folder refuses leaves the contact in one place. That
+  showed what Outlook does with a birthday: it stays in the calendar of the first mailbox, and one that was
+  filled in after the contact was first saved is added to a calendar once more at each further move. Both
+  days go along now, and none stays behind.
 
 - ✅ **A live test reads the text of a report that a mail was not delivered.**
   A report from an Exchange server is an item of its own kind in Outlook, and Outlook is said to

@@ -17,11 +17,18 @@ namespace OutlookAI.Core.Com
             /// <summary><c>OlItemType</c>: what <c>Items.Add</c> makes.</summary>
             private const int OlContactItem = 2;
             private const int OlDistributionListItem = 7;
+            private const int OlAppointmentItem = 1;
 
             /// <summary>The three e-mail addresses of a contact, each with the field of the name Outlook shows with it.</summary>
             private static readonly (string Address, string ShownName)[] EmailAddresses =
             {
                 ("Email1Address", "Email1DisplayName"), ("Email2Address", "Email2DisplayName"), ("Email3Address", "Email3DisplayName"),
+            };
+
+            /// <summary>The two days Outlook puts in a calendar, each with the property that holds the id of the appointment it made.</summary>
+            private static readonly (string Field, string Link)[] Days =
+            {
+                ("Birthday", AddressProperty + "804D0102"), ("Anniversary", AddressProperty + "804E0102"),
             };
 
             /// <summary>Copies the contact with this id to files.</summary>
@@ -154,9 +161,10 @@ namespace OutlookAI.Core.Com
                 return ReadBack(entryId, storeId, out error);
             }
 
-            /// <summary>Moves the contact with this id to a contacts folder, or deletes it.</summary>
+            /// <summary>Moves the contact with this id to a contacts folder, or deletes it, and then its days in the calendar when asked.</summary>
             internal ComContact? Move(
-                string entryId, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error)
+                string entryId, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error,
+                bool withDays = false)
             {
                 savedEntryId = null;
                 object? item = null;
@@ -172,7 +180,7 @@ namespace OutlookAI.Core.Com
 
                     if (targetFolderEntryId == null)
                     {
-                        return Delete(item!, isGroup, folder!, out savedEntryId, out error);
+                        return Delete(ref item, entryId, isGroup, folder!, withDays && !isGroup, out savedEntryId, out error);
                     }
 
                     target = OpenFolderToWrite(targetFolderEntryId, out error);
@@ -187,7 +195,7 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    return MoveInto(item!, target, out savedEntryId, out error);
+                    return MoveInto(ref item, entryId, isGroup, folder!, target, out savedEntryId, out error);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -248,6 +256,10 @@ namespace OutlookAI.Core.Com
                     stage = WriteStage.Done;
                     savedEntryId = (string)((dynamic)contact).EntryID;
                     KeepShownNames(contact, shownNames);
+                    if (!isGroup)
+                    {
+                        KeepDays(contact, null, cameBack: true);
+                    }
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -267,7 +279,8 @@ namespace OutlookAI.Core.Com
             /// Deletes an item that is open as a person does in Outlook, and reads it back where that put it. Not with a move:
             /// Outlook makes a mail of a contact that is moved to a folder for mail, as Deleted Items is.
             /// </summary>
-            private ComContact? Delete(object item, bool isGroup, object folder, out string? savedEntryId, out string? error)
+            private ComContact? Delete(
+                ref object? item, string entryId, bool isGroup, object folder, bool withDays, out string? savedEntryId, out string? error)
             {
                 savedEntryId = null;
                 object? store = null;
@@ -297,9 +310,12 @@ namespace OutlookAI.Core.Com
                     string filter = "@SQL=(\"http://schemas.microsoft.com/mapi/proptag/0x001A001E\" like '" + (isGroup ? Groups : Contacts)[0] + "%')";
                     HashSet<string> before = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     places.ForEach(place => ReadItemIds(place, before, filter));
+                    object contact = item!;
+                    List<string?> days = withDays ? Days.Select(d => TryGetPropertyBinaryHex(contact, d.Link)).ToList() : new List<string?>();
                     stage = WriteStage.Under;
-                    ((dynamic)item).Delete();
+                    ((dynamic)contact).Delete();
                     stage = WriteStage.Done;
+                    days.ForEach(DeleteDay);
                     foreach (object place in places)
                     {
                         HashSet<string> now = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -309,8 +325,14 @@ namespace OutlookAI.Core.Com
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
-                    error = Failure(stage, ex);
-                    return null;
+                    if (stage != WriteStage.Under)
+                    {
+                        error = Failure(stage, ex);
+                        return null;
+                    }
+
+                    savedEntryId = FindAfterFailure(ref item, entryId, folder, deletedItems!, ex, out error);
+                    return savedEntryId == null ? null : ReadBack(savedEntryId, StoreIdOf(deletedItems!), out error);
                 }
                 finally
                 {
@@ -331,25 +353,48 @@ namespace OutlookAI.Core.Com
                 return null;
             }
 
-            /// <summary>Moves an item that is open into a folder, and reads it back there under its new id.</summary>
-            private ComContact? MoveInto(object item, object target, out string? savedEntryId, out string? error)
+            /// <summary>
+            /// Moves an item that is open into a folder, and reads it back there under its new id. To another mailbox Outlook copies
+            /// it and then deletes it, so a failure can leave it in both: that is said, and neither is touched.
+            /// </summary>
+            private ComContact? MoveInto(
+                ref object? item, string entryId, bool isGroup, object folder, object target, out string? savedEntryId, out string? error)
             {
                 savedEntryId = null;
+                string? storeId = StoreIdOf(target);
+                bool toAnotherMailbox = !SameId(storeId, StoreIdOf(folder));
+                long? held = toAnotherMailbox ? TryCountItems(target) : null;
                 object? moved = null;
-                string? storeId;
-                WriteStage stage = WriteStage.Before;
                 try
                 {
-                    storeId = StoreIdOf(target);
-                    stage = WriteStage.Under;
-                    moved = ((dynamic)item).Move(target);
-                    stage = WriteStage.Done;
+                    moved = ((dynamic)item!).Move(target);
                     savedEntryId = (string)((dynamic)moved!).EntryID;
+                    if (!isGroup)
+                    {
+                        KeepDays(moved, toAnotherMailbox ? StoreIdOf(folder) : null, cameBack: (int)((dynamic)folder).DefaultItemType != OlContactItem);
+                    }
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
-                    error = Failure(stage, ex);
-                    return null;
+                    if (moved != null)
+                    {
+                        error = Failure(WriteStage.Done, ex);
+                        return null;
+                    }
+
+                    savedEntryId = FindAfterFailure(ref item, entryId, folder, target, ex, out error);
+                    if (savedEntryId == null)
+                    {
+                        if (toAnotherMailbox && ComErrorTokens.TryRead(error, ContactErrorTokens.NotMoved, out string failure))
+                        {
+                            long? now = TryCountItems(target);
+                            error = held == null || now == null ? failure
+                                : now > held ? ComErrorTokens.With(ContactErrorTokens.InBothMailboxes, failure)
+                                : error;
+                        }
+
+                        return null;
+                    }
                 }
                 finally
                 {
@@ -357,6 +402,116 @@ namespace OutlookAI.Core.Com
                 }
 
                 return ReadBack(savedEntryId, storeId, out error);
+            }
+
+            /// <summary>
+            /// Puts the birthday and the anniversary of a contact in the calendar of the mailbox it is in now: emptied and set again, which
+            /// has Outlook make them there, and then the ones of the mailbox it left are deleted. Outlook leaves those behind, does not
+            /// always find them itself, and can have them in both calendars once the contact is back (measured 2026-12-31). One of a
+            /// contact that came back is also set again when no calendar has it. Any other stays as it is: nobody knows whose it is, or
+            /// the user took it out. When Outlook refuses this, the contact was moved all the same, and what is read back says which
+            /// day it lost.
+            /// </summary>
+            private void KeepDays(object contact, string? leftStoreId, bool cameBack)
+            {
+                try
+                {
+                    List<(string Field, object Day, string? Left)> days = new List<(string Field, object Day, string? Left)>();
+                    foreach ((string field, string link) in Days)
+                    {
+                        string? entryId = TryGetPropertyBinaryHex(contact, link);
+                        object? appointment = OpenDay(entryId, out string? storeId);
+                        Release(appointment);
+                        if ((appointment == null ? cameBack : leftStoreId != null && SameId(storeId, leftStoreId))
+                            && InvokeByName(contact, field, BindingFlags.GetProperty) is DateTime day && ContactFieldText.IsDate(day))
+                        {
+                            days.Add((field, day, entryId));
+                        }
+                    }
+
+                    if (days.Count > 0)
+                    {
+                        days.ForEach(d => InvokeByName(contact, d.Field, BindingFlags.SetProperty, ContactFieldText.NoDate));
+                        ((dynamic)contact).Save();
+                        days.ForEach(d => InvokeByName(contact, d.Field, BindingFlags.SetProperty, d.Day));
+                        ((dynamic)contact).Save();
+                        days.ForEach(d => DeleteDay(d.Left));
+                    }
+                }
+                catch (Exception ex) when (IsRefusal(ex))
+                {
+                }
+            }
+
+            /// <summary>Deletes the appointment of a day, to Deleted Items. One that Outlook refuses to delete stays, as after any delete.</summary>
+            private void DeleteDay(string? entryId)
+            {
+                object? appointment = OpenDay(entryId, out _);
+                try
+                {
+                    ((dynamic?)appointment)?.Delete();
+                }
+                catch (Exception ex) when (IsRefusal(ex))
+                {
+                }
+                finally
+                {
+                    Release(appointment);
+                }
+            }
+
+            /// <summary>The appointment with this id and its mailbox, the caller's to release; null when no calendar has it.</summary>
+            private object? OpenDay(string? entryId, out string? storeId)
+            {
+                storeId = null;
+                object? appointment = null;
+                object? folder = null;
+                bool inCalendar = false;
+                try
+                {
+                    appointment = entryId == null ? null : OpenItem(_session, entryId, null);
+                    folder = ((dynamic?)appointment)?.Parent;
+                    inCalendar = folder != null && (int)((dynamic)folder).DefaultItemType == OlAppointmentItem;
+                    storeId = inCalendar ? StoreIdOf(folder!) : null;
+                }
+                catch (Exception ex) when (IsRefusal(ex))
+                {
+                }
+                finally
+                {
+                    Release(folder);
+                    if (!inCalendar)
+                    {
+                        Release(appointment);
+                    }
+                }
+
+                return inCalendar ? appointment : null;
+            }
+
+            /// <summary>How many items a folder holds; null when it does not say.</summary>
+            private static long? TryCountItems(object folder)
+            {
+                try
+                {
+                    return ReadFolderFacts(folder).Items;
+                }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                    return null;
+                }
+            }
+
+            /// <summary>
+            /// The id an item has in the target after its move or delete failed there all the same; null, with what is known of it,
+            /// when it is not seen there (<see cref="FindAfterFailedMove"/>). Outlook can go on showing an item that is still held as
+            /// it was, so this one is let go of first.
+            /// </summary>
+            private string? FindAfterFailure(ref object? item, string entryId, object folder, object target, Exception failure, out string? error)
+            {
+                Release(item);
+                item = null;
+                return FindAfterFailedMove(_session, entryId, StoreIdOf(folder), TryReadFolderEntryId(folder), TryReadFolderEntryId(target), failure, out error);
             }
 
             /// <summary>Reads what was just written, under the id it has now. A contact that does not read back was written all the same.</summary>
