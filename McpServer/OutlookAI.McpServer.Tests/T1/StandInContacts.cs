@@ -22,6 +22,13 @@ public static partial class StandInContacts
     /// <summary>The ordinary address of the first e-mail address.</summary>
     public const string Ordinary1 = "http://schemas.microsoft.com/mapi/id/{00062004-0000-0000-C000-000000000046}/8084001F";
 
+    /// <summary>The id of the appointment Outlook made of a birthday, and of an anniversary, on the contact.</summary>
+    public static readonly (string Field, string Link)[] Days =
+    {
+        ("Birthday", "http://schemas.microsoft.com/mapi/id/{00062004-0000-0000-C000-000000000046}/804D0102"),
+        ("Anniversary", "http://schemas.microsoft.com/mapi/id/{00062004-0000-0000-C000-000000000046}/804E0102"),
+    };
+
     /// <summary>When every contact here last changed, until it is saved.</summary>
     public static readonly DateTime Noon = new(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc);
 
@@ -138,6 +145,9 @@ public static partial class StandInContacts
         /// <summary>Its container class.</summary>
         public string? Kind { get; }
 
+        /// <summary>What Outlook makes in it: a contact, an appointment, and a mail anywhere else.</summary>
+        public int DefaultItemType => Kind switch { "IPF.Contact" => 2, "IPF.Appointment" => 1, _ => 0 };
+
         /// <summary>Whether Outlook hides it.</summary>
         public bool Hidden { get; init; }
 
@@ -168,6 +178,12 @@ public static partial class StandInContacts
         /// <summary>Its table.</summary>
         public Table? Rows { get; init; }
 
+        /// <summary>How many items it says it holds; null for three.</summary>
+        public int? Held { get; set; }
+
+        /// <summary>Whether it does not say how many items it holds.</summary>
+        public bool CountFails { get; set; }
+
         /// <summary>Its properties.</summary>
         public Folder PropertyAccessor => this;
 
@@ -188,7 +204,7 @@ public static partial class StandInContacts
         /// <summary>The properties of a walk: name, count, whether it has folders, id, container class, whether it is hidden, type.</summary>
         public object?[] GetProperties(object[] names)
         {
-            return Fails ? throw Failed() : new object?[] { Name, 3, _below.Length > 0, EntryID, Kind, Hidden, IsSearch ? 2 : 1 };
+            return Fails ? throw Failed() : new object?[] { Name, CountFails ? null : Held ?? 3, _below.Length > 0, EntryID, Kind, Hidden, IsSearch ? 2 : 1 };
         }
 
         /// <summary>Its record key, the one property asked for alone.</summary>
@@ -328,6 +344,7 @@ public static partial class StandInContacts
     public sealed partial class Contact : IContactNotes
     {
         private readonly Dictionary<string, object?> _fields = new();
+        private readonly Dictionary<string, object?> _savedDays = new();
         private string? _savedAddress;
 
         /// <summary>Creates a contact.</summary>
@@ -346,6 +363,9 @@ public static partial class StandInContacts
 
         /// <summary>Whether saving fails.</summary>
         public bool SaveFails { get; init; }
+
+        /// <summary>After how many saves the next one fails, and leaves its days as they were saved; null when none does.</summary>
+        public int? SavesBeforeItFails { get; set; }
 
         /// <summary>Whether Outlook has gone when its fields are read.</summary>
         public bool Gone { get; init; }
@@ -406,6 +426,9 @@ public static partial class StandInContacts
 
         /// <summary>A date.</summary>
         public DateTime Birthday { get => (DateTime)(Value() ?? new DateTime(4501, 1, 1)); set => Set(value); }
+
+        /// <summary>A date.</summary>
+        public DateTime Anniversary { get => (DateTime)(Value() ?? new DateTime(4501, 1, 1)); set => Set(value); }
 
         /// <summary>A choice.</summary>
         public int Gender { get => (int)(Value() ?? 0); set => Set(value); }
@@ -474,9 +497,19 @@ public static partial class StandInContacts
         /// </summary>
         public void Save()
         {
-            if (SaveFails)
+            if (SaveFails || Written.Count(w => w == "Save") == SavesBeforeItFails)
             {
+                foreach ((string field, _) in Days)
+                {
+                    _fields[field] = _savedDays.GetValueOrDefault(field);
+                }
+
                 throw Failed();
+            }
+
+            foreach ((string field, _) in Days)
+            {
+                _savedDays[field] = _fields.GetValueOrDefault(field);
             }
 
             if (Email1Address != _savedAddress && !string.IsNullOrEmpty(Email1Address))
@@ -487,16 +520,47 @@ public static partial class StandInContacts
             _savedAddress = Email1Address;
             PropertyAccessor.Values[LastChange] = ((DateTime)PropertyAccessor.Values[LastChange]).AddMinutes(1);
             Written.Add("Save");
+            Dated?.Invoke(this, false);
+        }
+
+        /// <summary>Told that it was saved, or, with a yes, that it is about to be moved: what Outlook then does with its days.</summary>
+        public Action<Contact, bool>? Dated { get; set; }
+
+        /// <summary>One of its days; null when it is not filled in.</summary>
+        public DateTime? DayOf(string field) => _fields.GetValueOrDefault(field) is DateTime { Year: < 4500 } day ? day : null;
+
+        private Contact WithDaysOf(Contact other)
+        {
+            foreach ((string field, string link) in Days)
+            {
+                _fields[field] = _savedDays[field] = other._fields.GetValueOrDefault(field);
+                if (other.PropertyAccessor.Values.TryGetValue(link, out object? id))
+                {
+                    PropertyAccessor.Values[link] = id;
+                }
+            }
+
+            return this;
         }
 
         /// <summary>Saves it to a file.</summary>
         public void SaveAs(string path, int type) => File.WriteAllText(path, FullName);
 
+        /// <summary>What a move or a delete of it does before it fails, given the folder it goes to, or null for a delete; null when it does not fail.</summary>
+        public Action<Folder?>? LeavesBadly { get; set; }
+
         /// <summary>Moves it, which gives it another id, and gives what is there then.</summary>
         public Contact Move(object target)
         {
             Written.Add("Move " + ((Folder)target).EntryID);
-            Contact moved = new(EntryID + " moved") { Class = Class, FullName = FullName, Parent = target };
+            if (LeavesBadly != null)
+            {
+                LeavesBadly((Folder)target);
+                throw Failed();
+            }
+
+            Dated?.Invoke(this, true);
+            Contact moved = new Contact(EntryID + " moved") { Class = Class, FullName = FullName, Parent = target, SavesBeforeItFails = SavesBeforeItFails }.WithDaysOf(this);
             moved.Written.Clear();
             Moved?.Invoke(moved);
             return moved;
@@ -509,6 +573,12 @@ public static partial class StandInContacts
         public void Delete()
         {
             Written.Add("Delete");
+            if (LeavesBadly != null)
+            {
+                LeavesBadly(null);
+                throw Failed();
+            }
+
             Deleted!(this);
         }
 
@@ -531,6 +601,30 @@ public static partial class StandInContacts
             _fields[name] = value;
             Written.Add(name);
         }
+    }
+
+    /// <summary>The appointment Outlook made of a birthday or an anniversary.</summary>
+    public sealed class Day
+    {
+        /// <summary>Creates it in a calendar.</summary>
+        public Day(byte id, Folder calendar, bool fromTheStart)
+        {
+            Id = new[] { id };
+            Parent = calendar;
+            FromTheStart = fromTheStart;
+        }
+
+        /// <summary>Whether the contact had this day when it was saved for the first time.</summary>
+        public bool FromTheStart { get; }
+
+        /// <summary>Its id, as the contact holds it.</summary>
+        public byte[] Id { get; }
+
+        /// <summary>The folder it is in.</summary>
+        public Folder Parent { get; set; }
+
+        /// <summary>Deletes it, to Deleted Items.</summary>
+        public void Delete() => Parent = Parent.Store!.GetDefaultFolder(3);
     }
 
     /// <summary>A window and what it shows.</summary>
@@ -571,6 +665,9 @@ public static partial class StandInContacts
         /// <summary>The folder a contact made of a file goes to; null for the one asked for.</summary>
         public string? MakesInto { get; init; }
 
+        /// <summary>What else a contact made of a file holds.</summary>
+        public Action<Contact>? FillsIn { get; set; }
+
         /// <summary>The file a contact was made of.</summary>
         public string? OpenedFile { get; private set; }
 
@@ -589,7 +686,47 @@ public static partial class StandInContacts
             _contacts[contact.EntryID] = contact;
             contact.Moved = Keep;
             contact.Deleted = Bin;
+            contact.Dated = KeepDays;
         }
+
+        /// <summary>The appointments Outlook made of its contacts' days.</summary>
+        public List<Day> Appointments { get; } = new();
+
+        /// <summary>How many of them a folder holds.</summary>
+        public int DaysIn(string folderId) => Appointments.Count(a => a.Parent.EntryID == folderId);
+
+        /// <summary>
+        /// As measured on Outlook 16.0.0.17932, 2026-12-31. A day that is filled in goes into the calendar of the contact's mailbox, and
+        /// one that is emptied out of its calendar. When that is another mailbox's, Outlook finds only a day the contact had from the
+        /// start: of any other it leaves the appointment there, and makes one more in the mailbox the contact is moved out of.
+        /// </summary>
+        private void KeepDays(Contact contact, bool leaves)
+        {
+            Folder? calendar = ((Folder)contact.Parent!).Store?.Top.All().FirstOrDefault(f => f.DefaultItemType == 1);
+            foreach ((string field, string link) in calendar == null ? Array.Empty<(string, string)>() : Days)
+            {
+                Dictionary<string, object> held = contact.PropertyAccessor.Values;
+                Day? made = held.TryGetValue(link, out object? id) ? Appointments.FirstOrDefault(a => a.Id == id) : null;
+                bool found = made != null && (made.FromTheStart || made.Parent.Store == calendar!.Store);
+                if (contact.DayOf(field) == null)
+                {
+                    if (found)
+                    {
+                        made!.Delete();
+                    }
+
+                    held.Remove(link);
+                }
+                else if (leaves ? made != null && !found : !held.ContainsKey(link))
+                {
+                    Appointments.Add(new Day((byte)(Appointments.Count + 1), calendar!, contact.Written.Count(w => w == "Save") == 1));
+                    held[link] = Appointments[^1].Id;
+                }
+            }
+        }
+
+        /// <summary>Lets a contact be gone, so that its id opens nothing.</summary>
+        public void Lose(Contact contact) => _contacts.Remove(contact.EntryID);
 
         private void Bin(Contact contact)
         {
@@ -604,7 +741,10 @@ public static partial class StandInContacts
         }
 
         /// <summary>Opens an item.</summary>
-        public object GetItemFromID(string id) => _contacts.TryGetValue(id, out Contact? contact) ? contact : throw NotFound();
+        public object GetItemFromID(string id)
+        {
+            return _contacts.TryGetValue(id, out Contact? contact) ? contact : Appointments.FirstOrDefault(a => Convert.ToHexString(a.Id) == id) ?? throw NotFound();
+        }
 
         /// <summary>Opens an item.</summary>
         public object GetItemFromID(string id, string storeId) => GetItemFromID(id);
@@ -627,6 +767,7 @@ public static partial class StandInContacts
         {
             OpenedFile = path;
             Contact made = new("made of a file") { FullName = File.ReadAllText(path), Email1Address = "jane@example.com", Email1DisplayName = "Jane at work", Parent = MakesInto == null ? folder : GetFolderFromID(MakesInto) };
+            FillsIn?.Invoke(made);
             Keep(made);
             return made;
         }

@@ -5245,7 +5245,7 @@ namespace OutlookAI.Core.Com
                 // Outlook can go on showing an item that is still held as it was, so this one is let go of first.
                 Release(item);
                 item = null;
-                newEntryId = FindAfterFailedMove(session, oldEntryId, origin, toFolderEntryId, ex, out error);
+                newEntryId = FindAfterFailedMove(session, oldEntryId, origin.StoreId, origin.FolderEntryId, toFolderEntryId, ex, out error);
                 if (newEntryId == null)
                 {
                     return null;
@@ -5268,28 +5268,28 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: where a mail is after Outlook answered its move with a failure (2026-12-30, after one <c>0x80040119</c> on
-        /// the Exchange VM). In the target folder: it was moved, and its EntryID there comes back. Null otherwise, and then
+        /// STA-side: where a mail or a contact is after Outlook answered its move with a failure (2026-12-30, after one
+        /// <c>0x80040119</c> on the Exchange VM). In the target folder: it was moved, and its EntryID there comes back. Null otherwise, and then
         /// <paramref name="error"/> is <see cref="ComErrorTokens.NotMoved"/> when it opens by its old EntryID in its old folder,
         /// and the bare failure when it was seen in neither: whether it was moved is unknown. A mail that was moved does not open
         /// by its old EntryID any more, on a data file and on cached Exchange alike (<c>T2/LiveMoveArchiveTests</c>).
         /// </summary>
         private static string? FindAfterFailedMove(
-            object session, string oldEntryId, MoveOrigin origin, string? toFolderEntryId, Exception failure, out string? error)
+            object session, string oldEntryId, string? storeId, string? fromFolderEntryId, string? toFolderEntryId, Exception failure, out string? error)
         {
             error = DescribeComFailure(failure);
             object? found = null;
             object? folder = null;
             try
             {
-                found = OpenItem(session, oldEntryId, origin.StoreId);
+                found = OpenItem(session, oldEntryId, storeId);
                 folder = ((dynamic)found).Parent;
                 string? now = (string?)((dynamic)folder!).EntryID;
-                if (string.Equals(now, origin.FolderEntryId, StringComparison.OrdinalIgnoreCase))
+                if (SameId(now, fromFolderEntryId))
                 {
                     error = ComErrorTokens.With(ComErrorTokens.NotMoved, error);
                 }
-                else if (now != null && string.Equals(now, toFolderEntryId, StringComparison.OrdinalIgnoreCase))
+                else if (SameId(now, toFolderEntryId))
                 {
                     string newEntryId = (string)((dynamic)found).EntryID;
                     error = null;

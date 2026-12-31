@@ -475,7 +475,8 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
 
     /// <inheritdoc/>
     public ComContact? TryMoveContact(
-        string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error)
+        string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error,
+        bool withDays = false)
     {
         RefuseContact(entryIdHex, storeId, null, "move a contact");
         if (targetFolderEntryId != null)
@@ -483,7 +484,7 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
             RefuseFolderOutsideTheHub(targetFolderEntryId, ContactFolderRule);
         }
 
-        return _inner.TryMoveContact(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out savedEntryId, out error);
+        return _inner.TryMoveContact(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out savedEntryId, out error, withDays);
     }
 
     /// <inheritdoc/>

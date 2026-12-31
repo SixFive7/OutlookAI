@@ -452,8 +452,11 @@ public sealed class ContactChangeTests : IDisposable
         string after = Everything();
         Assert.Equal(4, done.Done);
         Assert.NotEqual(before, after);
+        Assert.Empty(_contacts.DeletedWithDays);
 
+        // The birthday of a contact the run made was in no calendar before it.
         ContactUndoOutcome undone = Undo(done.Run!, 4);
+        Assert.Equal(new[] { "Dee Example" }, _contacts.DeletedWithDays);
         Assert.Equal(new[] { 4, 3, 2, 1 }, undone.Entries.Select(e => e.Entry));
         Assert.Equal(new[] { "delete", "move", "change", "create" }, undone.Entries.Select(e => e.Action));
         Assert.Equal(new[] { "Cem Example", "Bo Example", "Ana Example", "Dee Example" }, undone.Entries.Select(e => e.Contact));
@@ -564,6 +567,58 @@ public sealed class ContactChangeTests : IDisposable
         Assert.Equal(("The team", "Ana <ana@example.com>\nBo <bo@example.com>"), (team.Values["DLName"], team.Values["Members"]));
         Assert.Contains("The board", (string[])undone.StoredOtherwise!["Members"].Asked!);
         Assert.DoesNotContain("The board", (string[])undone.StoredOtherwise["Members"].Stored);
+    }
+
+    /// <summary>A move or a delete that Outlook answered with an error, after which the contact was seen where it was.</summary>
+    [Theory]
+    [InlineData("move")]
+    [InlineData("delete")]
+    public void AMoveThatOutlookRefuses_LeavesTheContactWhereItWas_AndSaysSo(string action)
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        ContactChangeRequest asked = action == "move" ? Move(ana, "Contacts/Suppliers") : Entry(action, ana);
+        _contacts.Fails = (member, nth) => member == Moving && nth == 1 ? new("NotMoved:COMException 0x80004004") : null;
+
+        ContactChangesOutcome refused = Change(asked);
+
+        ContactChangeView entry = Assert.Single(refused.Entries);
+        Assert.Equal((false, "unchanged", null), (entry.Done, entry.Outcome, refused.Run));
+        Assert.StartsWith("Not done: Outlook answered with an error (COMException 0x80004004). The contact is still in 'Contacts (Work)', as it was", entry.Error, StringComparison.Ordinal);
+        Assert.Equal("Ana Example", _contacts.NamesIn());
+
+        // As the answer says, the same call can be sent again.
+        Assert.Equal(1, Change(asked).Done);
+    }
+
+    [Fact]
+    public void AMoveToAnotherMailboxThatWasDoneByHalf_NamesBothPlaces_AndTheUndoTellsOfTheCopyToo()
+    {
+        ComContactFolder home = _contacts.AddFolder("Home");
+        FakeContacts.Contact ana = Add("Ana Example");
+        ContactChangeRequest asked = new() { Action = "move", Id = ana.EntryId, Mark = MarkOf(ana), FolderId = TestFolders.FolderId("Home", "Contacts") };
+        _contacts.Fails = (member, _) =>
+        {
+            if (member != Moving)
+            {
+                return null;
+            }
+
+            _contacts.Add(home, "FullName", "Ana Example");
+            return new("InBothMailboxes:COMException 0x80004005");
+        };
+
+        ContactChangesOutcome half = Change(asked, Entry("delete", ana));
+
+        Assert.Equal(("unknown", 0), (half.Entries[0].Outcome, half.Done));
+        Assert.StartsWith("Done by half: Outlook answered with an error (COMException 0x80004005). The contact is still in 'Contacts (Work)', as it was", half.Entries[0].Error, StringComparison.Ordinal);
+        Assert.Contains("a copy of it is in 'Contacts (Home)' as well. Neither was deleted", half.Entries[0].Error, StringComparison.Ordinal);
+        Assert.Equal("Entry 2 was not attempted, because the run stopped at entry 1.", half.NotAttempted);
+
+        ContactChangeView undone = Assert.Single(_service.UndoContactChanges(half.Run!).Entries);
+        Assert.False(undone.Done);
+        Assert.Equal(
+            "It is as it was before this run, so there was nothing to put back. A copy of it can be in 'Contacts (Home)': look there.", undone.Error);
+        Assert.Equal(("Ana Example", "Ana Example"), (_contacts.NamesIn(), _contacts.NamesIn("Home")));
     }
 
     /// <summary>It was written and could not be read back, so the journal has no more than the id it got.</summary>

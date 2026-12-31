@@ -15,7 +15,9 @@ a count, and a .vcf into a chosen mailbox.
 **What it met.** Measured by that chat on 2026-12-28, not checked in this repository:
 
 - Outlook for Android shows every contacts folder of a mailbox, after about 8 minutes.
-- Saving or moving a contact with a birthday adds a birthday to the calendar each time.
+- Saving or moving a contact with a birthday adds a birthday to the calendar each time. (Measured here on 2026-12-31 with data
+  files: only a move between two mailboxes does, from the second one on, and only when the birthday was set after the contact was
+  first saved; `Docs/live-tier-on-the-vm.md` section 4.25.)
 - Outlook rewrites foreign numbers and sometimes the display name of an address, so read back after saving.
 - Numbers pasted from a phone can hold invisible characters, so compare ordinal.
 - `AddStoreEx` type 3 is the old ANSI format, which loses characters, and 2 is Unicode.

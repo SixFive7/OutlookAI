@@ -438,11 +438,14 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Moves one contact to the contacts folder <paramref name="targetFolderEntryId"/>, in its own mailbox or another, or to
         /// the Deleted Items of its own mailbox when that is null, and reads it back there under its new entry id. Refused as
-        /// <see cref="TryChangeContact"/> is. Nothing is ever deleted for good.
+        /// <see cref="TryChangeContact"/> is. Nothing is ever deleted for good. To another mailbox its birthday and its anniversary
+        /// go along, from the one calendar to the other.
         /// </summary>
         /// <param name="savedEntryId">The entry id it has since, as soon as that is known: also when it then does not read back.</param>
+        /// <param name="withDays">Whether a delete also deletes its birthday and its anniversary from the calendar, where Outlook leaves them.</param>
         ComContact? TryMoveContact(
-            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error);
+            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error,
+            bool withDays = false);
 
         /// <summary>
         /// Makes a contact again in the folder <paramref name="folderEntryId"/> from <see cref="ComContactCopy.MessageFile"/>, for
