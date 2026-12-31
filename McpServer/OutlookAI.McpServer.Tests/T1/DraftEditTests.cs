@@ -246,7 +246,10 @@ public sealed class DraftEditTests
         Assert.Contains("ModifiedFormPages", adds, StringComparison.Ordinal);
         string uses = SourceText.CodeOnly(SourceText.MemberBody(code, "private static bool ThePageGivesAnEditor(Func<object?> openDraft)", "        ", surface));
         Assert.Contains("AddTheMessagePage(inspector!);", uses, StringComparison.Ordinal);
-        Assert.Contains(".Close(OlDiscard)", uses, StringComparison.Ordinal);
+        Assert.Contains("CloseUnsaved(inspector);", uses, StringComparison.Ordinal);
+        string closes = SourceText.CodeOnly(SourceText.MemberBody(code, "internal static void CloseUnsaved(object? inspector)", "        ", surface));
+        Assert.Contains(".Close(OlDiscard)", closes, StringComparison.Ordinal);
+        Assert.DoesNotContain("OlSave", closes, StringComparison.Ordinal);
         Assert.DoesNotContain("OlSave", uses, StringComparison.Ordinal);
         Assert.DoesNotContain(".Save(", uses, StringComparison.Ordinal);
         Assert.Equal(2, code.Count(l => l.Contains("AddTheMessagePage(", StringComparison.Ordinal)));

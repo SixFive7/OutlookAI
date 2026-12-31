@@ -1507,7 +1507,10 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
    returned.** Closing one there crashed Outlook, about one new draft in 40 (2026-10-04, runbook section
    4.6). `ComposeReopened` saves that object, opens the draft again by its EntryID and composes on that;
    `ReviseHeldDocument` holds the one inspector and closes it itself (`T1/ComposeOnReopenedDraftTests`).
-   Three more traps:
+   Four more traps:
+   - **Have Outlook's hidden window made anew before `Reply()`, `ReplyAll()` and `Forward()`**
+     (`KeptComposeWindow.Renew`). Outlook makes the reply in it, and one that was drawn with a picture in it
+     can crash Outlook there, LTSC 2021 and LTSC 2024 (runbook section 4.15). It takes 0.10 to 0.17 s.
    - **Outlook does not notice an edit in an inspector that was never activated**, and keeps nothing of it
      (0 of 40). `DraftEdit.MarkChanged` has what makes it count. An inspector that was activated is saved in
      another way; `ComposeSurface.ObtainWordEditor` says which of the two a draft has.

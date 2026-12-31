@@ -3831,6 +3831,8 @@ namespace OutlookAI.Core.Com
                     {
                     }
 
+                    // Outlook makes the reply in the hidden window it keeps, and one that has had a picture in it can crash it.
+                    KeptComposeWindow.Renew(_application!);
                     dynamic sourceItem = source!;
                     mail = kind switch
                     {

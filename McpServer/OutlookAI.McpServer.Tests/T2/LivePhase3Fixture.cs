@@ -16,7 +16,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 public sealed class LivePhase3Fixture : IDisposable
 {
-    private readonly Lazy<OutlookComSession> _verifySession;
+    private readonly ComGateway _outlook;
     private readonly Lazy<IReadOnlyList<ComWalkedItem>> _hubCorpus;
 
     public LivePhase3Fixture()
@@ -27,9 +27,7 @@ public sealed class LivePhase3Fixture : IDisposable
         // the first fixture (one process-wide baseline).
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
-        _verifySession = new Lazy<OutlookComSession>(
-            () => OutlookComSession.Connect(allowStartingOutlook: true),
-            LazyThreadSafetyMode.ExecutionAndPublication);
+        _outlook = new ComGateway();
         _hubCorpus = new Lazy<IReadOnlyList<ComWalkedItem>>(
             () => VerifySession.WalkStoreMailItems(Settings.TestHubStoreDisplayName)
                 .Where(i => i.ReceivedTime.HasValue && !HubCorpus.IsTestArtifact(i.Subject))
@@ -41,8 +39,8 @@ public sealed class LivePhase3Fixture : IDisposable
 
     public MailService Service { get; }
 
-    /// <summary>Independent COM session for UI-state verification and test-owned window cleanup.</summary>
-    public OutlookComSession VerifySession => _verifySession.Value;
+    /// <summary>Independent COM session for UI-state verification and test-owned window cleanup; connected anew once Outlook went away.</summary>
+    public OutlookComSession VerifySession => _outlook.GetOrConnect();
 
     /// <summary>
     /// Ground-truth corpus of the tiny test-hub store (S2: only that store is ever
@@ -81,10 +79,7 @@ public sealed class LivePhase3Fixture : IDisposable
     private void DisposeCore()
     {
         // Releases COM references only - Outlook keeps running (S7: never kill/close).
-        if (_verifySession.IsValueCreated)
-        {
-            _verifySession.Value.Dispose();
-        }
+        _outlook.Dispose();
 
         Service.Dispose();
     }

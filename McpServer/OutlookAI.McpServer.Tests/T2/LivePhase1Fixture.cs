@@ -716,7 +716,7 @@ public sealed class DelegateNestedFolderProbeSettings
 /// </summary>
 public sealed class LivePhase1Fixture : IDisposable
 {
-    private readonly Lazy<OutlookComSession> _session;
+    private readonly ComGateway _outlook;
     private readonly Lazy<IReadOnlyList<ComStoreInfo>> _comStores;
     private readonly Lazy<IReadOnlyList<ComWalkedItem>> _testHubWalk;
 
@@ -762,9 +762,7 @@ public sealed class LivePhase1Fixture : IDisposable
         // in LiveStoreCountTripwire.EnsureBaseline, at the first COM moment of the RUN rather
         // than of this collection - which, alphabetically after LiveMoveArchive, came after mail
         // had already been sent.
-        _session = new Lazy<OutlookComSession>(
-            () => OutlookComSession.Connect(allowStartingOutlook: true),
-            LazyThreadSafetyMode.ExecutionAndPublication);
+        _outlook = new ComGateway();
         _comStores = new Lazy<IReadOnlyList<ComStoreInfo>>(
             () => Session.GetStores(),
             LazyThreadSafetyMode.ExecutionAndPublication);
@@ -791,7 +789,8 @@ public sealed class LivePhase1Fixture : IDisposable
     /// <summary>Store-UID hex -> StoreID learned from successful decode-verifies.</summary>
     public ConcurrentDictionary<string, string> UidToStoreId { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public OutlookComSession Session => _session.Value;
+    /// <summary>Independent COM session, connected anew once Outlook went away.</summary>
+    public OutlookComSession Session => _outlook.GetOrConnect();
 
     public IReadOnlyList<ComStoreInfo> ComStores => _comStores.Value;
 
@@ -835,11 +834,8 @@ public sealed class LivePhase1Fixture : IDisposable
     /// <summary>This fixture's own teardown, separated so the tripwire signal cannot be skipped.</summary>
     private void DisposeCore()
     {
-        if (_session.IsValueCreated)
-        {
-            // Releases COM references only - Outlook keeps running (S7: never kill/close).
-            _session.Value.Dispose();
-        }
+        // Releases COM references only - Outlook keeps running (S7: never kill/close).
+        _outlook.Dispose();
     }
 }
 
