@@ -388,6 +388,7 @@ says, commit, and run the runner from there with `-VMName <new name>`.
 
     pwsh -File Testbed/host/New-AnswerFile.ps1 -VMName OutlookAI-Indexed
     pwsh -File Testbed/host/New-TestbedVm.ps1  -Name OutlookAI-Indexed `
+        -ProjectPath  <the folder that holds one folder per test machine> `
         -IsoPath      .work\media\Win11_25H2_EnglishInternational_x64_v2.iso `
         -AnswerIsoPath .work\testbed-answer\OutlookAI-Indexed\OutlookAI-Indexed-unattend.iso `
         -ProcessorCount 6 -MemoryStartupBytes 12GB -Execute -Start
