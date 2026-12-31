@@ -5,7 +5,7 @@ namespace OutlookAI.Core.Com
     /// <summary>
     /// The hidden compose window Outlook keeps for itself, made anew before Outlook makes a reply or a forward in it.
     /// <para>
-    /// WHY (runbook section 4.15, measured on Office LTSC 2021). Outlook opens every mail nobody sees in one hidden compose
+    /// WHY (runbook section 4.15, measured on Office LTSC 2021 and LTSC 2024). Outlook opens every mail nobody sees in one hidden compose
     /// window, makes its replies and forwards there too, and takes a new window after 66 mails. When that window is drawn while
     /// it holds a mail with a picture - it is when such a mail is the first in a new window, and when the window is shown - it
     /// keeps a list of what was drawn. The list still names the background of that mail's page when the mail is closed and the
@@ -15,7 +15,8 @@ namespace OutlookAI.Core.Com
     /// <para>
     /// HOW: two empty mails are open at once, unseen, and are closed without being saved. The second one needs a window of its
     /// own, and Outlook goes on with that one, in which no picture was ever drawn. One empty mail does not do it: it gets the
-    /// kept window, and Outlook crashed as before.
+    /// kept window, and Outlook crashed as before. Both windows are on what <c>CreateItem</c> returned, where a draft's text
+    /// must never be written (section 4.6); empty and closed unsaved, 1,558 of them did no harm.
     /// </para>
     /// </summary>
     internal static class KeptComposeWindow
