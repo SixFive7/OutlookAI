@@ -6605,16 +6605,31 @@ with "NOT WHAT WAS ASKED", because the text of another was in the draft. The sec
 servers were two mail services in one test process, each with a COM thread of its own, and not two programs. At one crash
 in 79 calls, 42 rounds say little: the longer loop is commit 3e98bcfb, for a night.
 
-**Another crash, not this one: Outlook closing after 34 minutes of tests - 2026-12-29.** In
-`20261229-085148-indexed-44e9dd5757ab` (`OutlookAI-Indexed3`, Office LTSC 2024) OUTLOOK.EXE, pid 8592, crashed at
-`combase.dll+0x19DA08`, an access violation reading address 0x10, and left a dump. It had served 80 tests, of which many
-let another program use Word's document in a window. The test that ran had just closed its last window
-(`LiveOutlookRestart.Stop`), about ten seconds before. The stack is Outlook's main thread in its own message loop, with no
-call from another program on it: Outlook has Word (`WWLIB.DLL`) take down its window, and there Word calls
-`CoLockObjectExternal`, by which a program holds or lets go of an object it gave to others, and `combase` meets a null
-pointer. This section's crash is in another module (`mso40uiwin32client.dll`), on another pointer (0x40000), and while
-Outlook serves a call. Whether both come from other programs that used Word's objects is not known. Nothing was lost: no
-folder of any store had an item fewer. It has come once.
+**Another crash, not this one: Outlook closing after a long run of tests - read 2026-12-31.** OUTLOOK.EXE crashed at
+`combase.dll+0x19DA08`, reading address 0x10, three times, each time as `LiveOutlookRestart.Stop` had just closed its last
+window for `LiveDraftWindowPlaceTests`: `20261229-085148-indexed-44e9dd5757ab` (Office LTSC 2024, after 34 minutes),
+`20261231-144334-unindexed-3773e7d45fd7` (Office LTSC 2021, after 47 minutes) and, brought back on purpose with the tier's
+compose classes alone, `20261231-182808-unindexed-19aaaaa9420c` (LTSC 2021, after 13 minutes). About 2,000 other ends of
+Outlook in the kept runs went well. The first came before `KeptComposeWindow.Renew` existed, so the renewal does not make it.
+
+*What happens* (breakpoints of the hunt's debugger, LTSC 2021). An Outlook that ends first closes the hidden window it keeps
+for its next mail, and with it Word's document in it; then has Word shut Visual Basic, for every document that is left; then
+has Word close those. Each document has an object of Visual Basic's around it. When another program has had the document,
+through `WordEditor`, COM holds a pointer into that object and lets go of it as Word closes the document. In the three
+crashes the kept window was not closed in the first step. So Visual Basic's object was gone when COM let go of it. The
+document was the last draft's; no other program held it any more. A document that no other program ever had does no harm
+there: Outlook's template and Word's helper for an equation were closed that late at every end that was read.
+
+*When.* In all three, and in no other whole tier since 2026-12-28, every mail of those window tests stood in one and the same
+window, Outlook's kept one, and five or more other mail windows of earlier tests were still there, hidden.
+
+*What a person loses:* nothing that was found. The crash comes after the last window has closed. No folder had an item fewer,
+no window of Windows' or Office's stood in the way, and the next start went without a question.
+
+*No prevention is built.* Making the kept window anew after every draft too left no such document at the two ends of Outlook
+that were read with it (`20261231-200120-unindexed-a0b580f4eaab`), but it costs 0.15 s and four handles a draft, and no run
+shows that it keeps the crash away. The add-in's repair told of further down takes away hidden windows of closed mails, which
+all three crashes had. Whether that keeps the crash away is not known.
 
 **Outlook can crash when it makes a reply in a window that was once drawn with a picture in it, LTSC 2021 and LTSC 2024
 alike - found and kept away from 2026-12-31.** In `20261230-084408-unindexed-50a9d0f345b7` (`OutlookAI-Unindexed3` from
@@ -6678,6 +6693,17 @@ s.
 *The live classes on the repaired product.* Those that had stopped Outlook LTSC 2021 in three of three runs passed three
 times over with page heap on, and so did the drafts of an Outlook that shows no window: 96 tests, and no access violation
 in Outlook (`20261231-133236-unindexed-b48b02b50dee`).
+
+*What it left behind with the add-in - found and repaired 2026-12-31.* Outlook throws a window away only when nobody holds
+it. With the add-in in Outlook LTSC 2021, 15 replies that were each shown and closed left 15 hidden mail windows, at about
+18 USER objects, 8 GDI objects and 2 MB each, and none without the renewal (`20261231-202427-unindexed-288dcd4218ae`).
+Later in the same Outlook some went again, which fits .NET collecting its garbage; that was not read. The add-in held them:
+Office asks `Ribbon.GetAIAssistantPressed` whether the "AI Assistant" button is pressed, again and again, and each time hands
+it the window in `control.Context`. The callback let go of neither. Now it lets go of both, and the button's own callback
+does too. The same measurement with that, `20261231-204539-unindexed-c3025e7faaff`: 90 replies shown and closed, with and
+without the renewal in turns, left no window. Outlook had one hidden mail window at the start and at the end, 393 to 419 GDI
+objects and 333 to 335 USER objects throughout. T2 `LivePaneTests.RepliesThatWereShownAndClosed_LeaveNoWindowBehind` looks at
+it in every tier with the add-in, and T1 `RibbonCallbackBindingTests` at the source. LTSC 2024 was not measured.
 
 *Not known.* Whether the crash of LTSC 2024 at the start of this section is this one. It meets a pointer of 0x40000, the
 bit `mso.dll` sets in the freed shape, and it needs a window that was shown and a signature, so it very likely is; its

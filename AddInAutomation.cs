@@ -155,7 +155,22 @@ namespace OutlookAI
 
         public string Id => string.Empty;
 
-        public object Context => _window;
+        /// <summary>A reference of its own each time, as Office hands it out: the callbacks let go of it.</summary>
+        public object Context
+        {
+            get
+            {
+                IntPtr window = Marshal.GetIUnknownForObject(_window);
+                try
+                {
+                    return Marshal.GetObjectForIUnknown(window);
+                }
+                finally
+                {
+                    Marshal.Release(window);
+                }
+            }
+        }
 
         public string Tag => string.Empty;
     }

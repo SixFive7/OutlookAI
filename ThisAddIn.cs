@@ -586,6 +586,7 @@ namespace OutlookAI
                 (_requestLeft.Ended(pane, _clock.Elapsed) as AITaskPane)?.SayTheRequestLeft();
         }
 
+        /// <param name="context">The window, a reference of its own: a new pane keeps it, and with a pane there already it is let go of here.</param>
         public void ToggleTaskPane(object context)
         {
             try
@@ -594,6 +595,7 @@ namespace OutlookAI
                 if (existingPane != null)
                 {
                     existingPane.Visible = !existingPane.Visible;
+                    ReleaseCom(context);
                     return;
                 }
 

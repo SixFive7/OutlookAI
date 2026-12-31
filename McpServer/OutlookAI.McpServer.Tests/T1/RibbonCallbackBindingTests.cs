@@ -49,11 +49,31 @@ public sealed class RibbonCallbackBindingTests
     [Fact]
     public void ThePressedCallback_TypesItsPane()
     {
-        string ribbon = WithoutComments(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Ribbon.cs")));
-        Match callback = Regex.Match(ribbon, @"public bool GetAIAssistantPressed\(Office\.IRibbonControl control\)\s*\{(?<body>[^}]*)\}");
-        Assert.True(callback.Success, "Ribbon.cs has no GetAIAssistantPressed(Office.IRibbonControl control) of the shape this reads.");
-        Assert.Contains("CustomTaskPane pane = Globals.ThisAddIn.FindPaneForWindow((object)control.Context);", callback.Groups["body"].Value, StringComparison.Ordinal);
+        string body = Callback("Ribbon.cs", "public bool GetAIAssistantPressed(Office.IRibbonControl control)");
+        Assert.Contains("object window = (object)control.Context;", body, StringComparison.Ordinal);
+        Assert.Contains("CustomTaskPane pane = Globals.ThisAddIn.FindPaneForWindow(window);", body, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Outlook keeps a closed mail's window behind, hidden, for as long as the add-in holds a reference to it (runbook 4.15), and
+    /// Office asks the pressed callback again and again: each call lets go of the window and of the control that names it.
+    /// </summary>
+    [Fact]
+    public void BothCallbacks_LetGoOfTheWindowTheyWereHanded()
+    {
+        Assert.Matches(
+            @"finally\s*\{\s*ThisAddIn\.ReleaseCom\(window\);\s*ThisAddIn\.ReleaseCom\(control\);\s*\}",
+            Callback("Ribbon.cs", "public bool GetAIAssistantPressed(Office.IRibbonControl control)"));
+        Assert.Contains(
+            "ThisAddIn.ReleaseCom(control);",
+            Callback("Ribbon.cs", "public void OnAIAssistantToggle(Office.IRibbonControl control, bool pressed)"),
+            StringComparison.Ordinal);
+        Assert.Matches(@"existingPane\.Visible = !existingPane\.Visible;\s*ReleaseCom\(context\);\s*return;", Callback("ThisAddIn.cs", "public void ToggleTaskPane(object context)"));
+    }
+
+    /// <summary>One callback's code in one of the add-in's files, without its comments.</summary>
+    private static string Callback(string file, string declarationStart) => SourceText.CodeOnly(SourceText.MemberBody(
+        File.ReadAllLines(Path.Combine(RepoPaths.RepoRoot(), file)), declarationStart, "        ", file));
 
     /// <summary>The C# files <c>OutlookAI.csproj</c> compiles, relative to the repository's root.</summary>
     private static IReadOnlyList<string> AddInSources()

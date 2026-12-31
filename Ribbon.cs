@@ -46,15 +46,28 @@ namespace OutlookAI
         // every refresh of the ribbon of a window with the pane - so the toggle never showed the pane as open
         // (stream K2's trace of OUTLOOK.EXE, 2026-11-20). Cast to object, both calls bind when this compiles;
         // T1 RibbonCallbackBindingTests holds every use of the context to that.
+        // Each read of the context hands the add-in a reference to the window, and Outlook keeps a closed mail's window
+        // behind, hidden, for as long as one is held: until .NET next collects its garbage, which is not soon in Outlook.
+        // So both callbacks let go of it, and of the control, which holds the window too.
         public void OnAIAssistantToggle(Office.IRibbonControl control, bool pressed)
         {
             Globals.ThisAddIn.ToggleTaskPane((object)control.Context);
+            ThisAddIn.ReleaseCom(control);
         }
 
         public bool GetAIAssistantPressed(Office.IRibbonControl control)
         {
-            CustomTaskPane pane = Globals.ThisAddIn.FindPaneForWindow((object)control.Context);
-            return pane != null && pane.Visible;
+            object window = (object)control.Context;
+            try
+            {
+                CustomTaskPane pane = Globals.ThisAddIn.FindPaneForWindow(window);
+                return pane != null && pane.Visible;
+            }
+            finally
+            {
+                ThisAddIn.ReleaseCom(window);
+                ThisAddIn.ReleaseCom(control);
+            }
         }
 
         public void OnOpenSettings(Office.IRibbonControl control)
