@@ -1054,19 +1054,20 @@ public sealed class LiveContactMeasurementTests
             Cleared(contacts, place, before);
 
             // What decides whether a move back makes a second appointment, and how the first is got rid of.
-            string Anew() => contacts.Change(
-                store, id,
-                i =>
-                {
-                    LiveContacts.SetProperty(i, "Birthday", LiveContactRules.NoDate);
-                    LiveContacts.SetProperty(i, "Anniversary", LiveContactRules.NoDate);
-                },
-                afterSave: i =>
-                {
-                    LiveContacts.SetProperty(i, "Birthday", new DateTime(1980, 4, 12));
-                    LiveContacts.SetProperty(i, "Anniversary", new DateTime(2005, 6, 18));
-                    ((dynamic)i).Save();
-                });
+            string SetBoth(DateTime birthday, DateTime anniversary) => contacts.Change(store, id, i =>
+            {
+                LiveContacts.SetProperty(i, "Birthday", birthday);
+                LiveContacts.SetProperty(i, "Anniversary", anniversary);
+            });
+
+            string Empty() => SetBoth(LiveContactRules.NoDate, LiveContactRules.NoDate);
+
+            string Anew()
+            {
+                _ = Empty();
+                return SetBoth(new DateTime(1980, 4, 12), new DateTime(2005, 6, 18));
+            }
+
             foreach (string history in new[] { "with its days from the start", "its days set later", "its days set anew after each move" })
             {
                 store = Hub;
@@ -1088,11 +1089,7 @@ public sealed class LiveContactMeasurementTests
                 }
 
                 Act(history + ": a number changed", _ => Set("MobileTelephoneNumber", "+1 206 555 0125"));
-                Act(history + ": both emptied", _ => contacts.Change(store, id, i =>
-                {
-                    LiveContacts.SetProperty(i, "Birthday", LiveContactRules.NoDate);
-                    LiveContacts.SetProperty(i, "Anniversary", LiveContactRules.NoDate);
-                }));
+                Act(history + ": both emptied", _ => Empty());
                 Cleared(contacts, place, before);
             }
         }
