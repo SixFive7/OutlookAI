@@ -196,7 +196,7 @@
 
 .PARAMETER GreenCheckpoint
     When the run is GREEN, a checkpoint of that name is taken of the guest as the run left it, before
-    the guest is put to rest. Not taken when E: has under 60 GB free.
+    the guest is put to rest. Not taken when the disk that holds the guest has under 60 GB free.
 
 .PARAMETER RestOnGreen
     With -GreenCheckpoint: when it was taken, rest the guest on it instead of -RestingCheckpoint.
@@ -4204,16 +4204,17 @@ exit `$LASTEXITCODE
 
     # ---- GREEN CHECKPOINT, when asked and earned.
     if ($GreenCheckpoint -and (Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger).Verdict -eq 'PASS') {
-        $freeGb = [math]::Round((Get-PSDrive -Name E -ErrorAction SilentlyContinue).Free / 1GB, 1)
+        $guestDisk = Split-Path -Qualifier ([string](Get-VM -Name $facts.Name).Path)
+        $freeGb = [math]::Round((Get-PSDrive -Name $guestDisk.TrimEnd(':')).Free / 1GB, 1)
         # No checkpoint holds the test account's period changed.
         Restore-OfflinePeriod
         if ($null -ne $offlinePeriod -and $offlinePeriod.Back -notlike 'stands again*') { Say "NOT taking ${GreenCheckpoint}: the guest is back on $Checkpoint" }
-        elseif ($freeGb -lt $MinFreeGbForCheckpoint) { Say "NOT taking ${GreenCheckpoint}: E: has $freeGb GB free, under $MinFreeGbForCheckpoint" }
+        elseif ($freeGb -lt $MinFreeGbForCheckpoint) { Say "NOT taking ${GreenCheckpoint}: $guestDisk has $freeGb GB free, under $MinFreeGbForCheckpoint" }
         else {
             Use-Lease 30
             Checkpoint-VM -Name $facts.Name -SnapshotName $GreenCheckpoint
             $checkpointActions['green'] = $GreenCheckpoint
-            Say "checkpoint $GreenCheckpoint taken of the green run (E: had $freeGb GB free)"
+            Say "checkpoint $GreenCheckpoint taken of the green run ($guestDisk had $freeGb GB free)"
         }
     }
 }
