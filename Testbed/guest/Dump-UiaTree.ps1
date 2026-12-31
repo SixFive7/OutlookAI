@@ -17,7 +17,7 @@
     RUN ON THE GUEST, IN THE INTERACTIVE SESSION. Windows PowerShell 5.1 - no ternary, no `??`.
 
     WHAT THIS DECIDES. Driving Outlook's account wizard by UI Automation is the third of three
-    routes to the tier profile's POP3 account (.work/pop3-account-routes.md, route C). The whole
+    routes to the tier profile's POP3 account (Docs/research/pop3-account-routes.md, route C). The whole
     route rests on one question nobody has published an answer to: does the classic Add Account
     wizard expose usable, locale-invariant AutomationIds, or is it an owner-drawn DirectUI
     surface with nothing but localised Names to key on? This script answers it in two minutes,

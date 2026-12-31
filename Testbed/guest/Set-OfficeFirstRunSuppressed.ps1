@@ -16,7 +16,7 @@
     here first: on a guest built from nothing that day the second start showed it without the value,
     and with the value it did not.
 
-    It was not new on the guests: .work\run-forcepst.ps1 and .work\guest2-chain.ps1 ran it with
+    It was not new on the guests: two scratch scripts, never committed, ran it with
     -Execute on 2026-09-15, and then ran `New-Item -Force` on the Outlook key, which deleted the
     three values it had just written there - CP-05 lacks exactly those three.
 

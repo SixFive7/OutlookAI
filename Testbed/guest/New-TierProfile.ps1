@@ -39,8 +39,8 @@
     WHAT WAS MISSING. The route that works needs two things this directory did not provide: the
     forcepst template, which was not the default (tier-profile.prf was, and it leaves the account
     unbound), and ForcePSTPath, which NOTHING under Testbed/ set. Both guests had it because two
-    hand-run scratch scripts wrote it in session 1 - .work\run-forcepst.ps1 (OutlookAI-Indexed)
-    and .work\guest2-chain.ps1 (OutlookAI-Unindexed), both 2026-09-15 - as
+    hand-run scratch scripts, never committed, wrote it in session 1 - run-forcepst.ps1 (OutlookAI-Indexed)
+    and guest2-chain.ps1 (OutlookAI-Unindexed), both 2026-09-15 - as
 
         New-Item -Path 'HKCU:\Software\Microsoft\Office\16.0\Outlook' -Force
         New-ItemProperty -Path <that key> -Name 'ForcePSTPath' -PropertyType ExpandString -Value 'C:\OutlookAI-Tier' -Force

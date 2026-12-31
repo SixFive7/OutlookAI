@@ -45,7 +45,7 @@
         Account.DeliveryStore.DisplayName over COM. Account.DeliveryStore is read-only but it IS
         readable, so this settles objection 2 empirically rather than by argument. If it turns out
         the binding does land, that is a genuinely valuable surprise and the note in
-        .work/profile-automation-research.md section 4 should be corrected.
+        Docs/research/profile-automation-research.md section 4 should be corrected.
 
     THE PROPERTY NAMES BELOW ARE THE LEAST CERTAIN THING IN THIS WHOLE SCRIPT SET. They come from
     Office Resource Kit material for an Office version three releases behind this one. If the
@@ -276,7 +276,7 @@ if ($Verify) {
             Write-Host 'SURPRISE, AND A VALUABLE ONE: the account exists AND delivers into the intended store.'
             Write-Host 'That contradicts objection 2 in this header - a .prf was not thought able to carry the'
             Write-Host 'delivery-store binding. Record what actually happened and correct section 4 of'
-            Write-Host '.work/profile-automation-research.md; it changes the recommendation.'
+            Write-Host 'Docs/research/profile-automation-research.md; it changes the recommendation.'
         }
         else {
             Write-Host 'PARTIAL: an account exists but it does not deliver into the intended store. This is'
