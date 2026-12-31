@@ -8048,40 +8048,67 @@ Not measured: any of this on an Exchange mailbox, where no test contact has a bi
 and a move that leaves the contact in both mailboxes, which no refusal here brought about. The answer for that is held by a
 stand-in for Outlook alone (`T1/ContactWorkTests`).
 
-### 4.27 A click from another program that brought no question - the unindexed Outlook guests, 2026-12-31
+### 4.27 A click from another program that Outlook's main window took - the unindexed Outlook guests, 2026-12-31
 
-In `20261231-065346-unindexed-fba39b957138`, the whole live tier with the add-in on Office LTSC 2024,
-`LivePaneTests.ARequestEndsWithStop_WithAFailure_OrWithItsDraft_AndANewDraftAsksBeforeItReplacesOne` clicked "Draft new email"
-with another program in front and waited 120 s for the question on the button. The same press with Outlook in front had just
-brought it. The indexed guest passed on the same commit.
+`LivePaneTests.ARequestEndsWithStop_WithAFailure_OrWithItsDraft_AndANewDraftAsksBeforeItReplacesOne` clicks "Draft new email" in
+a draft while another program is in front, and waits for the question on the button. Twice that day, in a whole live tier with
+the add-in, the question never came: on Office LTSC 2024 (`20261231-065346-unindexed-fba39b957138`) and on Office LTSC 2021
+(`20261231-144334-unindexed-3773e7d45fd7`). The whole tiers of the day before had passed on both. The first of the two had no
+record of its click; the second had one, and it shows what the next paragraph tells.
 
-**It did not come back.** Two loops on that commit, with an add-in that wrote down every message its pane's controls got
-(kept on no branch):
+**What becomes of the click.** `20261231-163553-unindexed-affd4733e885`, on Office LTSC 2021, ran the tests that come before it
+and then the click twenty times, with an add-in that wrote down every message Outlook's windows got (kept on no branch). The
+first click was lost and the other nineteen were taken. In every one Windows asks the button whether the click may go on, the
+button says yes, and the draft's window comes to the front. Windows then tells each window of Outlook that Outlook is the active
+program (`WM_ACTIVATEAPP`). In the lost one, and only there, Outlook's main window answers that message by making itself the
+active window. It comes over the draft in the same millisecond, the mail list gets the keyboard, and the mouse is let go over
+the main window. The press never reaches the button. In that run it happened at the first return to Outlook and at none of the
+nineteen after it.
 
-| Run | What it did | Clicks | Lost | The question came after |
-|---|---|---|---|---|
-| `20261231-082631-unindexed-8059b5fd1baf` | the click alone, after a failed request and one after another, 0.05 or 0.5 s after the other program came to the front; 170 of them with 12 busy threads on the guest's 6 processors | 410 | 0 | 31 to 83 ms |
-| `20261231-101842-unindexed-d9916ad3dcdb` | the six tests that ran before it in the run that failed, then the test's own steps up to the click, 10 of the 60 times with the processors busy, then the test itself | 60 | 0 | 30 to 52 ms |
+By the code and by that trace, nothing in the pane, the add-in or the mail server asks for the main window at that moment, and
+it takes any button of a draft the same way, Outlook's own included.
 
-Every click that was written out went the same way: the button gets the press, Office's answer "bring the window to the front
-and drop the click" is turned into "and keep it", Outlook gives the keyboard to the mail's text, the button takes it, and the
-pane asks. The pane did not scroll or lay itself out again in between.
+**Two tests set the main window up for it; what in them does is not found.** `20261231-195757-unindexed-fe10f2e60f80`, on Office
+LTSC 2024, ran the tests that come before the click and put a draft, another program and a click on the draft behind each of 60
+(on no branch). The main window took the click after two of them,
+`LiveUiSearchBackendTests.FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates` and
+`LiveShowMeTests.ShowSearchResults_ScopeFeatureTest_AndHubScopedScreenshot`, and after none of the other 58. Those two show search
+results in the main window more than once and end the search with Outlook's own `ClearSearch`, which no code of OutlookAI's but the
+tests calls. The steps by themselves lost nothing: in the table's last row, results shown once, shown twice, left for a folder,
+ended with `ClearSearch` or with Esc on the keyboard, and `ClearSearch` without a search. That run waited 1.5 s after every search
+and had an index; the second of the two tests ends its first searches after 0.4 s, and both ran without an index. So a search
+that is ended while it still runs is the next thing to measure. Both tests also ran before the click in the two whole tiers that
+passed, and why the click was taken there is not known.
 
-**What the run that failed does not tell** is what became of its click: whether the button got it, whether another window
-stood there in the moment between the test's look and its press, or whether the pane took it and did not ask. Its output holds
-only that the question was not seen. The question stands 5 s and the test looks once a second, so it did not come and go
-unseen unless the test itself stood still that long. Section 4.25's `PaneForNewWindow` is no likely cause: it stops looking at
-a window as soon as that window has its pane. The commit before it was not measured, because a loop that loses nothing has
-nothing to compare.
+Each row is a draft, another program in front of it and a click on the draft, after what the row names. None lost a click.
 
-So `ClickFromAnotherProgram` now writes down, for a click that is taken and for one that is not, what Windows told of Outlook
-after the press: which window got the mouse and the keyboard, what came to the front, and which of the add-in's controls moved
-or changed its text; and beside it what the pane says, what stands at the place of the click, and how many requests reached the
-stand-in. When it happens again, compare it with a click that was taken. In `20261231-123919-unindexed-5ae51305cde0`, counted from the
-test's look, Outlook came to the front after 181 ms, the mail's text got the keyboard after 185, the button after 187 and the
-mouse after 190, and the question stood there after 289. All of `LivePaneTests` passed in
-`20261231-115840-unindexed-8a6a886a7100`, 18 of 18, one of which did none of its work, because Outlook there opens a reply in a
-window of its own.
+| Run, on Office LTSC 2024 | What came before the click | Clicks |
+|---|---|---|
+| `20261231-082631-unindexed-8059b5fd1baf` | a failed request, 0.05 or 0.5 s with the other program in front, the processors busy in 170 of them | 410 |
+| `20261231-101842-unindexed-d9916ad3dcdb` | the six tests before it, then the test's own steps, over and over | 60 |
+| `20261231-171642-unindexed-d6e9a04c07ee` | `goto_folder`, `show_search_results`, Outlook's own `Activate` and `Display` on the main window and on the draft | 28 |
+| `20261231-183343-unindexed-b0089e943044` | a draft made through its own window, hidden the old way and the new one (below) | 48 |
+| `20261231-192047-unindexed-1c6ec8217785` | a contact moved to another mailbox and back, a move and an archive that Outlook refuses, a move it makes | 26 |
+| `20261231-203045-indexed-eea3dc1762b5` | an Outlook search, shown and ended in the ways above | 28 |
+
+For a person it would need Outlook's main window open, a draft in front of it and another program in front of both; they would
+see the main window come up and have to click the draft again. Whether a person's own search sets it up is not known.
+
+**The test tells the case apart.** `ClickFromAnotherProgram` writes down, for every click, which of Outlook's windows got the
+mouse and the keyboard, what came to the front, what the pane says, what stands at the place of the click and how many requests
+reached the stand-in. When Outlook's main window is in front in place of the question, it writes that as such, brings the draft
+back and clicks once more, and that click has to count. A click that is lost with the draft in front still fails the test: that
+would be the pane's.
+
+**A fault of ours that came out beside it.** When Outlook refuses a draft's editor, `ComposeSurface.PromoteForWordEditor`
+activates the draft's own window and hides it again. It hid it with `ShowWindow` from the mail server's process, and Windows then
+leaves the hidden window the active one, in front and with the keyboard on nothing, while Outlook's main window is what a person
+sees. `ShowWindowAsync` has Outlook's own thread hide it, and the main window is active again. Measured with the main window in
+front, before and after: keyboard on nothing 5 of 5, in the mail list 6 of 6 (`20261231-183343-unindexed-b0089e943044`,
+`20261231-192047-unindexed-1c6ec8217785`, `20261231-193624-unindexed-f5636c622b0e`). With another program in front, that program
+kept the front and the keyboard either way, 6 of 6 each, in an Outlook with its window and in one without. It is not what
+loses the click: the 48 clicks after it, in the table, were all taken. `LiveDraftAsAskedTests.InAnOutlookThatRefusedAnEditorWhileItsWindowShows_ThatWindowHasTheKeyboardAgainAfterTheDraft` holds
+the repair.
 
 ## 5. Which tests are in which bucket, and how to find out
 

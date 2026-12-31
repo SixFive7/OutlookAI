@@ -237,6 +237,18 @@ public sealed class OpenedWindowsTests
         Assert.True(back > hidden && editor > back, "the promotion must bring stranded windows back after its second hide and before it reads the editor");
     }
 
+    /// <summary>
+    /// Outlook's own thread hides the draft's window, so the window beside it is the active one again; hidden from this
+    /// process it stays the active one with nobody seeing it (runbook section 4.27). What Windows makes of it only a desktop
+    /// shows: T2 LiveDraftAsAskedTests.
+    /// </summary>
+    [Fact]
+    public void OnlyOutlooksOwnThread_HidesAWindowOfOutlooks()
+    {
+        Assert.Contains("ShowWindowAsync(h, NativeWindows.SW_HIDE)", SourceText.CodeOnly(Body(Surface, "private static void HideTheDraftsWindow(")), StringComparison.Ordinal);
+        Assert.Empty(CoreCode().Where(c => Regex.IsMatch(c.Code, @"\bShowWindow\([^)]*SW_HIDE")).Select(c => c.File + " line " + c.Line));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static IReadOnlyList<KeyValuePair<IntPtr, NativeWindows.RECT>> Moves(int[]? shownBefore, params OutlookFrame[] frames)

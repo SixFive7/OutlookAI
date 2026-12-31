@@ -134,12 +134,7 @@ public sealed class LiveDraftAsAskedTests
         try
         {
             NoWindow("an Outlook that is told to have refused an editor");
-            using (OutlookComSession session = OutlookComSession.Connect(allowStartingOutlook: false))
-            {
-                Assert.True(session.RegisteredOutlook != null, "OutlookAI does not know which Outlook it is in");
-                ComposeSurface.DirectEditNotKept(new DraftEditorGate(OutlookSessionRegistry.Default, session.RegisteredOutlook));
-            }
-
+            _ = RefusedAnEditor();
             DraftOutcome shown = Make("new", source: null, "refused", signature.Name);
             AssertIsWhatWasAsked("new", shown, Token("new", "refused"), SignatureWord);
             Assert.True(shown.ComposeSurfacePromoted == true, "the draft after a refused editor was not made through its window");
@@ -147,6 +142,34 @@ public sealed class LiveDraftAsAskedTests
             DraftOutcome after = null!;
             Watched(person, "the draft after it", () => after = Make("new", source: null, "afterrefused", signature.Name));
             AssertIsWhatWasAsked("new", after, Token("new", "afterrefused"), SignatureWord);
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
+    /// <summary>
+    /// The same while a person works in Outlook's main window, where an editor is seldom refused: once the draft's window is
+    /// hidden again, the main window has the keyboard. Until 2026-12-31 the window nobody saw kept it, and what was typed
+    /// went nowhere (runbook section 4.27).
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void InAnOutlookThatRefusedAnEditorWhileItsWindowShows_ThatWindowHasTheKeyboardAgainAfterTheDraft()
+    {
+        try
+        {
+            Windowed();
+            IntPtr main = OutlookWindowReadings.Take(_fixture.RunMarker).First(f => f.Visible && !f.Minimized && f.Kind == "main").Handle;
+            ProcessStamp outlook = RefusedAnEditor();
+            Assert.True(Q149ForegroundHolder.BringForward(main), "Outlook's main window did not come to the front");
+            _ = Make("new", source: null, "windowed", signature: "none");
+            Thread.Sleep(SettleMs);
+            Assert.False(OutlookSessionRegistry.Default.TryRead()?.Find(outlook)?.DirectRefused, "the draft was not made through its window, so nothing was proved");
+            Assert.Equal(main, TestWin32.GetForegroundWindow());
+            Assert.NotEqual(IntPtr.Zero, Q149ForegroundHolder.KeyboardIsAt());
         }
         finally
         {
@@ -1229,6 +1252,16 @@ public sealed class LiveDraftAsAskedTests
         Assert.True(
             LiveOutlookRestart.EnsureWindowed(_fixture.Settings, Scenario, _output.WriteLine, WindowBudget),
             "the start stood aside for a person at the keyboard - nothing was proved");
+    }
+
+    /// <summary>Tells OutlookAI that this Outlook refused a draft's editor, so that the next draft is made through its own window.</summary>
+    private static ProcessStamp RefusedAnEditor()
+    {
+        using OutlookComSession session = OutlookComSession.Connect(allowStartingOutlook: false);
+        Assert.True(session.RegisteredOutlook != null, "OutlookAI does not know which Outlook it is in");
+        ProcessStamp outlook = session.RegisteredOutlook!.Value;
+        ComposeSurface.DirectEditNotKept(new DraftEditorGate(OutlookSessionRegistry.Default, outlook));
+        return outlook;
     }
 
     private void NoWindow(string step)
