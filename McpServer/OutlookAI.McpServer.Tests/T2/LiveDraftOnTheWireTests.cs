@@ -179,7 +179,7 @@ public sealed class LiveDraftOnTheWireTests
     /// <summary>
     /// A reply to a mail somebody wrote as Outlook rich text, and a forward of one, leave Outlook in the form in which a
     /// person's own do that OutlookAI had no hand in, and hold the text, the signature and the quoted mail. Of 22 drafts of
-    /// the product 19 left with a winmail.dat (run 20261228-105600, commit 9904fcab), which Outlook decides; so the same ones
+    /// the product 19 left with a winmail.dat (run 20261228-105600, commit 89613bc2), which Outlook decides; so the same ones
     /// made and sent by hand come first here. They answer a rich-text mail among the sent mails, and one that was received.
     /// </summary>
     [Fact]

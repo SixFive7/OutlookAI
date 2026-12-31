@@ -349,7 +349,7 @@ ended twelve times. 17 mails were missing altogether and three more had lost the
   one mailbox. The other three held none, a mailbox of 68 items among them: after a rebuild every mailbox is without its mail for longer than this.
 - The end of the rebuild was not reached, so whether Windows says it is done too early at the very end is not measured.
 
-**A rebuild needs a new start of Outlook, measured on the guest** (`guest-qr-restart-of-outlook.txt`, run 20261229-182453, commit `9c5a7702`). The index was
+**A rebuild needs a new start of Outlook, measured on the guest** (`guest-qr-restart-of-outlook.txt`, run 20261229-182453, commit `d7433c8b`). The index was
 thrown away three times, and how many mails it held of each mailbox was read every few seconds:
 
 | | With the same Outlook | After Outlook was closed and started again |
@@ -364,12 +364,12 @@ thrown away three times, and how many mails it held of each mailbox was read eve
 - The refusal in the last case was wrong for that time: it called the 41 mails of the folders searched unreadable and offered to move them, because they had been
   asked for before the restart and more than 20 minutes were over. With more than 11,500 others waiting no mail's time runs now, and a mailbox of
   which the index holds nothing is called missing. `T1/ReadAgainTests` holds that with the numbers of this run; it was not run on a guest again.
-- **The new start can come right after the rebuild** (run 20261229-195430, commit `aff1c367`, twice, the largest left out): Outlook was closed some 5 to 20 s
+- **The new start can come right after the rebuild** (run 20261229-195430, commit `0ed32bfa`, twice, the largest left out): Outlook was closed some 5 to 20 s
   after the index was thrown away, and all three mailboxes were whole 34 and 35 s after its window was up. A rebuild with Outlook closed was not tried.
 - **An Outlook that has only just started needs a second start one time and not the other** (the largest left out, once each). Thrown away 35 s after
   Outlook's window was up, the index had all three whole 36 s later, and the search asked in between waited inside its call and gave every hit (run
-  20261229-234313, commit `76d5a085`). Thrown away 42 s after it, the index held the 8 and nothing of the other two after 43 s, and the search was refused;
-  after one more start all three were whole 29 s after the window was up (run 20261230-004024, commit `48ead3be`). So the refusal names the start always.
+  20261229-234313, commit `c7703f9c`). Thrown away 42 s after it, the index held the 8 and nothing of the other two after 43 s, and the search was refused;
+  after one more start all three were whole 29 s after the window was up (run 20261230-004024, commit `328a0c9e`). So the refusal names the start always.
 
 **A mail that is read again, by the product itself** (same run). Of 12 new mails the fetcher passed over 6. Searches answered meanwhile, and named them; 40 s
 after they were missing the product asked for them, and 12 of 12 were in the index a second after the answer that said so. A mail Windows Search

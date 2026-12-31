@@ -17,18 +17,18 @@
       * -Status, and the dry runs of -Restore (with and without -RemoveBuildTrust) and of the
         default mode. They only read. -Status found Outlook registered at the main checkout's
         bin\Release, a build of 2026-08-24, not at the installed 3.0.1.321.
-      * -BuildOnly from 4e23866, a commit from BEFORE the project's own Q81 guard - so this
+      * -BuildOnly from 5c62be5, a commit from BEFORE the project's own Q81 guard - so this
         script's guards alone stood between a registering build and the host: built in 3 s, both
         scheduled stand-ins logged, the throwaway certificate removed from My and from CA, 358
         host lines identical. The first two attempts refused before building, both correctly and
         both now fixed: 5.1 started by Start-Process from PowerShell 7 had no Cert: drive, and a
         plain Import-Module of the Security module failed there too (see the Import-Module below).
-      * -BuildOnly from 9f24e5c, which has the guard: this script's Override stand-ins took over
+      * -BuildOnly from 668aa7b, which has the guard: this script's Override stand-ins took over
         from the project's own ("Created an override using task"), with no conflict; 358 lines
         identical.
       * 2026-09-27, later: a -WorkRoot holding ',' or ';' is refused before anything runs, the dry
         run included (Get-MSBuildPathProblem says how each breaks MSBuild). Established first on the
-        unchanged script, -BuildOnly from f89d502 under 5.1 from 7 and under 7: a ',' stopped guard
+        unchanged script, -BuildOnly from 2d5e9d9 under 5.1 from 7 and under 7: a ',' stopped guard
         1's evaluation on MSB1006 after the throwaway certificate was made and the source archived;
         a ';' built cleanly but sent the detailed log to a file cut off at the ';', so the log
         checks FAILed a good build; the dry run passed both. Now refused in about a second under

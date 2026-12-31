@@ -8,7 +8,7 @@
 ; out named exactly as Name= below said ('@' included, read back over COM), and the POP3
 ; account's DeliveryStore came back NULL. DefaultStore binds the PROFILE's default store, not
 ; the ACCOUNT's delivery store, and NewDraft needs the latter. The fix was to delete the PST
-; service and DefaultStore and let Outlook mint the store (commit 25f0b7d).
+; service and DefaultStore and let Outlook mint the store (commit b77f441).
 ;
 ; WHY IT IS KEPT RATHER THAN DELETED. Three things outside the tier build cite it: the
 ; measurement above is the evidence that a .prf's [ServiceN] Name= carries an exact display name,

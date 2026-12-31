@@ -1024,7 +1024,7 @@ published under the MIT License and stay under it.
   `LiveArtifactLedgerTests` pins the ledger, the purge's decision, the lines the runner reads, the
   watch on Outlook and, from the sources, that every helper records after its guard, and the
   runner's self-test pins the proof rule. The coordinator's decision of 2026-12-16 (stream K2,
-  question 9 (a)). Proven the same day at `e63f9129`: the reproducer on `OutlookAI-Unindexed3`
+  question 9 (a)). Proven the same day at `69cf3e96`: the reproducer on `OutlookAI-Unindexed3`
   crashed Outlook after 193 calls, the ledger looked the run's 130 items up by EntryID after the
   crash and again in the restarted Outlook and found none still open, and the run read PROVEN; full
   tiers passed on `OutlookAI-Indexed`, 179 of 179, and `OutlookAI-Unindexed3`, 130 of 130, both
@@ -1318,8 +1318,8 @@ published under the MIT License and stay under it.
   itself, which the test measures without judging it: the signature's text, its pictures and the
   mail's paragraphs. The drafts are saved ones, which the opening choice that Q225 removed never
   touched, so that removal is held by T1 `TaskPaneSignatureChoiceTests`. Both drives passed on
-  `OutlookAI-Unindexed` and `OutlookAI-Indexed` on 2026-12-15, with the add-in of `98c1d8a`. On
-  `OutlookAI-Indexed3` on 2026-12-21, with the add-in of `480ad4b`, all three drives passed, 23 of
+  `OutlookAI-Unindexed` and `OutlookAI-Indexed` on 2026-12-15, with the add-in of `27ba2f8`. On
+  `OutlookAI-Indexed3` on 2026-12-21, with the add-in of `f12e069`, all three drives passed, 23 of
   23: the AI's choice of the account's default replaced the agent's signature, the default with its
   link was left as it was, and put in over itself it kept its text, its one embedded picture and the
   mail's 7 paragraphs. `LiveOutlookTestMailer` gained the read of an open draft and the close that
@@ -1328,7 +1328,7 @@ published under the MIT License and stay under it.
   tested commit's add-in with `Publish-AddInPayload.ps1`, installs it on the frozen guest before
   Outlook starts - elevated, then one start NOT elevated to `ADDIN-READY` - and marks the run for
   the test; a run without it gets a PROVED NOTHING line from the test, as a machine without a
-  population does. On `OutlookAI-Unindexed` on 2026-11-18, with the add-in of `8cf5431`, the pane
+  population does. On `OutlookAI-Unindexed` on 2026-11-18, with the add-in of `4d46b49`, the pane
   wrote the stand-in's four lines as 4 paragraphs, its AI replaced the agent's signature with the
   one the stand-in named, and that signature's picture was embedded, 0 of 1 left a link (runbook
   section 2.3). Beside it, the headless tests that count Outlook's windows found two more at their
@@ -1343,14 +1343,14 @@ published under the MIT License and stay under it.
   and the pane says why. The arguments the add-in in Outlook starts it with are read back one by
   one, and "Draft new email" asks before it replaces a draft that holds something, sends nothing of
   it, and starts at once on an empty mail with a signature. On `OutlookAI-Indexed` on 2026-12-28,
-  with the add-in of `02b085d`, both tests passed: no process was left 1.0 s after Stop and 1.1 s
+  with the add-in of `6b7ea5b`, both tests passed: no process was left 1.0 s after Stop and 1.1 s
   after the draft closed. T1 kills a .NET Framework host in the middle of a request, which stands
   for Outlook ending, and finds both processes gone. A third test holds each of the stand-in's
   answers back until it has typed a line in the open window (question 264): two answers that were
   overtaken stay out of the draft, the third, during which the mail was only saved, goes in, and the
   draft then holds it and both typed lines. Stop in the second call leaves the draft with the typed
   line, and "Draft new email" sends a line typed after the press and nothing of the draft it
-  replaces. All three passed on `OutlookAI-Indexed` on 2026-12-28 with the add-in of `880a4db`, and
+  replaces. All three passed on `OutlookAI-Indexed` on 2026-12-28 with the add-in of `c66d9de`, and
   no process was left 1.0 s after that Stop. Where a test reads a signature the pane put in, it
   first waits for the pane's own word, "The AI chose the signature" or "Applied signature", which
   comes after the pictures are embedded: a run on 2026-11-20 read in between and found the picture
@@ -1363,7 +1363,7 @@ published under the MIT License and stay under it.
   front. The test of "Edit selection only" clicks that button, and "Done!" has to be in view after
   it. A new one switches the add-in off and on with a mail window open, which has to get its pane.
   All three passed on `OutlookAI-Unindexed`: on 2026-12-30 the request test, with the add-in of
-  `792a0eea`, and the day before the other two, with those of `c75f5d30` and `e87b7570`. The program
+  `cc396bb6`, and the day before the other two, with those of `e36d56bc` and `76c88751`. The program
   that listens heard "Working... 0 s", "Stopping..." and "Stopped. Your draft stays as you have it.",
   and no other running time. No process was left 11.1 s after Stop: the pane now first asks Claude Code to break
   off its answer, and the silent stand-in lets the 10 seconds for that go by. In two whole runs on
@@ -1781,7 +1781,7 @@ published under the MIT License and stay under it.
   That covers every tracked file, commit message, TODO item and release note: `<user>`,
   `<computer>`, an address under a reserved domain, or "the Exchange VM's mailbox". The real values
   are kept only in the maintainer's checkout, in `.work/personal-data/identifiers.json`. AGENTS.md
-  also holds the one-off exception for `git filter-repo`, the tool of the coming history rewrite
+  also holds the one-off exception for `git filter-repo`, the tool of the one history rewrite
   (Q187), and QUESTIONS.md records the maintainer's answers of 2026-11-17 on personal data in the
   public history, Q183 to Q193.
 
@@ -6341,6 +6341,18 @@ published under the MIT License and stay under it.
   waits for your answer, and an automatic update leaves it for the next install you run. A test
   machine showed all of this (Docs/live-tier-on-the-vm.md section 4.8). The installer carries no
   copy of the certificate and never adds it to the Disallowed store (decision 193 (b)).
+
+- 🔒 **The project's public history no longer holds personal data.**
+  Names of people, a shared mailbox and its domain, and the maintainer's own mailbox and machine names
+  had got into old versions of files and into commit messages. On 2026-12-31 every commit since the
+  first that held any was written again with placeholders in their stead: 2,989 of the 3,148 commits,
+  and with them the tags v3.0.0.319, v3.0.1.321 and v3.1.0.325. No commit was lost, the newest version
+  of every file stayed as it was, and a scan of all 19,100 objects found none of the values. The
+  releases and their installers are the ones they were, so an installed OutlookAI goes on updating.
+  A clone made before that evening has to be made again. The commit IDs that files here quote now name
+  the new commits, 464 of them in 44 files. GitHub still serves a replaced commit to whoever knows its
+  ID, until its Support clears them on request, and copies that others made are out of reach
+  (decisions 183 to 193 and 283).
 
 - 🔒 **The add-in and the MCP server load Windows DLLs only from System32.**
   Each of their P/Invoke declarations names a Windows DLL by file name alone, and Windows looked for

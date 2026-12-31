@@ -157,7 +157,7 @@ namespace OutlookAI.Core.Com
         /// caller who has delegated the work and can wait. The previous 180 000 is not a
         /// smaller version of this number, it is an untrustworthy one: the ~12 s-per-store
         /// figure it was 3x of was taken while the sweep's sort was silently failing (fixed
-        /// in <c>03a0857</c>), so it describes broken behaviour doing different work.
+        /// in <c>234ccff</c>), so it describes broken behaviour doing different work.
         /// </para>
         /// <para>
         /// WHAT MAKES IT AFFORDABLE IS THE CLASS, NOT THE NUMBER. At 600 s the sweep no

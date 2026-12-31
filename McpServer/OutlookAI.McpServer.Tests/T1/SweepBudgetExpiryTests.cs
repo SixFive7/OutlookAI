@@ -79,7 +79,7 @@ public sealed class SweepBudgetExpiryTests
     /// <summary>
     /// A FLOOR, and since 2026-08-24 only a floor - read the three constants above with that
     /// in mind. The ~12 s-per-store figure they encode was measured while the sweep's sort
-    /// was silently failing (fixed in <c>03a0857</c>), so it describes broken behaviour doing
+    /// was silently failing (fixed in <c>234ccff</c>), so it describes broken behaviour doing
     /// different work and no longer SIZES anything: the budget is now a maintainer-set
     /// ceiling of 600 s awaiting a re-measurement with the sort working. What this still
     /// buys is the direction that has actually gone wrong twice - a budget quietly narrowed

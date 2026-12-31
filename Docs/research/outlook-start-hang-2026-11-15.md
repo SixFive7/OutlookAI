@@ -4,7 +4,7 @@
 2026-11-15"): what happened on the maintainer's workstation, what caused it as far as that was
 established, and what was measured. It condenses the diagnosis made that day and the investigation
 item that stood in `TODO.md` until 2026-11-18, whose full text is in git history
-(`git show 3dc85ea^:TODO.md`). The full report, with the machine's real names, stays in the
+(`git show e625c3c^:TODO.md`). The full report, with the machine's real names, stays in the
 maintainer's gitignored `.work`; nothing here names a person, a mailbox or a machine. Times are
 local (CET).
 

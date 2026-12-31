@@ -15,7 +15,7 @@ namespace OutlookAI.Core.Com
     /// no compiler between them, and that pair had already come apart twice:
     /// <c>TryUpdateDraft</c> and <c>TryDiscardDraft</c> asked for the token their own COM
     /// layer never set, so their retries were dead code and a draft in a non-default store
-    /// answered with an opaque COM code (fixed in eee02f2). A shared constant makes the
+    /// answered with an opaque COM code (fixed in d79bf42). A shared constant makes the
     /// same mistake a compile error rather than a silent behaviour change, in both
     /// directions: nothing can set a misspelt token, and nothing can wait for one that is
     /// no longer written.

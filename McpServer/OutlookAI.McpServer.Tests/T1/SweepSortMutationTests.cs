@@ -8,7 +8,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The holes a mutation pass through the freshness-sweep sort fix (commit <c>03a0857</c>)
+/// The holes a mutation pass through the freshness-sweep sort fix (commit <c>234ccff</c>)
 /// found in the suite that shipped with it.
 /// <para>
 /// <see cref="SweepSortPropertyTests"/> pins the LADDER - which spellings, in which order -

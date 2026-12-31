@@ -5,13 +5,13 @@
     ITS PAYLOAD HAS SINCE BEEN INSTALLED ON BOTH GUESTS, AND PRINTED ADDIN-READY THERE.
     ============================================================================================
 
-    On a guest (Docs/live-tier-on-the-vm.md): OutlookAI-Unindexed, 2026-09-24, built from fe65ced -
+    On a guest (Docs/live-tier-on-the-vm.md): OutlookAI-Unindexed, 2026-09-24, built from 04f1029 -
     Testbed/guest/Install-OutlookAIAddIn.ps1 printed NOT-INSTALLED, then ADDIN-READY twice (section
-    4.1 step 4, CP-09-ADDIN-READY); OutlookAI-Indexed from 98e050e the same day (section 4.2 step 4,
-    CP-14-ADDIN-READY) and again from af56efc on 2026-09-27 (section 4.2b step 4.4,
+    4.1 step 4, CP-09-ADDIN-READY); OutlookAI-Indexed from d498004 the same day (section 4.2 step 4,
+    CP-14-ADDIN-READY) and again from c46074e on 2026-09-27 (section 4.2b step 4.4,
     CP-14C-ADDIN-READY), the same verdicts each time.
 
-    What ran, against HEAD fb19ccf, with VS 2026 Community 18.10 (MSBuild 18.10.1, Office
+    What ran, against HEAD 0b0debb, with VS 2026 Community 18.10 (MSBuild 18.10.1, Office
     workload) and Inno Setup 6, while the maintainer's own Outlook was running with its own add-in:
 
       * RUN 1 REFUSED, TWICE, AND BOTH REFUSALS WERE RIGHT. The target list had been passed as
@@ -36,7 +36,7 @@
       * 2026-09-27, THE LAUNCH MODE Q81 FOUND IN Tools/Switch-AddInBuild.ps1. Windows PowerShell
         5.1 started by Start-Process from PowerShell 7 ran this script for 2 seconds and stopped
         on Get-FileHash, before building anything (OwnEditionModules.ps1 says why). Fixed the
-        way that script was, then run end to end from 4dca745 both ways - 5.1 by Start-Process
+        way that script was, then run end to end from 77824cf both ways - 5.1 by Start-Process
         from 7 (21 s) and 5.1 started directly from a 7 prompt (18 s): exit 0 both times, guard 3
         UNCHANGED over 358 lines, and a reg export of the add-in registration and of the VSTO
         trust list byte-identical before and after each run. The AddIn.zip the framework's zip
@@ -47,7 +47,7 @@
       * 2026-09-27, later still: an -OutDir holding ',' or ';' is refused before anything runs
         (Get-MSBuildPathProblem says how each breaks MSBuild). Refused in under a second under 5.1
         from 7 and under 7, for both characters, with no directory and no certificate made; then,
-        with both changes above, run end to end from 5e1e19e under 5.1 from 7 with the default
+        with both changes above, run end to end from 425d757 under 5.1 from 7 with the default
         -OutDir: exit 0, guard 3 UNCHANGED over 358 lines, the reg export byte-identical.
         -SelfTest 100/0 under 7 and under 5.1 in both launch modes.
 
@@ -1016,7 +1016,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'a space is accepted - Format-MSBuildProperty quotes it' '' ([string](Get-MSBuildPathProblem 'C:\a b\.work\testbed-addin-payload'))
 
     Write-Host '== the toolchain refusal belongs to the VSTO check (this file''s own syntax tree) =='
-    # edc9dfd inserted the release block between `if ($vstoTargets.Count -gt 0)` and its else, so the
+    # 39a6197 inserted the release block between `if ($vstoTargets.Count -gt 0)` and its else, so the
     # else - the "no VSTO targets" refusal - became the release check's and refused EVERY testbed build.
     $ownAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
     $refusalIfs = @($ownAst.FindAll({
@@ -1195,7 +1195,7 @@ Say "  MSBuild  $msbuild ($msbuildVersion)"
 Say "  ISCC     $iscc"
 if ($vstoTargets.Count -gt 0) { Say "  VSTO     $($vstoTargets[0])" }
 else { throw 'REFUSING TO BUILD: vswhere found no VSTO build targets (OfficeTools\Microsoft.VisualStudio.Tools.Office.targets) in any Visual Studio with the Office workload.' }
-# That refusal belongs to the VSTO targets and to nothing else. From edc9dfd until 2026-10-03 the
+# That refusal belongs to the VSTO targets and to nothing else. From 39a6197 until 2026-10-03 the
 # release's dotnet lines sat between that if and its else, which bound the else to `if ($Release)`:
 # every testbed build stopped here, "found no VSTO build targets", on a machine that has them, and a
 # release build on a machine without them was never refused.

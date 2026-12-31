@@ -204,7 +204,7 @@ public sealed class ComHostSupervisionLiveTests
         // Outlook COM. Process-tree lifetime is enforced by a job object plus the child's
         // own parent watch, because a killed parent cannot run cleanup code.
         // Whether a host exists at all depends on the machine, not on the code under test.
-        // Since 6f5a8b5 the liveness probe asks Windows whether Outlook is running BEFORE
+        // Since 8ad2c96 the liveness probe asks Windows whether Outlook is running BEFORE
         // spending anything on COM, so on a box with Outlook closed outlook_health answers
         // without ever spawning the host. So branch on the observed state - and the branch
         // without a host says it proved nothing rather than passing quietly (Q101, below).

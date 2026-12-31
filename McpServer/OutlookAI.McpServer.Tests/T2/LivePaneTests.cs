@@ -186,7 +186,7 @@ public sealed partial class LivePaneTests
         // The test machine's pointer rests at the screen's centre, where this test's compose window comes up. Hovered
         // there, a tooltip and its shadow came up and stayed after the window closed, and the headless tests that run
         // after this one counted them as windows composing put on screen (2026-11-18, 1 -> 3 twice on OutlookAI-Indexed;
-        // named at 71c5d61: tooltips_class32 and SysShadow on Outlook's thread). The count skips those classes since
+        // named at ea135b9: tooltips_class32 and SysShadow on Outlook's thread). The count skips those classes since
         // Q230 (a); the pointer still goes to the screen's bottom-left corner, on the taskbar, first, and again once the
         // window has closed, so that no tooltip of a class the count does not know comes up over the window either.
         PaneControls.ParkPointer();
@@ -1477,7 +1477,7 @@ public sealed partial class LivePaneTests
     /// The open draft, read while the pane may be writing it. A read that fails on a COM error is "not yet",
     /// not a failure: the pane's signature write takes the signature's bookmark away for a moment, and "The
     /// requested member of the collection does not exist" is what a read then gets (OutlookAI-Indexed,
-    /// 2026-11-18, at c4e975d, just after "Select the best signature" was clicked). So is one that could not tell what
+    /// 2026-11-18, at 51aba60, just after "Select the best signature" was clicked). So is one that could not tell what
     /// the draft holds, because the draft got shorter between two of its questions (OutlookAI-Unindexed3, 2026-12-30). A
     /// timeout names the last such error.
     /// </summary>

@@ -185,7 +185,7 @@ Each **deviation** names what the plan said, what happened instead, and why.
 - **The runbook's record of tonight's hub rebuild quoted the pre-Q74 guest filter**, which Q74's
   pin forbids anywhere it could be copied. Now shown as the script prints it since Q74, with a
   note on what that night's older copy printed.
-- Result: 3,346 / 0 / 0 non-live; all four checks pass in both shells; pushed as `847c258`.
+- Result: 3,346 / 0 / 0 non-live; all four checks pass in both shells; pushed as `80c276c`.
 
 ### D33-D43 - Q100: how the add-in install and Outlook's first start were split
 - **D33 - One script, two `-Phase` values** (`Install` elevated, `FirstRun` unelevated), rather than
@@ -285,7 +285,7 @@ the new one searches the right root and returns none. Build VM: 3,408 / 0 / 0 on
 ### D63-D73 - Q96: folder-creation reporting, finished
 *Superseded the same day: the maintainer dropped Q85's reporting requirement, and D120-D125 removed
 what these built. D65's unchanged outcome and "no draft" wording stay (D122).*
-Merged as `a0f6310` (build VM: 3,456 / 0 / 0, 21 self-tests). The live proof is pending the first
+Merged as `6bebcfa` (build VM: 3,456 / 0 / 0, 21 self-tests). The live proof is pending the first
 guest run with the new throwaway data file (runbook §8 item 25).
 - **D63 - After a failed creating call, compare the top-level folder lists before and after**, rather
   than re-reading only the official Drafts/Deleted Items slot. Unreadable listings mean
@@ -323,7 +323,7 @@ guest run with the new throwaway data file (runbook §8 item 25).
 ### D74-D80 - Guest one's populations (indexed guest), and the 160,000-item corpus
 Built and checkpointed as `CP-16C-POPULATIONS-V2` (hub 68 = 56 + 12 undated contacts, bystander
 342 = 300 + 42, identity 8; all in the index, every contact with no received date). Merged as
-`7d0e7a3` (build VM on the branch: 3,464 / 0 / 0, 21 self-tests).
+`a8db402` (build VM on the branch: 3,464 / 0 / 0, 21 self-tests).
 - **D74 - 12 and 42 undated contacts**, not 4 and 14: the bystander needs more than 35 undated rows
   (the spare rows a scoped top-25 search fetches) to tell the widened search apart from luck.
 - **D75 - The contacts are marked in the population's shape key** (`|u:contacts`), because they
@@ -347,7 +347,7 @@ Built and checkpointed as `CP-16C-POPULATIONS-V2` (hub 68 = 56 + 12 undated cont
 ### D81-D87 - Q96's follow-ups, implemented
 *Superseded the same day by D120-D125, except D83 (`outlook_failed_before_delete`), which stays
 (D122).*
-Merged as `d62c15b` (build VM on the branch: 3,491 / 0 / 0, 21 self-tests; 16 of 16 mutants caught).
+Merged as `2e167a8` (build VM on the branch: 3,491 / 0 / 0, 21 self-tests; 16 of 16 mutants caught).
 - **D81 - "Created" means a new folder that now holds the asked-for slot**, judged by the same
   non-creating lookup the discard and update checks use. Every other new folder is reported in a new
   `appearedFolders` field and a separate sentence ("N folder(s) APPEARED while the call ran … NOT
@@ -368,7 +368,7 @@ Merged as `d62c15b` (build VM on the branch: 3,491 / 0 / 0, 21 self-tests; 16 of
   split.
 
 ### D88-D92 - The build-VM runner no longer reports a finished run as "not tested"
-Found by the Q96 agent; fixed and pushed as `f64f945`..`ac4af45` (five commits; a full run on the
+Found by the Q96 agent; fixed and pushed as `1beedbd`..`a95dd6f` (five commits; a full run on the
 fix: 3,491 / 0 / 0, 21 self-tests). Cause: on the VM, Windows PowerShell 5.1's `Add-Content` locks
 the log against readers, and the host's poll turned that into the verdict although the results had
 come back.
@@ -424,10 +424,10 @@ yet on master - see the crash below):
    between scoping that promise to Exchange and dropping it.
 
 ### D115-D119 - The live tier green on guest two: 80 of 80
-Runs 18 and 19 (`fd2c58b`, `c1a72f1`): 80 of 80, zero tagged artifacts, tripwire clean, hub
+Runs 18 and 19 (`a2f92a5`, `bd3bcbe`): 80 of 80, zero tagged artifacts, tripwire clean, hub
 reconciled; checkpoint `CP-13B-LIVE-GREEN` taken after run 18. Two checks print `PROVED NOTHING` by
 design on this guest (no transient Outlook state to retry; no index to fall back to). Merged as
-`d4e31fe` (build VM: 3,607 / 0 / 0, 21 self-tests).
+`e0802ca` (build VM: 3,607 / 0 / 0, 21 self-tests).
 - **D115 - The Outlook crash: every COM child object our code receives is now released by us** - the
   column returned when a table column is added, the bookmark added in the compose paths, and in the
   test helpers added attachments, the census's added column and inline folder collections - instead
@@ -435,7 +435,7 @@ design on this guest (no transient Outlook state to retry; no index to fall back
   document or mail was gone. A T1 source check pins it. *Evidence:* the branch alone crashed 0 of 5
   runs, merged with master 6 of 7; after the fix 3 of 3 merged runs were clean (about 0.3% by chance
   at the old rate). *Limit:* the mechanism is inferred from those statistics and the code, not seen
-  in a crash dump. The earlier removal of one diagnostic read (`3f8cfc3`) was a false lead and stays,
+  in a crash dump. The earlier removal of one diagnostic read (`53f38f1`) was a false lead and stays,
   since it only removes a read. *Alternative:* keep bisecting with crash dumps.
 - **D116 - D49 on Office LTSC 2024, cause 1: the "show me" path always opens a window of its own.**
   Office 2024 hands back OutlookAI's hidden keep-alive window when asked for a new window on the
@@ -446,10 +446,10 @@ design on this guest (no transient Outlook state to retry; no index to fall back
   both would leave that Outlook running after your Exit. The test was scoped rather than loosened:
   Outlook ending on that close is accepted only when the promoting session started it, two windows
   existed before the close, and the quit event (not a crash) ended the session; reattaching
-  afterwards must still work. *Undo:* revert `fd2c58b`. Your own Office build was not measured.
+  afterwards must still work. *Undo:* revert `a2f92a5`. Your own Office build was not measured.
 - **D118 - A renamed draft's ConversationId: the promise is scoped to Exchange.** Measured: outside
   Exchange the id is a hash of the topic the draft keeps, for reply and forward alike, so it cannot
-  follow a new subject. *Alternative:* drop the promise. *Undo:* revert `b4aa28f`. Not measured:
+  follow a new subject. *Alternative:* drop the promise. *Undo:* revert `4598928`. Not measured:
   renaming through `update_draft`.
 - **D119 - The hub rebuild retries moving its list file for up to 60 s**; the move failed twice with
   "used by another process".
@@ -457,7 +457,7 @@ design on this guest (no transient Outlook state to retry; no index to fall back
 Built on `OutlookAI-Indexed` and checkpointed as `CP-17C-CORPUS-160K`: 160,000 items created with
 0 failures in 1 h 21 min (33 items/s), an 8.5 GB PST, and every item in the search index exactly
 once (180,518 rows in all). The hub was rebuilt in the same session (136 items torn down, 68
-rebuilt). Merged as `2ff64e2` (build VM on the branch: 3,491 / 0 / 0, 21 self-tests).
+rebuilt). Merged as `efbaacd` (build VM on the branch: 3,491 / 0 / 0, 21 self-tests).
 - **D99 - The old 20,000-item corpus is left in place, unused.** It cannot be detached (it is the
   corpus profile's default store) and nothing reads it. *Alternative:* empty it with
   `corpus-teardown`, using the manifest kept in `corpus-history\` on the guest.
@@ -476,11 +476,11 @@ rebuilt). Merged as `2ff64e2` (build VM on the branch: 3,491 / 0 / 0, 21 self-te
   item-count tripwire watches. *Alternatives:* rebuild it before each guest-one run once the 7-day
   window empties (about 1.5 h plus the index); a script that swaps in a fresh store instead of
   emptying 160,000 items. *Consequence:* the sweep-cost measurement script defaults to a 7-day
-  window, so a run of it on guest one must pass its window explicitly. Merged as `b4bec51` (build
+  window, so a run of it on guest one must pass its window explicitly. Merged as `9fac3ae` (build
   VM: 3,492 / 0 / 0, 21 self-tests): fresh until 2026-11-01 23:59 UTC, now the deadline for guest
   one's live run; a new T1 pin holds the two windows and that expiry. *Watch:* the checkpoint was
   not retaken - `CP-17C-CORPUS-160K` still holds the old 7/30/60 settings file, so whoever reverts
-  to it re-stages the settings file (runbook §4.2d). *Undo:* revert `b4bec51` and re-stage.
+  to it re-stages the settings file (runbook §4.2d). *Undo:* revert `9fac3ae` and re-stage.
 
 ### D104-D108 - Folder names holding `% / \ * ?` (a Q99 finding), fixed
 Measured on guest one with one new live test, run alone (1 passed, tripwire clean, zero
@@ -490,7 +490,7 @@ each in its URLs exactly as Microsoft documents (`50% off` is filed as `50%25 of
 name, so a folder search there answered from the recent-mail sweep alone. Folder scopes now spell
 names the way the index does, and every index URL is decoded back to names - hits show the real
 folder name, open directly, and are no longer listed twice when the index and the sweep both find
-them. Merged as `60fba07` (build VM: 3,568 / 0 / 0, 21 self-tests); guest one was restored to
+them. Merged as `b474562` (build VM: 3,568 / 0 / 0, 21 self-tests); guest one was restored to
 `CP-17C-CORPUS-160K` with the 30/60 settings file re-staged.
 - **D104 - A folder with `/` in its name stays reachable only through its parent**, because the
   `folder` argument splits on `/`: asked for by name, the search says the path matched nothing.
@@ -554,10 +554,10 @@ exceptions), their sentences and audit-line field, `SpecialFolders.GetDefaultFol
 the live created-folder proof and everything that existed for it (D123), and their T1 tests. Kept: Q84
 (no lookup creates a folder), every lookup that FINDS a folder (the PST Archive in the Inbox's `0x800F`
 block, the true root, a discarded PST draft by the EntryID it keeps) and every Mailbox Safety mechanism.
-Branch `worktree-agent-a0422e4b3010668c0`, `9614189`: 230 lines added, 4,384 removed. Build VM 3,520 / 0 / 0
+Branch `worktree-agent-a0422e4b3010668c0`, `5027bc1`: 230 lines added, 4,384 removed. Build VM 3,520 / 0 / 0
 and 20 of 20 self-tests (87 tests and one self-test fewer than master's 3,607 and 21: the removed
 reporting tests and `Reset-ThrowawayStore.ps1`'s). Live on `OutlookAI-Unindexed`, restored to
-`CP-13B-LIVE-GREEN`, the suite restaged from `9614189` (`TEST-READY`) and the hub rebuilt: the ten
+`CP-13B-LIVE-GREEN`, the suite restaged from `5027bc1` (`TEST-READY`) and the hub rebuilt: the ten
 classes that drive the draft, update, discard, reply/forward and archive paths (`LiveDraftTests`,
 `LiveHtmlDraftTests`, `LiveDraftOptionsTests`, `LiveUpdateDiscardTests`, `LiveHeadlessComposeParityTests`,
 `LiveHeadlessGuaranteeTests`, `LiveSignatureTests`, `LiveMoveArchiveTests`, T3
@@ -841,7 +841,7 @@ turned out to describe a sweep-cache bug fixed on 2026-08-24 as current; that wa
 
 ### V3 - Guest two's populations: four small departures from the brief
 - The guest tools came from the agent's branch, not master, because master did not yet have the
-  switch that leaves the undated items out (merged since, `193347a`).
+  switch that leaves the undated items out (merged since, `508e2e5`).
 - The live-test settings were rendered and staged before the hub rebuild, because the rebuild
   script reads them.
 - The hub rebuild ran twice on purpose, to see whether its leftover folders collide or pile up
@@ -862,8 +862,8 @@ the full non-live suite twice on the workstation (the first before the one-run l
   unchanged) and made `public`, because Core granted the tests no internal access at the time
   (Q86 has since added it).
 - Six full non-live runs on the workstation, four of them before the run-minimising message.
-- Commit `76d4cd8`'s message says `Writes=None` and claims an unknown trait key matches
-  everything; both are wrong, and `187af8a` corrects them.
+- Commit `61295c4`'s message says `Writes=None` and claims an unknown trait key matches
+  everything; both are wrong, and `9dfda28` corrects them.
 - D1 was done by a helper agent and squashed into the Q74 branch.
 
 ### V6 - The session-limit watchdog is a recurring cron, not a chain of alarms
@@ -940,7 +940,7 @@ self-test on the workstation before the build-VM rule reached it.
 ### V13 - Guest one's corpus build and freshness change: six small departures
 - The fixed index-check script (D100) was staged on the guest and used there before the build VM
   had verified it; the build VM confirmed it afterwards.
-- The staged settings file's provenance line cites `d2b13a7` plus uncommitted changes. A re-render
+- The staged settings file's provenance line cites `76cdf31` plus uncommitted changes. A re-render
   from the committed tree gives identical values, and the checkpoint already holds that file.
 - The build ran under its own scheduled-task name (`OutlookAI-Corpus160k`): every new job
   unregisters the shared task, so a concurrent job could otherwise have pulled it out from under
@@ -948,7 +948,7 @@ self-test on the workstation before the build-VM rule reached it.
 - One extra read-only query against the guest's index counted every item, and two extra index
   checks settled whether a store mounted in two profiles is indexed twice (it is not).
 - Master was merged into the branch before the build-VM run. The guest's tools are still the
-  `6d01e72` build, which has the same corpus code as master.
+  `52417d2` build, which has the same corpus code as master.
 - For D103, a new T1 pin was added (nothing existed to update), and the checkpoint was not retaken
   because the staged settings file is the guest's only change.
 
@@ -992,7 +992,7 @@ self-test on the workstation before the build-VM rule reached it.
   return value) and was cleaned up by its own `finally`, then run again; a second short phase measured the
   OS restart. Every phase ended on `CP-13B-LIVE-GREEN` with time sync on, saved, its one temporary
   checkpoint deleted.
-- Master (`1bc6224`: the guards moved to `Tools/Checks/`, `.github/` deleted) was merged into the branch
+- Master (`6c935c9`: the guards moved to `Tools/Checks/`, `.github/` deleted) was merged into the branch
   mid-way; the build VM verified the merge (3,633 / 0 / 0, 23 self-tests).
 - Two TODO items closed as a by-product: running `Measure-SweepCost.ps1` once, and the index-collation
   probe (answered on guest one: NULLS LAST, the floor literal accepted; `Docs/magic-numbers.md` and

@@ -285,7 +285,7 @@ in Core moves into it, so it names no other part of Core.
 on the build VM `OutlookAI-Build` - never on the maintainer's workstation.** Decided by the
 maintainer 2026-10-03, in his words: *"Move everything (except for the exchange tests because I
 do not have exchange in the vms) to the VMs"* (Q94), onto a small dedicated build-and-test VM
-(Q102 (b)). Proven the same day: master's non-live suite - 3,346 tests at `3e7b861`, every one
+(Q102 (b)). Proven the same day: master's non-live suite - 3,346 tests at `0a7fc7d`, every one
 passing - and every self-test, in under four minutes (`Testbed/README.md` section 1c).
 
 ```
@@ -542,7 +542,10 @@ all of them:
   put in the installer, never staged on a VM, never run by a script in this repository;
 - **proven before anything is pushed**: the same number of commits, and the audit's scanner finding
   no value in the result. The force-push needs the maintainer's explicit word (Q191).
-It does not generalise to "Python is fine", nor to other history tools.
+It was used on 2026-12-31, on his word of 2026-12-28 (question 283 (a)), and that used it up: the history rewrite is done.
+**A clone, branch or patch series made before that evening is never merged or pushed**, because one merge brings the whole
+old history back; carry what it holds over as a patch file on the new `master`. It does not generalise to "Python is fine",
+nor to other history tools.
 
 **A fourth exception, decided by the maintainer 2026-12-15 (Q246, Q250, Q252): RegisterAI, his own registrar.** In
 his words, *"do it the same as browserai"*, and the same evening *"I want registration (if enabled in the browserai

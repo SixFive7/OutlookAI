@@ -718,7 +718,7 @@ V4, on the clone's own Office LTSC 2024: 2a with the page asked as "Message" (2d
   the same in all; the stylesheet differs in 3 of 8 by `span.SpellE` alone, Word's proofing mark, as on 2024.
 - **The fallback works on 2021 in both halves, not as one**: after a refused read (1p, 4 of 4) and after the form page (S20,
   4 of 4). The form page's own read was never refused on either Office, so the two together were not seen.
-- **The owner's off-screen draft is reproduced on his Office version** (S14, 4 of 4), with code from before `f2ecb00c`.
+- **The owner's off-screen draft is reproduced on his Office version** (S14, 4 of 4), with code from before `44e439d9`.
 - **The page's name does not decide it, in an English Outlook** (V4): "Bericht", which is no page of an English mail,
   gave the editor and kept the edit as "Message" did, with one page in the collection either way. **V4 did not run in
   Dutch**: the Office display language was set to nl-nl in the registry, but Outlook said 1033, English, in all 8
@@ -732,7 +732,7 @@ V4, on the clone's own Office LTSC 2024: 2a with the page asked as "Message" (2d
 
 ### What has changed on master since these runs
 
-Every run here is on code from before `f2ecb00c` (stream N3, in master at `be857602`). Since then the promotion moves
+Every run here is on code from before `44e439d9` (stream N3, in master at `fa149072`). Since then the promotion moves
 no window off the screen: it hides the compose window where it showed, brings any window of Outlook's that stands on
 no monitor back before each draft's editor is had, and puts every window it opens for the person on a monitor
 (runbook section 4.17). So S14's draft at -32000,-32000 (4 of 4) is mended on master. The promotion itself stays, once

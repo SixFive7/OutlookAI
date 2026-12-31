@@ -1,6 +1,6 @@
 # What the test VM can and cannot prove
 
-**Date:** 2026-08-23. **Tree:** `1f6a491`, clean. **Method:** read-only. Nothing was built, no
+**Date:** 2026-08-23. **Tree:** `cbd721d`, clean. **Method:** read-only. Nothing was built, no
 test was run, no mailbox, Outlook, Hyper-V guest or registry hive was touched. Every count below
 comes from parsing the test assembly's attributes and from reading the code and the repo's own
 measurement records.
@@ -44,7 +44,7 @@ measurement records.
 >    Outlook's CPU by 0.19 s in 107 s. CI's plain `Category!=Live` is safe for the whole suite.
 > 7. **Section 8 item 4 is FIXED for three of the four vacuous live assertions it points at**
 >    (2026-09-15) - see the note there.
-> 8. **The `LiveResumableScanTests` early returns are FIXED (2026-09-27, Q76, `d97f6f0`)** - four of
+> 8. **The `LiveResumableScanTests` early returns are FIXED (2026-09-27, Q76, `685cc51`)** - four of
 >    them across three tests, plus the acceptance, which on a one-page hub compared two sets that
 >    agree by construction. Everywhere below that says they "early-return green" - sections 2.3(f),
 >    2.5 item 5, 3.6 and the 6.6 checklist - describes the code before that commit. On a hub whose
@@ -97,7 +97,7 @@ non-live **cases**, which matches the session log's own count).
 | T3 (stdio against the built server exe) | 24 | 109 | 9 | 100 |
 
 `Category=Live`: **116** methods (not 115). **20** `LiveTier=Portable`, **96** `ProfileBound`.
-`[V]` The 115/19 in `Docs/live-tier-on-the-vm.md` is one behind: `03a0857` (today) added
+`[V]` The 115/19 in `Docs/live-tier-on-the-vm.md` is one behind: `234ccff` (today) added
 `LiveTableSortProbeTests.ATableDate_IsEitherUtcOrLocal_AndTheRunSaysWhich` as a Portable test.
 
 > **SUPERSEDED 2026-09-15.** The live tier is **127** methods
@@ -581,7 +581,7 @@ hub population has - and on a smaller one they print `PROVED NOTHING:` on `Porta
 `Production`. Correction 8 at the top.)*
 
 `[V]` `LiveTableSortProbeTests` (2 methods) is fully VM-runnable. Note that its subject, the sort
-defect, was settled today by `03a0857` on the real profile, and see 4.3 for why that matters.
+defect, was settled today by `234ccff` on the real profile, and see 4.3 for why that matters.
 
 ### 3.7 The store-count tripwire proves less, and knows it
 
@@ -658,7 +658,7 @@ Honest, one line each.
 | H3 population = 0 across some 43,000 items | **No, and never.** |
 | Exhaustive scan reaching 3 folders of 32 in 105 s | **No.** The VM's three stores of four folders finish easily. |
 | `OutlookAvailabilityCiTests` search at 139.1 s against a 40-hour-old Outlook | **No.** It needs a long-running, busy, real Outlook. |
-| **The `Table.Sort` namespace defect** (`03a0857`, today) | **Partly, and this is the important row.** The probe is `LiveTier=Portable`, so the VM could have run it and would have shown that the explicit name applies and the namespace form is refused. What the VM could **not** have produced is the evidence that made it a shipped fix on the same day: five real stores, five of five refusing the namespace form, and the top row coming back as **2022, 2024 and 2025 depending on the store** with the namespace spelling versus today's mail with the explicit one. A single synthetic store of known dates would have shown "the sort was refused"; five real stores of years-deep history showed *what the user was actually getting instead*. |
+| **The `Table.Sort` namespace defect** (`234ccff`, today) | **Partly, and this is the important row.** The probe is `LiveTier=Portable`, so the VM could have run it and would have shown that the explicit name applies and the namespace form is refused. What the VM could **not** have produced is the evidence that made it a shipped fix on the same day: five real stores, five of five refusing the namespace form, and the top row coming back as **2022, 2024 and 2025 depending on the store** with the namespace spelling versus today's mail with the explicit one. A single synthetic store of known dates would have shown "the sort was refused"; five real stores of years-deep history showed *what the user was actually getting instead*. |
 
 **Six of seven would have been missed or halved.** That is the number the arrangement has to answer
 to, and it is why "VM by default plus a gate" is the right frame and "VM only" is not.
@@ -840,7 +840,7 @@ Concretely, the gate is:
 2. **A measurement pass**, which is not a test tier at all but a script that records and diffs against
    the last release: whole-store 7-day sweep elapsed and per-store breakdown; the census elapsed per store and `folders fell back to counting`; index frontier age
    sampled N times; `largestFrameBytes`; `sweep.sortRefusedFolders` (which should now read **zero** -
-   `03a0857` made that claim checkable and nothing has checked it yet).
+   `234ccff` made that claim checkable and nothing has checked it yet).
 3. **One write exercise**: the move/archive batch the maintainer already asked for, hub-only, under
    the existing guards.
 4. **A drift check on the four Exchange-behaviour findings**: does `GetItemFromID` still reject the
@@ -982,7 +982,7 @@ and none of them sits in a guarded collection. The interim policy excludes the w
 >
 > **Corrected 2026-09-27, against the code:** the three tools `McpStdioClient` refuses undeclared are
 > `outlook_health`, `list_accounts` and **`list_folders`**, not `search` - its
-> `ToolsThatAlwaysReachOutlook` has named those three since `1098e90`, the commit that added it.
+> `ToolsThatAlwaysReachOutlook` has named those three since `43f8e33`, the commit that added it.
 > `search`, like `read`, `thread`, the draft tools and `move_mail`, is judged by its arguments, not
 > refused by name, because each has a refusal that fires before any COM work. And the environment
 > variable the project did add later is not option 4 below: `OUTLOOKAI_LIVE_OPT_IN` (2026-09-24,
@@ -1137,7 +1137,7 @@ constants.
    both the dummy-account and three-store decisions. Its section 2.3 recommends a **two**-PST layout
    with the corpus as hub, which the 2026-08-20 three-store decision supersedes. Its section 7
    "Known limits" is still accurate and still useful.
-2. **`C:\Users\<user>\Downloads\tmp-aitrace\failing-now.txt`** holds stale output from before `03a0857`:
+2. **`C:\Users\<user>\Downloads\tmp-aitrace\failing-now.txt`** holds stale output from before `234ccff`:
    `T1/SweepSortPropertyTests` failing on the namespace-reference sort. That defect is fixed; the file
    is misleading if read now and should be deleted with the rest of the scratch folder.
 3. **`corpus-measurement-plan.md` step 5 (the full scan's throughput) had never been run**, on either

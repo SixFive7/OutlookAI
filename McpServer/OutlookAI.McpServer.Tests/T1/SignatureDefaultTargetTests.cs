@@ -463,7 +463,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
 
     /// <summary>
     /// The PRE-FIX rule, replayed: the account selection and the read-back exactly as they stood
-    /// at 142d793, frozen here so the defect is reproduced on the same data the fix is proven on.
+    /// at d3d5d24, frozen here so the defect is reproduced on the same data the fix is proven on.
     /// Not product code - a copy of the bug, kept only as the control.
     /// <list type="bullet">
     /// <item><c>ProfileSignatureDefaultsStore.ReadAccounts</c> (SignatureManager.cs:127-131) and
@@ -507,7 +507,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
 
     /// <summary>
     /// A store that still SELECTS and WRITES by the pre-fix rule - rows from <see cref="PreFixRule"/>,
-    /// writes with no guard, as the store did at 142d793 - but whose <c>ReadEntry</c> is the fixed
+    /// writes with no guard, as the store did at d3d5d24 - but whose <c>ReadEntry</c> is the fixed
     /// store's independent re-read. Manage over it shows the read-back refusing to confirm a write
     /// that landed on a data file, even when the selection that chose it is the broken one.
     /// </summary>

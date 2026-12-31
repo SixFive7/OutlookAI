@@ -238,7 +238,7 @@ $script:Catalogue = @(
     (New-Metric -Id 'sweep.foldersSwept' -Unit 'folders' -Group 'freshness sweep' -Direction 'coverage' `
         -Description 'sweep.foldersSwept. Fewer folders swept is lost coverage however fast the sweep got.'),
     (New-Metric -Id 'sweep.sortRefusedFolders' -Unit 'folders' -Group 'freshness sweep' -Direction 'mustBeZero' `
-        -Description 'sweep.sortRefusedFolders. 03a0857 made the claim "the received-date sort applies" checkable and nothing has checked it on a real profile since. Non-zero means capped folders kept an ARBITRARY slice of the window, which is the exact shape that produced a wrong 180 s budget.'),
+        -Description 'sweep.sortRefusedFolders. 234ccff made the claim "the received-date sort applies" checkable and nothing has checked it on a real profile since. Non-zero means capped folders kept an ARBITRARY slice of the window, which is the exact shape that produced a wrong 180 s budget.'),
     (New-Metric -Id 'sweep.itemCappedFolders' -Unit 'folders' -Group 'freshness sweep' `
         -Description 'count of folders truncated by SweepPerFolderCap. Documented as "never fires in steady state" on a real profile; movement off zero is that claim breaking.'),
     (New-Metric -Id 'sweep.itemsBodyCapped' -Unit 'items' -Group 'freshness sweep' `

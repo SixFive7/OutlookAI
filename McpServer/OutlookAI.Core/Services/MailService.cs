@@ -411,7 +411,7 @@ namespace OutlookAI.Core.Services
         /// sweep at ~12 s with the per-folder cap engaged, extrapolated to ~60 s over the
         /// maintainer's five stores, times three for headroom. THAT MEASUREMENT NO LONGER
         /// STANDS: it was taken while the sweep's sort was silently failing (fixed in
-        /// <c>03a0857</c>), so it describes broken behaviour doing different work, and a
+        /// <c>234ccff</c>), so it describes broken behaviour doing different work, and a
         /// budget derived from it describes nothing.
         /// </para>
         /// <para>

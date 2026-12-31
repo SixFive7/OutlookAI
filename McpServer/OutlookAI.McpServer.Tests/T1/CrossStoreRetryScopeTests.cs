@@ -21,7 +21,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// store, over an item that had already been found, ending in a failure anyway.
 /// </para>
 /// <para>
-/// The three draft loops were tightened first (eee02f2). These five were deliberately left
+/// The three draft loops were tightened first (d79bf42). These five were deliberately left
 /// alone at the time, because their COM layer did not set the "ItemNotFound" token either -
 /// tightening them without that groundwork would have made every retry dead code, which is
 /// exactly what had already happened to <c>update_draft</c> and <c>discard_draft</c>. The

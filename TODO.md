@@ -1,17 +1,8 @@
 # TODO
 
-- [ ] **Take the personal data out of the public history, at a quiet point and on the maintainer's word (Q183 to Q196;
-  `QUESTIONS.md` has the decisions, AGENTS.md the conditions).** Rehearsed three times, last on 2026-11-18, with
-  nothing found afterwards and no commit lost; the rules and the script are in `.work/history-rewrite/` of his
-  checkout. When every open branch has landed or been dropped: look at the local branches whose work is not on master
-  (`q99-name-encoding-followup`, `stream/k2-*`, `measure/r2c-230-no-pointer-park`), because new clones will not have
-  them; rehearse once more on that day's history and private list, and replace the one account SID of unknown origin
-  too; then, on his word of 2026-12-28 (question 283 (a)), push master and the moved tags as updates of the same names, and make every clone and
-  worktree again.
-  After it: GitHub's API still names the newest release; a second request to GitHub Support names the replaced
-  commits; the old Actions runs go and the workflow "Dependabot Updates" is switched off; and one commit repoints the
-  commit IDs cited in tracked files. Done when a scan of a fresh clone finds nothing and an installed OutlookAI still
-  sees the newest release.
+- [ ] **GitHub Support clears the replaced commits (Q183, Q191).** The history was replaced on 2026-12-31, but GitHub still
+  serves an old commit to whoever knows its ID, until Support clears it on request. The text of the request is ready in
+  the maintainer's checkout, and it goes from his account. Done when an old ID answers 404.
 
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;

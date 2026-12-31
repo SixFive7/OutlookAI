@@ -5,7 +5,7 @@
     FirstRun REACHES ADDIN-READY WITH NO REGISTRY STEP. Docs/live-tier-on-the-vm.md section 2.3.
     ============================================================================================
 
-    Payload 94f115f. -SelfTest 158 assertions, 0 failures, on the guest; -Verify NOT-INSTALLED, 3.
+    Payload efb9c91. -SelfTest 158 assertions, 0 failures, on the guest; -Verify NOT-INSTALLED, 3.
 
       Install          INSTALLED-NEVER-RAN, exit 2, in 99.6 s (v4R 10.0.60917 installed). No OUTLOOK.EXE.
       FirstRun         ADDIN-READY, exit 0, in 16.6 s: LastReconcileUtc 7.2 s after the COM start,
@@ -23,7 +23,7 @@
     section 2.3 has the record; the split itself is described under the next heading.
     ============================================================================================
 
-    The payload was built on the host from 883ec5f by Testbed/host/Publish-AddInPayload.ps1 (guard
+    The payload was built on the host from 27161ae by Testbed/host/Publish-AddInPayload.ps1 (guard
     3 UNCHANGED over 305 host lines). Every phase ran through Register-InteractiveTask.ps1 in
     session 1, and a read-only poller in session 0 sampled OUTLOOK.EXE every 0.5 s throughout -
     its token, command line, parent and modules.
@@ -66,7 +66,7 @@
     written NEVER, in 240 s; registration reconcile ... written after 2.4 s". -SelfTest: 151
     assertions, 0 failures there (the contract section needs the repository); and 187, 0 failures,
     on the build VM under Windows PowerShell 5.1 with every other script's -SelfTest, 21 of 21
-    (Testbed/host/Invoke-TestsOnBuildVm.ps1 9bfc135 -SkipSuite, run 20261003-184239-9bfc1353c5eb).
+    (Testbed/host/Invoke-TestsOnBuildVm.ps1 b2cbee7 -SkipSuite, run 20261003-184239-9bfc1353c5eb).
     The four Tools/Checks guards pass under both shells.
 
     NOT SETTLED BY IT: the defect - a product decision, decided and fixed the same day (Q128, the
@@ -121,7 +121,7 @@
     RUN ON OutlookAI-Unindexed 2026-09-24 (FROM CP-08): ADDIN-READY, TWICE.
     ============================================================================================
 
-    The payload was built on the host by Testbed/host/Publish-AddInPayload.ps1 from commit fe65ced
+    The payload was built on the host by Testbed/host/Publish-AddInPayload.ps1 from commit 04f1029
     (376 host lines identical before and after the build), staged with the pinned
     vstor_redist.exe, and run from C:\OutlookAI-Q5 in session 1 through Register-InteractiveTask.ps1,
     with the tier profile the default, its POP3 password stored and the Q80 programmatic-access
@@ -149,8 +149,8 @@
                   row on either reading). Its first attempt said NO-INDEXER only because its first
                   reading fell 74 s after a boot, before Windows Search's delayed start.
 
-    RUN ON OutlookAI-Indexed TOO, TWICE: 2026-09-24 (payload 98e050e, CP-14-ADDIN-READY) and
-    2026-09-27 on its Q87 rebuild (payload af56efc, CP-14C-ADDIN-READY). Both times NOT-INSTALLED,
+    RUN ON OutlookAI-Indexed TOO, TWICE: 2026-09-24 (payload d498004, CP-14-ADDIN-READY) and
+    2026-09-27 on its Q87 rebuild (payload c46074e, CP-14C-ADDIN-READY). Both times NOT-INSTALLED,
     then ADDIN-READY twice across a graceful restart; v4R absent, then 10.0.60917; the trust entry
     kept the second time; the index exclusion state UNCHANGED. Tuning state 8.3 s and 3.6 s after the
     start the first time, 3.5 s both times on the rebuild. The headless Outlook the script leaves
@@ -177,10 +177,10 @@
         in a scratch copy (the DWORD-only bool, the URL slashes, the key comparison, freshness, a
         contract string, the never-ran verdict) and each was caught.
       * Its pure functions, loaded without the main body, against the REAL payload
-        Testbed/host/Publish-AddInPayload.ps1 built from fb19ccf: the manifest is well-formed; the
+        Testbed/host/Publish-AddInPayload.ps1 built from 0b0debb: the manifest is well-formed; the
         key read out of the built OutlookAI.vsto equals the one in OutlookAI.cer, the one in the
         application manifest and the one the payload manifest names; and the zip-comment reader
-        returned fb19ccf from a real `git archive` zip.
+        returned 0b0debb from a real `git archive` zip.
 
     Every mechanism below was checked against something real before it was written down - the
     VSTO runtime's own IL, the installer's own source, trust entries the runtime itself wrote on

@@ -35,17 +35,17 @@ workflow autonomously regardless - the project's own rules make that an explicit
 
 ## Q5 - I reversed a decision that was made deliberately hours earlier
 
-`e706315` established that a default folder a store does not HAVE is not a coverage gap, and its
+`f6b8e10` established that a default folder a store does not HAVE is not a coverage gap, and its
 test said so in as many words: *"absence is not a gap, but a sweep that ended up covering NOTHING
 is - whatever the reason"*. That "whatever the reason" clause was deliberate.
 
-It stopped being right when `c515565` made the coverage counters per store. Before, a sweep covering
+It stopped being right when `42497bb` made the coverage counters per store. Before, a sweep covering
 nothing needed a whole profile with no arrival-path folder anywhere - vanishingly rare, so treating
 it as a gap cost nothing. After, it describes an everyday PST or archive-only store, whose four
 default folders are all absent: `foldersSwept: 0`, so every search naming that store reported itself
 degraded. A review proved it.
 
-So in `687929f` I reversed the clause: absence suppresses `nothing_swept` when it is the whole story,
+So in `2c614c9` I reversed the clause: absence suppresses `nothing_swept` when it is the whole story,
 while one absent folder beside one unreadable folder is still a hole, and a scope the sweep never
 reached still degrades.
 
@@ -473,6 +473,7 @@ pixel perfect spot asap by doing parallel work. / 283 \*"*
 - **282 (c):** his PC stays on 3.1.0.325 until the release.
 - **283 (a): the go for the rewrite of the history (Q191).** When all open work has landed, before the long round of tests: rewrite, check that no
   commit is lost and nothing personal is found, and only then replace the public history. When a check fails, stop and ask him.
+  Carried out on 2026-12-31 with every check good.
 
 ### 2026-12-28, afternoon - questions 271 to 274 and 278 to 281: contacts, one release when everything is in, and two clean-ups
 
@@ -644,7 +645,7 @@ record. They replace his answer to Q251 (b), the 60 and 700 seconds OutlookAI wr
   `opus`, which follows new versions, at effort max; it replaces "Claude Code decides" (2026-08-17). A model a person chose
   in Settings still wins.
 - **Q261 - the idle mail servers.** The released 3.1.0.325 watches the whole folder its chat was started in, which
-  12e5acf2 fixed on master. Options: (a) the setting that switches the watching off in the server's registration on his PC -
+  7bd39736 fixed on master. Options: (a) the setting that switches the watching off in the server's registration on his PC -
   recommended; (b) the same for his whole Windows account; (c) a rebuilt 3.1.0.325; (d) wait. **His answer: (a)** - *"261\*
   should this not be a part of registerai?"* It is not: the next release needs no setting.
 - **Q262 - what an AI edit keeps of a draft.** Every AI edit replaced the draft with plain text: pasted pictures, tables,
@@ -1286,7 +1287,7 @@ recorded with Q207.
 #### Code sharing - Q163 to Q172, Q215
 
 **Primer.** Q154 (2026-11-17) made "no code duplicated" a rule and let the add-in reference
-OutlookAI.Core's net48 build "behind a small interface". A read-only survey of master 9f4646d found
+OutlookAI.Core's net48 build "behind a small interface". A read-only survey of master 050e734 found
 73 groups of duplicated code (`.work\dup-survey-2026-11\` of his checkout). These ten asked how the
 refactor goes, and Q215 followed from one of them; `TODO.md` holds the refactor.
 
@@ -1686,7 +1687,7 @@ building it raised these six (this log, "Q147 carried out", 2026-11-17).
   certificate's registry key directly skips the question, but Windows keeps its record of the
   certificate as one the user confirmed, so writing the key back trusts it again with no question.
   Directions: (a) skip it on silent runs, and the next interactive install or uninstall asks - as
-  built, on master since e8ee8d0; (b) delete the registry key silently; (c) ask without waiting; (d)
+  built, on master since 632dd42; (b) delete the registry key silently; (c) ask without waiting; (d)
   the add-in explains and asks at the next Outlook start; (e) (a), plus a line in the release notes
   on how to check for the certificate and remove it - recommended. *"213 a only"*. **Decided: (a)
   only**, as built: no release-notes line, and no question from the add-in. A machine that only
@@ -2151,7 +2152,7 @@ signature", over the add-in's own copy of the server's signature catalog. Resear
   refactor everything to bring this pattern everywhere relevant. I want as much code shared as
   possible. And as a rule no code duplicated."* **Decided: (b)**: the add-in references Core's
   net48 build behind a small interface, superseding the no-coupling choice - and, as a standing rule
-  now in `AGENTS.md` (Shared code), no code is duplicated. A survey of master 9f4646d found 73 groups
+  now in `AGENTS.md` (Shared code), no code is duplicated. A survey of master 050e734 found 73 groups
   of duplicated code (`.work\dup-survey-2026-11\`: README.txt, inventory.tsv, members.tsv); its
   follow-up questions, Q163 to Q172, were answered on 2026-11-18 (the 2026-11-18 entry).
   `TODO.md` holds the refactor.
@@ -2262,7 +2263,7 @@ Outlook's fault. **Decided: (a)** (`ComposeReopened`, `T1/ComposeOnReopenedDraft
 new drafts, nor in 20 compose-class and 4 full-tier runs. (b) and (c) only make it rarer; (d) gives up what the Word path exists for; (e) leaves
 users' Outlook crashing about once in 40 drafts. *Its cost:* new drafts now take update_draft's off-screen editor
 promotion (`Activate`) on a windowed Outlook too, as revisions always have; nothing reaches the screen.
-**Undo:** revert `c4595b1` and `c31a9d9`.
+**Undo:** revert `0301332` and `ccab5c9`.
 
 **4. The account's default signature.** Outlook adds it only in the inspector the fix may not open, so
 drafts for an account with one came out without it. *Options:* (a) OutlookAI inserts the configured
@@ -2273,7 +2274,7 @@ running session's profile instead of the default one. **Decided: (a)**, through 
 already takes. (b) loses what users get today, (c) is the crash, and (d) would make the draft disagree with
 `list_signatures`. **Not covered, and not measured:** a signature Outlook picks by other means - roaming
 signatures kept in an Exchange Online mailbox, a Group Policy MailSettings value - and an Outlook running on
-a profile that is not the default. **Undo:** revert `c31a9d9`.
+a profile that is not the default. **Undo:** revert `ccab5c9`.
 
 **5. The soak test stays scratch.** *Options:* (a) build it as scratch commits outside the branch, with
 git plumbing, and describe it in the runbook; (b) commit it as an opt-in live class. **Decided: (a)** - a
@@ -2331,7 +2332,7 @@ The package check: six projects clean; Newtonsoft.Json 12.0.1 in a scratch proje
 
 ### 2026-10-03, autonomous - the indexed guest's first live runs: sixteen failures were the tests, one the product
 
-**Primer.** The first full live run on `OutlookAI-Indexed` (d4e31fe, runbook 4.2f) failed 17 of 123
+**Primer.** The first full live run on `OutlookAI-Indexed` (e0802ca, runbook 4.2f) failed 17 of 123
 tests. Thirteen stopped at "Store 'Corpus A' not found among 3 discovered index scopes", and four
 failed on their own. Sixteen were tests that had never met an indexed guest with a 160,000-item
 store, or an Office 2024 behaviour; the seventeenth found a product defect (item 5). Each is decided
@@ -2408,7 +2409,7 @@ condition every pass shares and the failing run lacked is the graceful restart, 
 the procedure; (b) re-read the Archive designation from a fresh store object in the test's verify
 session, unproven against a failure nobody can reproduce; (c) reproduce it with a run that skips the
 restart. **Decided: (a)**, with the question kept in `TODO.md`; (c) is the way to close it. *(Closed 2026-12-28
-without it: the failing run lacked `5a2f9da`.)*
+without it: the failing run lacked `3f50c16`.)*
 
 **7. Outlook crashed inside Word once, after master's all-kinds data was merged.** Run 4 (the merged
 master on `CP-18C-ALL-KINDS`) lost `OUTLOOK.EXE` in `LiveDraftOptionsTests.NewDraft_Hub_SignatureOverride_*`:
@@ -2538,13 +2539,13 @@ took every table value as UTC, so its resume cursor sat one offset LATE at UTC+2
 ordinal 7. West of UTC the same misreading moves the cursor EARLY, which skips mail and reports the
 scan complete - the failure the question was raised about.
 
-**What was done** (commit `b09041b`, on the maintainer's behalf, for review):
+**What was done** (commit `7016f76`, on the maintainer's behalf, for review):
 `ComDateValue.FromTableValue(value, columnProperty)` decides by the spelling - a namespace reference
 (`urn:`, `http://`, `https://`) reads as UTC, an explicit name converts as an item value - and the
 scan, the sort probe and the date-kind probe pass the spelling they added. The census
 (`CensusTableRow.ReadUtc`) still reads every value as UTC: it compares its own readings with each
 other, so a fingerprint taken through the explicit column is offset but consistent, and only the
-instant it would print is wrong (`TODO.md`). Undo: revert `b09041b`; the old one-argument reading is
+instant it would print is wrong (`TODO.md`). Undo: revert `7016f76`; the old one-argument reading is
 still there for namespace columns. *(2026-12-21: the census passes the spelling too, and the
 `TODO.md` item is gone - `CHANGELOG.md`, Fixed.)*
 
@@ -2583,7 +2584,7 @@ Consequences, both following from "allow everything that fits":
 
 Asked whether an unscoped search should pay roughly five extra index queries so every account gets a
 window sized to its own index frontier, rather than one window from the profile-wide frontier.
-Answered "proceed, completeness outranks cost", and shipped in `79c1827`.
+Answered "proceed, completeness outranks cost", and shipped in `0503d39`.
 
 Measured after the fact: **33-39 ms added per unscoped search** on a two-store catalog, against store
 frontiers that sat **11 minutes 19 seconds apart** - so the single window really was eleven minutes

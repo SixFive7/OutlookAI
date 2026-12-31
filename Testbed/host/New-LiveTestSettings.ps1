@@ -1697,7 +1697,7 @@ function Get-ExchangeAddressPlaceholders {
 # The Exchange VM's address placeholders a render has to resolve: the guest's own settings', and - for the
 # Exchange VM alone - its accounts'. Another guest renders none of the accounts, so only a placeholder in its
 # own settings refuses it. Until 2026-11-18 the accounts' were counted for every guest, and every render of
-# the Outlook guests refused (found by stream K's runs on master c85becc).
+# the Outlook guests refused (found by stream K's runs on master c34457f).
 function Get-RenderPlaceholders {
     param($GuestSettings, [object[]] $ExchangeAccounts, [bool] $IsExchangeVm)
     $own = @(Get-ExchangeAddressPlaceholders $GuestSettings)

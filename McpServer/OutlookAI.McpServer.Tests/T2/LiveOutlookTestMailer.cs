@@ -1965,7 +1965,7 @@ public static partial class LiveOutlookTestMailer
         {
             // Nothing recorded in the store: nothing is looked up, nothing written, so no write is asked of the guard. A
             // store granted drafts and deletes alone - the identity tests' - refused the move asked here before this,
-            // and failed every run's proof with nothing recorded in it (2026-12-16, 98cd72b5).
+            // and failed every run's proof with nothing recorded in it (2026-12-16, 80883534).
             return new LedgerSweepTally(storeDisplayName, mayDelete, stage);
         }
 

@@ -486,8 +486,8 @@ scratch copies, each caught, and the four `Tools/Checks` guards.
 *The run.* The guest restored to `CP-08-MAIL-SINK` - the checkpoint before `CP-09-ADDIN-READY`: no
 add-in, no VSTO `v4R`, the tier profile the default with its POP3 password stored, the Q80 policy in,
 the index excluded by the POLICY alone (that line predates the scope rule), Outlook not running. The
-payload built on the host from `883ec5f` by `Testbed/host/Publish-AddInPayload.ps1` (guard 3
-`UNCHANGED` over 305 host lines), staged with the pinned `vstor_redist.exe` and `883ec5f`'s guest
+payload built on the host from `27161ae` by `Testbed/host/Publish-AddInPayload.ps1` (guard 3
+`UNCHANGED` over 305 host lines), staged with the pinned `vstor_redist.exe` and `27161ae`'s guest
 scripts. Every phase through `Register-InteractiveTask.ps1` in session 1 and every plain `-Verify`
 over PowerShell Direct, while a READ-ONLY poller in session 0 sampled OUTLOOK.EXE every 0.5 s: its token
 (TokenElevation, TokenElevationType, integrity level), command line, parent and modules. Raw logs,
@@ -551,7 +551,7 @@ got (`Tuning\Applied` against `Tuning\Desired`, printed as `tuning walk`). First
 during its wait, so a tuning state that never comes says which failure it was, and its timing is no
 longer read after the 240 s wait (step 6 printed "registration reconcile after 245.4s"). `-SelfTest`:
 187 assertions, 0 failures, on the build VM under Windows PowerShell 5.1, with all 21 scripts'
-self-tests passing (`Testbed/host/Invoke-TestsOnBuildVm.ps1 9bfc135 -SkipSuite`); 151 on the guest,
+self-tests passing (`Testbed/host/Invoke-TestsOnBuildVm.ps1 b2cbee7 -SkipSuite`); 151 on the guest,
 whose copy has no repository for the contract section.
 
 **Not settled by it:** `ADDIN-READY` on a fresh guest, which waited on the defect - settled by the Q128 run
@@ -588,10 +588,10 @@ the change requires admin and the user is not admin generate a uac prompt."* Wha
   installer's `publish\*` rule; `requireAdministrator` in its manifest, so it cannot run with a
   filtered token at all.
 
-*The run.* `CP-08-MAIL-SINK` restored and started; the payload built on the host from `94f115f` by
+*The run.* `CP-08-MAIL-SINK` restored and started; the payload built on the host from `efb9c91` by
 `Testbed/host/Publish-AddInPayload.ps1` (guard 3 `UNCHANGED` over 305 host lines, no build warning;
 `publish\OutlookAI.PolicyWriter.exe` 26,624 bytes, SHA-256 `AEC67A1B...`, a `<file>` with that hash in
-the signed manifest) and staged with the pinned `vstor_redist.exe` and `94f115f`'s guest scripts. Every
+the signed manifest) and staged with the pinned `vstor_redist.exe` and `efb9c91`'s guest scripts. Every
 phase through `Register-InteractiveTask.ps1` in session 1; in session 0, read-only, a poller sampled
 OUTLOOK.EXE every 0.5 s and a WMI process-start trace recorded every `OutlookAI.PolicyWriter.exe` and
 `consent.exe` with its PARENT process id. Raw logs, one file per step, the harness and the build-VM
@@ -637,7 +637,7 @@ guest on 2026-11-18 (the next record). The record above stays as what was measur
 
 **The add-in with OutlookAI.Core beside it (Q167 (a), the code-sharing refactor's first stage), against
 the build before it - `OutlookAI-Unindexed`, from `CP-08`, 2026-11-18.** Two payloads, built on the host
-by `Testbed/host/Publish-AddInPayload.ps1`: `56ac6fe`, whose add-in references Core, and `14907d3`,
+by `Testbed/host/Publish-AddInPayload.ps1`: `8a7e902`, whose add-in references Core, and `b2fc0f7`,
 master just before it, which is also the first guest run of the Q145 build. Guard 3 `UNCHANGED` over
 318 host lines for both; the older commit's restore found nothing to do. For each, from a script under
 the guest's lease: `CP-08-MAIL-SINK` applied over the saved guest (time synchronisation off), the
@@ -649,8 +649,8 @@ the Exchange VM throughout, so every time here is a busy host's.
 
 | Payload | Install | FirstRun, three times | `{app}` | Load times Outlook recorded |
 | --- | --- | --- | --- | --- |
-| `14907d3` | `INSTALLED-NEVER-RAN`, 2, 85 s and 134 s in two passes | `ADDIN-READY`, 0, each time: COM start 41.3 s cold, then 3.7 s and 3.2 s; tuning walk 11 of the 11, nothing listed as needing an administrator | `OutlookAI.dll` and the two VSTO utility assemblies | 1,750 and 1,719 ms (and 1,890 in a first pass that read the value with the last Outlook still running) |
-| `56ac6fe` | `INSTALLED-NEVER-RAN`, 2, 146 s | `ADDIN-READY`, 0, each time: COM start 19.6 s cold, then 3.8 s and 3.9 s; the same walk | the same, and `OutlookAI.Core.dll` (1,014,272 bytes) and `System.Reflection.DispatchProxy.dll` (35,712) | 2,109 and 2,125 ms |
+| `b2fc0f7` | `INSTALLED-NEVER-RAN`, 2, 85 s and 134 s in two passes | `ADDIN-READY`, 0, each time: COM start 41.3 s cold, then 3.7 s and 3.2 s; tuning walk 11 of the 11, nothing listed as needing an administrator | `OutlookAI.dll` and the two VSTO utility assemblies | 1,750 and 1,719 ms (and 1,890 in a first pass that read the value with the last Outlook still running) |
+| `8a7e902` | `INSTALLED-NEVER-RAN`, 2, 146 s | `ADDIN-READY`, 0, each time: COM start 19.6 s cold, then 3.8 s and 3.9 s; the same walk | the same, and `OutlookAI.Core.dll` (1,014,272 bytes) and `System.Reflection.DispatchProxy.dll` (35,712) | 2,109 and 2,125 ms |
 
 The add-in loads with Core's assemblies beside it and reaches `ADDIN-READY` as before. Its recorded load
 times are 0.38 s longer, on one pass each in one order; the add-in uses none of Core yet, so the CLR does
@@ -662,9 +662,9 @@ script now saves a running guest before applying a checkpoint.)
 
 **The add-in calling OutlookAI.Core at startup (the code-sharing refactor's stage S3), against the build
 before the refactor - `OutlookAI-Unindexed`, from `CP-16B-FROZEN-CLOCK`, 2026-11-18.** Two payloads, built
-on the host by `Testbed/host/Publish-AddInPayload.ps1`: `b9a8b97`, whose add-in runs its tuning walk, its
-registration decision and its reading of `~/.claude.json` through Core, and `14907d3` again. Guard 3
-`UNCHANGED` over 318 host lines. Four passes, alternating and `14907d3` first, each from a script under the
+on the host by `Testbed/host/Publish-AddInPayload.ps1`: `a9d9a11`, whose add-in runs its tuning walk, its
+registration decision and its reading of `~/.claude.json` through Core, and `b2fc0f7` again. Guard 3
+`UNCHANGED` over 318 host lines. Four passes, alternating and `b2fc0f7` first, each from a script under the
 guest's lease: the frozen checkpoint applied over the saved guest (time synchronisation off), staged as in
 the record above, `-Phase Install`, `-Phase FirstRun` twice, then `~/.claude.json` written with one other
 server in it and `HKCU\Software\OutlookAI\Mcp\GlobalRegistrationEnabled` set to 1, and `-Phase FirstRun`
@@ -674,13 +674,13 @@ ran three build VMs throughout.
 
 | Pass | Payload | Install | Three starts | Load times Outlook recorded, first start first |
 | --- | --- | --- | --- | --- |
-| 1 | `14907d3` | `INSTALLED-NEVER-RAN`, 2, 55 s | `ADDIN-READY`, 0, each time | 5,906, 1,093 and 1,406 ms |
-| 2 | `b9a8b97` | the same, 29 s | the same | 3,953, 766 and 937 ms |
-| 3 | `14907d3` | the same, 28 s | the same | 4,203, 750 and 688 ms |
-| 4 | `b9a8b97` | the same, 54 s | the same | 4,610, 1,453 and 1,656 ms |
+| 1 | `b2fc0f7` | `INSTALLED-NEVER-RAN`, 2, 55 s | `ADDIN-READY`, 0, each time | 5,906, 1,093 and 1,406 ms |
+| 2 | `a9d9a11` | the same, 29 s | the same | 3,953, 766 and 937 ms |
+| 3 | `b2fc0f7` | the same, 28 s | the same | 4,203, 750 and 688 ms |
+| 4 | `a9d9a11` | the same, 54 s | the same | 4,610, 1,453 and 1,656 ms |
 
 Every start reached `ADDIN-READY`. In every pass the registration reconcile said `claude_code_not_installed`
-before the seed and `server_not_installed` after it: `b9a8b97`'s, with Core's code, read the seeded file,
+before the seed and `server_not_installed` after it: `a9d9a11`'s, with Core's code, read the seeded file,
 found no `outlookai` entry and decided to register, and stopped where a testbed payload always stops, because
 its installer carries no mail server (`Installer.iss`); the seeded file was left as it was. The first start
 after an install took 3.9 to 5.9 s and the later ones 0.7 to 1.7 s with either build. The passes of one build
@@ -688,7 +688,7 @@ differ more than the two builds do, so loading Core at startup costs nothing the
 a busy host.
 
 **The add-in's registration in `~/.claude.json` before and after S3 - `OutlookAI-Unindexed2`, from
-`CP-16B-FROZEN-CLOCK`, 2026-11-18.** The same two payloads, one pass each, `14907d3` first, under the
+`CP-16B-FROZEN-CLOCK`, 2026-11-18.** The same two payloads, one pass each, `b2fc0f7` first, under the
 guest's lease: the install and one `-Phase FirstRun` as above; then, with Outlook closed, an empty file put
 where the add-in looks for the mail server, `{app}\McpServer\OutlookAI.McpServer.exe` - a testbed installer
 carries none, and the registration only checks that the file is there - `GlobalRegistrationEnabled` set to
@@ -702,14 +702,14 @@ it asks first, and a test machine has nobody to answer: a first probe without ou
 Both builds reported `healed`, wrote the portable command
 `${LOCALAPPDATA}/OutlookAI/Setup/McpServer/OutlookAI.McpServer.exe`, kept the `env` key, added
 `"type": "stdio"` and `"args": []`, and kept the file they replaced as `~/.claude.json.outlookai-backup`;
-both results parse. `14907d3` wrote the whole `mcpServers` section back on one line, `other` included, and
-its `\u00e9` came back as `é`. `b9a8b97` left every byte outside the `outlookai` entry as it was and wrote
+both results parse. `b2fc0f7` wrote the whole `mcpServers` section back on one line, `other` included, and
+its `\u00e9` came back as `é`. `a9d9a11` left every byte outside the `outlookai` entry as it was and wrote
 that entry on one line in its place: `{ "type": "stdio", "command": "${LOCALAPPDATA}/...", "env": {
 "OUTLOOKAI_LOG": "1" }, "args": [] }`.
 
 **The task pane on OutlookAI.Core's code (the code-sharing refactor's stage S4), driven - `OutlookAI-Unindexed`,
 from `CP-16B-FROZEN-CLOCK`, 2026-11-18, run `20261118-095640-unindexed-8cf5431a1050`.** `T2/LivePaneTests`
-through `host/Invoke-LiveTierOnGuest.ps1 -WithAddIn`, which installed the add-in of `8cf5431` over the
+through `host/Invoke-LiveTierOnGuest.ps1 -WithAddIn`, which installed the add-in of `4d46b49` over the
 checkpoint's and reached `ADDIN-READY`. The MCP server opened a tagged draft in a compose window with one test
 signature, holding a 1-pixel picture; the test typed an instruction into the pane, clicked "Edit current
 draft" with `BM_CLICK`, and the pane's two requests went to the Claude CLI stand-in. Read off the open window:
@@ -722,25 +722,25 @@ add-in's new re-check of the CLI are for. Not measured here: the recipients' SMT
 Exchange recipient's X.500 one would change, and no PST guest has one.
 
 **The same test beside the headless ones - 2026-11-18, eleven runs with `-WithAddIn` and the draft, signature,
-headless and pane tests, from `6ba7b08` to `71c5d61`.** Every pane test from `2973eb7` on passed with two
+headless and pane tests, from `ef70ea5` to `ea135b9`.** Every pane test from `919d116` on passed with two
 requests to the stand-in, the body's and the signature choice's - for example `20261118-110304-unindexed-2973eb72c9e1`
 (`OutlookAI-Unindexed2`, from `CP-16B-FROZEN-CLOCK`) and `20261118-110304-indexed-2973eb72c9e1` (`OutlookAI-Indexed`,
 from `CP-22C-FROZEN-CLOCK`), 49 of 49 each, and after the merge of .NET 11 `20261118-120100-unindexed-71c5d612ac23`
 (`OutlookAI-Unindexed`, from `CP-18B-FROZEN-CLOCK`) and `20261118-120100-indexed-71c5d612ac23` (`OutlookAI-Indexed3`,
-from `CP-24C-FROZEN-CLOCK`), 51 of 51 each. At `48c7d6e` the choice after the body was never made - one request,
+from `CP-24C-FROZEN-CLOCK`), 51 of 51 each. At `4b4cbf0` the choice after the body was never made - one request,
 on `OutlookAI-Indexed` and `OutlookAI-Unindexed` both - because the pane asked the inspector through `IOleWindow`
-whether its window was visible; `2973eb7` asks the pane's own window. Twice, at `6ba7b08` on `OutlookAI-Indexed2`
-and at `8635669` on `OutlookAI-Indexed`, `LiveHeadlessComposeParityTests` counted Outlook's visible windows going
+whether its window was visible; `919d116` asks the pane's own window. Twice, at `ef70ea5` on `OutlookAI-Indexed2`
+and at `beb2dc5` on `OutlookAI-Indexed`, `LiveHeadlessComposeParityTests` counted Outlook's visible windows going
 from 1 to 3 while the MCP server composed a draft without showing it, and failed. It was not the draft. At
-`71c5d61` the tests named what they counted: a `tooltips_class32` window, 94 by 18 pixels at 500,402, and its
+`ea135b9` the tests named what they counted: a `tooltips_class32` window, 94 by 18 pixels at 500,402, and its
 `SysShadow`, on Outlook's own thread, there as soon as the pane test had closed its compose window and still
 there at both headless tests, which counted 3 before and after - as most of the passing runs before had. A
 tooltip comes up at the pointer, which nobody moves on a test machine; when this one came up during a headless
 test rather than before it, the test failed. The pane test now moves the pointer to the screen's bottom-left
-corner, on the taskbar, before its compose window comes up and after it closes; at `d1e0b1b` it left only
+corner, on the taskbar, before its compose window comes up and after it closes; at `bfc7fa0` it left only
 Outlook's main window on screen, and both headless tests counted 1 before and after, on `OutlookAI-Unindexed`
 and `OutlookAI-Indexed3` (`20261118-121845-unindexed-d1e0b1bcabf3`, `20261118-121845-indexed-d1e0b1bcabf3`, 51
-of 51 each). The guard `48c7d6e` and `2973eb7` added - the pane left the Word editor of a compose window nobody
+of 51 each). The guard `4b4cbf0` and `919d116` added - the pane left the Word editor of a compose window nobody
 sees alone - was not what the failing count was about, and it is gone since 2026-12-21 (Q248): since Q225 the pane
 chooses only after a click in it, which the pane of a window nobody sees cannot get. Since Q230 (a), decided on the
 maintainer's behalf on 2026-11-30, the count leaves out a tooltip and its shadow by their class - `tooltips_class32`,
@@ -2596,12 +2596,12 @@ outside the repository (`.work\g2-buildout\` in the main checkout).
 | 1. First-run settings | `Set-OfficeFirstRunSuppressed.ps1 -Verify` (10 OK, 3 FAIL: exactly the three classic-Outlook values), `-Execute`, `-Verify` | 13 of 13, still 13 after two Outlook restarts | `CP-06-FIRSTRUN-REPAIRED` |
 | 2. Programmatic access (Q80) | `Set-OutlookProgrammaticAccess.ps1`: a control `-Verify` with nothing written, `-Execute`, `-Verify` | control `PROMPTED` in 0.7 s; then `NO-PROMPT`, `SmtpAddress` in 16 ms | `CP-07-PROGRAMMATIC-ACCESS` |
 | 3. Mail sink | `Install-MailSink.ps1 -LogLevel debug -Execute`, graceful restart, `-Verify`; then the password question (section 2.7) | `SINK-READY` twice, started 7 s after boot; Outlook PROMPTED and never connected, so `New-TierProfile.ps1 -StoreSinkPassword` - then `read USER tier` / `read PASS any-value` | `CP-08-MAIL-SINK` |
-| 4. Add-in | `Publish-AddInPayload.ps1` on the host (`fe65ced`, host unchanged), `Install-OutlookAIAddIn.ps1` `-SelfTest`, `-Verify`, `-Execute`, restart, `-Execute`; then `Set-OutlookIndexingDisabled.ps1 -Verify` | `NOT-INSTALLED`, then `ADDIN-READY` twice (tuning state 3.5 s and 3 s after the start; trust entry kept the second time); the index verify `NO-INDEXER` when its first reading fell 74 s after boot, before Windows Search's delayed start, then `UNINDEXED` on a re-run | `CP-09-ADDIN-READY` (the identity import of step 5 already pending in it) |
+| 4. Add-in | `Publish-AddInPayload.ps1` on the host (`04f1029`, host unchanged), `Install-OutlookAIAddIn.ps1` `-SelfTest`, `-Verify`, `-Execute`, restart, `-Execute`; then `Set-OutlookIndexingDisabled.ps1 -Verify` | `NOT-INSTALLED`, then `ADDIN-READY` twice (tuning state 3.5 s and 3 s after the start; trust entry kept the second time); the index verify `NO-INDEXER` when its first reading fell 74 s after boot, before Windows Search's delayed start, then `UNINDEXED` on a re-run | `CP-09-ADDIN-READY` (the identity import of step 5 already pending in it) |
 | 5. Identity account | `Add-IdentityAccount.ps1` Import (before CP-09), a start that imported it, `Add-OutlookPstStore.ps1` + `-Phase CaptureStore`, graceful quit, `-Phase Bind`, `New-TierProfile.ps1 -StoreSinkPassword -Execute`, start, `-Phase Verify -TrySmtpAddress`; quit, start, Verify again. Then `Set-AccountSignature.ps1 -Execute` | the import start raised the identity account's POP3 logon dialog (cancelled); after Bind + the stored password no dialog, the sink logged `read USER identity` / `read PASS any-value`; `OK` - 2 accounts, 2 distinct delivery stores, `SmtpAddress` of both read with no prompt - twice. The signature printed `Verified` and landed on the wrong subkey (section 2.8b) | `CP-10-IDENTITY-ACCOUNT` |
-| 6. Fixture populations (section 3b) | In the tier profile `Add-OutlookPstStore.ps1` made `bystander@vm.invalid` (`C:\OutlookAI-Tier\bystander.pst`); all three population stores read 0 items. Default to `CorpusProfile`, the hub (`Outlook.pst`), bystander and identity PSTs attached there by path, names byte-identical. `corpus-probe --population hub`, then per population a dry run and `--execute` - `hub-unindexed` 8181, `bystander-unindexed` 8282, `identity-unindexed` 8383 (the last id is not yet in `testbed.json`; *2026-09-27: it is - added the same evening, `5d22c7b`, under `corpusIdConvention.populations`*), one anchor `2026-09-24T16:08:00Z` - then `corpus-census` of all three and of Corpus B. Default back to `OutlookAI-Tier` | **NOT CLEAN - every population build exited 1.** Placement census clean: 56, 300 and 8 items, each ordinal once, in the folder the manifest records. Read-back FAULTS: 42 of 56, 244 of 300 and 5 of 8 items - exactly the RECEIVED ones - carry no owner recipient. And three more defects, below. Corpus B: its own census clean (20,000), but 12 probe items now sit in its Drafts | `CP-11-POPULATIONS-BUILT-WITH-FAULTS` - evidence, not a base to build on |
-| 7. SDK and suite | `Publish-LiveTierPayload.ps1` on the host (source archived from `329925d`; the 54-package feed reused), both archives expanded on the guest, `Install-DotnetSdk.ps1 -ExpectedSha512 <the published hash> -Execute` over PowerShell Direct; then `-Verify` from a new session | `TEST-READY` both times: the installer exited 0 after 74 s, the offline probe ran (`OUTLOOKAI-SDK-PROBE-OK 10.0.12 x64`), **2,794 tests discovered**, 17 executed and passed; 148 s end to end. The Release build baked `McpServerExePath` = `C:\OutlookAI-Q5\src\McpServer\OutlookAI.McpServer\bin\Release\net10.0-windows\OutlookAI.McpServer.exe`, and that file exists - question 12 answered by construction, as the installer's banner predicted | `CP-12-SDK-TEST-READY` |
+| 6. Fixture populations (section 3b) | In the tier profile `Add-OutlookPstStore.ps1` made `bystander@vm.invalid` (`C:\OutlookAI-Tier\bystander.pst`); all three population stores read 0 items. Default to `CorpusProfile`, the hub (`Outlook.pst`), bystander and identity PSTs attached there by path, names byte-identical. `corpus-probe --population hub`, then per population a dry run and `--execute` - `hub-unindexed` 8181, `bystander-unindexed` 8282, `identity-unindexed` 8383 (the last id is not yet in `testbed.json`; *2026-09-27: it is - added the same evening, `de3caed`, under `corpusIdConvention.populations`*), one anchor `2026-09-24T16:08:00Z` - then `corpus-census` of all three and of Corpus B. Default back to `OutlookAI-Tier` | **NOT CLEAN - every population build exited 1.** Placement census clean: 56, 300 and 8 items, each ordinal once, in the folder the manifest records. Read-back FAULTS: 42 of 56, 244 of 300 and 5 of 8 items - exactly the RECEIVED ones - carry no owner recipient. And three more defects, below. Corpus B: its own census clean (20,000), but 12 probe items now sit in its Drafts | `CP-11-POPULATIONS-BUILT-WITH-FAULTS` - evidence, not a base to build on |
+| 7. SDK and suite | `Publish-LiveTierPayload.ps1` on the host (source archived from `fa90e91`; the 54-package feed reused), both archives expanded on the guest, `Install-DotnetSdk.ps1 -ExpectedSha512 <the published hash> -Execute` over PowerShell Direct; then `-Verify` from a new session | `TEST-READY` both times: the installer exited 0 after 74 s, the offline probe ran (`OUTLOOKAI-SDK-PROBE-OK 10.0.12 x64`), **2,794 tests discovered**, 17 executed and passed; 148 s end to end. The Release build baked `McpServerExePath` = `C:\OutlookAI-Q5\src\McpServer\OutlookAI.McpServer\bin\Release\net10.0-windows\OutlookAI.McpServer.exe`, and that file exists - question 12 answered by construction, as the installer's banner predicted | `CP-12-SDK-TEST-READY` |
 | 8. Settings | Store names read over COM in the tier profile (three stores, the two accounts on their own stores); `OutlookAI-Unindexed`'s section of `Testbed/testbed.json` filled - watched `tier@`, `bystander@`, `identity@vm.invalid`, indexed `[]`, bystander `bystander@vm.invalid`, `corpus` null (the tier profile does not mount Corpus B), `mailSink` loopback 25/110 with a 2,000 ms connect timeout; `New-LiveTestSettings.ps1 -VMName OutlookAI-Unindexed`; the file copied to the suite's `live-fixtures` | rendered and admitted (Portable; hub `tier@vm.invalid`; identity `identity@vm.invalid` draft-and-delete only); SHA-256 `401A4BA8...5C6BF1` on host and guest alike | `CP-13-LIVE-SETTINGS` |
-| 9. First live run | **ON HOLD, not started** - by instruction: the live tier's own census, `LiveOutlookTestMailer.CaptureMailFolderCensus`, calls `GetDefaultFolder` for Deleted Items and ids 19-23 on every store, and on a PST lacking one of those folders that CREATES it (step 6 above measured the same thing from the generator's side). A run now would write into the bystander PST and measure the harness. It waits for the non-creating resolver and the matching harness fix. *(2026-09-27: that fix landed the same evening - Q84, `4f82004`: the census and the sweeps now resolve those folders without creating them. The run itself has still not happened; section 8 item 22.)* | - |
+| 9. First live run | **ON HOLD, not started** - by instruction: the live tier's own census, `LiveOutlookTestMailer.CaptureMailFolderCensus`, calls `GetDefaultFolder` for Deleted Items and ids 19-23 on every store, and on a PST lacking one of those folders that CREATES it (step 6 above measured the same thing from the generator's side). A run now would write into the bystander PST and measure the harness. It waits for the non-creating resolver and the matching harness fix. *(2026-09-27: that fix landed the same evening - Q84, `17f9e02`: the census and the sweeps now resolve those folders without creating them. The run itself has still not happened; section 8 item 22.)* | - |
 
 **Step 6's defects, measured on the guest, none fixed here** (the generator is outside this work's
 files; each needs its owner's fix and a rebuild, and two need a decision first):
@@ -2636,7 +2636,7 @@ files; each needs its owner's fix and a rebuild, and two need a decision first):
    delivered to the account would land where nothing shows it.
 
 Also measured here, and the reason for the harness fix the first live run now waits for (landed
-the same day - Q84, `4f82004`):
+the same day - Q84, `17f9e02`):
 `GetDefaultFolder` CREATES some missing special folders on such a PST. The bystander PST held only
 `Deleted Items` before its build and gained `Drafts` and `Junk Email` during it - the generator's
 store scan calls `GetDefaultFolder` for Drafts, Inbox, Sent Items, Junk Email, Outbox and Deleted
@@ -2670,7 +2670,7 @@ Raw logs: `.work\g2-populations-v2\` in the main checkout.
 
 | Step | What ran | Verdict | Checkpoint |
 | --- | --- | --- | --- |
-| 1. Restore and stage | `Restore-VMSnapshot CP-14-EXCLUDED-BY-SCOPE-RULE`; the tools and server published from `685a2be`, the settings rendered by `New-LiveTestSettings.ps1`, and `Reset-HubPopulation.ps1`, `Start-OutlookUnelevated.ps1`, `Register-InteractiveTask.ps1`, `Add-OutlookPstStore.ps1`, `Set-DefaultOutlookProfile.ps1` copied in | restored `Running`; the default profile `OutlookAI-Tier`, no Outlook, no pending `ImportPRF` | - |
+| 1. Restore and stage | `Restore-VMSnapshot CP-14-EXCLUDED-BY-SCOPE-RULE`; the tools and server published from `8f50dda`, the settings rendered by `New-LiveTestSettings.ps1`, and `Reset-HubPopulation.ps1`, `Start-OutlookUnelevated.ps1`, `Register-InteractiveTask.ps1`, `Add-OutlookPstStore.ps1`, `Set-DefaultOutlookProfile.ps1` copied in | restored `Running`; the default profile `OutlookAI-Tier`, no Outlook, no pending `ImportPRF` | - |
 | 2. Still unindexed | `Set-OutlookIndexingDisabled.ps1 -Verify` | `the service says: included=False reason=USER`; two catalog readings ten minutes apart, `mapiRows=0` both; `VERDICT: UNINDEXED` | - |
 | 3. Stores | Outlook started on the tier profile; `Add-OutlookPstStore.ps1` made `bystander@vm.invalid` there (`before : Store.DisplayName='Outlook Data File'`, `after : Store.DisplayName='bystander@vm.invalid'`); `Restart-Guest.ps1 -Execute`; the default to `CorpusProfile`, Outlook started, the hub and the bystander attached by path while empty | quit in 0 s, restart 25 s; both names came back byte-identical; `corpus-folders` on each: the hub every default folder, all `items=0`; the bystander `Deleted Items` only | - |
 | 4. Probes | `corpus-probe --population hub` and `--population bystander`, four tool builds (below) | placement, dates and enrichment VERIFIED on both; **undated REFUSED on both** | - |
@@ -2679,29 +2679,29 @@ Raw logs: `.work\g2-populations-v2\` in the main checkout.
 **Four tool builds, because the guest proved three fixes necessary - each made host-side first, with
 T1 tests and controls:**
 
-1. `685a2be`: `InPlaceReceived`'s first save landed in the corpus profile's default store
+1. `8f50dda`: `InPlaceReceived`'s first save landed in the corpus profile's default store
    (`store=OTHER`, and the sweep after the probes deleted it there); `PostAsNote` stayed. And every
-   undated kind read back CARRYING a delivery time. **`185113a`** retired `InPlaceReceived` from every
+   undated kind read back CARRYING a delivery time. **`f0c35d3`** retired `InPlaceReceived` from every
    ladder, leaving `PostAsNote` the one rung for a non-default store, and made the undated write path
    remove the delivery time after the first save.
-2. `185113a`: the undated probe ended the run - `FATAL: InvalidOperationException: corpus undated probe
-   failed.` - with its cause dropped, and the sweep after the probes skipped. **`0ab9232`** names the
+2. `f0c35d3`: the undated probe ended the run - `FATAL: InvalidOperationException: corpus undated probe
+   failed.` - with its cause dropped, and the sweep after the probes skipped. **`aa88f11`** names the
    whole inner chain on the FATAL line and runs that sweep in a `finally`, as the build and re-anchor
    already did.
-3. `0ab9232`: `... <- caused by: UnauthorizedAccessException: The property
+3. `aa88f11`: `... <- caused by: UnauthorizedAccessException: The property
    "http://schemas.microsoft.com/mapi/proptag/0x0E060040" does not support this operation.` - the
    PropertyAccessor refuses the removal, and E_ACCESSDENIED is not in the COM-failure set the probe
-   caught. **`c3529c9`** returns a refused removal instead of throwing it, reports it per kind, reads
+   caught. **`a9e1313`** returns a refused removal instead of throwing it, reports it per kind, reads
    the date a second way - the folder's own table - and has the build record an undated item before it
    refuses one.
-4. `c3529c9`: every probe ran to the end and refused cleanly; the lines are in section 3b, "The undated
+4. `a9e1313`: every probe ran to the end and refused cleanly; the lines are in section 3b, "The undated
    kinds are dated in a PST", which is where this run stops.
 
 **Stopped there, as designed:** no population was built, so `CP-15-POPULATIONS-V2` was not taken, the
 hub rebuild (`Reset-HubPopulation.ps1`) did not run, and the live tier did not run. Apart from the
 first run's one `InPlaceReceived` item, deleted where it landed, no sweep found a probe item in any
-other store - before or after the probes; the `185113a` run skipped its sweep after them (the defect
-`0ab9232` fixed), and the next run's sweep before them found nothing.
+other store - before or after the probes; the `f0c35d3` run skipped its sweep after them (the defect
+`aa88f11` fixed), and the next run's sweep before them found nothing.
 
 ### 4.1b The identity store minted - `OutlookAI-Unindexed`, 2026-09-27 (Q87 (a))
 
@@ -2715,10 +2715,10 @@ main checkout.
 | Step | What ran | Verdict | Checkpoint |
 | --- | --- | --- | --- |
 | Restore | `Restore-VMSnapshot CP-09-ADDIN-READY` | default `OutlookAI-Tier`, no Outlook, `ImportPRF` = `C:\OutlookAI-Tier\identity-account.prf` (the identity import pending since before CP-09), policy `PreventIndexingOutlook` 1, no scope rule | - |
-| Restage | master `751b5dc`'s guest scripts, and the tools published from it | every staged hash equal to the host's | - |
+| Restage | master `e10016a`'s guest scripts, and the tools published from it | every staged hash equal to the host's | - |
 | Exclusion | `Set-OutlookIndexingDisabled.ps1 -Execute` (session 0, Outlook closed) | `before: ... included=False reason=UNKNOWNSCOPE`, the rule added, `no Outlook row in the catalog: nothing to purge`, then its own verify: `included=False reason=USER`, `mapiRows=0` twice, `VERDICT: UNINDEXED` | `CP-09B-EXCLUDED-RESTAGED` |
 | Measure (by hand) | one tier start completing the import; `OUTLOOK.EXE /PIM IdentityMint`; `Add-OutlookPstStore.ps1 -ListOnly`, CaptureStore as a dry run and `corpus-folders` in the mint profile; `Rename-OutlookStore.ps1`; the attach to the tier profile; CaptureStore, Bind, `-StoreSinkPassword`, Verify | CaptureStore **PASSED from the tier profile**; Verify `OK` | not kept |
-| Script | `-Phase Mint` and `-Phase CaptureMint`, the path taken from the mint record (`3474396`) | `-SelfTest` 61/0 under 5.1 and 7 | - |
+| Script | `-Phase Mint` and `-Phase CaptureMint`, the path taken from the mint record (`f33e121`) | `-SelfTest` 61/0 under 5.1 and 7 | - |
 | Prove | from `CP-09B` again, as the phases: Mint (refused while the import was pending, as written), the tier start, Mint, `/PIM`, CaptureMint, rename, attach, CaptureStore, Bind, `-StoreSinkPassword`, Verify; then `Set-OutlookIndexingDisabled.ps1 -Verify` | every phase as below; `VERDICT: UNINDEXED`, reason `USER`, after the four Outlook starts of this pass | `CP-10B-IDENTITY-REAL-INBOX` |
 
 **What the guest printed, pass 2 (pass 1 printed the same lines):**
@@ -2762,15 +2762,15 @@ in `CorpusProfile` - which, by item 24, the index does not use.
 
 **Why this section exists.** What the old `CP-11`/`CP-12` line had, put on the `CP-10B` line: the
 identity account's signature, the .NET SDK and the suite. From `CP-10B-IDENTITY-REAL-INBOX`, master
-`af56efc` staged first. No population (Q98 is open) and no live tier. Raw logs:
+`c46074e` staged first. No population (Q98 is open) and no live tier. Raw logs:
 `.work\g2-cp11b\` in the main checkout.
 
 | Step | What ran | Verdict |
 | --- | --- | --- |
-| Restage | `Publish-GuestPayload.ps1` at `af56efc`, the server and the tools expanded (the old ones kept as `server.fe65ced`, `tools.751b5dc`); master's guest scripts copied | server and tools `99.99.99.0+af56efc...`; every staged script hash equal to the host's. `Register-InteractiveTask.ps1` and `Reset-HubPopulation.ps1` were already current on this line - `CP-09B` was restaged from `751b5dc` - and are unchanged since |
+| Restage | `Publish-GuestPayload.ps1` at `c46074e`, the server and the tools expanded (the old ones kept as `server.fe65ced`, `tools.751b5dc`); master's guest scripts copied | server and tools `99.99.99.0+af56efc...`; every staged script hash equal to the host's. `Register-InteractiveTask.ps1` and `Reset-HubPopulation.ps1` were already current on this line - `CP-09B` was restaged from `e10016a` - and are unchanged since |
 | 1. Signature | the account entries read from the registry; Outlook started NOT elevated (`Start-OutlookUnelevated.ps1 -Profile OutlookAI-Tier`, up in 6 s); `Set-AccountSignature.ps1 -Account identity@vm.invalid -Execute` in a `RunLevel Limited` task (Medium Mandatory Level); the entries read again; `list_accounts` and `list_signatures` asked separately, read-only; `Restart-Guest.ps1 -Execute` (its quit task picked Limited from Outlook's token) | before: every entry `New Signature=''`. `signature 'Identity' -> create`, `account: identity@vm.invalid / new message: Identity`, `Verified`. After: `New Signature='Identity'` on `00000004` (clsid `{ED475411-...}`, `OutlookAI identity sink`, `identity@vm.invalid`) and on nothing else - `00000005`, the data-file entry named `identity@vm.invalid`, still `''`; `Identity.htm` 152 B, `.rtf` 113 B, `.txt` 72 B. The separate read-back: `account 'identity@vm.invalid' newMessage='Identity'`, `account 'tier@vm.invalid' newMessage=''`. Only those four tools were called - none creates an item - and every Outbox read 0 at the quit |
 | 2. SDK | `Install-DotnetSdk.ps1 -ExpectedSha512 <MEDIA.md's> -Execute`, then `-Verify` from a new session | `hash matches`, `installer exited 0` in 40 s, `wrote C:\OutlookAI-Q5\src\NuGet.config`; both runs `VERDICT: TEST-READY` - SDK 10.0.401, the probe `OUTLOOKAI-SDK-PROBE-OK 10.0.12 x64`, **3,105 tests discovered**, 17 run and passed |
-| 3. Suite | `Publish-LiveTierPayload.ps1 -Ref af56efc` on the host (54 packages, 75.7 MB; the offline feed restores all five projects with every other source cleared), `Source.zip` and `NuGet.zip` expanded into `src` and `nuget-offline` - before step 2, which builds from them | 451 source files, 54 packages; the guest-built `McpServerExePath` target exists |
+| 3. Suite | `Publish-LiveTierPayload.ps1 -Ref c46074e` on the host (54 packages, 75.7 MB; the offline feed restores all five projects with every other source cleared), `Source.zip` and `NuGet.zip` expanded into `src` and `nuget-offline` - before step 2, which builds from them | 451 source files, 54 packages; the guest-built `McpServerExePath` target exists |
 | 4. Index | `Set-OutlookIndexingDisabled.ps1 -Verify`, Outlook closed - after step 1's NOT elevated Outlook, the kind that registers itself where nothing excludes it | `the service says: included=False reason=USER`; `mapiRows=0 ... outlookRowsTotal=0` at both readings, ten minutes apart; `VERDICT: UNINDEXED`. The catalog itself grew from 1,397 to 3,365 items while it watched - files, none of them Outlook's |
 | 5. Checkpoint | Outlook not running, default profile `OutlookAI-Tier` | `CP-11B-SIGNATURE-SDK-SUITE` |
 
@@ -2786,15 +2786,15 @@ populations are on it now - section 4.1d. The live run is not.)*
 **Why this section exists.** Q98 decided (a): the populations are built without their undated items
 (section 3b). From `CP-11B-SIGNATURE-SDK-SUITE`, on this guest only: the three populations, the hub
 rebuild, the settings, a checkpoint - and no live run, which another agent runs. The tools were
-published from this work's branch - master `ea40cc8` plus the Q98 switch (`ace34e0`) and the Corpus B
-record (`c256817`), because master alone did not have the switch yet. Every mailbox write went through
+published from this work's branch - master `eb0c4d5` plus the Q98 switch (`5193367`) and the Corpus B
+record (`05fe8d1`), because master alone did not have the switch yet. Every mailbox write went through
 the corpus tool; every Outlook close was a graceful quit (`Restart-Guest.ps1 -Execute`, or the hub
 rebuild's own); every step that starts or drives Outlook ran in session 1. Raw logs:
 `.work\g2-cp12b\` in the main checkout.
 
 | Step | What ran | Verdict |
 | --- | --- | --- |
-| Restore and restage | `Restore-VMSnapshot CP-11B-SIGNATURE-SDK-SUITE` (the VM was Off, so the restore left it Saved and `Start-VM` resumed it); `Publish-GuestPayload.ps1` at `c256817` on the host and only the tools expanded on the guest - the old ones kept as `tools.af56efc`, the server left at `af56efc`'s; the branch's 17 guest files copied (scripts, `.prf` templates, `SearchCrawlScope.cs`) | tools `99.99.99.0+c2568171867b04d1c0f2dfd7e0357ca48e8d237e`; the eight scripts this run calls hash the same on the guest as on the host (`Reset-HubPopulation.ps1` `52445BBBFC8255AB`, `Register-InteractiveTask.ps1` `82B07836611D97E3`, ...) |
+| Restore and restage | `Restore-VMSnapshot CP-11B-SIGNATURE-SDK-SUITE` (the VM was Off, so the restore left it Saved and `Start-VM` resumed it); `Publish-GuestPayload.ps1` at `05fe8d1` on the host and only the tools expanded on the guest - the old ones kept as `tools.af56efc`, the server left at `c46074e`'s; the branch's 17 guest files copied (scripts, `.prf` templates, `SearchCrawlScope.cs`) | tools `99.99.99.0+c2568171867b04d1c0f2dfd7e0357ca48e8d237e`; the eight scripts this run calls hash the same on the guest as on the host (`Reset-HubPopulation.ps1` `52445BBBFC8255AB`, `Register-InteractiveTask.ps1` `82B07836611D97E3`, ...) |
 | 1. The bystander | Outlook on the tier profile; `Add-OutlookPstStore.ps1 -ProfileName OutlookAI-Tier -DisplayName bystander@vm.invalid -Path C:\OutlookAI-Tier\bystander.pst -Execute`, then `-ListOnly` | `before : Store.DisplayName='Outlook Data File'`, `after : Store.DisplayName='bystander@vm.invalid'`; the tier profile holds 3 stores - `tier@vm.invalid` (`Outlook.pst`), `identity@vm.invalid` (`Outlook Data File - IdentityMint.pst`), `bystander@vm.invalid` (`bystander.pst`) - and 2 accounts |
 | 2. The corpus profile | `Restart-Guest.ps1 -Execute`; `Set-DefaultOutlookProfile.ps1 -Name CorpusProfile -Execute`; Outlook started (elevated, as the corpus tool is), 180 s; the three stores attached by path while empty; `corpus-folders` of all four | every name byte-identical; hub every default folder, all `items=0`; the bystander `Deleted Items` only; the identity store every default folder but Junk Email, all `items=0`; Corpus B `Inbox 10912`, `Sent Items 4964`, `Deleted Items 2461`, `Junk Email 1663`, `Drafts 0` |
 | 3. Hub | `corpus-probe`, `corpus-build` dry, `--execute` - `hub-unindexed` 8181, anchor `2026-10-03T01:16:19Z` | below |
@@ -2876,9 +2876,9 @@ in `hub-history\`. A run from the checkpoint starts with a third rebuild in any 
 
 | Checkpoint | State |
 | --- | --- |
-| `CP-12B-POPULATIONS-V2` (parent `CP-11B-SIGNATURE-SDK-SUITE`; taken with the guest running, 2026-10-03 04:04 local) | Outlook not running; default profile `OutlookAI-Tier`; no `ImportPRF`; `UNINDEXED`, reason `USER`; the three populations built; the hub at anchor `2026-10-03T01:43:20Z` (manifest SHA-256 `86141A7E...`), the bystander at `01:17:22Z`, the identity store at `01:18:26Z`; Corpus B untouched (manifest SHA-256 `B7373BA0...`, 20,001 lines); the live-test settings staged; the tools from `c256817`, the server and the suite still `af56efc`'s from `CP-11B` |
+| `CP-12B-POPULATIONS-V2` (parent `CP-11B-SIGNATURE-SDK-SUITE`; taken with the guest running, 2026-10-03 04:04 local) | Outlook not running; default profile `OutlookAI-Tier`; no `ImportPRF`; `UNINDEXED`, reason `USER`; the three populations built; the hub at anchor `2026-10-03T01:43:20Z` (manifest SHA-256 `86141A7E...`), the bystander at `01:17:22Z`, the identity store at `01:18:26Z`; Corpus B untouched (manifest SHA-256 `B7373BA0...`, 20,001 lines); the live-test settings staged; the tools from `05fe8d1`, the server and the suite still `c46074e`'s from `CP-11B` |
 
-**For the run, which is not part of this:** the suite on the guest is `af56efc`'s, staged at `CP-11B`.
+**For the run, which is not part of this:** the suite on the guest is `c46074e`'s, staged at `CP-11B`.
 It predates the Q98 switch, and master has changed several live test files since; re-stage it from
 master before the run (`Testbed/README.md` step 8b). The one live check that reads the hub
 population's plan - the frontier test's `LiveHubPopulationFreshness` - judges the newest DATED item,
@@ -2896,7 +2896,7 @@ the suite through `Register-InteractiveTask.ps1 -RunLevel Limited` with `OUTLOOK
 `dotnet test ... -c Release --filter "Category=Live&Requires!=DelegateStore&Requires!=CachedExchange&Requires!=SearchIndex"`,
 plus a TRX logger, the console logger at `detailed` and `--diag`; the results came back through
 `Copy-FromGuest.ps1`. Every fix went in on the host first with T1 tests, proven on the build VM
-(`Invoke-TestsOnBuildVm.ps1`: 3,478 of 3,478 and every self-test at `67c4afb`, `1059f4a` and `0f4bbfa`), and before runs 2 to 5
+(`Invoke-TestsOnBuildVm.ps1`: 3,478 of 3,478 and every self-test at `9ba6ba3`, `8167927` and `cdee8db`), and before runs 2 to 5
 the guest was restored to `CP-12B` and restaged from the new commit (`Publish-GuestPayload.ps1`,
 `Publish-LiveTierPayload.ps1`, `Install-DotnetSdk.ps1 -Execute`, `-Verify`: TEST-READY each time), the
 settings re-rendered once for the throwaway key (SHA-256 `43A77749...`). Raw logs, TRX files and
@@ -2904,16 +2904,16 @@ console captures: `.work\g2-live-green\` in worktree `agent-a634a99d582147265`.
 
 | Run | Revision | Total | Passed | Failed | Skipped | Suite time |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `3e7b861` (master) | 80 | 66 | 14 | 0 | 17.6 min |
-| 2 | `3a0fb05` (fixes F1-F7, F9; master `cd8a984` merged) | 80 | 77 | 3 | 0 | 7.1 min |
-| 3 | `67c4afb` (F10; F9's change reverted) | 80 | 78 | 2 | 0 | 7.3 min |
-| 4 | `1059f4a` (F8 second attempt) | 80 | 77 | 3 | 0 | 7.1 min |
-| 5 | `0f4bbfa` (F8 third attempt) | 80 | 78 | 2 | 0 | 7.2 min |
-| 6 | `f0cc4a2` (this branch + master `21bbdfd` merged) | 80 | 72 | 8 | 0 | 7.1 min |
+| 1 | `0a7fc7d` (master) | 80 | 66 | 14 | 0 | 17.6 min |
+| 2 | `a042129` (fixes F1-F7, F9; master `b9b8dc2` merged) | 80 | 77 | 3 | 0 | 7.1 min |
+| 3 | `9ba6ba3` (F10; F9's change reverted) | 80 | 78 | 2 | 0 | 7.3 min |
+| 4 | `8167927` (F8 second attempt) | 80 | 77 | 3 | 0 | 7.1 min |
+| 5 | `cdee8db` (F8 third attempt) | 80 | 78 | 2 | 0 | 7.2 min |
+| 6 | `f0cc4a2` (this branch + master `60140e4` merged) | 80 | 72 | 8 | 0 | 7.1 min |
 | 7 | `f0cc4a2` again, no restore | 80 | 71 | 9 | 0 | 6.7 min |
-| 8 | master `21bbdfd` alone, for isolation | 81 | 67 | 14 | 0 | 14.3 min |
+| 8 | master `60140e4` alone, for isolation | 81 | 67 | 14 | 0 | 14.3 min |
 
-**Runs 6 to 8: merging master `21bbdfd` made OUTLOOK.EXE crash.** With master's twenty newer commits
+**Runs 6 to 8: merging master `60140e4` made OUTLOOK.EXE crash.** With master's twenty newer commits
 merged in (`f0cc4a2`, kept on branch `a634-merge-21bbdfd-outlook-crash`; the non-live suite passed it,
 3,513 of 3,513), Outlook crashed in the Phase-4 collection in both runs - the guest's Application log:
 `Faulting application name: OUTLOOK.EXE, version: 16.0.17932.20996 ... Faulting module name: ntdll.dll
@@ -2924,7 +2924,7 @@ inside its `new_draft` into `identity@vm.invalid`; that test took 7.4 s and 4.5 
 without it (runs 2 to 5), and master alone (run 8, from a separate worktree, restored `CP-12B`) ran
 `IdentityDrafts` in 0.28 s with no crash and no `APPCRASH` - its 14 failures are run 1's kinds again,
 F1 to F10, which confirms each of those diagnoses a second time. So the crash comes from the
-two together, and the branch tip was put back to `c1b67d9`, the last state the guest ran clean; the
+two together, and the branch tip was put back to `992b718`, the last state the guest ran clean; the
 merge needed that interaction found before it landed: next.
 
 **The crash, found (same day, later runs; every one from `CP-12B`, restaged).**
@@ -2933,17 +2933,17 @@ merge needed that interaction found before it landed: next.
 | --- | --- | --- | --- | --- | --- |
 | E1 | `f0cc4a2` + timing diagnostics, `LiveDraftTests` only | 5 | 5 | 0 | no crash |
 | E2 | the same, whole filter | 80 | 69 | 11 | crashed (`IdentityDrafts`) |
-| E3 | without the true-root read (`5ac1d85`) | 80 | 51 | 29 | crashed, `OLMAPI32.DLL` `0x2e411` (`NewDraft_WithAttachments`) |
+| E3 | without the true-root read (`8a8911c`) | 80 | 51 | 29 | crashed, `OLMAPI32.DLL` `0x2e411` (`NewDraft_WithAttachments`) |
 | E4b | without the snapshot's `PR_CONVERSATION_INDEX_TRACKING` read | 80 | 76 | 4 | no crash |
-| 9 | `5d94851` - master `60fba07` merged, tracking read removed (`3f8cfc3`) | 80 | 54 | 26 | crashed, `OLMAPI32.DLL` `0x2e411` |
-| 10 | `c1b67d9` - the branch alone, a control | 80 | 78 | 2 | no crash |
-| 11b | `e0cbe0a` - merged, after the host's restart | 80 | 72 | 8 | crashed, `OUTLOOK.EXE` `0x1571e5` |
-| 13 | `ace09f9` - merged, COM child objects released (`9664aa0`) | 80 | 79 | 1 | no crash |
+| 9 | `6efac8d` - master `b474562` merged, tracking read removed (`53f38f1`) | 80 | 54 | 26 | crashed, `OLMAPI32.DLL` `0x2e411` |
+| 10 | `992b718` - the branch alone, a control | 80 | 78 | 2 | no crash |
+| 11b | `e57ab60` - merged, after the host's restart | 80 | 72 | 8 | crashed, `OUTLOOK.EXE` `0x1571e5` |
+| 13 | `db110c6` - merged, COM child objects released (`1b33e0c`) | 80 | 79 | 1 | no crash |
 
-E4b's one clean run made the tracking read look like the trigger, and `3f8cfc3` took it out; run 9
+E4b's one clean run made the tracking read look like the trigger, and `53f38f1` took it out; run 9
 crashed anyway, so it was not. The control (run 10, the branch alone, after the host had been
 restarted) made it five clean runs of five without master and six crashes in seven with it - and
-master's whole product delta since `cd8a984` (`59fad08`, Q96's follow-ups) adds no COM call on any
+master's whole product delta since `b9b8dc2` (`64927cf`, Q96's follow-ups) adds no COM call on any
 path that succeeds: it was compared line by line, and the hub rebuild's logs were identical. **What
 differs between two builds whose COM calls are identical is when the .NET garbage collector runs**, and
 three things in this process were left for it to release: the `Column` that `Table.Columns.Add`
@@ -2952,23 +2952,23 @@ folders), the `Bookmark` that `Bookmarks.Add` returns in the compose paths (and 
 reference), and the `Attachment` that `Attachments.Add` returns in the test mailer - each released,
 whenever a collection happened, after the table, the document or the mail it belongs to was gone,
 inside Outlook. The faults moved with every run (`ntdll.dll`, `OLMAPI32.DLL`, `OUTLOOK.EXE` itself),
-which is what a damaged heap looks like. `9664aa0` holds and releases every one of them and
+which is what a damaged heap looks like. `1b33e0c` holds and releases every one of them and
 `T1/ComChildObjectReleaseTests` pins it from the sources. **Run 13 was the first merged run without a
 crash**, and the next two were clean too:
 
 | Run | Revision | Total | Passed | Failed | Outlook | Suite time |
 | --- | --- | --- | --- | --- | --- | --- |
-| 13 | `ace09f9` | 80 | 79 | 1 (D49, before its decision) | no crash | 7.9 min |
-| 18 | `fd2c58b` | 80 | 80 | 0 | no crash | 7.5 min |
-| 19 | `c1a72f1` (`585a9f6` + this record) | 80 | 80 | 0 | no crash | 7.2 min |
+| 13 | `db110c6` | 80 | 79 | 1 (D49, before its decision) | no crash | 7.9 min |
+| 18 | `a2f92a5` | 80 | 80 | 0 | no crash | 7.5 min |
+| 19 | `bd3bcbe` (`8919eee` + this record) | 80 | 80 | 0 | no crash | 7.2 min |
 
-Three clean merged runs of three after `9664aa0`, against six crashes in seven before it. The mechanism
+Three clean merged runs of three after `1b33e0c`, against six crashes in seven before it. The mechanism
 is inferred from that and from the code - no crash dump was taken (no debugger on the guests, by the
 dependency rule) - so it is the strongest available reading, not an observed one. In between, D49
 was found and decided (F9 below) with Explorer-only probes and a ninety-second subset run (the
 show-me tests plus `LiveDisconnectRecoveryTests`, no hub rebuild) that reproduced the full suite's
 failure where five probe designs had not. **`CP-13B-LIVE-GREEN` was taken** right after run 18
-(16:49 local, a standard checkpoint, parent `CP-12B-POPULATIONS-V2`): `fd2c58b` staged, the hub as
+(16:49 local, a standard checkpoint, parent `CP-12B-POPULATIONS-V2`): `a2f92a5` staged, the hub as
 that run left it, Outlook not running. Run 19 ran from `CP-12B` as every run does.
 
 **Every run, the guards.** The sink probe answered from run 2 on (`[sink] submission 127.0.0.1:25 and
@@ -2989,18 +2989,18 @@ responding or unavailable) for list_accounts to report".
 
 | # | Failing test(s) | Cause | Kind | Fix |
 | --- | --- | --- | --- | --- |
-| F1 | `LiveSweepScopeTests.ControlledCorpus`, `LiveDraftOptionsTests.ForwardDraft`, `Phase5LiveMcpToolShapeTests.SendTool` | the sink probe, the Outbox check and the corpus freshness check were armed only by `LivePhase1Fixture`, which this guest's filter never selects - so no arrival wait nudged Outlook, and the sink's log shows the POP3 fetch closing before the SMTP submission was stored; two of the three waited through private, non-nudging copies of the wait | harness | `f290845` - armed in `LiveStoreCountTripwire.EnsureBaseline`, every sender waits through `LiveInboxArrival` |
-| F2 | `LiveMoveArchiveTests.MoveChain`, `MoveArchiveLiveMcpToolTests`, `LiveFolderScopeTests` x2 (and run 1's two left-behind seeds) | a PST's Archive folder, made by `GetDefaultFolder(39)`, is designated in block `0x800F` of the Inbox's `PR_ADDITIONAL_REN_ENTRYIDS_EX` - undocumented, measured byte for byte - and not in `PR_IPM_ARCHIVE_ENTRYID` | product | `5a2f9da` |
-| F3 | `LiveResumableScanTests.APagedScan` | Q11 measured: a `Table` column added by its explicit name reports LOCAL time, by its namespace reference UTC; the scan read both as UTC, so its cursor sat one offset late and re-admitted ordinal 24 | product | `b09041b` |
-| F4 | `LiveExhaustiveSearchTests.Exhaustive_FolderBounded` | asked for "exactly that folder" without `IncludeSubfolders=false`: 3 folders scanned, 42 hits against 24 | test | `7bb4626` - asks for the folder alone, and checks the default against the subtree's own ground truth |
-| F5 | `LiveSweepCacheTests.RapidSearches` | the sweep cache is keyed on the index frontier, so with no indexed mail it never hits - by design (`T1/SweepCacheKeyTests`) | test trait | `7bb4626` - `Requires=SearchIndex`. The cache and both tests are gone since 2026-12-28 |
-| F6 | `OutlookHealthLiveToolShapeTests.CarriesTheFreshnessBlock` | required advice whenever the index is reachable; a reachable index with no mail is reported as a problem | test | `7bb4626` |
-| F7 | `LiveUpdateDiscardTests.DiscardDraft` | a PST keeps a draft's EntryID across the soft delete (run 2: `parent='Deleted Items', re-located id is the same id`); the re-locate scan excluded the old id | product | `593e668` |
-| F8 | `LiveDraftOptionsTests.DerivedDrafts` | the renamed reply's ConversationId differs from the seed's and the plain reply's. Measured in E4b (`T2/ConversationIdHashes`): it is MD5 over the upper-cased KEPT topic in UTF-16LE - not a hash of the new subject - while the seed's and the plain reply's are their index header's GUID; `PR_CONVERSATION_ID` refuses a write | product, decided | three attempts were taken out again first (`67c4afb`, `6bd9d60`, `0f4bbfa`). DECIDED (coordinator, on the maintainer's behalf; `QUESTIONS.md`): the same-id promise is Exchange's; elsewhere the test holds the renamed reply - and now the renamed forward - to the kept topic's hash, and the subject hint says so (`b4aa28f`). Passed from run 13 on |
-| F9 | `LiveDisconnectRecoveryTests` | "D49 regression: Outlook exited when its last window closed". Two causes, measured with Explorer-only probes and a 90-second subset run: Office 2024's `Explorers.Add` on the folder the hidden lifetime pin shows hands back THE PIN, so the promotion displayed it (`explorers=1`); and Office 2024 raises `Application.Quit` when the user closes the last visible window, so a session that started Outlook drops and closes its pin as it leaves (two scratch builds: without the Quit sink the test passed, with only the first fix it failed) | product, Office LTSC 2024; decided | `ffc6529` - the show-me path never returns an Explorer that already existed (`T1/ShowMeExplorerPinTests`); DECIDED for the Quit (`QUESTIONS.md`): keep honouring it - it is what lets the user's own Exit end an Outlook OutlookAI started - and `fd2c58b` holds the test to exactly that: an exit passes only if the promoting session started Outlook, two Explorers stood before the close and the quit event, not a process exit, ended the session; the reattach must still work. The earlier attempt (`01d81ec`) stays reverted |
-| F11 | (none - the hub rebuild before run 11, and E4's first attempt) | `corpus-teardown` finished cleanly, then the move of its manifest into `hub-history\` met "being used by another process"; the run stopped with the hub torn down | test bed | `292dbd8` - the move is retried for up to 60 s on a sharing or lock violation only |
-| F12 | `LiveDisconnectRecoveryTests`, step 3b (first reached in a D49-only run) | the degraded-search check needs index results to fall back to; with no catalog the search failed with `0x80041820` | test | `58d3707` - the step goes through `LivePopulationCoverage.Require` over the indexed stores: `PROVED NOTHING` here, refused on a Production profile, unchanged where the hub is indexed |
-| F10 | `LiveCreatedFolderTests` (run 2, its first run anywhere) | the Drafts folder a reply made in the throwaway data file is designated in `PR_IPM_DRAFTS_ENTRYID` on the store's TRUE root folder (NID `0x122`, the parent of the IPM subtree) and nowhere the lookup read | product | `5ac1d85` - passed in run 3 |
+| F1 | `LiveSweepScopeTests.ControlledCorpus`, `LiveDraftOptionsTests.ForwardDraft`, `Phase5LiveMcpToolShapeTests.SendTool` | the sink probe, the Outbox check and the corpus freshness check were armed only by `LivePhase1Fixture`, which this guest's filter never selects - so no arrival wait nudged Outlook, and the sink's log shows the POP3 fetch closing before the SMTP submission was stored; two of the three waited through private, non-nudging copies of the wait | harness | `d0f153d` - armed in `LiveStoreCountTripwire.EnsureBaseline`, every sender waits through `LiveInboxArrival` |
+| F2 | `LiveMoveArchiveTests.MoveChain`, `MoveArchiveLiveMcpToolTests`, `LiveFolderScopeTests` x2 (and run 1's two left-behind seeds) | a PST's Archive folder, made by `GetDefaultFolder(39)`, is designated in block `0x800F` of the Inbox's `PR_ADDITIONAL_REN_ENTRYIDS_EX` - undocumented, measured byte for byte - and not in `PR_IPM_ARCHIVE_ENTRYID` | product | `3f50c16` |
+| F3 | `LiveResumableScanTests.APagedScan` | Q11 measured: a `Table` column added by its explicit name reports LOCAL time, by its namespace reference UTC; the scan read both as UTC, so its cursor sat one offset late and re-admitted ordinal 24 | product | `7016f76` |
+| F4 | `LiveExhaustiveSearchTests.Exhaustive_FolderBounded` | asked for "exactly that folder" without `IncludeSubfolders=false`: 3 folders scanned, 42 hits against 24 | test | `64b57b5` - asks for the folder alone, and checks the default against the subtree's own ground truth |
+| F5 | `LiveSweepCacheTests.RapidSearches` | the sweep cache is keyed on the index frontier, so with no indexed mail it never hits - by design (`T1/SweepCacheKeyTests`) | test trait | `64b57b5` - `Requires=SearchIndex`. The cache and both tests are gone since 2026-12-28 |
+| F6 | `OutlookHealthLiveToolShapeTests.CarriesTheFreshnessBlock` | required advice whenever the index is reachable; a reachable index with no mail is reported as a problem | test | `64b57b5` |
+| F7 | `LiveUpdateDiscardTests.DiscardDraft` | a PST keeps a draft's EntryID across the soft delete (run 2: `parent='Deleted Items', re-located id is the same id`); the re-locate scan excluded the old id | product | `c124684` |
+| F8 | `LiveDraftOptionsTests.DerivedDrafts` | the renamed reply's ConversationId differs from the seed's and the plain reply's. Measured in E4b (`T2/ConversationIdHashes`): it is MD5 over the upper-cased KEPT topic in UTF-16LE - not a hash of the new subject - while the seed's and the plain reply's are their index header's GUID; `PR_CONVERSATION_ID` refuses a write | product, decided | three attempts were taken out again first (`9ba6ba3`, `00c9f0f`, `cdee8db`). DECIDED (coordinator, on the maintainer's behalf; `QUESTIONS.md`): the same-id promise is Exchange's; elsewhere the test holds the renamed reply - and now the renamed forward - to the kept topic's hash, and the subject hint says so (`4598928`). Passed from run 13 on |
+| F9 | `LiveDisconnectRecoveryTests` | "D49 regression: Outlook exited when its last window closed". Two causes, measured with Explorer-only probes and a 90-second subset run: Office 2024's `Explorers.Add` on the folder the hidden lifetime pin shows hands back THE PIN, so the promotion displayed it (`explorers=1`); and Office 2024 raises `Application.Quit` when the user closes the last visible window, so a session that started Outlook drops and closes its pin as it leaves (two scratch builds: without the Quit sink the test passed, with only the first fix it failed) | product, Office LTSC 2024; decided | `4f2bbde` - the show-me path never returns an Explorer that already existed (`T1/ShowMeExplorerPinTests`); DECIDED for the Quit (`QUESTIONS.md`): keep honouring it - it is what lets the user's own Exit end an Outlook OutlookAI started - and `a2f92a5` holds the test to exactly that: an exit passes only if the promoting session started Outlook, two Explorers stood before the close and the quit event, not a process exit, ended the session; the reattach must still work. The earlier attempt (`90aea47`) stays reverted |
+| F11 | (none - the hub rebuild before run 11, and E4's first attempt) | `corpus-teardown` finished cleanly, then the move of its manifest into `hub-history\` met "being used by another process"; the run stopped with the hub torn down | test bed | `51de56c` - the move is retried for up to 60 s on a sharing or lock violation only |
+| F12 | `LiveDisconnectRecoveryTests`, step 3b (first reached in a D49-only run) | the degraded-search check needs index results to fall back to; with no catalog the search failed with `0x80041820` | test | `5fa8e72` - the step goes through `LivePopulationCoverage.Require` over the indexed stores: `PROVED NOTHING` here, refused on a Production profile, unchanged where the hub is indexed |
+| F10 | `LiveCreatedFolderTests` (run 2, its first run anywhere) | the Drafts folder a reply made in the throwaway data file is designated in `PR_IPM_DRAFTS_ENTRYID` on the store's TRUE root folder (NID `0x122`, the parent of the IPM subtree) and nowhere the lookup read | product | `8a8911c` - passed in run 3 |
 
 **Section 8 item 25, the created-folder proof's first runs.** `Reset-ThrowawayStore.ps1 -Execute`,
 every run: `verify : 1 store(s) named 'throwaway@vm.invalid', file
@@ -3063,7 +3063,7 @@ INDEXED: from `CP-10-INDEXED` (20,048 Outlook rows over three stores, the catalo
 at a time, each checkpointed, with `Set-OutlookIndexingDisabled.ps1 -Verify -SettleMinutes 1
 -MinimumOutlookRows 20000` after every step that started Outlook or installed something. No
 population was built and the live tier did not run: both wait on the generator and harness fixes.
-*(2026-09-27: both have landed - the harness's on 2026-09-24 (Q84, `4f82004`), generator v2 and its
+*(2026-09-27: both have landed - the harness's on 2026-09-24 (Q84, `17f9e02`), generator v2 and its
 guest fixes by 2026-09-27 (section 4.1a). Section 4.2b's rebuild ran neither a population nor the
 tier. **2026-10-03: the populations - with undated contacts, Q98 (f) - and this guest's settings are
 built, section 4.2c; the live run is not.**)*
@@ -3086,12 +3086,12 @@ rebuild runs these steps through it.
 | 1. First-run settings | `Set-OfficeFirstRunSuppressed.ps1 -Verify`, `-Execute`, `-Verify` | 10 OK and 3 FAIL - the same three classic-Outlook values as on the other guest, its `Options\General` key missing altogether - then 13 of 13 | no Outlook start; `INDEXED` at the baseline | `CP-11-FIRSTRUN-REPAIRED` |
 | 2. Programmatic access (Q80) | `-SelfTest` 43/0, `-Execute`, Outlook started unelevated on the tier profile, `-Verify` from a Limited task | `NO-PROMPT`, both accounts' `SmtpAddress` in 1.5 s all told. **No control, and one would have proved nothing here**: Windows Security Center reported the antivirus up to date (`0x061100`) while Defender reported its signatures 372 days old - so the guard's trigger was absent (the script's banner) | `INDEXED`, 20,048 | `CP-12-PROGRAMMATIC-ACCESS` |
 | 3. Mail sink | `Install-MailSink.ps1 -LogLevel debug -Execute`, graceful restart, `-Verify`; `New-TierProfile.ps1 -StoreSinkPassword -Execute`; Outlook started unelevated | `SINK-READY` twice, the sink up with the boot; a password stored on both accounts; no logon dialog; the sink logged `read USER tier` and `read USER identity`, each with `read PASS any-value` and a `STAT` | `INDEXED`, 20,048 | `CP-13-MAIL-SINK` |
-| 4. Add-in | `Publish-AddInPayload.ps1` on the host from `98e050e` (host unchanged), `Install-OutlookAIAddIn.ps1` `-SelfTest` 85/0, `-Verify`, `-Execute`, graceful restart, `-Execute` | `NOT-INSTALLED`, then `ADDIN-READY` twice: VSTO `v4R` absent, then 10.0.60917; tuning state 8.3 s and 3.6 s after the start; the trust entry kept the second time; the index exclusion state `UNCHANGED` by both runs. The installer's first-run Outlook is started over COM from the elevated task, so it is elevated - it did not disturb the index | `INDEXED`, 20,048 | `CP-14-ADDIN-READY` |
-| 5. Signature | the server published from `4e23866`'s McpServer tree; Outlook started unelevated; the two profile entries read; `Set-AccountSignature.ps1 -Account identity@vm.invalid -Execute` from a Limited task; the entries read again; the product's `list_signatures` asked separately | `New Signature` = `Identity` on `00000004` (clsid `{ED475411-...}`, `Email` `identity@vm.invalid`), nothing on `00000005` (the `identity.pst` data-file entry); `Identity.htm`, `.rtf`, `.txt` written; the separate read-back: account `identity@vm.invalid`, newMessage `Identity`, and `tier@vm.invalid` with none | `INDEXED`, 20,048 | - |
-| 6. Suite | `Publish-LiveTierPayload.ps1 -Ref 4e23866` (54 packages; the feed restores everything), the guest's old `src` and feed kept as `*.2026-09-17` and fresh ones expanded; `Install-DotnetSdk.ps1 -Execute` - the SDK present, the installer skipped; it writes the `NuGet.config` a fresh `src` lacks, without which `-Verify` stops at `SDK-ONLY` - then `-Verify` from a new session | `TEST-READY` both times: **3,041 tests discovered**, 17 run and passed, 35 s and 11 s; the `McpServerExePath` the guest's build bakes in names an exe that exists | `INDEXED`, 20,048 | `CP-15-SIGNATURE-SUITE-STAGED` |
+| 4. Add-in | `Publish-AddInPayload.ps1` on the host from `d498004` (host unchanged), `Install-OutlookAIAddIn.ps1` `-SelfTest` 85/0, `-Verify`, `-Execute`, graceful restart, `-Execute` | `NOT-INSTALLED`, then `ADDIN-READY` twice: VSTO `v4R` absent, then 10.0.60917; tuning state 8.3 s and 3.6 s after the start; the trust entry kept the second time; the index exclusion state `UNCHANGED` by both runs. The installer's first-run Outlook is started over COM from the elevated task, so it is elevated - it did not disturb the index | `INDEXED`, 20,048 | `CP-14-ADDIN-READY` |
+| 5. Signature | the server published from `5c62be5`'s McpServer tree; Outlook started unelevated; the two profile entries read; `Set-AccountSignature.ps1 -Account identity@vm.invalid -Execute` from a Limited task; the entries read again; the product's `list_signatures` asked separately | `New Signature` = `Identity` on `00000004` (clsid `{ED475411-...}`, `Email` `identity@vm.invalid`), nothing on `00000005` (the `identity.pst` data-file entry); `Identity.htm`, `.rtf`, `.txt` written; the separate read-back: account `identity@vm.invalid`, newMessage `Identity`, and `tier@vm.invalid` with none | `INDEXED`, 20,048 | - |
+| 6. Suite | `Publish-LiveTierPayload.ps1 -Ref 5c62be5` (54 packages; the feed restores everything), the guest's old `src` and feed kept as `*.2026-09-17` and fresh ones expanded; `Install-DotnetSdk.ps1 -Execute` - the SDK present, the installer skipped; it writes the `NuGet.config` a fresh `src` lacks, without which `-Verify` stops at `SDK-ONLY` - then `-Verify` from a new session | `TEST-READY` both times: **3,041 tests discovered**, 17 run and passed, 35 s and 11 s; the `McpServerExePath` the guest's build bakes in names an exe that exists | `INDEXED`, 20,048 | `CP-15-SIGNATURE-SUITE-STAGED` |
 
 **The interruption, and why step 5 ran twice.** On 2026-09-24 the first pass of step 5, with a
-server from `98e050e` that already wrote the account entry, also ran a scratch COM probe: an
+server from `d498004` that already wrote the account entry, also ran a scratch COM probe: an
 unsaved MailItem in the identity store's Drafts with `SendUsingAccount` pinned, `GetInspector`,
 `HTMLBody` read, `Close(olDiscard)`. It saw the signature inserted, and a census of every folder of
 both stores before and after found nothing added. The session then stopped, and both guests were
@@ -3114,7 +3114,7 @@ check passed.
 on, delivers into the hidden root of an `AddStoreEx` PST, and a minted store cannot be attached under
 the same name where that one already is (section 2.8b). So the guest was rebuilt from
 `CP-08B-RESTORED-BEFORE-IDENTITY` on the Q87 route and taken back through section 4.2's steps, from
-master `af56efc`. Every Outlook start NOT elevated but one - the add-in installer's own first-run
+master `c46074e`. Every Outlook start NOT elevated but one - the add-in installer's own first-run
 Outlook in step 4.4, which it starts over COM from its `RunLevel Highest` task, as it did in section
 4.2 - everything that attached to Outlook through `Register-InteractiveTask.ps1 -RunLevel Limited`,
 every close `Testbed/host/Restart-Guest.ps1`. No population, no live tier. Raw logs:
@@ -3129,9 +3129,9 @@ every close `Testbed/host/Restart-Guest.ps1`. No population, no live tier. Raw l
 | 4.1 First-run | `Set-OfficeFirstRunSuppressed.ps1` `-Verify`, `-Execute`, `-Verify` | 10 OK and the same 3 FAIL, then 13 of 13 | `CP-11C-FIRSTRUN-REPAIRED` |
 | 4.2 Programmatic access | (`-Execute` in step 1) `-Verify` from a Limited job | `NO-PROMPT`, both `SmtpAddress` in 1.1 s | `CP-12C-PROGRAMMATIC-ACCESS` |
 | 4.3 Mail sink | `Install-MailSink.ps1 -LogLevel debug -Execute`; restart; `-Verify`; `-StoreSinkPassword -Execute` (both `ours` already); the tier profile started | `SINK-READY` twice, the sink up 4 s after the boot; no logon dialog; `read USER tier` and `read USER identity`, each with `read PASS any-value` and a `STAT` | `CP-13C-MAIL-SINK` |
-| 4.4 Add-in | built from `af56efc` (host unchanged); `-SelfTest` 85/0, `-Verify`, `-Execute`, restart, `-Execute` - from a `RunLevel Highest` task, as the VSTO runtime needs, so the installer's first-run Outlook is the one start here that is not unelevated | `NOT-INSTALLED`, then `ADDIN-READY` twice (tuning state 3.5 s after the start both times; trust entry kept the second time; the index exclusion state `UNCHANGED`); the installer's headless Outlook had exited by itself within 11 s and 20 s; `INDEXED`, 20,059, after it | `CP-14C-ADDIN-READY` |
-| 4.5 Signature | the server published from `af56efc`; entries `00000004` and `00000005` read; `Set-AccountSignature.ps1 -Execute` from a Limited job; read again; `list_signatures` asked separately | `New Signature` = `Identity` on `00000004` (the POP3 account) and nothing on `00000005` (the minted file's entry, `Account Name` `identity@vm.invalid`); the three files written; the read-back `identity@vm.invalid` newMessage `Identity`. No item created | - |
-| 4.6 Suite | `Publish-LiveTierPayload.ps1 -Ref af56efc`, old `src` and feed kept as `*.2026-09-17`, fresh ones expanded, `Install-DotnetSdk.ps1 -Execute` (writes `NuGet.config`), `-Verify` from a new session | `TEST-READY` twice: **3,105 tests discovered**, 17 run; `McpServerExePath` names an exe that exists | `CP-15C-SIGNATURE-SUITE-STAGED` |
+| 4.4 Add-in | built from `c46074e` (host unchanged); `-SelfTest` 85/0, `-Verify`, `-Execute`, restart, `-Execute` - from a `RunLevel Highest` task, as the VSTO runtime needs, so the installer's first-run Outlook is the one start here that is not unelevated | `NOT-INSTALLED`, then `ADDIN-READY` twice (tuning state 3.5 s after the start both times; trust entry kept the second time; the index exclusion state `UNCHANGED`); the installer's headless Outlook had exited by itself within 11 s and 20 s; `INDEXED`, 20,059, after it | `CP-14C-ADDIN-READY` |
+| 4.5 Signature | the server published from `c46074e`; entries `00000004` and `00000005` read; `Set-AccountSignature.ps1 -Execute` from a Limited job; read again; `list_signatures` asked separately | `New Signature` = `Identity` on `00000004` (the POP3 account) and nothing on `00000005` (the minted file's entry, `Account Name` `identity@vm.invalid`); the three files written; the read-back `identity@vm.invalid` newMessage `Identity`. No item created | - |
+| 4.6 Suite | `Publish-LiveTierPayload.ps1 -Ref c46074e`, old `src` and feed kept as `*.2026-09-17`, fresh ones expanded, `Install-DotnetSdk.ps1 -Execute` (writes `NuGet.config`), `-Verify` from a new session | `TEST-READY` twice: **3,105 tests discovered**, 17 run; `McpServerExePath` names an exe that exists | `CP-15C-SIGNATURE-SUITE-STAGED` |
 
 `INDEXED` held at every check after step 2 - 20,059 rows, the catalog `IDLE`, nothing queued - with
 Outlook closed and with it running NOT elevated on `OutlookAI-Tier`, and after the add-in
@@ -3182,12 +3182,12 @@ settings, the hub rebuild with its index wait, a checkpoint - and no live run, w
 **Every Outlook start NOT elevated** and every step that attaches to Outlook in a `RunLevel Limited` job
 (each printed `run level: Limited - this token is NOT elevated`), every close
 `Testbed/host/Restart-Guest.ps1 -Execute`, every mailbox write through the corpus tool or
-`Add-OutlookPstStore.ps1`. The tools were published from this work's branch (`6d01e72`, the
+`Add-OutlookPstStore.ps1`. The tools were published from this work's branch (`52417d2`, the
 contacts option); master had not got it yet. Raw logs: `.work\g1-cp16c\` in the main checkout.
 
 | Step | What ran | Verdict |
 | --- | --- | --- |
-| Restage | `Publish-GuestPayload.ps1` at `6d01e72` on the host, the tools expanded on the guest (the old ones kept as `tools.2b5e2c6`, the server left at `af56efc`'s), ten guest scripts copied | tools `99.99.99.0+6d01e7288f9d46bab8bebd956eac31c18dacfa90`; every script's hash the same on guest and host (`Reset-HubPopulation.ps1` `BFBE3B7B56FB43E5`, `6d01e72`'s; the committed one differs from it in its banner comment alone, rewritten after the run) |
+| Restage | `Publish-GuestPayload.ps1` at `52417d2` on the host, the tools expanded on the guest (the old ones kept as `tools.2b5e2c6`, the server left at `c46074e`'s), ten guest scripts copied | tools `99.99.99.0+6d01e7288f9d46bab8bebd956eac31c18dacfa90`; every script's hash the same on guest and host (`Reset-HubPopulation.ps1` `BFBE3B7B56FB43E5`, `52417d2`'s; the committed one differs from it in its banner comment alone, rewritten after the run) |
 | Baseline | `Set-OutlookIndexingDisabled.ps1 -Verify -SettleMinutes 1 -MinimumOutlookRows 20000`, Outlook closed | `INDEXED`, 20,059 rows: Corpus A 20,028, tier 16, identity 15 |
 | 1. The bystander | `Start-OutlookUnelevated.ps1 -Profile OutlookAI-Tier`; `Add-OutlookPstStore.ps1 -ProfileName OutlookAI-Tier -DisplayName bystander@vm.invalid -Path C:\OutlookAI-Tier\bystander.pst -Execute`, then `-ListOnly` | `before : Store.DisplayName='Outlook Data File'`, `after : Store.DisplayName='bystander@vm.invalid'`; the tier profile holds 3 stores - `tier@vm.invalid` (`Outlook.pst`), `identity@vm.invalid` (`Outlook Data File - IdentityMint.pst`), `bystander@vm.invalid` (`bystander.pst`) - and 2 accounts. **Not Corpus A**, which only the corpus profile mounts |
 | 2. The corpus profile | `Restart-Guest.ps1`; `Set-DefaultOutlookProfile.ps1 -Name CorpusProfile -Execute`; `Start-OutlookUnelevated.ps1 -Profile CorpusProfile`; the three stores attached by path while empty; `corpus-folders` of all four | every name byte-identical; 4 stores, 0 accounts; hub every default folder, all `items=0`; the bystander `Deleted Items` only; the identity store all but Junk Email, all `items=0`; Corpus A `Inbox 10912`, `Sent Items 4964`, `Deleted Items 2473`, `Junk Email 1663`, `Drafts 0` - its Deleted Items twelve over its plan's 2,461, at `CP-15C` already |
@@ -3252,9 +3252,9 @@ The frontier test can catch a local-time misreading until 2026-10-03T08:42:34Z -
 
 | Checkpoint | State |
 | --- | --- |
-| `CP-16C-POPULATIONS-V2` (parent `CP-15C-SIGNATURE-SUITE-STAGED`; taken with the guest running, 2026-10-03 08:55 local) | Outlook not running; default profile `OutlookAI-Tier`; no `ImportPRF`; `INDEXED`, 20,524 rows; the hub at anchor `2026-10-03T06:48:34Z` with its twelve contacts (manifest SHA-256 `7A999122...`, its predecessor in `hub-history\`), the bystander at `06:38:42Z` with its forty-two (`E0D55AFB...`), the identity store at `06:39:44Z` (`EB2F0B06...`); Corpus A untouched (`0BCFA3DA...`, 20,001 lines); the live-test settings staged; the tools from `6d01e72`, the server and the suite still `af56efc`'s |
+| `CP-16C-POPULATIONS-V2` (parent `CP-15C-SIGNATURE-SUITE-STAGED`; taken with the guest running, 2026-10-03 08:55 local) | Outlook not running; default profile `OutlookAI-Tier`; no `ImportPRF`; `INDEXED`, 20,524 rows; the hub at anchor `2026-10-03T06:48:34Z` with its twelve contacts (manifest SHA-256 `7A999122...`, its predecessor in `hub-history\`), the bystander at `06:38:42Z` with its forty-two (`E0D55AFB...`), the identity store at `06:39:44Z` (`EB2F0B06...`); Corpus A untouched (`0BCFA3DA...`, 20,001 lines); the live-test settings staged; the tools from `52417d2`, the server and the suite still `c46074e`'s |
 
-**For the run, which is not part of this:** the suite on the guest is `af56efc`'s; re-stage it from
+**For the run, which is not part of this:** the suite on the guest is `c46074e`'s; re-stage it from
 master first (`Testbed/README.md` step 8b). The run starts with step 9a at `-RunLevel Limited`. With
 no corpus declared, the corpus tests print that they
 have none, and the index tests measure the hub and the bystander - where `LiveOrderKeyCollationTests`
@@ -3288,8 +3288,8 @@ section 4.2c planned: a NEW store, `Corpus A`, created empty in the corpus profi
 to the tier profile while still empty, then built with a fresh anchor. **Every Outlook start NOT
 elevated**, every step that attaches to Outlook in a `RunLevel Limited` job, every close
 `Testbed/host/Restart-Guest.ps1 -Execute`, every mailbox write through the corpus tool or
-`Add-OutlookPstStore.ps1`. The tools were section 4.2c's (`6d01e72`, the corpus code master has);
-`Build-Corpus.ps1` and `Reset-HubPopulation.ps1` were restaged from master (`d2b13a7`) - the guest's
+`Add-OutlookPstStore.ps1`. The tools were section 4.2c's (`52417d2`, the corpus code master has);
+`Build-Corpus.ps1` and `Reset-HubPopulation.ps1` were restaged from master (`76cdf31`) - the guest's
 `Build-Corpus.ps1` was still the 2026-09-15 one - and `Set-OutlookIndexingDisabled.ps1` with the fix
 below. Raw logs, both manifests and the build's whole output: `.work\g1-cp17c\` in the main checkout.
 
@@ -3381,7 +3381,7 @@ the 30-day window; after that the tier refuses on this guest until it is rebuilt
 records the windows and the date in the guest's corpus block, and `T1/LiveTestSettingsTemplateTests`
 pins both: the windows `[30, 60]`, and the freshness check's own verdict on the committed seed, anchor
 and count - fresh at 2026-11-01 23:59, the 30-day window empty from 2026-11-02 (and the example's
-windows refusing from 2026-10-10). Rendered from `23c7527` and staged, read back on the guest, and
+windows refusing from 2026-10-10). Rendered from `f5ab137` and staged, read back on the guest, and
 checked there against the manifest with the same windows:
 
 ```
@@ -3399,7 +3399,7 @@ again - `New-LiveTestSettings.ps1 -VMName OutlookAI-Indexed`, then the `Copy-ToG
 
 | Checkpoint | State |
 | --- | --- |
-| `CP-17C-CORPUS-160K` (parent `CP-16C-POPULATIONS-V2`; taken with the guest running, 2026-10-03 11:56 local) | Outlook not running; default profile `OutlookAI-Tier`; no `ImportPRF`; `INDEXED`, 180,520 rows - `Corpus A($996dc7a9)` 160,006; Corpus A at `C:\OutlookAI-Tier\corpus-a.pst` (8,520,360,960 bytes), mounted in both profiles, its manifest `AB395B81...` (160,004 lines); the old corpus inert, its manifest in `corpus-history\`; the hub at anchor `2026-10-03T09:32:50Z` with its twelve contacts (`8A1257E9...`), the bystander and the identity store as at `CP-16C`; the live-test settings with the corpus staged (`9674ED3E...`, windows 7, 30 and 60 - since replaced on the running guest by `688FDB99...`, windows 30 and 60, above); `Set-OutlookIndexingDisabled.ps1` with the count fix, `Build-Corpus.ps1` and `Reset-HubPopulation.ps1` from master; the tools `6d01e72`'s, the server and the suite still `af56efc`'s |
+| `CP-17C-CORPUS-160K` (parent `CP-16C-POPULATIONS-V2`; taken with the guest running, 2026-10-03 11:56 local) | Outlook not running; default profile `OutlookAI-Tier`; no `ImportPRF`; `INDEXED`, 180,520 rows - `Corpus A($996dc7a9)` 160,006; Corpus A at `C:\OutlookAI-Tier\corpus-a.pst` (8,520,360,960 bytes), mounted in both profiles, its manifest `AB395B81...` (160,004 lines); the old corpus inert, its manifest in `corpus-history\`; the hub at anchor `2026-10-03T09:32:50Z` with its twelve contacts (`8A1257E9...`), the bystander and the identity store as at `CP-16C`; the live-test settings with the corpus staged (`9674ED3E...`, windows 7, 30 and 60 - since replaced on the running guest by `688FDB99...`, windows 30 and 60, above); `Set-OutlookIndexingDisabled.ps1` with the count fix, `Build-Corpus.ps1` and `Reset-HubPopulation.ps1` from master; the tools `52417d2`'s, the server and the suite still `c46074e`'s |
 
 **For the run, which is not part of this:** as section 4.2c says - re-stage the suite from master first
 (its hub-freshness check must know the `|u:contacts` marker), then step 9a at `-RunLevel Limited`.
@@ -3413,8 +3413,8 @@ bystander. **Before 2026-11-01 23:59 UTC**, or after a rebuild.
 luck") and D101 ("measure if relevant"), on guest one; decisions D126-D133 of
 `Docs/overnight-review-2026-10-03.md`. Two phases, each from `CP-17C-CORPUS-160K` and back to it with the
 resting 30/60 settings staged, the guest saved and the lease released: **P1** (the premise, before anything
-was built) with this branch's tools at `6c528af`, and **P2** (the builds, the D101 measurements, a live run
-and a checkpoint) with its server, tools and suite at `0e018bf`. Every Outlook start NOT elevated, every step
+was built) with this branch's tools at `50221b3`, and **P2** (the builds, the D101 measurements, a live run
+and a checkpoint) with its server, tools and suite at `086a787`. Every Outlook start NOT elevated, every step
 that attaches to Outlook in a `RunLevel Limited` job, every close `Testbed/host/Restart-Guest.ps1`, every
 mailbox write through the corpus tool or the hub rebuild. Raw logs: `.work\g1-d62\` of the agent worktree
 `a24876cb`.
@@ -3423,7 +3423,7 @@ mailbox write through the corpus tool or the hub rebuild. Raw logs: `.work\g1-d6
 | --- | --- | --- |
 | P1 premise | `corpus-probe --population hub --store tier@vm.invalid --all-kinds --undated-index-wait 180` (throwaway items, deleted by the two-key rule) | the appointment and the task took `2026-08-03T09:32:50Z` and read it back; the index dated both **at that instant, 9 s after their save** (`DATED AS WRITTEN`) while their `System.Message.DateSent` and `System.DateModified` stayed at the save itself; the contact `<null>`; exit 0 |
 | P1 folders | `corpus-folders` of Corpus A, read-only | defaults: Deleted Items only (Inbox, Sent Items, Outbox, Drafts, Junk Email, Calendar, Contacts, Tasks ABSENT); tree: Deleted Items 19,292, `OutlookAI-Corpus-Folder-6` 88,037, `-5` 39,709, `-Junk` 12,962 - the 160,000 |
-| P1 sweep cost | `Measure-SweepCost.ps1 -Store 'Corpus A' -WindowDays 30` as it stood | the new resolver right (`PR_VALID_FOLDER_MASK 0xC9`: Inbox and Sent Items ABSENT, Junk Email ABSENT through the absent Inbox, Deleted Items its own); then `Method 'System.Object[].Count' not found` - the unroll, fixed in `a857704` |
+| P1 sweep cost | `Measure-SweepCost.ps1 -Store 'Corpus A' -WindowDays 30` as it stood | the new resolver right (`PR_VALID_FOLDER_MASK 0xC9`: Inbox and Sent Items ABSENT, Junk Email ABSENT through the absent Inbox, Deleted Items its own); then `Method 'System.Object[].Count' not found` - the unroll, fixed in `787c734` |
 | P2 bystander | the contacts population torn down by its own manifest (`--undated-contacts`), that manifest kept as `bystander-history\bystander-indexed.20261003T063842Z.contacts.jsonl`, the all-kinds one built at the SAME anchor, `2026-10-03T06:38:42Z` | teardown 684 deleted, 5 folders removed, 0 left; probe: both planned `2024-10-02T06:38:42Z` and read back; 342 built in 11 s; census 342 of 342 (Calendar 14, Contacts 14, Tasks 14); read-back 28 appointments and tasks at their planned instant, the 14 contacts store-dated; **index 342 of 342 at its first ask - 14 with no received date, 28 at their planned instant**, newest `2026-10-02T06:38:42Z` as before; manifest `259A0F27...` (350 lines) |
 | P2 D101 | on the same Outlook: `corpus-folders`, `Measure-SweepCost.ps1` (30 days, 2 passes, without and with `-OpenItems`), the product's sweep of Corpus A through the shipped server (read-only tools, a scratch stdio driver), `Invoke-GuestMeasure.ps1 -Store 'Corpus A' -ScanFolder OutlookAI-Corpus-Folder-6` | below |
 | P2 hub | `Reset-HubPopulation.ps1 -Execute` (this branch's), `RunLevel Limited` | "torn down as undated contacts only (--undated-contacts); built with appointments, contacts and tasks (--all-kinds)", the move noted; teardown 136 deleted, 2 folders; probe planned `2026-08-03T17:26:22Z`, read back; 68 built; **index 68 of 68 after 16 s: 4 with no received date, 8 at their planned instant; newest planned = newest indexed = `2026-10-03T17:25:22Z`** - the frontier untouched; 109 min of margin |
@@ -3470,7 +3470,7 @@ now says so every run. The frontier test and the completeness oracle passed on t
 
 | Checkpoint | State |
 | --- | --- |
-| `CP-18C-ALL-KINDS` (parent `CP-17C-CORPUS-160K`; taken with the guest running, 2026-10-03 19:42 local) | Outlook not running (the restart closed it); default profile `OutlookAI-Tier`; the hub all-kinds at anchor `2026-10-03T17:26:22Z` (`D08B4C19...`), the bystander all-kinds at `06:38:42Z` (`259A0F27...`, its contacts manifest in `bystander-history\`), the identity store as at `CP-16C` (`EB2F0B06...`), Corpus A as at `CP-17C` (`AB395B81...`); the server, tools and suite at `0e018bf`; the live-test settings rendered from this branch, windows 30 and 60 (`4702979C...`); E: 227.7 GB free |
+| `CP-18C-ALL-KINDS` (parent `CP-17C-CORPUS-160K`; taken with the guest running, 2026-10-03 19:42 local) | Outlook not running (the restart closed it); default profile `OutlookAI-Tier`; the hub all-kinds at anchor `2026-10-03T17:26:22Z` (`D08B4C19...`), the bystander all-kinds at `06:38:42Z` (`259A0F27...`, its contacts manifest in `bystander-history\`), the identity store as at `CP-16C` (`EB2F0B06...`), Corpus A as at `CP-17C` (`AB395B81...`); the server, tools and suite at `086a787`; the live-test settings rendered from this branch, windows 30 and 60 (`4702979C...`); E: 227.7 GB free |
 
 **Guest one RESTS on `CP-17C-CORPUS-160K`** with the 30/60 settings (`FDDA110B...`), as before: the contacts
 populations stay its resting state until this branch is merged. **After the merge**, restore
@@ -3492,18 +3492,18 @@ settings (30/60) and guest scripts staged, TEST-READY, `Restart-Guest.ps1 -Execu
 `--filter "Category=Live&Requires!=DelegateStore&Requires!=CachedExchange"`, then the resting
 checkpoint restored, the settings staged on it, the guest saved, the lease released. Every fix went
 in on the host first with T1 tests and was proven on the build VM (`Invoke-TestsOnBuildVm.ps1`: 3,613
-of 3,613 at `d6b8f89`, 3,619 at `19e6021`, 3,558 at the merge `dc1b5c5`, every self-test each time).
+of 3,613 at `6143b4b`, 3,619 at `e88f5de`, 3,558 at the merge `6837d32`, every self-test each time).
 Results: `.work\g1-live-green\` (run 1) and `.work\guest-live-runs\<run>\` (the rest) in worktree
 `agent-a634a99d582147265`.
 
 | Run | Revision | From | Total | Passed | Failed | Suite | Outlook |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `d4e31fe` (master), by hand | `CP-17C` | 123 | 106 | 17 | 10.9 min | no crash |
-| 2 | `e5bec94` (fixes 1-4 below) | `CP-17C` | 123 | 122 | 1 | 11.5 min | no crash |
-| diag | `2ff9e4f`, `-FilterSuffix` two tests, `-SkipHubReset` | `CP-17C` | 2 | 1 | 1 | - | no crash |
-| 3 | `19e6021` (fix 5) | `CP-17C` | **123** | **123** | 0 | 11.4 min | no crash |
-| 4 | `dc1b5c5` - master `af1fd3f` merged | `CP-18C-ALL-KINDS` | 122 | 119 | 3 | 15.8 min | **crashed** (`wwlib.dll`) |
-| 5 | `dc1b5c5` again | `CP-18C-ALL-KINDS` | **122** | **122** | 0 | 11.1 min | no crash - **GREEN**, `CP-19C-LIVE-GREEN` |
+| 1 | `e0802ca` (master), by hand | `CP-17C` | 123 | 106 | 17 | 10.9 min | no crash |
+| 2 | `5e233d1` (fixes 1-4 below) | `CP-17C` | 123 | 122 | 1 | 11.5 min | no crash |
+| diag | `1b15834`, `-FilterSuffix` two tests, `-SkipHubReset` | `CP-17C` | 2 | 1 | 1 | - | no crash |
+| 3 | `e88f5de` (fix 5) | `CP-17C` | **123** | **123** | 0 | 11.4 min | no crash |
+| 4 | `6837d32` - master `3b895d1` merged | `CP-18C-ALL-KINDS` | 122 | 119 | 3 | 15.8 min | **crashed** (`wwlib.dll`) |
+| 5 | `6837d32` again | `CP-18C-ALL-KINDS` | **122** | **122** | 0 | 11.1 min | no crash - **GREEN**, `CP-19C-LIVE-GREEN` |
 
 **Run 1's seventeen, and what answered them** (each decided in `QUESTIONS.md`'s decision log, "the
 indexed guest's first live runs"):
@@ -3526,7 +3526,7 @@ indexed guest's first live runs"):
    defect.** Counted by store, tier, folder and class (run 2, then the diag run): 67 mail items, 12
    contact cards and **21 folder rows** (`kind:folder` - every folder of the hub, its root, Calendar,
    Quick Step Settings, the emptied subfolders in Deleted Items). `IndexRowFilter.IsFolderRow` drops a
-   row of kind `folder` with no item segment (`19e6021`, T1 `IndexRowFilterTests`). Run 3: passed, and
+   row of kind `folder` with no item segment (`e88f5de`, T1 `IndexRowFilterTests`). Run 3: passed, and
    the whole tier with it - **123 of 123, the indexed guest green on `CP-17C`.** Its checkpoint
    (`CP-18C-LIVE-GREEN`) was deleted again: the coordinator moved guest one to `CP-18C-ALL-KINDS`
    while it ran.
@@ -3556,7 +3556,7 @@ suite onto `CP-17C`'s running Outlook - no graceful restart, no step 9a - and fa
 (item 4). Here MoveChain passed in all five runs and in the diag run, which restarted the guest but
 skipped 9a; ControlledCorpus in all five. Not reproduced under the procedure, whose graceful restart
 the runner makes unconditional. **MoveChain's cause, found 2026-12-28:** the run that failed tested
-`4ef644a`, which did not have `5a2f9da` (a PST's Archive folder is recorded in block `0x800F`, F2 of
+`4ef644a`, which did not have `3f50c16` (a PST's Archive folder is recorded in block `0x800F`, F2 of
 section 4.1e's table); every run that passed had it. The restart had nothing to do with it.
 
 **Run 4 - Outlook crashed, in Word.** On the new base and the merged master, `OUTLOOK.EXE` died at
@@ -3575,7 +3575,7 @@ artifacts 0, census 0 failures, no crash. Its checkpoint:
 
 | Checkpoint | State |
 | --- | --- |
-| `CP-19C-LIVE-GREEN` (parent `CP-18C-ALL-KINDS`; taken with the guest running, 2026-10-03 21:35 local, by `Invoke-LiveTierOnGuest.ps1 -GreenCheckpoint`) | The green run's end state: `dc1b5c5` staged (server, tools, suite, 30/60 settings), the hub as the run left it after its rebuild and sweep, Outlook as the suite left it |
+| `CP-19C-LIVE-GREEN` (parent `CP-18C-ALL-KINDS`; taken with the guest running, 2026-10-03 21:35 local, by `Invoke-LiveTierOnGuest.ps1 -GreenCheckpoint`) | The green run's end state: `6837d32` staged (server, tools, suite, 30/60 settings), the hub as the run left it after its rebuild and sweep, Outlook as the suite left it |
 
 **Guest one RESTS on `CP-18C-ALL-KINDS`** with the 30/60 settings staged (the runner leaves it so after
 every run), not on the green checkpoint: `CP-18C-ALL-KINDS` is the base every agent's phase restores
@@ -3611,7 +3611,7 @@ the 6,144 free at the lowest.
 
 | What was put to it | What came back |
 | --- | --- |
-| a commit whose result was known, on master and on a branch | PASS, exit 0, the counts of the workstation to the test: 3,005 at `e4b00fa`, 3,346 at `3e7b861` |
+| a commit whose result was known, on master and on a branch | PASS, exit 0, the counts of the workstation to the test: 3,005 at `35c152c`, 3,346 at `0a7fc7d` |
 | a test that fails | FAIL, exit 1, the test and the first line of its message in the summary |
 | a commit that does not compile | BUILD, exit 2, the compiler's lines in `vm\build.out.txt` |
 | a package the VM's feed lacks | the guest names it, the host brings it, and the run passes |
@@ -3695,7 +3695,7 @@ item by item because the machine is read-only - and afterwards `0 failure(s), 0 
 
 | Run | Filter | Result |
 | --- | --- | --- |
-| A | the Exchange VM's filter, branch at `dbc8b44` | 1 of 1: the short decoded id rejected, `0x80040107` |
+| A | the Exchange VM's filter, branch at `0c1dad7` | 1 of 1: the short decoded id rejected, `0x80040107` |
 | B | every `Writes=Nothing` test outside `DelegateStore`, to learn which make sense on Exchange | 49 run, 29 passed, 20 failed - every failure but one a test that needs what this VM does not have: the hub population and its attachments, its probe term and subject-only probe (null), a PST, three stores, 25 mail hits, mail in the last 30 days or over 100 KB, or the add-in, which this VM does not have (`LiveHealthTests` reads its tuning state without declaring `AddInRegistry`). The one that is about Exchange: `RoundTrip_SearchThenRead_TenHitsAcrossStores` read 9 hits and then met one whose item is no longer in its folder - an index row for an item gone since (the product's message says so), on a live mailbox where Outlook prunes its own sync logs |
 | C | the Exchange VM's filter, with the two tests below added | 3 of 4: `T2/LiveExchangeStoreHashTests` and the short id pass; `T2/LiveExchangeHubArtifactTests` FAILS on one item tagged `[OutlookAI-McpTest]` in Sent Items |
 | Q99 | the same filter, on a LOCAL-ONLY merge of `q99-name-encoding-followup` (`a6f4371`) with this branch, which the one-mailbox VM needs to run at all | 3 of 4: `T2/LiveExchangeFolderPathTests` PASSES - 40 folders walked, 16 nested paths at depth 2 each resolved to itself, and a missing child answered NotFound with one place to build: Exchange answers a missing folder name with MAPI_E_NOT_FOUND. The gate for that branch holds. The artifact count fails as in C |
@@ -3962,14 +3962,14 @@ in `.work\guest-live-runs\<run>\` of the branch's worktree).
 
 | Run | Revision | From | Total | Passed | Failed | Suite | Outlook |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `6b84aab`, master `3ae6eae` merged | `CP-08-ADDIN-READY`, both .ost files set aside | 87 | 35 | 52 | 4 m 59 s | started by the run; the activation wizard closed once |
-| 2 | `8a66b74`, the addresses read at run time | carried forward | 1 (`LiveDraftTests.NewDraft_Hub_LandsInHubDrafts_...`) | 0 | 1 | 20 s | already running, no dialog open |
-| 5 | `40c64f8`, `Writes=Nothing` only (decision 206) | `CP-08-ADDIN-READY`, both .ost files set aside, the search index rebuilt | 25 | 23 | 2 | 49 s | started by the run; the activation wizard closed once |
-| 6 | `d5f3d34`, master `9550802` (folders and stores by ID) merged, `Writes=Nothing` only | carried forward | 28 | 23 | 5 | 1 m 15 s | already running |
-| 7 | `c85becc`, the write filter narrowed to `LiveDraftTests.NewDraft_Hub_LandsInHubDrafts` (decision 206 (a)) | carried forward: Office re-armed, Windows restarted | 1 | 1 | 0 | 19 s | started by the run; no activation wizard |
-| 8 | `1488047`, master `14907d3` merged - the write filter again | carried forward | 106 | 95 | 11 | 19 m 44 s | already running |
-| 9 | `d7c0d3e`, `Requires=ConfirmedLeftover` (Q138) | `CP-10-SDK11`, both .ost files set aside, the search index rebuilt | 1 | 0 | 1 | 32 s | started by the run; no activation wizard |
-| 10 | `c2a21c4`, `Requires=ConfirmedLeftover` (Q138) | carried forward | 1 | 0 | 1 | 1 m 35 s | already running |
+| 1 | `fa43e1f`, master `6fa9b6e` merged | `CP-08-ADDIN-READY`, both .ost files set aside | 87 | 35 | 52 | 4 m 59 s | started by the run; the activation wizard closed once |
+| 2 | `3022aba`, the addresses read at run time | carried forward | 1 (`LiveDraftTests.NewDraft_Hub_LandsInHubDrafts_...`) | 0 | 1 | 20 s | already running, no dialog open |
+| 5 | `c0d0951`, `Writes=Nothing` only (decision 206) | `CP-08-ADDIN-READY`, both .ost files set aside, the search index rebuilt | 25 | 23 | 2 | 49 s | started by the run; the activation wizard closed once |
+| 6 | `9d79720`, master `51534e6` (folders and stores by ID) merged, `Writes=Nothing` only | carried forward | 28 | 23 | 5 | 1 m 15 s | already running |
+| 7 | `c34457f`, the write filter narrowed to `LiveDraftTests.NewDraft_Hub_LandsInHubDrafts` (decision 206 (a)) | carried forward: Office re-armed, Windows restarted | 1 | 1 | 0 | 19 s | started by the run; no activation wizard |
+| 8 | `68e9031`, master `b2fc0f7` merged - the write filter again | carried forward | 106 | 95 | 11 | 19 m 44 s | already running |
+| 9 | `f89c2ba`, `Requires=ConfirmedLeftover` (Q138) | `CP-10-SDK11`, both .ost files set aside, the search index rebuilt | 1 | 0 | 1 | 32 s | started by the run; no activation wizard |
+| 10 | `9bed2b8`, `Requires=ConfirmedLeftover` (Q138) | carried forward | 1 | 0 | 1 | 1 m 35 s | already running |
 
 Both runs left no tagged item behind (run 1 swept every store to zero; run 2 created nothing), the
 count tripwire found no change outside the test account, Outlook did not crash, and the mailbox
@@ -4005,7 +4005,7 @@ from the credential files at render time (Q189 (b)), checked against the guest's
   `LiveDisconnectRecoveryTests.OutlookExit_..._GatewayReattaches` quit Outlook, whose next start at
   19:45 left the Activation Wizard open with no Outlook window, found there at 19:49.
 
-**Run 5: the selection while decision 206 is open.** Runs 3 and 4 (`1c35f6a`, `cafbba7`) tried a
+**Run 5: the selection while decision 206 is open.** Runs 3 and 4 (`f775643`, `db40972`) tried a
 first form of the index step, which recorded the roots before the set-aside and waited for a new one
 per store: run 3 stopped before its tests, because Windows Search refused queries 20 s after the boot
 (`0x80041820`), and run 4 found the new roots at once and still failed the same six scope tests - the
@@ -4084,14 +4084,14 @@ further here.
 tagged item the workstation years left in the bystander's Sent Items by its EntryID, and the tested
 one-off `T2/LiveConfirmedLeftoverTests` (`-Filter 'Category=Live&Requires=ConfirmedLeftover'`) ran twice:
 
-1. Run 9 (`d7c0d3e`, from `CP-10-SDK11`, the .ost files downloaded afresh): **nothing removed**. The
+1. Run 9 (`f89c2ba`, from `CP-10-SDK11`, the .ost files downloaded afresh): **nothing removed**. The
    helper found one tagged row in Sent Items whose subject is the pinned one exactly, and whose id did not
    hash to the pin: a folder table's EntryID column on a cached Exchange store hands out a 24-byte
    short-term id, while the item answers with its 70-byte long-term one - the form the maintainer
    confirmed (a read-only check of that row: provider id equal, the rest not). The tripwire found no
-   change. Since `c2a21c4` the pin is checked against the long-term id the opened item gives, and the
+   change. Since `9bed2b8` the pin is checked against the long-term id the opened item gives, and the
    removal recorded under the table's id, which is the one the census knows the item by.
-2. Run 10 (`c2a21c4`, carried forward): the item matched, its parent was proven to be Sent Items, it was
+2. Run 10 (`9bed2b8`, carried forward): the item matched, its parent was proven to be Sent Items, it was
    **moved to the bystander's Deleted Items**, and the copy the move handed back passed its check (the
    pinned subject, in Deleted Items, a new EntryID). Its `Delete()` returned without error but **did not
    purge it**: read back, Deleted Items still held one row with the pinned subject, so the removal was not
@@ -4171,9 +4171,9 @@ between the runs and handed to each:
 
 | Run | Revision | From | Total | Passed | Failed | Suite | Outlook |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 11 | `85825f7`, the write filter narrowed to `LiveDeletedItemsPurgeTests` (Q219 (a), the trial) | `CP-11-OFFICE-REARMED-2`, both .ost files set aside, the search index rebuilt | 1 | 1 | 0 | 35 s | started by the run; no activation wizard |
-| 12 | `d26300a`, `Requires=ConfirmedLeftover` (Q219 (a), the purge) | carried forward | 1 | 1 | 0 | 19 s | already running |
-| 13 | `8cd34f5`, the write filter narrowed to `LiveExchangeHubArtifactTests`, which writes nothing (the closing run) | carried forward, after the Q216 measurement of section 4.9 | 1 | 1 | 0 | 13 s | started by the run; no activation wizard |
+| 11 | `0595eb5`, the write filter narrowed to `LiveDeletedItemsPurgeTests` (Q219 (a), the trial) | `CP-11-OFFICE-REARMED-2`, both .ost files set aside, the search index rebuilt | 1 | 1 | 0 | 35 s | started by the run; no activation wizard |
+| 12 | `55560c0`, `Requires=ConfirmedLeftover` (Q219 (a), the purge) | carried forward | 1 | 1 | 0 | 19 s | already running |
+| 13 | `fe38f76`, the write filter narrowed to `LiveExchangeHubArtifactTests`, which writes nothing (the closing run) | carried forward, after the Q216 measurement of section 4.9 | 1 | 1 | 0 | 13 s | started by the run; no activation wizard |
 
 Run 13 closed the session: both accounts SIGNED-IN at `ExchangeConnectionMode` 700, the test account with no
 tagged item and no test folder, and the bystander with no tagged item - the first run since 2026-10-03 to find it so. Each of
@@ -4232,7 +4232,7 @@ so before every live run: it asks the guest whether it reaches `login.microsofto
 `outlook.office365.com`, restarts the adapter once when it does not, and ends with `NO NETWORK` when that does
 not help. After a restart of the adapter the preflight waits five minutes for an account to connect, not one.
 
-**The live runs of 2026-12-28**, for the release (both `ec21c45`, carried forward, the VM saved after each):
+**The live runs of 2026-12-28**, for the release (both `bd6c496`, carried forward, the VM saved after each):
 
 | Run | Filter | Total | Passed | Failed | Suite |
 | --- | --- | --- | --- | --- | --- |
@@ -4267,7 +4267,7 @@ on a frozen guest. Not the build VM (its runner needs the host's clock within 2 
 
 **1. The measurement: the two-phase add-in install on a frozen guest - it does not block (a).** On
 `OutlookAI-Unindexed`, from `CP-08-MAIL-SINK` - the checkpoint before `CP-09-ADDIN-READY`, which section 2.3's
-unfrozen run of the same day started from - with the payload built on the host from `af1fd3f` by
+unfrozen run of the same day started from - with the payload built on the host from `3b895d1` by
 `Testbed/host/Publish-AddInPayload.ps1` (guard 3 `UNCHANGED` over 305 host lines; its throwaway signing
 certificate `8C328F09...` valid from 2026-10-03T18:13:17Z). Every phase through `Register-InteractiveTask.ps1`,
 as section 2.3 runs them:
@@ -4278,7 +4278,7 @@ as section 2.3 runs them:
 | signatures | `Get-AuthenticodeSignature` in the guest | `vstor_redist.exe` `Valid` (its signer 2023-11-16 to 2024-11-14, timestamped); the product's installer `NotSigned` - a testbed build stops at the unsigned installer by design (`Publish-AddInPayload.ps1`, THE RELEASE BUILD) |
 | Install | `-Phase Install -Execute`, default task (elevated) | **`INSTALLED-NEVER-RAN`, exit 2** - the VSTO runtime installed (`v4R` 10.0.60917), the trust entry and the install record written: as unfrozen (section 2.3 row 3) |
 | manifest | the installed `OutlookAI.vsto`'s certificate against the guest's clock | `CN=OutlookAI Testbed`, notBefore 2026-10-03T18:13:17Z - **NOT YET VALID on the guest's clock, by 9.1 days** |
-| FirstRun | `-Phase FirstRun -Execute`, `-RunLevel Limited` | **`BROKEN`, exit 1**, 250 s: COM start 3.4 s, `Connect = True`, the add-in answered `GetRestartNeeded()`, OUTLOOK.EXE NOT elevated, its registration reconcile wrote `Mcp\LastReconcileUtc` 3.6 s in, the tuning walk 4 of 13 - the product defect section 2.3 recorded that day, exactly as unfrozen (rows 6 and 8); this payload was `af1fd3f`'s, from before Q128 fixed it (section 2.3, "The defect, fixed"). No window appeared during the run (the script's own check), no VSTO or Office event in the Application log, no VSTO alert log (`VSTO_LOGALERTS` is 1) |
+| FirstRun | `-Phase FirstRun -Execute`, `-RunLevel Limited` | **`BROKEN`, exit 1**, 250 s: COM start 3.4 s, `Connect = True`, the add-in answered `GetRestartNeeded()`, OUTLOOK.EXE NOT elevated, its registration reconcile wrote `Mcp\LastReconcileUtc` 3.6 s in, the tuning walk 4 of 13 - the product defect section 2.3 recorded that day, exactly as unfrozen (rows 6 and 8); this payload was `3b895d1`'s, from before Q128 fixed it (section 2.3, "The defect, fixed"). No window appeared during the run (the script's own check), no VSTO or Office event in the Application log, no VSTO alert log (`VSTO_LOGALERTS` is 1) |
 | control | the five Cached Mode policy values from session 0, elevated, as row 9 there | - |
 | FirstRun | again, Limited | **`ADDIN-READY`, exit 0**, 8 s: `LastReconcileUtc` 2.2 s in (written as the frozen clock's 2026-09-24T15:26:12Z), 13 of 13, token NOT elevated: as unfrozen (row 10) |
 | `-Verify` | session 0 | `ADDIN-READY`, exit 0 - "the add-in has run since" |
@@ -4360,7 +4360,7 @@ never had. The cost is the 14 to 18 minutes already on each hub, which the 90-mi
   1. **The leftover data file `throwaway@vm.invalid` comes out of the tier profile** (question 239; section 4.5b has
      what it is). It holds nothing and no run has failed on it, so it is no reason for a refreeze of its own.
      - Before the refreeze, make a small guest script of the detach step of
-       `git show 9614189^:Testbed/guest/Reset-ThrowawayStore.ps1`: its `Test-ThrowawayFile` and `Select-ThrowawayStore`
+       `git show 5027bc1^:Testbed/guest/Reset-ThrowawayStore.ps1`: its `Test-ThrowawayFile` and `Select-ThrowawayStore`
        with their self-test cases, and the block that binds Outlook, refuses any profile but the tier's and calls
        `RemoveStore`. Leave out the settings it reads and the new file it attaches: the name is `throwaway@vm.invalid`
        and the folder `C:\OutlookAI-Tier\Throwaway`. Its `-SelfTest` passes on the build VM first.
@@ -4376,7 +4376,7 @@ never had. The cost is the 14 to 18 minutes already on each hub, which the 90-mi
 
   A guest built from nothing by `Testbed/README.md` section 1 has the second in its step 9a, and never had the
   leftover data file.
-* **`Testbed/host/Invoke-LiveTierOnGuest.ps1`**, the guest runner (merged from the guest-one work at `3e0ad4f`,
+* **`Testbed/host/Invoke-LiveTierOnGuest.ps1`**, the guest runner (merged from the guest-one work at `8711f8d`,
   while this was being done): its default start and resting checkpoints are now the frozen ones, and its
   `-SelfTest` holds them to `frozenClocks`; a start checkpoint whose time sync is off - read off the checkpoint
   itself - makes its PREPARE step the clock guard and the Outlook start alone: no `Restart-Guest.ps1`, no hub
@@ -4387,10 +4387,10 @@ never had. The cost is the 14 to 18 minutes already on each hub, which the 90-mi
   frozen checkpoint unchanged, its PREPARE's restart would have been refused (exit 2) and the run stopped -
   loudly, not on a moved clock.
 
-**5. The first runs from the frozen checkpoints** - this branch's suite, first (`3fb921e` on guest two, `a6e90de`
+**5. The first runs from the frozen checkpoints** - this branch's suite, first (`2be8714` on guest two, `8d4d9e9`
 on guest one) staged and run in README section 4c's order by a scratch driver that does what the runner's STAGE and
 RUN do, with the guard between them; then, once the runner was merged, through `Invoke-LiveTierOnGuest.ps1` with the
-section 4 changes (`1b5da1e`, `af3ba68`, `2f42c74`) - from the second on with `-RestingCheckpoint` naming the
+section 4 changes (`26cfed8`, `8b7e1f5`, `d9b5d25`) - from the second on with `-RestingCheckpoint` naming the
 guest's unfrozen resting checkpoint, which stays the resting one until this work is merged;
 and X and Y, the scratch driver again, to compare the frozen and the real clock on one commit:
 
@@ -4398,14 +4398,14 @@ and X and Y, the scratch driver again, to compare the frozen and the real clock 
 | --- | --- | --- | --- | --- |
 | `OutlookAI-Unindexed` | 1 | `FROZEN`, 110 s after the instant | 79: 54 passed, 25 failed - OUTLOOK.EXE crashed 3.5 min in (`OLMAPI32.DLL`, `0xc0000005`) and every later compose test met `RPC server is unavailable` | 0 tagged artifacts (2 late sent copies purged); tripwire 0 failures, 0 notes |
 | `OutlookAI-Unindexed` | 2 | `FROZEN` | **79 of 79 passed**, no crash | 0 tagged artifacts; tripwire 0 failures, 0 notes |
-| `OutlookAI-Indexed` | 1 (`a6e90de`, before master's guest-one fixes) | `FROZEN`, 2 min after the instant | 122: 101 passed, 21 failed - 13 `Store 'Corpus A' not found among 3 discovered index scopes` (and one `store scope not discoverable`), 7 `0x80041607` (`QUERY_E_TIMEDOUT`) on folder-scoped searches and `Search_TopOne` at exactly 100: the failures section 4.2e met on the real clock and master fixed at `3e0ad4f` (section 4.2f) - none a date check, and none `RPC server is unavailable`. The frontier test passed - `Hub population fresh ... its newest item is 26 min old ... under 115 min` - the corpus gate said `Freshness: OK`, and the date-range test asked for `the 30 days before corpus 'vm-indexed''s anchor`, 10 rows in 208 ms | 0 tagged artifacts; tripwire 0 failures, 0 notes |
-| `OutlookAI-Unindexed` | runner A (`1b5da1e`, master merged; Outlook not started before the suite) | `FROZEN`, 99 s after the instant | 81: 55 passed, 26 failed - Outlook lost from `UpdateDraft_AddsAndRemovesAttachments` on, every later compose test `RPC server is unavailable`; the runner counted 0 crashes because it searched the guest's log from the HOST's clock (fixed, below) | 0 tagged artifacts; tripwire 0 failures |
-| `OutlookAI-Unindexed` | runner B (`af3ba68`, Outlook started NOT elevated before the suite) | `FROZEN` | 81: 55 passed, 26 failed - the same, from the same test | 0 tagged artifacts; tripwire 0 failures |
-| `OutlookAI-Unindexed` | X (`af3ba68`, the scratch driver, Outlook started, the guest's events read before the rest) | `FROZEN` | **81 of 81**, no crash event | 0 tagged artifacts; tripwire 0 failures |
-| `OutlookAI-Unindexed` | Y (`af3ba68`, the same state on the REAL clock: `CP-13B-LIVE-GREEN`, time sync on, no restart, no rebuild, Outlook started) | - | **81 of 81** | 0 tagged artifacts; tripwire 0 failures |
-| `OutlookAI-Indexed` | runner (`af3ba68`) | `FROZEN`, 85 s after | 127: 114 passed, 13 failed - 12 compose tests on `RPC server is unavailable`, and `LiveFolderIdentityTests.FolderId_Survives...` (a moved folder not yet found under its new parent - COM folder calls, no clock in them) | 0 tagged artifacts; tripwire 0 failures; frontier `24 min old`, corpus `OK` |
-| `OutlookAI-Indexed` | runner (`2f42c74`), alone on the host | `FROZEN`, 77 s after | **127 of 127**, 0 crashes searched from the guest's clock | 0 tagged artifacts; tripwire 0 failures, 0 notes; frontier `24 min old ... under 115 min`, corpus `Freshness: OK`, the window from the data, 10 rows in 42 ms |
-| `OutlookAI-Unindexed` | runner (`2f42c74`), alone on the host | `FROZEN`, 77 s after | **81 of 81**, 0 crashes searched from the guest's clock; the two `PROVED NOTHING` lines this guest always prints | 0 tagged artifacts; tripwire 0 failures |
+| `OutlookAI-Indexed` | 1 (`8d4d9e9`, before master's guest-one fixes) | `FROZEN`, 2 min after the instant | 122: 101 passed, 21 failed - 13 `Store 'Corpus A' not found among 3 discovered index scopes` (and one `store scope not discoverable`), 7 `0x80041607` (`QUERY_E_TIMEDOUT`) on folder-scoped searches and `Search_TopOne` at exactly 100: the failures section 4.2e met on the real clock and master fixed at `8711f8d` (section 4.2f) - none a date check, and none `RPC server is unavailable`. The frontier test passed - `Hub population fresh ... its newest item is 26 min old ... under 115 min` - the corpus gate said `Freshness: OK`, and the date-range test asked for `the 30 days before corpus 'vm-indexed''s anchor`, 10 rows in 208 ms | 0 tagged artifacts; tripwire 0 failures, 0 notes |
+| `OutlookAI-Unindexed` | runner A (`26cfed8`, master merged; Outlook not started before the suite) | `FROZEN`, 99 s after the instant | 81: 55 passed, 26 failed - Outlook lost from `UpdateDraft_AddsAndRemovesAttachments` on, every later compose test `RPC server is unavailable`; the runner counted 0 crashes because it searched the guest's log from the HOST's clock (fixed, below) | 0 tagged artifacts; tripwire 0 failures |
+| `OutlookAI-Unindexed` | runner B (`8b7e1f5`, Outlook started NOT elevated before the suite) | `FROZEN` | 81: 55 passed, 26 failed - the same, from the same test | 0 tagged artifacts; tripwire 0 failures |
+| `OutlookAI-Unindexed` | X (`8b7e1f5`, the scratch driver, Outlook started, the guest's events read before the rest) | `FROZEN` | **81 of 81**, no crash event | 0 tagged artifacts; tripwire 0 failures |
+| `OutlookAI-Unindexed` | Y (`8b7e1f5`, the same state on the REAL clock: `CP-13B-LIVE-GREEN`, time sync on, no restart, no rebuild, Outlook started) | - | **81 of 81** | 0 tagged artifacts; tripwire 0 failures |
+| `OutlookAI-Indexed` | runner (`8b7e1f5`) | `FROZEN`, 85 s after | 127: 114 passed, 13 failed - 12 compose tests on `RPC server is unavailable`, and `LiveFolderIdentityTests.FolderId_Survives...` (a moved folder not yet found under its new parent - COM folder calls, no clock in them) | 0 tagged artifacts; tripwire 0 failures; frontier `24 min old`, corpus `OK` |
+| `OutlookAI-Indexed` | runner (`d9b5d25`), alone on the host | `FROZEN`, 77 s after | **127 of 127**, 0 crashes searched from the guest's clock | 0 tagged artifacts; tripwire 0 failures, 0 notes; frontier `24 min old ... under 115 min`, corpus `Freshness: OK`, the window from the data, 10 rows in 42 ms |
+| `OutlookAI-Unindexed` | runner (`d9b5d25`), alone on the host | `FROZEN`, 77 s after | **81 of 81**, 0 crashes searched from the guest's clock; the two `PROVED NOTHING` lines this guest always prints | 0 tagged artifacts; tripwire 0 failures |
 
 **The compose failures are intermittent, and nothing ties them to the clock.** The same commit failed through the
 runner from the frozen checkpoint (B) and passed 81 of 81 from it 25 minutes later (X), and 81 of 81 on the real clock
@@ -4476,7 +4476,7 @@ Defender's Scheduled Scan, overdue after the 44-day clock jump, held its CPU at 
 of the old base made too - so the new checkpoint was taken during it. The old checkpoint was renamed
 `CP-03-SDK-TEST-READY-UTC-PW-EXPIRES` and kept; the new `CP-03-SDK-TEST-READY-UTC`, its child, was taken
 running at 16:35:09 local, with time sync on in it, restored and saved. Proved by the runner's full run of
-master `9f4646d` (below). `CP-01-WIN-CLEAN` and `CP-02-SDK-TEST-READY` keep the old expiry: no runner restores
+master `050e734` (below). `CP-01-WIN-CLEAN` and `CP-02-SDK-TEST-READY` keep the old expiry: no runner restores
 them, and a step that does - a rebuild from `CP-01`, or `CP-02` for a W. Europe base - sets the flag the same
 way first.
 
@@ -4514,14 +4514,14 @@ question 239.
 
 **Where it came from.** The guest script `Reset-ThrowawayStore.ps1` (step 9a-ii, Q96 (iv)) detached the last
 run's throwaway data file and attached a fresh `C:\OutlookAI-Tier\Throwaway\throwaway-<stamp>.pst` to the tier
-profile, renamed `throwaway@vm.invalid`, before each live run. `9614189` removed the script, with the proof it
+profile, renamed `throwaway@vm.invalid`, before each live run. `5027bc1` removed the script, with the proof it
 served, on 2026-10-03 at 18:19 local, when Q85's "must report" was dropped (section 8 item 25); nothing has
 detached a leftover since. Two checkpoints were taken while one was attached:
 
 | Guest | The attach | The checkpoint taken over it | Its log |
 | --- | --- | --- | --- |
 | `OutlookAI-Unindexed` | run 18 of section 4.1e, 2026-10-03 16:40:54 local: `throwaway-20261003T144058Z.pst`, `detach : none` | `CP-13B-LIVE-GREEN`, 16:49 local, right after that run | `.work\g2-live-green\logs\20261003-164054-run18-reset-throwaway.log` of the agent worktree `a634a99d` |
-| `OutlookAI-Indexed` | section 4.2e's P2, at `0e018bf`, a branch that did not have `9614189` yet, 19:31:20 local: `throwaway-20261003T173126Z.pst`, `detach : none` | `CP-18C-ALL-KINDS`, 19:42:43 local, after P2's live run and a restart | `.work\g1-d62\logs\20261003-193120-p2-reset-throwaway.log` of the agent worktree `a24876cb` |
+| `OutlookAI-Indexed` | section 4.2e's P2, at `086a787`, a branch that did not have `5027bc1` yet, 19:31:20 local: `throwaway-20261003T173126Z.pst`, `detach : none` | `CP-18C-ALL-KINDS`, 19:42:43 local, after P2's live run and a restart | `.work\g1-d62\logs\20261003-193120-p2-reset-throwaway.log` of the agent worktree `a24876cb` |
 
 Neither section's record of its checkpoint names the store. `CP-17C-CORPUS-160K` has none: both of that
 afternoon's runs from it, `20261003-184107-indexed-e5bec941e298` and `20261003-195550-indexed-19e6021fb685`,
@@ -4540,7 +4540,7 @@ run with that test shows this one - `STORE throwaway@vm.invalid - NOT PROBED (In
 
 **What it holds, and why no run has failed on it.** The file was made with Deleted Items alone - every reset's
 verify line reads `top-level folders [Deleted Items]` and `Drafts designation NotFound` - and no account
-delivers into it. Since `9614189` took out `throwawayStoreDisplayName` it is in no settings file, so neither
+delivers into it. Since `5027bc1` took out `throwawayStoreDisplayName` it is in no settings file, so neither
 the count tripwire nor the sweep watches it, as D68 of `Docs/overnight-review-2026-10-03.md` ruled for the
 throwaway from the start, and every run since has passed with it there. It shows in that probe's `NOT PROBED`
 line and in `outlook_health`'s list of stores the local index holds nothing for (on `OutlookAI-Unindexed3`,
@@ -4641,7 +4641,7 @@ Office-policy watcher in OLMAPI32 that the teardown destroys half-built. The fau
 **4. Reproducing it.** The compose classes alone - the 36 tests of `LiveUpdateDiscardTests`,
 `LiveHtmlDraftTests`, `LiveDraftOptionsTests`, `LiveDraftTests`, `LiveHeadlessComposeParityTests`,
 `LiveSignatureTests`, `Phase4LiveMcpToolShapeTests` and `LiveHeadlessGuaranteeTests`, the runner's
-`-FilterSuffix '&(FullyQualifiedName~...|...)'` - on master `9d2cb8c`: guest one crashed in 2 runs of 10,
+`-FilterSuffix '&(FullyQualifiedName~...|...)'` - on master `01d3eff`: guest one crashed in 2 runs of 10,
 guest two in none of 4; guest two's full tier in none of 3. A scratch soak test, never merged (QUESTIONS.md,
 item 5): a `LivePhase4Fixture` class whose one test runs `new_draft` with a signature override 400 times on the
 hub, revises every second draft with `update_draft` and deletes each through `LiveOutlookTestMailer`, run with
@@ -4676,7 +4676,7 @@ returned - whatever was done in it - crashes Outlook about once in 40; an inspec
 EntryID never did. Why the policy watcher is half-built is Outlook's to answer; OutlookAI's part is never to
 hand it that close.
 
-**6. The fix** (`c4595b1`, `c31a9d9`). `new_draft`, `reply_draft`, `replyall_draft` and `forward_draft` never
+**6. The fix** (`0301332`, `ccab5c9`). `new_draft`, `reply_draft`, `replyall_draft` and `forward_draft` never
 open an inspector on the object `Items.Add`, `Reply`, `ReplyAll` or `Forward` returned. `ComposeReopened`
 saves it as it stands, re-opens it by EntryID, releases the original, and composes through
 `ReviseHeldDocument` - the update_draft path: one held inspector, the editor promoted, the signature and body
@@ -4694,19 +4694,19 @@ update_draft's editor promotion - the window parked off-screen, `Activate`, anyt
 windowed Outlook too, where D49's compose left a windowed Outlook's windows alone. Nothing reaches the screen
 (`LiveHeadlessComposeParityTests` and `LiveHeadlessGuaranteeTests` pass), and update_draft has always done this.
 
-**7. After** - `c31a9d9` (`c4595b1` where named), the same guests, the same frozen starts:
+**7. After** - `ccab5c9` (`0301332` where named), the same guests, the same frozen starts:
 
-| What | Before (`9d2cb8c`) | After |
+| What | Before (`01d3eff`) | After |
 | --- | --- | --- |
-| The soak, 400 new drafts a run | 4 crashes in 171 drafts (4 runs) | none in 2,400 - 4 runs of 400 on `c31a9d9`, 2 on `c4595b1`; 0 bodies missing |
+| The soak, 400 new drafts a run | 4 crashes in 171 drafts (4 runs) | none in 2,400 - 4 runs of 400 on `ccab5c9`, 2 on `0301332`; 0 bodies missing |
 | The compose classes (36 tests) | guest one 2 crashes in 10 runs, guest two 0 in 4 | 36 of 36 in 10 runs of 10 on each guest, no crash |
 | The full tier | guest two 81 of 81 in 3 runs of 3 | guest one 127 of 127 in 2 runs of 2, guest two 81 of 81 in 2 runs of 2, no crash |
 
 Had the rate stayed at 4 in 171, 2,400 clean drafts would have had a probability of about 10^-25; at the lowest
 rate any crashing variant showed (one in 309), about 0.04 %. The suite-level comparison alone would not prove it
 (two crashes in 14 runs against none in 20); the soak does. The business-account signature test
-(`NewDraft_BusinessAccounts_BodyAboveTheirOwnIntactHtmlSignature`) failed on `c4595b1` - the re-opened draft gets
-no signature from Outlook - and passes on `c31a9d9`, which inserts it (item 6).
+(`NewDraft_BusinessAccounts_BodyAboveTheirOwnIntactHtmlSignature`) failed on `0301332` - the re-opened draft gets
+no signature from Outlook - and passes on `ccab5c9`, which inserts it (item 6).
 
 **8. What stays open.** The `wwlib.dll` crash of 4.2f run 4 was never caught in a dump. It struck in
 `NewDraft_Hub_SignatureOverride`, inside the compose this replaced, so it is most likely the same close
@@ -4759,12 +4759,12 @@ second, and got it the next time.
 
 | Clone | Run | Result |
 | --- | --- | --- |
-| `OutlookAI-Build2` | `20261117-172008-00acbed007ec`, `-VMName OutlookAI-Build2`, this branch at `00acbed` | 3,826 of 3,829 and 33 of 33 self-tests - this work's new and changed ones among them - in 17 min 40 s. The three: master's two date-bound tests, which failed on every machine from 2026-11-16 (fixed on master in `e1ed4ba`), and `T1.AuditLogStressTests.EightWriterProcesses_OnBothRuntimes_WithTheLock_KeepEveryLineWhole_AndTheFileInTimeOrder`, its first assertion: 12 lines appended without the writer lock, after their writers waited out its 2 s - every append took 550 to 600 ms at the median there, 2.0 to 2.4 s at p99 - and 5 time inversions with them, in 1 min 35 s where it takes 40 s on a quiet machine (`TODO.md`). The four audit-log stress tests alone on the same clone 3 minutes later: 4 of 4 (`20261117-174013-00acbed007ec`). |
+| `OutlookAI-Build2` | `20261117-172008-00acbed007ec`, `-VMName OutlookAI-Build2`, this branch at `c3eeaaf` | 3,826 of 3,829 and 33 of 33 self-tests - this work's new and changed ones among them - in 17 min 40 s. The three: master's two date-bound tests, which failed on every machine from 2026-11-16 (fixed on master in `c86024e`), and `T1.AuditLogStressTests.EightWriterProcesses_OnBothRuntimes_WithTheLock_KeepEveryLineWhole_AndTheFileInTimeOrder`, its first assertion: 12 lines appended without the writer lock, after their writers waited out its 2 s - every append took 550 to 600 ms at the median there, 2.0 to 2.4 s at p99 - and 5 time inversions with them, in 1 min 35 s where it takes 40 s on a quiet machine (`TODO.md`). The four audit-log stress tests alone on the same clone 3 minutes later: 4 of 4 (`20261117-174013-00acbed007ec`). |
 | `OutlookAI-Build3` | `20261117-172021-00acbed007ec`, `-VMName OutlookAI-Build3`, the same commit, at the same time | The same: 3,826 of 3,829, 33 of 33 self-tests, the same three - the stress test with 1 line without the lock and no inversion - in 19 min 11 s. |
-| `OutlookAI-Build2` again | `20261117-175937-4f6159ed35e3`, NOT named - the pool took it, `OutlookAI-Build` busy, after 5 s in the queue - this branch merged with master (`4f6159e`) | **PASS: 3,829 of 3,829**, 33 of 33 self-tests, in 17 min 14 s. |
-| `OutlookAI-Build3` again | `20261117-180203-4f6159ed35e3`, `-VMName OutlookAI-Build3`, `4f6159e`, beside it | **PASS: 3,829 of 3,829**, 33 of 33 self-tests, in 16 min 26 s. |
-| `OutlookAI-Indexed2` | `20261117-170838-indexed-aea2679737c0`, `-VMName OutlookAI-Indexed2`, `aea2679` | **PASS: 127 of 127**; 0 tagged artifacts, tripwire census 0 failures, no OUTLOOK.EXE crash; `Set-GuestClockFrozen.ps1 -Verify` said FROZEN against `OutlookAI-Indexed`'s record, the clone's clock 3.3 minutes after the frozen instant; rested on `CP-22C-FROZEN-CLOCK`, saved; 31 min 36 s. |
-| `OutlookAI-Unindexed2` | `20261117-174406-unindexed-00acbed007ec`, **`-Kind Unindexed`**, `00acbed` - the source held by another agent's live run, the runner took the clone (6 s) | **PASS: 81 of 81**; 0 tagged artifacts, tripwire census 0 failures, no OUTLOOK.EXE crash; the frozen guard said FROZEN against `OutlookAI-Unindexed`'s record, the clone 3.6 minutes after the frozen instant; rested on `CP-16B-FROZEN-CLOCK`, saved; 17 min 37 s. The first run through `-Kind`. |
+| `OutlookAI-Build2` again | `20261117-175937-4f6159ed35e3`, NOT named - the pool took it, `OutlookAI-Build` busy, after 5 s in the queue - this branch merged with master (`dacd24c`) | **PASS: 3,829 of 3,829**, 33 of 33 self-tests, in 17 min 14 s. |
+| `OutlookAI-Build3` again | `20261117-180203-4f6159ed35e3`, `-VMName OutlookAI-Build3`, `dacd24c`, beside it | **PASS: 3,829 of 3,829**, 33 of 33 self-tests, in 16 min 26 s. |
+| `OutlookAI-Indexed2` | `20261117-170838-indexed-aea2679737c0`, `-VMName OutlookAI-Indexed2`, `2d97d7a` | **PASS: 127 of 127**; 0 tagged artifacts, tripwire census 0 failures, no OUTLOOK.EXE crash; `Set-GuestClockFrozen.ps1 -Verify` said FROZEN against `OutlookAI-Indexed`'s record, the clone's clock 3.3 minutes after the frozen instant; rested on `CP-22C-FROZEN-CLOCK`, saved; 31 min 36 s. |
+| `OutlookAI-Unindexed2` | `20261117-174406-unindexed-00acbed007ec`, **`-Kind Unindexed`**, `c3eeaaf` - the source held by another agent's live run, the runner took the clone (6 s) | **PASS: 81 of 81**; 0 tagged artifacts, tripwire census 0 failures, no OUTLOOK.EXE crash; the frozen guard said FROZEN against `OutlookAI-Unindexed`'s record, the clone 3.6 minutes after the frozen instant; rested on `CP-16B-FROZEN-CLOCK`, saved; 17 min 37 s. The first run through `-Kind`. |
 
 **Three build runs and four guests at once.** From 17:20 to 17:40 the two clone proofs ran beside
 another agent's run on `OutlookAI-Build` and four Outlook guests (two of them this work's): the host's
@@ -4855,7 +4855,7 @@ The guest: Windows 11 Pro 25H2, build 26200.8037 (its registry still says "Windo
 Windows 11 does), nl-NL date formats.
 
 **1. Removing a certificate from the user's Root store asks - every time - and waits for the answer.**
-`-Scenario RootStorePrompt`, three runs (`8154f4a`, `0652782` and `a8fe793`; the last two watch each
+`-Scenario RootStorePrompt`, three runs (`effab8b`, `1e2735f` and `c9932ea`; the last two watch each
 prompt until it is shown, the last also writes the certificate's registry key back). A throwaway
 certificate, made in memory with no store involved, went into the user's Root store and out again
 through certutil started exactly as `Installer.iss`'s `Exec` starts it: the 32-bit
@@ -4931,7 +4931,7 @@ issuer "Self Issued".
   the same write a trusted root again. For the leaked certificate that write would quietly bring back
   a root whose private key anyone has.
 
-**What that meant for `Installer.iss` as decision 193 (b) left it** (`8746827`): wherever the
+**What that meant for `Installer.iss` as decision 193 (b) left it** (`2b304f4`): wherever the
 certificate was in the user's Root store, every install, update and uninstall started
 `certutil -user -delstore Root` hidden and did not wait. So Windows' question appeared with no word
 from OutlookAI - after a silent auto-update too, when the user had only closed Outlook - stayed up
@@ -4992,9 +4992,9 @@ which stays out of the repository - pinned in T1 `InstallerCompromisedTrustEntry
 `5C1D4C01B1E620EA2A41967C0272868B8EDA368F01E563778E8ABD42C9C724C3`. The `Url` is never read. The
 T1 class runs the rule, its white space read out of the Pascal, over the five spellings above.
 
-**The installer, run.** `-Scenario InstallerCleanup` with the testbed build of `5dfdcd5`
+**The installer, run.** `-Scenario InstallerCleanup` with the testbed build of `9fa5269`
 (`Testbed/host/Publish-AddInPayload.ps1`; `Installer.iss` as merged), on `OutlookAI-Unindexed2`, run
-`333eefe` - **PASS**. Before each round the probe planted five entries: the leaked key spelled
+`dda47af` - **PASS**. Before each round the probe planted five entries: the leaked key spelled
 canonically at the install folder, broken over lines with a namespace in a Downloads folder, and with
 a `ds:` prefix and Exponent first elsewhere; another key in that Downloads folder; one with no
 `PublicKey`. The installer, `/VERYSILENT`: exit 0 in 14.8 s, the three leaked-key entries gone, the
@@ -5205,7 +5205,7 @@ paths - `CON.txt` and a name ending in dots and spaces - and OUTLOOK.EXE died wi
 Outlook any path `DraftAttachments.Validate` accepts, and that path passed every check there, so an agent could
 end the user's Outlook with one draft call. Whether the prefix or the name did it was not known.
 
-**The measurement.** A probe test, never merged (`T2.LiveDraftAttachmentPathProbeTests`, commit `2eb600e` on the
+**The measurement.** A probe test, never merged (`T2.LiveDraftAttachmentPathProbeTests`, commit `72f8163` on the
 stream's branch), made one tagged hub draft per path through
 `LiveOutlookTestMailer.SaveTaggedDraftWithAttachments` - Outlook's own `Attachments.Add(path)`, the call the draft
 tools make - and logged what the validation said first, whether the OUTLOOK.EXE that took the call survived, and,
@@ -5250,7 +5250,7 @@ Each refusal says what to give instead, and the draft tools' `attachments` descr
 `T1/DraftAttachmentsTests` and `T1/WindowsFileNamesTests` hold every spelling, `T3/SoakBatchCCiToolShapeTests`
 the refusal over stdio on all five tools, and `T2/LiveDraftAttachmentPathTests` the real Outlook.
 
-**After** - run `20261118-071558-unindexed-6ffdf4d09153` on `OutlookAI-Unindexed`, commit `6ffdf4d`: 5 of 5
+**After** - run `20261118-071558-unindexed-6ffdf4d09153` on `OutlookAI-Unindexed`, commit `6692e43`: 5 of 5
 passed, no crash. In `LiveDraftAttachmentPathTests` new_draft refused nine paths, each beside an ordinary file:
 the ordinary file, `CON.txt`, the dotted name and a 260-character path through `\\?\`; `CON.txt`, the stream and
 the 260-character path by their ordinary paths; the dotted name through `\??\`; and `\\.\pipe\...`. Each came
@@ -5276,7 +5276,7 @@ SDK", has the installers; the steps for a build VM were: the checkpoint of .NET 
 | The media | `dotnet-sdk-11.0.100-win-x64.exe`, 236,244,816 bytes, and `dotnet-sdk-10.0.404-win-x64.exe`, 218,476,784 bytes, downloaded from `builds.dotnet.microsoft.com`; each SHA-512 equal to the one in Microsoft's release metadata (11.0.0 and 10.0.15); Authenticode valid, signed by `CN=.NET, O=Microsoft Corporation` with a certificate valid from 2026-04-16 - before every frozen guest's clock, which section 4.5 named as unmeasured |
 | What SDK 11 needs to build .NET 10 offline | its bundled versions file: `TargetingPackVersion="10.0.15"` and `AppHostPackVersion="10.0.15"` for `net10.0`. A restore of every project of the main branch with an empty pack folder fetched four packages beyond the 54 the feed holds, each 10.0.15: `Microsoft.NETCore.App.Ref`, `Microsoft.NETCore.App.Host.win-x64`, `Microsoft.WindowsDesktop.App.Ref`, `Microsoft.AspNetCore.App.Ref` - 26.6 MB as packages. SDK 10.0.401 carries 10.0.12, so on an offline guest SDK 11 cannot build a .NET 10 branch beside it alone |
 | The main branch, built by SDK 11 on the host | `dotnet build` of the test project, Release: 0 warnings, 0 errors, 44 s - the host has had only SDK 11 since 2026-11-13. Retargeted to `net11.0-windows` (a scratch copy), the same, with the security analysers at `11.0-all` too |
-| The base feed | 54 packages before and after expanding a feed staged from `a7c3fbe`: the restore graph has not moved since `e4b00fa` |
+| The base feed | 54 packages before and after expanding a feed staged from `4d0aaf8`: the restore graph has not moved since `35c152c` |
 
 **The build pool: `CP-04-SDK11-TEST-READY-UTC` on each member, one at a time.** Each under the
 runner's lock and a lease, by a driver that waited for the member's executing run to end, took the
@@ -5306,7 +5306,7 @@ would, restoring `CP-03`, and released only its own lease.
 after the second install, `11.0.100`; `--list-runtimes` lists .NET 10.0.15 and 11.0.0, each of
 `Microsoft.NETCore.App`, `Microsoft.AspNetCore.App` and `Microsoft.WindowsDesktop.App`, and no 10.0.12);
 rung 2's probe ran as `10.0.15 x64` pinned to SDK 10.0.404, then as `11.0.0 x64` pinned to SDK 11.0.100;
-rung 3 discovered 4,318 tests of the staged suite (`a7c3fbe`, still `net10.0-windows`) both times -
+rung 3 discovered 4,318 tests of the staged suite (`4d0aaf8`, still `net10.0-windows`) both times -
 the second time built by SDK 11, offline, from 10.0.404's packs - and rung 4 ran 17 of 17. The zone
 read `UTC` and `vmadmin`'s password `never` on every member.
 
@@ -5388,7 +5388,7 @@ is 43.7 MB - under the updater's 50 MB - because the runtime is never inside it.
 working mail server on the private runtime, with no administrator rights and nothing machine-wide.**
 On `OutlookAI-Unindexed2`, restored to `CP-16B-FROZEN-CLOCK` for each scenario and put back after - a
 guest whose only machine-wide .NET is 10.0.12, so nothing but the private copy can start the .NET 11
-server. The installer, built by `-WithServer` from `bb0cf73`, and Microsoft's runtime zip beside it
+server. The installer, built by `-WithServer` from `4978208`, and Microsoft's runtime zip beside it
 under its own name, as the guest has no network (the coordinator's choice, Q-U3 (a)); the real
 download was proven on the workstation instead (above). Every install and every check ran in session 1
 as the logged-on user with a NOT elevated token (`Register-InteractiveTask.ps1 -RunLevel Limited`), so
@@ -5430,7 +5430,7 @@ Driver and evidence: `.work\dotnet11\p5\runs\OutlookAI-Unindexed2-20261118-12260
 | Installed, then uninstalled | The two phases | What the uninstall took away | Machine-wide .NET |
 | --- | --- | --- | --- |
 | v3.1.0.325 | phase 1, `unins000.exe`, the step's child; phase 2, `%TEMP%\is-*-uninstall.tmp\_unins.tmp /SECONDPHASE=...`, phase 1's child, which wrote the log; 2.4 s from phase 1 appearing to phase 2 ending, both message boxes answered | all its install added but Inno's temp folder; and all of `HKCU\Software\OutlookAI`, the user's settings with it | unchanged |
-| the build of `19d9993`, with the server | the same; 2.6 s | all its install added - the private runtime, 210 entries (`Deleting directory: ...\OutlookAI\dotnet`), and `dotnet-setup.log` among it - but Inno's temp folder and the testbed build's certificate; of `HKCU\Software\OutlookAI` only `InstallDir`, as Installer.iss has done since 7b17f2e | unchanged: Microsoft.NETCore.App 10.0.12, 5,579 files, the same registry values |
+| the build of `ecf1f35`, with the server | the same; 2.6 s | all its install added - the private runtime, 210 entries (`Deleting directory: ...\OutlookAI\dotnet`), and `dotnet-setup.log` among it - but Inno's temp folder and the testbed build's certificate; of `HKCU\Software\OutlookAI` only `InstallDir`, as Installer.iss has done since 3d0bc15 | unchanged: Microsoft.NETCore.App 10.0.12, 5,579 files, the same registry values |
 | the same, `/VERYSILENT`, from a job that ended at once | phase 2 ran - its log spans 0.9 s | the same | unchanged |
 
 Of what the old uninstaller removed, the new one leaves only the user's settings, which it keeps on
@@ -5519,8 +5519,8 @@ and `\Processor(_Total)\% Processor Time` alike):
 
 | Proof | Run | Result |
 | --- | --- | --- |
-| A build run waits for the load, holding nothing | `20261118-033327-156063d5f0c0`, `Invoke-TestsOnBuildVm.ps1` at `156063d` | Its first look took 30 s; at 03:34:00 it printed `queued: the host's processors were 99 % busy over the last 30 s, not under the 70 % limit`, and once a minute after that `still waiting, since 03:34:00 (n min)`. No lease, no owner file and no `runs.log` line named it; `Set-TestbedPause.ps1` listed it with what it waited for and since when. Stopped at 03:42 to make room for the run on the final commit: it left only `Source.zip` and `request.json`, and the next status dropped its waiting record as the record of a process that had ended. |
-| The pause switch holds back a waiting build run and a live run before its build | the run above, and `20261118-033611-indexed-156063d5f0c0`, `Invoke-LiveTierOnGuest.ps1 -Kind Indexed` at `156063d` | `Set-TestbedPause.ps1 -On -Reason 'stream Q proof'` at 03:35:57: the build run's next line read `still waiting, since 03:34:00 (2 min): the testbed is paused, since 2026-11-18 03:35 ('stream Q proof')`; the live run, started at 03:36:12, printed `waiting: the testbed is paused, ...` a second later and built nothing - its run directory held only `run.log` - and took no lease. `-Off` at 03:37: both went back to waiting for the load, 99 %. |
+| A build run waits for the load, holding nothing | `20261118-033327-156063d5f0c0`, `Invoke-TestsOnBuildVm.ps1` at `827e160` | Its first look took 30 s; at 03:34:00 it printed `queued: the host's processors were 99 % busy over the last 30 s, not under the 70 % limit`, and once a minute after that `still waiting, since 03:34:00 (n min)`. No lease, no owner file and no `runs.log` line named it; `Set-TestbedPause.ps1` listed it with what it waited for and since when. Stopped at 03:42 to make room for the run on the final commit: it left only `Source.zip` and `request.json`, and the next status dropped its waiting record as the record of a process that had ended. |
+| The pause switch holds back a waiting build run and a live run before its build | the run above, and `20261118-033611-indexed-156063d5f0c0`, `Invoke-LiveTierOnGuest.ps1 -Kind Indexed` at `827e160` | `Set-TestbedPause.ps1 -On -Reason 'stream Q proof'` at 03:35:57: the build run's next line read `still waiting, since 03:34:00 (2 min): the testbed is paused, since 2026-11-18 03:35 ('stream Q proof')`; the live run, started at 03:36:12, printed `waiting: the testbed is paused, ...` a second later and built nothing - its run directory held only `run.log` - and took no lease. `-Off` at 03:37: both went back to waiting for the load, 99 %. |
 
 **The proofs in the queue** - real runs of this branch once the polling cut of section 4.10 was in it,
 while other agents' runs, on runners without the gate, kept the three build VMs and two Outlook guests
@@ -5528,9 +5528,9 @@ busy and the host at 70 to 99 % (the gate's own readings):
 
 | Proof | Run | Result |
 | --- | --- | --- |
-| A queued build run waits at the gate holding nothing, keeps its place, and starts once the load drops | `20261118-081540-450d0af33ff9`, `Invoke-TestsOnBuildVm.ps1` at `450d0af` | Its first look took 30 s: `queued: the host's processors were 81 % busy over the last 30 s, not under the 70 % limit` at 08:16:16, then once a minute `still waiting, since 08:16:16 (n min)` at 70 to 89 %. At 08:20:54 the gate was open and the turn went on to the queue: `OutlookAI-Build is wanted first by run 20261118-080556-4850cdab3697, queued before this one`. While it waited its ticket stayed first among the build runs' - ahead of `20261118-082703-fcbe65d4c97a`, queued after it at 08:27 - and `Set-TestbedPause.ps1` listed it at 08:29: `since 08:16:16 (13 min), pid 113472 ... for the host's processors were 75 % busy over the last 30 s`. At 08:30:56: `gate: open - the pause switch is off, and the host's processors were 52 % busy over the last 52 s, under the 70 % limit - after 10 m 55 s at the gate`, and `VM: OutlookAI-Build2 is ours after 4 m 19 s in the queue`. Then the suite passed, 4513 of 4513, and the zone pass, 391 of 391; of its 43 self-tests one check failed, `Set-TestbedPause.ps1`'s that no start is written as `[]` - Windows PowerShell 5.1 writes `[`, two line breaks and `]` - and with the check reading it without white space every self-test passed in `20261118-084230-8a5dbdb8f31b`, 43 of 43, after `2 m 22 s` at the gate. 25 m 44 s in all: `gate 10 m 55 s`, `queue 4 m 19 s`. |
-| A live run waits at the gate before its build, and looks again in its wait for a guest | `20261118-081544-indexed-450d0af33ff9`, `Invoke-LiveTierOnGuest.ps1 -Kind Indexed` at `450d0af` | Before its build: `waiting: the host's processors were 81 % busy` at 08:16:15, once a minute after at 85 to 89 %, and `gate: open - ... 69 % busy over the last 30 s ... (3 m 19 s)` at 08:19:04. In its wait for a guest, after its own build: `gate: open - ... 63 % busy` at 08:20:55, the lease on the clone `OutlookAI-Indexed2` a second later, and its start in `gate\starts.json`: `OutlookAI-Indexed2`, 6 processors, 18.75 % of the host's. PASS, 2 of 2, 13 m 53 s in all, `gate 3 m 19 s` on its time line. |
-| Two runs held for 12 and 13 minutes, then stopped when master moved | `20261118-080023-c822b3f4ac91` and `20261118-080241-indexed-c822b3f4ac91` at `c822b3f` | Both waited at 76 to 99 % from 08:01 and 08:03, the build run listed by `Set-TestbedPause.ps1` at 08:02 (`since 08:01:00 (1 min), pid 117576 ... for the host's processors were 96 % busy`); the live run's gate opened at 53 % at 08:14:41 (`11 m 59 s`), three seconds before both were stopped to merge master. Neither had taken a lease, a lock or a VM. |
+| A queued build run waits at the gate holding nothing, keeps its place, and starts once the load drops | `20261118-081540-450d0af33ff9`, `Invoke-TestsOnBuildVm.ps1` at `377c0e1` | Its first look took 30 s: `queued: the host's processors were 81 % busy over the last 30 s, not under the 70 % limit` at 08:16:16, then once a minute `still waiting, since 08:16:16 (n min)` at 70 to 89 %. At 08:20:54 the gate was open and the turn went on to the queue: `OutlookAI-Build is wanted first by run 20261118-080556-4850cdab3697, queued before this one`. While it waited its ticket stayed first among the build runs' - ahead of `20261118-082703-fcbe65d4c97a`, queued after it at 08:27 - and `Set-TestbedPause.ps1` listed it at 08:29: `since 08:16:16 (13 min), pid 113472 ... for the host's processors were 75 % busy over the last 30 s`. At 08:30:56: `gate: open - the pause switch is off, and the host's processors were 52 % busy over the last 52 s, under the 70 % limit - after 10 m 55 s at the gate`, and `VM: OutlookAI-Build2 is ours after 4 m 19 s in the queue`. Then the suite passed, 4513 of 4513, and the zone pass, 391 of 391; of its 43 self-tests one check failed, `Set-TestbedPause.ps1`'s that no start is written as `[]` - Windows PowerShell 5.1 writes `[`, two line breaks and `]` - and with the check reading it without white space every self-test passed in `20261118-084230-8a5dbdb8f31b`, 43 of 43, after `2 m 22 s` at the gate. 25 m 44 s in all: `gate 10 m 55 s`, `queue 4 m 19 s`. |
+| A live run waits at the gate before its build, and looks again in its wait for a guest | `20261118-081544-indexed-450d0af33ff9`, `Invoke-LiveTierOnGuest.ps1 -Kind Indexed` at `377c0e1` | Before its build: `waiting: the host's processors were 81 % busy` at 08:16:15, once a minute after at 85 to 89 %, and `gate: open - ... 69 % busy over the last 30 s ... (3 m 19 s)` at 08:19:04. In its wait for a guest, after its own build: `gate: open - ... 63 % busy` at 08:20:55, the lease on the clone `OutlookAI-Indexed2` a second later, and its start in `gate\starts.json`: `OutlookAI-Indexed2`, 6 processors, 18.75 % of the host's. PASS, 2 of 2, 13 m 53 s in all, `gate 3 m 19 s` on its time line. |
+| Two runs held for 12 and 13 minutes, then stopped when master moved | `20261118-080023-c822b3f4ac91` and `20261118-080241-indexed-c822b3f4ac91` at `32d1e10` | Both waited at 76 to 99 % from 08:01 and 08:03, the build run listed by `Set-TestbedPause.ps1` at 08:02 (`since 08:01:00 (1 min), pid 117576 ... for the host's processors were 96 % busy`); the live run's gate opened at 53 % at 08:14:41 (`11 m 59 s`), three seconds before both were stopped to merge master. Neither had taken a lease, a lock or a VM. |
 
 **The processor budget (237 (a), decided on the maintainer's behalf 2026-11-30; in the gate since 2026-12-15).** The
 load investigation of 2026-11-20 (`.work\vm-load-2026-11-20\` of the main checkout) found that on Windows 11
@@ -5861,7 +5861,7 @@ string names nothing (T1 pins it), so it locks nothing. One message's signature 
 Outlook's Signature button left it (finding 3, Q231): the draft tools, and the add-in's own choice after its task
 pane wrote the body, may put another signature in, or none.
 
-**The runs of 2026-12-15**, at `98c1d8ac` of the worktree `stream-l-signature-choice`, one at a time. The
+**The runs of 2026-12-15**, at `27ba2f8a` of the worktree `stream-l-signature-choice`, one at a time. The
 change also took the add-in's own choice off the opening of a compose window (Q225, Q226, Q231), so the two
 runs with the add-in drove the pane. Each guest rested on its frozen checkpoint, saved, its lease released;
 crash dumps were armed in every run and Outlook crashed in none; every count-tripwire census found 0
@@ -6133,8 +6133,8 @@ its interop types, so `control.Context` is `dynamic` there, `pane` is too, and `
 against VSTO's internal task-pane class, which the binder cannot see into. So on every compose window that has the
 pane the toggle's pressed state cannot be read, and each refresh of its ribbon throws the pair: once per promoted
 window, twice per displayed one, and never on a window without a pane. The crash does not need them: with the add-in
-off it came all the same. The callbacks are bound when the add-in compiles since e66c27a (merged to master as
-b5c724b); the frozen checkpoints still hold the build from before it.
+off it came all the same. The callbacks are bound when the add-in compiles since a095cbb (merged to master as
+072e163); the frozen checkpoints still hold the build from before it.
 
 **NoWindow was not run.** Its question - does the crash need Outlook's main window - can only be asked of something
 that crashes: the loops never did, even windowed, and the tests that do crash display their compose windows by
@@ -6157,7 +6157,7 @@ it before each of the product's replies and forwards, and it is closed discardin
 (`HuntPlan.DraftsPerOpenWindow`).
 
 **Three ablations, three crashes.** Each ran the legs above on `OutlookAI-Indexed` (`CP-24C-FROZEN-CLOCK`) at
-3ca4192, the add-in loaded, and each crashed on the same fault: an access violation writing 0x40008, at
+a363a59, the add-in loaded, and each crashed on the same fault: an access violation writing 0x40008, at
 `mso40uiwin32client.dll+0x11DA7E` in the first two and `+0x11D8C7` in the third, which left the kernel's callback as
 0xC000041D. Counted as in the table of crashes above, up to the call that crashed:
 
@@ -6226,7 +6226,7 @@ hunt's, the windowless cells W6 and W7, and `LiveDraftTests.ReplyDraft_ReadThrou
 which keeps the promotion exercised - say why beside them, and T1 `DraftReadPromotionTests` lists them.
 
 **The product's own promotion did not crash Outlook in 100 cold starts.** Run `20261120-161450-indexed-dd3f2c65a4c3`
-(`OutlookAI-Indexed`, `CP-24C-FROZEN-CLOCK`, at dd3f2c6, the checkpoint's add-in loaded) ran `-HuntVariant ColdStarts`
+(`OutlookAI-Indexed`, `CP-24C-FROZEN-CLOCK`, at 6d883cd, the checkpoint's add-in loaded) ran `-HuntVariant ColdStarts`
 as one leg. In 51 minutes it made 100 starts, each a new OUTLOOK.EXE with `-Embedding` and no window. The first stop
 ended the runner's windowed Outlook with a WM_CLOSE after the S7 counts (0 Inspectors, 0 items in the Outboxes); at
 every later one the Outlook before had ended by itself once its clients let go, and nothing was killed. In each start
@@ -6267,7 +6267,7 @@ above, none in 351, under about 0.85 in 100. At the worst rate of the loops that
 
 The second leg of `20261216-094457-unindexed-552bd8b7214c` refused to start: its count tripwire attached to the first
 leg's last window-less Outlook while that Outlook ended by itself, once the first leg's test host had let go, and the
-product said "Outlook exited while OutlookAI was waiting for it to finish starting". Since `dd58d584` a cold-start leg
+product said "Outlook exited while OutlookAI was waiting for it to finish starting". Since `853630f1` a cold-start leg
 whose Outlook still runs ends with Outlook's window up again, through the shared graceful stop, and a windowed Outlook
 outlives the test host: the second leg of `20261216-103911-unindexed-dd58d584cd6e` found it, with its one visible
 window, and started.
@@ -6281,12 +6281,12 @@ clock. Process: '' (PID 4)". Hyper-V's time synchronisation is off on every gues
 running, sleep and hibernation are never allowed, there was no power event, and the host's Hyper-V log has no save,
 restore or checkpoint of the VM then. The runner saw each one (`clock MOVED` on the summary's clock line). In those
 runs a deadline on the guest's clock ended the hunt's rounds after the leg in progress, and the debugger's watch at
-once; both count on a stopwatch since 2e0f97e. Every run restores the frozen checkpoint at REST, so no jump outlived
+once; both count on a stopwatch since e05a423. Every run restores the frozen checkpoint at REST, so no jump outlived
 its run. But any run that lasts that long on a frozen guest meets Outlook at the real date, with its test data 46 days
 old, for the rest of the run. Why the kernel resyncs from the virtual clock then is not known.
 
 **A crash with nothing promoted, as far as the run shows, 2026-12-15.** Stream R1's run
-`20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` (`CP-18B-FROZEN-CLOCK`, at 9424684, with that
+`20261215-145819-unindexed-942468461835` on `OutlookAI-Unindexed3` (`CP-18B-FROZEN-CLOCK`, at 95741ed, with that
 commit's add-in installed over the checkpoint's) was an ordinary run of the suite, not a hunt. OUTLOOK.EXE pid 9136,
 which the runner had started with its window on the Inbox at 16:58:30 guest time, crashed at 17:04:53: an access
 violation at `mso40uiwin32client.dll+0x11DA7E` (`0xc0000005`, Office 16.0.17932.20996), the first catch's offset.
@@ -6354,7 +6354,7 @@ not settled by this.
 
 **With a signature on every draft, the agent's pattern crashed Outlook twice - 2026-12-15** (the coordinator's decision
 on stream K2's question 6, option (b)). The block above named a signature as the first thing R1's crashing test did and
-the loop did not. So the same loop, at 1f26a278, ran again with `-HuntSignature`: each leg made the run's test signature
+the loop did not. So the same loop, at adfcbcf7, ran again with `-HuntSignature`: each leg made the run's test signature
 through `TestSignature` - an `OutlookAI-McpTest-` name, an `.htm` that shows a 1x1 PNG from its `_files` folder - named
 it on every `reply_draft`, `update_draft` and `forward_draft`, and deleted it when the leg ended. On the update the reply
 already carries that signature, and the product replaces it: `ComposeDocument.ApplySignature` deletes the `_MailAutoSig`
@@ -6430,14 +6430,14 @@ read directly after, as in the block above, with a debugger on every OUTLOOK.EXE
 
 **Which part of the agent's pattern sets the crash off - 2026-12-16** (the coordinator's decision on stream K2's
 question 7, option (a): find it before any change to the product). Every hunt below tested one product, master
-`ff3c2bfa`, which gives text drafted above a signature Word's Normal style (Q222 (a)) and so makes more Word calls on
+`b8934fce`, which gives text drafted above a signature Word's Normal style (Q222 (a)) and so makes more Word calls on
 the signed path than the code the two crashes above ran. Every run used the two guest copies that had run the loop
 without a signature clean, `OutlookAI-Indexed` (`CP-24C-FROZEN-CLOCK`) and `OutlookAI-Unindexed3`
 (`CP-18B-FROZEN-CLOCK`), named with `-VMName`, with a debugger on every OUTLOOK.EXE and at most three legs of 20
 minutes. Two switches are new. `-HuntUpdateBodyOnly` has the loop's update change the body and name no signature, as
 `update_draft`'s description tells an agent, so the product keeps the signature the reply carries.
-`-HuntSignatureWithoutPicture` makes the test signature without its PNG. The baseline ran at `84aa862c`, the arms at
-`13c229da`, the diagnostics at `5b322a43` and `0647721c` and the control without a signature at `27cb8a28`; each of
+`-HuntSignatureWithoutPicture` makes the test signature without its PNG. The baseline ran at `acfeb3ea`, the arms at
+`f6d36c4e`, the diagnostics at `5f64fbc4` and `aca89b17` and the control without a signature at `d0e48229`; each of
 the first four adds to the test alone - a census, thread names, a released column, lookups by EntryID and, after a
 crash, a restart of Outlook through the tested helper - and the fifth to this runbook alone.
 
@@ -6479,7 +6479,7 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   read directly, `Close(olSave)` - so it meets either the open window's inspector or a second one beside it; which, and
   what that does, was not measured.
 * **With the reply's window left open through its update, the tools' default flow, it crashed nothing: 3,871 calls**,
-  1,925 on `OutlookAI-Indexed` and 1,946 on `OutlookAI-Unindexed3`, at `8b41d84e` with `-HuntKeepReplyOpen` - 1,293
+  1,925 on `OutlookAI-Indexed` and 1,946 on `OutlookAI-Unindexed3`, at `b843a994` with `-HuntKeepReplyOpen` - 1,293
   replies and 1,289 forwards, each signed, and 1,289 updates of the body alone, none failed, no first-chance access
   violation, and every leg's sweep ending at zero. Every update found the reply's window open and replaced it: the
   window it found was hidden after it and another one shown, and the close after it found one window on the draft,
@@ -6487,7 +6487,7 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   checkpoint holds, not the tested commit's. Outlook gained 14.8 to 15.7 handles a call, from 2,719 to 32,021 and from
   2,510 to 32,303.
 * **With the window opened by `open_in_outlook` instead, and the tested commit's add-in loaded, it crashed nothing
-  either: 4,988 calls**, 2,493 on `OutlookAI-Indexed` and 2,495 on `OutlookAI-Unindexed3`, at `4e52af3e` with
+  either: 4,988 calls**, 2,493 on `OutlookAI-Indexed` and 2,495 on `OutlookAI-Unindexed3`, at `9af15533` with
   `-HuntOpenInOutlook -WithAddIn` - 1,665 replies, each made with display off and then shown by the product's own
   `open_in_outlook`, a window opened by the item's EntryID by a call of its own; 1,663 updates of the body alone with
   that window open; and 1,660 forwards. Every reply and forward was signed, no call failed, there was no first-chance
@@ -6504,7 +6504,7 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   diagnostics with that arm crashed the same way, in the 23rd, 161st and 29th. Without the signature's picture it
   crashed in the 38th, again an update. With no read and the update naming the signature, so that each of the 5,067
   calls inserted it through Word and each update replaced the region the reply had, Outlook did not crash. Without a
-  signature, the loop with the read made 1,931 calls in its 20 minutes on `OutlookAI-Unindexed3` at `27cb8a28`, the same
+  signature, the loop with the read made 1,931 calls in its 20 minutes on `OutlookAI-Unindexed3` at `d0e48229`, the same
   product, each read directly after, with no crash, where with a signature it had crashed that guest in all six runs,
   after 22 to 160 calls; at one crash in 79 calls, 1,931 with none would have a chance of about 2 in 10^11. The runs of
   2026-12-15 without a signature had made 6,519 such calls with no crash, on the older code. So it takes the signature,
@@ -6514,7 +6514,7 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   its main thread, with 5 public and no private references - the client's whole marshaled reference. The object it
   finally released has the vtable at `OUTLOOK.EXE+0x1D47F30`, 52 slots, and at +0x80 a pointer to the IID of
   `_Inspector`, `00063005-0000-0000-C000-000000000046`. The message's `LOCALTHIS` gives the calling thread. The four
-  dumps from before `13c229da` cannot name it, because those runs did not record the test host's threads. The six since
+  dumps from before `f6d36c4e` cannot name it, because those runs did not record the test host's threads. The six since
   can: threads 6020, 5684, 9512, 6832, 7752 and 1468, each an `OutlookAI.ComGateway.Sta` that appeared during the leg,
   stood in the failure line's list and was gone at the summary - in every leg such a thread appears with the leg's first
   product call and runs every one of them. The test's read ran on `Q149.Probe.Sta`, 1412, 5244, 5884, 6444, 5736 and
@@ -6527,7 +6527,7 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   as directly, in three ways: it runs on another thread of the test host, it closes discarding, and it walks Word's
   layout. None of the three was tried alone.
 * **After a crash the hub had lost the leg's newest drafts for good, and kept one item it no longer listed.** At
-  `0647721c` the teardown looked up the source and every draft the leg had made by EntryID - before the source's delete,
+  `aca89b17` the teardown looked up the source and every draft the leg had made by EntryID - before the source's delete,
   right after the sweep, a minute and three minutes after it, and in an Outlook restarted through `LiveOutlookRestart` -
   beside a census of the sweep's folders and of the whole store each time. The leg that crashed 112 s in kept the 57
   drafts it had made by its 59th second, each listed where it was, and lost the 50 made after: none of them opened by
@@ -6538,13 +6538,13 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   EntryID in the Inbox while the Inbox's table did not list it, from the first look after the crash. Deleted by its
   EntryID, it opened in Deleted Items, and no table in the hub's whole store listed it right after the sweep, a minute
   later or three minutes later: the sweep reported zero tagged artifacts while one was in the store. In the restarted
-  Outlook, Deleted Items listed it, the census found it and the sweep took it. The diagnostic at `5b322a43`, 17 s into
+  Outlook, Deleted Items listed it, the census found it and the sweep took it. The diagnostic at `5f64fbc4`, 17 s into
   its leg, left the source in no table of the whole store either, and the three crashes before it on
   `OutlookAI-Unindexed3`, 25 to 40 s in, in none of the sweep folders' tables, the only ones their census read. The
   proof of zero artifacts reads the tables, so after a crash it can pass while a tagged item is in the store. Only the
   compose collection's teardown looks the run's items up by EntryID and restarts Outlook, and only when Outlook started
   during the collection; no other fixture does. Not measured on the Exchange VM, where the hub is a cached store.
-* **Since `e63f9129` every collection looks the run's items up by EntryID, and restarts Outlook after any unexpected
+* **Since `69cf3e96` every collection looks the run's items up by EntryID, and restarts Outlook after any unexpected
   end** (question 9 (a), decided by the coordinator on 2026-12-16; `T2/LiveArtifactLedger.cs`). Each helper that makes,
   changes, reads or deletes an item by its EntryID records it in a ledger in memory, after its write guard. At the end of
   the run's last collection, after the folders' sweep, the ledger's sweep looks each item up by its EntryID and removes
@@ -6552,7 +6552,7 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   process handle; one that ends with an exit code other than 0 or one not read - through the suite's own stop too, since
   2026-12-29, when an Outlook that crashed as the stop closed its window had gone unreported - has
   the run's items swept at that collection's end, Outlook restarted through the tested helper and swept again, and the
-  guest runner calls zero artifacts PROVEN only when that last sweep left nothing open. On `e63f9129` the reproducer -
+  guest runner calls zero artifacts PROVEN only when that last sweep left nothing open. On `69cf3e96` the reproducer -
   the agent's loop with the read and a signature, on `OutlookAI-Unindexed3` - crashed Outlook after 193 calls, with exit
   code 0xFF, the debugger's. This time every table listed what the store held - the source in the Inbox and its sent
   copy, 126 drafts in Deleted Items and one in Drafts - and the two newest drafts were gone, as before. The folders'
@@ -6573,7 +6573,7 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
 **The drafts as they are written since 2026-12-29 crashed nothing in 1,552 calls.** Since question 223 a draft is saved and
 opened again before it is written, has no "Message" page while it is written, is read back from the mailbox after its last
 save, and stays in its window when a person has it open (section 4.22). The agent's loop with a signature ran again on that
-code, `e0c1c6c3`, 20 minutes each way, a debugger on every OUTLOOK.EXE, Office LTSC 2024:
+code, `933d69c3`, 20 minutes each way, a debugger on every OUTLOOK.EXE, Office LTSC 2024:
 
 | Run | Guest | Beside `-HuntVariant AgentLoop -HuntSignature -HuntUpdateBodyOnly` | The product's calls | Outlook |
 | --- | --- | --- | --- | --- |
@@ -6907,7 +6907,7 @@ draft start it again. A watch fails the test on any window of Outlook's shown on
 now asks the inspector it already holds for one more interface, `IOleWindow`, and a further reference to an
 inspector is what the crash of section 4.15 needs. So it was hunted as the 100 cold starts of 2026-11-20 were, with
 the same switches: `-HuntVariant ColdStarts`, one leg of up to 95 minutes, the checkpoint's add-in, no signature.
-Run `20261221-144907-indexed-b0e81c533378` (`OutlookAI-Indexed`, `CP-24C-FROZEN-CLOCK`, at b0e81c5) made 100 starts
+Run `20261221-144907-indexed-b0e81c533378` (`OutlookAI-Indexed`, `CP-24C-FROZEN-CLOCK`, at 58487c6) made 100 starts
 in 49 minutes, each a new OUTLOOK.EXE with `-Embedding` and no window shown. In each the product promoted its
 reply, that process's first draft (100 of 100), and made the forward after it through the direct route (100 of
 100): 200 drafts, none failed, every one deleted, and after each start's drafts no window of Outlook's showed (100
@@ -7048,7 +7048,7 @@ when the last OutlookAI session ends and closes the product's pin (Q118 (a)).
 
 **What a draft with the AI pane leaves of Outlook's window objects** (2026-12-29, `TwoHundredDraftsShownAndClosed`).
 Windows allows a program 10,000 GDI and 10,000 USER objects. 200 drafts, each shown for two seconds and closed, in one
-Outlook on an unindexed guest, commit `acece15d`:
+Outlook on an unindexed guest, commit `dc8cc084`:
 
 | 200 drafts | GDI | USER | Ten idle minutes later | Windows, hidden ones and children included |
 |---|---|---|---|---|
@@ -7102,7 +7102,9 @@ just made was closed without saving: at +0x13DC4A, while the chart of the round 
 the first came before any edit of such a draft. In a count of its own, with four seconds between the rounds, none of
 128 such drafts without an edit crashed Outlook and none of 125 with the pane's edit
 (`20261230-065108-indexed-6a2e359356a9`), nor did the 61 of the paragraph above, where the test closes the chart's sheet
-as a person does. The third run ended because closing that sheet can fail when Excel ends first.
+as a person does. The third run ended because closing that sheet can fail when Excel ends first. Another came on
+2026-12-31, on Office LTSC 2021, while a chart was being put into the seventh such mail of a run: `chart.dll+0x1313FA`,
+writing at address 0x220 (`20261231-192159-unindexed-baccaa798501`). Its stack was not read further.
 
 **What the reports of Windows say.** They came at 20:07:25, 20:17:25 and 20:32:25 on the indexed guests and at
 17:19:12, 17:24:12 and 17:24:12 on the unindexed ones. Each kind of guest starts every run at the same clock, and on
@@ -7218,24 +7220,24 @@ installed Codex has, and the guest has a copy of its program.
 
 | Run | Candidate | What held, what did not |
 |---|---|---|
-| `20261228-043625` | `017aff40`, v3.2.0.1866 | the update: Outlook ended, setup by itself 7.4 s later |
-| `20261228-055138` | `fb745153`, v3.2.0.1915 | the update, 43 settings values before it and none lost; the group on the Home tab; one pane request to the end. Not: the uninstall, which took every setting; the pane, cut off at its right edge |
+| `20261228-043625` | `5b59dd6a`, v3.2.0.1866 | the update: Outlook ended, setup by itself 7.4 s later |
+| `20261228-055138` | `b8a6a853`, v3.2.0.1915 | the update, 43 settings values before it and none lost; the group on the Home tab; one pane request to the end. Not: the uninstall, which took every setting; the pane, cut off at its right edge |
 | `20261228-063208` | the same | the same; the pane measured: 10 px over at 100 %, 15 to 16 at 150 % |
 | `20261228-064635` | the same, `-ClaudeCodeOff` | the person's "no" for Claude Code survived the update, and its switch in Settings put the entry in and took it out; the uninstall went from 77 values to 0 |
-| `20261228-074207` | `f2cc34a5`, v3.2.0.1916, with the uninstall repaired | the uninstall: 77 values before, 75 after, the two gone setup's own `InstallDir` and a time stamp; an uninstall broken off, 70 before and 70 after the next setup; the candidate on a PC that never had OutlookAI. Not, as meant, for their repairs were not in it: the pane, and the two cases without Microsoft's runtime: nobody fetched it at the next Outlook start, and with a download that hung setup still ran after 1,290 s |
-| `20261228-101114` | `76428b6e`, v3.2.0.1992, with every repair in it | all five cases, every check: the pane inside its edges at 100, 125 and 150 % and dragged; the uninstall as before; setup gave up 120 s after the last byte; the runtime came by itself at the next Outlook start, 91 s later where the download of the start before still hung. A picture showed what no check looked at: the end of an error was cut off in the pane |
-| `20261228-112449` | `ec21c45a`, v3.2.0.2024, with that repaired; `Update` alone | the update, 3.6 s after Outlook ended; no setting lost; the whole error on screen at 100, 125 and 150 %. Two checks failed by the script's own fault: it turned the mouse wheel over the instruction box, which keeps the wheel, and so never scrolled the pane |
+| `20261228-074207` | `41bfd1fb`, v3.2.0.1916, with the uninstall repaired | the uninstall: 77 values before, 75 after, the two gone setup's own `InstallDir` and a time stamp; an uninstall broken off, 70 before and 70 after the next setup; the candidate on a PC that never had OutlookAI. Not, as meant, for their repairs were not in it: the pane, and the two cases without Microsoft's runtime: nobody fetched it at the next Outlook start, and with a download that hung setup still ran after 1,290 s |
+| `20261228-101114` | `270c883a`, v3.2.0.1992, with every repair in it | all five cases, every check: the pane inside its edges at 100, 125 and 150 % and dragged; the uninstall as before; setup gave up 120 s after the last byte; the runtime came by itself at the next Outlook start, 91 s later where the download of the start before still hung. A picture showed what no check looked at: the end of an error was cut off in the pane |
+| `20261228-112449` | `bd6c4965`, v3.2.0.2024, with that repaired; `Update` alone | the update, 3.6 s after Outlook ended; no setting lost; the whole error on screen at 100, 125 and 150 %. Two checks failed by the script's own fault: it turned the mouse wheel over the instruction box, which keeps the wheel, and so never scrolled the pane |
 | `20261228-122443` | the same; `PaneOnly` | every check: in a window made low the pane scrolls to its end at 125 and 150 %, the whole error and the version line under it are in sight there, and nothing lies below |
-| `20261228-174024` | `9fc9b807`, v3.2.0.2056, with the repairs of setup, update and uninstall | all five cases, every check but one, and that one was the script's own: it called the five values that go on purpose lost (repaired before the last case, where it held). The uninstaller waited for RegisterAI's file; the Outlook opened beside a stalled setup asked for the runtime itself once setup was done; setup said "19 of 40 MB" above its bar, asked again, and ended 122 s after the bytes stopped; at the next start the runtime was there 1 s after Outlook's window. In the case `Update` the released mail server had answered with an error of Outlook's, which the script took for a connection; in `BrokenUninstall` it was connected |
-| `20261229-033930` | `1293a57b`, v3.2.0.2213: all finished branches of 28 December together, and the removal of the copy of Claude Code's configuration; `Update` and `RuntimeRefused` | the update, 3.6 s after Outlook ended, no setting lost; the copy gone after it; without the runtime the copy still there, and gone at the next start, which brought the runtime 1 s after Outlook's window and registered. Five checks failed by the script's own fault: the pane's error for a Claude Code that is not signed in begins with other words than the script looked for. The pictures show the whole error at 100 and 125 % |
-| `20261229-064616` | `5c8fbff2`, v3.2.0.2213; `NoCertificate` alone | every check: with the certificate in no store of trusted publishers Outlook asks the same question as with it, "Publisher cannot be verified", loads the add-in once Install is chosen, and does not ask again. So setup's message about a certificate it could not add says that |
-| `20261229-112115` | `71287042`, v3.2.0.2767, and the same commit as v3.3.0.2767; the four practice cases | what the table above says. An Outlook of 7 s that had not answered Windows for five of them was reported as hung to a chat's first question after the update; repaired the same day (`OutlookStartPolicy`). Not shown, by the practice's own faults: a chat, a mail server and a second setup that start while setup copies (setup stood at Inno Setup's page of programs to close, which nobody clicked; that page is gone since), the updater's download on a full disk and a disk that fills up half-way (Windows gave room back in between), the Outlook after a busy one, and Outlook itself for the user with the apostrophe |
-| `20261229-111557` | `71287042`, v3.2.0.2767; `AbortedUpdate`, after which the run was ended | the refused update's message, which nobody answers, ended by itself after 301 s. The rest says nothing: the practice's click on a message did nothing, so it stood there, and the phases after it had an Outlook or a setup in their way. A click that does nothing is noted since |
-| `20261229-142422` | `4cecbffb`, v3.2.0.2874, with an open Outlook no longer taken for what keeps an update out; all five cases | four cases, and `AbortedUpdate` but for one thing: beside a mail server that runs as administrator the uninstaller set aside the 45 files that one ran, and left OutlookAI's folder, empty. Inno Setup's `DelTree` looks into no folder when it may not delete files. Repaired the same day |
-| `20261229-173515` | `92f9d5ab`, v3.2.0.2943, with that repaired; `AbortedUpdate` alone | that uninstall leaves nothing in its place and says that Windows deletes the 71 files it set aside, and the command it left for that leaves nothing. From Office's loader until OutlookAI had started took 1.3 s again. Not: the message that ends by itself, because the practice clicked it away. A second setup asked under it, and its Cancel lay under the first one's; since then a window that is covered comes to the top before it is clicked |
+| `20261228-174024` | `ebb5f8f1`, v3.2.0.2056, with the repairs of setup, update and uninstall | all five cases, every check but one, and that one was the script's own: it called the five values that go on purpose lost (repaired before the last case, where it held). The uninstaller waited for RegisterAI's file; the Outlook opened beside a stalled setup asked for the runtime itself once setup was done; setup said "19 of 40 MB" above its bar, asked again, and ended 122 s after the bytes stopped; at the next start the runtime was there 1 s after Outlook's window. In the case `Update` the released mail server had answered with an error of Outlook's, which the script took for a connection; in `BrokenUninstall` it was connected |
+| `20261229-033930` | `a47f8a80`, v3.2.0.2213: all finished branches of 28 December together, and the removal of the copy of Claude Code's configuration; `Update` and `RuntimeRefused` | the update, 3.6 s after Outlook ended, no setting lost; the copy gone after it; without the runtime the copy still there, and gone at the next start, which brought the runtime 1 s after Outlook's window and registered. Five checks failed by the script's own fault: the pane's error for a Claude Code that is not signed in begins with other words than the script looked for. The pictures show the whole error at 100 and 125 % |
+| `20261229-064616` | `ee1a9c17`, v3.2.0.2213; `NoCertificate` alone | every check: with the certificate in no store of trusted publishers Outlook asks the same question as with it, "Publisher cannot be verified", loads the add-in once Install is chosen, and does not ask again. So setup's message about a certificate it could not add says that |
+| `20261229-112115` | `968a116b`, v3.2.0.2767, and the same commit as v3.3.0.2767; the four practice cases | what the table above says. An Outlook of 7 s that had not answered Windows for five of them was reported as hung to a chat's first question after the update; repaired the same day (`OutlookStartPolicy`). Not shown, by the practice's own faults: a chat, a mail server and a second setup that start while setup copies (setup stood at Inno Setup's page of programs to close, which nobody clicked; that page is gone since), the updater's download on a full disk and a disk that fills up half-way (Windows gave room back in between), the Outlook after a busy one, and Outlook itself for the user with the apostrophe |
+| `20261229-111557` | `968a116b`, v3.2.0.2767; `AbortedUpdate`, after which the run was ended | the refused update's message, which nobody answers, ended by itself after 301 s. The rest says nothing: the practice's click on a message did nothing, so it stood there, and the phases after it had an Outlook or a setup in their way. A click that does nothing is noted since |
+| `20261229-142422` | `63eb6c8c`, v3.2.0.2874, with an open Outlook no longer taken for what keeps an update out; all five cases | four cases, and `AbortedUpdate` but for one thing: beside a mail server that runs as administrator the uninstaller set aside the 45 files that one ran, and left OutlookAI's folder, empty. Inno Setup's `DelTree` looks into no folder when it may not delete files. Repaired the same day |
+| `20261229-173515` | `316df759`, v3.2.0.2943, with that repaired; `AbortedUpdate` alone | that uninstall leaves nothing in its place and says that Windows deletes the 71 files it set aside, and the command it left for that leaves nothing. From Office's loader until OutlookAI had started took 1.3 s again. Not: the message that ends by itself, because the practice clicked it away. A second setup asked under it, and its Cancel lay under the first one's; since then a window that is covered comes to the top before it is clicked |
 | `20261229-190918` | the same candidate, with that click repaired | every check but one: the message ended by itself after five minutes, and a second setup said why it waited; 0.7 s from Office's loader until OutlookAI had started. The one was the practice's own: it wanted the administrator's mail server to run on after the uninstall, and that one had ended. It was still starting (59 of its files in use, 71 in the run before), and the ones it had yet to load were gone. The practice no longer asks for that |
-| `20261229-142652` | `d65d6abb`, `4cecbffb` with the practice's repairs, v3.2.0.2885, and the same commit as v3.3.0.2885; `NextUpdate`, `BusyPc` and `OtherPc` | what the first practice run had not shown, but for a disk that stops a write. Ten checks failed, none by OutlookAI's fault: three wanted mail in a chat 1 to 15 s after setup had ended, where Claude Code does not try again or was still starting the server, and seven wanted a full disk where Windows went on writing. The checks say now what may happen there. No Outlook of the version before stood open in this run, because the update had already come through the "full" disk; the run before had shown that |
-| `20261230-012857` | `6e636922` on the main branch of the evening before, v3.2.0.3009, and the same as v3.3.0.3009: setup makes the mail server's first start; `NextUpdate` | every check. A chat opened right after the update read mail at its first question, where the runs before had it wait for its server; setup made that start six times, in 2.3 to 10.5 s, and took 11 to 32 s in all. As before, a chat that is asked or opened while OutlookAI's folder is empty has no mail, and does not get it later |
+| `20261229-142652` | `d65d6abb`, `63eb6c8c` with the practice's repairs, v3.2.0.2885, and the same commit as v3.3.0.2885; `NextUpdate`, `BusyPc` and `OtherPc` | what the first practice run had not shown, but for a disk that stops a write. Ten checks failed, none by OutlookAI's fault: three wanted mail in a chat 1 to 15 s after setup had ended, where Claude Code does not try again or was still starting the server, and seven wanted a full disk where Windows went on writing. The checks say now what may happen there. No Outlook of the version before stood open in this run, because the update had already come through the "full" disk; the run before had shown that |
+| `20261230-012857` | `58062c9c` on the main branch of the evening before, v3.2.0.3009, and the same as v3.3.0.3009: setup makes the mail server's first start; `NextUpdate` | every check. A chat opened right after the update read mail at its first question, where the runs before had it wait for its server; setup made that start six times, in 2.3 to 10.5 s, and took 11 to 32 s in all. As before, a chat that is asked or opened while OutlookAI's folder is empty has no mail, and does not get it later |
 
 **What was found.**
 
@@ -7404,7 +7406,7 @@ its flag (0x8542): every reply, and the forwards that held the signature's pictu
 **A rich-text mail is answered in rich text, and Outlook decides how that leaves.** `20261228-113826-indexed-b4fdd9d11a84`
 (`OutlookAI-Indexed`, Office LTSC 2024, no add-in, PASS) made the same replies and forwards in three ways and read the 48
 raw: by hand, so opened, typed in and sent in Outlook's window by the test, with no code of OutlookAI's; by the steps of
-3.1.0.325, whose window was shown and whose draft was saved by its close (the code for that is commit e832b196, taken out
+3.1.0.325, whose window was shown and whose draft was saved by its close (the code for that is commit 960c4f3a, taken out
 again after the run); and by the product. Half of them answer a
 rich-text mail in Sent Items, half one that was received as rich text:
 
@@ -7440,7 +7442,7 @@ in every row: Outlook dropped the senders' marks there too, 10 of 10, and the sa
 **The page on a mail that is thrown away: Word loads, and nothing is seen.** The page may never be on a draft that is
 kept, but it does load Word in an Outlook without a window. Question 223 asked whether it can do that on a mail that is
 never saved, so that the first draft after a start needs no window either. `20261228-145731-indexed-b363a408ed6b`
-(`OutlookAI-Indexed3`, Office LTSC 2024, no add-in, PASS; the measuring code is commit 4d43598d, taken out again after
+(`OutlookAI-Indexed3`, Office LTSC 2024, no add-in, PASS; the measuring code is commit 11814bb0, taken out again after
 it) did so in eight fresh starts without a window, a program of the test's in front as the person's own, four of them
 with the foreground lock run out:
 
@@ -7997,8 +7999,8 @@ only the setting is seen. What Account Settings show under a policy is written d
 
 | Run | Commit | Outcome |
 |---|---|---|
-| `20261230-034631-exchange-f977b6654e79` | `f977b665`, from `CP-11-OFFICE-REARMED-2` | passed, in 13 minutes, when a button in OutlookAI Settings took the policy away instead of the start. Under the policy Outlook's Account Settings showed All and shared folders On, though the account's own settings said three days and Off. After the button and a restart they showed All and On again, and five minutes later no folder held fewer mails. Two mails were older than three days |
-| `20261231-021300-exchange-ce59a5224591` | `ce59a522`, from `CP-12-WINDOWS-UPDATED` | passed, in 15 minutes. Locked and with the add-in off, Account Settings showed All and shared folders On, though the account's own settings said three days and Off. Outlook started with the add-in on: all five values were gone, at the first of them both profiles' accounts already said All and On, and a restart was asked for. After it the request was gone, Account Settings showed All and On, and five minutes later no folder held fewer mails. The account held 59 items, two of them older than three days, and both stayed |
+| `20261230-034631-exchange-f977b6654e79` | `696a6487`, from `CP-11-OFFICE-REARMED-2` | passed, in 13 minutes, when a button in OutlookAI Settings took the policy away instead of the start. Under the policy Outlook's Account Settings showed All and shared folders On, though the account's own settings said three days and Off. After the button and a restart they showed All and On again, and five minutes later no folder held fewer mails. Two mails were older than three days |
+| `20261231-021300-exchange-ce59a5224591` | `7b005cf9`, from `CP-12-WINDOWS-UPDATED` | passed, in 15 minutes. Locked and with the add-in off, Account Settings showed All and shared folders On, though the account's own settings said three days and Off. Outlook started with the add-in on: all five values were gone, at the first of them both profiles' accounts already said All and On, and a restart was asked for. After it the request was gone, Account Settings showed All and On, and five minutes later no folder held fewer mails. The account held 59 items, two of them older than three days, and both stayed |
 
 ### 4.25 The pane of a draft that opens behind another program - the Outlook guests, 2026-12-31
 
@@ -8387,7 +8389,7 @@ five-store profile it is a different number entirely and has never been measured
   should stay theoretical - but if the tripwire ever fires on Junk, this is why.
   *(Corrected 2026-09-27: the mechanism is no longer this, and its premise was measured wrong. A
   PST does not refuse `GetDefaultFolder` for Junk - it CREATES the folder (measured on the guests'
-  PSTs, 2026-09-24; section 4.1). Since Q84 (`4f82004`, the same day) the census never calls it on a
+  PSTs, 2026-09-24; section 4.1). Since Q84 (`17f9e02`, the same day) the census never calls it on a
   non-Exchange store: it marks Junk self-pruning only when the store's Inbox designates a Junk
   E-mail folder in `PR_ADDITIONAL_REN_ENTRYIDS` and that entry id opens
   (`McpServer/OutlookAI.Core/Com/SpecialFolders.cs`). The conclusion stands for that reason instead: a Junk
@@ -8646,7 +8648,7 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
     folder it creates in a data file with no Inbox.** On the store's TRUE root folder - the parent of
     the IPM subtree, reached through the top folder's `PR_PARENT_ENTRYID` - and nowhere the object model
     hands out: not the store object, not the top folder, and there is no Inbox (bisect run E4b and run
-    13, section 4.1e; F10). The non-creating lookup reads it there since `5ac1d85`, which is what lets
+    13, section 4.1e; F10). The non-creating lookup reads it there since `8a8911c`, which is what lets
     `discard_draft` and `update_draft` accept a draft a reply filed in such a file. The measurement came
     from the created-folder proof (`T2/LiveCreatedFolderTests`, its throwaway data file and
     `Reset-ThrowawayStore.ps1`), which ran green on that guest and was then removed with the
@@ -8659,7 +8661,7 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
     Notification-Based Indexing*), and item 24 measured it for a store; for a folder it had never
     been measured, while the product built a folder scope from the RAW name. On `OutlookAI-Indexed`
     from `CP-17C-CORPUS-160K`, the 30-and-60 settings staged again after the restore and
-    `corpus-verify --window 30 --window 60` OK, the suite staged from `b0d35a1`
+    `corpus-verify --window 30 --window 60` OK, the suite staged from `eecff56`
     (`Testbed/README.md` step 8b, `TEST-READY`, 3,627 tests), Outlook started NOT elevated on
     `OutlookAI-Tier` by `Start-OutlookUnelevated.ps1`, and `T2/LiveFolderNameEncodingTests` run alone
     through `Register-InteractiveTask.ps1 -RunLevel Limited` with the opt-in: **1 passed, 1 min
@@ -8716,7 +8718,7 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
     a store with such a name is the throwaway data file: `Testbed/host/New-LiveTestSettings.ps1`
     rendered guest one's settings from a scratch copy of `Testbed/testbed.json` that differed only in
     `throwawayStoreDisplayName` - `q99 throwaway 50% off*?x` - and the guest's `Reset-ThrowawayStore.ps1
-    -Execute` (since removed with the throwaway, `8bdf935`) made the store under that name (`READY ... with no Drafts folder`). Both scripts refuse
+    -Execute` (since removed with the throwaway, `078e2a3`) made the store under that name (`READY ... with no Drafts folder`). Both scripts refuse
     `/` and `\` in a store name, which Outlook does not allow, so `% * ?` is all a store name can
     carry. From `CP-17C-CORPUS-160K`, the suite staged from `9dbe8da` (master's product code, the
     measurement commit), Outlook unelevated, `T2/LiveStoreNameEncodingTests` through
@@ -8730,7 +8732,7 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
     passed, 3 s, the same spellings under a new hash (`($ce91947)` - the throwaway is a new file each
     run, so a new `PR_ENTRYID`).
     *(`T2/LiveStoreNameEncodingTests` was REMOVED 2026-10-03, with master's removal of the throwaway
-    data file it wrote into (`8bdf935`, the maintainer's drop of Q85's report-it requirement). Re-pointing it
+    data file it wrote into (`078e2a3`, the maintainer's drop of Q85's report-it requirement). Re-pointing it
     at a store that remains - the identity store - would need new write machinery to file a probe there, and
     that store's name holds none of the five characters, so it could prove only the derivation, never the
     encoding. This measurement stands as recorded above, and `McpServer/README.md` fact 17 quotes it.)*
@@ -8927,7 +8929,7 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
     trailing-space name still found by no folder search, everything else - the reconciliation included -
     passed, 4.5 min. With nothing trimmed, the SCOPE ending with the space still matched no row.
 
-    **Measured in run 3, from `04dd4b6`** (the review's fix merged with master at `883ec5f`; the edge test
+    **Measured in run 3, from `04dd4b6`** (the review's fix merged with master at `27161ae`; the edge test
     now asks the index, SELECT only, what each statement shape answers, from the item's own URL): for
     the folder `OutlookAI-McpTest-Folder trail space ` - SCOPE its URL: **0 rows**; its URL with the
     separator (`.../trail space /`): 1; trimmed: 0; the space as `%20`: 0; the PARENT's URL with
@@ -8953,7 +8955,7 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
 
     **Carried over onto folder IDs, 2026-12-15 (stream 245, the maintainer's Q245).** N3 belonged to the
     path resolver and went with it: no folder is reached by a path any more. N4's scope was already
-    master's (`FolderScopeResolver.BuildPrimary`, T1 since `18fda499`), and T1 `FolderIdToolTests` now
+    master's (`FolderScopeResolver.BuildPrimary`, T1 since `4f3b3ed6`), and T1 `FolderIdToolTests` now
     pins it through a folder's own index row too, with `%2F` at a name's ends. The five names and the
     nested case run as two tests of `T2/LiveFolderNameEncodingTests` that address each folder by its
     ID - the index half needs the index, the Outlook half runs on both kinds of guest. The folders are
@@ -9007,9 +9009,9 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
     down (Q115). Measured on both guests, Office LTSC 2024 (16.0.17932), every Outlook start NOT
     elevated: `T2/LiveFolderIdentityTests` through `Invoke-LiveTierOnGuest.ps1` with
     `-FilterSuffix '&FullyQualifiedName~LiveFolderIdentityTests' -SkipHubReset` - on
-    `OutlookAI-Unindexed` from and back to `CP-13B-LIVE-GREEN` (1 of 1, at `a5ce5cb`), on
-    `OutlookAI-Indexed` 3 of 3 at `a5ce5cb` from and back to `CP-17C-CORPUS-160K`, and 3 of 3 again at
-    `b7673d1` and `e906f85` from and back to `CP-18C-ALL-KINDS`, its resting checkpoint by then, the
+    `OutlookAI-Unindexed` from and back to `CP-13B-LIVE-GREEN` (1 of 1, at `189a965`), on
+    `OutlookAI-Indexed` 3 of 3 at `189a965` from and back to `CP-17C-CORPUS-160K`, and 3 of 3 again at
+    `d9d5ed8` and `7418ea4` from and back to `CP-18C-ALL-KINDS`, its resting checkpoint by then, the
     settings staged each time; and a read-only COM probe of every store's ids on `OutlookAI-Unindexed` around two
     graceful restarts (`Restart-Guest.ps1`) and a byte copy of a scratch PST attached with
     `Add-OutlookPstStore.ps1`, the guest restored to `CP-13B` afterwards (raw output: `.work\q114\` of

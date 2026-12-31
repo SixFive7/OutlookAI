@@ -224,7 +224,7 @@ line of every run is in `results/`, one file per run, named after the run's fold
 | B0-B3, C1-C5 | `20261117-190159-unindexed-3c5a63e47a1e` | `20261117-190318-indexed-3c5a63e47a1e` |
 | B4, once | - | `20261117-181203-indexed-ee5fc276b528` (its one B4 line) |
 
-The L runs are of `916755e`, before master's signature work was merged into `3c5a63e`. That merge added
+The L runs are of `77987c8`, before master's signature work was merged into `b6aa665`. That merge added
 a signature decision ahead of `ReviseHeldDocument`'s inspector work and left the inspector work itself -
 `GetInspector`, the promotion, the edit, `CurrentItem.Save`, `Close(olDiscard)` - as it was, so they were
 not run again. The two kinds of guest agree in every cell. Where two numbers stand together below, they
@@ -281,7 +281,7 @@ are the unindexed guest's and the indexed guest's.
   edits reached the stored draft through `CurrentItem.Save()` and `Close(olDiscard)`: 0 of 30 on each
   guest, which is B1's result in a window-less Outlook. The three promoted drafts' edits did. (The W6
   runs' `oldAbsent` field means nothing: the old text was keyed by the draft's number and checked by its
-  iteration, fixed in `a7d41bc`. `tokenPresent`, the new text, is right.)
+  iteration, fixed in `0956db7`. `tokenPresent`, the new text, is right.)
 - **W7.** W6 with B3's commit: every later draft's edit reached the stored draft, 30 of 30 on each
   guest, with the old text gone, the message class `IPM.Note`, no form-definition property, and no
   window shown; with the promoted drafts, 33 of 33. One promotion per Outlook process is enough, the

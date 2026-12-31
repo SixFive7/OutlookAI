@@ -133,7 +133,7 @@ first two things the scripts do, and they are the first two things that can fail
 >
 > The shared interop that wrapped all of this is **deleted**, not kept as a fallback: an
 > unexercised second route is exactly the defect that produced this banner. It is in git at
-> `8b610c2`. `Testbed/guest/OutlookMapiInterop.ps1` carries the leading hypothesis for the
+> `ac34a94`. `Testbed/guest/OutlookMapiInterop.ps1` carries the leading hypothesis for the
 > `E_NOINTERFACE`, the ten-line experiment that would confirm it, and the statement that nobody
 > has run it.
 

@@ -911,7 +911,7 @@ public sealed class LiveHuntDerivedDraftTests
     /// and a session gone - so that the step is counted and the leg goes on, or ends at a crash with its failure line and
     /// summary. update_draft and discard_draft report a failure as a DraftRefusedException, which derives from Exception
     /// alone: before the filter named it, Outlook ending inside an update ended the leg with no failure line, no summary
-    /// and no readings - 1f26a278's two signature runs.
+    /// and no readings - adfcbcf7's two signature runs.
     /// </summary>
     private static bool IsStepFailure(Exception ex)
     {

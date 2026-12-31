@@ -220,7 +220,7 @@ if ($officeVersion -and $issVersions) {
 #    And that search is the INSTALLED server's alone (2026-11-20). The group that sets it must also say
 #    '$(SelfContained)' != 'true', so that a self-contained publish - the test guests' copy, from
 #    Testbed/host/Publish-GuestPayload.ps1, whose runtime sits beside it - keeps the default search:
-#    under the props' one its apphost took the machine-wide .NET, which cannot run it, and from 19d9993
+#    under the props' one its apphost took the machine-wide .NET, which cannot run it, and from ecf1f35
 #    on no guest script could start the server. And no script may set AppHostDotNetSearch or
 #    AppHostRelativeDotNet with -p: on a command line: a global property reaches the COM host's project
 #    too, and the server's publish then leaves OutlookAI.ComHost.exe out (measured 2026-11-20).

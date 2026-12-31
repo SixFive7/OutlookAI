@@ -64,7 +64,7 @@ no window. Two things about drafts that are *opened* for the person are not solv
 - **How sure**: measured on Office LTSC 2024 only. Office 2021, the owner's, is likely the same; the colour of links
   there is unknown (section "Office LTSC 2021").
 
-"Today's product" is master at 50a8461b. Master at be857602 has since changed where a draft opened for the person
+"Today's product" is master at 5697af5d. Master at fa149072 has since changed where a draft opened for the person
 stands, and nothing else that this file compares (section "Master since").
 
 ## How it ran
@@ -153,7 +153,7 @@ ends it. The route needs today's lifetime pin (a hidden Explorer) whenever it sh
 
 **Under Windows' default lock (run 8a).** Run 8 put Windows' default lock, 200 s, in effect for its whole session,
 so a program may take the keyboard once nobody has typed for that long, and measured the same drafts again (the commit
-of today's product: 50a8461b):
+of today's product: 5697af5d):
 
 | Drafts saved, the person typing | The HTML route | Today's product |
 |---|---|---|
@@ -336,7 +336,7 @@ and 9):
 
 ## The code
 
-What the route would take out, keep and add, counted on master at 50a8461b (at be857602 `ComposeSurface.cs` has 856
+What the route would take out, keep and add, counted on master at 5697af5d (at fa149072 `ComposeSurface.cs` has 856
 lines: the parking has gone already, the promotion has not):
 
 - **Goes:** the promotion, the half of `McpServer/OutlookAI.Core/Com/ComposeSurface.cs` that shows, parks, hides and
@@ -418,9 +418,9 @@ No test machine has Office 2021, so nothing here is measured on it.
 
 ## Master since
 
-The product measured here is master at 50a8461b, of 2026-12-21. Read on 2026-12-26, by the difference to be857602:
+The product measured here is master at 5697af5d, of 2026-12-21. Read on 2026-12-26, by the difference to fa149072:
 
-- **Where an opened draft stands is fixed there.** Its draft-window change (f2ecb00c) moves no window off the screen any
+- **Where an opened draft stands is fixed there.** Its draft-window change (44e439d9) moves no window off the screen any
   more and puts every window OutlookAI opens for a person on a monitor. So the "off the screen" lines above are of the
   product before that change; runbook section 4.17 has its measurements.
 - **The flash is not.** The first draft in an Outlook with no window still activates a mail window once, and hides it
@@ -438,7 +438,7 @@ The product measured here is master at 50a8461b, of 2026-12-21. Read on 2026-12-
 - **A long hunt for crashes of the route alone**, as the product had (runbook 4.15 on master): not run.
 - **Exchange and cached mode.** The guests' test account is a local store; the route's drafts in an Exchange
   mailbox, and their sync, were not looked at.
-- **The product at be857602** was not run beside the route (section "Master since").
+- **The product at fa149072** was not run beside the route (section "Master since").
 - **Other content:** stationery and themes, a compose font in another face (Verdana did not take on the guest),
   right-to-left and East Asian text, signatures with tables or several pictures, Outlook's "Hide When Minimized",
   and how other mail programs show the received mails.

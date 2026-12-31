@@ -5,16 +5,16 @@
     -Execute, WHICH PUBLISHES, HAS NEVER RUN.
     ============================================================================================
 
-    The first dry run (from edc9dfd) stopped at the signature (then step 8, now 9), and rightly:
+    The first dry run (from 39a6197) stopped at the signature (then step 8, now 9), and rightly:
     Get-AuthenticodeSignature calls every signature by the self-signed release key UnknownError,
     because its root is not trusted, so that step now asks WinVerifyTrust exactly as the shipped
-    updater does. The second (from 4d9d353, 2026-10-03 18:25-18:32, 7 minutes) ran every step but
+    updater does. The second (from 0f42400, 2026-10-03 18:25-18:32, 7 minutes) ran every step but
     publishing - there was no step 7 yet (Q125 added it on 2026-10-04): the four guards under
     PowerShell 7.6.6 and 5.1; D7 (c) 8/0 and 3/0 against Visual Studio Community 2026 18.10.3's
     targets; the release build of 3.1.1.825, guard 3 UNCHANGED over 305 host lines, the add-in DLL
     and both server executables stamped 3.1.1.825; the installer signed, WinVerifyTrust 0x800B0109
     (the result the updater accepts), DigiCert timestamp, 43.2 MB of the 50 MB cap; the build VM's
-    run of 4d9d353 PASS - 3607 of 3607 tests and 23 of 23 self-tests, this script's 72/0 among
+    run of 0f42400 PASS - 3607 of 3607 tests and 23 of 23 self-tests, this script's 72/0 among
     them; and the stamp commit made, two lines of CHANGELOG.md and nothing else. It also measured
     the notes at 151,497 characters, over the 125,000 GitHub accepts as a release body. Since Q123
     (2026-10-03) the body is no longer the section: step 3 generates it, BrowserAI's way, from
@@ -29,7 +29,7 @@
     pipeline. I want only the build and test suite to run on my pc. No CI pipelines on github."
     The release workflow was the one pipeline that produced something. This is its port, step for
     step, plus what a workstation needs that a fresh runner did not. The workflow itself stays in
-    git history - `git show 883ec5f:.github/workflows/release.yml` - and each step below names the
+    git history - `git show 27161ae:.github/workflows/release.yml` - and each step below names the
     workflow step it replaces.
 
     WHAT ONE RUN DOES, IN ORDER. Every step before PUBLISH only reads, builds under .work\, or

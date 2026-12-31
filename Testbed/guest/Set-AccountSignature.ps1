@@ -5,7 +5,7 @@
     ============================================================================================
 
       OutlookAI-Unindexed, 2026-09-27, from CP-10B-IDENTITY-REAL-INBOX (the identity store minted,
-        Q87 (a)) with a server published from af56efc: Outlook started NOT elevated
+        Q87 (a)) with a server published from c46074e: Outlook started NOT elevated
         (Start-OutlookUnelevated.ps1), this script in a RunLevel Limited task. "Verified", and
         right: every account entry read '' before; afterwards 'New Signature' = 'Identity' on
         00000004 (the POP3 account, clsid {ED475411-...}, Email identity@vm.invalid) and nothing on
@@ -19,7 +19,7 @@
         DATA-FILE entry (profile subkey 00000005, whose 'Account Name' is the store's name
         identity@vm.invalid), not onto the POP3 account (00000004), and list_signatures read it
         back from the same wrong place (Docs/live-tier-on-the-vm.md section 2.8b).
-      OutlookAI-Indexed, 2026-09-27, with a server published from 4e23866, which carries the fix:
+      OutlookAI-Indexed, 2026-09-27, with a server published from 5c62be5, which carries the fix:
         "Verified", and right. 'New Signature' = 'Identity' landed on 00000004 (clsid
         {ED475411-...}, Email identity@vm.invalid), nothing on 00000005; Identity.htm, .rtf and
         .txt were written; a separate list_signatures call afterwards read back account

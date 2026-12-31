@@ -54,7 +54,7 @@
     the guest guard paid an `Add-Type` compile for it, and a compile error in code nobody calls
     would have taken down scripts that make no MAPI call at all.
 
-    IT IS IN GIT. Commit 8b610c2 is the last one that contains the interop in full, with its five
+    IT IS IN GIT. Commit ac34a94 is the last one that contains the interop in full, with its five
     constraints (C# 5 only; a type cannot be redefined in a live session; every vtable slot
     declared in order; ULONG_PTR is IntPtr; ANSI throughout) and the vtable layouts. Nothing is
     lost - it is one `git show` away - and the file's history is where a dead route belongs.
@@ -91,7 +91,7 @@
         include/MAPIAux.h    DEFINE_OLEGUID(IID_IMsgServiceAdmin2, 0x00020387, 0, 0);
         include/MAPIAux.h    DEFINE_OLEGUID(IID_IMessageRaw,       0x0002038A, 0, 0);
 
-    and what the interop deleted at commit 8b610c2 declared (`git show 8b610c2:<this file>`):
+    and what the interop deleted at commit ac34a94 declared (`git show ac34a94:<this file>`):
 
         IProfAdmin          [Guid("00020379-0000-0000-C000-000000000046")]   WRONG - is 0002031C
         IMsgServiceAdmin    [Guid("0002037A-0000-0000-C000-000000000046")]   WRONG - is 0002031D

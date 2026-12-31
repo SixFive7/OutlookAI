@@ -67,7 +67,7 @@
       naming the server's own runtime (ComHostSupervisor.OwnRuntimeVariables): one runtime for both.
       NOT A SELF-CONTAINED PUBLISH'S, since 2026-11-20. Testbed/host/Publish-GuestPayload.ps1 publishes
       the test guests' copy of the server with its own runtime beside it, and under this search that
-      apphost took the machine-wide .NET, which cannot run a self-contained app: from 19d9993 on, no
+      apphost took the machine-wide .NET, which cannot run a self-contained app: from ecf1f35 on, no
       guest script could start the server. Skipped when SelfContained is true, the group leaves that
       apphost the default search, which looks beside itself first. Not a -p:AppHostDotNetSearch on
       that publish's command line instead, nor a -p:AppHostRelativeDotNet: a global property reaches

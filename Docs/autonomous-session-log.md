@@ -48,7 +48,7 @@ The exit code was never the cost. **The census is the guard that exists BECAUSE 
 created 40,000 items, put every one of them in Drafts, and reported success** - the comment
 above `RunCensusPass` says exactly that. For as long as this stood, that guard **had never once
 run inside a build**, and no test could have caught it: every test that reads a manifest reads
-one nobody is holding. Fixed in `df48617` - `CorpusManifest.ReadFile` opens `FileShare.ReadWrite`
+one nobody is holding. Fixed in `76d6de1` - `CorpusManifest.ReadFile` opens `FileShare.ReadWrite`
 and the build scopes its writer - with three T1 tests including a control that reproduces the
 refusal so the regression test cannot pass vacuously.
 
@@ -182,7 +182,7 @@ task had left a `/PIM CorpusProfile` instance running, which is why it looked re
    "not indexed **yet**" state, and that state is the dangerous one. `-Verify` asks the catalog
    twice, `-SettleMinutes` apart, and two of its four verdicts (`SETTLING`, `NO-INDEXER`) are
    explicitly **not answers**. The seven documentation corrections it left are applied in
-   `6e0f898`; the biggest was that section 1.1 justified the entire two-machine split with a
+   `f304d29`; the biggest was that section 1.1 justified the entire two-machine split with a
    false fact ("there is no per-store URL underneath it" - there is one, and Microsoft documents
    excluding a single store with it). **A guest whose index is genuinely UNREACHABLE is now
    named as a THIRD machine shape** (section 8 item 21), not a setting on the second.
@@ -225,7 +225,7 @@ any other hypothesis before writing it down, and correct it in the same voice if
 
 ## Superseded position - 2026-09-15, morning
 
-`HEAD` = `b56bc67`, **pushed**, tree clean, no branches outstanding. **2,441 tests** under
+`HEAD` = `a5f9e8e`, **pushed**, tree clean, no branches outstanding. **2,441 tests** under
 `--filter "Category!=Live"` in ~95 s with no mailbox contact. `OutlookAI.Core` clean for net48
 AND net10. **14** cross-file invariants, **3** measurement-privacy checks, **7** testbed checks.
 
@@ -378,7 +378,7 @@ guest being a KMS client and is not something the userbase experiences.**
 
 ## Superseded position - 2026-08-24, end of the overnight run
 
-`HEAD` = `0a58732`, pushed, tree clean, no agents running. **2,370 tests in under two minutes
+`HEAD` = `e5c5cc4`, pushed, tree clean, no agents running. **2,370 tests in under two minutes
 with no mailbox contact.** `OutlookAI.Core` clean for net48 AND net10, zero warnings. The VSTO
 add-in builds (MSBuild only - `dotnet build` cannot build it, and a net48 break has reached
 master by exactly that gap). **14** cross-file invariants, **3** measurement-privacy checks,
@@ -400,7 +400,7 @@ the full `Category!=Live` filter was measured not to touch a mailbox. Use it.
     dotnet test McpServer/OutlookAI.McpServer.Tests/OutlookAI.McpServer.Tests.csproj --filter "Category!=Live&FullyQualifiedName!~Tests.T3."
     pwsh -File .github/scripts/check-pinned-constants.ps1
 
-`Category!=Live` is now honest (commit `1098e90`) - measured, no COM host spawned across 481
+`Category!=Live` is now honest (commit `43f8e33`) - measured, no COM host spawned across 481
 process samples. The narrow filter is still used because tier 3 spawns server processes and is slow,
 not because it is unsafe.
 
@@ -726,7 +726,7 @@ named `PromptEditorRow` constant); the five registry mirrors (recommend: close a
    runbook with seed instructions.
 
 **Bug queue:**
-8. **Mutation-verify `03a0857`** (the sort fix). Committed and green but its pass never ran; the
+8. **Mutation-verify `234ccff`** (the sort fix). Committed and green but its pass never ran; the
    killed agent left one mutation applied which had to be found from the failures alone.
 9. **Re-measure the sweep budget.** 180 s was derived while the sort was silently failing, so it
    rests on a measurement of broken behaviour.
@@ -794,11 +794,11 @@ was first found.
 
 - **The freshness sweep never sorted**, for the life of the feature, on any store - it passed a
   namespace-qualified property name that `Table.Sort` refuses, and the failure was swallowed. So its
-  200-item cap always cut an arbitrary slice. Measured 5/5 stores. Fixed in `03a0857`.
+  200-item cap always cut an arbitrary slice. Measured 5/5 stores. Fixed in `234ccff`.
 - **Budgets were about half the measured work**, which is why the COM host was being killed during
   ordinary searches.
 - **Sixteen atomicity claims were false** - the product said nothing had changed when nobody could
-  know. Fixed in `08ccc18`.
+  know. Fixed in `0c160a4`.
 - **The tripwire could not take a baseline at all** on the real profile; its census now reads a
   table instead of opening every message - 5 stores, about 160 folders and 2,000 items in 16.9 s.
 - **`Category!=Live` read the real mailbox on every verification run** for the whole session.
@@ -824,7 +824,7 @@ reasoning, and flagged for review rather than buried.
 | # | Decision | State |
 | --- | --- | --- |
 | Tripwire strictness | Detect complications and re-run the affected tests, up to a maximum, rather than failing outright | **queued** |
-| Frame size | Cap bodies at the COM layer | **shipped** `b46cf8a` |
+| Frame size | Cap bodies at the COM layer | **shipped** `cfc147c` |
 | Second PST on the testbed | Add one via the tested helpers | **queued - and now load-bearing, see section 3.36** |
 | Live tier | Move the intermediate tier to the VM; keep the ability to run everything against the real system before a release | **shipped** (uncommitted, 2026-08-19) - traits, guards, settings and runbook; 19 of 115 tests move, and section 3.37 says why the other 96 cannot |
 | `Stick-Test` VM + scratch | Delete both | **done** |
@@ -832,13 +832,13 @@ reasoning, and flagged for review rather than buried.
 | Exhaustive scan | Resumable walk with a continuation token | **shipped** (uncommitted, 2026-08-19) - gap F2 closed; design in `tmp-aitrace/resumable-scan-design.md`, record in `Docs/completeness-gaps.md` F2 |
 | `Table.Sort` namespace reference | Settle whether the sweep's sort has ever worked; write it as a read-only T2 test and do NOT run it | **probe written, NOT run** (`T2/LiveTableSortProbeTests`); the split `catch` and `sweep.sortRefusedFolders` shipped alongside |
 | `thread` store asymmetry | Derive the warning from Outlook's store list; also scan for the same asymmetry elsewhere | **queued** |
-| Timeout defects | Fold all three into the timeout-raising pass | **shipped** `a2725fd` |
-| COM host kill | Keep the hard kill, document it, add a brief wait before killing, make the kill outcome-aware | **shipped** `a2725fd` |
+| Timeout defects | Fold all three into the timeout-raising pass | **shipped** `376212e` |
+| COM host kill | Keep the hard kill, document it, add a brief wait before killing, make the kill outcome-aware | **shipped** `376212e` |
 | `top` ceiling | Leave at 100; rely on resumption | **decided, no work** |
 | Remaining gap-map rows | Clear **all** of them before the release | **queued** |
 | Work order | Infrastructure first: corpus, second PST, live tier on the VM | **in progress** |
-| `update_draft` | **(d)** make it re-entrant: record intent first, so a retry completes rather than repeats | **shipped** `1e4f5d6` |
-| Sweep timeout | **(d)** make expiry graceful **and** distinguish budget expiry from unresponsiveness at the supervisor | **shipped** `a2725fd` |
+| `update_draft` | **(d)** make it re-entrant: record intent first, so a retry completes rather than repeats | **shipped** `4a48963` |
+| Sweep timeout | **(d)** make expiry graceful **and** distinguish budget expiry from unresponsiveness at the supervisor | **shipped** `376212e` |
 | H3 (undated mail invisible to the sweep) | Check whether DASL can express "or the property is absent" first; failing that, report it; full fallback enumeration only if it proves common | **answered by measurement - NOT fixed, see section 3** |
 
 ## 1b. Decisions given 2026-08-19, after the overnight run
@@ -870,7 +870,7 @@ enumerated, 16 were wrong, 16 are fixed. The `outcome` field is on the error obj
 the call is judged, a refused move reports the folders it created); the shared opening sentence is
 `Core/Com/MutationOutcome`, keyed on `ComSessionOperations.IsRetryable`, with every site keeping its
 own remedy clause. Pinned by T1 `AtomicityClaimsTests` (33 tests), including the assertion that was
-missing when `1e4f5d6` shipped - the tool layer's `advice`, not only the `message`. The rows and
+missing when `4a48963` shipped - the tool layer's `advice`, not only the `message`. The rows and
 what each now says are in `Docs/completeness-gaps.md` section 7b; what reading could not settle is
 in `TODO.md`.
 | `HealthProbeDeadlineMs` at 5 s | **Keep** |
@@ -952,7 +952,7 @@ sharing invitations, posts), items with no delivery time, very large bodies, dee
 folder that fails to open, a store whose display name cannot be read. Several of those are shapes
 this project has FIXED BLIND in the last few days, with no test able to produce them.
 
-## 2. Timeout values - SHIPPED in `a2725fd`
+## 2. Timeout values - SHIPPED in `376212e`
 
 | Constant | Was | Now | Derivation |
 | --- | --- | --- | --- |
@@ -995,11 +995,11 @@ in context"): it is the diagnostic run precisely when Outlook is wedged. A healt
 takes minutes turns every generous budget elsewhere into an unbounded wait with no way to find out
 why.
 
-**A verification gap of mine, found and closed.** `a2725fd` shipped a type that does not exist on
+**A verification gap of mine, found and closed.** `376212e` shipped a type that does not exist on
 net48, leaving CI red on master, and my verification did not catch it because I only built the test
 project - which targets net10 alone, while CI builds `OutlookAI.Core` explicitly for both. Fixed in
-`1e4f5d6`, and my own check now builds Core for both frameworks before any commit. Worth knowing
-because it means every commit before `1e4f5d6` this session was verified against a weaker bar than
+`4a48963`, and my own check now builds Core for both frameworks before any commit. Worth knowing
+because it means every commit before `4a48963` this session was verified against a weaker bar than
 I stated at the time.
 
 **Did NOT run the sort probe against the production mailbox, though it is written and ready.**
@@ -1049,7 +1049,7 @@ converted as each row is next touched.
 1. **Overrode the corpus generator's date-fidelity refusal** with `--allow-undated`, reasoning that
    an all-recent corpus is still the sweep's worst case. **Wrong, twice over.** Undated items are
    invisible to a date-restricted sweep rather than recent, and separately the items were not in
-   swept folders at all. Both faults are fixed in `6490ba9`; the refusal message that invited the
+   swept folders at all. Both faults are fixed in `c83a325`; the refusal message that invited the
    bad inference is corrected and pinned. Cost: one wasted 12-minute build. No lasting damage.
 2. **Reverted the VM to `CP-06-PRE-CORPUS` and deleted `CP-07-CORPUS-40K`.** The first corpus had
    40,000 items in Drafts with no dates. Reverting discards them in seconds where teardown would
@@ -1229,7 +1229,7 @@ converted as each row is next touched.
 
 22. **Fixed a build break that was already on master, because CI builds the file it is in.**
     `dotnet build McpServer/OutlookAI.Core/OutlookAI.Core.csproj` fails for the **net48** target at
-    HEAD `ef18a82`: `BudgetedSessionProxy` (added the previous day) uses `DispatchProxy`, which is not
+    HEAD `caf7917`: `BudgetedSessionProxy` (added the previous day) uses `DispatchProxy`, which is not
     in net48's default reference set, and `Stopwatch.GetElapsedTime`, which is net7+. The
     `mcpserver.yml` workflow builds that csproj explicitly, so the branch is red regardless of this
     work; the test project only builds net10, which is why the suite stayed green and nothing noticed.

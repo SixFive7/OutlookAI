@@ -440,7 +440,7 @@
 
 .EXAMPLE
     pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Unindexed
-    pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Indexed d4e31fe -GreenCheckpoint CP-19C-LIVE-GREEN
+    pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Indexed e0802ca -GreenCheckpoint CP-19C-LIVE-GREEN
     pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Indexed -FilterSuffix '&FullyQualifiedName~LiveShowMeTests' -SkipHubReset
     pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -SelfTest
 #>
@@ -963,7 +963,7 @@ exit `$exit
 # The .NET exceptions every OUTLOOK.EXE of a hunting run threw, from the debugger's log: each process's last line
 # ("exceptions by code: ... 0xE0434352x<n>"), 0xE0434352 being how a .NET throw reaches a native debugger. On the
 # Outlook guests only OutlookAI's add-in runs .NET code inside Outlook, so it is the add-in's count: about two a compose
-# window with its pane, until its ribbon callback was fixed (b5c724b, runbook section 4.15). Null when the log holds no
+# window with its pane, until its ribbon callback was fixed (072e163, runbook section 4.15). Null when the log holds no
 # process's last line. Pure.
 function Get-HuntClrExceptionCount {
     param([AllowEmptyString()] [string] $LogText)

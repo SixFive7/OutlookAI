@@ -10,7 +10,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// The freshness sweep's sort-refusal telemetry, pinned where CI can reach it.
 /// <para>
 /// <c>sweep.sortRefusedFolders</c> is the counter that answers, from an ordinary run against a
-/// real profile, whether <c>Table.Sort</c> works at all - the defect fixed in <c>03a0857</c>
+/// real profile, whether <c>Table.Sort</c> works at all - the defect fixed in <c>234ccff</c>
 /// had been live for the whole life of the feature and this number is how anyone would learn
 /// it had come back. It is read by comparing against zero, which is exactly the reading a
 /// counter nobody wired up also produces.
