@@ -629,7 +629,8 @@ the indexed guest and the two live tests on a guest installed this way.
 `HKCU\Software\Policies`: the add-in writes the Cached Mode values as the user's own settings
 (`HKCU\Software\Microsoft\Office\<major>\Outlook\Cached Mode`), reads Microsoft 365 Cloud Policy and
 Group Policy only to show a value an organization sets - or one an earlier OutlookAI wrote, told apart
-by `Tuning\Applied` (Q151 (a)) - and leaves such a value alone. So the reconcile above lists nothing in
+by `Tuning\Applied` (Q151 (a)) - and leaves such a value alone (since 2026-12-31 it takes an earlier
+OutlookAI's away again once Outlook has started, question 293 (b), section 4.24). So the reconcile above lists nothing in
 `Tuning\NeedsAdministrator`, and the walk is 11 values, not 13. An existing account's own offline period
 lives in its Outlook profile, which OutlookAI did not write then; since 2026-12-28 the settings dialog does
 (`McpServer/OutlookAI.Core/AddIn/ExistingAccounts.cs`). Run on a
@@ -5239,7 +5240,6 @@ the second time built by SDK 11, offline, from 10.0.404's packs - and rung 4 ran
 read `UTC` and `vmadmin`'s password `never` on every member.
 
 
-
 **The two Outlook guests: new frozen checkpoints with SDK 11.** By
 section 4.5's "Making a new frozen checkpoint", each under a lease, and as fast as it could be done,
 because every second between the restore and the next checkpoint moves the frozen instant and the
@@ -5450,7 +5450,6 @@ and `\Processor(_Total)\% Processor Time` alike):
 | --- | --- | --- |
 | A build run waits for the load, holding nothing | `20261118-033327-156063d5f0c0`, `Invoke-TestsOnBuildVm.ps1` at `156063d` | Its first look took 30 s; at 03:34:00 it printed `queued: the host's processors were 99 % busy over the last 30 s, not under the 70 % limit`, and once a minute after that `still waiting, since 03:34:00 (n min)`. No lease, no owner file and no `runs.log` line named it; `Set-TestbedPause.ps1` listed it with what it waited for and since when. Stopped at 03:42 to make room for the run on the final commit: it left only `Source.zip` and `request.json`, and the next status dropped its waiting record as the record of a process that had ended. |
 | The pause switch holds back a waiting build run and a live run before its build | the run above, and `20261118-033611-indexed-156063d5f0c0`, `Invoke-LiveTierOnGuest.ps1 -Kind Indexed` at `156063d` | `Set-TestbedPause.ps1 -On -Reason 'stream Q proof'` at 03:35:57: the build run's next line read `still waiting, since 03:34:00 (2 min): the testbed is paused, since 2026-11-18 03:35 ('stream Q proof')`; the live run, started at 03:36:12, printed `waiting: the testbed is paused, ...` a second later and built nothing - its run directory held only `run.log` - and took no lease. `-Off` at 03:37: both went back to waiting for the load, 99 %. |
-
 
 **The proofs in the queue** - real runs of this branch once the polling cut of section 4.10 was in it,
 while other agents' runs, on runners without the gate, kept the three build VMs and two Outlook guests
@@ -6569,7 +6568,6 @@ and takes the project folder from the testbed VMs that exist (`-ProjectPath` whe
 `Testbed/host/New-TestbedClone.ps1` puts a clone in a folder of its own beside its source's, and stages
 its export in the project folder's `_exports`. Neither asks the host for its default folders.
 `Testbed/testbed.json` names the Exchange VM's disk where it is now.
-
 
 ### 4.17 Where the windows of OutlookAI's drafts open - the Outlook guests, 2026-12-21 (stream N3)
 
@@ -7709,6 +7707,63 @@ seconds and makes one of the same name again. In `20261230-114141-exchange-846dc
 its old place under its old name when the test came to that, and in one of six more rounds it had left Deleted Items a
 second later. Likely Outlook put back what the server still had; it says nothing of it. The test deletes such a folder again
 before it makes a new one.
+
+### 4.24 The settings an earlier OutlookAI locked unlock when Outlook starts - `OutlookAI-Exchange` (question 293)
+
+**Why this section exists.** OutlookAI 3.0.0.319 to 3.1.0.325 wrote its Cached Mode settings as a policy, which holds every
+account at all mail whatever the account's own settings say. The add-in takes that policy away once Outlook has started
+(`McpServer/OutlookAI.Core/AddIn/EarlierPolicyRemoval.cs`), after it has given every account the policy's values as its own. If
+it left out an account whose own setting is shorter, Outlook would take that account's older mail off the PC, where OutlookAI
+searches it. So the whole way is run once in a real Outlook with the add-in on.
+
+**The run**, one call:
+
+```
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <commit> -EarlierPolicy -Checkpoint <the newest checkpoint>
+```
+
+**The real mailbox is not open in Outlook while anything is changed, and none of its settings are there to be changed.** The
+add-in sets every account of every profile, by itself, at an Outlook start. An Outlook that opened the real mailbox at all mail
+would fetch all of it, and with AutoArchive on it could move what it fetched off the server. So:
+
+1. The run starts from the named checkpoint and goes back to it on every path, and is refused without `-Checkpoint`. The
+   checkpoint was taken with the VM's own profile: nothing is changed before the runner has restarted Windows, nor after the
+   checkpoint is back.
+2. AutoArchive and "Empty Deleted Items folders when exiting Outlook" are read first, the user's own and both kinds of
+   policy (`guest\mail-takers-1.log`). Outlook keeps both for the user and not for a profile. One that is on, or that could
+   not be read, stops the run before anything is changed. They are read again before the policy is written.
+3. The tested commit's add-in is installed over the checkpoint's, as `-WithAddIn` does on the other guests. The profile
+   `OutlookAI-Policy` is made with the test account alone, by the sign-in of section 4.21, and is the only one any Outlook opens
+   from then on. The add-in is on for that sign-in, where it finds no policy, and then turned off.
+4. The VM's own profile, `Outlook`, is deleted from the registry until the checkpoint brings it back, and `OutlookAI-Policy` is
+   copied, so that the add-in still has two profiles to go through (`guest\earlier-policy.log`). The runner then writes the five
+   policy values and their records as the earlier OutlookAI did, with the right to change them for the user.
+5. The settings name the test account alone, with `machineProfile` `ExchangeGuest` (`New-LiveTestSettings.ps1
+   -TestAccountAlone`): every write in a mailbox is refused, and the count tripwire watches the test account itself.
+
+**The test.** It gives the account three days and no shared folders as its own settings in both profiles, restarts Outlook under
+the policy with the add-in still off, and writes down what Account Settings show there and what the folders hold. It turns the add-in on
+and restarts Outlook. No policy value may be left then, and at the first one that is gone both accounts already have to say all
+mail and shared folders. After one more restart, which clears the add-in's request for one, Account Settings have to show the
+same, and five minutes later no folder may hold fewer mails. Mail that goes, goes sooner:
+set to three days, the test account had lost all twelve older mails of `T2/LiveOlderMailTests` within a minute, the restart
+included (`20261229-124522-exchange-88d46e434615`). Nothing is put back at the end, because the checkpoint is. The next run has
+to name `-Checkpoint` in any case: a restored `.ost` is older than the server.
+
+**What it cannot show.** The test account holds little mail older than three days, and only that could leave the PC: the test
+writes how many it found, and fails when there is none. It does not make older mails itself. With the test account writable and
+alone in its profile the count tripwire has nothing it can fail on, and refuses the run (`20261231-013235-exchange-cfc0f10c09f4`,
+which had changed no mail by then). Making them in a run before it, as section 4.21 does, would leave tagged mails between two
+runs, which rule 4 of AGENTS.md's mailbox rules is against. Nobody shares a mailbox with the test account, so of shared folders
+only the setting is seen. What Account Settings show under a policy is written down and not required. Past Office's grace
+(section 4.4a) the runner takes only tests marked `Writes=Nothing`, and this one is not.
+
+**The runs.**
+
+| Run | Commit | Outcome |
+|---|---|---|
+| `20261230-034631-exchange-f977b6654e79` | `f977b665`, from `CP-11-OFFICE-REARMED-2` | passed, in 13 minutes, when a button in OutlookAI Settings took the policy away instead of the start. Under the policy Outlook's Account Settings showed All and shared folders On, though the account's own settings said three days and Off. After the button and a restart they showed All and On again, and five minutes later no folder held fewer mails. Two mails were older than three days |
+| `20261231-021300-exchange-ce59a5224591` | `ce59a522`, from `CP-12-WINDOWS-UPDATED` | passed, in 15 minutes. Locked and with the add-in off, Account Settings showed All and shared folders On, though the account's own settings said three days and Off. Outlook started with the add-in on: all five values were gone, at the first of them both profiles' accounts already said All and On, and a restart was asked for. After it the request was gone, Account Settings showed All and On, and five minutes later no folder held fewer mails. The account held 59 items, two of them older than three days, and both stayed |
 
 ## 5. Which tests are in which bucket, and how to find out
 

@@ -13,13 +13,6 @@
   commit IDs cited in tracked files. Done when a scan of a fresh clone finds nothing and an installed OutlookAI still
   sees the newest release.
 
-- [ ] **Remove the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote, by a step at Outlook's start
-  (question 293 (b), decided 2026-12-31).** The removal is built and tested and nothing
-  calls it (`EarlierPolicyRemoval`, `OutlookTuningService.RemoveEarlierPolicyValues`). It first gives
-  every account in every profile the offline period All and the box "Download shared folders" as its own, or Outlook
-  would drop that mail from the PC when the policy goes, and removes nothing when one account cannot be set. That
-  Outlook goes by both was measured on the Exchange VM on 2026-12-29 (runbook section 4.4a, Q145).
-
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
   BrowserAI and RegisterAI have the same line. No copyright line, because the maintainer's name stands only in

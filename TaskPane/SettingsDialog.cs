@@ -111,6 +111,7 @@ namespace OutlookAI.TaskPane
         private readonly Label[] lblCachedModeInEffect;
         private readonly ComboBox[] cmbCachedModeChoice;
         private readonly Label[] lblCachedModeState;
+        private readonly Label lblStillLocked;
         private readonly Label lblCachedModeStatus;
         // As long as Windows keeps one up: the text of a setting takes longer to read than the five seconds it gets by itself.
         private readonly ToolTip _cachedModeTips = new ToolTip { AutoPopDelay = 32000 };
@@ -348,13 +349,18 @@ namespace OutlookAI.TaskPane
                 AddCachedModeRow(lblCachedModeName[i], lblCachedModeInEffect[i], cmbCachedModeChoice[i], lblCachedModeState[i]);
             }
 
+            // Hidden unless an earlier OutlookAI still locks a row above it.
+            lblStillLocked = NewLabel("", LabelRole.Warning, wrap: true);
+            lblStillLocked.Name = "lblStillLocked";
+            lblStillLocked.Visible = false;
+
             // Hidden until a choice could not be stored, or did not reach an account.
             lblCachedModeStatus = NewLabel("", LabelRole.Warning, wrap: true);
             lblCachedModeStatus.Name = "lblCachedModeStatus";
             lblCachedModeStatus.Visible = false;
 
             grpCaching = NewGroup("grpCaching", "Mail kept on this PC",
-                                  chkCaching, lblCachedModeIntro, tblCachedMode, BuildExistingAccountsControls(),
+                                  chkCaching, lblCachedModeIntro, tblCachedMode, lblStillLocked, BuildExistingAccountsControls(),
                                   lblCachedModeStatus);
 
             // The cap is read from the tuning service rather than typed in here: the desired
@@ -950,6 +956,7 @@ namespace OutlookAI.TaskPane
                     combo.Size = new Size(Scaled(110), combo.PreferredHeight);
                     combo.DropDownWidth = Scaled(140);
                 }
+                lblStillLocked.Margin = new Padding(0, gap, 0, 0);
                 lblCachedModeStatus.Margin = new Padding(0, gap, 0, 0);
 
                 lblUpdateError.Margin = new Padding(0, gap, 0, 0);
@@ -1299,7 +1306,7 @@ namespace OutlookAI.TaskPane
         /// One row per setting: what Outlook uses, the value OutlookAI sets selected in its list, and
         /// the state. A list is live only where OutlookAI manages the value and no policy sets it: a
         /// value the organization - or an earlier OutlookAI - set as policy is shown, never changed
-        /// here. Under the rows, the accounts that exist already.
+        /// here. Under the rows, why an earlier OutlookAI still locks one, and the accounts that exist already.
         /// </summary>
         private void RefreshCachedModeGrid(TuningSnapshot snap)
         {
@@ -1334,6 +1341,8 @@ namespace OutlookAI.TaskPane
                 lblCachedModeState[i].Text = state.State;
             }
 
+            lblStillLocked.Text = OutlookTuningService.WhyStillLocked(states);
+            lblStillLocked.Visible = lblStillLocked.Text.Length > 0;
             ShowExistingAccounts(periodSource);
         }
 

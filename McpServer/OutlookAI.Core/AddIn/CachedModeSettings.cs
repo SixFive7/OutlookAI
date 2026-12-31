@@ -27,12 +27,10 @@ namespace OutlookAI.Core.AddIn
     /// A value under either policy key is shown as "Set by your organization" and left alone - except
     /// a Group Policy value an earlier OutlookAI wrote, recognised by the same number in
     /// <c>Tuning\Applied\caching.policy.&lt;name&gt;</c>, which is shown as "Set by an earlier
-    /// OutlookAI" and also left alone (Q151 (a): those values stay until the maintainer asks for them
-    /// to go; <see cref="EarlierPolicyRemoval"/> is the way they go, and nothing runs it yet). The
-    /// number cannot prove who wrote it: an organization's policy holding the very number the earlier
-    /// OutlookAI applied reads the same, and on a machine where any process of the user can write the
-    /// policy key - the maintainer's own, measured 2026-10-11 - "under Policies" does not prove an
-    /// administrator either.
+    /// OutlookAI" until <see cref="EarlierPolicyRemoval"/> takes it away at Outlook's start. The number
+    /// cannot prove who wrote it: an organization's policy holding the very number the earlier OutlookAI
+    /// applied reads the same, and on a machine where any process of the user can write the policy key -
+    /// the maintainer's own, measured 2026-10-11 - "under Policies" does not prove an administrator either.
     /// </para>
     ///
     /// <para>
@@ -121,10 +119,6 @@ namespace OutlookAI.Core.AddIn
         public const string ExistingAccountPeriodSetByOrganization =
             "Your organization sets how much mail Outlook keeps offline, for every account, so Outlook's "
             + "Account Settings shows that setting greyed out.";
-
-        public const string ExistingAccountPeriodSetByEarlierOutlookAI =
-            "An earlier OutlookAI set how much mail Outlook keeps offline as a policy, for every account, "
-            + "so Outlook's Account Settings shows that setting greyed out. OutlookAI leaves it in place.";
 
         // ===== The eleven offline periods (Q143) live in OfflinePeriods.cs beside this file. =====
 
@@ -411,7 +405,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// What the window says under the settings about the accounts that exist: what each is set to, or that a policy decides it.
-        /// Outlook's own way to set them when they could not be read (null), and nothing when there is none.
+        /// Outlook's own way to set them when they could not be read (null), and nothing when there is none, or while an earlier
+        /// OutlookAI's policy decides it, which the window says above (<see cref="EarlierPolicyRemoval.WhyStillLocked"/>).
         /// </summary>
         public static string ExistingAccountAdvice(CachedModeSource periodSource, IReadOnlyList<ExistingAccount>? accounts)
         {
@@ -421,7 +416,7 @@ namespace OutlookAI.Core.AddIn
                 case CachedModeSource.GroupPolicy:
                     return ExistingAccountPeriodSetByOrganization;
                 case CachedModeSource.EarlierOutlookAI:
-                    return ExistingAccountPeriodSetByEarlierOutlookAI;
+                    return string.Empty;
                 default:
                     return accounts == null ? ExistingAccountPeriodSteps
                         : accounts.Count == 0 ? string.Empty

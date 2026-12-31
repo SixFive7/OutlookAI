@@ -70,42 +70,22 @@ public sealed class LiveAccountCachedModeTests
 
     private void SetAndRestart(IProfileSectionRegistry profile, OfflinePeriod period, bool box, string others)
     {
-        string wanted = period.Label + ", shared folders " + (box ? "On" : "Off");
+        string wanted = LiveAccountSettings.Describe(period, box);
         AccountCachedModeResult written = AccountCachedMode.Write(profile, Account, period, box);
         Assert.True(written.Outcome == AccountCachedModeOutcome.Written, written.Outcome + ": " + written.Message);
         _output.WriteLine("written while Outlook runs: " + wanted);
 
         _fixture.ReleaseService();
         Assert.True(LiveOutlookRestart.Restart(_fixture.Settings, Scenario, _output.WriteLine) != null, "somebody is at the keyboard");
-        Assert.Equal(wanted, Describe(Read(profile)));
+        AccountCaching now = Read(profile);
+        Assert.Equal(wanted, LiveAccountSettings.Describe(now.Period, now.SharedFolders));
         Assert.Equal(others, LiveAccountSettings.OfTheOthers(profile, Account));
 
-        Assert.Equal(wanted, WhatOutlookShows());
+        Assert.Equal(wanted, LiveAccountSettings.WhatOutlookShows(Account, _output.WriteLine));
         LiveOutlookRestart.WaitUntilNobodyIsAtTheKeyboard();
         _output.WriteLine("after the restart, in the profile and in Outlook's own Account Settings: " + wanted);
     }
 
     private AccountCaching Read(IProfileSectionRegistry profile) => AccountCachedMode.Read(profile.ReadSections(), Account)
         ?? throw new InvalidOperationException("the profile holds no section of the test account's, or more than one");
-
-    private static string Describe(AccountCaching account) => account.Period?.Label + ", shared folders " + (account.SharedFolders == true ? "On" : "Off");
-
-    /// <summary>What Outlook's own dialogs say of the test account; the script opens them, reads, and cancels.</summary>
-    private string WhatOutlookShows()
-    {
-        // The guest's scripts stand beside the source the runner puts there.
-        string script = Path.GetFullPath(Path.Combine(RepoPaths.RepoRoot(), "..", "Measure-OfflineWindow.ps1"));
-        Assert.True(File.Exists(script), "the guest has no " + script);
-        string command = $"& '{script.Replace("'", "''", StringComparison.Ordinal)}' -Step Read -Hub '{Account.Replace("'", "''", StringComparison.Ordinal)}'";
-        if (HiddenWindowsPowerShell.Run(command, TimeSpan.FromMinutes(4)) is not (string output, string errors))
-        {
-            throw new InvalidOperationException("Measure-OfflineWindow.ps1 did not end within 4 minutes");
-        }
-
-        // All of it, because a dialog that could not be read is told there: what it held, and its picture in base64.
-        _output.WriteLine(output + errors);
-        string Between(string start) => output.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.StartsWith(start, StringComparison.Ordinal))?
-            .TrimEnd('\'').Split('\'').Last() ?? "not read, see the output";
-        return Between("READ: slider position") + ", shared folders " + Between("READ: 'Download shared folders' is ");
-    }
 }

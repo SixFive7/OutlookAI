@@ -188,6 +188,11 @@ namespace OutlookAI
             try { OutlookTuningService.ReconcileOnStartup(); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Tuning reconcile: " + ex.Message); }
 
+            // What an earlier OutlookAI locked by policy unlocks by itself (question 293 (b), 2026-12-31). Off the UI thread, because
+            // it reads every account of every profile first; registry alone, like the reconcile above, and after it, because a
+            // reconcile at the start takes away the sign that Outlook has to restart.
+            System.Threading.Tasks.Task.Run(() => OutlookTuningService.UnlockEarlierPolicy());
+
             // Keep the mail server registered in the AI apps on this PC as OutlookAI Settings say, at
             // every Outlook start - the maintainer's "re-done if need be on every install, update and
             // launch" (Q250, Q252, 2026-12-15). Off the UI thread, unlike the tuning reconcile above:
