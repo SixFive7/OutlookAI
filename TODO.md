@@ -1,9 +1,5 @@
 # TODO
 
-- [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
-  writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
-  RegisterAI 1.0.1 registers for the user alone.
-
 - [ ] **Take the personal data out of the public history, at a quiet point and on the maintainer's word (Q183 to Q196;
   `QUESTIONS.md` has the decisions, AGENTS.md the conditions).** Rehearsed three times, last on 2026-11-18, with
   nothing found afterwards and no commit lost; the rules and the script are in `.work/history-rewrite/` of his
@@ -17,25 +13,29 @@
   commit IDs cited in tracked files. Done when a scan of a fresh clone finds nothing and an installed OutlookAI still
   sees the newest release.
 
-- [ ] **Watch for Outlook hangs for a month after the next release (Q181 (d)).** The hang of 2026-11-15 was never
-  reproduced; what prevents it ships with that release (`Docs/research/outlook-start-hang-2026-11-15.md`). When
-  Outlook does not open or an agent reports `OutlookUnresponsive`, read `%LOCALAPPDATA%\OutlookAI\outlook-start.log`
-  on that PC: the step it stood in, how its wait to settle ended, and whether it hung before or after OutlookAI's
-  first call. If it comes back, put two things to the maintainer: Outlook started in a visible window, as he does it,
-  and a reproduction with a stand-in add-in on the Exchange VM. Gone after a month without a hang.
-
-- [ ] **Reset Office's grace on the Exchange VM for the last time between 2027-01-10 and 2027-01-13, and ask the
-  maintainer then for the volume key (Q220).** Its Office is not activated, and once the grace ends, about 13:37 on
-  2027-01-14, Outlook there creates no item, so every test that writes fails. The reset gives 30 days more; not
-  earlier, because the days left are lost. The steps are in the runbook, section 4.4a, "Decision 220 (a)" and "The
-  last re-arm": lease, `OSPPREARM.EXE`, checkpoint `CP-12-OFFICE-REARMED-3`, and that name in `Testbed/testbed.json`
-  and `Testbed/host/Invoke-LiveTierOnGuest.ps1`. After it no reset is left: 30 days on, by about 2027-02-12, the VM
-  needs the volume key (SPLA MAK) that he said he will supply, and that is obtained in no other way. Done when the key
-  is in, or he has decided otherwise.
-
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
   BrowserAI and RegisterAI have the same line. No copyright line, because the maintainer's name stands only in
   `LICENSE` (Q186 (a)). It touches all 727 .cs, .ps1, .iss and .vbs files, so a script makes it at the quiet point of
   the history's rewrite, right after it, when no branch is open. Done when a T1 test fails for a source file without
   the line.
+
+- [ ] **After the release: "Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
+  writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
+  RegisterAI 1.0.1 registers for the user alone.
+
+- [ ] **After the release: Watch for Outlook hangs for a month after the next release (Q181 (d)).** The hang of 2026-11-15 was never
+  reproduced; what prevents it ships with that release (`Docs/research/outlook-start-hang-2026-11-15.md`). When
+  Outlook does not open or an agent reports `OutlookUnresponsive`, read `%LOCALAPPDATA%\OutlookAI\outlook-start.log`
+  on that PC: the step it stood in, how its wait to settle ended, and whether it hung before or after OutlookAI's
+  first call. If it comes back, put two things to the maintainer: Outlook started in a visible window, as he does it,
+  and a reproduction with a stand-in add-in on the Exchange VM. Gone after a month without a hang.
+
+- [ ] **After the release: Reset Office's grace on the Exchange VM for the last time between 2027-01-10 and 2027-01-13, and ask the
+  maintainer then for the volume key (Q220).** Its Office is not activated, and once the grace ends, about 13:37 on
+  2027-01-14, Outlook there creates no item, so every test that writes fails. The reset gives 30 days more; not
+  earlier, because the days left are lost. The steps are in the runbook, section 4.4a, "Decision 220 (a)" and "The
+  last re-arm": lease, `OSPPREARM.EXE`, checkpoint `CP-13-OFFICE-REARMED-3`, and that name in `Testbed/testbed.json`
+  and `Testbed/host/Invoke-LiveTierOnGuest.ps1`. Update Windows there first, in the same visit (section 4.23). After it no reset is left: 30 days on, by about 2027-02-12, the VM
+  needs the volume key (SPLA MAK) that he said he will supply, and that is obtained in no other way. Done when the key
+  is in, or he has decided otherwise.

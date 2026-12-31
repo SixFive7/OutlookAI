@@ -62,12 +62,8 @@
     already proven in Testbed/guest/Invoke-GuestMeasure.ps1.
 
     ORDERING - THIS WILL BITE. The binding is written onto an ACCOUNT's registry subkey, so THE
-    ACCOUNT MUST ALREADY EXIST. That means after the GUI pass that adds the POP3 accounts, not
-    before. There is no free programmatic route to creating the account (New-PopAccountPrf.ps1's
-    header sets out why, three ways), so the order is forced:
-
-        New-OutlookProfile.ps1 -> Add-OutlookPstStore.ps1 -> Set-DefaultOutlookProfile.ps1
-        -> THE GUI PASS (two POP3 accounts + delivery stores) -> checkpoint -> THIS
+    ACCOUNT MUST ALREADY EXIST: Testbed/README.md section 1 step 7, once Add-IdentityAccount.ps1 has
+    bound it to its store.
 
     Run it earlier and manage_signature writes the files and finds no account to bind them to.
     This script checks for the account FIRST and refuses, rather than half-succeeding.
@@ -168,7 +164,7 @@ Write-Host ''
 
 if (-not $Execute) {
     Write-Host 'Dry run. Nothing written. Re-run with -Execute.'
-    Write-Host 'Remember the ordering: the ACCOUNT must already exist, which means after the GUI pass.'
+    Write-Host 'Remember the ordering: the ACCOUNT must already exist (Testbed/README.md section 1, step 7).'
     return
 }
 

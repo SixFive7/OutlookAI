@@ -27,7 +27,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 [Collection(LiveCollections.ComposeSurface)]
 [Trait("Category", "Live")]
-public sealed class LiveOutlookHandleGrowthTests
+public sealed partial class LiveOutlookHandleGrowthTests
 {
     /// <summary>olFolderSentMail.</summary>
     private const int SentItems = 5;

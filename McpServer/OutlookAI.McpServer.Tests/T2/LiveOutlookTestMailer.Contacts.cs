@@ -12,10 +12,10 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 public static partial class LiveOutlookTestMailer
 {
-    /// <summary>olFolderCalendar, swept in the hub alone.</summary>
+    /// <summary>olFolderCalendar, swept where a test may write contacts (<see cref="StoreWriteAllowlist.HoldsTestContacts"/>).</summary>
     internal const int CalendarFolderId = CorpusItemKinds.CalendarFolderId;
 
-    /// <summary>olFolderContacts, swept in the hub alone.</summary>
+    /// <summary>olFolderContacts, swept where a test may write contacts.</summary>
     internal const int ContactsFolderId = CorpusItemKinds.ContactsFolderId;
 
     private const int DeletedItemsFolderId = ConfirmedLeftover.DeletedItemsFolderId;
@@ -52,14 +52,26 @@ public static partial class LiveOutlookTestMailer
         string? messageClass, string? subject, Func<string?> fullName, Func<string?> company, Func<string?> notes)
     {
         yield return subject;
-        if (messageClass != null
-            && (messageClass.StartsWith("IPM.Contact", StringComparison.OrdinalIgnoreCase)
-                || messageClass.StartsWith("IPM.DistList", StringComparison.OrdinalIgnoreCase)))
+        if (IsContactOrGroup(messageClass))
         {
             yield return fullName();
             yield return company();
             yield return FirstLine(notes());
         }
+    }
+
+    private static bool IsContactOrGroup(string? messageClass)
+    {
+        return messageClass != null
+            && (messageClass.StartsWith("IPM.Contact", StringComparison.OrdinalIgnoreCase)
+                || messageClass.StartsWith("IPM.DistList", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Whether a message class is one <see cref="StoreWriteKind.Contact"/> is for: a contact, a contact group or an appointment.</summary>
+    internal static bool IsContactOrAppointment(string? messageClass)
+    {
+        return IsContactOrGroup(messageClass)
+            || (messageClass != null && messageClass.StartsWith("IPM.Appointment", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>A text up to its first line break.</summary>
@@ -193,16 +205,17 @@ public static partial class LiveOutlookTestMailer
     // ------------------------------------------------------------------ the sweep
 
     /// <summary>
-    /// The folders a sweep of one store takes: those asked for, or the default set. Contacts and the Calendar belong to
-    /// the hub alone; no test may write a contact anywhere else, so nothing is deleted there.
+    /// The folders a sweep of one store takes: those asked for, or the default set. Contacts and the Calendar only where
+    /// a test may write contacts (<see cref="StoreWriteAllowlist.HoldsTestContacts"/>); nothing is deleted in them
+    /// anywhere else.
     /// </summary>
-    internal static IReadOnlyList<int> FoldersToSweep(int[]? asked, bool isHub)
+    internal static IReadOnlyList<int> FoldersToSweep(int[]? asked, bool withContacts)
     {
-        return (asked ?? SweepFolderIds).Where(id => isHub || (id != ContactsFolderId && id != CalendarFolderId)).ToList();
+        return (asked ?? SweepFolderIds).Where(id => withContacts || (id != ContactsFolderId && id != CalendarFolderId)).ToList();
     }
 
     /// <summary>
-    /// How many contacts, contact groups and appointments of one of the hub's folders carry <paramref name="wanted"/>: in
+    /// How many contacts, contact groups and appointments of one of a store's folders carry <paramref name="wanted"/>: in
     /// Contacts and the Calendar and every folder beneath them; in Deleted Items only the contacts the count by subject
     /// misses. A folder that is there and does not read throws; it is never counted as empty.
     /// </summary>

@@ -517,6 +517,8 @@ public static class TripwireWatchSoundness
 /// in the hub, and removes only its own;</item>
 /// <item>a CONTACT outside the hub that is gone or CHANGED FAILS, and so does an APPOINTMENT that
 /// is gone; ones that arrive are noted. These say how many, never which;</item>
+/// <item>a store besides the hub that a test may write contacts in is exempt in its contacts folders
+/// and calendars, which the sweep polices there too, and in nothing else;</item>
 /// <item>the hub is exempt here: its churn is tagged, and the zero-tagged-artifact sweep
 /// plus the move/archive reconciliation already police it.</item>
 /// </list>
@@ -565,12 +567,17 @@ public static class StoreCountTripwire
     /// only from the store named with it, only once, and only when the census found the item TAGGED. A folder
     /// read only as a count gets no such exoneration: its decrease fails as before. Null or empty: none.
     /// </param>
+    /// <param name="testContactStores">
+    /// Stores besides the hub whose contacts and calendars are exempt as the hub's are, because a test may write contacts there
+    /// and the sweep takes them (<see cref="StoreWriteAllowlist.HoldsTestContacts"/>). Their mail is judged like any other store's.
+    /// </param>
     public static TripwireVerdict Evaluate(
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, FolderCensus>> before,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, FolderCensus>> after,
         string hubStoreDisplayName,
         IEnumerable<string>? lazyHierarchyStores = null,
-        IEnumerable<ConfirmedRemoval>? confirmedRemovals = null)
+        IEnumerable<ConfirmedRemoval>? confirmedRemovals = null,
+        IEnumerable<string>? testContactStores = null)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
@@ -584,6 +591,7 @@ public static class StoreCountTripwire
         // seen in BOTH censuses stays a hard failure everywhere - that is the shape mass
         // deletion actually has.
         HashSet<string> lazyStores = new(lazyHierarchyStores ?? [], StringComparer.OrdinalIgnoreCase);
+        HashSet<string> contactStores = new(testContactStores ?? [], StringComparer.OrdinalIgnoreCase);
 
         List<TripwireFailure> failures = new();
         List<string> notes = new();
@@ -594,6 +602,10 @@ public static class StoreCountTripwire
         {
             bool isHub = string.Equals(store.Key, hubStoreDisplayName, StringComparison.OrdinalIgnoreCase);
             bool lazyHierarchy = lazyStores.Contains(store.Key);
+            bool testContacts = contactStores.Contains(store.Key);
+            bool Exempt(string folderKey, FolderCensus census) =>
+                isHub || IsVolatile(folderKey) || (testContacts && census.Kind != CensusFolderKind.Mail);
+
             if (!after.TryGetValue(store.Key, out IReadOnlyDictionary<string, FolderCensus>? now))
             {
                 // A store present at the start and gone at the end is never benign.
@@ -613,7 +625,7 @@ public static class StoreCountTripwire
             {
                 if (!now.TryGetValue(folder.Key, out FolderCensus? current))
                 {
-                    if (isHub || lazyHierarchy || IsVolatile(folder.Key))
+                    if (lazyHierarchy || Exempt(folder.Key, folder.Value))
                     {
                         notes.Add("  folder not enumerated after the run: store '" + store.Key + "' folder '"
                             + Display(folder.Key) + "'.");
@@ -629,7 +641,7 @@ public static class StoreCountTripwire
                     continue;
                 }
 
-                bool exempt = isHub || IsVolatile(folder.Key);
+                bool exempt = Exempt(folder.Key, folder.Value);
                 if (folder.Value.Kind != CensusFolderKind.Mail)
                 {
                     EvaluateContactsOrCalendar(
@@ -655,7 +667,7 @@ public static class StoreCountTripwire
                     continue;
                 }
 
-                if (isHub || lazyHierarchy || IsVolatile(folder.Key))
+                if (lazyHierarchy || Exempt(folder.Key, folder.Value))
                 {
                     notes.Add("  folder newly enumerated: store '" + store.Key + "' folder '"
                         + Display(folder.Key) + "'.");

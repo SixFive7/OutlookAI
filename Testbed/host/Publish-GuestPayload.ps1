@@ -4,9 +4,9 @@
     Publishes the MCP server and the remediation tools on the HOST and zips them for the guest.
 
 .DESCRIPTION
-    THE GUEST HAS A .NET RUNTIME AND NO SDK. Nothing can be compiled there. That single fact is
-    why this script exists and why the guest's working directory holds `McpServer.zip` and
-    `Tools.zip` rather than a clone.
+    A NEW GUEST HAS NO .NET AT ALL until Testbed/README.md section 1 step 8b, and the corpus is
+    built before that. That is why this script exists and why the guest's working directory holds
+    `McpServer.zip` and `Tools.zip` rather than a clone.
 
     Two payloads, because they are used at different times by different things:
 
@@ -33,11 +33,9 @@
     x64 is not optional. Both projects set PlatformTarget x64, and the index tier reads the
     Search.CollatorDSO OLE DB provider, which has no 32-bit story in this arrangement.
 
-    WHAT THIS DOES NOT SOLVE. Tier-3 tests find the server through
-    AssemblyMetadata("McpServerExePath"), baked in at test-build time and pointing inside the
-    repository's bin tree. This script stages a DIFFERENT path. The guest cannot run `dotnet
-    test` at all today, so the question has not had to be answered - see Testbed/README.md
-    question 12.
+    NOT WHAT THE TESTS RUN. Tier-3 tests find the server through
+    AssemblyMetadata("McpServerExePath"), baked in when the guest builds the suite (step 8b): the
+    server built beside it, not this copy.
 
 .PARAMETER OutDir
     Where the two zips land. Default: .work/testbed-payload under the repository root, which is

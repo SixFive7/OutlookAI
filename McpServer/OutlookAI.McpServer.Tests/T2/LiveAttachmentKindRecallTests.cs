@@ -224,8 +224,8 @@ public sealed class LiveAttachmentKindRecallTests
                 hub, LiveOutlookTestMailer.TaggedSubject(marker, "the mail that is attached"), word + "mail", Array.Empty<string>());
             List<NamedAttachment> attachments = MixedFiles(directory, marker, word + "ics", word + "eml", word + "txt").Select(f => new NamedAttachment(f)).ToList();
             attachments.Add(new NamedAttachment(null, EmbeddedEntryId: attachedMail));
-            string id = LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments(
-                hub, LiveOutlookTestMailer.TaggedSubject(marker, "the mail with attachments"), "Its words stand in its attachments.", attachments, marker).EntryId;
+            string subject = LiveOutlookTestMailer.TaggedSubject(marker, "the mail with attachments");
+            LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments(hub, subject, "Its words stand in its attachments.", attachments, marker);
 
             IndexSearchService index = new(Client);
             string scope = _fixture.GetScope(hub).StorePrefix;
@@ -236,7 +236,9 @@ public sealed class LiveAttachmentKindRecallTests
                     IsRead = own?.IsRead, HasAttachments = own?.HasAttachments, Top = 50,
                 },
                 SeededCrawlPoll.StatementTimeoutSeconds).Hits;
-            IndexHit? Own() => Holding(marker, attachments: false, null).FirstOrDefault(h => string.Equals(h.EntryIdHex, id, StringComparison.OrdinalIgnoreCase));
+
+            // By its subject, and its attachments' entries by the address of its own: in an Exchange mailbox the id in the index is not the mail's id in Outlook.
+            IndexHit? Own() => Holding(marker, attachments: false, null).FirstOrDefault(h => h.Subject == subject);
 
             string[] kinds = { "ics", "eml", "txt", "mail" };
             Dictionary<string, (bool InItsOwn, bool InTheMails)> found = new();
@@ -249,8 +251,8 @@ public sealed class LiveAttachmentKindRecallTests
                 foreach (string kind in kinds.Where(_ => mail != null))
                 {
                     found[kind] = (
-                        Holding(word + kind, attachments: true, null).Any(h => string.Equals(h.EntryIdHex, id, StringComparison.OrdinalIgnoreCase)),
-                        Holding(word + kind, attachments: false, mail).Any(h => string.Equals(h.EntryIdHex, id, StringComparison.OrdinalIgnoreCase)));
+                        Holding(word + kind, attachments: true, null).Any(h => string.Equals(h.ParentItemUrl, mail!.ItemUrl, StringComparison.OrdinalIgnoreCase)),
+                        Holding(word + kind, attachments: false, mail).Any(h => string.Equals(h.ItemUrl, mail!.ItemUrl, StringComparison.OrdinalIgnoreCase)));
                 }
             }
             while (waited.Elapsed < TimeSpan.FromSeconds(SeededCrawlPoll.WaitSeconds) && !(found.Count > 0 && found.Values.All(f => f.InItsOwn && f.InTheMails)));

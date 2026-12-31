@@ -10,7 +10,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// a restart Outlook's own Account Settings show all mail and the box on, and no folder holds fewer mails than before.
 /// <para>
 /// <b>The real mailbox is never open in Outlook here.</b> The runner makes a second profile that holds the test account alone, and
-/// writes the policy (<c>Invoke-LiveTierOnGuest.ps1 -EarlierPolicy</c>, runbook section 4.23). The button sets every account of
+/// writes the policy (<c>Invoke-LiveTierOnGuest.ps1 -EarlierPolicy</c>, runbook section 4.24). The button sets every account of
 /// every profile, the real one in the first profile too: three numbers in this PC's registry, which no Outlook reads before they are
 /// back. They are put back on every path and compared with what stood there; when they are not the same, no Outlook is started on that
 /// profile, the run says so, and the next run there has to name -Checkpoint. Nothing in a mailbox is written.

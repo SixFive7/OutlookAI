@@ -161,7 +161,7 @@
 
 .PARAMETER TestAccountAlone
     The Exchange VM only: render the settings of the second Outlook profile that holds the test account alone
-    (Docs/live-tier-on-the-vm.md section 4.23): ExchangeGuest - every write refused - the test account the one mailbox, and
+    (Docs/live-tier-on-the-vm.md section 4.24): ExchangeGuest - every write refused - the test account the one mailbox, and
     the real one not in it, so not named. Not with -SharedMailboxName, which is the other second profile.
 
 .PARAMETER SelfTest
@@ -895,7 +895,7 @@ function New-OneAccountValues {
 function Set-TestAccountAloneNote {
     param([System.Collections.IDictionary] $Document)
     $Document.Remove('_exchangeGuest')
-    $Document['_testAccountAlone'] = 'A SECOND Outlook profile of the Exchange test VM (New-LiveTestSettings.ps1 -TestAccountAlone; Docs/live-tier-on-the-vm.md section 4.23): the test account alone. The real mailbox is not in it. machineProfile ExchangeGuest refuses every write.'
+    $Document['_testAccountAlone'] = 'A SECOND Outlook profile of the Exchange test VM (New-LiveTestSettings.ps1 -TestAccountAlone; Docs/live-tier-on-the-vm.md section 4.24): the test account alone. The real mailbox is not in it. machineProfile ExchangeGuest refuses every write.'
 }
 
 # What the second profile's file carries that the template has no field for: its note, and the nested folder.

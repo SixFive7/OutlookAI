@@ -316,12 +316,12 @@ public static class LiveArtifactSweep
     /// <summary>
     /// No store but the hub holds a tagged contact, contact group or appointment: Outlook may put the birthday of a
     /// contact in another store's calendar than the contact's own. Read-only. One that is found fails the run and is left
-    /// where it is; no test deletes outside the hub.
+    /// where it is; a store besides the hub that a test may write contacts in was swept before this.
     /// </summary>
     private static void ProveNoContactOutsideTheHub(LiveTestSettings settings, Action<string> output)
     {
         IReadOnlyList<string> refusals = JudgeContactsOutsideTheHub(
-            LiveOutlookTestMailer.ReadContactsOutsideTheHub(settings.TestHubStoreDisplayName), output);
+            LiveOutlookTestMailer.ReadContactsOutsideTheHub(settings.TestHubStoreDisplayName), LiveStoreWriteGuard.Build(settings), output);
         if (refusals.Count > 0)
         {
             throw new InvalidOperationException(string.Join(Environment.NewLine, refusals));
@@ -330,11 +330,14 @@ public static class LiveArtifactSweep
 
     /// <summary>
     /// One line a store, in the form the guest runner reads, and the refusals: a tagged item, or a store or folder that
-    /// did not read, which is not proven and never zero. Pure.
+    /// did not read, which is not proven and never zero. A store <paramref name="allowlist"/> grants contacts was swept, and
+    /// one still there is what the sweep did not take. Pure.
     /// </summary>
-    internal static IReadOnlyList<string> JudgeContactsOutsideTheHub(IReadOnlyList<ContactsElsewhere> stores, Action<string> output)
+    internal static IReadOnlyList<string> JudgeContactsOutsideTheHub(
+        IReadOnlyList<ContactsElsewhere> stores, StoreWriteAllowlist allowlist, Action<string> output)
     {
         ArgumentNullException.ThrowIfNull(stores);
+        ArgumentNullException.ThrowIfNull(allowlist);
         ArgumentNullException.ThrowIfNull(output);
         List<string> refusals = new();
         foreach (ContactsElsewhere store in stores)
@@ -345,16 +348,19 @@ public static class LiveArtifactSweep
                 continue;
             }
 
+            bool swept = allowlist.HoldsTestContacts(store.Store);
             string tagged = store.Tagged.ToString(CultureInfo.InvariantCulture);
             if (store.NotRead == null || store.Tagged > 0)
             {
-                output("sweep[" + store.Store + "]: taggedArtifacts=" + tagged + " - contacts and calendars, COUNTED, NOT SWEPT (not the hub)");
+                output("sweep[" + store.Store + "]: taggedArtifacts=" + tagged + " - contacts and calendars, "
+                    + (swept ? "after the sweep" : "COUNTED, NOT SWEPT (not the hub)"));
             }
 
             if (store.Tagged > 0)
             {
                 refusals.Add(ContactOutsideTheHub + ": " + tagged + " in '" + store.Store + "', left where it is. A test's contact, or the "
-                    + "birthday Outlook made of it, is in a mailbox no test may write to. Take it out by hand before running again.");
+                    + "birthday Outlook made of it, is " + (swept ? "still there after the sweep" : "in a mailbox no test may write to")
+                    + ". Take it out by hand before running again.");
             }
 
             if (store.NotRead != null)

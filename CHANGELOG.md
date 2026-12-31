@@ -253,15 +253,18 @@ published under the MIT License and stay under it.
   the size. The pictures of your own signature and 1x1 tracking pictures stay out. A picture on the
   web that Outlook did not download goes by name, and none is fetched for Claude: in a reply or a
   forward Outlook itself puts a white picture in its place, with "Image removed by sender", and
-  reading such a draft asked nothing of the web (counted on a test guest, 2026-12-29). Each picture is
-  drawn anew on your PC first, in memory and at most 1,568 pixels wide or high, so what you cropped
-  away, where a photo was taken and with which camera never leave it. The pane says what goes along -
-  "3 pictures and offerte.pdf go to Claude" - and names what went by name only, with the reason.
-  OutlookAI sets no limit of its own, but Claude Code leaves out what goes over 24 MiB of base64,
-  about 18 MB of pictures and PDFs, without a word (measured on 2.1.358), so the largest stay out
-  and are named. An attachment you add or take out while Claude works counts as a change, like typed
-  words. "Give Claude the pictures and attachments of your draft" on the Claude Code tab of OutlookAI
-  Settings turns it off; README says what leaves your PC and to whom.
+  reading such a draft asked nothing of the web (counted on a test guest, 2026-12-29). Where Outlook is
+  set to show web pictures and cannot get one, because it is gone or the PC is offline, Word draws a
+  frame with a red cross and "The linked image cannot be displayed" in its place. Claude gets that by
+  name too, as it does a picture that the quoted mail has lost (Office LTSC 2021 and 2024, 2026-12-30).
+  Each picture is drawn anew on your PC first, in memory and at most 1,568 pixels wide or high, so
+  what you cropped away, where a photo was taken and with which camera never leave it. The pane says
+  what goes along - "3 pictures and offerte.pdf go to Claude" - and names what went by name only,
+  with the reason. OutlookAI sets no limit of its own, but Claude Code leaves out what goes over 24
+  MiB of base64, about 18 MB of pictures and PDFs, without a word (measured on 2.1.358), so the
+  largest stay out and are named. An attachment you add or take out while Claude works counts as a
+  change, like typed words. "Give Claude the pictures and attachments of your draft" on the Claude
+  Code tab of OutlookAI Settings turns it off; README says what leaves your PC and to whom.
 
 - ✨ **You can go on typing in a draft while Claude works on it.**
   The maintainer's answer to question 264, 2026-12-28: "once the ai returns, can we give it the new
@@ -739,7 +742,7 @@ published under the MIT License and stay under it.
   alone. The button sets the accounts of both profiles, so every setting is put back at the end, and
   the first profile's are compared with what they were. The run refuses to go on when AutoArchive or
   emptying Deleted Items on exit is on, and it starts from a named checkpoint and goes back to it.
-  `T2/LiveEarlierPolicyRemovalTests`, `Docs/live-tier-on-the-vm.md` section 4.23.
+  `T2/LiveEarlierPolicyRemovalTests`, `Docs/live-tier-on-the-vm.md` section 4.24.
 
 - ✅ **Every live test that changes mail in Outlook itself first asks whether it may write there.**
   The live tests write in the test mailbox alone, and one check in code refuses every other mailbox.
@@ -909,7 +912,12 @@ published under the MIT License and stay under it.
   closed, because Windows allows a program 10,000 window objects of each kind. A draft with the pane
   leaves about 2.2 of the one kind and 0.3 of the other; without the add-in Outlook gives them all
   back. At that rate one run of Outlook reaches the limit after some 4,400 drafts, so that stays as it
-  is too. Runbook section 4.18 has the numbers, the runs and what else could be done.
+  is too. Memory was measured on 2026-12-30, because Windows had reported Outlook's in six live runs
+  that put Office objects and charts into drafts. One Outlook took 240 changes, by `update_draft`, by
+  hand and by the pane, of a draft with text alone and of one with an Office object, a chart, pictures
+  and a text box. It levels off, the objects take no more than text alone, and a minute after the last
+  change Outlook held 176 MB against 198 before the first. Runbook section 4.18 has the numbers, the
+  runs and what else could be done.
 
 - ✅ **A live measurement shows where Outlook opens the windows of OutlookAI's drafts.**
   `T2/LiveWindowPlaceMeasurementTests` drives a mail server over stdio through the calls an agent
@@ -5373,6 +5381,50 @@ published under the MIT License and stay under it.
   the same fault; it has no time limit at all since Q257 (2026-12-21). These ages are measured now
   with a clock that only moves forward. How long ago Outlook started is still read from Windows'
   clock.
+
+- ✅ **Windows no longer restarts the Exchange test machine in the middle of a test run.**
+  It is the one test machine with internet. On 2026-12-30 Windows installed its monthly update there under a whole
+  live run and restarted the machine 42 minutes into the tests, so the run gave no result. The policy set for this,
+  `NoAutoRebootWithLoggedOnUsers`, does not hold on Windows 11: the restart came 14 minutes after Windows' active
+  hours had ended. The runner now pauses Windows' own updates first of all, by Windows' own pause, for 35 days from
+  every run, and stops when Windows does not say that it is paused. In 91 minutes under it, with updates waiting, the
+  machine got Defender's and the Store's updates, none of Windows' own and no restart; the same time without the pause
+  was not measured to the end. The summary's `updates` line says from the machine's event log whether anything of
+  Windows' own was installed during the run or restarted it, and when the next update is due. Updates go in in one
+  moment, on purpose: `-UpdateWindows` installs all that Windows would install by itself, with a restart after each
+  round until nothing is left, pauses again, and lets the same run show that Outlook, both accounts, the search index
+  and Office's licence are as they were before its checkpoint is taken. That was done on 2026-12-30: the checkpoint is
+  `CP-12-WINDOWS-UPDATED`. Windows stays at 25H2 there, by its documented policy, because it offered 26H2 as an
+  automatic update and everything measured on this machine was measured on 25H2; security updates keep coming (runbook
+  section 4.23).
+
+- ✅ **On the Exchange test machine the tests search a mailbox that Outlook keeps whole.**
+  Since a search refuses a mailbox of which Outlook keeps only part on the PC, about twenty tests failed there: the
+  test account's "Download email for the past" is one year. That setting may be changed there only when it is undone
+  afterwards. So the runner sets it to All while Outlook is closed, for the length of a run, checks that every other
+  account's setting is as it was, and puts the one year back on every way out of the run, or restores the checkpoint
+  when that fails. No later run and no checkpoint finds it changed. The summary's `period` line says what was done.
+  And a run that is cut off keeps what its tests had written until then: the runner fetches it before the machine is
+  put to rest. Of the six tests that were still red in the whole run after that, on 2026-12-30, four had met a search
+  that was held back once, because mail a test had just deleted here was still on the mail server; the tests send such
+  a call again now, as its answer says. A fifth wants a mail server that this machine does not have, and reads what can
+  be read without one. The sixth is a move that Outlook refused once with an error of its own, `0x80040119`, and did not
+  refuse in 120 tries after that: the test now says where the mail is when it happens again.
+
+- ✅ **A test machine can be built from nothing by the steps in the testbed's own documents.**
+  On 2026-12-30 an agent that knew none of it followed them, from an empty disk to a guest with a
+  20,000-mail store on which `LiveDraftTests` passes, 6 of 6. It took 1 h 51 min, and where the
+  documents fell short they are put right: how Office gets onto a guest without internet (its
+  install files come in on a disc image; those of the guests' own Office LTSC 2024 were missing, so
+  this guest got LTSC 2021; they are staged now, and install from their disc in 4 min), that a new
+  guest runs no script file until told to, which profile has to be the default when the identity
+  account is added, where the VSTO runtime is, and the size of the machine. Steps that no longer
+  exist are gone: accounts made by hand in Outlook's windows, another mail server's check, a network
+  for the install. New is how to build a machine under a name of its own beside the ones in use.
+  `Set-OfficeFirstRunSuppressed.ps1` now also turns AutoArchive off by Office's own policy: the
+  runbook asked for that and no step did it, and mail that Outlook archives by itself reads as lost
+  to the count that guards every live run. The guests in use carry no such setting and rest on
+  Outlook's own default, which is off.
 
 - ✅ **A run on the build VM keeps its verdict when a finished test still holds its log.**
   The script on the build VM read each step's log with `ReadAllText`, which refuses a file that a

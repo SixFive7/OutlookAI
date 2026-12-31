@@ -309,6 +309,23 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-31 - questions 290 to 293: what waits until after the release, contacts in the second made-up mailbox, a second look, and the old locks
+
+His answer, in his words: *"293b 290b 291* 292*"*.
+
+- **290 (b): the to-do items that cannot be finished before the release stay in `TODO.md`, marked "After the release".** They are the watch for Outlook
+  hangs, Office's last reset and the volume key on the Exchange machine, and "Add to a specific project". So before the release that file is empty but
+  for those three. Not chosen: a page of their own, which was advised, or deleting them.
+- **291 (a): on the two offline Outlook guests, tests may also make contacts, and one contacts folder of their own, in the second made-up mailbox.** It is
+  the one exception to the rule that tests write in the test mailbox alone (AGENTS.md, Mailbox Safety, rule 3), with the same marks, the same clean-up
+  and the same count. With it a real Outlook can show two things: a contact moved to another mailbox, and a birthday that Outlook puts in another
+  mailbox's calendar. The Exchange machine stays outside it.
+- **292 (a): one more look at his own mailboxes, reading only**, first proven on the test machines. It times each step of the check before a search, per
+  mailbox, and finds the one mail that his PC has and the server does not.
+- **293 (b): the Outlook settings that OutlookAI 3.0.0.319 to 3.1.0.325 locked unlock by themselves when Outlook starts.** This replaces the first half of
+  Q151 (a), that he sees them first. What stands of it is the order: every account first gets the same values as its own setting, and when one account
+  cannot be set, nothing is unlocked. Not chosen: a button in OutlookAI Settings, which was advised, or leaving the locks.
+
 ### 2026-12-30 - decided on the maintainer's behalf while the last parts of the release were finished
 
 None of it asked him for a choice, and each can be taken back.
@@ -322,7 +339,8 @@ None of it asked him for a choice, and each can be taken back.
 - **A slow call that is asked again gets the running call's result only when no other call came in after the first one.** Otherwise it runs anew.
   BrowserAI follows the same rule, and the text both programs share did not change.
 - **Outlook settings that an older OutlookAI locked: whatever question 293 brings, unlocking them is tried in a second Outlook profile on the Exchange
-  machine**, with the test account alone in it, so that the real mailbox there keeps its settings.
+  machine**, with the test account alone in it, so that the real mailbox there keeps its settings. That was done the same morning and it works: Outlook
+  kept all mail and all shared folders after its restart. The test account holds only two mails old enough to show a loss.
 - **"Keep shared mailboxes fully cached" stays, and so does the advice to turn it on.** On the Exchange machine Outlook lacked four folders of a shared
   mailbox that its server had, and that setting was under suspicion. Outlook then made its copy of the mailbox anew seven times, five times without the
   setting and twice with it, and every folder was there each time. A new copy also brought the four back. Why a newly made Outlook profile lacked them
@@ -331,6 +349,14 @@ None of it asked him for a choice, and each can be taken back.
   (Q185, Q190).
 - **On the test machines nothing was loosened to win time.** A live run keeps its limit of 120 minutes. A run does not wait for memory that Windows
   has promised to other programs: a build failed on that once, and ran again.
+- **The install files of Office LTSC 2024 were fetched from Microsoft once more and kept beside the other media of the test machines**, on disk E:. A
+  test machine was built from nothing by the documents alone, and that showed they were nowhere on this PC, though the documents said they were.
+- **On the Exchange machine Windows' own updates wait while a live run goes.** Windows installed one and restarted that machine in the middle of a run,
+  in spite of the setting that was thought to forbid it. The machine stays on Windows 11 25H2 by policy, its security updates go on, and they are put in
+  in one planned moment between runs, every 35 days or before a new checkpoint.
+- **The test account on the Exchange machine keeps all its mail on that machine during a live run, and one year of it after the run.** With one year, the
+  new check before a search refuses that mailbox, as it should. His permission of 2026-11-17 for that setting was for a measurement with the checkpoint
+  put back afterwards, so the setting is in no checkpoint. The real mailbox there keeps its own setting.
 
 ### 2026-12-29 - what the look at his own mailboxes showed (question 276), and what six fresh readers of the new code led to
 

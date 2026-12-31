@@ -1,4 +1,5 @@
 using OutlookAI.Core.SearchCheck;
+using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tests.T2;
 
 using Xunit;
@@ -7,8 +8,8 @@ using Xunit.Sdk;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// How the live tests ask search again (<see cref="LiveSearches"/>): while a refusal says that time helps, a few times, and then the test
-/// fails with the refusal's words - without the subject of a mail that is not the test's own. Every refusal met on the way
+/// How the live tests ask search again (<see cref="LiveSearches"/>): while a refusal says that time helps or that the same call goes
+/// through, a few times, and then the test fails with the refusal's words - without the subject of a mail that is not the test's own. Every refusal met on the way
 /// is in the output of the run.
 /// </summary>
 public sealed class LiveSearchesTests
@@ -30,6 +31,21 @@ public sealed class LiveSearchesTests
     {
         Assert.Equal("the answer", Ask(refusals: 2, () => Refusal(Changing)));
         Assert.Equal(new double[] { LiveSearches.SecondsBetween, LiveSearches.SecondsBetween }, _waited);
+    }
+
+    [Fact]
+    public void ASearchHeldBackOnce_IsSentAgainAtOnce_AndIsWritten()
+    {
+        Assert.Equal("the answer", Ask(refusals: 1, () => Refusal(HeldBackException.Say("2 mails are not here."), "notAllHereYet")));
+        Assert.Equal((2, 0d), (_asked, Assert.Single(_waited)));
+        Assert.Equal("[search] refused: notAllHereYet 1 time(s) and 0 s waited", Assert.Single(_written));
+    }
+
+    [Fact]
+    public void ASearchThatIsHeldBackEachTime_FailsAfterTheLastAsk()
+    {
+        Assert.Throws<FailException>(() => Ask(refusals: int.MaxValue, () => Refusal(HeldBackException.Say("2 mails are not here."))));
+        Assert.Equal(LiveSearches.MostAsks, _asked);
     }
 
     [Fact]
