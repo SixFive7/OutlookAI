@@ -4373,7 +4373,9 @@ published under the MIT License and stay under it.
   The server keeps that list and the lists of a shared mailbox's folders for five minutes. When you
   closed Outlook and opened it with another profile within that time, a tool still looked in the
   mailboxes of the first one and did not know those of the second. They are dropped now as soon as
-  Outlook ends, or the process that talks to it does. `T1/StoreListAfterOutlookTests` holds it.
+  Outlook ends, or the process that talks to it does. `T1/StoreListAfterOutlookTests` holds it. One of
+  its tests was red once on 2026-12-31 because the busy test machine took longer than the second a
+  call waits for a list that another one reads; it now sets that wait itself.
 
 - 🐛 **A maximized Outlook window that was minimized comes back maximized.**
   When you were shown a folder or search results while Outlook was minimized, its window came back at

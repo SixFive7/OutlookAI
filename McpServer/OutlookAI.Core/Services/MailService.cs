@@ -7559,9 +7559,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// How long a caller waits for a list that another one is reading before it asks itself. A list takes 2 to 3 ms a
-        /// mailbox, so one that is not there by now stands behind other work, or Outlook does not answer.
+        /// mailbox, so one that is not there by now stands behind other work, or Outlook does not answer. T1 sets it.
         /// </summary>
-        private const int StoreListWaitMs = 1_000;
+        internal int StoreListWaitMs { get; set; } = 1_000;
 
         /// <summary>
         /// Outlook's list of mailboxes: the kept one while it is neither old nor forgotten, or Outlook is asked. The lock is not
