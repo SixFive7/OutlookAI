@@ -7755,6 +7755,7 @@ only the setting is seen. What Account Settings show under a policy is written d
 | Run | Commit | Outcome |
 |---|---|---|
 | `20261230-034631-exchange-f977b6654e79` | `f977b665`, from `CP-11-OFFICE-REARMED-2` | passed, in 13 minutes, when a button in OutlookAI Settings took the policy away instead of the start. Under the policy Outlook's Account Settings showed All and shared folders On, though the account's own settings said three days and Off. After the button and a restart they showed All and On again, and five minutes later no folder held fewer mails. Two mails were older than three days |
+| `20261231-021300-exchange-ce59a5224591` | `ce59a522`, from `CP-12-WINDOWS-UPDATED` | passed, in 15 minutes. Locked and with the add-in off, Account Settings showed All and shared folders On, though the account's own settings said three days and Off. Outlook started with the add-in on: all five values were gone, at the first of them both profiles' accounts already said All and On, and a restart was asked for. After it the request was gone, Account Settings showed All and On, and five minutes later no folder held fewer mails. The account held 59 items, two of them older than three days, and both stayed |
 
 ## 5. Which tests are in which bucket, and how to find out
 

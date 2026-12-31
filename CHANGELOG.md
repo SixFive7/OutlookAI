@@ -737,10 +737,10 @@ published under the MIT License and stay under it.
   taking the policy away alone would lose the older mail there. The test turns the add-in on and
   starts Outlook: the policy has to go, with every account of both Outlook profiles set to all mail
   and shared folders before that. After one more restart Outlook's own Account Settings have to show
-  the same, and five minutes later no folder may hold fewer mails.
+  the same, and five minutes later no folder may hold fewer mails. It passed on 2026-12-31.
   `Invoke-LiveTierOnGuest.ps1 -EarlierPolicy` prepares it. The real mailbox there is not touched: its
   Outlook profile is taken away for the run, and what is used is one with the test account alone and a
-  copy of that. No mailbox is written to, so the older mail is the little that the test account holds.
+  copy of that. No mailbox is written to, so the older mail is the little that the test account holds: two mails, and both stayed.
   The run refuses to go on when AutoArchive or emptying Deleted Items on exit is on, and it starts from
   a named checkpoint and goes back to it. `T2/LiveEarlierPolicyRemovalTests`,
   `Docs/live-tier-on-the-vm.md` section 4.24.
