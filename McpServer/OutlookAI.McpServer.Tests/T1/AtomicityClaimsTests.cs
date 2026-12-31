@@ -1341,7 +1341,7 @@ public sealed class AtomicityClaimsTests
                         return null;
                     }
 
-                    return new ComDraftCreateResult(Snapshot(), true, false, false, null, false);
+                    return new ComDraftCreateResult(Snapshot(), true, false, 0, 0, false, null, false);
 
                 case nameof(IOutlookSession.TryDiscardDraft):
                     if (DiscardRefusal != null)

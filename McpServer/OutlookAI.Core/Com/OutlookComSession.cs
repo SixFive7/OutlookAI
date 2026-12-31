@@ -3626,7 +3626,7 @@ namespace OutlookAI.Core.Com
 
                     // From here on a draft is in the mailbox: the compose saves it first, then re-opens it.
                     draftMayExist = true;
-                    (bool signatureInjected, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
+                    (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
                         ComposeReopened(ref mail, deliveryStoreId, body, signature, justDerived: false, ref capturedSavedEntryId, out DraftBefore before);
                     draft = mail!;
                     draft.Subject = subject;
@@ -3699,6 +3699,8 @@ namespace OutlookAI.Core.Com
                         info,
                         accountResolved: true,
                         signatureInjected,
+                        textBefore,
+                        textAfter,
                         moved,
                         initialFolder,
                         display,
@@ -3870,7 +3872,7 @@ namespace OutlookAI.Core.Com
 
                     // From here on a draft may be in the mailbox: the compose saves it.
                     draftMayExist = true;
-                    (bool signatureInjected, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
+                    (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
                         ComposeReopened(ref mail, null, body, signature, justDerived: true, ref capturedSavedEntryId, out DraftBefore before);
                     draft = mail!;
                     List<string> unresolved = new List<string>();
@@ -3981,6 +3983,8 @@ namespace OutlookAI.Core.Com
                         info,
                         accountResolved,
                         signatureInjected,
+                        textBefore,
+                        textAfter,
                         moved,
                         initialFolder,
                         display,
@@ -5888,7 +5892,7 @@ namespace OutlookAI.Core.Com
                     if (body != null || signatureOverride != null)
                     {
                         (bool ok, string? composeError) = ReviseHeldDocument(
-                            item!, body, toInsert, out _, signatureIsAccountDefault: false, out _,
+                            item!, body, toInsert, measureSignatureInjection: false, out _, out _, signatureIsAccountDefault: false, out _,
                             removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), justDerived: false,
                             before, mainWindow, out opened, out bool saveStarted, out objects);
                         if (!ok)
@@ -6071,17 +6075,6 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    // Before the draft gets its window: a mail in one just opened is not asked for its text (ReviseHeldDocument).
-                    int imagesDropped = 0;
-                    if (countImages)
-                    {
-                        int imagesAfter = OutlookAI.Core.Text.HtmlBodyComposer.CountInlineImages(
-                            TryGetString(() => (string?)((dynamic)fresh!).HTMLBody));
-
-                        // What was asked to go did not get lost.
-                        imagesDropped = Math.Max(0, imagesBefore - imagesAfter - objects.ShapesRemoved);
-                    }
-
                     bool displayed = false;
                     if (display)
                     {
@@ -6115,6 +6108,16 @@ namespace OutlookAI.Core.Com
 
                     // The window he had open is there all along, also when he did not want it brought forward.
                     displayed |= openWindow != IntPtr.Zero && NativeWindows.IsWindowVisible(openWindow);
+
+                    int imagesDropped = 0;
+                    if (countImages)
+                    {
+                        int imagesAfter = OutlookAI.Core.Text.HtmlBodyComposer.CountInlineImages(
+                            TryGetString(() => (string?)((dynamic)fresh!).HTMLBody));
+
+                        // What was asked to go did not get lost.
+                        imagesDropped = Math.Max(0, imagesBefore - imagesAfter - objects.ShapesRemoved);
+                    }
 
                     ComDraftInfo info = SnapshotDraft(fresh!);
                     return new ComDraftUpdateResult(
@@ -6490,7 +6493,9 @@ namespace OutlookAI.Core.Com
             object draftObject,
             ComDraftBody? body,
             ComSignatureOverride? signatureOverride,
-            out bool outlookPutOneIn,
+            bool measureSignatureInjection,
+            out long textBeforeTouch,
+            out long textAfterTouch,
             bool signatureIsAccountDefault,
             out bool accountDefaultApplied,
             bool removeSignature,
@@ -6506,7 +6511,8 @@ namespace OutlookAI.Core.Com
         {
             saveStarted = false;
             objects = DraftWriteReport.Nothing;
-            outlookPutOneIn = false;
+            textBeforeTouch = 0;
+            textAfterTouch = 0;
             accountDefaultApplied = false;
             signatureRemoved = false;
             promotedWindowless = false;
@@ -6542,9 +6548,14 @@ namespace OutlookAI.Core.Com
                 // 12), and asking for a second one after releasing the first wedged
                 // Outlook indefinitely on a headless instance. One inspector, held to the
                 // close, is the only shape this codebase has ever proven.
-                // What the draft holds now, for the look at the end whether the edit was kept. The mail is not asked for its text
-                // again until this window is closed: while a window has it open, Outlook has Word write that text out, and in a
-                // window just made and not on the screen that crashes Outlook LTSC 2021 now and then (runbook 4.15).
+                // A new draft's first inspector touch is where Outlook injects the account's default
+                // signature (ComposeReopened): the text before and after it says whether it did.
+                if (measureSignatureInjection)
+                {
+                    textBeforeTouch = CountNonWhitespaceText(TryGetString(() => (string?)draft.HTMLBody) ?? string.Empty);
+                }
+
+                // What the draft holds now, for the look at the end whether the edit was kept.
                 storedBefore = (string?)draft.Body;
 
                 try
@@ -6563,6 +6574,17 @@ namespace OutlookAI.Core.Com
                 // The window the person has the draft open in, when there is one (OpenDraftWindow). Only an update can meet
                 // one: nobody has seen a draft its creator is still writing.
                 openOnScreen = mainWindow != null || (stored != null && NativeWindows.IsWindowVisible(NativeWindows.WindowOf(inspector)));
+
+                if (measureSignatureInjection)
+                {
+                    textAfterTouch = CountNonWhitespaceText(TryGetString(() => (string?)draft.HTMLBody) ?? string.Empty);
+                }
+
+                if (signatureIsAccountDefault && textAfterTouch > textBeforeTouch)
+                {
+                    // Outlook injected a signature into this item itself: that one stands, ours is not added.
+                    signatureOverride = null;
+                }
 
                 // THE EDITOR, BY ONE OF TWO MEASURED ROUTES (Q208 B, decided 2026-11-18 on Q149 (d)'s measurement).
                 // On an ALREADY-SAVED draft - every compose since 2026-10-04 - an edit made through an inspector that
@@ -6606,14 +6628,6 @@ namespace OutlookAI.Core.Com
                 else if (error == null)
                 {
                     UnmarkedDraft.Mark(document!, draftObject);
-                }
-
-                if (error == null && stored == null)
-                {
-                    // Outlook puts the account's default signature in when a new draft first gets a window (ComposeReopened).
-                    // One that is there already stands, and ours is not added.
-                    outlookPutOneIn = ComposeDocument.ReadSignatureText(document!).Length > 0;
-                    signatureOverride = outlookPutOneIn && signatureIsAccountDefault ? null : signatureOverride;
                 }
 
                 if (error == null && stored != null)
@@ -7456,12 +7470,13 @@ namespace OutlookAI.Core.Com
         /// open an inspector on an object a creator returned (<c>T1/ComposeOnReopenedDraftTests</c>).
         /// </para>
         /// <para>
-        /// SignatureInjected says that a default signature is in the draft: one Outlook put in itself when the re-opened item
-        /// got its inspector, or the one OutlookAI inserted because Outlook did not. <paramref name="savedEntryId"/> is the
-        /// draft's id from its first save on, also when this throws.
+        /// The returned text counts are measured across the re-opened item's inspector touch, where
+        /// Outlook may inject a signature of its own; SignatureInjected is that growth, or the default
+        /// OutlookAI inserted because Outlook did not. <paramref name="savedEntryId"/> is the draft's id from its first save
+        /// on, also when this throws.
         /// </para>
         /// </summary>
-        private (bool SignatureInjected, bool OverrideApplied, string? OverrideError, bool BodyPlacedViaWordEditor, bool SurfacePromoted, ComSignatureOutcome Signature) ComposeReopened(
+        private (bool SignatureInjected, long TextBefore, long TextAfter, bool OverrideApplied, string? OverrideError, bool BodyPlacedViaWordEditor, bool SurfacePromoted, ComSignatureOutcome Signature) ComposeReopened(
             ref object? mail,
             string? storeId,
             ComDraftBody body,
@@ -7496,7 +7511,7 @@ namespace OutlookAI.Core.Com
                 // object as it stands, and never through an inspector on it.
                 before = DraftBefore.Read(mail!);
                 ComposeByHtmlSplice(created, body);
-                return (false, false, "DraftNotReopenable", false, false,
+                return (false, 0, 0, false, "DraftNotReopenable", false, false,
                     ComSignatureOutcome.From(signature, null));
             }
 
@@ -7515,7 +7530,8 @@ namespace OutlookAI.Core.Com
                 ? new ComSignatureOverride(signature.Name!, signature.FilePath)
                 : null;
             (bool placed, string? error) = ReviseHeldDocument(
-                mail!, body, toInsert, out bool outlookPutOneIn, signatureIsAccountDefault: signature.IsDefault, out bool defaultApplied,
+                mail!, body, toInsert, measureSignatureInjection: true,
+                out long textBefore, out long textAfter, signatureIsAccountDefault: signature.IsDefault, out bool defaultApplied,
                 removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), justDerived, stored: null, mainWindow: null,
                 out DraftAsOpened? _, out bool _, out DraftWriteReport _);
             if (!placed)
@@ -7528,9 +7544,9 @@ namespace OutlookAI.Core.Com
 
             // SurfacePromoted: the editor was had through the invisible promotion of an Outlook with no window on
             // screen. It used to read "placed", so every Word compose since 2026-10-04 audited as promoted.
-            bool outlookInjected = placed && outlookPutOneIn && !signature.RemoveExisting;
+            bool outlookInjected = placed && textAfter > textBefore && !signature.RemoveExisting;
             bool applied = placed && toInsert != null;
-            return (outlookInjected || defaultApplied, applied, placed ? null : error, placed, placed && promotedWindowless,
+            return (outlookInjected || defaultApplied, textBefore, textAfter, applied, placed ? null : error, placed, placed && promotedWindowless,
                 ComSignatureOutcome.From(signature, applied || (outlookInjected && signature.IsDefault) ? signature.Name : null));
         }
 
@@ -7699,6 +7715,26 @@ namespace OutlookAI.Core.Com
                 Release(store);
                 Release(parent);
             }
+        }
+
+        private static long CountNonWhitespaceText(string html)
+        {
+            if (html.Length == 0)
+            {
+                return 0;
+            }
+
+            string text = OutlookAI.Core.AddIn.HtmlToText.Convert(html);
+            long count = 0;
+            foreach (char c in text)
+            {
+                if (!char.IsWhiteSpace(c))
+                {
+                    count++;
+                }
+            }
+
+            return count;
         }
 
         /// <summary>STA-side: adds typed recipients (1 = To, 2 = Cc) and resolves them best-effort.</summary>

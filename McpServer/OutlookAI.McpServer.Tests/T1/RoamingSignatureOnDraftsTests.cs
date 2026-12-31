@@ -151,10 +151,10 @@ public sealed class RoamingSignatureOnDraftsTests : IDisposable
                 return Array.Empty<ComAttachmentInfo>();
             case nameof(IOutlookSession.TryCreateNewDraft):
                 return Decided(environment, method, args, replyOrForward: false)
-                    ? new ComDraftCreateResult(Snapshot(), true, false, false, null, false) : null;
+                    ? new ComDraftCreateResult(Snapshot(), true, false, 0, 0, false, null, false) : null;
             case nameof(IOutlookSession.TryCreateDerivedDraft):
                 return Decided(environment, method, args, replyOrForward: true)
-                    ? new ComDraftCreateResult(Snapshot(), true, false, false, null, false) : null;
+                    ? new ComDraftCreateResult(Snapshot(), true, false, 0, 0, false, null, false) : null;
             case nameof(IOutlookSession.TryUpdateDraft):
                 return Decided(environment, method, args, replyOrForward: null)
                     ? new ComDraftUpdateResult(

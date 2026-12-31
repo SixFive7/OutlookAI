@@ -283,7 +283,7 @@ namespace OutlookAI.ComHost.Host
                             new ComDraftInfo(
                                 AnsweredDraftEntryId, "InjectedStore", null, "Drafts", null, "Injected draft", null, null, null,
                                 []),
-                            accountResolved: true, signatureInjected: false, movedToDrafts: false, null, displayed: false);
+                            accountResolved: true, signatureInjected: false, 0, 0, movedToDrafts: false, null, displayed: false);
                     default:
                         return null;
                 }
