@@ -3,7 +3,8 @@ using System;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// The hidden compose window Outlook keeps for itself, made anew before Outlook makes a reply or a forward in it.
+    /// The hidden compose window Outlook keeps for itself, made anew before Outlook makes a reply or a forward in it, and after a
+    /// draft was written in it.
     /// <para>
     /// WHY (runbook section 4.15, measured on Office LTSC 2021 and LTSC 2024). Outlook opens every mail nobody sees in one hidden compose
     /// window, makes its replies and forwards there too, and takes a new window after 66 mails. When that window is drawn while
@@ -11,6 +12,11 @@ namespace OutlookAI.Core.Com
     /// keeps a list of what was drawn. The list still names the background of that mail's page when the mail is closed and the
     /// background is gone. <c>Reply()</c>, <c>ReplyAll()</c> and <c>Forward()</c> have Word draw by that list, so Outlook works
     /// in memory that is no longer its own, and crashes now and then. An update of a draft and then a reply is enough for it.
+    /// </para>
+    /// <para>
+    /// WHY AFTER A DRAFT (the same section). When Outlook ends it closes the window it keeps, and now and then does so only after
+    /// Word has shut Visual Basic. If Word's document in that window was once given to another program, as it is to this one to
+    /// write a draft, Windows then lets go of an object of Visual Basic's that is gone, and Outlook crashes as it closes.
     /// </para>
     /// <para>
     /// HOW: two empty mails are open at once, unseen, and are closed without being saved. The second one needs a window of its

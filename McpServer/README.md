@@ -1511,6 +1511,8 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
    - **Have Outlook's hidden window made anew before `Reply()`, `ReplyAll()` and `Forward()`**
      (`KeptComposeWindow.Renew`). Outlook makes the reply in it, and one that was drawn with a picture in it
      can crash Outlook there, LTSC 2021 and LTSC 2024 (runbook section 4.15). It takes 0.10 to 0.17 s.
+     **And after a draft was written in it**: Outlook can crash as it closes when the window it keeps held a
+     Word document that another program has had (the same section).
    - **Outlook does not notice an edit in an inspector that was never activated**, and keeps nothing of it
      (0 of 40). `DraftEdit.MarkChanged` has what makes it count. An inspector that was activated is saved in
      another way; `ComposeSurface.ObtainWordEditor` says which of the two a draft has.
