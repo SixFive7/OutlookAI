@@ -7449,7 +7449,38 @@ keys and after a program's edit of the text.
 `update_draft` therefore looks for a window that shows the draft and works on the mail in it (`OpenDraftWindow`). The same
 run changed a draft in its open window, in an Outlook with a main window and in one without: a text written there and saved
 through the window's own mail was in the stored draft and the window stayed (4 of 4), and one `Undo` took back a text that
-was not saved yet (4 of 4), which is what a failed update does.
+was not saved yet (4 of 4).
+
+**An update that is refused takes back its own change and no other** (2026-12-31, Office LTSC 2024, on `OutlookAI-Unindexed`).
+The whole unindexed tier had shown a window that held the text of before an earlier, saved update after the next one was
+refused, because somebody was typing. The failed change was undone until the text read as it did before the call, which it
+never does again once a key came in between, so the undoing went on into older steps. With a key every 15 ms in the text while
+a second update runs, it came on demand: 8 of 8 rounds were refused, and in 5 the window held a text of before the change,
+once that of before the earlier update too, while the message said that it showed a part of the change
+(`20261231-082647-unindexed-1814a2d30cd0`, the code of before the repair). What Word does with the keys, measured in
+`20261231-085021-unindexed-0b85b2d2faef` with code that is not kept:
+
+* Keys typed while a custom undo record is open are in the record, and those that came right after its end went with it too.
+  One `Undo` took all of that back at once in all four cases: two with keys and two without, one of them with the mail saved
+  inside the record and one with it saved after.
+* A hidden bookmark set inside the record is gone with that `Undo`, 4 of 4. That is how the step knows its own end now
+  (`OneUndoStep`).
+* `Redo` answers False once a key was typed since the `Undo`, 2 of 2, and True when nobody typed, 2 of 2. So one step too many
+  cannot be made good while somebody types.
+* With 15 ms between two keys and five calls for each step, each `Undo` took the one key that had come since the last, a
+  hundred times over (`20261231-091236-unindexed-371e6059b4bb`). With two calls for each step it keeps ahead.
+* A mark with nothing in it, at the place where a new text is written, is gone with the old text and comes back with the
+  `Undo` (`20261231-105726-indexed-b473dfded870`). So where Word gives no undo record, and the mark is the first step of
+  the change, it does not have to be there at the end.
+
+What a person types while the refused update runs is lost with it: about 45 of 130 keys at 15 ms, which is some 0.7 s of
+typing on this guest. The rest, typed before and after, stays. The message says so.
+
+With the repair all 51 updates that were refused were taken back, with the signature as it was, 32 of them with a key every
+15 ms and 19 with one every 40 ms: `20261231-092520-unindexed-c4d0c48b40e3`, `20261231-095642-indexed-931fd29b2258`,
+`20261231-114558-unindexed-14d42671217b` and `20261231-122652-indexed-14d42671217b`, two of them the whole class
+`LiveDraftAsAskedTests`. The tests of the pane and of the draft edits passed with the add-in in
+`20261231-105726-indexed-b473dfded870`. All of this on Office LTSC 2024; LTSC 2021 was not measured.
 
 **T1.** `UnmarkedQuoteTests`, `UnmarkedSignatureTests`, `UnmarkedDraftTests`, `RefusedDraftWriteTests`, `DraftAsOpenedTests`
 and `DraftReadBackTests` hold the repairs and the comparison to made-up drafts; `DraftEditTests` holds the loading of Word to
@@ -7485,6 +7516,10 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
     draft may go and its window goes with it.
   * Six updates of a draft while somebody types a letter every 40 ms in its text: each is made, or refused with the text of
     before in the window, and the signature stays below it, whole and once.
+  * Eight pairs of updates, the second of each while a letter comes every 15 ms: after a refusal the window has the text and
+    the signature of right before the call, or the refused text when the error says so, and never an older one. And a step
+    that fails without having written anything, after a change of the format alone and after a new text, with Word's undo
+    record and without: the draft is as it was each time, with no mark left behind.
   * A mail written in Outlook has Outlook's marks in it, over its sender's signature and over what he quoted: replies to
     one and forwards of one, with a signature and without, updated and given another, keep all of it.
   * A reply begun in another mail program keeps the mail it quotes, for the way Outlook's apps write one, Gmail's and Apple
@@ -7839,6 +7874,41 @@ installed, all of `LiveContactToolsTests` is green on both guests and leaves not
 Not measured: any of this on an Exchange mailbox, where no test contact has a birthday (AGENTS.md, Mailbox Safety, rule 10);
 and a move that leaves the contact in both mailboxes, which no refusal here brought about. The answer for that is held by a
 stand-in for Outlook alone (`T1/ContactWorkTests`).
+
+### 4.27 A click from another program that brought no question - the unindexed Outlook guests, 2026-12-31
+
+In `20261231-065346-unindexed-fba39b957138`, the whole live tier with the add-in on Office LTSC 2024,
+`LivePaneTests.ARequestEndsWithStop_WithAFailure_OrWithItsDraft_AndANewDraftAsksBeforeItReplacesOne` clicked "Draft new email"
+with another program in front and waited 120 s for the question on the button. The same press with Outlook in front had just
+brought it. The indexed guest passed on the same commit.
+
+**It did not come back.** Two loops on that commit, with an add-in that wrote down every message its pane's controls got
+(kept on no branch):
+
+| Run | What it did | Clicks | Lost | The question came after |
+|---|---|---|---|---|
+| `20261231-082631-unindexed-8059b5fd1baf` | the click alone, after a failed request and one after another, 0.05 or 0.5 s after the other program came to the front; 170 of them with 12 busy threads on the guest's 6 processors | 410 | 0 | 31 to 83 ms |
+| `20261231-101842-unindexed-d9916ad3dcdb` | the six tests that ran before it in the run that failed, then the test's own steps up to the click, 10 of the 60 times with the processors busy, then the test itself | 60 | 0 | 30 to 52 ms |
+
+Every click that was written out went the same way: the button gets the press, Office's answer "bring the window to the front
+and drop the click" is turned into "and keep it", Outlook gives the keyboard to the mail's text, the button takes it, and the
+pane asks. The pane did not scroll or lay itself out again in between.
+
+**What the run that failed does not tell** is what became of its click: whether the button got it, whether another window
+stood there in the moment between the test's look and its press, or whether the pane took it and did not ask. Its output holds
+only that the question was not seen. The question stands 5 s and the test looks once a second, so it did not come and go
+unseen unless the test itself stood still that long. Section 4.25's `PaneForNewWindow` is no likely cause: it stops looking at
+a window as soon as that window has its pane. The commit before it was not measured, because a loop that loses nothing has
+nothing to compare.
+
+So `ClickFromAnotherProgram` now writes down, for a click that is taken and for one that is not, what Windows told of Outlook
+after the press: which window got the mouse and the keyboard, what came to the front, and which of the add-in's controls moved
+or changed its text; and beside it what the pane says, what stands at the place of the click, and how many requests reached the
+stand-in. When it happens again, compare it with a click that was taken. In `20261231-123919-unindexed-5ae51305cde0`, counted from the
+test's look, Outlook came to the front after 181 ms, the mail's text got the keyboard after 185, the button after 187 and the
+mouse after 190, and the question stood there after 289. All of `LivePaneTests` passed in
+`20261231-115840-unindexed-8a6a886a7100`, 18 of 18, one of which did none of its work, because Outlook there opens a reply in a
+window of its own.
 
 ## 5. Which tests are in which bucket, and how to find out
 

@@ -115,8 +115,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// A draft was written and saved, and reading it back showed that it is not what was asked (question 223 (a),
-        /// 2026-12-28). Written as <c>DraftNotAsAsked:&lt;parts&gt;</c>, the parts being names such as "text, recipients"
-        /// (<c>DraftPart</c>), never mail content. The draft exists.
+        /// 2026-12-28). Written as <c>DraftNotAsAsked:&lt;parts&gt;|&lt;open&gt;|&lt;files&gt;</c> (<c>DraftReadBack.Write</c>):
+        /// the parts being names such as "text, recipients" (<c>DraftPart</c>), then whether the person has the draft open on
+        /// the screen, then the files Outlook refused; never mail content. The draft exists.
         /// </summary>
         public const string DraftNotAsAsked = "DraftNotAsAsked";
 

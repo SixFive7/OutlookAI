@@ -267,14 +267,14 @@ public sealed class DraftAsOpenedTests
             (string? error, _, _, _) = OutlookComSession.AsOneStep(
                 document, opened, signatureStays: true,
                 () => (ComposeDocument.WriteDraftText(document, "New", DraftTextLayout.LineBreaks, true).Error, false, false, DraftWriteReport.Nothing),
-                out bool takenBack);
+                save: () => null);
 
             DraftAsOpened now = DraftAsOpened.Read(document, onScreen: true);
             Assert.Equal((opened.Signature, opened.Quote), (now.Signature, now.Quote));
             if (error != null)
             {
                 Assert.Contains("the user typed", error, StringComparison.Ordinal);
-                Assert.True(takenBack);
+                Assert.EndsWith("; the draft's open window shows the text of before again, without what was typed there during the change", error, StringComparison.Ordinal);
                 Assert.Equal(before, document.Everything);
                 refused.Add(change);
             }
@@ -286,6 +286,43 @@ public sealed class DraftAsOpenedTests
 
         Assert.Contains(1, refused);
         Assert.True(refused.Count < 6, "an update nobody typed in was refused");
+    }
+
+    /// <summary>
+    /// The save is part of the step, so a draft that cannot be saved has its text back in the window; and where the change does
+    /// not go back, nothing older comes in its place and the answer says that the change stands.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUpdateThatCannotBeSaved_IsTakenBack_OrSaysThatItStandsInTheWindow(bool wordUndoes)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Oldest,|", "J. Voorbeeld|", "From: A. Sender|The question|");
+        Assert.Null(ComposeDocument.WriteDraftText(document, "Kept", DraftTextLayout.LineBreaks, true).Error);
+        string kept = document.Everything;
+        DraftAsOpened opened = DraftAsOpened.Read(document, onScreen: true);
+        if (!wordUndoes)
+        {
+            _ = document.FailReads.Add("Undo");
+        }
+
+        string asked = string.Empty;
+        (string? error, _, _, _) = OutlookComSession.AsOneStep(
+            document, opened, signatureStays: true,
+            () => (ComposeDocument.WriteDraftText(document, "Asked", DraftTextLayout.LineBreaks, true).Error, false, false, DraftWriteReport.Nothing),
+            save: () =>
+            {
+                asked = document.Everything;
+                return "NoCurrentItem";
+            });
+
+        Assert.Equal(
+            wordUndoes
+                ? "NoCurrentItem; the draft's open window shows the text of before again, without what was typed there during the change"
+                : "NoCurrentItem; the draft's open window still shows the change, or a part of it",
+            error);
+        Assert.Contains("Asked", asked, StringComparison.Ordinal);
+        Assert.Equal(wordUndoes ? kept : asked, document.Everything);
     }
 
     /// <summary>What <c>update_draft</c> does with a document, and what it then looks for in the saved draft.</summary>

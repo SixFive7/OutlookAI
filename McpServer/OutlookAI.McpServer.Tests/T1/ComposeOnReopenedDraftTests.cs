@@ -276,12 +276,9 @@ public sealed class ComposeOnReopenedDraftTests
 
         // Three closes: the direct route's, the promoted route's, and the one of a failed revision; none in his window.
         Assert.Equal(3, Count(body, ".Close("));
-        int own = body.IndexOf("if (error == null && openOnScreen)", StringComparison.Ordinal);
-        int direct = body.IndexOf("else if (error == null && route == DraftEditorRoute.Direct)", StringComparison.Ordinal);
-        Assert.True(own >= 0 && direct > own, "the person's window comes before the routes that close");
-        Assert.Matches(
-            @"DraftEdit\.MarkChanged\(inspector!\);\s+if \(error == null\)\s+\{\s+saveStarted = true;\s+error = DraftEdit\.Save\(inspector!\);",
-            body[own..direct]);
+        int direct = body.IndexOf("if (error == null && !openOnScreen && route == DraftEditorRoute.Direct)", StringComparison.Ordinal);
+        int promoted = body.IndexOf("else if (error == null && !openOnScreen)", StringComparison.Ordinal);
+        Assert.True(direct >= 0 && promoted > direct, "the routes that close are for a draft nobody has open");
         Assert.DoesNotContain(".Close(", body[..direct], StringComparison.Ordinal);
         int last = body.LastIndexOf("finally", StringComparison.Ordinal);
         Assert.Contains("if (!flushed && inspector != null && !openOnScreen)", body[last..], StringComparison.Ordinal);
@@ -291,13 +288,14 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Contains("? ComposeSurface.ReadEditorDirectly(inspector!, out string? editorError)", body, StringComparison.Ordinal);
         Assert.Contains(": ComposeSurface.ObtainWordEditor(", body, StringComparison.Ordinal);
 
-        // A refused write is taken back by the step itself, and a failure after the write by the window's own undo.
-        Assert.Contains("= openOnScreen ? AsOneStep( written, opened!, signature == null && !removeSignature, () => WriteInto(", Regex.Replace(body, @"\s+", " "), StringComparison.Ordinal);
+        // The write, the look whether the person typed meanwhile and the save are one step, which takes itself back when one of
+        // them fails (T1 DraftAsOpenedTests and OneUndoStepTests); nothing else undoes a step in his window.
+        Assert.Matches(
+            @"if \(openOnScreen\)\s+\{\s+\(error, signatureRemoved, accountDefaultApplied, objects\) = AsOneStep\(\s+written, held!, signature == null && !removeSignature,\s+"
+            + @"\(\) => WriteInto\([^;]+;\s+string\? refused = DraftEdit\.MarkChanged\(inspector!\);\s+saving = refused == null;\s+return refused \?\? DraftEdit\.Save\(inspector!\);",
+            body);
         Assert.Contains("OneUndoStep.Run(document, \"OutlookAI\", () =>", CodeOnly(MemberBody("AsOneStep")), StringComparison.Ordinal);
-        const string left = " + AsLeft(document!, wrote && openOnScreen && !takenBack ? opened : null)";
-        Assert.Contains("error" + left, body, StringComparison.Ordinal);
-        Assert.Contains("DescribeComFailure(ex)" + left, body, StringComparison.Ordinal);
-        Assert.Contains("opened == null || OpenDraftWindow.PutBack(document, opened) ? string.Empty : NotPutBack", CodeOnly(MemberBody("AsLeft")), StringComparison.Ordinal);
+        Assert.DoesNotContain(".Undo(", body, StringComparison.Ordinal);
     }
 
     /// <summary>A second object of a draft that stands open leaves the window with the old draft, which its next save puts back.</summary>
@@ -414,11 +412,12 @@ public sealed class ComposeOnReopenedDraftTests
 
         // Every save is marked before they are called: a failure above the mark is reported as "changed nothing".
         // The one in a window the person has open is held by AnUpdate_NeverClosesThePersonsWindow_AndTakesBackWhatFailed.
-        int firstMark = body.IndexOf("saveStarted = true;", direct, StringComparison.Ordinal);
-        int secondMark = body.LastIndexOf("saveStarted = true;", StringComparison.Ordinal);
+        int firstMark = body.IndexOf("saving = true;", direct, StringComparison.Ordinal);
+        int secondMark = body.LastIndexOf("saving = true;", StringComparison.Ordinal);
         Assert.True(firstMark > marked && firstMark < closeSave, "Close(olSave) must be marked as the start of the save");
         Assert.True(secondMark > closeSave && secondMark < currentItemSave, "CurrentItem.Save() must be marked as the start of the save");
-        Assert.Equal(3, Count(body, "saveStarted = true;"));
+        Assert.Equal(2, Count(body, "saving = true;"));
+        Assert.Contains("saveStarted = saving;", body[body.LastIndexOf("finally", StringComparison.Ordinal)..], StringComparison.Ordinal);
     }
 
     /// <summary>

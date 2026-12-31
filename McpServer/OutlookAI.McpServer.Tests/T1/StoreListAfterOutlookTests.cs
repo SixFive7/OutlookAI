@@ -54,6 +54,10 @@ public sealed class StoreListAfterOutlookTests
     public async Task TwoCallsOfOneMoment_AskOnce()
     {
         using Scene scene = new(waits: 1);
+
+        // Longer than the product's second: a busy machine let this test go on after more than that, and the second call had
+        // asked by itself then, as it should.
+        scene.Service.StoreListWaitMs = (int)Ample.TotalMilliseconds;
         Task first = scene.StartMove();
         Task second = Task.Run(scene.Move);
         await Task.Delay(200);

@@ -341,7 +341,7 @@ When an agent needs Outlook and it is not running, the server starts it **withou
 
 **If you type in Outlook itself while an agent makes a draft**, the keys of up to a second go into the hidden draft instead of where you were typing. OutlookAI takes them out of the draft's recipients and subject again and checks its text, so the draft is right, but what you were typing misses them. Your keys in any other program are not touched.
 
-**Every draft is read back.** After saving a draft, or a change to one, OutlookAI opens it again from your mailbox and compares it with what was asked: the text, the signature, the quoted mail, the subject, the recipients and the attachments. If something differs, your assistant gets an error that names it, and the draft is not opened as if it were finished.
+**Every draft is read back.** After saving a draft, or a change to one, OutlookAI opens it again from your mailbox and compares it with what was asked: the text, the signature, the quoted mail, the subject, the recipients and the attachments. If something differs, your assistant gets an error that names it, and the draft is not opened as if it were finished. When the text of a draft you have open differs, you may have typed that yourself during the change, so your assistant is told to ask you before it replaces the text.
 
 How the lifetime behaves:
 

@@ -108,7 +108,7 @@ public sealed class RefusedAttachmentTests : IDisposable
                     // The two out arguments: the saved draft's id, and what reading it back found.
                     args![^2] = DraftId;
                     args[^1] = ComErrorTokens.With(
-                        ComErrorTokens.DraftNotAsAsked, DraftReadBack.Write(new[] { DraftPart.Attachments }, refused));
+                        ComErrorTokens.DraftNotAsAsked, DraftReadBack.Write(new[] { DraftPart.Attachments }, new DraftExpectation { RefusedFiles = refused }));
                     return null;
                 case nameof(IOutlookSession.TryUpdateDraft):
                     return new ComDraftUpdateResult(

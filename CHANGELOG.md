@@ -1340,7 +1340,12 @@ published under the MIT License and stay under it.
   `792a0eea`, and the day before the other two, with those of `c75f5d30` and `e87b7570`. The program
   that listens heard "Working... 0 s", "Stopping..." and "Stopped. Your draft stays as you have it.",
   and no other running time. No process was left 11.1 s after Stop: the pane now first asks Claude Code to break
-  off its answer, and the silent stand-in lets the 10 seconds for that go by.
+  off its answer, and the silent stand-in lets the 10 seconds for that go by. In one whole run on
+  2026-12-31 the click with another program in front brought no question on "Draft new email", and
+  the test could not say what had become of it. In 470 more such clicks, 180 of them with the
+  processors busy, none was lost (runbook section 4.27). The test now writes down for that click
+  which window got the mouse and the keyboard, what came to the front, what the pane says and
+  whether a request was sent.
 
 - ✅ **A live run can set a signature policy before Outlook starts, and measure what Outlook inserts.**
   Outlook reads an administrator's signature policy, a default deployed in its general mail settings
@@ -4302,11 +4307,17 @@ published under the MIT License and stay under it.
   Drafts by itself: it is changed where it stands and stays there. `displayed` is true only when the
   draft is on the screen afterwards. A minimized window comes up only when the draft is to be shown.
   When a change fails, it is taken back in your window as Ctrl+Z would do it, so what you had typed
-  there since the last save is still there.
-  Before, the window was closed then too, and that text was gone. Should taking it back fail as well,
-  the error says that your window shows a part of the change and that none of it is saved. The change
-  is taken back in the same way when you typed in that window at the same moment and your signature or
-  the quoted mail no longer stands where it stood; the assistant is told to wait a moment and try again.
+  there before it is still there, saved or not. Before, the window was closed then too, and that text
+  was gone. The change is taken back in the same way when you typed in that window at the same moment
+  and your signature or the quoted mail no longer stands where it stood. What you typed while the
+  change was being made goes with it, because Outlook keeps both in one undo step; the assistant is
+  told so, and to wait a moment and try again. An earlier change is never taken back with it: each
+  change carries a hidden mark of its own, and undoing stops as soon as that is gone. Where Outlook
+  does not undo a change, it stays in your window and the error says that it is there. A change can
+  also be saved together with what you typed meanwhile, and then the text reads back differently from
+  what was asked. Making the same change again would throw away what you typed, so the assistant is
+  told that the difference may be yours, to read the draft, and to ask you before it replaces the
+  text.
 
 - 🐛 **A search finds what Outlook's own search box finds.**
   A mail you could find in Outlook could stay unfound here. A search word had to be a whole word in
@@ -4366,7 +4377,9 @@ published under the MIT License and stay under it.
   The server keeps that list and the lists of a shared mailbox's folders for five minutes. When you
   closed Outlook and opened it with another profile within that time, a tool still looked in the
   mailboxes of the first one and did not know those of the second. They are dropped now as soon as
-  Outlook ends, or the process that talks to it does. `T1/StoreListAfterOutlookTests` holds it.
+  Outlook ends, or the process that talks to it does. `T1/StoreListAfterOutlookTests` holds it. One of
+  its tests was red once on 2026-12-31 because the busy test machine took longer than the second a
+  call waits for a list that another one reads; it now sets that wait itself.
 
 - 🐛 **A maximized Outlook window that was minimized comes back maximized.**
   When you were shown a folder or search results while Outlook was minimized, its window came back at

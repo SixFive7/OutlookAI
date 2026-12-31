@@ -371,7 +371,7 @@ namespace OutlookAI.Core.AddIn
 
                 if (belowTheQuotesStart >= 0)
                 {
-                    KeepTheQuotesMark(document, bookmarks!, endAfter - belowTheQuotesStart, formatted: null);
+                    KeepTheQuotesMark(document, bookmarks!, endAfter - belowTheQuotesStart);
                 }
 
                 return endAfter > endBefore ? (true, null) : (false, "InsertFileAddedNothing");
@@ -783,9 +783,9 @@ namespace OutlookAI.Core.AddIn
                     .Where(o => going.Contains(o.Number)).Select(o => DraftWriteOptions.TokenOf(o, TextOf, ObjectTokens.ShortNoteLimit)).ToList();
                 DraftWriteReport written = DraftWriteReport.Nothing;
                 failing = boundary;
-                OneUndoStep.Outcome outcome = OneUndoStep.Run(document, UndoName, formatted =>
+                OneUndoStep.Outcome outcome = OneUndoStep.Run(document, UndoName, () =>
                     written = WriteLookedInto(
-                        document, bookmarks!, boundary, look.Objects, going, removed, text, html, layout, options, formatted));
+                        document, bookmarks!, boundary, look.Objects, going, removed, text, html, layout, options));
                 if (outcome.Error == null)
                 {
                     failing = null;
@@ -879,7 +879,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private static DraftWriteReport WriteLookedInto(
             object document, object bookmarks, DraftBoundary boundary, IReadOnlyList<DraftObject> objects, HashSet<int> going,
-            IReadOnlyList<string> removed, string? text, string? html, DraftTextLayout layout, DraftWriteOptions options, Action formatted)
+            IReadOnlyList<string> removed, string? text, string? html, DraftTextLayout layout, DraftWriteOptions options)
         {
             dynamic doc = document;
             dynamic bm = (dynamic)bookmarks;
@@ -893,7 +893,6 @@ namespace OutlookAI.Core.AddIn
                     // Marker only - the signature/quote CONTENT stays untouched.
                     marker = bm.Item(boundary.Marker);
                     ((dynamic)marker!).Delete();
-                    formatted();
                 }
                 finally
                 {
@@ -935,7 +934,6 @@ namespace OutlookAI.Core.AddIn
                 if (isTheOldTexts)
                 {
                     GiveTheWrittenTextTheNormalStyle(document, 1, staying);
-                    formatted();
                 }
             }
 
@@ -967,7 +965,7 @@ namespace OutlookAI.Core.AddIn
                 plan = DraftRewrite.Write(
                     document, 0, oldTextEnd, oldTextEnd, text!, staying, markAtEnd: hasBoundary || boundary.AboveQuote,
                     hasBoundary ? (from, to) => GiveTheWrittenTextTheNormalStyle(document, to, Array.Empty<DraftObject>()) : (Action<int, int>?)null,
-                    formatted, out unchanged);
+                    out unchanged);
                 writtenEnd = insertAt + (GetDocumentEnd(document) - documentEnd);
             }
             else if (staying.Count > 0)
@@ -1026,7 +1024,6 @@ namespace OutlookAI.Core.AddIn
                 {
                     restoreRange = doc.Range(writtenEnd, shifted);
                     restoredMark = bm.Add(boundary.Marker, restoreRange);
-                    formatted();
                 }
                 finally
                 {
@@ -1036,7 +1033,7 @@ namespace OutlookAI.Core.AddIn
             }
             else if (boundary.AboveQuote && writes)
             {
-                KeepTheQuotesMark(document, bookmarks, GetDocumentEnd(document) - belowTheDraft, formatted);
+                KeepTheQuotesMark(document, bookmarks, GetDocumentEnd(document) - belowTheDraft);
             }
 
             IReadOnlyList<DraftObject> objectsNow = staying.Count > 0
@@ -1085,7 +1082,7 @@ namespace OutlookAI.Core.AddIn
         /// bookmark's start into it, and where nothing stood above the quoted mail that is where the text went: it would be
         /// read as a part of that mail from then on, and the draft as empty.
         /// </summary>
-        private static void KeepTheQuotesMark(object document, object bookmarks, int start, Action? formatted)
+        private static void KeepTheQuotesMark(object document, object bookmarks, int start)
         {
             (int marked, int end) = BookmarkSpan(bookmarks, OriginalBookmark);
             if (marked == start)
@@ -1099,7 +1096,6 @@ namespace OutlookAI.Core.AddIn
             {
                 quote = ((dynamic)document).Range(start, end);
                 mark = ((dynamic)bookmarks).Add(OriginalBookmark, quote);
-                formatted?.Invoke();
             }
             finally
             {
