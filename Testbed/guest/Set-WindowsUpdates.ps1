@@ -22,7 +22,11 @@
       -Pause     Pauses for 35 days from now, the longest Windows allows, by the six values Settings
                  writes, and waits until Windows itself says that it is paused since that moment:
                  PausedQualityStatus and PausedFeatureStatus, which Microsoft documents. It ends by
-                 itself; every live run on the machine renews it.
+                 itself; every live run on the machine renews it. The pause leaves the Microsoft Store
+                 alone: twelve of its apps began to update by themselves on a new machine, just as Outlook
+                 was started for the first time (2026-12-31). So this also sets the policy that stops
+                 those, AutoDownload, and it stays set.
+                 https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement#allowappstoreautoupdate
       -Install   Ends the pause, holds Windows at the version it has, and installs everything Windows
                  would install by itself, through the Windows Update Agent. One round: what it installed
                  can need a restart, after which there can be more. The host restarts and calls it again
@@ -67,6 +71,7 @@ $PauseDays = 35
 $SettingsKey = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
 $StatusKey = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UpdatePolicy\Settings'
 $PolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+$StoreKey = 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore'
 $PauseStarts = @('PauseUpdatesStartTime', 'PauseFeatureUpdatesStartTime', 'PauseQualityUpdatesStartTime')
 $PauseEnds = @('PauseUpdatesExpiryTime', 'PauseFeatureUpdatesEndTime', 'PauseQualityUpdatesEndTime')
 $ActiveHours = @('SetActiveHours', 'ActiveHoursStart', 'ActiveHoursEnd')
@@ -177,6 +182,9 @@ function Write-WindowsLine {
 }
 
 if ($Pause) {
+    # The Store's apps, which the pause leaves alone. 2 is off.
+    if (-not (Test-Path -LiteralPath $StoreKey)) { [void](New-Item -Path $StoreKey -Force) }
+    Set-ItemProperty -LiteralPath $StoreKey -Name 'AutoDownload' -Value 2 -Type DWord
     $start = [DateTime]::UtcNow
     $end = $start.AddDays($PauseDays)
     foreach ($name in $PauseStarts) { Set-ItemProperty -LiteralPath $SettingsKey -Name $name -Value $start.ToString('yyyy-MM-ddTHH:mm:ssZ') -Type String }

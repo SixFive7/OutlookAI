@@ -59,7 +59,7 @@
       Verify         over COM, content-free: an Exchange account whose SmtpAddress is -Account, in a cached
                      mode that is connected (500, 600 or 700), whose delivery store is cached Exchange.
                      SIGNED-IN or NOT-SIGNED-IN, with what was seen. Reads only.
-      Choose         invoke ONE named control on the sign-in page or an Outlook setup dialog
+      Choose         invoke ONE named control on the sign-in page, an Outlook setup dialog or a question Outlook asks
                      (-ControlName): a "Next", "Use a verification code", "No, sign in to this
                      app only", "Done". Invoked through its InvokePattern - no keystroke.
     Each writes <StatusDir>\<Step>.status.txt: a STATE line (READY, DONE, NOT-FOUND, LOST-FOCUS,
@@ -634,7 +634,9 @@ if ($Step -eq 'Choose') {
     if (-not $ControlName) { Write-Status 'REFUSED' @('-Step Choose needs -ControlName'); exit 4 }
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     while ((Get-Date) -lt $deadline) {
-        foreach ($w in (Find-PageWindow 'Any')) {
+        # Outlook's own questions are ordinary dialogs, whose buttons UI Automation shows as panes it cannot press.
+        $questions = @(Get-TopWindows | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Class -eq '#32770' -and -not $_.Offscreen })
+        foreach ($w in @(Find-PageWindow 'Any') + $questions) {
             # NetUI publishes its controls only while its window is active (see the focus steps).
             Bring-ToFront $w
             foreach ($e in (Get-Descendants $w.Element)) {
@@ -674,8 +676,8 @@ if ($Step -eq 'Choose') {
                 exit 0
             }
 
-            # The NetUI fallback: the same name, through MSAA.
-            if ($w.Class -ne 'NUIDialog') { continue }
+            # The fallback for NetUI and for Outlook's questions: the same name, through MSAA.
+            if ($w.Class -notin @('NUIDialog', '#32770')) { continue }
             foreach ($n in (Get-MsaaNodes $w)) {
                 if (-not [string]::Equals($n.Name, $ControlName, [StringComparison]::OrdinalIgnoreCase)) { continue }
                 if (($n.State -band ($MsaaStateUnavailable -bor $MsaaStateInvisible)) -ne 0) { continue }
@@ -723,7 +725,9 @@ while ((Get-Date) -lt $deadline -and $null -eq $field) {
     if ($null -eq $field) { Start-Sleep -Seconds 2 }
 }
 if ($null -eq $field) {
-    Write-Status 'NOT-FOUND' @("no $Step field on any sign-in or setup window within $WaitSeconds s", (Describe-Focus).Text)
+    # Which windows stood there instead, without their titles: a title can hold an address.
+    $seen = @(Get-TopWindows | ForEach-Object { '{0}/{1}{2}' -f $_.Process, $_.Class, $(if ($_.Offscreen) { ' off screen' }) })
+    Write-Status 'NOT-FOUND' @("no $Step field on any sign-in or setup window within $WaitSeconds s", "windows: $($seen -join ', ')", (Describe-Focus).Text)
     exit 3
 }
 

@@ -3834,6 +3834,17 @@ account's identity, nothing is ever written through the online entry, and the tr
 one mailbox as two stores. `T2/LiveMailboxIdentity.cs` proves that before every baseline and refuses
 the tier otherwise.
 
+**On a new machine the online entry comes first (measured 2026-12-31).** Exchange adds it as soon as the real mailbox is
+signed in, before the test account is added, and the profile lists its stores in the order they came: the value
+`01023d00` of its section `9207f3e0a3b11019908b08002b2a56c2`, sixteen bytes a store. Both entries have one StoreID, and
+`Account.DeliveryStore` of the test account gave the first of them: type 1, not cached, though that account's own cached
+mailbox was there as well, as type 0. A restart did not change it. With the online entry last in that value, written with
+Outlook closed, the next start gave types 0, 4 and 1, as section 4.9 found them on the machine of October 2026, the test
+account delivered to its own mailbox, and Outlook left the order as it was. `guest/Set-OutlookStoreOrder.ps1` does it.
+Outlook had crashed 17 seconds into its first start with both accounts, before the order was right (`mso20win32client.dll`
+of 16.0.17932.20884, exception `0x1e5c03c5`), and in none of the three starts after that; whether the order had to do
+with it is not known.
+
 **2026-11-17, after 40 days saved.**
 
 | What | Found | Done |
@@ -7845,6 +7856,13 @@ the longest. `guest/Set-WindowsUpdates.ps1 -Pause` writes the six values Setting
 says that it is paused since that moment, in `PausedQualityStatus` and `PausedFeatureStatus`, which Microsoft documents
 ([status](https://learn.microsoft.com/en-us/windows/deployment/update/waas-configure-wufb)); it took under ten seconds.
 
+**It leaves the Microsoft Store alone, and so `-Pause` switches that off too**, since 2026-12-31, by the policy Microsoft
+documents for it ([AutoDownload](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement#allowappstoreautoupdate)).
+On a machine built that day twelve updates of the Store's apps began at once, as Outlook was started for the first time,
+and Outlook's window did not come within 90 seconds. With the policy set, the same step from the same checkpoint had none
+of them, and Outlook's window came. What Windows still fetched there in spite of the pause was the update of the version
+it already had, KB5079473 (26200.8037), 4.5 GB: it takes room on the disk and changes nothing.
+
 **What was seen of it, by the machine's event log**, both from `CP-11-OFFICE-REARMED-2`, on 2026-12-30:
 
 | | Not paused: the run that was cut off | Paused 11 s after the restore, no run |
@@ -7853,7 +7871,7 @@ says that it is paused since that moment, in `PausedQualityStatus` and `PausedFe
 | Windows' own updates | the .NET update KB5127690 began 7 s after the restore; KB5132061 after 3 minutes and again after 25 | none, though both and newer ones were waiting |
 | Restarts by Windows | one, 49 minutes after the restore | none, though the active hours had ended before it began |
 | Defender | its signatures and its platform, both from Windows' own scan | the same two |
-| The Store's apps | two | the same two |
+| The Store's apps, before the policy for them | two | the same two |
 | Windows afterwards | 26200.9974 | 26200.8037, as in the checkpoint |
 
 A search through the Windows Update Agent says the same from the other side: paused, it offered only a definition update

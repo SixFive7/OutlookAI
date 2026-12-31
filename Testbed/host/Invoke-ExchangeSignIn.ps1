@@ -39,8 +39,9 @@
         6. Verify    over COM, in session 1: an Exchange account with this address, cached.
       -Mode AddAccount -Account <address> (a SECOND mailbox in the existing profile, 2026-10-08): step 0
         asks the running Outlook for its own "Add Account..." command (ExecuteMso('AddAccount')),
-        which opens the same "Email Account Setup" dialog as its first start; then steps 1 to 6 as
-        for a new profile, with the account's own credential file.
+        which opens the same "Email Account Setup" dialog as its first start; then steps 1 to 5 as
+        for a new profile, with the account's own credential file. When Outlook then says that it has to be
+        restarted, which it did both times, step 6 is left to -Mode Preflight after that restart.
       -Mode Reauth (an existing profile whose token has lapsed - after a checkpoint restore, say): the
         same steps from 2, for whatever sign-in page Outlook has raised.
 
@@ -776,6 +777,11 @@ try {
         $c = Invoke-GuestStep "-Step Choose -ControlName 'Done' -WaitSeconds 30"
         Say "  $($c.State) $($c.Detail -join ' | ')"
         if ($c.State -ne 'DONE') { exit 1 }
+        # The page read last. A second account is in the profile then, but the running Outlook does not have it yet.
+        if ($Mode -eq 'AddAccount' -and $text -match 'You need to restart Outlook') {
+            Say 'step 6: none - Outlook has the new account only after a restart. Restart the guest, start Outlook, then -Mode Preflight checks every account'
+            exit 0
+        }
         Start-Sleep -Seconds 20
     }
 

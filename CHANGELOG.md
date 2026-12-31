@@ -731,7 +731,11 @@ published under the MIT License and stay under it.
   out: one reset is left, and after that the machine is built anew, or gets a volume key. Office comes from the disc image
   of the other test machines, without a product key. A checkpoint after a green run is also taken on a PC whose test
   machines are on another disk than E:. The first build by the list, on 31 December 2026, showed that Office's
-  first-run settings there need administrator rights.
+  first-run settings there need administrator rights, and that the Microsoft Store updates its apps while Windows' own
+  updates are paused, so the pause switches those off too. It also showed that Exchange puts the test mailbox in Outlook a
+  second time, as an online copy, before the test account is added. Outlook then took the copy for the account's own
+  mailbox, and the check before every live run refused the machine; `Testbed/guest/Set-OutlookStoreOrder.ps1` puts the
+  copy last.
 
 - ✅ **Live tests move contacts between two mailboxes, as an AI app does.**
   On the two offline test machines a test may also make contacts in the second made-up mailbox (question
