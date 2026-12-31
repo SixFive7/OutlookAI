@@ -305,23 +305,24 @@ if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScri
 # Everything this script names, in one place.
 # ---------------------------------------------------------------------------------------------
 
-# The VSTO runtime redistributable, pinned as every release has pinned it - the same file every
-# release compiles into its installer, and Tools/Publish-Release.ps1 builds through this script.
-# Microsoft-signed, version 10.0.60917.00.
-$VstoRuntimeSha256 = 'CFE1A40BBE4A50022DB2164ABDB0154984E2CECB761A23CDC81CB5754F6E0A18'
-$VstoRuntimeBytes  = 41828424
-$VstoRuntimeSource = 'https://download.microsoft.com/download/5/d/2/5d24f8f8-efbb-4b63-aa33-3785e3104713/vstor_redist.exe'
+# The pins of both install files are Testbed/media/media.json's, the one list of them; no build downloads
+# either: Testbed/host/Get-TestbedMedia.ps1 does, and this script holds what is there to its pin.
+. (Join-Path $PSScriptRoot 'TestbedMedia.ps1')
+
+# The VSTO runtime redistributable, the same file every release compiles into its installer.
+$vstoRuntimeItem   = Get-TestbedMediaItem 'vsto-runtime'
+$VstoRuntimeSha256 = $vstoRuntimeItem.sha256.ToUpperInvariant()
+$VstoRuntimeBytes  = $vstoRuntimeItem.bytes
+$VstoRuntimeSource = $vstoRuntimeItem.url
 
 # RegisterAI, the maintainer's own registrar (Q246, decided 2026-12-15: "do it the same as browserai"):
 # setup's helper, the add-in and OutlookAI Settings run it to keep the mail server registered in the AI
-# apps on the PC (Q250, Q252). Staged media like the
-# VSTO runtime - never downloaded by a build - at the version and SHA-256 its release's own SHA256SUMS
-# lists, which GitHub's asset digest and the file itself matched on 2026-12-28 (Testbed/MEDIA.md). A new
-# version is a deliberate edit of these four values from that release's SHA256SUMS.
-$RegisterAiVersion = '1.0.1'
-$RegisterAiSha256  = '4DA1960787B9F906E2FCE7F7A454AFB27B49C194BED8F66DC2368EA3093DA7D6'
-$RegisterAiBytes   = 3994624
-$RegisterAiSource  = 'https://github.com/SixFive7/RegisterAI/releases/download/v1.0.1/RegisterAI.exe'
+# apps on the PC (Q250, Q252).
+$registerAiItem    = Get-TestbedMediaItem 'registerai'
+$RegisterAiVersion = $registerAiItem.version
+$RegisterAiSha256  = $registerAiItem.sha256.ToUpperInvariant()
+$RegisterAiBytes   = $registerAiItem.bytes
+$RegisterAiSource  = $registerAiItem.url
 # Where the installer carries it: publish\RegisterAI lands at {app}\RegisterAI, where OutlookAI.Core's
 # RegisterAiTool.Under looks for it (T1 InstallerClientRegistrationTests holds the two together).
 $RegisterAiPublishFolder = 'RegisterAI'
@@ -1054,12 +1055,11 @@ function Get-RegisterAiMediaProblem {
         return @"
 NOT STAGED: $Path
 
-This is a PRECONDITION, not an artefact - nothing here produces it and nothing here downloads it.
 It is RegisterAI $RegisterAiVersion, the maintainer's own registrar, which setup, the add-in and OutlookAI
-Settings run to keep the mail server registered in the AI apps on the PC (Q246). Get it from
+Settings run to keep the mail server registered in the AI apps on the PC (Q246). No build downloads it:
+Testbed/host/Get-TestbedMedia.ps1 -Id registerai -Execute gets it from
     $RegisterAiSource
-check it against the SHA256SUMS published beside it, put it there (or pass -RegisterAiPath), and
-re-run. Testbed/MEDIA.md declares it.
+or pass -RegisterAiPath.
 "@
     }
     if ($Sha256 -ne $RegisterAiSha256 -or $Bytes -ne $RegisterAiBytes) {
@@ -1213,11 +1213,11 @@ if (-not (Test-Path -LiteralPath $VstoRuntimePath)) {
     throw @"
 NOT STAGED: $VstoRuntimePath
 
-This is a PRECONDITION, not an artefact - nothing here produces it and nothing here downloads it.
-It is the Visual Studio 2010 Tools for Office runtime redistributable, the same file every
-release compiles into its installer. Get it from
+It is the Visual Studio 2010 Tools for Office runtime redistributable, the same file every release
+compiles into its installer. No build downloads it: Testbed/host/Get-TestbedMedia.ps1 -Id vsto-runtime
+-Execute gets it from
     $VstoRuntimeSource
-put it there (or pass -VstoRuntimePath), and re-run. Testbed/MEDIA.md declares it.
+or pass -VstoRuntimePath.
 "@
 }
 $vstoHash = (Get-FileHash -LiteralPath $VstoRuntimePath -Algorithm SHA256).Hash

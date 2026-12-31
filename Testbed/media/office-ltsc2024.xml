@@ -1,0 +1,23 @@
+<!-- Office LTSC 2024 of the test machines: Testbed/MEDIA.md, "Installing Office on a guest". No product key:
+     volume Office then installs Microsoft's public KMS client key itself. No SourcePath: setup.exe reads and
+     writes the folder Office\ beside itself, on this PC when it downloads and on the disc image in a guest. -->
+<Configuration>
+  <Add OfficeClientEdition="64" Channel="PerpetualVL2024" Version="16.0.17932.20884">
+    <Product ID="ProPlus2024Volume">
+      <Language ID="en-us" />
+      <Language ID="nl-nl" />
+      <ExcludeApp ID="Lync" />
+      <ExcludeApp ID="OneDrive" />
+      <ExcludeApp ID="OutlookForWindows" />
+    </Product>
+  </Add>
+  <Property Name="SharedComputerLicensing" Value="0" />
+  <Property Name="DeviceBasedLicensing" Value="0" />
+  <Property Name="SCLCacheOverride" Value="0" />
+  <Property Name="FORCEAPPSHUTDOWN" Value="TRUE" />
+  <Property Name="AUTOACTIVATE" Value="1" />
+  <Property Name="PinIconsToTaskbar" Value="FALSE" />
+  <Updates Enabled="FALSE" />
+  <RemoveMSI />
+  <Display Level="None" AcceptEULA="TRUE" />
+</Configuration>

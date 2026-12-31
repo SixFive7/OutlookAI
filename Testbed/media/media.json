@@ -1,0 +1,104 @@
+{
+  "about": "The install files the testbed and a release are built from. Testbed/host/Get-TestbedMedia.ps1 fetches and checks them; Testbed/MEDIA.md says what each is for and where its hash was compared.",
+  "files": [
+    {
+      "id": "windows",
+      "version": "Windows 11 Pro 25H2, English International, x64",
+      "file": "Win11_25H2_EnglishInternational_x64_v2.iso",
+      "bytes": 8486862848,
+      "sha256": "66b7b4b71763ed6f9b2ce29326ed9284544da6f5283d00329921540c01aaaeea",
+      "page": "https://www.microsoft.com/en-us/software-download/windows11"
+    },
+    {
+      "id": "dotnet-sdk",
+      "version": "11.0.100",
+      "file": "dotnet-sdk-11.0.100-win-x64.exe",
+      "bytes": 236244816,
+      "sha512": "9777f9c9b8ea136a3aa5284f6bd33b0f1b3133fbc96d05d5c725683ccc101bc2fb2830c4182e199ec236c61a5e703a77b05770dcf3c881552ef77c7ada0584ff",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/dotnet-sdk-11.0.100-win-x64.exe"
+    },
+    {
+      "id": "mail-sink",
+      "version": "Inbucket 3.1.1",
+      "file": "inbucket_3.1.1_windows_amd64.zip",
+      "bytes": 11444052,
+      "sha256": "232fb49c92f88505be1feceb4be90b70ca59bb7853216dee7c8b2814c85235d0",
+      "url": "https://github.com/inbucket/inbucket/releases/download/v3.1.1/inbucket_3.1.1_windows_amd64.zip"
+    },
+    {
+      "id": "vsto-runtime",
+      "version": "10.0.60917.00",
+      "file": "vstor_redist.exe",
+      "bytes": 41828424,
+      "sha256": "cfe1a40bbe4a50022db2164abdb0154984e2cecb761a23cdc81cb5754f6e0a18",
+      "url": "https://download.microsoft.com/download/5/d/2/5d24f8f8-efbb-4b63-aa33-3785e3104713/vstor_redist.exe"
+    },
+    {
+      "id": "registerai",
+      "version": "1.0.1",
+      "file": "RegisterAI.exe",
+      "bytes": 3994624,
+      "sha256": "4da1960787b9f906e2fce7f7a454afb27b49c194bed8f66dc2368ea3093da7d6",
+      "url": "https://github.com/SixFive7/RegisterAI/releases/download/v1.0.1/RegisterAI.exe"
+    },
+    {
+      "id": "office-tool",
+      "version": "Office Deployment Tool 16.0.17830.20162",
+      "file": "officedeploymenttool_17830-20162.exe",
+      "bytes": 3733080,
+      "sha256": "a8a4de8802352348c1218298cbad68c6bc4ec5fd247e9b70eba01098e121637c",
+      "url": "https://download.microsoft.com/download/2/7/A/27AF1BE6-DD20-4CB4-B154-EBAB8A7D4A7E/officedeploymenttool_17830-20162.exe"
+    }
+  ],
+  "office": [
+    {
+      "id": "office-ltsc2024",
+      "version": "16.0.17932.20884",
+      "configuration": "Testbed/media/office-ltsc2024.xml",
+      "image": "office-ltsc2024-16.0.17932.20884.iso",
+      "label": "OFFICE2024",
+      "files": [
+        { "path": "Office/Data/16.0.17932.20884/a640_exp.cab", "bytes": 4051410, "sha256": "1562e51f08023d3b6150588f5d4dab0f684af5be228bbb9dc68d4461ec7c1519" },
+        { "path": "Office/Data/16.0.17932.20884/i640.cab", "bytes": 33702328, "sha256": "209e643a0990cb026f8fcc8699337287cb821ac1857559ba70220486bd246d13" },
+        { "path": "Office/Data/16.0.17932.20884/i640.cab.cat", "bytes": 32259, "sha256": "29a553c0069d1752d0cf7adc66f3d879df4a0489d70216b3fd063064c3c371f9" },
+        { "path": "Office/Data/16.0.17932.20884/i641033.cab", "bytes": 10943, "sha256": "b0c578d06f573ea71adf2b6cb4ff2e03bcac7f4e3088cee6094ba7ae112958aa" },
+        { "path": "Office/Data/16.0.17932.20884/i641043.cab", "bytes": 10983, "sha256": "c12cfce0cae468df94a068f168d7ca4ec438a23841c8473acd16e37659a90bd3" },
+        { "path": "Office/Data/16.0.17932.20884/s640.cab", "bytes": 3793371, "sha256": "fe96918fa0018038786548935dd100a35eb4f7a2ed96aaaad8cee92b17d4a309" },
+        { "path": "Office/Data/16.0.17932.20884/s641033.cab", "bytes": 549474, "sha256": "f6c1ac798624769728ec6028c93ad586a076851cd84e64da90aa00936aa6a410" },
+        { "path": "Office/Data/16.0.17932.20884/s641043.cab", "bytes": 509702, "sha256": "84e78712920f2ad7ff31a2335d8e7b65739ed5ea031921d07dee74ea289dabe6" },
+        { "path": "Office/Data/16.0.17932.20884/sa640.cab", "bytes": 94868, "sha256": "506e6b8846f43f80238bb8b701be36b9f65935cc3b04ec9720f38975264d1bd3" },
+        { "path": "Office/Data/16.0.17932.20884/stream.x64.en-us.dat", "bytes": 330050474, "sha256": "a578d88646c96e4833eb0d6e6229afb4eab6de936d72194899330aa9bce50b81" },
+        { "path": "Office/Data/16.0.17932.20884/stream.x64.en-us.dat.cat", "bytes": 80296, "sha256": "405de336297df98e97b5b2ad6a8adf0640ffe935974f5ce6880228f95991359f" },
+        { "path": "Office/Data/16.0.17932.20884/stream.x64.nl-nl.dat", "bytes": 276027975, "sha256": "8a6327d54650556e300ce9218ef9ebca8772bb3d96c90146640a25066e070dd3" },
+        { "path": "Office/Data/16.0.17932.20884/stream.x64.nl-nl.dat.cat", "bytes": 103032, "sha256": "ada3c1133e0f954d50afbae0f690368993646ac6fee22395468c1a861aa401be" },
+        { "path": "Office/Data/16.0.17932.20884/stream.x64.x-none.arm64x.dat", "bytes": 455375265, "sha256": "4778375bc6d165524855bc2ee4cefe2b8826b0c998fb16dfb9d46933faba24c0" },
+        { "path": "Office/Data/16.0.17932.20884/stream.x64.x-none.arm64x.dat.cat", "bytes": 196637, "sha256": "d4c12764af6829c2e2e2bbea2bfca36d438de99ce74854edf6b7b27c3cd66ed5" },
+        { "path": "Office/Data/16.0.17932.20884/stream.x64.x-none.dat", "bytes": 2851254449, "sha256": "f13872cdd3bf80ee2e2ec04dd79cd23fe4e1953683d5203f3bf98d91b32afb3d" },
+        { "path": "Office/Data/16.0.17932.20884/stream.x64.x-none.dat.cat", "bytes": 689150, "sha256": "3c8740a6047bc65de488a5a7aaf516950cfd0d1d170abba88983723c824581b4" },
+        { "path": "Office/Data/v64_16.0.17932.20884.cab", "bytes": 12309, "sha256": "c428f50834364e643e501cadf78c92e50f6c9635b1c6e01a2a66f7c2fd65b9a6" }
+      ]
+    },
+    {
+      "id": "office-ltsc2021",
+      "version": "16.0.14334.21116",
+      "configuration": "Testbed/media/office-ltsc2021.xml",
+      "image": "office-ltsc2021-16.0.14334.21116.iso",
+      "label": "OFFICE2021",
+      "files": [
+        { "path": "Office/Data/16.0.14334.21116/i640.cab", "bytes": 30101775, "sha256": "fba61997516e1098b55f24a3039272851dfbb84500e8952fdd7d9aaf17d15e9d" },
+        { "path": "Office/Data/16.0.14334.21116/i640.cab.cat", "bytes": 32418, "sha256": "a638c8a00fa8124ced5781ca66f8a734faef5f17021ca24e1f2626e33a03a8f6" },
+        { "path": "Office/Data/16.0.14334.21116/i641033.cab", "bytes": 10943, "sha256": "da0d0fd99cf50cf8cde5f0abe4e4fede4b600cb38b33c163f60547da9b227ccd" },
+        { "path": "Office/Data/16.0.14334.21116/s640.cab", "bytes": 1599239, "sha256": "dfbcca10b8c39793a712770e496bfb3f3b0f893294ef0e5708801a996ba1aef9" },
+        { "path": "Office/Data/16.0.14334.21116/s641033.cab", "bytes": 484428, "sha256": "b30bf630cceadb5c9ff71124a28e0e6468299c7505fdc76ce437a62f45739711" },
+        { "path": "Office/Data/16.0.14334.21116/sa640.cab", "bytes": 94224, "sha256": "9073c1e71be9282cce1888d5809aff88ca316cc474b1a2ed2a5c31dd4dddfa68" },
+        { "path": "Office/Data/16.0.14334.21116/stream.x64.en-us.dat", "bytes": 286879856, "sha256": "7c9e85873cf425ba32a783a76a40187a9cca56194ea872b3dbf4ed140158df86" },
+        { "path": "Office/Data/16.0.14334.21116/stream.x64.en-us.dat.cat", "bytes": 98008, "sha256": "71c2e526918fcbf3787c7ce619270b624303f9e02e3e88725a4b3703b64de1b9" },
+        { "path": "Office/Data/16.0.14334.21116/stream.x64.x-none.arm64x.dat", "bytes": 352665096, "sha256": "b93870ddb935d4ce20842de4d26c42d9ce509a1aa30c6f68b7488b3a907be899" },
+        { "path": "Office/Data/16.0.14334.21116/stream.x64.x-none.arm64x.dat.cat", "bytes": 220660, "sha256": "2e67bc03d841cf2e8e3df875072e25d02e8e88a75592044f60daff6c7327e091" },
+        { "path": "Office/Data/16.0.14334.21116/stream.x64.x-none.dat", "bytes": 1621462301, "sha256": "197797e0601efcbeddd59d624663b92840cb2a0943c994e967814d150437f7ce" },
+        { "path": "Office/Data/16.0.14334.21116/stream.x64.x-none.dat.cat", "bytes": 608622, "sha256": "f02bbabe9b345591b8333a4edb934db63f6d51685bfb6117b798776b233f6fe8" },
+        { "path": "Office/Data/v64_16.0.14334.21116.cab", "bytes": 11969, "sha256": "3e292f47ef0133e6e40e7c4d3082a88ab1bd436a645dc75a2a1ab73592eecc0f" }
+      ]
+    }
+  ]
+}

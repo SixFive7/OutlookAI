@@ -707,6 +707,19 @@ published under the MIT License and stay under it.
   Beside the version stands what an AI chat needs that is open during an update; in the sidebar it
   shows when you point at the version.
 
+- ✅ **One command fetches and checks every install file the test machines are built from.**
+  Until now `Testbed/MEDIA.md` described the files, and only the mail server the tests use had a script. Three Office
+  configurations existed on one PC alone because the older ones held a product key, the hash of the Windows image was
+  recorded nowhere, and nobody could have made the Office disc image again without knowing how.
+  `Testbed/host/Get-TestbedMedia.ps1 -Execute` now fetches the .NET SDK, the mail server, the VSTO runtime, RegisterAI and
+  Office LTSC 2024 and 2021, checks length and hash against one list, `Testbed/media/media.json`, and makes the Office disc
+  images. The build and test scripts read the same list. Windows alone is still got by hand, because Microsoft's page gives
+  an address that lasts a day; the script checks what was put there. The Office configurations are in the repository and
+  hold no key: Office puts in Microsoft's public one by itself at its first start, and that is when its 30 days begin
+  (measured on a clean Windows on 2026-12-31). `MEDIA.md` is a third of what it was and says what to do when Microsoft no
+  longer offers a file. The build machine's steps now run straight from an empty disk to the state every test run starts
+  from, and `Testbed/README.md` section 6 lists all that a new PC needs beside this repository.
+
 - ✅ **Live tests move contacts between two mailboxes, as an AI app does.**
   On the two offline test machines a test may also make contacts in the second made-up mailbox (question
   291). There a contact with every field, a picture, a birthday and an anniversary goes to the other

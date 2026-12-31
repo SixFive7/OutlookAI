@@ -446,12 +446,12 @@ FodyWeavers.xsd
 v3.MD
 Docs/v3-probes/
 
-# Installer prerequisite payload, fetched by CI rather than committed: vstor_redist.exe is
+# Installer prerequisite payload, never committed: vstor_redist.exe is
 # a 40 MB unmodified third-party binary, and this is a public repo - committing it would put
 # 40 MB into git history permanently (every clone, forever) for a file Microsoft already
 # hosts and that we are only allowed to redistribute unmodified anyway.
-# It is staged by hand (Testbed/MEDIA.md), and the release build hash-verifies it before
-# compiling it in. See the [Files] entry in Installer.iss.
+# Testbed/host/Get-TestbedMedia.ps1 fetches it (Testbed/MEDIA.md), and the release build
+# hash-verifies it before compiling it in. See the [Files] entry in Installer.iss.
 Redist/vstor_redist.exe
 
 # v3 McpServer live-test artifacts — never commit (public repo; safety envelope S6):

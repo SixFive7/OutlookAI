@@ -210,7 +210,7 @@ open source tool... as simple as possible"; section 2.7 says why that is Inbucke
 
 | Declined on 2026-09-15 because | Answered on 2026-09-24 by |
 | --- | --- |
-| A sink is a third media precondition, which the Dependencies rule forbids | the maintainer's carve-out for this one tool. It is media in `Testbed/MEDIA.md`: staged on the host by `Testbed/host/Get-MailSinkMedia.ps1`, pinned by a hash its maintainers publish, never fetched on a guest |
+| A sink is a third media precondition, which the Dependencies rule forbids | the maintainer's carve-out for this one tool. It is media in `Testbed/MEDIA.md`: fetched on the host by `Testbed/host/Get-TestbedMedia.ps1`, pinned by a hash its maintainers publish, never fetched on a guest |
 | smtp4dev's POP3 refuses an empty password and the `.prf` carries none, so somebody types one per guest | Inbucket's POP3 accepts any password, **including none** [SOURCE]. Outlook prompts before it connects, so `guest/New-TierProfile.ps1 -StoreSinkPassword` stores one (section 2.7) |
 | smtp4dev deletes at `DELE` and renumbers the mailbox mid-session, and advertises `TOP` without implementing it | Inbucket deletes at `QUIT`, keeps message numbers fixed and implements `TOP` [SOURCE]; `Testbed/guest/Install-MailSink.ps1 -Verify` asserts each one on the guest |
 | a sink buys exactly one method nothing else covers | still true, and no longer the question: the decision is not to rewrite the other twelve |
@@ -328,22 +328,20 @@ from-scratch rebuild replaces the guests (see `Testbed/README.md` section 1b).
 ### 2.2 Office
 
 * **Classic Outlook, desktop.** The "new Outlook" has no MAPI and no `Outlook.Application`, so
-  the entire suite dies the moment the machine is migrated to it. Pin classic explicitly and
-  suppress the migration toggle.
-* **From `.work/office-odt/Testbed.xml`, with the Office Deployment Tool and a disc image of its install files**
-  (`Testbed/MEDIA.md`, "Installing it on a guest"):
-  `ProPlus2024Volume` on `PerpetualVL2024`, 64-bit (`OfficeClientEdition="64"`). Both Outlook guests
-  read 16.0.17932.20884. 64-bit because the `Search.CollatorDSO` OLE DB provider the index tier
-  reads needs an x64 host; whether Office itself has to be 64-bit is untested - a 32-bit one has
-  never been tried.
+  the entire suite dies the moment the machine is migrated to it. The configuration leaves it out.
+* **From the disc image `Testbed/host/Get-TestbedMedia.ps1` makes, with the configuration on it**
+  (`Testbed/MEDIA.md`, "Installing Office on a guest"): `Testbed/media/office-ltsc2024.xml`,
+  `ProPlus2024Volume` on `PerpetualVL2024`, 64-bit, 16.0.17932.20884, with no product key. 64-bit because the
+  `Search.CollatorDSO` OLE DB provider the index tier reads needs an x64 host; whether Office itself has to be
+  64-bit is untested - a 32-bit one has never been tried.
 * Suppress the first-run wizard and the "add an account" prompt:
-  `Testbed/guest/Set-OfficeFirstRunSuppressed.ps1` (`Testbed/README.md` section 1, step 4b). A profile
+  `Testbed/guest/Set-OfficeFirstRunSuppressed.ps1` (`Testbed/README.md` section 1). A profile
   that opens a dialog cannot be driven over COM, and the suite cannot answer one.
-* Updates are off in `Testbed.xml` (`<Updates Enabled="FALSE" />`). An Office auto-update would
+* Updates are off in the configuration (`<Updates Enabled="FALSE" />`). An Office auto-update would
   invalidate the Office checkpoint silently.
 
 **Checkpoint `CP-02-OFFICE-INSTALLED`, before Outlook has ever started**: its first start makes the tier
-profile (`Testbed/README.md` section 1, step 4c).
+profile, and the first start of any Office program begins Office's 30 days (`Testbed/MEDIA.md`, "The licence clocks").
 
 ### 2.3 Toolchain, repository and add-in
 
@@ -3558,107 +3556,70 @@ child of `CP-18C-ALL-KINDS`, taken three minutes after `CP-19C-LIVE-GREEN` and h
 frozen at its own instant; it was made as `CP-19C-FROZEN-CLOCK` and renamed the same evening so no two
 checkpoints share a number.*
 
-### 4.3 The build VM - `OutlookAI-Build`, 2026-10-03 (Q94, Q102)
+### 4.3 The build VM - `OutlookAI-Build`, 2026-10-03 (Q94, Q102), and built again from nothing 2026-12-31
 
-**Why this section exists.** The third machine, and not a live-tier guest: it runs the non-live
-suite and the script self-tests for `Testbed/host/Invoke-TestsOnBuildVm.ps1`, so that nothing runs
-on the maintainer's workstation but the Exchange-only read-only live tests (Q94; `AGENTS.md`) - and
-since Q116 (a), the same day, not even those (section 4.4).
-No Office, no mailbox, no sink, no network. `Testbed/README.md` section 1c is the procedure and how
-to use it; this is the record of building it, every step from the committed scripts and the media
-`Testbed/MEDIA.md` names. Raw logs: `.work\q102-build-vm\` in the main checkout.
+**The machine that runs the non-live suite and the script self-tests**, so that nothing of either runs on the
+maintainer's workstation. No Office, no mailbox, no sink, no network. `Testbed/README.md` section 1c is how to build it
+and how to use it; this is what was measured on the way.
 
-| Step | What ran | Verdict | Checkpoint |
-| --- | --- | --- | --- |
-| 1. Answer volume | `New-AnswerFile.ps1 -VMName OutlookAI-Build -ComputerName OAI-BUILD` | 675,840 bytes, built with oscdimg | - |
-| 2. Create and boot | `New-TestbedVm.ps1 -Name OutlookAI-Build ... -ProcessorCount 4 -MemoryStartupBytes 6GB -Execute -Start` | Generation 2, Secure Boot, vTPM, 128 GB dynamic VHDX, the adapter disconnected; 27 keystrokes typed through the boot prompt | - |
-| 3. Unattended install | nobody | the first-logon log `DONE. All 14 step(s) succeeded` 10 minutes after the start: en-NL then nl-NL, GeoId 176, system locale en-US, formats nl-NL, W. Europe Standard Time, Windows 11 Pro 10.0.26200 | - |
-| 4. Finish the install | `New-TestbedVm.ps1 -CompleteInstall -Execute`, three times - its first real run | Attempt 1 read the DONE line, ejected both discs, then refused: its read-back went through the VM object fetched before the eject and still listed both ISOs (by name, a minute later, both drives were empty). Attempt 2, after that fix, took the checkpoint and refused again: `Get-VMSnapshot` straight after `Checkpoint-VM` listed no checkpoint of the name. Attempt 3 found it, without a disc, and deleted the answer ISO. Each refusal left everything a restore needs; both read-backs now go by name and poll | `CP-01-WIN-CLEAN` |
-| 5. Payload | `Publish-LiveTierPayload.ps1 -Ref e4b00fa -ExpectedSha512 <MEDIA.md's>`; `Copy-ToGuest.ps1` four times | the SDK hash MATCHES; `Source.zip` 3.2 MB, 54 packages, 75.7 MB; the feed restores all five projects with every other source cleared; 48 s to copy in | - |
-| 6. SDK | `Install-DotnetSdk.ps1 -ExpectedSha512 <hash> -Execute` over PowerShell Direct | first: "running scripts is disabled on this system" - a fresh guest's execution policy is Restricted on every scope; with `Set-ExecutionPolicy -Scope Process Bypass -Force` first, the installer exited 0 in 84 s and `TEST-READY`, 3,137 tests discovered, 17 run | - |
-| 7. Memory | a graceful `shutdown.exe /s /t 0` inside, `Set-VMMemory -DynamicMemoryEnabled $false -StartupBytes 6GB`, `Start-VM` | `New-VM` had made it DYNAMIC - 512 MB to 1 TB - and the spec file recorded only the 6 GB; static since, and `New-TestbedVm.ps1 -StaticMemory` does it at creation now (proved on a throwaway VM, deleted) | - |
-| 8. Restart and verify | `Restart-Guest.ps1 -VMName OutlookAI-Build -Execute`; `Install-DotnetSdk.ps1 -Verify` from a new session | the restart in 26 s, no Outlook to quit - the script fits a VM without Office unchanged; `TEST-READY` again | - |
-| 9. Base checkpoint | the VM's CPU at 0 % for three minutes, no PowerShell Direct session open; `Checkpoint-VM` with the VM running | 4.6 s; the saved memory is 1,578 MB on disk | `CP-02-SDK-TEST-READY` |
-| 10. First proof | `Invoke-TestsOnBuildVm.ps1 -Ref e4b00fa` | **PASS: 3,005 total, 3,005 passed, 0 failed, 0 skipped**; 18 of 18 self-tests; 4 min 05 s | - |
-| 11. Timed second run | the same, again | **PASS, the same counts**, 3 min 56 s: 8 s restore and resume, 1 s connect, 1 s stage; in the VM 2 s expand, 3 s restore, 23 s build, 2 min 19 s test, 39 s self-tests; 1 s fetch, 12 s restore and save | - |
-| 12. Master | `Invoke-TestsOnBuildVm.ps1 origin/master` at `3e7b861` (Q74, Q86, Q93 and Q98 merged) | **PASS: 3,346 total, 3,346 passed, 0 failed, 0 skipped** - the count measured on the workstation the same night - and 18 of 18 self-tests, 3 min 50 s | - |
-| 13. A failing test | a scratch commit adding one test that fails, `-Filter` on it and one real class | **FAIL, exit 1**: 19 total, 18 passed, 1 failed, the failing test and the first line of its message in the summary | - |
-| 14. A compile error | a scratch commit that does not compile | **BUILD, exit 2**, in 1 min 02 s, the compiler's error lines in `vm\build.out.txt` | - |
-| 15. A package the feed lacks | a scratch commit adding `Humanizer.Core` 2.14.1 to the test project | the guest named it (`PACKAGES-MISSING`), the host staged that commit's closure in 45 s (55 packages; the feed check green), added the one new package to the VM's feed, and the second attempt **PASSED** - 3 min 12 s in all | - |
-| 16. Two callers at once | the branch's own HEAD, and 9 s later the failing-test commit | the second printed who held the VM every minute, ran 3 min 50 s later, and finished as above; the first PASSED - 3,089 tests and 20 of 20 self-tests, the runner's and the guest script's own among them | - |
-| 17. A lease taken by hand | `Set-TestbedLease.ps1 -VMName OutlookAI-Build`, then a run under Windows PowerShell 5.1 with `-QueueTimeoutMinutes 1` | held back for the minute, then **INFRA, exit 3**, the VM untouched (still saved) | - |
-| 18. A caller killed part-way | a run under Windows PowerShell 5.1, its process stopped mid-build | the lock went with the process. The VM stayed RUNNING - nothing on this host saves it, the idle-saver task not being registered here - until the next run, three hours later, restored the checkpoint over it (Running to Running), passed, and saved it | - |
-| 19. The same, with a janitor | every run now starts one (the runner's banner, A CALLER THAT DIES); a run under Windows PowerShell 5.1 stopped mid-build again | the janitor - a child of `WmiPrvSE`, not of the caller - saw the run end 9 s after the kill with no end line in `runs.log`, took the lock, restored the base checkpoint over the running VM and saved it, released the dead run's lease, and logged each step: the VM saved, holding no RAM, **22 s after the kill**. After a run that finished, its janitor exited without a word | - |
-| 20. This work, merged with master | the branch's HEAD after merging `7933c5c` | **PASS: 3,346 total, 3,346 passed, 0 failed, 0 skipped**, 20 of 20 self-tests, 3 min 44 s; the VM saved, its janitor gone, no lease left | - |
-| 21. A finished run called "not tested" | Q96's run `20261003-091919-d7e58af90183`: the mutant commit `d7e58af`, three test classes, `-SkipSelfTests` | **INFRA, exit 3** - with its suite finished, 238 total, 237 passed, 1 failed, and its `run.json` and TRX file back. The host's read of `run.log` had failed against the guest script's own append: Windows PowerShell 5.1's `Add-Content` opens a file so that nobody else may read it, and fails itself beside a reader (measured the same morning). A caller reading the exit code took a failing run for an untested one | - |
-| 22. The same, on master's runner (`8103f58`) | the same commit and arguments; a second PowerShell Direct session reading `run.log` with sharing for its cue, to hold it once the build began | **INFRA, exit 3, in 27 s** - with row 21's very error, in the restore phase, before the hold had even begun: the race is that easy to lose. Nothing came back but an empty `guest.out.txt` | - |
-| 23. The fix, with `run.log` held | this branch's runner at `028019a`, the same commit and arguments; `run.log` held with `FileShare.None` for 12 s from the build's first line | **FAIL, exit 1: 238 total, 237 passed, 1 failed** - the run row 21 reported as INFRA. The runner said the log was held at its first busy poll and that it read again after 4; 55 s in all. `summary.json`'s `failed` a one-element array, `skipped` an empty one (in row 21's, an object and null) | - |
-| 24. A results file held, on the first fix's runner (`89f27a9`) | the same commit and arguments; a file in the guest's `results\` held with `FileShare.None` from the build's first line until `done.txt` appeared | **INFRA, exit 3**, "no run.json came back": the guest's zip failed on the held file and left a zip of the two files it had reached, `build.err.txt` and `build.out.txt`, which the host took for the whole result | - |
-| 25. The same, on `028019a` | as row 24 | **FAIL, exit 1: 238 total, 237 passed, 1 failed**, 55 s - the guest removed its partial zip, and the host read `run.log`, `run.json`, `trx\suite.trx`, `restore.out.txt` and `build.out.txt` one by one, each with sharing | - |
-| 26. The whole suite again, after the fix | `Invoke-TestsOnBuildVm.ps1` at `b78d91f` - master `8103f58` and these commits, which touch no test | **PASS: 3,491 total, 3,491 passed, 0 failed, 0 skipped**, 21 of 21 self-tests, 3 min 40 s; the VM saved, no lease left | - |
+**The second build**, 2026-12-31, by the lines of that section from a fresh clone of the repository, beside the first and
+under a name of its own, `OutlookAI-FreshBuild`: from the answer file to `CP-01-WIN-CLEAN` 10 minutes, the SDK and the packages
+9, the restart and the base checkpoint 2 and a half. It is Windows 11 Pro 10.0.26200 with SDK 11.0.100 alone. The first run on
+it was the whole one, and passed: 8,632 tests, 876 of them again in W. Europe, 52 self-tests, in 16 minutes, with 2,268 MB of
+the 6,144 free at the lowest.
 
-**No test behaves differently here than on the maintainer's workstation**, and the two that could
-were checked. The runs matched master exactly: 3,005 / 0 / 0 at `e4b00fa`, 3,346 / 0 / 0 at
-`3e7b861`. `T1.SweepSortWiringTests.AnAbsentTableDateFallsBackToTheItemValueCONVERTED`
-failed on GitHub CI at this commit and passes here: at `e4b00fa` it still read the machine's own time
-zone, CI's runners are UTC and this VM was W. Europe Standard Time like the workstation (fixed on master
-since, Q95 `3cd62c0`, by giving the test a zone of its own; the VM is UTC since Q126 (a), section 4.3a). And about 200 tests take an "Outlook is
-not running" branch through `ComGateway.IsOutlookRunning` and the installer mutex - here as on CI,
-which has no Office either; on the workstation they may take the other. Both branches pass (Q94's
-research, decision D3 of `Docs/overnight-review-2026-10-03.md`). The suite ran in session 0, over
-PowerShell Direct: nothing in it needs a desktop. Memory, sampled every 5 s by the guest script: the
-lowest free 2,998 MB of 6,144, the highest committed 2,847 MB.
+**Why its build is as it is, from the first one:**
 
-**What decides a run's verdict, since rows 21 to 25.** The guest's `run.json` and the suite's TRX
-file, wherever they came back - in the guest's zip or, when it left none, read one at a time with
-sharing. An error on the host side after that is a note beside the verdict, never the verdict; a
-log or a file something else holds is waited out, not taken for a failure; and a TRX file from a run
-that stopped part-way counts for the tests it shows failing, never for a pass. INFRA, exit 3, is left
-for a run from which neither came back - one that was not tested.
+* **Fixed memory.** `New-VM` had made it dynamic, 512 MB to 1 TB; `New-TestbedVm.ps1 -StaticMemory` fixes it at creation.
+* **`Set-ExecutionPolicy -Scope Process Bypass`** in every PowerShell Direct session: a fresh Windows runs no script at all.
+* **`-CompleteInstall` reads back by name and asks again.** Its first real run refused twice over what was right: a VM object
+  fetched before the discs came out still listed both, and `Get-VMSnapshot` straight after `Checkpoint-VM` did not list the
+  new checkpoint yet.
+* **The restart between the SDK and the checkpoint** takes 26 s and quits no Outlook, for there is none.
 
-**Three Hyper-V behaviours the runner rests on, measured here.** A checkpoint applied to a RUNNING VM
-resumes it at once from the checkpoint's state (Running to Running, 9 s); so the runner, ending a
-run, restores the base and then saves it - restoring alone would leave it running and holding its
-RAM. A `VirtualMachine` object keeps the state it was read with and has no `Refresh()`, so every
-wait re-reads the VM by name. And a running checkpoint's memory is stored sparse: 1.6 GB for 6 GB.
+**How each verdict of the runner was proved on it**, 2026-10-03, with commits made for it:
+
+| What was put to it | What came back |
+| --- | --- |
+| a commit whose result was known, on master and on a branch | PASS, exit 0, the counts of the workstation to the test: 3,005 at `e4b00fa`, 3,346 at `3e7b861` |
+| a test that fails | FAIL, exit 1, the test and the first line of its message in the summary |
+| a commit that does not compile | BUILD, exit 2, the compiler's lines in `vm\build.out.txt` |
+| a package the VM's feed lacks | the guest names it, the host brings it, and the run passes |
+| two callers at once | the second waits, says who holds the VM, and then runs |
+| a lease taken by hand | held back until its time was up, then INFRA, exit 3, the VM untouched |
+| a caller killed part-way | the run's janitor restores the checkpoint and saves the VM 22 s after the kill, and gives the lease back |
+| the run's log, or one of its results, held open by another program | FAIL, as its tests said. Until then the runner had called such a run "not tested" |
+
+**What decides a run's verdict.** The guest's `run.json` and the suite's TRX file, wherever they came back: in the
+guest's zip or, when it left none, read one at a time with sharing. An error on the host's side after that is a note
+beside the verdict, never the verdict; a log or a file something else holds is waited out, not taken for a failure; and a
+TRX file from a run that stopped part-way counts for the tests it shows failing, never for a pass. INFRA, exit 3, is left
+for a run from which neither came back.
+
+**About 200 tests take an "Outlook is not running" branch** through `ComGateway.IsOutlookRunning` and the installer mutex
+here, and may take the other on the workstation. Both pass. The suite runs in session 0, over PowerShell Direct: nothing in
+it needs a desktop. Its lowest free memory was 2,998 MB of the 6,144.
+
+**Three Hyper-V behaviours the runner rests on, measured here.** A checkpoint applied to a RUNNING VM resumes it at once
+from the checkpoint's state (Running to Running, 9 s); so the runner, ending a run, restores the base and then saves it -
+restoring alone would leave it running and holding its RAM. A `VirtualMachine` object keeps the state it was read with and
+has no `Refresh()`, so every wait re-reads the VM by name. And a running checkpoint's memory is stored sparse: 1.6 GB for
+6 GB.
 
 ### 4.3a The build VM in UTC - `OutlookAI-Build`, 2026-10-03 (Q126 (a))
 
-**Why this section exists.** Decision D4 (`Docs/overnight-review-2026-10-03.md`) built the build VM
-in W. Europe Standard Time, like the workstation and the two Outlook guests, while GitHub CI's UTC
-runners covered the other zone - which is how Q95's bug was found, a test that only passed where the
-local zone was not UTC. CI was removed the same day, and with it every run outside W. Europe, so the
-maintainer moved the build VM to UTC (Q126 (a)): the non-live suite now runs in a zone other than
-the workstation's. `Testbed/README.md` section 1c, row B9, is the procedure; this is the record.
-Every step under one lease, with nothing else on the VM.
+**The suite runs in a zone other than the workstation's**, since GitHub's UTC runners, which had found a test that only
+passed outside UTC (Q95), went with CI. No test failed on the first run in UTC. What UTC cannot do is stand in for
+W. Europe: a test that uses the machine's own zone as the "other" one proves nothing where that zone is UTC, so since Q144
+such a test runs a second time in W. Europe (`Testbed/README.md` section 1c).
 
-| Step | What ran | Verdict | Checkpoint |
-| --- | --- | --- | --- |
-| 1. Lease | read first: no live lease on `OutlookAI-Build`, and the runner's lock opened (no run going); then `Set-TestbedLease.ps1 -VMName OutlookAI-Build -Minutes 60` at 22:03:24Z | read again 20 s later: still this lease, the lock still free - so no run had passed its lease check in between, and every later run queues | - |
-| 2. Restore | `Restore-VMSnapshot` `CP-02-SDK-TEST-READY` (Saved to Saved), `Start-VM` | heartbeat OK 11 s after the restore. Read over PowerShell Direct: `W. Europe Standard Time`, daylight saving on, `tzutil /g` and the registry's `TimeZoneKeyName` the same; the automatic time zone service `tzautoupdate` Stopped and Disabled, so nothing on the guest sets the zone back | - |
-| 3. The zone | `Set-TimeZone -Id UTC`, 22:04:50Z | read from a NEW session, a new process with nothing cached: `UTC`, "(UTC) Co-ordinated Universal Time", offset 0, no daylight saving; `tzutil /g` `UTC`; `TimeZoneKeyName` `UTC`, `Bias` and `ActiveTimeBias` 0; `TimeZoneInfo.Local` `UTC`; local time minus UTC, 0 min | - |
-| 4. Restart | `Restart-Guest.ps1 -VMName OutlookAI-Build -Execute` - so that no process keeps the old zone cached, as a .NET process does | 26 s, no Outlook to quit; booted 22:05:25Z; `UTC` again from a new session | - |
-| 5. Verify | `Install-DotnetSdk.ps1 -Verify` over PowerShell Direct, as B6 | `TEST-READY`: SDK 10.0.401, the probe built and ran, 3,137 tests discovered, 17 executed and passed; its log stamped in UTC (22:06:21 to 22:06:48) | - |
-| 6. Base checkpoint | the VM's CPU sampled every 10 s until 18 samples in a row read 0 % (211 s: one read 3 %), no PowerShell Direct session open; `Checkpoint-VM` with the VM running | 3.1 s, 22:10:40Z, a child of `CP-02-SDK-TEST-READY`; its saved memory 1,620 MB on disk | `CP-03-SDK-TEST-READY-UTC` |
-| 7. Proving restore | `Restore-VMSnapshot` `CP-03-SDK-TEST-READY-UTC` over the running VM; then the runner's way of resting - restore it again, `Save-VM` | running again in 6.5 s, `UTC`, its clock 0.1 s from the host's; then saved. The lease released at 22:11:44Z | - |
-| 8. First run in UTC | `Invoke-TestsOnBuildVm.ps1` at `e5bbb4b` (the runner and `testbed.json` pointed at the new base; no test changed), run `20261004-001535-e5bbb4bd0bc3` | **PASS, exit 0: 3,818 total, 3,818 passed, 0 failed, 0 skipped**, 27 of 27 self-tests - exactly the W. Europe run of `289030e` (no test differs between the two commits), whose test phase took 3 min 23 s to this one's 4 min 35 s; the W. Europe runs of the same evening took 2 min 12 s to 4 min 53 s, and the extra seconds sit mostly in the classes that start processes (`AuditLogStressTests`, `AuditLogTests`, the T3 server tests), not in any one test. The runner's line: `VM: OAI-BUILD as vmadmin, time zone UTC, clock within 0 s`; the summary's `machine` line: `UTC` | - |
-
-**No test failed in UTC**, so Q126 found no time-zone bug on its first run: the suite at `e5bbb4b`
-passes in both zones. What UTC cannot do is stand in for W. Europe. Tests that use the machine's own
-zone as the "other" zone - converting a `Local` value and comparing it with the `Utc` one - prove
-only the identity on a UTC machine, and since Q94 nothing else runs the non-live suite: some of them
-were written knowing it (`T1.ComDateValueTests` pins its conversion in a zone of its own and reads
-its overload's IL for the same reason), others were not. That is an open question, not a defect of
-this switch - recorded with the decision (`Docs/overnight-review-2026-10-03.md`, Q126).
-
-**What enforces the zone.** The base checkpoint holds it - Windows keeps the zone on the disk and
-in the saved memory alike - and the runner refuses a guest that reads otherwise: its identity check
-asks for `(Get-TimeZone).Id` beside the computer and the account, and `Get-GuestRefusal` turns
-anything but `testbed.json`'s `buildVm.timeZone` into a refusal before a byte is copied in, INFRA,
-exit 3. `-SelfTest` holds that value equal to the runner's `$BuildVmTimeZone` and checks the
-refusal, `GMT Standard Time` included - the zone that reads like UTC and keeps British summer time.
-`CP-02-SDK-TEST-READY` keeps W. Europe and stays: a branch whose runner still names it runs from it
-as before, until it merges this.
+**What sets it and what holds it.** `Set-TimeZone -Id UTC` before the base checkpoint, and a restart after it, because a .NET
+process keeps the zone it started with. Windows' own automatic time zone service (`tzautoupdate`) is off, so nothing on the
+machine sets it back. Windows keeps the zone on the disk and in the saved memory alike, and the runner refuses a guest that
+reads otherwise: its identity check asks for `(Get-TimeZone).Id` beside the computer and the account, and `Get-GuestRefusal`
+turns anything but `testbed.json`'s `buildVm.timeZone` into INFRA, exit 3, before a byte is copied in. `-SelfTest` holds that
+value equal to the runner's `$BuildVmTimeZone` and checks the refusal, `GMT Standard Time` included - the zone that reads
+like UTC and keeps British summer time.
 
 ### 4.4 The Exchange VM - `OutlookAI-Exchange`, 2026-10-03 (Q108 to Q111, Q113 (b), Q116 (a))
 
@@ -5194,8 +5155,8 @@ the draft kept its four files. save_attachment's two folder tests and the two at
 **Why this section exists.** The maintainer moved OutlookAI to .NET 11 on 2026-11-18 (Q172). Nothing
 on .NET 11 can be tested before the checkpoints a runner restores carry the .NET 11 SDK, and while
 every branch moves, the ones still on .NET 10 have to keep building. `Testbed/MEDIA.md`, "The .NET
-SDK", has the media and why .NET 10's 10.0.404 sits beside 11.0.100; `Testbed/README.md` section 1c,
-row B11, the procedure for a build VM. Raw logs: `.work\dotnet11\runs\` of the worktree
+SDK", has the installers; the steps for a build VM were: the checkpoint of .NET 10 restored, both SDKs installed by
+`Install-DotnetSdk.ps1`, a restart, its `-Verify`, and the new checkpoint of the running, settled VM. Raw logs: `.work\dotnet11\runs\` of the worktree
 `stream-u-dotnet11-runtime`, one folder per VM, each with its driver's `driver.log` and `record.json`.
 
 **Checked first, on the host:**
@@ -5210,7 +5171,7 @@ row B11, the procedure for a build VM. Raw logs: `.work\dotnet11\runs\` of the w
 **The build pool: `CP-04-SDK11-TEST-READY-UTC` on each member, one at a time.** Each under the
 runner's lock and a lease, by a driver that waited for the member's executing run to end, took the
 lock and then the lease, wrote the runner's owner file, and put the VM back on `CP-03` and saved it on
-any failure. Steps as B11; the first member copied everything over PowerShell Direct, the later ones
+any failure. The first member copied everything over PowerShell Direct, the later ones
 from a disc image.
 
 | Member, in order | Waiting for its run | Staging the installers | 10.0.404, `-Execute` with its verify | 11.0.100, the same | Restart | `-Verify` | Settle | `CP-04-SDK11-TEST-READY-UTC` taken | Proving restore, host minus guest | Rests |
