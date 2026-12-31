@@ -621,6 +621,13 @@ may stand for another mail is not moved (fact 1).
 until Outlook was asked to move it. The other mails go on. Only a move whose line in the audit log cannot be
 written stops the rest.
 
+**A move that Outlook answers with an error is settled by a look at the mail** (`OutlookComSession.ExecuteMove`,
+for `move_mail`, `archive_mail` and the repair `move_unreadable_mail`; seen once, `0x80040119` on the Exchange VM,
+2026-12-30). A mail that was moved does not open by its old EntryID any more. So one that still does, in its old
+folder, was not moved: `unchanged`, and the same call can be sent again (`NotMoved`). One that opens in the target
+folder was moved, and its result is that of any move. Only of a mail seen in neither is it `unknown`. OutlookAI
+never moves it a second time by itself.
+
 **A batch starts no new mail once its 240 seconds are used up** (`MoveBatchBudgetMs`), in which finding a
 mail counts too; the mails left are answered as not attempted. A move that Outlook already has runs on to
 its own deadline of 300 seconds, so one that hangs can take the batch past the 240. That mail is answered
@@ -789,7 +796,11 @@ Outlook's object model speaks of the copy on this PC alone.
 **The server's own numbers**, where it answers (`SearchCheck/ServerCounts`, `Services/MailService.ServerCount.cs`).
 The Outlook helper opens the mailbox on its server through MAPI and reads the number of items per folder:
 0.8 s for one mailbox (Exchange VM, 2026-12-28), 20 at most. More there is `notAllHereYet`. As many or fewer
-settles the mailbox, also one whose offline period does not read. Where Outlook keeps all mail, a folder that
+settles the mailbox, also one whose offline period does not read. Mail that was just deleted or moved here counts
+as more too, until Outlook has told the server, and the answer says so. The server is not asked a second time for
+it: on the Exchange VM it still counted the mail of a folder five minutes after that was deleted here (2026-12-30),
+so asking again at once wins nothing, and a wait that long would hold up every first search of a mailbox whose
+older mail really is still to come. Where Outlook keeps all mail, a folder that
 was whole is not compared again for a day, because its next mail is on the server first. A server that gave no
 answer is left alone for five minutes, and the answer says that this was not checked.
 
@@ -1101,7 +1112,7 @@ the COM host's project, and the SDK then leaves `OutlookAI.ComHost.exe` out of t
 - **It says what it needs**, per method: `Requires`, from the one closed list in `T1/LiveTierInventoryTests.AllCapabilities`. The filter of each machine is made from that (`T2/LiveRunFilters.cs`). A new word also goes into `Docs/live-tier-on-the-vm.md`, which `check-pinned-constants.ps1` checks. That document says how to run the tier and what to look at afterwards.
 - **It starts only in a run that opts in**: `OUTLOOKAI_LIVE_OPT_IN` names the computer, for that run alone (`T2/LiveRunOptIn.cs`). A new live class goes into a collection whose fixture passes that gate first; `T1/LiveRunOptInTests` fails one that does not.
 - **The machine's settings** are in the gitignored `live-fixtures/live-test-settings.json`, which `Testbed/host/New-LiveTestSettings.ps1` makes. `Testbed/live-test-settings.example.json` explains every field, `LiveTestSettings` checks them. No name of a real store or account is ever committed.
-- **`machineProfile` in them decides what may be written** (`T2/LiveWriteAccess.cs`, Q74, Q116 (a)): on `Portable`, a test guest, the test mailbox; on `ExchangeTestAccount`, the Exchange VM, the test account alone, and mail to no other address. Every other profile writes nothing, and `Production`, which is also what a file without the field means, runs no live test at all.
+- **`machineProfile` in them decides what may be written** (`T2/LiveWriteAccess.cs`, Q74, Q116 (a)): on `Portable`, a test guest, the test mailbox, and contacts and a contacts folder of a test's own in the identity mailbox; on `ExchangeTestAccount`, the Exchange VM, the test account alone, and mail to no other address. Every other profile writes nothing, and `Production`, which is also what a file without the field means, runs no live test at all.
 - **A test that writes nothing** carries `Writes=Nothing`, and `T1/ReadOnlyLiveTestTests` proves it from the compiled code.
 - **Whatever a test makes carries the tag `[OutlookAI-McpTest]` and the run's own marker** in its subject, and is recorded by EntryID (`LiveArtifactLedger`). The helpers of `LiveOutlookTestMailer` do both; a test that makes an item another way calls `LiveArtifactLedger.Record`. The sweep at the end deletes by tag and marker together, then opens every recorded item by its EntryID, because after a crash Outlook held a mail that no folder listed. It is done when the count stays zero, since a mail to oneself can still come in.
 - **A test that finds nothing to test says so.** xunit 2 cannot skip while it runs, so a loop over an empty list passes. Take the list through `LivePopulationCoverage.Require`, which writes how many there were, and `PROVED NOTHING:` for none. A test that stops for a person at the keyboard uses `StandAsideForAUser` there, which fails on a machine nobody sits at.

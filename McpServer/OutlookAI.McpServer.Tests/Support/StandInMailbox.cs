@@ -16,7 +16,7 @@ public sealed class StandInStore
     {
         DisplayName = displayName;
         Session = new StandInNameSpace(this);
-        Root = new StandInFolder(this, string.Empty, 0);
+        Root = new StandInFolder(this, string.Empty, 0, @"\\" + displayName);
         Inbox = Root.Add("Inbox", 0);
         DeletedItems = Root.Add("Deleted Items", 0);
         Calendar = Root.Add("Calendar", 1);
@@ -84,9 +84,12 @@ public sealed class StandInNameSpace
 
     internal StandInNameSpace(StandInStore store) => _store = store;
 
+    /// <summary>Whether it opens nothing, as an Outlook that went away does not.</summary>
+    internal bool Breaks { get; set; }
+
     public StandInItem GetItemFromID(string id, string storeId)
     {
-        return storeId == _store.StoreID && _store.Root.Find(id) is { } item ? item : throw StandInStore.NotFound();
+        return Breaks ? throw StandInStore.Failed() : storeId == _store.StoreID && _store.Root.Find(id) is { } item ? item : throw StandInStore.NotFound();
     }
 
     public StandInFolder GetFolderFromID(string id, string storeId)
@@ -99,13 +102,15 @@ public sealed class StandInNameSpace
 public sealed class StandInFolder
 {
     private readonly int _itemType;
+    private readonly string _path;
 
-    internal StandInFolder(StandInStore store, string name, int itemType)
+    internal StandInFolder(StandInStore store, string name, int itemType, string path)
     {
         Store = store;
         Name = name;
         _itemType = itemType;
         EntryID = store.NextId();
+        _path = path;
     }
 
     internal StandInStore Store { get; }
@@ -128,9 +133,14 @@ public sealed class StandInFolder
     /// <summary>Whether it does not say what it holds.</summary>
     internal bool TypeFails { get; set; }
 
+    /// <summary>Whether it does not say where it stands.</summary>
+    internal bool PathFails { get; set; }
+
     public string Name { get; }
 
     public string EntryID { get; }
+
+    public string FolderPath => PathFails ? throw StandInStore.Failed() : _path;
 
     public int DefaultItemType => TypeFails ? throw StandInStore.Failed() : _itemType;
 
@@ -154,7 +164,7 @@ public sealed class StandInFolder
 
     internal StandInFolder Add(string name, int itemType)
     {
-        StandInFolder child = new(Store, name, itemType);
+        StandInFolder child = new(Store, name, itemType, _path + "\\" + name);
         Folders.All.Add(child);
         return child;
     }
@@ -216,6 +226,15 @@ public sealed class StandInItem
     /// <summary>The folder it is in now, null once it is gone for good.</summary>
     internal StandInFolder? Folder => _folder;
 
+    /// <summary>The same, as Outlook calls it.</summary>
+    public object? Parent => _folder;
+
+    /// <summary>What a move of it does in the place of moving it, given the folder it should go to.</summary>
+    internal Func<StandInFolder, StandInItem>? MovedAs { get; set; }
+
+    /// <summary>How many times it was moved, or should have been.</summary>
+    internal int Moves { get; private set; }
+
     /// <summary>To Deleted Items, and from there for good.</summary>
     public void Delete()
     {
@@ -227,6 +246,12 @@ public sealed class StandInItem
     }
 
     public StandInItem Move(StandInFolder target)
+    {
+        Moves++;
+        return MovedAs == null ? Put(target) : MovedAs(target);
+    }
+
+    internal StandInItem Put(StandInFolder target)
     {
         _folder!.Held.Remove(this);
         target.Held.Add(this);

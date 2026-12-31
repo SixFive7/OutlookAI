@@ -2141,7 +2141,9 @@ published under the MIT License and stay under it.
   mailbox, of which Outlook does not say how much is on this PC, and an Exchange mailbox whose
   server holds mail that is not here yet. The first search over such a mailbox gives no hits and
   says so, for the last kind with the number of mails. The same search sent again answers from what
-  is on this PC, with that sentence before the hits (`notOnThisPc`). A shared mailbox can have a
+  is on this PC, with that sentence before the hits (`notOnThisPc`). Mail that was deleted or moved
+  on this PC counts too until Outlook has told the server, which took more than five minutes for a
+  folder on a test machine, so the answer names that as well. A shared mailbox can have a
   whole folder that Outlook does not list: on a test machine four such folders stayed away for six
   hours, through new starts of Outlook, and came back only when Outlook made its data file anew. The
   search then says that nobody can open that folder in Outlook, and that its mail is in Outlook on
@@ -5140,7 +5142,12 @@ published under the MIT License and stay under it.
   interrupted half-way said "Nothing was changed or deleted", a discard that failed during the
   delete said "Nothing was changed", and a move that failed said "retry". Each of those now says
   what is actually known, and says what to do about it - look in Deleted Items, look in Drafts, find
-  the item before moving it again. A discard that failed while Outlook was still reading the draft
+  the item before moving it again. After a move that Outlook answers with an error, OutlookAI looks
+  for the mail itself: when it is still in its folder the answer says that nothing was moved and that
+  the same call can be sent again, and when it is in the target folder it says that the mail was
+  moved. Only a mail seen in neither leaves that unknown. This holds for `move_mail`, `archive_mail`
+  and the repair that moves unreadable mail aside. It came up on a test machine, where Outlook
+  refused one move of 121. A discard that failed while Outlook was still reading the draft
   and its folder says the draft was NOT deleted; only a failure during the delete itself says the
   outcome is unknown. The discard tool's description says so too, where it used to promise that a
   discard never silently does nothing.
@@ -5388,7 +5395,8 @@ published under the MIT License and stay under it.
   that was held back once, because mail a test had just deleted here was still on the mail server; the tests send such
   a call again now, as its answer says. A fifth wants a mail server that this machine does not have, and reads what can
   be read without one. The sixth is a move that Outlook refused once with an error of its own, `0x80040119`, and did not
-  refuse in 120 tries after that: the test now says where the mail is when it happens again.
+  refuse in 120 tries after that: the answer to such a move says where the mail is now. In a later run Outlook put a folder
+  back that a test had renamed, moved and deleted within seconds; that test deletes it once more before it makes a new one.
 
 - ✅ **A test machine can be built from nothing by the steps in the testbed's own documents.**
   On 2026-12-30 an agent that knew none of it followed them, from an empty disk to a guest with a

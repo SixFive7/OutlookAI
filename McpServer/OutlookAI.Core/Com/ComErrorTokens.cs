@@ -74,6 +74,13 @@ namespace OutlookAI.Core.Com
         public const string NotStarted = "NotStarted";
 
         /// <summary>
+        /// Outlook answered <c>MailItem.Move()</c> of move_mail or archive_mail with a failure, and the mail still opens by its
+        /// old EntryID in the folder it was in (2026-12-30) - so nothing was moved. Written as <c>NotMoved:&lt;COM failure&gt;</c>.
+        /// A move whose mail was seen in neither folder keeps the bare failure, "whether it took effect is UNKNOWN".
+        /// </summary>
+        public const string NotMoved = "NotMoved";
+
+        /// <summary>
         /// Outlook would not hand over a compose inspector's Word editor, even after the invisible
         /// promotion (<c>ComposeSurface.PromoteForWordEditor</c>). Written as
         /// <c>NoWordEditor:&lt;COM failure&gt;</c> since 2026-11-17 (Q149): the bare word it used to be

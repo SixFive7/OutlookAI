@@ -122,6 +122,27 @@ public sealed class ContactsCensusTests
     }
 
     [Fact]
+    public void WhereTestsMayWriteContacts_TheirChangesFailNothing_AndTheMailIsStillJudged()
+    {
+        const string identity = "identity@example.test";
+        static FolderCensus Mail(params string[] ids) => FolderCensus.WithItems(ids.Select(id => new CensusItem(id, null, false)).ToList());
+        (string, FolderCensus)[] before = { (Contacts, ContactsOf(Contact("a"), Contact("b"))), ("Contacts/Old", ContactsOf()), (Calendar, CalendarOf("c")), ("Inbox", Mail("m")) };
+        (string, FolderCensus)[] after = { (Contacts, ContactsOf(Contact("a", "2/100"))), ("Contacts/New", ContactsOf(Contact("d"))), (Calendar, CalendarOf()), ("Inbox", Mail("m")) };
+
+        TripwireVerdict JudgeAs(string[] testContactStores, (string, FolderCensus)[] now) =>
+            StoreCountTripwire.Evaluate(Census(identity, before), Census(identity, now), Hub, testContactStores: testContactStores);
+
+        // A contact gone, one changed, an appointment gone, a folder gone and one new: five failures anywhere else.
+        Assert.Equal(5, JudgeAs(new[] { Bystander }, after).Failures.Count);
+        Assert.Empty(JudgeAs(new[] { identity }, after).Failures);
+
+        after[3] = ("Inbox", Mail());
+        Assert.Contains("ITEMS REMOVED", Assert.Single(JudgeAs(new[] { identity }, after).Failures), StringComparison.Ordinal);
+        after[3] = ("Another mail folder", Mail("m"));
+        Assert.Equal(2, JudgeAs(new[] { identity }, after).Failures.Count);
+    }
+
+    [Fact]
     public void ATaggedContactOutsideTheHubThatChanged_IsTheSuitesOwnWork()
     {
         TripwireVerdict verdict = Judge(

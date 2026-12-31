@@ -309,6 +309,23 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-31 - questions 290 to 293: what waits until after the release, contacts in the second made-up mailbox, a second look, and the old locks
+
+His answer, in his words: *"293b 290b 291* 292*"*.
+
+- **290 (b): the to-do items that cannot be finished before the release stay in `TODO.md`, marked "After the release".** They are the watch for Outlook
+  hangs, Office's last reset and the volume key on the Exchange machine, and "Add to a specific project". So before the release that file is empty but
+  for those three. Not chosen: a page of their own, which was advised, or deleting them.
+- **291 (a): on the two offline Outlook guests, tests may also make contacts, and one contacts folder of their own, in the second made-up mailbox.** It is
+  the one exception to the rule that tests write in the test mailbox alone (AGENTS.md, Mailbox Safety, rule 3), with the same marks, the same clean-up
+  and the same count. With it a real Outlook can show two things: a contact moved to another mailbox, and a birthday that Outlook puts in another
+  mailbox's calendar. The Exchange machine stays outside it.
+- **292 (a): one more look at his own mailboxes, reading only**, first proven on the test machines. It times each step of the check before a search, per
+  mailbox, and finds the one mail that his PC has and the server does not.
+- **293 (b): the Outlook settings that OutlookAI 3.0.0.319 to 3.1.0.325 locked unlock by themselves when Outlook starts.** This replaces the first half of
+  Q151 (a), that he sees them first. What stands of it is the order: every account first gets the same values as its own setting, and when one account
+  cannot be set, nothing is unlocked. Not chosen: a button in OutlookAI Settings, which was advised, or leaving the locks.
+
 ### 2026-12-30 - decided on the maintainer's behalf while the last parts of the release were finished
 
 None of it asked him for a choice, and each can be taken back.

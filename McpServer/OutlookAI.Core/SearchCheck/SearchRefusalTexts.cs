@@ -384,8 +384,9 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         private static string BringsItIn(string folder)
         {
-            return "Outlook does not have the folder " + Quote(folder) + " itself yet: it is not in Outlook's folder list, so nobody can open it there and goto_folder cannot show it. "
-                + "Outlook should bring it in by itself while it is open and connected, which can take hours, but it does not always. The user finds that mail in Outlook on the web.";
+            return "Outlook does not have the folder " + Quote(folder) + " itself: it is not in Outlook's folder list, so nobody can open it there and goto_folder cannot show it. "
+                + "When it was deleted here in the last few minutes, nothing is missing: the server has it until Outlook has told it. "
+                + "Otherwise Outlook should bring it in by itself while it is open and connected, which can take hours, but it does not always. The user finds that mail in Outlook on the web.";
         }
 
         /// <summary>
@@ -402,7 +403,7 @@ namespace OutlookAI.Core.SearchCheck
 
             List<MailboxToJudge> onServer = mailboxes.Where(m => m.Gaps.Contains(MailboxObstacle.NotAllHereYet)).ToList();
             string said = Join(
-                onServer.Count == 0 ? null : "Mail that is on the server and not on this PC yet is not " + done + ": " + Listed(onServer, m => m.MailOnServerOnly, "and") + ".",
+                onServer.Count == 0 ? null : "Mail that is on the server and not on this PC is not " + done + ": " + Listed(onServer, m => m.MailOnServerOnly, "and") + ".",
                 Of(
                     MailboxObstacle.NotConnected, "Outlook is not connected for ",
                     m => Quote(m.Name) + (newest?.Invoke(m) is DateTime moment ? " (newest mail " + done + ": " + Minute(moment) + ")" : string.Empty),
@@ -674,7 +675,8 @@ namespace OutlookAI.Core.SearchCheck
                     return "The mail of an account that was just added comes in over minutes to hours. A search answers from the first of it on, and says that older mail can still "
                         + "be missing.";
                 case MailboxObstacle.NotAllHereYet:
-                    return "Outlook should fetch it by itself while it is open and connected, which can take hours, but it does not always start on it. When the number does not go down, the user can select that "
+                    return "Mail that was deleted or moved here in the last few minutes counts too, until Outlook has told the server. "
+                        + "The rest Outlook should fetch by itself while it is open and connected, which can take hours, but it does not always start on it. When the number does not go down, the user can select that "
                         + "folder in Outlook, or let goto_folder show it: Outlook then fetches the mail of that folder.";
                 case MailboxObstacle.KeptOnlyPartly when byPolicy:
                     return "A policy on this PC sets how much mail Outlook keeps, for every account, so the account's own setting does nothing. An organization sets such a "

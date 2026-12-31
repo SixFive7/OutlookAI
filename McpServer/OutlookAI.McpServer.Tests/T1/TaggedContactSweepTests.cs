@@ -11,6 +11,7 @@ public sealed class TaggedContactSweepTests
 {
     private const string Hub = "hub@example.test";
     private const string Bystander = "bystander@example.test";
+    private const string Identity = "identity@example.test";
     private const string Marker = "oair20261228090000";
     private const string OtherRun = "oair20261227090000";
     private const string Tag = LiveOutlookTestMailer.SubjectTag;
@@ -30,7 +31,7 @@ public sealed class TaggedContactSweepTests
         foreach (int[] folders in new[]
         {
             LiveOutlookTestMailer.HubSweepFolderIdsWithArchive,
-            LiveOutlookTestMailer.FoldersToSweep(null, isHub: true).ToArray(),
+            LiveOutlookTestMailer.FoldersToSweep(null, withContacts: true).ToArray(),
         })
         {
             Assert.Equal(new[] { Contacts, Calendar, DeletedItems }, folders.TakeLast(3));
@@ -39,13 +40,24 @@ public sealed class TaggedContactSweepTests
     }
 
     [Fact]
-    public void OutsideTheHub_NoSweepTakesContactsOrTheCalendar()
+    public void WhereNoTestMayWriteContacts_NoSweepTakesContactsOrTheCalendar()
     {
-        IReadOnlyList<int> byDefault = LiveOutlookTestMailer.FoldersToSweep(null, isHub: false);
+        IReadOnlyList<int> byDefault = LiveOutlookTestMailer.FoldersToSweep(null, withContacts: false);
         Assert.DoesNotContain(Contacts, byDefault);
         Assert.DoesNotContain(Calendar, byDefault);
         Assert.Equal(DeletedItems, byDefault[^1]);
-        Assert.Equal(new[] { 6 }, LiveOutlookTestMailer.FoldersToSweep(new[] { 6, Contacts, Calendar }, isHub: false));
+        Assert.Equal(new[] { 6 }, LiveOutlookTestMailer.FoldersToSweep(new[] { 6, Contacts, Calendar }, withContacts: false));
+    }
+
+    [Theory]
+    [InlineData(nameof(LiveOutlookTestMailer.DeleteTaggedArtifacts))]
+    [InlineData(nameof(LiveOutlookTestMailer.CountTaggedArtifacts))]
+    [InlineData(nameof(LiveOutlookTestMailer.CensusTaggedArtifacts))]
+    public void WhetherASweepTakesContacts_IsAskedOfTheWriteGuard(string sweep)
+    {
+        Assert.Contains(
+            IlReader.CalleesOf(typeof(LiveOutlookTestMailer).GetMethod(sweep)!),
+            called => called.Name == nameof(StoreWriteAllowlist.HoldsTestContacts));
     }
 
     // ------------------------------------------------------------------ what carries the tag
@@ -185,6 +197,27 @@ public sealed class TaggedContactSweepTests
 
     // ------------------------------------------------------------------ every other mailbox
 
+    /// <summary>The judgement on a guest with a hub, a watched mailbox and an identity mailbox that takes contacts.</summary>
+    private static IReadOnlyList<string> Judge(Action<string> output, params ContactsElsewhere[] stores)
+    {
+        StoreWriteAllowlist guest = new(Hub, new[] { Identity, Bystander }, null, new[] { Bystander }, contactsInIdentityStores: true);
+        return LiveArtifactSweep.JudgeContactsOutsideTheHub(stores, guest, output);
+    }
+
+    [Fact]
+    public void AContactTheSweepLeftInTheIdentityMailbox_FailsTheRun_AndSaysItWasSwept()
+    {
+        List<string> output = new();
+        string refusal = Assert.Single(Judge(output.Add, new ContactsElsewhere(Identity, 2), new ContactsElsewhere(Bystander, 0)));
+
+        Assert.StartsWith(LiveArtifactSweep.ContactOutsideTheHub + ": 2 in '" + Identity + "'", refusal, StringComparison.Ordinal);
+        Assert.Contains("still there after the sweep", refusal, StringComparison.Ordinal);
+        Assert.DoesNotContain("no test may write to", refusal, StringComparison.Ordinal);
+        Assert.Equal("sweep[" + Identity + "]: taggedArtifacts=2 - contacts and calendars, after the sweep", output[0]);
+        Assert.Equal("sweep[" + Bystander + "]: taggedArtifacts=0 - contacts and calendars, COUNTED, NOT SWEPT (not the hub)", output[1]);
+        Assert.Empty(Judge(output.Add, new ContactsElsewhere(Identity, 0)));
+    }
+
     [Fact]
     public void ABirthdayInAnotherMailbox_FailsTheRun_AndStaysWhereItIs()
     {
@@ -193,11 +226,12 @@ public sealed class TaggedContactSweepTests
         List<string> output = new();
 
         ContactsElsewhere reading = LiveOutlookTestMailer.ReadContactsOf(store, Hub, "AA")!;
-        IReadOnlyList<string> refusals = LiveArtifactSweep.JudgeContactsOutsideTheHub(new[] { reading }, output.Add);
+        IReadOnlyList<string> refusals = Judge(output.Add, reading);
 
         Assert.Equal(new ContactsElsewhere(Bystander, 1), reading);
         string refusal = Assert.Single(refusals);
         Assert.StartsWith(LiveArtifactSweep.ContactOutsideTheHub + ": 1 in '" + Bystander + "'", refusal, StringComparison.Ordinal);
+        Assert.Contains("in a mailbox no test may write to", refusal, StringComparison.Ordinal);
         Assert.DoesNotContain("Ada", refusal, StringComparison.Ordinal);
         Assert.Contains(output, line => line.StartsWith("sweep[" + Bystander + "]: taggedArtifacts=1 ", StringComparison.Ordinal));
         Assert.Same(store.Calendar, birthday.Folder);
@@ -214,7 +248,7 @@ public sealed class TaggedContactSweepTests
         Assert.Equal(new ContactsElsewhere(Bystander, 1), LiveOutlookTestMailer.ReadContactsOf(store, Hub, null));
 
         List<string> output = new();
-        Assert.Empty(LiveArtifactSweep.JudgeContactsOutsideTheHub(new[] { new ContactsElsewhere(Bystander, 0) }, output.Add));
+        Assert.Empty(Judge(output.Add, new ContactsElsewhere(Bystander, 0)));
         Assert.StartsWith("sweep[" + Bystander + "]: taggedArtifacts=0 ", Assert.Single(output), StringComparison.Ordinal);
     }
 
@@ -226,7 +260,7 @@ public sealed class TaggedContactSweepTests
         List<string> output = new();
 
         ContactsElsewhere reading = LiveOutlookTestMailer.ReadContactsOf(store, Hub, null)!;
-        IReadOnlyList<string> refusals = LiveArtifactSweep.JudgeContactsOutsideTheHub(new[] { reading }, output.Add);
+        IReadOnlyList<string> refusals = Judge(output.Add, reading);
 
         Assert.NotNull(reading.NotRead);
         Assert.StartsWith("CONTACTS NOT PROVEN: '" + Bystander + "'", Assert.Single(refusals), StringComparison.Ordinal);
@@ -248,7 +282,7 @@ public sealed class TaggedContactSweepTests
         Assert.Equal(1, LiveOutlookTestMailer.ReadContactsOf(again, Hub, "FFFF")!.Tagged);
 
         List<string> output = new();
-        Assert.Empty(LiveArtifactSweep.JudgeContactsOutsideTheHub(new[] { sameMailbox, publicFolders }, output.Add));
+        Assert.Empty(Judge(output.Add, sameMailbox, publicFolders));
         Assert.All(output, line => Assert.Contains("not looked in", line, StringComparison.Ordinal));
         Assert.Equal(2, output.Count);
     }

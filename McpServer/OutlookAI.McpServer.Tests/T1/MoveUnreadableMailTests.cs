@@ -430,11 +430,13 @@ public sealed class MoveUnreadableMailTests
 
     // ================================================================ when Outlook does not do it
 
-    [Fact]
-    public void AMailOutlookDoesNotMove_IsNamedWithTheReason_AndTheOthersAreMoved()
+    [Theory]
+    [InlineData("RootFolderUnavailable", "The item's store root could not be opened")]
+    [InlineData("NotMoved:COMException 0x80040119", "Outlook answered the move with an error (COMException 0x80040119). Nothing was moved")]
+    public void AMailOutlookDoesNotMove_IsNamedWithTheReason_AndTheOthersAreMoved(string refusal, string reason)
     {
         SearchWorld world = WithUnreadable(out Folder inbox, "One", "Two", "Three");
-        world.MoveRefused = mail => mail.Subject == "Two" ? "RootFolderUnavailable" : null;
+        world.MoveRefused = mail => mail.Subject == "Two" ? refusal : null;
         using MailService service = Refusing(world);
 
         SearchFixOutcome partly = service.FixSearch(Move(inbox, words: Words));
@@ -446,7 +448,7 @@ public sealed class MoveUnreadableMailTests
         SearchFixMovedMail stayed = Assert.Single(partly.Moved!, m => m.Error != null);
         Mail two = inbox.InOutlook.Single(m => m.Subject == "Two");
         Assert.Equal((two.EntryId, "Two", inbox.Id), (stayed.Id, stayed.Subject, stayed.FromFolderId));
-        Assert.StartsWith("The item's store root could not be opened", stayed.Error, StringComparison.Ordinal);
+        Assert.StartsWith(reason, stayed.Error, StringComparison.Ordinal);
         Assert.All(partly.Moved!.Where(m => m.Error == null), m => Assert.Contains(m.Id, Aside(inbox).InOutlook.Select(i => i.EntryId)));
     }
 
