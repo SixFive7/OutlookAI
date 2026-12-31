@@ -443,48 +443,180 @@ the same way, with its entry in `media/media.json` changed first; the runbook's 
 
 ## 1d. The fourth machine: `OutlookAI-Exchange`, where the Exchange-only tests run
 
-**Two Microsoft 365 mailboxes and nothing else.** Built 2026-10-03 (Q108 to Q111) with one: the
-Exchange VM's mailbox, production but of lower value than the maintainer's others and his test hub
-on the workstation all along. On 2026-10-08 he added a second, his dedicated test account, in his
-words *"the account you can use extensively for tests"*: since then the test account is the live
-tier's WRITABLE hub and the real mailbox a read-only bystander (§4e). Neither address is written in
-this repository (Q189): `testbed.json` names each by its role and reads the address at run time from
-its gitignored credential file (runbook §4.4a). Both in Outlook's cached mode in one profile, both
-indexed by Windows
-Search. No PST, no mail sink, no generated population. It runs the live tests that need an Exchange
-profile - `Requires=CachedExchange`, with every other test whose capabilities it has, read and write;
-`Requires=DelegateStore` in a second Outlook profile, where the test account's mailbox is somebody
-else's (§4e; Q109) - which until Q116 (a) ran read-only on his workstation. Its runs are §4e, its record `testbed.json`'s `exchangeVm`
-block and `liveTestSettings.OutlookAI-Exchange` section, and its build-out the runbook's §4.4.
-Computer name `OAI-EXCHANGE`.
+**Two Microsoft 365 mailboxes and nothing else**, both in Outlook's cached mode in one profile, both indexed by
+Windows Search: a real mailbox, production but of lower value than the maintainer's others, which every test only
+reads (Q108), and his dedicated test account, the one mailbox the tests write in (Q137, §4e). No PST, no mail sink, no
+generated population. It runs the live tests that need an Exchange profile - `Requires=CachedExchange`, with every
+other test whose capabilities it has; `Requires=DelegateStore` in a second Outlook profile, where the test account's
+mailbox is somebody else's (§4e). Neither address is written in this repository (Q189): `testbed.json` names each
+mailbox by its role and the scripts read the address at run time from its credential file.
 
-**The one testbed VM with internet** - Hyper-V's Default Switch NAT - by the maintainer's exception
-to the Dependencies rule (Q111, `AGENTS.md`), because its mailbox lives in his Microsoft 365 tenant.
-It is connected only after `CP-01-WIN-CLEAN`, so the Windows install is the other guests' offline one.
-Everything else is the other guests' media, unchanged (`MEDIA.md`).
+**The one test machine with internet** - Hyper-V's Default Switch NAT - by the maintainer's exception to the
+Dependencies rule (Q111, `AGENTS.md`), because its mailboxes live in his Microsoft 365 tenant. It is connected only
+after Windows and Office are in, so both are the other guests' offline install.
 
-**Built 2026-10-03** - every step a script here or a Windows or Hyper-V command:
+Its record is `testbed.json`'s `exchangeVm` block and `liveTestSettings.OutlookAI-Exchange` section. How the machine
+that stands today came about, detours included, is the runbook's §4.4, §4.4a and §4.23. **What follows is the way to
+build one from an empty disk**, and to build it again when Office's licence runs out (runbook §4.4a, "When Office's
+licence runs out").
 
-| # | Step | What runs it | What it gave |
-| --- | --- | --- | --- |
-| E1 | The answer volume | `host/New-AnswerFile.ps1 -VMName OutlookAI-Exchange -ComputerName OAI-EXCHANGE -RepoRoot <main checkout>` | |
-| E2 | Create it and boot | `host/New-TestbedVm.ps1 -Name OutlookAI-Exchange -IsoPath .work\media\Win11_25H2_EnglishInternational_x64_v2.iso -AnswerIsoPath <E1's ISO> -ProcessorCount 4 -MemoryStartupBytes 8GB -StaticMemory -Execute -Start` - no `-SwitchName`. Built with `-VhdPath`, a disk folder of its own; since 2026-11-30 the script puts a VM, its disks, checkpoints and spec in a folder of its own in the testbed's project folder (`-ProjectPath`, read from the testbed VMs that exist), where `Move-VMStorage` moved this one that day (runbook section 4.16) | `AutomaticStartAction Nothing`, `AutomaticStopAction Save` |
-| E3 | Windows; then eject, `CP-01-WIN-CLEAN`, delete the answer ISO | `host/New-TestbedVm.ps1 -Name OutlookAI-Exchange -CompleteInstall -Execute -RepoRoot <main checkout>` | first logon `DONE` about six minutes after the start |
-| E4 | Internet | `Connect-VMNetworkAdapter -VMName OutlookAI-Exchange -SwitchName 'Default Switch'`; then, over PowerShell Direct, the documented Windows Update policy under `HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU`: `NoAutoUpdate` 0, `AUOptions` 4, `NoAutoRebootWithLoggedOnUsers` 1 | updates still install - Defender's signatures stay current, which keeps Outlook's programmatic-access prompt away without Q80's policy (not applied: it is for offline guests) - but Windows did restart under a run on 2026-12-30: that policy does not hold on Windows 11, and the pause of E18 does |
-| E5 | Office | `.work/office-odt/setup.exe` and `Testbed.xml`, unchanged, in with `host/Copy-ToGuest.ps1`; `setup.exe /configure Testbed.xml` over PowerShell Direct; the configuration, which holds a product key, deleted from the guest; step 4b's `guest/Set-OfficeFirstRunSuppressed.ps1 -Execute` and `-Verify` in session 1, staged in `C:\OutlookAI-Q5` as §1 step 4a stages the guest scripts - `guest/ScriptHelpers.ps1` beside them, as for E7 and E14; checkpoint `CP-02-OFFICE-INSTALLED` | 2.3 min, online: 16.0.17932.21000, `ProPlus2024Volume`, x64, updates off. Licence `VOLUME_KMSCLIENT`, out-of-box grace: no KMS host is reachable, so nothing was activated and nothing consumed |
-| E6 | The account, at Outlook's FIRST start | `host/Invoke-ExchangeSignIn.ps1 -VMName OutlookAI-Exchange -Mode NewProfile -StartOutlook -RepoRoot <main checkout>`, with `guest/Connect-ExchangeAccount.ps1` staged in `C:\OutlookAI-Q5` beside `guest/OutlookMapiInterop.ps1` and `guest/Register-InteractiveTask.ps1`. Outlook starts NOT elevated, with no profile, and opens its own account setup | profile `Outlook`: one Exchange account, `ExchangeConnectionMode` 700 (cached, connected), its mailbox an `.ost`; device registration declined - `dsregcmd`: AzureAdJoined NO, WorkplaceJoined NO. Proven from `CP-02` in 2 min 51 s. No MFA code was asked for on either sign-in, so the code step has not yet met a real code page |
-| E7 | The index | `guest/Set-OutlookIndexingDisabled.ps1 -Verify -SettleMinutes 1 -WaitMinutes 10 -MinimumOutlookRows 1` - nothing to set: the unelevated Outlook added `mapi16://{SID}/` to the crawl scope itself | `INDEXED`, about 180 rows under `bystander@exchange-vm.invalid($65e0d53e)`, the crawl idle; checkpoint `CP-03-EXCHANGE-SIGNED-IN` |
-| E8 | The suite | step 8b: `host/Publish-LiveTierPayload.ps1 -Ref <commit>`, `host/Copy-ToGuest.ps1`, then `guest/Install-DotnetSdk.ps1 -ExpectedSha512 <MEDIA.md's hash> -Execute` over PowerShell Direct | `TEST-READY` |
-| E9 | The settings | `host/New-LiveTestSettings.ps1 -VMName OutlookAI-Exchange`, then the `host/Copy-ToGuest.ps1` line it prints | `machineProfile` `ExchangeGuest`: read-only |
-| E10 | The read-only run | §4e; checkpoint `CP-04-SUITE-READONLY-RUN` | |
-| E11 | The branch's final commit staged, the preflight passed, the read-only run again | E8 and E9 again, `host/Invoke-ExchangeSignIn.ps1 -Mode Preflight`, §4e; checkpoint `CP-05-PREFLIGHT-READONLY-RUN`, then the VM saved | |
-| E12 | The test account, 2026-10-08 | From `CP-05`: `host/Invoke-ExchangeSignIn.ps1 -VMName OutlookAI-Exchange -Mode AddAccount -Account hub -RepoRoot <main checkout>` - Outlook's own Add Account command (`ExecuteMso('AddAccount')`) opens the same "Email Account Setup" dialog, then the address, the password, "No, this app only" and Done. Outlook says "You need to restart Outlook": `host/Restart-Guest.ps1 -Execute`, `guest/Start-OutlookUnelevated.ps1 -Profile Outlook`, then `-Mode Preflight`, which checks every account `exchangeVm.accounts` records | Password accepted, no second factor asked, device registration declined (a TOTP secret has been stored since, and a code page would be answered). Two Exchange accounts, both mode 700; the test account's mailbox `ExchangeStoreType` 4 (an additional account's own mailbox), indexed as `<the test account's address>($9b7b502)`; Exchange automaps it a second time as an online entry named by its display name (item 6 below). Checkpoint `CP-06-TEST-ACCOUNT-ADDED` |
-| E13 | 40 days later, 2026-11-17 | The guest account's password had expired on 2026-11-14 (Windows' default 42-day maximum; `New-AnswerFile.ps1` never set "never expires"), and PowerShell Direct refused it as "The credential is invalid": on the console, `Set-LocalUser -Name vmadmin -PasswordNeverExpires $true` from an elevated prompt, the password itself unchanged. Then `host/Restart-Guest.ps1 -Execute`, `guest/Reset-OutlookOfflineStore.ps1 -Execute` (the .ost files were older than the server after the 2026-10-08 runs), `-Mode Preflight -DefenderOnly`, `guest/Start-OutlookUnelevated.ps1 -Profile Outlook`, `-Mode Preflight` | `net user vmadmin`: Password expires Never. Both accounts `SIGNED-IN`, both .ost files rebuilt from the server. Checkpoint `CP-07-TEST-ACCOUNT-READY` |
-| E14 | The add-in, 2026-11-17 (Q140 (b)) | `host/Publish-AddInPayload.ps1 -VstoRuntimePath <main checkout>\Redist\vstor_redist.exe`, the payload, the VSTO runtime and the same commit's `Source.zip` copied in, then `guest/Install-OutlookAIAddIn.ps1 -Phase Install -Execute` from the elevated task and `-Phase FirstRun -Execute` at `-RunLevel Limited` (§1 steps 5b and 7c); a restart, Outlook started with the Defender preflight first and 240 s after the boot (item 7 below), `-Mode Preflight` | `ADDIN-READY`: 8 of 13 tuning values applied, the five Cached Mode policy values left to an administrator. Checkpoint `CP-08-ADDIN-READY` |
-| E15 | Office re-armed, 2026-11-18 (decision 206 (a)) | With a lease, over PowerShell Direct (elevated), `& 'C:\Program Files\Microsoft Office\Office16\OSPPREARM.EXE'`; then `host/Restart-Guest.ps1 -Execute`, and the runner from there | "Microsoft Office rearm successful.": `LicenseStatus` 5 -> 2, 30 days of grace to about 2026-12-18, `RemainingAppReArmCount` 3 -> 2. Outlook started without the Activation Wizard and made a draft at once; the write run made every item it tried to (runbook §4.4a). Checkpoint `CP-09-OFFICE-REARMED` |
-| E16 | The .NET 11 SDK beside .NET 10, 2026-11-18 (Q172) | under a lease, `CP-09-OFFICE-REARMED` restored (stream E2's, Office re-armed); the two installers (`MEDIA.md`, "The .NET SDK") from a disc image attached to the running VM and copied in; `guest/Install-DotnetSdk.ps1 -InstallerPath C:\OutlookAI-Q5\media\dotnet-sdk-10.0.404-win-x64.exe -ExpectedSdkVersionPrefix 10.0.404 -ExpectedSha512 <hash> -Execute -SkipVerify`, then `guest/Install-DotnetSdk.ps1 -ExpectedSha512 <11.0.100's hash> -Execute` over PowerShell Direct; no restart, Outlook untouched; the VM saved | `TEST-READY`: SDK 11 built the staged suite offline, 4,318 tests discovered, 17 of 17 run. Checkpoint `CP-10-SDK11` (runbook section 4.12) |
-| E17 | Office re-armed again, 2026-12-15 (decision 220 (a)) | With a lease, over PowerShell Direct (elevated), `& 'C:\Program Files\Microsoft Office\Office16\OSPPREARM.EXE'`, 2.56 days before the grace ran out; no restart, Outlook untouched | "Microsoft Office rearm successful.": `LicenseStatus` 2 stays 2, 30 days of grace again, to about 2027-01-14, `RemainingAppReArmCount` 2 -> 1 - one re-arm left (TODO.md), and after it a volume key the maintainer supplies (decision 220 (c)). Checkpoint `CP-11-OFFICE-REARMED-2`, taken running - never restore `CP-10-SDK11` or older, whose grace ran out on about 2026-12-18 (runbook §4.4a) |
-| E18 | Windows updated to the end, then paused, 2026-12-30 | `host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <commit> -Checkpoint CP-11-OFFICE-REARMED-2 -UpdateWindows -GreenCheckpoint CP-12-WINDOWS-UPDATED -FilterSuffix '&Writes=Nothing'`, which runs `guest/Set-WindowsUpdates.ps1`: Windows held at 25H2, every update it would install by itself, a restart after each round, then its updates paused for 35 days, which every later run renews | 26200.8037 -> 26200.10251, the updates of December 2026, in three rounds; 26H2 not offered. Outlook, both accounts, the index and Office's licence as before, no new sign-in and no re-arm. Checkpoint `CP-12-WINDOWS-UPDATED`: the newest, the one a run that names a checkpoint restores. When this comes again: runbook §4.23 |
+### What this repository cannot hold
+
+| What | Where it lives | How to get it again |
+| --- | --- | --- |
+| Windows, Office, the .NET SDK, the VSTO runtime | `.work\media\`, gitignored | `MEDIA.md`: address, version, size and hash of each |
+| The guest account's name and password | `live-fixtures\vm-credentials.json`, gitignored | choose them (§4). Any password does: only this machine's Windows knows it |
+| The real mailbox | the maintainer's Microsoft 365 tenant, and `live-fixtures\exchange-credentials.json`, gitignored: its address, its password and the secret of its authenticator | any Exchange Online mailbox will do: no test needs a certain mail in it, and none writes in it |
+| The test account | the same tenant, and `live-fixtures\exchange-credentials-ai-test.json`, gitignored: the same three | a user of the tenant whose licence includes an Exchange Online mailbox. **No mail has to be put in it**: every test makes its own and takes it away again, and the run for a shared mailbox puts its eight mails there itself (runbook §4.21) |
+| The real mailbox's Full Access to the test account's | the tenant | an Exchange administrator, once, in Exchange Online PowerShell: `Add-MailboxPermission -Identity <test account> -User <real mailbox> -AccessRights FullAccess`. Its `-AutoMapping` is on by default, and that is what puts the test account's mailbox in the profile a second time (item 6 below). The `Requires=DelegateStore` runs need it, and so do the tests of a mailbox that is listed twice |
+| The names of the runs that may have left a test mail | `C:\OutlookAI-Testbed\exchange-runs\ledger.jsonl` on the host | it starts anew by itself. What that means is under "A new host" below |
+
+`live-fixtures\` is `McpServer/OutlookAI.McpServer.Tests/live-fixtures/` of the checkout the scripts run from, or of the
+one `-RepoRoot` names; the files in it are never copied. **Only the maintainer can bring the two sign-ins.** Their files are readable by one Windows
+user on one PC (DPAPI, `ConvertFrom-SecureString`), so on another PC, or after Windows is installed again, they are
+made anew, by the person who holds the secrets, in a PowerShell window at the top of the checkout:
+
+```powershell
+$file = 'exchange-credentials.json'        # and once more with 'exchange-credentials-ai-test.json'
+[ordered]@{
+    account       = Read-Host 'The address'
+    passwordDpapi = Read-Host 'The password' -AsSecureString | ConvertFrom-SecureString
+    totpUriDpapi  = Read-Host 'The authenticator, as otpauth://totp/...' -AsSecureString | ConvertFrom-SecureString
+    protection    = 'DPAPI, this Windows user on this PC'; storedUtc = [DateTime]::UtcNow.ToString('o')
+} | ConvertTo-Json | Set-Content "McpServer\OutlookAI.McpServer.Tests\live-fixtures\$file"
+Testbed/host/Get-ExchangeCredential.ps1 -Account (Testbed/host/Get-ExchangeCredential.ps1 -AddressOf $file) -TotpCode
+```
+
+The last line makes a code of it, which must be the one the authenticator app shows. Microsoft shows the secret once,
+when an authenticator is added at `https://mysignins.microsoft.com/security-info` ("I want to use a different
+authenticator app", then "Can't scan image?"), so a lost one is replaced by adding another authenticator. It goes in as
+`otpauth://totp/<any name>?secret=<the secret>`. For an account without a second factor leave the `totpUriDpapi` line
+and the last one out.
+
+### The build
+
+In PowerShell 7, at the top of the checkout, as a user who may manage Hyper-V, the lines of each step in one go. The lease
+(§5b) keeps other runs away, and keeps the idle-saver from saving the machine under your hands.
+
+```powershell
+$vm = 'OutlookAI-Exchange'
+$machines = 'E:\Hyper-V\OutlookAI'          # the folder that holds one folder per test machine
+$signIns = (Get-Location).Path              # the checkout whose live-fixtures folder holds the sign-in files
+. Testbed/host/TestbedPool.ps1
+$cred = Testbed/host/Get-GuestCredential.ps1 -VMName $vm -RepoRoot $signIns
+function Invoke-OnGuest([string] $Text) {
+    $s = Open-TestbedSession -VMName $vm -Credential $cred
+    try { Invoke-Command -Session $s -ArgumentList $Text { param($t) Set-ExecutionPolicy -Scope Process Bypass -Force; & ([scriptblock]::Create($t)) } }
+    finally { Remove-PSSession $s }
+}
+function Invoke-OnGuestDesktop([string] $Text, [string] $RunLevel = 'Limited') {
+    Invoke-OnGuest "& 'C:\OutlookAI-Q5\Register-InteractiveTask.ps1' -RunLevel $RunLevel -Script '$($Text.Replace("'", "''"))'"
+}
+Testbed/host/Set-TestbedLease.ps1 -VMName $vm -Minutes 480 -Reason 'building the Exchange machine'
+```
+
+**E1. Windows**, unattended and offline, its first checkpoint, and the answer disc with the password in it deleted. The
+guest account's password never expires.
+
+```powershell
+Testbed/host/New-AnswerFile.ps1 -VMName $vm -RepoRoot $signIns -ComputerName OAI-EXCHANGE
+Testbed/host/New-TestbedVm.ps1 -Name $vm -ProjectPath $machines -IsoPath .work\media\Win11_25H2_EnglishInternational_x64_v2.iso -AnswerIsoPath "$signIns\.work\testbed-answer\$vm\$vm-unattend.iso" -ProcessorCount 4 -MemoryStartupBytes 8GB -StaticMemory -Execute -Start
+Testbed/host/New-TestbedVm.ps1 -Name $vm -CompleteInstall -RepoRoot $signIns -Execute      # waits for Windows, then CP-01-WIN-CLEAN
+```
+
+**E2. Office**, offline, from the other guests' disc image (`MEDIA.md`, "Installing Office on a guest"):
+16.0.17932.20884, no product key, updates off. Its 30 days begin with Outlook's first start, in E4, and not here: the
+machine can wait at this checkpoint.
+
+```powershell
+$guestFiles = (Get-ChildItem Testbed/guest -File).FullName + 'McpServer/OutlookAI.Core/AddIn/NativeWindows.cs'
+Testbed/host/Copy-ToGuest.ps1 -VMName $vm -RepoRoot $signIns -Path $guestFiles -Destination C:\OutlookAI-Q5
+Set-VMDvdDrive -VMDvdDrive @(Get-VMDvdDrive -VMName $vm)[0] -Path (Resolve-Path .work\media\office-ltsc2024-16.0.17932.20884.iso).Path
+Invoke-OnGuest 'D:\setup.exe /configure D:\office-ltsc2024.xml | Out-Null; "setup.exe ended with $LASTEXITCODE"'
+Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Set-OfficeFirstRunSuppressed.ps1' -Execute; & 'C:\OutlookAI-Q5\Set-OfficeFirstRunSuppressed.ps1' -Verify"
+foreach ($d in Get-VMDvdDrive -VMName $vm) { Set-VMDvdDrive -VMDvdDrive $d -Path $null }
+while (@(Get-VMDvdDrive -VMName $vm | Where-Object Path).Count -gt 0) { Start-Sleep -Seconds 1 }
+Checkpoint-VM -Name $vm -SnapshotName CP-02-OFFICE-INSTALLED
+```
+
+**E3. The internet**, with Windows' own updates paused before the cable is in: unpaused they begin within seconds, and
+restart Windows when they like (runbook §4.23). E6 installs them.
+
+```powershell
+Invoke-OnGuest "& 'C:\OutlookAI-Q5\Set-WindowsUpdates.ps1' -Pause"
+Connect-VMNetworkAdapter -VMName $vm -SwitchName 'Default Switch'
+Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -RepoRoot $signIns -Mode Preflight -DefenderOnly      # signatures of today, or Outlook asks before it lets a program in
+```
+
+**E4. Both accounts, and the index.** Outlook's first start makes the profile `Outlook` with the real mailbox, and its
+own "Add Account" adds the test account. The passwords are typed from the host (below), the offer to register the device
+is declined, and Outlook wants a restart after the second account. At its next start it can show "Check out our new
+look", behind which it adds no mailbox to the index: the `Choose` line answers it with OK, and says `NOT-FOUND` when
+there is none.
+
+```powershell
+Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -RepoRoot $signIns -Mode NewProfile -StartOutlook
+Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -RepoRoot $signIns -Mode AddAccount -Account hub
+Testbed/host/Restart-Guest.ps1 -VMName $vm -RepoRoot $signIns -Execute
+Invoke-OnGuest "& 'C:\OutlookAI-Q5\Start-OutlookUnelevated.ps1' -Profile Outlook -MinUptimeSeconds 240"
+Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Connect-ExchangeAccount.ps1' -Step Choose -ControlName OK -WaitSeconds 120"
+Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -RepoRoot $signIns -Mode Preflight                    # both SIGNED-IN
+Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Set-OutlookIndexingDisabled.ps1' -Verify -SettleMinutes 1 -WaitMinutes 10 -MinimumOutlookRows 1"   # INDEXED
+Checkpoint-VM -Name $vm -SnapshotName CP-03-EXCHANGE-SIGNED-IN
+```
+
+**E5. The add-in and the SDK's installer.** The add-in comes after both accounts, never before: it has Outlook keep all
+mail for every account added later (`SyncWindowSetting` 0), while the runner expects the test account on Outlook's own
+one year and refuses anything else as what a killed run left.
+
+```powershell
+Testbed/host/Publish-AddInPayload.ps1 -VstoRuntimePath .work\media\vstor_redist.exe
+Testbed/host/Restart-Guest.ps1 -VMName $vm -RepoRoot $signIns -Execute                                   # Outlook closed
+Testbed/host/Copy-ToGuest.ps1 -VMName $vm -RepoRoot $signIns -Path .work\testbed-addin-payload\AddIn.zip -Destination C:\OutlookAI-Q5\AddIn.zip
+Testbed/host/Copy-ToGuest.ps1 -VMName $vm -RepoRoot $signIns -Path .work\media\vstor_redist.exe, .work\media\dotnet-sdk-11.0.100-win-x64.exe -Destination C:\OutlookAI-Q5\media
+Invoke-OnGuest 'Expand-Archive C:\OutlookAI-Q5\AddIn.zip -DestinationPath C:\OutlookAI-Q5\addin -Force'
+Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase Install -Execute" Highest     # INSTALLED-NEVER-RAN
+Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase FirstRun -Execute"            # ADDIN-READY
+Checkpoint-VM -Name $vm -SnapshotName CP-08-ADDIN-READY
+```
+
+**E6. Windows' updates, the suite, and the checkpoint the runner restores.** One run does the rest: it stages the commit,
+installs the SDK, updates Windows to the end and holds it at 25H2, pauses the updates again, has both mailboxes come down
+anew, reads Office's licence and runs the tests that write nothing. When they are green it takes the checkpoint and rests
+on it. It takes the lease itself, so give yours back first.
+
+```powershell
+Testbed/host/Set-TestbedLease.ps1 -VMName $vm -Release -Reason 'building the Exchange machine'
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -RepoRoot $signIns -Checkpoint CP-08-ADDIN-READY -RestingCheckpoint CP-08-ADDIN-READY -UpdateWindows -GreenCheckpoint CP-12-WINDOWS-UPDATED -RestOnGreen -FilterSuffix '&Writes=Nothing'
+```
+
+**E7. The proof that it writes too**: `pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -RepoRoot $signIns`, §4e's
+whole run, or a few of its tests with `-FilterSuffix '&FullyQualifiedName~LiveDraftTests'`.
+
+**The names.** The checkpoints have the names of `testbed.json`'s list, so on a new host nothing in the repository
+changes: the runner restores `CP-12-WINDOWS-UPDATED`. On a host that still has the older machine a checkpoint needs a name
+of its own - a letter behind the number, `CP-02B-OFFICE-INSTALLED` - and the last one's name then goes into
+`testbed.json` (`exchangeVm.checkpoints`, as the last), into `Invoke-LiveTierOnGuest.ps1` (the machine's `Checkpoint`, and
+its self-test) and into the runbook's §2.11. The machine is built anew inside itself: restore the checkpoint of E2 and go
+on at E3.
+
+**What the build changes, and where.** On the machine: all of the above, and a checkpoint takes it back. In the two
+mailboxes: no mail, contact or appointment; Outlook makes the folders and settings of its own that it makes in every
+mailbox it opens. In the tenant: two sign-ins in its log, and no device. The runs of E6 and E7 write in the test account
+alone, and take back what they wrote.
+
+**The mailboxes on the PC.** A run needs both accounts connected, and each mailbox in the index once, with rows; the
+runner sets the test account to keep all its mail and waits for the rest. Both mailboxes are small, and a run that starts
+from a checkpoint has their copies made anew: in the two runs of 2026-12-16 and 2026-12-30 both stood in the index at the
+first look, five to seven minutes after the restore, of which four are the wait for Windows after its restart.
+
+**A new host** has no list of earlier runs. Nothing can go wrong by that: a run takes away only what a run on the list
+made, so when the test account holds a test mail of a run that is not on it, the run refuses before it starts, with
+`TAGGED ITEM OF NO RECORDED RUN IN THE HUB`, and deletes nothing. The mail's own subject names its run, behind
+`[OutlookAI-McpTest]`: `oair` and fourteen digits. Put that name on the list and the next run takes the mail away:
+`Add-Content C:\OutlookAI-Testbed\exchange-runs\ledger.jsonl '{"marker":"oair<the digits>","event":"started"}'`.
+
+### The sign-in, and what the machine taught
 
 **The sign-in, and where the secrets go.** Each account's credential is its own gitignored file in
 `live-fixtures/` (§4) - `exchange-credentials.json` for the real mailbox, password and TOTP;
@@ -548,7 +680,8 @@ sign-in Outlook raises. Measured 2026-10-03: `CP-04`, restored ten minutes after
    answered OK - which keeps the current theme - Outlook never registered the new mailbox with Windows
    Search, and a Quit() from `host/Restart-Guest.ps1` returned without Outlook exiting, a WM_CLOSE on its
    window too, for half an hour. Its dialog check looked only at `#32770` windows; since 2026-10-08 it
-   refuses a visible `NUIDialog` as well, so the next one is named instead of parking a restart.
+   refuses a visible `NUIDialog` as well, so the next one is named instead of parking a restart. The build
+   answers it (E4).
 6. **Exchange automaps the test account into the real mailbox's.** After the restart a THIRD store
    appeared, named by the test account's display name, `ExchangeStoreType` 1, online - the test
    account's mailbox once more, as a delegate store under the real mailbox's account, which therefore
@@ -564,8 +697,8 @@ sign-in Outlook raises. Measured 2026-10-03: `CP-04`, restored ten minutes after
 7. **Past Office's activation grace, and right after a boot (2026-11-17, after 40 days saved).** Every
    start of Outlook with a window raised Office's modal Activation Wizard before the Explorer window, and
    the Explorer waited for it: `guest/Start-OutlookUnelevated.ps1` closes it with its own Close button and
-   says so, and the runner's summary records the count (`Testbed/MEDIA.md`, "The Exchange VM past
-   grace"). And an Outlook started 38 s and 79 s after a boot met the Object Model Guard prompt on its
+   says so, and the runner's summary records the count (`Testbed/MEDIA.md`, "The licence
+   clocks"). And an Outlook started 38 s and 79 s after a boot met the Object Model Guard prompt on its
    first out-of-process address read although Defender read up to date before the start; started 2 min
    and 8 min after a boot it did not - so the runner starts Outlook here no sooner than 240 s after the
    boot (`-MinUptimeSeconds 240`), with Defender's preflight first. The maintainer keeps that preflight
@@ -1444,7 +1577,7 @@ paths no automated test reaches is, by hand: `Docs/release-manual-checks.md`.
 
 **Since 2026-10-08 `OutlookAI-Exchange` writes - in its dedicated test account, and nowhere else.**
 The maintainer's test account, *"the account you can use extensively for tests"*, joined the VM's
-profile that day (§1d, E12). Its settings declare `machineProfile`
+profile that day (runbook §4.4a). Its settings declare `machineProfile`
 `ExchangeTestAccount`, and the Phase 2 write-safety design of runbook §4.4 is built in code for it:
 
 - **The hub is the test account, and nothing else may be written.** The Exchange VM's mailbox, real
@@ -1511,7 +1644,7 @@ one from the mailbox - and the test-side MCP client refuses `manage_signature` h
 generated population or their curated probe population (the test account holds neither), an identity
 account (the other mailbox is a bystander) or a data file - and never the one-off removal of the
 bystander's confirmed leftover (`ConfirmedLeftover`, Q138), which runs only when named, below. The
-add-in's tests run: it is installed (E14). Before the baseline census the tripwire proves the hub's name is the test account's own store
+add-in's tests run: it is installed (§1d, E5). Before the baseline census the tripwire proves the hub's name is the test account's own store
 and that the automapped online entry of the same mailbox is neither watched nor a bystander
 (`T2/LiveMailboxIdentity.cs`). The runbook's §4.4a records what it found.
 
@@ -1533,11 +1666,10 @@ brings the VM's profile back. It writes NOT RUN beside other tests, so select it
 pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -RunTimeoutMinutes 240 -FilterSuffix '&FullyQualifiedName~LiveOlderMailTests'
 ```
 
-**Office's grace, and the write tests (decisions 206 and 220).** Office on the VM was never activated,
-and past its 30-day grace Outlook there creates no item through its object model: on 2026-11-17 every
-test that seeds a mail or makes a draft failed at its first item. The grace was re-armed with Office's
-own `OSPPREARM.EXE` on 2026-11-18 (206 (a)) and on 2026-12-15 (220 (a)): 30 days, to about 2027-01-14,
-one re-arm left (runbook §4.4a), and after it a volume key that the maintainer supplies (220 (c)).
+**Office's licence, and the write tests.** Office on the VM is never activated, and past its 30 days Outlook
+there creates no item through its object model, so every test that seeds a mail or makes a draft fails at its
+first item. Where those days stand, how they start again, and what to do when they no longer can: runbook §4.4a,
+"When Office's licence runs out".
 **The runner reads the licence on every run** (220 (a)), after the preflight, with the query of
 `MEDIA.md`: the summary's `licence` line gives the days left, the day the grace ends and the re-arms
 left, and summary.json's `officeLicence` the same. Past the grace a run keeps to the tests that write
@@ -1545,11 +1677,7 @@ nothing - its filter with `&Writes=Nothing`, for the derived one
 `Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox&Writes=Nothing`
 (`LiveRunFilters.ExchangeTestAccountWritesNothing`) - and its first line says NARROWED BY OFFICE'S
 LICENCE. A licence it could not read - no row, as while the licensing service starts - leaves the filter
-as it is, and the line says NOT READ. To re-arm: a lease, then, over PowerShell Direct (elevated),
-`& 'C:\Program Files\Microsoft Office\Office16\OSPPREARM.EXE'` - "Microsoft Office rearm successful." -
-and, if the grace had run out, Outlook restarted with `host/Restart-Guest.ps1 -Execute`; then a
-checkpoint, made the resting one (E15, E17). `SoftwareLicensingProduct.RemainingAppReArmCount` is the
-count.
+as it is, and the line says NOT READ.
 
 **A mailbox that is not one of the user's own accounts (since 2026-12-28, runbook §4.21).** The real
 mailbox has Full Access to the test account's, so in a second Outlook profile that holds only the real

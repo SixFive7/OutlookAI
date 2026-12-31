@@ -3755,7 +3755,7 @@ test account, in his words *"the account you can use extensively for tests. Add 
 VMs."* This section records how it joined the Exchange VM,
 what the Phase 2 write-safety design of section 4.4 became once it was built for that account, what the
 write runs found, and the session of 2026-11-17 after the VM had stood saved for 40 days.
-`Testbed/README.md` sections 1d (E12 to E14) and 4e are the procedure.
+`Testbed/README.md` sections 1d and 4e are the procedure.
 
 **Only the Exchange VM.** The account is NOT added to `OutlookAI-Indexed` or `OutlookAI-Unindexed`, by
 decision: they are offline by design (AGENTS.md, Dependencies; Q111 is the Exchange VM's alone) and run
@@ -4092,13 +4092,35 @@ other way (220 (c)). Under a lease, local times (UTC+1):
 3. 13:38:03: checkpoint `CP-11-OFFICE-REARMED-2`, taken running, a child of `CP-10-SDK11`: the newest until
    2026-12-30 (section 4.23). No restart: Office was in its grace throughout,
    and a run from the checkpoint restarts Windows and sets both .ost files aside anyway. **Never restore
-   `CP-10-SDK11` or older again**: its licence store holds the grace that runs out on 2026-12-18.
+   `CP-10-SDK11` or older again**, but for the first, which has no Office: its licence store holds the grace that
+   ran out on 2026-12-18.
 
-**The last re-arm, about 2027-01-14, and after it a volume key** (TODO.md). The steps are those of
-2026-12-15, from the newest checkpoint, then a checkpoint `CP-13-OFFICE-REARMED-3` and the runner's resting checkpoint
-moved to it. Update Windows in the same visit, first (section 4.23).
-The grace that re-arm gives runs out about 2027-02-13, and after that only a volume key the maintainer
-supplies keeps Outlook creating items (220 (c)).
+**When Office's licence runs out.** Office on this machine is never activated. It has days of its own, and once
+they are over Outlook starts and reads but makes no item (`Testbed/MEDIA.md`, "The licence clocks"), so nothing
+that writes can be tested. Three things give days:
+
+| | What it gives | Where it stands |
+| --- | --- | --- |
+| Office, installed on a Windows that has never had it | 30 days from the first start of one of its programs, and three re-arms | used up about 2026-11-02 |
+| A re-arm: `OSPPREARM.EXE`, which comes with Office | 30 days from the moment it runs; days still left are lost | two used, on 2026-11-18 and 2026-12-15, to about 13:37 on 2027-01-14. **One left** |
+| A volume key | no end in days | the maintainer supplies it, and nobody else (decision 220 (c)) |
+
+Microsoft's own numbers differ: 25 days before Office begins to ask, a re-arm that "resets the grace timer to 30 days", and
+five re-arms where no KMS host was ever met
+([re-arm](https://learn.microsoft.com/en-us/office/volume-license-activation/rearm-an-office-installation-on-an-image-when-using-kms-to-activate),
+read 2026-12-31). What this Office reports is what counts, and the runner's `licence` line shows it on every run.
+
+1. **The last re-arm**, between 2027-01-10 and 2027-01-13 (TODO.md): the steps of 2026-12-15 above, from the newest
+   checkpoint, with Windows updated first in the same visit (section 4.23). Then the checkpoint `CP-13-OFFICE-REARMED-3`,
+   and the runner's resting checkpoint moved to it. It lasts until about 2027-02-13.
+2. **After that, build the machine anew**, by `Testbed/README.md` section 1d. Windows keeps the days and the count in its
+   licence store on the disk (`SoftwareLicensingProduct`), and nothing of Office is in it until an Office program first
+   starts; then it holds 30 days and three re-arms, together about four months (measured 2026-12-31 on `OutlookAI-Fresh`:
+   no row before the first start, 43,199 of 43,200 minutes and three re-arms a minute after it). So restore the checkpoint
+   of step E2, Office installed and never started, go on at E3, and give the checkpoints names of their own. Nothing is
+   lost by it, because both mailboxes are at Microsoft, and it needs what every sign-in there needs: both credential files,
+   and no key.
+3. **Or the volume key**, once the maintainer has given it.
 
 **The runner reads the licence (decision 220 (a), built 2026-12-15).** `host/Invoke-LiveTierOnGuest.ps1`
 reads Office's licence on this VM in PREPARE, after the sign-in preflight and before the suite, with the

@@ -196,7 +196,7 @@
 
 .PARAMETER GreenCheckpoint
     When the run is GREEN, a checkpoint of that name is taken of the guest as the run left it, before
-    the guest is put to rest. Not taken when E: has under 60 GB free.
+    the guest is put to rest. Not taken when the disk that holds the guest has under 60 GB free.
 
 .PARAMETER RestOnGreen
     With -GreenCheckpoint: when it was taken, rest the guest on it instead of -RestingCheckpoint.
@@ -415,6 +415,11 @@
     still has more than one profile to go through; and writes the Cached Mode policy values as OutlookAI 3.0.0.319 to
     3.1.0.325 did. Every write in a mailbox is refused (machineProfile ExchangeGuest). The next run there names -Checkpoint
     as well: a restored .ost is older than the server.
+
+.PARAMETER CredentialRepoRoot
+    The checkout whose live-fixtures folder holds the sign-in files, and whose .work holds the staged media. Default
+    the main checkout of -RepoPath's. Also -RepoRoot, its name in every other script here.
+
 .PARAMETER UpdateWindows
     The one moment the Exchange VM's Windows is updated (Docs/live-tier-on-the-vm.md section 4.23): after the restart
     that closes Outlook, everything Windows would install by itself goes in, with a restart after each round, until
@@ -483,7 +488,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $EarlierPolicy,
     [Parameter(ParameterSetName = 'Run')] [switch] $UpdateWindows,
     [Parameter(ParameterSetName = 'Run')] [string] $ResultsRoot,
-    [Parameter(ParameterSetName = 'Run')] [string] $CredentialRepoRoot,
+    [Parameter(ParameterSetName = 'Run')] [Alias('RepoRoot')] [string] $CredentialRepoRoot,
     [Parameter(ParameterSetName = 'Run')] [string] $SdkInstallerPath,
     [Parameter(ParameterSetName = 'Run')] [int] $LeaseWaitMinutes = 480,
     [Parameter(ParameterSetName = 'Run')] [int] $RunTimeoutMinutes = 120,
@@ -4205,16 +4210,17 @@ exit `$LASTEXITCODE
 
     # ---- GREEN CHECKPOINT, when asked and earned.
     if ($GreenCheckpoint -and (Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger).Verdict -eq 'PASS') {
-        $freeGb = [math]::Round((Get-PSDrive -Name E -ErrorAction SilentlyContinue).Free / 1GB, 1)
+        $guestDisk = Split-Path -Qualifier ([string](Get-VM -Name $facts.Name).Path)
+        $freeGb = [math]::Round((Get-PSDrive -Name $guestDisk.TrimEnd(':')).Free / 1GB, 1)
         # No checkpoint holds the test account's period changed.
         Restore-OfflinePeriod
         if ($null -ne $offlinePeriod -and $offlinePeriod.Back -notlike 'stands again*') { Say "NOT taking ${GreenCheckpoint}: the guest is back on $Checkpoint" }
-        elseif ($freeGb -lt $MinFreeGbForCheckpoint) { Say "NOT taking ${GreenCheckpoint}: E: has $freeGb GB free, under $MinFreeGbForCheckpoint" }
+        elseif ($freeGb -lt $MinFreeGbForCheckpoint) { Say "NOT taking ${GreenCheckpoint}: $guestDisk has $freeGb GB free, under $MinFreeGbForCheckpoint" }
         else {
             Use-Lease 30
             Checkpoint-VM -Name $facts.Name -SnapshotName $GreenCheckpoint
             $checkpointActions['green'] = $GreenCheckpoint
-            Say "checkpoint $GreenCheckpoint taken of the green run (E: had $freeGb GB free)"
+            Say "checkpoint $GreenCheckpoint taken of the green run ($guestDisk had $freeGb GB free)"
         }
     }
 }

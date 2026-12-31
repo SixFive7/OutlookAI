@@ -720,6 +720,16 @@ published under the MIT License and stay under it.
   longer offers a file. The build machine's steps now run straight from an empty disk to the state every test run starts
   from, and `Testbed/README.md` section 6 lists all that a new PC needs beside this repository.
 
+- 📝 **The Exchange test machine can be built from an empty disk by one list of steps.**
+  The testbed's README told how the machine of October 2026 came about, step after step and with every detour, and a
+  person who has only the repository could not build it from that. The list now runs from an empty disk to the state a
+  live run starts from, with the exact lines of each step, what a step changes on the machine, in the two mailboxes and
+  in the Microsoft 365 tenant, and what the repository cannot hold: the two sign-ins, the test account, one permission
+  between the two mailboxes, and how each is made again. The runbook says what to do when Office's licence there runs
+  out: one reset is left, and after that the machine is built anew, or gets a volume key. Office comes from the disc image
+  of the other test machines, without a product key. A checkpoint after a green run is also taken on a PC whose test
+  machines are on another disk than E:.
+
 - ✅ **Live tests move contacts between two mailboxes, as an AI app does.**
   On the two offline test machines a test may also make contacts in the second made-up mailbox (question
   291). There a contact with every field, a picture, a birthday and an anniversary goes to the other
