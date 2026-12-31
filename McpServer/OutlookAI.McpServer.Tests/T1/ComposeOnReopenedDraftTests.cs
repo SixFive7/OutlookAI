@@ -96,22 +96,6 @@ public sealed class ComposeOnReopenedDraftTests
     }
 
     /// <summary>
-    /// Outlook keeps the window a draft was written in unseen, and can crash at its own end when it still has it, because the
-    /// product had Word's document in it. So the product has it made anew once the draft's window is closed (runbook 4.15) -
-    /// never while the draft stands in a window of the person's.
-    /// </summary>
-    [Fact]
-    public void TheWindowADraftWasWrittenIn_IsMadeAnew_OnceTheDraftIsClosed()
-    {
-        string body = CodeOnly(MemberBody("ReviseHeldDocument"));
-
-        int renewed = body.IndexOf("KeptComposeWindow.Renew(_application!);", StringComparison.Ordinal);
-        Assert.True(renewed > body.LastIndexOf(".Close(", StringComparison.Ordinal), "the draft's own window must be closed first");
-        Assert.True(renewed > body.LastIndexOf("Release(inspector);", StringComparison.Ordinal), "and let go of");
-        Assert.Matches(@"if \(!openOnScreen\)\s*\{\s*KeptComposeWindow\.Renew\(_application!\);\s*\}\s*\}\s*\}\s*$", body);
-    }
-
-    /// <summary>
     /// A draft whose text did not go in is in the mailbox all the same, and the failure has to name it. The id was taken only
     /// after the compose, so a failure in it left a half-made draft nobody was told of.
     /// </summary>

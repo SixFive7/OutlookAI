@@ -6769,11 +6769,6 @@ namespace OutlookAI.Core.Com
 
                 Release(document);
                 Release(inspector);
-                if (!openOnScreen)
-                {
-                    // Outlook keeps the window this was written in, and can crash at its own end on a document it gave away.
-                    KeptComposeWindow.Renew(_application!);
-                }
             }
         }
 
