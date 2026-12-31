@@ -92,8 +92,8 @@
     every 15 s and its VM for a heartbeat every 15 s after the first two looks.
 
     A CALLER THAT DIES DOES NOT LEAVE THE VM HOLDING ITS RAM. Measured 2026-10-03: a run stopped
-    part-way left the VM running, 6 GB held, for three hours, until the next run came - nothing on
-    this host saves it, the idle-saver's task not being registered here, and an agent's tool call is
+    part-way left the VM running, 6 GB held, for three hours, until the next run came - the idle-saver
+    keeps off a VM while the dead run's lease lasts, and an agent's tool call is
     exactly the kind of caller that gets stopped on a time limit. So every run, once it holds the
     lock, starts a JANITOR: this same file with -JanitorForPid, launched through WMI's
     Win32_Process.Create so that it is no child of the caller and outlives whatever stops it - a
