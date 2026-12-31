@@ -4411,7 +4411,6 @@ namespace OutlookAI.Core.Com
                 object? itemStore = null;
                 object? targetFolder = null;
                 object? targetStore = null;
-                bool started = false;
                 try
                 {
                     capturedError = OpenMailItem(entryIdHex, storeId, out item, anyClass);
@@ -4420,7 +4419,6 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    dynamic mail = item!;
                     MoveOrigin origin = ReadMoveOrigin(item!, out parent, out itemStore);
                     dynamic ownStore = itemStore!;
 
@@ -4456,12 +4454,11 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    return ExecuteMove(
-                        mail, openedTarget, entryIdHex, origin.StoreName, origin.FolderPath, Array.Empty<string>(), origin.FolderEntryId, ref started);
+                    return ExecuteMove((object)ns, ref item, openedTarget, entryIdHex, origin, out capturedError);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
-                    capturedError = FailureOfChange(started, ex);
+                    capturedError = FailureOfChange(started: false, ex);
                     return null;
                 }
                 finally
@@ -5102,7 +5099,6 @@ namespace OutlookAI.Core.Com
                 object? parent = null;
                 object? itemStore = null;
                 object? targetFolder = null;
-                bool started = false;
                 try
                 {
                     capturedError = OpenMailItem(entryIdHex, storeId, out item);
@@ -5111,7 +5107,6 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    dynamic mail = item!;
                     MoveOrigin origin = ReadMoveOrigin(item!, out parent, out itemStore);
                     if (!string.Equals(origin.StoreId, targetStoreId, StringComparison.OrdinalIgnoreCase))
                     {
@@ -5135,12 +5130,11 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    return ExecuteMove(
-                        mail, targetFolder!, entryIdHex, origin.StoreName, origin.FolderPath, Array.Empty<string>(), origin.FolderEntryId, ref started);
+                    return ExecuteMove((object)ns, ref item, targetFolder!, entryIdHex, origin, out capturedError);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
-                    capturedError = FailureOfChange(started, ex);
+                    capturedError = FailureOfChange(started: false, ex);
                     return null;
                 }
                 finally
@@ -5224,41 +5218,95 @@ namespace OutlookAI.Core.Com
         /// STA-side: performs the actual <c>MailItem.Move</c> and snapshots the result.
         /// The returned moved item carries the NEW EntryID (EntryIDs change on any
         /// move); the original RCW is stale afterwards and released by the caller.
-        /// <paramref name="started"/> turns true right before the move, so a failure ahead of it can say nothing was moved.
+        /// <para>
+        /// A failure ahead of the move goes to the caller, for which nothing was moved then. One of the move itself is settled
+        /// here, by where the mail is after it (<see cref="FindAfterFailedMove"/>): moved all the same, not moved, or not known.
+        /// It is not moved a second time.
+        /// </para>
+        /// Internal so T1 runs it on a stand-in.
         /// </summary>
-        private static ComMoveItemResult ExecuteMove(
-            dynamic mail,
-            object targetFolderObject,
-            string oldEntryId,
-            string storeDisplayName,
-            string fromFolderPath,
-            IReadOnlyList<string> createdPaths,
-            string? fromFolderEntryId,
-            ref bool started)
+        internal static ComMoveItemResult? ExecuteMove(
+            object session, ref object? item, object targetFolderObject, string oldEntryId, MoveOrigin origin, out string? error)
         {
+            error = null;
+            dynamic mail = item!;
             dynamic target = targetFolderObject;
-            string toFolderPath = ToStoreRelativeFolderPath((string?)target.FolderPath, storeDisplayName);
+            string toFolderPath = ToStoreRelativeFolderPath((string?)target.FolderPath, origin.StoreName);
             string? toFolderEntryId = TryReadFolderEntryId(targetFolderObject);
+            string? newEntryId;
             object? moved = null;
             try
             {
-                started = true;
                 moved = mail.Move(target);
-                string newEntryId = (string)((dynamic)moved!).EntryID;
-                return new ComMoveItemResult(
-                    oldEntryId,
-                    newEntryId,
-                    storeDisplayName,
-                    ToStoreRelativeFolderPath(fromFolderPath, storeDisplayName),
-                    toFolderPath,
-                    createdPaths,
-                    fromFolderEntryId,
-                    toFolderEntryId);
+                newEntryId = (string)((dynamic)moved!).EntryID;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                // Outlook can go on showing an item that is still held as it was, so this one is let go of first.
+                Release(item);
+                item = null;
+                newEntryId = FindAfterFailedMove(session, oldEntryId, origin, toFolderEntryId, ex, out error);
+                if (newEntryId == null)
+                {
+                    return null;
+                }
             }
             finally
             {
                 Release(moved);
             }
+
+            return new ComMoveItemResult(
+                oldEntryId,
+                newEntryId,
+                origin.StoreName,
+                ToStoreRelativeFolderPath(origin.FolderPath, origin.StoreName),
+                toFolderPath,
+                Array.Empty<string>(),
+                origin.FolderEntryId,
+                toFolderEntryId);
+        }
+
+        /// <summary>
+        /// STA-side: where a mail is after Outlook answered its move with a failure (2026-12-30, after one <c>0x80040119</c> on
+        /// the Exchange VM). In the target folder: it was moved, and its EntryID there comes back. Null otherwise, and then
+        /// <paramref name="error"/> is <see cref="ComErrorTokens.NotMoved"/> when it opens by its old EntryID in its old folder,
+        /// and the bare failure when it was seen in neither: whether it was moved is unknown. A mail that was moved does not open
+        /// by its old EntryID any more, on a data file and on cached Exchange alike (<c>T2/LiveMoveArchiveTests</c>).
+        /// </summary>
+        private static string? FindAfterFailedMove(
+            object session, string oldEntryId, MoveOrigin origin, string? toFolderEntryId, Exception failure, out string? error)
+        {
+            error = DescribeComFailure(failure);
+            object? found = null;
+            object? folder = null;
+            try
+            {
+                found = OpenItem(session, oldEntryId, origin.StoreId);
+                folder = ((dynamic)found).Parent;
+                string? now = (string?)((dynamic)folder!).EntryID;
+                if (string.Equals(now, origin.FolderEntryId, StringComparison.OrdinalIgnoreCase))
+                {
+                    error = ComErrorTokens.With(ComErrorTokens.NotMoved, error);
+                }
+                else if (now != null && string.Equals(now, toFolderEntryId, StringComparison.OrdinalIgnoreCase))
+                {
+                    string newEntryId = (string)((dynamic)found).EntryID;
+                    error = null;
+                    return newEntryId;
+                }
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                // It cannot be seen, and the failure of the move stands.
+            }
+            finally
+            {
+                Release(folder);
+                Release(found);
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -7323,7 +7371,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>Where a mail item a move starts from is now: its folder and that folder's store.</summary>
-        private readonly struct MoveOrigin
+        internal readonly struct MoveOrigin
         {
             public MoveOrigin(string folderPath, string folderEntryId, string storeName, string storeId)
             {

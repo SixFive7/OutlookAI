@@ -221,7 +221,7 @@ public sealed class SearchHeldBackTests
         Assert.Equal((0, 1), (world.Pauses.Count, world.ServersAsked));
 
         Assert.Equal(
-            "Mail that is on the server and not on this PC yet is not searched: 3 mails of 'alice@example.com', in 'Inbox'.",
+            "Mail that is on the server and not on this PC is not searched: 3 mails of 'alice@example.com', in 'Inbox'.",
             service.Search(Request()).NotOnThisPc);
         Assert.Equal((1, 3), (world.Pauses.Count, world.ServersAsked));
     }

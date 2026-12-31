@@ -652,6 +652,7 @@ public sealed class AtomicityClaimsTests
     [InlineData(ComErrorTokens.DraftNotStarted)]
     [InlineData(ComErrorTokens.DraftsFolderUnavailable)]
     [InlineData(ComErrorTokens.NotStarted)]
+    [InlineData(ComErrorTokens.NotMoved)]
     [InlineData(ComErrorTokens.SaveFolderRefused)]
     public void TheDraftTokens_RoundTrip_AndNeverMatchEachOtherOrTheRetryToken(string token)
     {
@@ -731,14 +732,10 @@ public sealed class AtomicityClaimsTests
         Assert.Equal((false, MutationOutcome.Unchanged), (item.Ok, item.Outcome));
         Assert.Contains("before the move began (COMException 0x800706BA). The item was not moved.", item.Error!, StringComparison.Ordinal);
 
-        // The claim holds as long as the mark is set right at the one call that moves, and both movers go through it.
+        // The claim holds as long as the one call that moves settles its own failures (FailedMoveTests runs it), and both movers go through it.
         string[] source = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "McpServer", "OutlookAI.Core", "Com", "OutlookComSession.cs")));
-        string move = SourceText.CodeOnly(SourceText.MemberBody(source, "private static ComMoveItemResult ExecuteMove(", "        ", "OutlookComSession.cs"));
-        int mark = move.IndexOf("started = true;", StringComparison.Ordinal);
-        Assert.True(mark >= 0);
-        Assert.StartsWith("moved = mail.Move(target);", move[(mark + "started = true;".Length)..].Trim(), StringComparison.Ordinal);
         Assert.Equal(1, source.Count(line => line.Contains(".Move(target)", StringComparison.Ordinal)));
-        Assert.Equal(2, source.Count(line => line.Contains("capturedError = FailureOfChange(started, ex);", StringComparison.Ordinal)));
+        Assert.Equal(2, source.Count(line => line.Contains("return ExecuteMove(", StringComparison.Ordinal)));
     }
 
     [Fact]

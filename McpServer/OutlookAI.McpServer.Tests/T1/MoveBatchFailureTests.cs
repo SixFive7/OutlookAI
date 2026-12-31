@@ -61,6 +61,25 @@ public sealed class MoveBatchFailureTests
     }
 
     [Theory]
+    [InlineData("NotMoved:COMException 0x80040119", MutationOutcome.Unchanged, "The same call can be sent again.")]
+    [InlineData("COMException 0x80040119", MutationOutcome.Unknown, "WHETHER THE MOVE TOOK EFFECT IS UNKNOWN")]
+    public void AMoveThatOutlookAnswersWithAnError_SaysOfThatMailWhereItIs_AndIsNotAskedForAgain(string refusal, string outcome, string said)
+    {
+        foreach (bool archive in new[] { false, true })
+        {
+            int moves = 0;
+            using MailService service = new MailService(Gateway(call => (moves = call) > 0, refusedSecond: refusal));
+
+            IReadOnlyList<MoveItemView> items = Move(service, archive);
+
+            Assert.Equal(new[] { true, false, true }, items.Select(i => i.Ok));
+            Assert.Equal((outcome, 3), (items[1].Outcome, moves));
+            Assert.Contains(said, items[1].Error!, StringComparison.Ordinal);
+            Assert.Contains("COMException 0x80040119", items[1].Error!, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
     [Trait("TimeZone", "Machine")]
     [InlineData(false)]
     [InlineData(true)]
@@ -221,7 +240,8 @@ public sealed class MoveBatchFailureTests
     /// <summary>A service over a session whose moves ask <paramref name="onMove"/> first, with the move's number from 1.</summary>
     private static MailService Service(Func<int, bool> onMove) => new MailService(Gateway(onMove));
 
-    private static DirectGateway Gateway(Func<int, bool> onMove, int readsTakeMs = 0, (string In, Exception With)? fails = null)
+    private static DirectGateway Gateway(
+        Func<int, bool> onMove, int readsTakeMs = 0, (string In, Exception With)? fails = null, string? refusedSecond = null)
     {
         int moves = 0;
         return new DirectGateway(ForwardingSession.Create(Answer, defaultsForTheRest: true));
@@ -250,6 +270,12 @@ public sealed class MoveBatchFailureTests
                 case nameof(IOutlookSession.TryMoveItemToFolder):
                 case nameof(IOutlookSession.TryMoveItemToFolderId):
                     _ = onMove(++moves);
+                    if (moves == 2 && refusedSecond != null)
+                    {
+                        args![Array.FindIndex(method.GetParameters(), p => p.IsOut)] = refusedSecond;
+                        return null;
+                    }
+
                     string id = (string)args![0]!;
                     return new ComMoveItemResult(id, id + "11", "Work", "Inbox", "Projects", Array.Empty<string>());
                 default:

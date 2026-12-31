@@ -39,8 +39,14 @@ namespace OutlookAI.Core.SearchCheck
     /// older mail, and Outlook has no word for that. More here than there is no shortage: Outlook has not sent everything on yet.
     /// <para>
     /// A folder that was seen whole once stays so for <see cref="WholeFor"/>. From then on its number on the server runs ahead for some
-    /// seconds with every new mail and with every mail that is deleted here, and that says nothing of older mail. One that Outlook no longer
-    /// lists is asked about again at once: a folder of somebody else's mailbox can leave Outlook's list while its server still has it.
+    /// seconds with every new mail, and for up to minutes with every mail that is deleted or moved here, and that says nothing of older mail.
+    /// One that Outlook no longer lists is asked about again at once: a folder of somebody else's mailbox can leave Outlook's list while its
+    /// server still has it.
+    /// </para>
+    /// <para>
+    /// Where the first look at a folder falls in those minutes, the answer says that such mail counts too, and the server is not asked again:
+    /// on 2026-12-30 it still had a folder five minutes after that was deleted here, so a second question at once wins nothing, and a wait
+    /// that is long enough would hold up every first search of a mailbox whose older mail really is still to come.
     /// </para>
     /// In memory, for one server process.
     /// </summary>

@@ -621,6 +621,13 @@ may stand for another mail is not moved (fact 1).
 until Outlook was asked to move it. The other mails go on. Only a move whose line in the audit log cannot be
 written stops the rest.
 
+**A move that Outlook answers with an error is settled by a look at the mail** (`OutlookComSession.ExecuteMove`,
+for `move_mail`, `archive_mail` and the repair `move_unreadable_mail`; seen once, `0x80040119` on the Exchange VM,
+2026-12-30). A mail that was moved does not open by its old EntryID any more. So one that still does, in its old
+folder, was not moved: `unchanged`, and the same call can be sent again (`NotMoved`). One that opens in the target
+folder was moved, and its result is that of any move. Only of a mail seen in neither is it `unknown`. OutlookAI
+never moves it a second time by itself.
+
 **A batch starts no new mail once its 240 seconds are used up** (`MoveBatchBudgetMs`), in which finding a
 mail counts too; the mails left are answered as not attempted. A move that Outlook already has runs on to
 its own deadline of 300 seconds, so one that hangs can take the batch past the 240. That mail is answered
@@ -789,7 +796,11 @@ Outlook's object model speaks of the copy on this PC alone.
 **The server's own numbers**, where it answers (`SearchCheck/ServerCounts`, `Services/MailService.ServerCount.cs`).
 The Outlook helper opens the mailbox on its server through MAPI and reads the number of items per folder:
 0.8 s for one mailbox (Exchange VM, 2026-12-28), 20 at most. More there is `notAllHereYet`. As many or fewer
-settles the mailbox, also one whose offline period does not read. Where Outlook keeps all mail, a folder that
+settles the mailbox, also one whose offline period does not read. Mail that was just deleted or moved here counts
+as more too, until Outlook has told the server, and the answer says so. The server is not asked a second time for
+it: on the Exchange VM it still counted the mail of a folder five minutes after that was deleted here (2026-12-30),
+so asking again at once wins nothing, and a wait that long would hold up every first search of a mailbox whose
+older mail really is still to come. Where Outlook keeps all mail, a folder that
 was whole is not compared again for a day, because its next mail is on the server first. A server that gave no
 answer is left alone for five minutes, and the answer says that this was not checked.
 
