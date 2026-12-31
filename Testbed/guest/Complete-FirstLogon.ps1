@@ -11,7 +11,7 @@
     and runs it. Running it again by hand later is safe: every step is idempotent.
 
     WHY IT EXISTS AT ALL. The answer file already sets SystemLocale, UserLocale, UILanguage and
-    the time zone. Four things it cannot set, and one it should not:
+    the time zone. Five things it cannot set, and one it should not:
 
     1. THE PREFERRED LANGUAGE LIST, because en-NL is a TRANSIENT language. Windows hands
        English (Netherlands) an LCID out of the 0x2000 transient block at runtime; on the host
@@ -34,7 +34,11 @@
        testbed VM built before this step stopped answering 42 days after its install, or would
        have, until the flag was set in its checkpoints (Testbed/README.md section 4).
 
-    5. WHAT IT DELIBERATELY DOES NOT DO: Set-WinUILanguageOverride. The host has no override.
+    5. THE WEEKLY DEFRAGMENTATION IS OFF (2026-12-31). The guest's disk is a file on the host that
+       grows by every block Windows moves in it: 10 GB in two and a half minutes, measured that day
+       on a guest that did nothing.
+
+    6. WHAT IT DELIBERATELY DOES NOT DO: Set-WinUILanguageOverride. The host has no override.
        Its display language is en-GB because en-NL has no MUI and Windows falls back, and
        reproducing that fallback rather than pinning past it is the whole point. Pinning en-GB
        would produce the same string from Get-UICulture by a different mechanism, and the first
@@ -159,8 +163,9 @@ function Assert-TestbedGuestIdentity {
 
 $GuestGuardWhy = @"
 This script rewrites the language list, the system and user locales, the home location, the
-power policy, fast startup and the screen saver of the machine it runs on. On the maintainer's
-workstation that is a working machine's regional and power settings, changed without a word.
+power policy, fast startup, the screen saver and the weekly defragmentation of the machine it
+runs on. On the maintainer's workstation that is a working machine's regional, power and disk
+settings, changed without a word.
 
 It is meant to run once, unattended, at a test guest's first logon, from the answer volume
 Testbed/host/New-AnswerFile.ps1 builds. That answer file creates the account from the guest
@@ -289,6 +294,15 @@ Invoke-Step "the password of '$env:USERNAME' never expires" {
 }
 
 # ---------------------------------------------------------------------------------------------
+# The disk. Windows' weekly defragmentation only makes a disk that is a file on the host larger.
+# ---------------------------------------------------------------------------------------------
+
+Invoke-Step 'weekly defragmentation off (the task ScheduledDefrag disabled)' {
+    $task = Disable-ScheduledTask -TaskPath '\Microsoft\Windows\Defrag\' -TaskName 'ScheduledDefrag' -ErrorAction Stop
+    if ([string]$task.State -ne 'Disabled') { throw "the task still reads $($task.State) after Disable-ScheduledTask" }
+}
+
+# ---------------------------------------------------------------------------------------------
 # Power. A testbed that sleeps mid-run is a mystery failure.
 # ---------------------------------------------------------------------------------------------
 
@@ -346,6 +360,7 @@ foreach ($probe in @(
         @{ What = 'home location (Get-WinHomeLocation)'; Body = { (Get-WinHomeLocation).GeoId } }
         @{ What = 'time zone (Get-TimeZone)'; Body = { (Get-TimeZone).Id } }
         @{ What = "password expires ($env:USERNAME)"; Body = { $a = Get-LocalUser -Name $env:USERNAME; if ($null -eq $a.PasswordExpires) { 'never' } else { $a.PasswordExpires.ToString('yyyy-MM-dd HH:mm') } } }
+        @{ What = 'weekly defragmentation'; Body = { (Get-ScheduledTask -TaskPath '\Microsoft\Windows\Defrag\' -TaskName 'ScheduledDefrag' -ErrorAction Stop).State } }
         @{ What = 'language list'; Body = {
                 ((Get-WinUserLanguageList) | ForEach-Object {
                     $_.LanguageTag + ' [' + (($_.InputMethodTips) -join ',') + ']'

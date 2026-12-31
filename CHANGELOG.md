@@ -728,7 +728,8 @@ published under the MIT License and stay under it.
   between the two mailboxes, and how each is made again. The runbook says what to do when Office's licence there runs
   out: one reset is left, and after that the machine is built anew, or gets a volume key. Office comes from the disc image
   of the other test machines, without a product key. A checkpoint after a green run is also taken on a PC whose test
-  machines are on another disk than E:.
+  machines are on another disk than E:. The first build by the list, on 31 December 2026, showed that Office's
+  first-run settings there need administrator rights.
 
 - ✅ **Live tests move contacts between two mailboxes, as an AI app does.**
   On the two offline test machines a test may also make contacts in the second made-up mailbox (question
@@ -2771,6 +2772,12 @@ published under the MIT License and stay under it.
   machine that can reach the server. Recovery is immediate rather than delayed: reconnecting to a
   network clears the backoff and checks shortly after, and "Check for updates" always runs straight
   away.
+
+- ✅ **A new test machine no longer defragments its disk every week.**
+  The disk of a test machine is a file on the PC, and that file grows by every block Windows moves inside it. On
+  31 December 2026 one new machine that did nothing and had no network grew by 10 GB in two and a half minutes, and Windows'
+  own log named the weekly defragmentation. The script of the first logon now switches that task off, beside sleep and
+  hibernation, and writes in its log how it reads back.
 
 - 📝 **One list builds both offline Outlook test machines, from an empty disk to what the tests use.**
   `Testbed/README.md` section 1 was a table of steps grown over three months, half of it measurements,
