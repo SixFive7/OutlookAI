@@ -37,7 +37,9 @@
     before the suite. It reads this guest's record in testbed.json and checks, changing nothing:
       * time synchronisation is OFF - on means the guest was not restored from its frozen checkpoint
         (the setting travels with the checkpoint), or somebody turned it back on;
-      * the guest was restored from the recorded frozen checkpoint (Get-VM's ParentCheckpointName);
+      * the guest was restored from the recorded frozen checkpoint (Get-VM's ParentCheckpointName) - with
+        -Checkpoint from that one, which the record lists under otherCheckpoints: the same guest with
+        something else in it, as CP-18B-OFFICE2021 is with Office LTSC 2021;
       * the guest's clock, read over PowerShell Direct, is no more than -ToleranceSeconds BEFORE the
         frozen instant and no more than the record's suiteStartWithinMinutes after it. Before: someone
         set the clock by hand, or the checkpoint is not the recorded one. Long after: the guest
@@ -81,11 +83,15 @@
       4 refused before anything changed.
 
 .PARAMETER VMName
-    MANDATORY. OutlookAI-Indexed or OutlookAI-Unindexed - no default picks a guest (Testbed/README.md
-    section 4a).
+    MANDATORY. OutlookAI-Indexed or OutlookAI-Unindexed, or a machine built under a new name for practice, which
+    is in no pool (Testbed/README.md section 1) - no default picks a guest (section 4a).
 
 .PARAMETER Verify
     The default. Read-only.
+
+.PARAMETER Checkpoint
+    With -Verify: the frozen checkpoint the guest was restored from, when it is not the usual one. It must
+    be one the guest's record lists under otherCheckpoints.
 
 .PARAMETER Execute
     With -FromCheckpoint and -NewCheckpoint: make the frozen checkpoint.
@@ -122,6 +128,7 @@
 param(
     [string] $VMName,
     [switch] $Verify,
+    [string] $Checkpoint,
     [switch] $Execute,
     [string] $FromCheckpoint,
     [string] $NewCheckpoint,
@@ -142,7 +149,7 @@ if (-not $RepoRoot) { $RepoRoot = $OwnRepoRoot }
 # localised, the id is not. Read off this host 2026-10-03 (Get-VMIntegrationService ... | Select Id).
 $script:TimeSyncComponentId = '2497F4DE-E9FA-4204-80E4-4B75C46419C0'
 
-# The only machines this script freezes, and the two it refuses with the reason.
+# The two test guests this script freezes, and the two machines it refuses with the reason.
 $script:OutlookGuests = @('OutlookAI-Indexed', 'OutlookAI-Unindexed')
 $script:NeverFrozen = @{
     'OutlookAI-Build'    = 'the build VM is never frozen: its runner requires the host''s clock within 2 s (Testbed/host/Invoke-TestsOnBuildVm.ps1)'
@@ -175,7 +182,9 @@ function Get-FrozenRecordName([string] $Name) {
 function Get-NeverFrozenReason([string] $Name, [switch] $Making) {
     if ($script:NeverFrozen.ContainsKey($Name)) { return $script:NeverFrozen[$Name] }
     $record = Get-FrozenRecordName $Name
-    if ($script:OutlookGuests -notcontains $record) { return "'$Name' is not one of the two Outlook test guests ($($script:OutlookGuests -join ', ')) or a clone of one (TestbedPool.ps1)" }
+    # A machine in no pool is one built under a new name, to practise the build (README section 1): it may be frozen,
+    # and has a record to verify against once its own checkout's testbed.json gives it one.
+    if ($script:OutlookGuests -notcontains $record -and (Get-TestbedPoolOf $Name)) { return "'$Name' is not one of the two Outlook test guests ($($script:OutlookGuests -join ', ')) or a clone of one (TestbedPool.ps1)" }
     if ($Making -and $record -ne $Name) { return "'$Name' is a clone of ${record}: it is frozen at its source's instant and verified against its source's record, and a frozen checkpoint of its own would part it from that record. Make the new frozen checkpoint on $record, record it, and clone it again (Testbed/host/New-TestbedClone.ps1)" }
     return $null
 }
@@ -200,7 +209,8 @@ function Format-Span([TimeSpan] $Span) {
 # A guest's frozenClocks record out of a parsed testbed.json, as the fields the checks need - or a
 # throw naming what is missing. The instant is read from frozenUnix only: a number survives
 # ConvertFrom-Json in both shells, an ISO-8601 string does not (Testbed/README.md section 5b).
-function Get-FrozenClockRecord($Testbed, [string] $Name) {
+# -Checkpoint names another frozen checkpoint of the same guest, listed in its record's otherCheckpoints.
+function Get-FrozenClockRecord($Testbed, [string] $Name, [string] $Checkpoint = '') {
     $section = $null
     if ($Testbed.PSObject.Properties.Name -contains 'frozenClocks') { $section = $Testbed.frozenClocks }
     if ($null -eq $section) { throw 'Testbed/testbed.json has no frozenClocks section.' }
@@ -208,6 +218,12 @@ function Get-FrozenClockRecord($Testbed, [string] $Name) {
         throw "Testbed/testbed.json's frozenClocks section has no record for '$Name' - its clock is not frozen, so there is nothing to verify."
     }
     $r = $section.$Name
+    if ($Checkpoint -and $Checkpoint -ne [string]$r.checkpoint) {
+        $other = @()
+        if ($r.PSObject.Properties.Name -contains 'otherCheckpoints') { $other = @($r.otherCheckpoints | Where-Object { [string]$_.checkpoint -eq $Checkpoint }) }
+        if ($other.Count -ne 1) { throw "frozenClocks.$Name records no frozen checkpoint '$Checkpoint': its own is '$($r.checkpoint)', and otherCheckpoints lists $($other.Count) of that name." }
+        $r = $other[0]
+    }
     foreach ($field in @('checkpoint', 'parentCheckpoint', 'frozenUnix', 'suiteStartWithinMinutes', 'checksHoldForMinutes')) {
         if ($r.PSObject.Properties.Name -notcontains $field -or $null -eq $r.$field -or "$($r.$field)" -eq '') {
             throw "frozenClocks.$Name has no '$field'."
@@ -285,7 +301,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the unindexed guest may' $null (Get-NeverFrozenReason 'OutlookAI-Unindexed')
     Assert-SelfTestEqual 'the build VM never: its runner needs the host clock' $true ([string](Get-NeverFrozenReason 'OutlookAI-Build')).Contains('within 2 s')
     Assert-SelfTestEqual 'the Exchange VM never: Microsoft 365 sign-in needs real time' $true ([string](Get-NeverFrozenReason 'OutlookAI-Exchange')).Contains('real time')
-    Assert-SelfTestEqual 'the retired guest is not an Outlook test guest' $true ([string](Get-NeverFrozenReason 'OutlookAI-TestVM')).Contains('not one of the two')
+    Assert-SelfTestEqual 'a machine built under a new name, in no pool, may be frozen' $null (Get-NeverFrozenReason 'OutlookAI-Practice' -Making)
     Assert-SelfTestEqual 'a clone of an Outlook guest may be verified' $null (Get-NeverFrozenReason 'OutlookAI-Indexed3')
     Assert-SelfTestEqual 'against its source''s record' 'OutlookAI-Unindexed' (Get-FrozenRecordName 'OutlookAI-Unindexed3')
     Assert-SelfTestEqual 'and a source against its own' 'OutlookAI-Indexed' (Get-FrozenRecordName 'OutlookAI-Indexed')
@@ -310,6 +326,13 @@ function Invoke-SelfTest {
     $threw = ''
     try { [void](Get-FrozenClockRecord ([pscustomobject]@{ corpus = 1 }) 'OutlookAI-Indexed') } catch { $threw = $_.Exception.Message }
     Assert-SelfTestEqual 'a testbed.json with no frozenClocks is refused' $true $threw.Contains('no frozenClocks section')
+    $tb.frozenClocks.'OutlookAI-Indexed' | Add-Member -NotePropertyName otherCheckpoints -NotePropertyValue @([pscustomobject]@{ checkpoint = 'CP-X-2021'; parentCheckpoint = 'CP-X'; frozenUnix = 1791049920; suiteStartWithinMinutes = 40; checksHoldForMinutes = 80 })
+    $other = Get-FrozenClockRecord $tb 'OutlookAI-Indexed' 'CP-X-2021'
+    Assert-SelfTestEqual 'another frozen checkpoint of the guest is read from its own entry' 'CP-X-2021|2026-10-03T17:52:00Z|40|80' ('{0}|{1}|{2}|{3}' -f $other.Checkpoint, (Format-Utc $other.FrozenUtc), $other.SuiteStartWithinMinutes, $other.ChecksHoldForMinutes)
+    Assert-SelfTestEqual 'and the usual one, named, from the record itself' 'CP-X' (Get-FrozenClockRecord $tb 'OutlookAI-Indexed' 'CP-X').Checkpoint
+    $threw = ''
+    try { [void](Get-FrozenClockRecord $tb 'OutlookAI-Indexed' 'CP-Y') } catch { $threw = $_.Exception.Message }
+    Assert-SelfTestEqual 'a checkpoint no record lists is refused, naming it' $true $threw.Contains("no frozen checkpoint 'CP-Y'")
     $bad = [pscustomobject]@{ frozenClocks = [pscustomobject]@{ 'OutlookAI-Indexed' = [pscustomobject]@{ checkpoint = 'CP-X'; parentCheckpoint = 'CP-W'; frozenUnix = 1791049320; suiteStartWithinMinutes = 90; checksHoldForMinutes = 90 } } }
     $threw = ''
     try { [void](Get-FrozenClockRecord $bad 'OutlookAI-Indexed') } catch { $threw = $_.Exception.Message }
@@ -370,11 +393,11 @@ function Invoke-SelfTest {
     $tbPath = Join-Path $OwnRepoRoot 'Testbed\testbed.json'
     if (Test-Path -LiteralPath $tbPath) {
         $committed = Get-Content -LiteralPath $tbPath -Raw | ConvertFrom-Json
-        foreach ($g in $script:OutlookGuests) {
-            $r = Get-FrozenClockRecord $committed $g
-            Assert-SelfTestEqual "$g has a frozen checkpoint that is not its parent" $true (($r.Checkpoint -ne '') -and ($r.Checkpoint -ne $r.ParentCheckpoint))
-            Assert-SelfTestEqual "$g's instant is in 2026, before summer time ends on 2026-10-25" $true (($r.FrozenUtc.Year -eq 2026) -and ($r.FrozenUtc -lt [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 25, 1, 0, 0), [DateTimeKind]::Utc)))
-        }
+        foreach ($g in $script:OutlookGuests) { foreach ($named in @('') + @($committed.frozenClocks.$g.otherCheckpoints | Where-Object { $_ } | ForEach-Object { [string]$_.checkpoint })) {
+            $r = Get-FrozenClockRecord $committed $g $named
+            Assert-SelfTestEqual "$g has a frozen checkpoint that is not its parent: $($r.Checkpoint)" $true (($r.Checkpoint -ne '') -and ($r.Checkpoint -ne $r.ParentCheckpoint))
+            Assert-SelfTestEqual "$($r.Checkpoint)'s instant is in 2026, before summer time ends on 2026-10-25" $true (($r.FrozenUtc.Year -eq 2026) -and ($r.FrozenUtc -lt [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 25, 1, 0, 0), [DateTimeKind]::Utc)))
+        } }
         foreach ($never in $script:NeverFrozen.Keys) {
             Assert-SelfTestEqual "$never has no frozen record" $false ($committed.frozenClocks.PSObject.Properties.Name -contains $never)
         }
@@ -405,6 +428,7 @@ if ($never) { Say "REFUSING: $never."; exit 4 }
 if ($making -and $Verify) { Say 'REFUSING: -Verify reads; -FromCheckpoint and -NewCheckpoint make a checkpoint. Pick one.'; exit 4 }
 if ($making -and (-not $FromCheckpoint -or -not $NewCheckpoint)) { Say 'REFUSING: making a frozen checkpoint needs both -FromCheckpoint and -NewCheckpoint.'; exit 4 }
 if ($Execute -and -not $making) { Say 'REFUSING: -Execute makes a frozen checkpoint and needs -FromCheckpoint and -NewCheckpoint; -Verify needs neither.'; exit 4 }
+if ($making -and $Checkpoint) { Say 'REFUSING: -Checkpoint names what -Verify checks; making one takes -FromCheckpoint and -NewCheckpoint.'; exit 4 }
 if ($making -and ($NewCheckpoint -notmatch '^[A-Za-z0-9._-]{1,80}$')) { Say "REFUSING: '$NewCheckpoint' is not a plain checkpoint name."; exit 4 }
 
 # ---------------------------------------------------------------------------------------------
@@ -454,7 +478,7 @@ if (-not $making) {
     try {
         $testbed = Get-Content -LiteralPath (Join-Path $OwnRepoRoot 'Testbed\testbed.json') -Raw | ConvertFrom-Json
         # A clone is verified against its source's record (Get-FrozenRecordName): the same checkpoint name, the same instant.
-        $record = Get-FrozenClockRecord $testbed (Get-FrozenRecordName $VMName)
+        $record = Get-FrozenClockRecord $testbed (Get-FrozenRecordName $VMName) $Checkpoint
     }
     catch { Say "REFUSED: $($_.Exception.Message)"; exit 4 }
     Say "  record     frozen at $(Format-Utc $record.FrozenUtc) in '$($record.Checkpoint)' (parent '$($record.ParentCheckpoint)'); the suite starts within $($record.SuiteStartWithinMinutes) min, the date checks hold to $($record.ChecksHoldForMinutes) min"

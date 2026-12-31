@@ -2767,6 +2767,23 @@ published under the MIT License and stay under it.
   network clears the backoff and checks shortly after, and "Check for updates" always runs straight
   away.
 
+- 📝 **One list builds both offline Outlook test machines, from an empty disk to what the tests use.**
+  `Testbed/README.md` section 1 was a table of steps grown over three months, half of it measurements,
+  and it ended before the state the live tests start from: the store that no test writes in, the
+  corpus of 160,000 mails in both profiles, the kinds of item beside mail, and the frozen checkpoint
+  itself stood in other places. It is now one list for the two machines, with every line to type, and
+  the runbook says what each current checkpoint holds and which step makes it. A rebuild stands at
+  3 October 2026 whatever day it is done on, so the test data comes out as it was: built on a day in
+  winter it would have failed the checks that need summer time. The state with Office LTSC 2021 was
+  made on 2026-12-26 by a script that was never committed; its steps stand in the runbook, and its
+  instant in `testbed.json`, where `T1/FrozenGuestClockTests` proves it and the clock guard of a live
+  run reads it. Until then that guard held those runs to the instant of the other checkpoint.
+  `host/Set-GuestClockFrozen.ps1` also freezes a machine built under a new name, which it refused, and
+  `host/Restart-Guest.ps1 -Refreeze` no longer leaves the clock an hour behind when the PC is in winter
+  time and the machine in summer time: building a machine from the list on 31 December showed it. That
+  build stopped at Outlook's second start too, on Office's "Check out our new look" dialog, which
+  `guest/Set-OfficeFirstRunSuppressed.ps1` now keeps away.
+
 - 📝 **The pictures in the README show the AI pane as it is now.**
   They were from March, before the pane had a Stop button, a running time and "Select the best
   signature". The light one shows the pane while Claude works, the dark one when it is done. A live

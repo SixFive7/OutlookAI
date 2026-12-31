@@ -22,7 +22,25 @@ public sealed class FrozenGuestClockTests
 {
     private static readonly string[] OutlookGuests = { "OutlookAI-Indexed", "OutlookAI-Unindexed" };
 
-    public static TheoryData<string> Guests => new() { "OutlookAI-Indexed", "OutlookAI-Unindexed" };
+    /// <summary>Every frozen checkpoint a run may start from: each guest's own, and those its record lists beside it.</summary>
+    public static TheoryData<string, string> Checkpoints
+    {
+        get
+        {
+            TheoryData<string, string> all = new();
+            foreach (string guest in OutlookGuests)
+            {
+                JsonObject own = Record(guest);
+                all.Add(guest, own["checkpoint"]!.GetValue<string>());
+                foreach (JsonNode? other in own["otherCheckpoints"]?.AsArray() ?? new JsonArray())
+                {
+                    all.Add(guest, other!["checkpoint"]!.GetValue<string>());
+                }
+            }
+
+            return all;
+        }
+    }
 
     // ================================================================ the records
 
@@ -36,11 +54,10 @@ public sealed class FrozenGuestClockTests
     }
 
     [Theory]
-    [MemberData(nameof(Guests))]
-    public void TheRecord_NamesItsCheckpoints_AndItsTwoInstantsAgree(string guest)
+    [MemberData(nameof(Checkpoints))]
+    public void TheRecord_NamesItsCheckpoints_AndItsTwoInstantsAgree(string guest, string checkpoint)
     {
-        JsonObject r = Record(guest);
-        string checkpoint = r["checkpoint"]!.GetValue<string>();
+        JsonObject r = Record(guest, checkpoint);
         string parent = r["parentCheckpoint"]!.GetValue<string>();
         Assert.False(string.IsNullOrWhiteSpace(checkpoint));
         Assert.False(string.IsNullOrWhiteSpace(parent));
@@ -60,10 +77,10 @@ public sealed class FrozenGuestClockTests
     // ================================================================ every check holds for every run
 
     [Theory]
-    [MemberData(nameof(Guests))]
-    public void TheFrontierCheck_HoldsFromTheFrozenInstant_ToTheEndOfAnyRun(string guest)
+    [MemberData(nameof(Checkpoints))]
+    public void TheFrontierCheck_HoldsFromTheFrozenInstant_ToTheEndOfAnyRun(string guest, string checkpoint)
     {
-        JsonObject r = Record(guest);
+        JsonObject r = Record(guest, checkpoint);
         (DateTime frozen, DateTime last) = Span(r);
         HubPopulationFact fact = LiveHubPopulationFreshness.Read(HubManifestHeader(guest, r));
         Assert.Equal(ParseUtc(r["hubPopulation"]!["anchorUtc"]!.GetValue<string>()), fact.AnchorUtc);
@@ -192,6 +209,25 @@ public sealed class FrozenGuestClockTests
         => CorpusManifest.ParseUtc(text) ?? throw new InvalidOperationException($"'{text}' is not a UTC instant");
 
     private static JsonObject Record(string guest) => FrozenClocks()[guest]!.AsObject();
+
+    /// <summary>
+    /// The record of one of a guest's frozen checkpoints. One beside the guest's own is the same guest with something
+    /// else in it, so its time zone and its hub are the guest's.
+    /// </summary>
+    private static JsonObject Record(string guest, string checkpoint)
+    {
+        JsonObject own = Record(guest);
+        if (own["checkpoint"]!.GetValue<string>() == checkpoint)
+        {
+            return own;
+        }
+
+        JsonObject other = own["otherCheckpoints"]!.AsArray()
+            .Single(o => o!["checkpoint"]!.GetValue<string>() == checkpoint)!.DeepClone().AsObject();
+        other["timeZone"] = own["timeZone"]!.DeepClone();
+        other["hubPopulation"] = own["hubPopulation"]!.DeepClone();
+        return other;
+    }
 
     private static JsonObject FrozenClocks() => Testbed()["frozenClocks"]!.AsObject();
 

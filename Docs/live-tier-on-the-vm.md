@@ -282,8 +282,9 @@ prompts before it ever connects (measured, section 2.7). A guest's accounts ther
 
 ## 2. Building the machine from nothing
 
-Do these in order. Checkpoint where the section says to; a checkpoint is much cheaper than
-redoing the step above it.
+**The steps, in order and with every line to type, are `Testbed/README.md` section 1.** This section is what stands
+behind them: what each part is, why it is so, and what was measured. Section 2.11 says what today's checkpoints
+hold and which step makes it.
 
 ### 2.1 The hypervisor and the guest
 
@@ -1594,9 +1595,9 @@ which `Testbed/host/Publish-GuestPayload.ps1` stages.
 | `OutlookAI-Indexed` | `vm-indexed` | 7777 | 2026-10-03 | 160000 | `Corpus A` | `C:\OutlookAI-Q5\corpus-vm-indexed.jsonl` |
 | `OutlookAI-Unindexed` | `vm-unindexed` | 7777 | 2026-09-16 | 20000 | `Outlook Data File` | `C:\OutlookAI-Q5\corpus-vm-unindexed.jsonl` |
 
-The anchor is the day the corpus was built, by the guest's own clock. On a guest whose clock is frozen that
-is the day it stands on, so a corpus built there again keeps the anchor it has; a guest built from nothing
-gets the day of its build, and `testbed.json` is changed with it.
+The anchor is the day the corpus was first built, by the guest's own clock. A corpus built again keeps it: the
+guests' clocks stand still just after it, and a guest built from nothing is set to the same date first
+(`Testbed/README.md` section 1, "The date the guests are built at").
 
 ```
 :: 0. the expectation sheet. Pure - no Outlook, runnable anywhere, including the host.
@@ -1802,6 +1803,35 @@ restores**, on every member of a pool under the same name:
 | `OutlookAI-Indexed`, `-Indexed3` | `CP-24C-FROZEN-CLOCK` | `frozenClocks` |
 | `OutlookAI-Unindexed`, `-Unindexed3` | `CP-18B-FROZEN-CLOCK` | `frozenClocks` |
 | `OutlookAI-Exchange` | `CP-12-WINDOWS-UPDATED` | `exchangeVm.checkpoints`, the last one |
+
+`OutlookAI-Unindexed3` holds one more, `CP-18B-OFFICE2021`, the same guest with Office LTSC 2021, which a run starts
+from only when it is named (section 4.7a; `frozenClocks`, `otherCheckpoints`).
+
+**What the two frozen checkpoints hold, and the step of `Testbed/README.md` section 1 that makes it.** They grew over
+two months, and sections 4.1 to 4.5 and 4.12 are that history. A rebuild needs none of it:
+
+| What | `CP-24C-FROZEN-CLOCK`, indexed | `CP-18B-FROZEN-CLOCK`, unindexed | Step |
+| --- | --- | --- | --- |
+| Windows 11 Pro, en-GB with the Dutch formats, W. Europe time, one account `vmadmin` whose password never expires | computer name `OAI-INDEXED` | `OAI-UNINDEXED` | 1 to 3a |
+| Office LTSC 2024, 16.0.17932.20884, never activated, its first-run dialogs off and Outlook's own prompts answered | the same | the same | 4, 4b, 4b-ii |
+| The tier profile, the default one: two POP3 accounts, and these stores in `C:\OutlookAI-Tier` | `tier@vm.invalid`, `identity@vm.invalid`, `bystander@vm.invalid`, `Corpus A` | the first three | 4c, 7 |
+| The corpus profile, without an account | the same four stores and its own `Outlook Data File` | the three and its own | 4e, 8 |
+| The add-in, which has run, the server and the tools of a commit | the same | the same | 5b, 6, 7c |
+| The mail server on loopback, and the identity account's signature | the same | the same | 7 |
+| Windows Search | every store in it | Outlook out of it, by a rule and the policy | 7b, 8c |
+| The .NET SDK 11.0.100, the suite of a commit and its packages | the same | the same | 8b |
+| The corpus | `vm-indexed`, 160,000 items, in `Corpus A` | `vm-unindexed`, 20,000 items, in `Outlook Data File` | 8 |
+| The populations | hub 68, bystander 342, identity 8 | 56, 300, 8 | 8a, 9a |
+| The clock, and time synchronisation off | 2026-10-03T17:48:32Z, the hub's anchor 22 minutes before it | 2026-10-03T14:55:50Z, 18 minutes | 3b, 9a |
+
+A run brings its own suite, settings file, guest scripts and, with `-WithAddIn`, add-in, so the commit these were made
+from does not matter to it.
+
+**What today's checkpoints hold beside that, and nothing reads:** the leftover data file `throwaway@vm.invalid`
+(section 4.5b), the .NET SDK 10.0.401, folders with earlier copies of the suite, and on the indexed guest an
+older corpus of 20,000 items in the corpus profile's `Outlook Data File`. **What a rebuilt one has that these do not:**
+AutoArchive is off (step 4b), and the hourly clock check is off in the checkpoint itself (step 9a) - on these the runner
+switches it off after every restore (section 4.5c).
 
 They were taken with the VM running or saved, because such a checkpoint resumes in seconds. The older ones on
 `OutlookAI-Build`, on the two Outlook sources and on `OutlookAI-Exchange` are the points to build on from:
@@ -4272,7 +4302,9 @@ just before the restart, so that write was taken out again; the correction after
 The shipped version, once more: the same 610,668.6 s, corrected to -0.0 s, and the guest's offset from the host
 afterwards what it had been before both restarts. So a restart after a restore does not come back to the frozen
 instant - measured now, where section 4.1f inferred it - and the only way to keep a frozen guest's time across one
-is to set it after the boot, which is what `-Refreeze` does, for work outside a run only.
+is to set it after the boot, which is what `-Refreeze` does, for work outside a run only. On 2026-12-31 that
+correction came out exactly an hour short, because the boot was in winter time and the guest's own date in summer
+time; it now counts in UTC.
 
 **3. The frozen checkpoints**, both made by `Testbed/host/Set-GuestClockFrozen.ps1 -FromCheckpoint
 <base> -NewCheckpoint <name> -Execute`: the VM saved, the base restored onto it (Saved), time sync turned off
@@ -4341,6 +4373,9 @@ never had. The cost is the 14 to 18 minutes already on each hub, which the 90-mi
   2. **The hourly clock check is switched off in the checkpoint itself** (question 240 (b)): run
      `Testbed/guest/Set-GuestClockHold.ps1` before the ordinary checkpoint is taken. Today the runner makes that call
      after every restore (section 4.5c).
+
+  A guest built from nothing by `Testbed/README.md` section 1 has the second in its step 9a, and never had the
+  leftover data file.
 * **`Testbed/host/Invoke-LiveTierOnGuest.ps1`**, the guest runner (merged from the guest-one work at `3e0ad4f`,
   while this was being done): its default start and resting checkpoints are now the frozen ones, and its
   `-SelfTest` holds them to `frozenClocks`; a start checkpoint whose time sync is off - read off the checkpoint
@@ -4739,7 +4774,60 @@ runs finished in 19 minutes that would have taken about 30 one after another, an
 times eight writers against each other failed on both clones and passed alone. Memory, the one budget
 the pool guards, was never short; CPU was. On 2026-11-18 the maintainer decided that a run starts
 only while the host has processor time to spare, and that he can pause the testbed (Q195 (e)):
-section 4.9.
+section 4.13.
+
+### 4.7a The Office LTSC 2021 state - `CP-18B-OFFICE2021` on `OutlookAI-Unindexed3`, 2026-12-26 (question 223)
+
+**Why this section exists.** The maintainer's own Outlook is Office LTSC 2021, and what differs between the two
+versions can only be measured on both. So one clone holds a second frozen checkpoint: the unindexed guest as it is,
+with Office LTSC 2021, 16.0.14334.21116, in place of LTSC 2024. Everything else of the guest stays - the profiles, the
+stores, the add-in and the clock - because the removal takes Office and leaves the user's settings. It was made on
+2026-12-26 in about 9 minutes.
+
+**How it is made**, on the clone, from its own `CP-18B-FROZEN-CLOCK`, with the disc image of `Testbed/MEDIA.md` that
+holds the install files, `setup.exe` and the two configurations; from the repository's top, in PowerShell 7:
+
+```powershell
+$vm = 'OutlookAI-Unindexed3'
+pwsh -File Testbed/host/Set-TestbedLease.ps1 -VMName $vm -Minutes 60 -Reason 'the Office LTSC 2021 state'
+. Testbed/host/TestbedPool.ps1
+[void](Restore-TestbedCheckpoint -Name $vm -Checkpoint CP-18B-FROZEN-CLOCK -Start)
+$s = Open-TestbedSession -VMName $vm -Credential (& Testbed/host/Get-GuestCredential.ps1 -VMName $vm) -Minutes 5 -Say { param($line) Write-Host $line }
+Copy-Item -ToSession $s Testbed/guest/Set-GuestClockHold.ps1 C:\OutlookAI-Q5 -Force
+$drive = @(Get-VMDvdDrive -VMName $vm)[0]
+Set-VMDvdDrive -VMDvdDrive $drive -Path <the full path of office-ltsc2021-16.0.14334.21116.iso>
+Invoke-Command -Session $s {
+    Set-ExecutionPolicy -Scope Process Bypass -Force
+    C:\OutlookAI-Q5\Set-GuestClockHold.ps1 -Execute          # or the clock jumps to today after an hour (section 4.5c)
+    foreach ($x in 'office-remove.xml', 'office-ltsc2021.xml') {
+        $p = Start-Process D:\setup.exe -ArgumentList '/configure', "D:\$x" -PassThru -Wait
+        "$x ended $($p.ExitCode)"                            # 0, or 3010
+    }
+    Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration | Select-Object ProductReleaseIds, VersionToReport
+}                                                            # ProPlus2021Volume, 16.0.14334.21116
+Set-VMDvdDrive -VMDvdDrive $drive -Path $null
+while (Get-VMDvdDrive -VMName $vm | Where-Object Path) { Start-Sleep 1 }
+Invoke-Command -Session $s { [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }          # frozenUnix
+Remove-PSSession $s
+Checkpoint-VM -Name $vm -SnapshotName CP-18B-OFFICE2021
+[void](Restore-TestbedCheckpoint -Name $vm -Checkpoint CP-18B-FROZEN-CLOCK)
+if ((Get-VM $vm).State -eq 'Running') { Save-VM $vm }
+pwsh -File Testbed/host/Set-TestbedLease.ps1 -VMName $vm -Release -Reason 'the Office LTSC 2021 state'
+```
+
+**Its record** is the entry in `otherCheckpoints` of `OutlookAI-Unindexed` in `frozenClocks` of `Testbed/testbed.json`:
+the machine, the parent, and the instant read right before the checkpoint. It stands 8 minutes later than the usual
+one, beside the same hub, so its date checks are proven for 85 minutes and not for 90. `T1/FrozenGuestClockTests`
+proves it with the others, and `Set-GuestClockFrozen.ps1 -Verify -Checkpoint CP-18B-OFFICE2021` holds a run to it.
+Until 2026-12-31 this checkpoint had no record, and the guard held its runs to the usual one's instant.
+
+**A run on it** names the machine and the checkpoint, and leaves the clone on its usual one:
+
+    pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Unindexed3 <commit> -Checkpoint CP-18B-OFFICE2021
+
+**A guest can also be built with LTSC 2021 from the start**, with the other image in step 4 of `Testbed/README.md`
+section 1, as `OutlookAI-Fresh` was on 2026-12-30. That is a whole guest more. The switch above costs minutes, and
+leaves the two versions on the same mail.
 
 ### 4.8 The leaked signing key: Windows' Root-store question and VSTO's trust entries - `OutlookAI-Unindexed2`, 2026-11-17 (Q193 follow-ups)
 

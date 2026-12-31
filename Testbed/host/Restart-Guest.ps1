@@ -940,7 +940,17 @@ if ($refreezeFrom) {
     $target = Get-RefreezeTarget -GuestBeforeUtc $refreezeFrom.GuestUtc -HostBeforeUtc $refreezeFrom.HostUtc -HostNowUtc $clocks.HostUtc
     $came = $clocks.GuestUtc - $target
     Say ("  it came back {0:N1} s from where its own time had run to" -f $came.TotalSeconds)
-    try { Invoke-InGuest -Block { param($ticks) Set-Date -Adjust ([TimeSpan]::FromTicks([long]$ticks)) | Out-Null } -ArgumentList @(-$came.Ticks) }
+    # The guest is handed the time itself, over a session that is open already, and counts nothing. Measured 2026-12-31:
+    # Set-Date -Adjust counts in local time, and came out an hour short when the boot was in winter time and the guest's own
+    # date in summer time; a difference added to the guest's UtcNow came out 50 hours late once, for a reason not found.
+    try {
+        $session = Open-TestbedSession -VMName $VMName -Credential $cred -Say { param($line) Say "  $line" }
+        try {
+            $target = Get-RefreezeTarget -GuestBeforeUtc $refreezeFrom.GuestUtc -HostBeforeUtc $refreezeFrom.HostUtc -HostNowUtc ([DateTime]::UtcNow)
+            Invoke-Command -Session $session -ErrorAction Stop -ArgumentList $target.Ticks -ScriptBlock { param($ticks) Set-Date ([DateTime]::new([long]$ticks, 'Utc').ToLocalTime()) | Out-Null }
+        }
+        finally { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
+    }
     catch { Say "STOPPING: Set-Date in the guest failed: $($_.Exception.Message)"; exit 6 }
     $clocks = Read-Clocks
     $left = $clocks.GuestUtc - (Get-RefreezeTarget -GuestBeforeUtc $refreezeFrom.GuestUtc -HostBeforeUtc $refreezeFrom.HostUtc -HostNowUtc $clocks.HostUtc)
