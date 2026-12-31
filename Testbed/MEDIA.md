@@ -49,9 +49,10 @@ lines of `Testbed/README.md` that call `New-TestbedVm.ps1`.
 bytes, SHA-256 `7e3f373bd3c2321b5d5125dfcf718dfbf1a0abc50a267118669951890df98a5d` on the page. A build VM was made from it
 on 2026-12-31 with the same scripts and the same answer file, nothing changed, up to the base every run restores. What
 differs is the build number, 10.0.26300; the languages, formats, keyboard, time zone and power settings came out the same.
-The source builds on it without a network, and one class of tests ran and passed. **Not tried on it: the whole suite,
-Office and the live tests.** Windows Search is a part of Windows, so for an Outlook guest measure again what the runbook
-says of the index (section 2.4), and take the machine as right once a whole run of its tests is green.
+The source builds on it without a network, and the whole non-live suite and every self-test pass there: 8,659 tests at
+`09f0578b`, the 878 that read the time zone once more in W. Europe, and 52 self-tests. **Not tried on it: Office and the
+live tests.** Windows Search is a part of Windows, so for an Outlook guest measure again what the runbook says of the index
+(section 2.4), and take the machine as right once a whole run of its tests is green.
 
 ## The host configuration the guests match
 
