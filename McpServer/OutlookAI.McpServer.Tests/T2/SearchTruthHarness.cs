@@ -315,6 +315,35 @@ internal static class OutlookAsks
         });
     }
 
+    /// <summary>How many mails of one folder were received before then.</summary>
+    public static int ReceivedBefore(string storeName, int defaultFolder, DateTime utc)
+    {
+        return Sta(() =>
+        {
+            dynamic app = Application();
+            dynamic? ns = null;
+            dynamic? store = null;
+            dynamic? folder = null;
+            dynamic? table = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                store = Q149Drafts.FindStore(ns, storeName);
+                folder = store!.GetDefaultFolder(defaultFolder);
+                table = folder.GetTable("@SQL=\"urn:schemas:httpmail:datereceived\" < '" + DaslDateLiteral.FormatUtc(utc) + "'");
+                return (int)table.GetRowCount();
+            }
+            finally
+            {
+                ComObjects.Release((object?)table);
+                ComObjects.Release((object?)folder);
+                ComObjects.Release((object?)store);
+                ComObjects.Release((object?)ns);
+                ComObjects.Release((object?)app);
+            }
+        });
+    }
+
     /// <summary>PR_CONTENT_COUNT of the store's folders, by name, the Inbox and Deleted Items first of all: Outlook's side of the count.</summary>
     public static IReadOnlyDictionary<string, int> FolderCounts(string storeName)
     {

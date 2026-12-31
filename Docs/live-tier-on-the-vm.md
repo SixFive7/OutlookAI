@@ -7730,28 +7730,31 @@ would fetch all of it, and with AutoArchive on it could move what it fetched off
 4. The VM's own profile, `Outlook`, is deleted from the registry until the checkpoint brings it back, and `OutlookAI-Policy` is
    copied, so that the add-in still has two profiles to go through (`guest\earlier-policy.log`). The runner then writes the five
    policy values and their records as the earlier OutlookAI did, with the right to change them for the user.
-5. The settings name the test account alone (`New-LiveTestSettings.ps1 -TestAccountAlone`): the suite writes there and nowhere
-   else, by the rules of section 4.4a, and its sweep takes back what it made, on the server too.
+5. The settings name the test account alone, with `machineProfile` `ExchangeGuest` (`New-LiveTestSettings.ps1
+   -TestAccountAlone`): every write in a mailbox is refused, and the count tripwire watches the test account itself.
 
-**The test.** It makes twelve mails in the test account, dated back ten to three hundred days, waits until the server has them
-so, gives the account three days and no shared folders as its own settings in both profiles, restarts Outlook under the policy
-with the add-in still off, and writes down what Account Settings show there and what the folders hold. It turns the add-in on
+**The test.** It gives the account three days and no shared folders as its own settings in both profiles, restarts Outlook under
+the policy with the add-in still off, and writes down what Account Settings show there and what the folders hold. It turns the add-in on
 and restarts Outlook. No policy value may be left then, and at the first one that is gone both accounts already have to say all
 mail and shared folders. After one more restart, which clears the add-in's request for one, Account Settings have to show the
-same, and five minutes later the twelve mails have to be there, with no folder holding fewer mails. Mail that goes, goes sooner:
+same, and five minutes later no folder may hold fewer mails. Mail that goes, goes sooner:
 set to three days, the test account had lost all twelve older mails of `T2/LiveOlderMailTests` within a minute, the restart
 included (`20261229-124522-exchange-88d46e434615`). Nothing is put back at the end, because the checkpoint is. The next run has
 to name `-Checkpoint` in any case: a restored `.ost` is older than the server.
 
-**What it cannot show.** Nobody shares a mailbox with the test account, so of shared folders only the setting is seen. What
-Account Settings show under a policy is written down and not required. Past Office's grace (section 4.4a) Outlook there makes no
-mail, so the test cannot run.
+**What it cannot show.** The test account holds little mail older than three days, and only that could leave the PC: the test
+writes how many it found, and fails when there is none. It does not make older mails itself. With the test account writable and
+alone in its profile the count tripwire has nothing it can fail on, and refuses the run (`20261231-013235-exchange-cfc0f10c09f4`,
+which had changed no mail by then). Making them in a run before it, as section 4.21 does, would leave tagged mails between two
+runs, which rule 4 of AGENTS.md's mailbox rules is against. Nobody shares a mailbox with the test account, so of shared folders
+only the setting is seen. What Account Settings show under a policy is written down and not required. Past Office's grace
+(section 4.4a) the runner takes only tests marked `Writes=Nothing`, and this one is not.
 
 **The runs.**
 
 | Run | Commit | Outcome |
 |---|---|---|
-| `20261230-034631-exchange-f977b6654e79` | `f977b665`, from `CP-11-OFFICE-REARMED-2` | passed, in 13 minutes, when a button in OutlookAI Settings took the policy away instead of the start. Under the policy Outlook's Account Settings showed All and shared folders On, though the account's own settings said three days and Off. After the button and a restart they showed All and On again, and five minutes later no folder held fewer mails. The run made no mails, and only two in the account were older than three days |
+| `20261230-034631-exchange-f977b6654e79` | `f977b665`, from `CP-11-OFFICE-REARMED-2` | passed, in 13 minutes, when a button in OutlookAI Settings took the policy away instead of the start. Under the policy Outlook's Account Settings showed All and shared folders On, though the account's own settings said three days and Off. After the button and a restart they showed All and On again, and five minutes later no folder held fewer mails. Two mails were older than three days |
 
 ## 5. Which tests are in which bucket, and how to find out
 

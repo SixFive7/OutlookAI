@@ -1528,9 +1528,9 @@ names `-Checkpoint` to bring the first one back; its sweep takes the eight mails
 **The settings an earlier OutlookAI locked, unlocked by the add-in in a real Outlook (question 293, runbook §4.24).**
 `-EarlierPolicy` with `-Checkpoint` installs the tested commit's add-in and leaves it off, makes an Outlook profile,
 `OutlookAI-Policy`, that holds the test account alone, takes the VM's own profile away, writes the policy of an earlier
-OutlookAI, and runs `T2/LiveEarlierPolicyRemovalTests`: twelve older mails in the test account, a start with the add-in on, a
-restart, Outlook's own Account Settings and the folders' counts. The real mailbox is not open in Outlook, and none of its
-settings are there to be changed. The run stops before it changes anything when AutoArchive or emptying Deleted Items on exit
+OutlookAI, and runs `T2/LiveEarlierPolicyRemovalTests`: a start with the add-in on, a restart, Outlook's own Account Settings and
+the folders' counts. The real mailbox is not open in Outlook, none of its settings are there to be changed, and every write in a
+mailbox is refused. The run stops before it changes anything when AutoArchive or emptying Deleted Items on exit
 is on. It ends on the checkpoint it started from, so the next run there names `-Checkpoint` too.
 
 **The one write the bystander ever gets: its confirmed leftover (Q138, Q219).** The maintainer

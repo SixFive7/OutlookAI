@@ -734,16 +734,15 @@ published under the MIT License and stay under it.
 - ✅ **A live test starts Outlook on settings an earlier OutlookAI locked, and counts the mail after it.**
   On the Exchange test machine, with the tested commit's add-in installed. An earlier OutlookAI's
   policy stands, and the test account's own settings say three days of mail and no shared folders, so
-  taking the policy away alone would lose mail. The test makes twelve mails in the test account and
-  dates them back ten to three hundred days. Then it turns the add-in on and starts Outlook: the
-  policy has to go, with every account of both Outlook profiles set to all mail and shared folders
-  before that. After one more restart Outlook's own Account Settings have to show the same, and five
-  minutes later the twelve mails still have to be there, with no folder holding fewer than before.
+  taking the policy away alone would lose the older mail there. The test turns the add-in on and
+  starts Outlook: the policy has to go, with every account of both Outlook profiles set to all mail
+  and shared folders before that. After one more restart Outlook's own Account Settings have to show
+  the same, and five minutes later no folder may hold fewer mails.
   `Invoke-LiveTierOnGuest.ps1 -EarlierPolicy` prepares it. The real mailbox there is not touched: its
   Outlook profile is taken away for the run, and what is used is one with the test account alone and a
-  copy of that. The run refuses to go on when AutoArchive or emptying Deleted Items on exit is on, and
-  it starts from a named checkpoint and goes back to it. The step that makes such mails is shared with
-  the test of older mail that comes back (`T2/LiveOlderMails`). `T2/LiveEarlierPolicyRemovalTests`,
+  copy of that. No mailbox is written to, so the older mail is the little that the test account holds.
+  The run refuses to go on when AutoArchive or emptying Deleted Items on exit is on, and it starts from
+  a named checkpoint and goes back to it. `T2/LiveEarlierPolicyRemovalTests`,
   `Docs/live-tier-on-the-vm.md` section 4.24.
 
 - ✅ **Every live test that changes mail in Outlook itself first asks whether it may write there.**

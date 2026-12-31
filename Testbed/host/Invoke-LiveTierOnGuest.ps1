@@ -413,8 +413,8 @@
     (Invoke-ExchangeSignIn.ps1 -Mode NewProfile); turns the add-in off, which the test turns on again; takes the first
     profile away and copies the second, so that no setting of the real mailbox is here for the add-in to change while it
     still has more than one profile to go through; and writes the Cached Mode policy values as OutlookAI 3.0.0.319 to
-    3.1.0.325 did. The suite writes in the test account alone. The next run there names -Checkpoint as well: a restored
-    .ost is older than the server.
+    3.1.0.325 did. Every write in a mailbox is refused (machineProfile ExchangeGuest). The next run there names -Checkpoint
+    as well: a restored .ost is older than the server.
 .PARAMETER UpdateWindows
     The one moment the Exchange VM's Windows is updated (Docs/live-tier-on-the-vm.md section 4.23): after the restart
     that closes Outlook, everything Windows would install by itself goes in, with a restart after each round, until
@@ -3241,7 +3241,7 @@ $kindText = 'unindexed'
 if ($facts.Indexed) { $kindText = 'indexed' }
 if ($facts.Exchange) { $kindText = 'Exchange, test account the hub' }
 if ($SharedMailboxName) { $kindText = 'Exchange, the test account somebody else''s mailbox in a second Outlook profile, read-only' }
-if ($EarlierPolicy) { $kindText = 'Exchange, the test account alone in an Outlook profile of its own' }
+if ($EarlierPolicy) { $kindText = 'Exchange, the test account alone in an Outlook profile of its own, read-only' }
 # The Exchange VM's run marker and the earlier runs' it must sweep, from the host's ledger.
 $runMarker = $null
 $priorMarkers = @()

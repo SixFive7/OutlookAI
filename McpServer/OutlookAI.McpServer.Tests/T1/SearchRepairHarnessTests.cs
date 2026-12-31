@@ -58,8 +58,6 @@ public sealed class SearchRepairHarnessTests
         Assert.Contains(" -SearchRepairs ", LiveSearchRepairFixture.NotRunLine, StringComparison.Ordinal);
         Assert.Contains("[int] $RunTimeoutMinutes", runner, StringComparison.Ordinal);
         Assert.Contains(" -RunTimeoutMinutes ", LiveOlderMailTests.NotRunLine, StringComparison.Ordinal);
-        Assert.Contains("[switch] $EarlierPolicy,", runner, StringComparison.Ordinal);
-        Assert.Contains(" -EarlierPolicy ", LiveEarlierPolicyRemovalTests.NotRunLine, StringComparison.Ordinal);
     }
 
     [Fact]

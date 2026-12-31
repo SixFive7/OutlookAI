@@ -5,8 +5,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// Shared state of the tests that break Windows Search and watch OutlookAI repair it (<see cref="LiveSearchRepairTests"/>), and of
-/// those that change how much mail an account keeps (<see cref="LiveOlderMailTests"/>, <see cref="LiveEarlierPolicyRemovalTests"/>): the
-/// settings, the count tripwire's baseline, the marker every mail of theirs carries, and the gate that keeps them out of any run
+/// the one that changes how much mail an account keeps (<see cref="LiveOlderMailTests"/>): the settings, the count tripwire's baseline, the marker every mail of theirs carries, and the gate that keeps them out of any run
 /// that did not select them alone. At its end it deletes what is left of the run's mails and hands the collection to the tripwire.
 /// </summary>
 public sealed class LiveSearchRepairFixture : IDisposable
