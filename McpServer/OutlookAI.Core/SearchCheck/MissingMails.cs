@@ -11,12 +11,18 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>What pairing a folder's mails with its index entries found.</summary>
     public sealed class MissingMailsResult
     {
-        internal MissingMailsResult(IReadOnlyList<ComFolderRow> missing, IReadOnlyList<ComFolderRow> indexedAsItWas, IReadOnlyList<IndexFolderRow> leftoverEntries)
+        internal MissingMailsResult(
+            IReadOnlyList<ComFolderRow> missing, IReadOnlyList<ComFolderRow> indexedAsItWas, IReadOnlyList<IndexFolderRow> leftoverEntries,
+            IReadOnlyList<IndexFolderRow> entries)
         {
             Missing = missing;
             IndexedAsItWas = indexedAsItWas;
             LeftoverEntries = leftoverEntries;
+            Entries = entries;
         }
+
+        /// <summary>The index's entries it went by, the last it was given of each time.</summary>
+        internal IReadOnlyList<IndexFolderRow> Entries { get; }
 
         /// <summary>Mails of Outlook's the index holds no entry for.</summary>
         public IReadOnlyList<ComFolderRow> Missing { get; }
@@ -43,23 +49,57 @@ namespace OutlookAI.Core.SearchCheck
     public static class MissingMails
     {
         /// <summary>
-        /// Pairs a folder's mails with what the index held right <paramref name="before"/> they were read and right
-        /// <paramref name="after"/>. Reading takes a minute in a large folder, and mail comes and goes meanwhile: missing is what
-        /// neither list holds, and left over what stands in both and answers to no mail. Which of several equal entries is left does
-        /// not depend on the order the index gives them in.
+        /// Pairs a folder's mails with what the index held right <paramref name="before"/> they were read and with what it holds now, for which
+        /// it is asked. Reading takes ten seconds and more in a large folder, and mail comes and goes meanwhile: missing is what the index held at
+        /// neither time, and left over what it held at both and answers to no mail. So the second question is only about what the first
+        /// pairing left open. Which of several equal entries is left does not depend on the order the index gives them in.
         /// </summary>
+        /// <param name="now">The entries the index has now, of those that arrived then.</param>
         internal static MissingMailsResult Pair(
-            IReadOnlyList<ComFolderRow> outlook, IReadOnlyList<IndexFolderRow> before, IReadOnlyList<IndexFolderRow> after)
+            IReadOnlyList<ComFolderRow> outlook, IReadOnlyList<IndexFolderRow> before, Func<Arrivals, IReadOnlyList<IndexFolderRow>> now)
         {
             static List<IndexFolderRow> InOrder(IReadOnlyList<IndexFolderRow> index) => index.OrderBy(e => e.ItemUrl, StringComparer.Ordinal).ToList();
             MissingMailsResult first = Pair(outlook, InOrder(before));
-            MissingMailsResult last = Pair(outlook, InOrder(after));
+            List<DateTime?> open = first.Missing.Select(m => m.ReceivedUtc).Concat(first.LeftoverEntries.Select(e => e.ReceivedUtc)).ToList();
+            if (open.Count == 0)
+            {
+                return first;
+            }
+
+            Arrivals around = Around(open, outlook.Select(m => m.ReceivedUtc));
+            MissingMailsResult last = Pair(outlook, InOrder(before.Where(e => !around.Cover(e.ReceivedUtc)).Concat(now(around)).ToList()));
             var missing = new HashSet<string>(first.Missing.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
             var left = new HashSet<string>(first.LeftoverEntries.Select(e => e.ItemUrl).OfType<string>(), StringComparer.OrdinalIgnoreCase);
             return new MissingMailsResult(
                 last.Missing.Where(m => missing.Contains(m.EntryId)).ToList(),
                 last.IndexedAsItWas,
-                last.LeftoverEntries.Where(e => e.ItemUrl != null && left.Contains(e.ItemUrl)).ToList());
+                last.LeftoverEntries.Where(e => e.ItemUrl != null && left.Contains(e.ItemUrl)).ToList(),
+                last.Entries);
+        }
+
+        /// <summary>
+        /// The periods around these moments in which <paramref name="mails"/> and entries pair with each other and with none outside. A mail pairs
+        /// with an entry of its own second or of one beside it, so mails up to two seconds apart can pair with the same entry: they are taken
+        /// together, with one second more on either side.
+        /// </summary>
+        internal static Arrivals Around(IReadOnlyCollection<DateTime?> moments, IEnumerable<DateTime?> mails)
+        {
+            var wanted = new HashSet<long>(moments.Select(SecondOf));
+            var near = new List<List<long>>();
+            foreach (long second in moments.Concat(mails).Select(SecondOf).Where(s => s > 0).Distinct().OrderBy(s => s))
+            {
+                if (near.Count == 0 || second - near[near.Count - 1].Last() > 2)
+                {
+                    near.Add(new List<long>());
+                }
+
+                near[near.Count - 1].Add(second);
+            }
+
+            static DateTime At(long second) => new DateTime(second * TimeSpan.TicksPerSecond, DateTimeKind.Utc);
+            return Arrivals.In(
+                near.Where(seconds => seconds.Any(wanted.Contains)).Select(seconds => (At(seconds[0] - 1), At(seconds.Last() + 2))).ToList(),
+                undated: wanted.Contains(SecondOf(null)));
         }
 
         /// <summary>Pairs the two lists.</summary>
@@ -80,7 +120,7 @@ namespace OutlookAI.Core.SearchCheck
             List<ComFolderRow> unpaired = PairOn(changed, left, out left, withSize: true, withLastChange: false);
             List<ComFolderRow> missing = PairOn(unpaired, left, out List<IndexFolderRow> leftovers, withSize: false, withLastChange: false);
             HashSet<ComFolderRow> stillMissing = new HashSet<ComFolderRow>(missing);
-            return new MissingMailsResult(missing, unpaired.Where(m => !stillMissing.Contains(m)).ToList(), leftovers);
+            return new MissingMailsResult(missing, unpaired.Where(m => !stillMissing.Contains(m)).ToList(), leftovers, index);
         }
 
         /// <summary>

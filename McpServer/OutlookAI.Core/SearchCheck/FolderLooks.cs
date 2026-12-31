@@ -102,7 +102,7 @@ namespace OutlookAI.Core.SearchCheck
 
     /// <summary>
     /// Remembers what the looks at whole folders found. A look reads every mail of a folder from Outlook and from the index -
-    /// 88,037 mails took 67 seconds (measured 2026-12-28) - and the entries of mail that is gone can stay for weeks, so a
+    /// 88,037 mails took 9 to 38 seconds (measured 2026-12-31) - and the entries of mail that is gone can stay for weeks, so a
     /// search subtracts the ones that are known and looks again only when that does not explain the numbers.
     /// In memory, for one server process; the folder that was not asked for longest makes room.
     /// </summary>

@@ -853,16 +853,18 @@ them. So that folder is read mail by mail from both sides (`MailService.FindMiss
 many are remembered by address (`SearchCheck/FolderLooks`, 50,000 at most) and subtracted from every later
 count.
 
-**Such a look is no snapshot**, because mail comes and goes while it is made. The index's list is read before
-and after Outlook's, and Outlook's once more when a mail is missing. Left over is only what both lists of the
-index hold; missing is only what neither holds and Outlook still has at the end. How long a mail is missing
-counts for that very mail (`FolderLook.MissingSince`), because the same two numbers can be about another one an
-hour later.
+**Such a look is no snapshot**, because mail comes and goes while it is made. The index's list is read first,
+then Outlook's. What the two leave open is asked of the index once more, by the times those mails came in
+(`MissingMails.Around`), and Outlook's list is read once more when a mail is missing. Left over is only what the
+index held both times; missing is only what it held neither time and Outlook still has at the end. How long a
+mail is missing counts for that very mail (`FolderLook.MissingSince`), because the same two numbers can be about
+another one an hour later.
 
 **A large folder is looked at beside the search** (`SearchCheck/FolderLooker`). One search looks at 10,000 mails
-at most, all its folders together (`MostMailsLookedAt`, 0.75 ms a mail). A look beside it goes in steps of about
-a second, and no step begins while a call of this server is at work. It begins only after the difference stood
-for 40 seconds: when a mail is deleted or moved, the index follows in 8 to 17 seconds by itself.
+at most, all its folders together (`MostMailsLookedAt`). 88,037 mails took 9 to 38 seconds on the indexed guest,
+0.1 to 0.4 ms a mail. A look beside it goes in steps of about a second, and no step begins while a call of this
+server is at work. It begins only after the difference stood for 40 seconds: when a mail is deleted or moved, the
+index follows in 8 to 17 seconds by itself.
 
 **A mail that Windows Search passed over is read again before it is called unreadable**
 (`SearchCheck/MailsReadAgain`). When a process with which Windows Search reads mail crashes or hangs, it leaves
@@ -1842,8 +1844,9 @@ of them, in this order:
   because `System.Data.OleDb` fails on a `GROUP ON` answer (the comment on `AdodbIndexClient`).
 - The index files a shared mailbox's folders flat (fact 3). Those of one name are added up and compared as one.
 - Outlook's side is one table per mailbox, read by a MAPI session of the COM host's own (`MailboxTables`,
-  `MapiQuestions`). A mailbox that gives none, or that the profile lists twice, is asked folder by folder
-  (`CountFolders`).
+  `MapiQuestions`). A mailbox that gives none is asked folder by folder (`CountFolders`). So is one the profile
+  lists twice, unless its ID opened the copy on this PC: only that one has the ID of a data file
+  (`PR_OST_OSTID`).
 - Left out are folders for contacts, appointments, tasks, notes and journal entries, the Outbox and "Sync
   Issues". The folder "Not searchable" is set aside: `message` says how many mails there the index lacks.
 - The server's list of mailboxes is up to five minutes old. The check asks Outlook how many there are and

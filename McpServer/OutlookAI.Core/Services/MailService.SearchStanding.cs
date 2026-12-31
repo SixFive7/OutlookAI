@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
@@ -20,8 +21,8 @@ namespace OutlookAI.Core.Services
         private readonly ConcurrentDictionary<string, DateTime> _lackedNewMail = new ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// The most mails one search looks at one by one while somebody waits for it: some 8 seconds (0.75 ms a mail, measured
-        /// 2026-12-28). A folder over it is looked at beside the search, which waits for that.
+        /// The most mails one search looks at one by one while somebody waits for it: some 1 to 4 seconds (0.1 to 0.4 ms a mail, measured
+        /// 2026-12-31). A folder over it is looked at beside the search, which waits for that.
         /// </summary>
         internal long MostMailsLookedAt { get; set; } = 10_000;
 
@@ -197,13 +198,13 @@ namespace OutlookAI.Core.Services
             bool small = scope.Looks == MailByMail.Whole || scope.MailsLookedAt + mails <= MostMailsLookedAt;
             if (takesIn && small && found < folder.InOutlook.Value && look != null && look.Leftovers.Count > 0)
             {
-                // Windows Search may have dropped entries that were known as left over: then too many are subtracted. The list of a large
-                // folder takes up to a minute, and it is a mail that was just moved there as a rule: a look beside the search
-                // settles it when it is not.
+                // Windows Search may have dropped entries that were known as left over: then too many are subtracted. In a large folder it is
+                // a mail that was just moved there as a rule, and a look beside the search settles it when it is not.
                 scope.MailsLookedAt += mails;
-                var held = new HashSet<string>(
-                    ReadIndexFolder(mailbox.IndexStore, folder.IndexPath, folder.Held).Select(e => e.ItemUrl).OfType<string>(), StringComparer.OrdinalIgnoreCase);
-                look = look.KeepOnly(held);
+                Arrivals theirs = MissingMails.Around(look.Leftovers.Select(l => l.ReceivedUtc).ToList(), Array.Empty<DateTime?>());
+                look = look.KeepOnly(new HashSet<string>(
+                    ReadIndexFolder(mailbox.IndexStore, folder.IndexPath, SecondsToReadAFolder(folder.Held), theirs).Select(e => e.ItemUrl).OfType<string>(),
+                    StringComparer.OrdinalIgnoreCase));
                 _looks.Remember(key, look, now);
                 found = FoundWithout(look, mailbox, folder);
             }
