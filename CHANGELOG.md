@@ -987,23 +987,23 @@ published under the MIT License and stay under it.
   that is made anew when Outlook went away. Until 2026-12-30 a collection kept its first one for
   good, so every later test that looked was red after a crash, while those that use only the product
   passed. T1 `SessionRetryClassificationTests` pins that the mail server does the same after a crash
-  in the middle of a change, and makes that change no second time.
-  On a commit that has the ledger the guest runner calls zero artifacts PROVEN only when its sweep left nothing open and, after an unexpected end or a crash the
-  runner counted, only when the sweep in the restarted Outlook ran; an item still open, an Outlook
-  not restarted, or a whole run with no ledger sweep fails the run. Items nobody had an EntryID for,
-  such as a self-send's copies or a draft whose create call died with Outlook, are found by the
-  folders' sweep alone, and on an Exchange store an id that no longer opens does not prove the item
-  is gone, which the sweep's line says there. The compose collection's own sweep, and its looks one
-  and three minutes after it, are folded into this one. T1 `LiveArtifactLedgerTests` pins the
-  ledger, the purge's decision, the lines the runner reads, the watch on Outlook and, from the
-  sources, that every helper records after its guard, and the runner's self-test pins the proof
-  rule. The coordinator's decision of 2026-12-16 (stream K2, question 9 (a)). Proven the same day at
-  `e63f9129`: the reproducer on `OutlookAI-Unindexed3` crashed Outlook after 193 calls, the ledger
-  looked the run's 130 items up by EntryID after the crash and again in the restarted Outlook and
-  found none still open, and the run read PROVEN; full tiers passed on `OutlookAI-Indexed`, 179 of
-  179, and `OutlookAI-Unindexed3`, 130 of 130, both PROVEN, with no Outlook end reported and nothing
-  refused in the identity tests' store; and the build VM passed the whole non-live suite, 5,338
-  tests, and every self-test.
+  in the middle of a change, and makes that change no second time. On a commit that has the ledger
+  the guest runner calls zero artifacts PROVEN only when its sweep left nothing open and, after an
+  unexpected end or a crash the runner counted, only when the sweep in the restarted Outlook ran; an
+  item still open, an Outlook not restarted, or a whole run with no ledger sweep fails the run.
+  Items nobody had an EntryID for, such as a self-send's copies or a draft whose create call died
+  with Outlook, are found by the folders' sweep alone, and on an Exchange store an id that no longer
+  opens does not prove the item is gone, which the sweep's line says there. The compose collection's
+  own sweep, and its looks one and three minutes after it, are folded into this one. T1
+  `LiveArtifactLedgerTests` pins the ledger, the purge's decision, the lines the runner reads, the
+  watch on Outlook and, from the sources, that every helper records after its guard, and the
+  runner's self-test pins the proof rule. The coordinator's decision of 2026-12-16 (stream K2,
+  question 9 (a)). Proven the same day at `e63f9129`: the reproducer on `OutlookAI-Unindexed3`
+  crashed Outlook after 193 calls, the ledger looked the run's 130 items up by EntryID after the
+  crash and again in the restarted Outlook and found none still open, and the run read PROVEN; full
+  tiers passed on `OutlookAI-Indexed`, 179 of 179, and `OutlookAI-Unindexed3`, 130 of 130, both
+  PROVEN, with no Outlook end reported and nothing refused in the identity tests' store; and the
+  build VM passed the whole non-live suite, 5,338 tests, and every self-test.
 
 - 📦 **Setup puts OutlookAI's licence, and the licences of the 28 packages it bundles, in its folder.**
   OutlookAI's folder now holds `LICENSE.txt`, OutlookAI's own terms, and `THIRD-PARTY-NOTICES.txt`
