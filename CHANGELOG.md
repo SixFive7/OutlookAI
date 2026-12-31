@@ -1366,12 +1366,15 @@ published under the MIT License and stay under it.
   `792a0eea`, and the day before the other two, with those of `c75f5d30` and `e87b7570`. The program
   that listens heard "Working... 0 s", "Stopping..." and "Stopped. Your draft stays as you have it.",
   and no other running time. No process was left 11.1 s after Stop: the pane now first asks Claude Code to break
-  off its answer, and the silent stand-in lets the 10 seconds for that go by. In one whole run on
-  2026-12-31 the click with another program in front brought no question on "Draft new email", and
-  the test could not say what had become of it. In 470 more such clicks, 180 of them with the
-  processors busy, none was lost (runbook section 4.27). The test now writes down for that click
-  which window got the mouse and the keyboard, what came to the front, what the pane says and
-  whether a request was sent.
+  off its answer, and the silent stand-in lets the 10 seconds for that go by. In two whole runs on
+  2026-12-31, one with each Office, the click with another program in front brought no question on
+  "Draft new email". Outlook's main window had taken it: as Outlook became the active program it
+  brought itself over the draft, once, before the button had the click. Nothing of OutlookAI asks for
+  that at that moment. A run that clicked a draft after each of 60 tests saw it after the two that
+  show an Outlook search and end it, and what in those two does it is not found (runbook section
+  4.27). The test now writes down for that click which window got the mouse and the keyboard, what
+  came to the front, what the pane says and whether a request was sent. Where the main window took
+  it, it says so and clicks once more, and that click has to count.
 
 - ✅ **A live run can set a signature policy before Outlook starts, and measure what Outlook inserts.**
   Outlook reads an administrator's signature policy, a default deployed in its general mail settings
@@ -4232,6 +4235,17 @@ published under the MIT License and stay under it.
   Now every window that is open is treated as one that opens later, and a mail you are writing has its
   pane at once. Found by reading the code; v3.1.0.325 has the same fault for an add-in that is turned
   on.
+
+- 🐛 **After an assistant changes a draft, you can type on in Outlook's main window.**
+  To write in a draft that nobody has open, OutlookAI sometimes activates the draft's hidden window
+  for a moment and hides it again. It hid that window from its own process, and Windows then leaves
+  the hidden window the active one: Outlook's main window stood in front, and what you typed went
+  nowhere until you clicked. As its code reads, v3.1.0.325 does this with every `update_draft` of a
+  draft that is not open; since then only a draft whose editor Outlook refuses needs it. Now
+  Outlook's own thread hides the window, and the main window has the keyboard again. Measured on
+  Office LTSC 2024 with the main window in front: the keyboard was on nothing after 5 of 5 such
+  drafts before the change, and in the mail list after 6 of 6 since. With another program in front,
+  that program kept the front and the keyboard, both ways (runbook section 4.27).
 
 - 🐛 **A click on the AI pane counts when you come from another program.**
   With another program in front, a click on a button of the pane only brought the mail's window to

@@ -197,6 +197,11 @@ namespace OutlookAI.Core.AddIn
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool ShowWindow(IntPtr hWnd, int cmdShow);
 
+        /// <summary><see cref="ShowWindow"/>, carried out by the window's own thread once it takes messages.</summary>
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool ShowWindowAsync(IntPtr hWnd, int cmdShow);
+
         /// <summary>Sets how Windows draws the window's frame; zero when Windows took it.</summary>
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);

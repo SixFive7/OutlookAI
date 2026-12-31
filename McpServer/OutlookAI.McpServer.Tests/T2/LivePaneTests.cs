@@ -788,8 +788,8 @@ public sealed partial class LivePaneTests
     /// <summary>
     /// The click with which a person comes back from another program counts: on "Draft new email", which asks and does
     /// nothing else, and in the instruction box, which has the keyboard after it. Office dropped it until 2026-12-29.
-    /// In one whole run on 2026-12-31 the question did not come, and nothing told what had become of the click, so the test
-    /// writes down what Windows told of each (runbook section 4.27).
+    /// Outlook's main window sometimes brings itself over the draft at that moment, once, and takes the click before the pane
+    /// has it (runbook section 4.27). That click says nothing of the pane, so the test writes it down and clicks once more.
     /// </summary>
     private void ClickFromAnotherProgram(ClaudeCliStandIn standIn, IntPtr window, IntPtr fresh, IntPtr prompt)
     {
@@ -814,6 +814,16 @@ public sealed partial class LivePaneTests
         try
         {
             Click(fresh);
+            if (WaitFor<bool?>(
+                "the question on the button, or Outlook's main window over the draft",
+                () => PaneControls.Find(window, "WindowsForms10.BUTTON", DraftReplacement.Question) != IntPtr.Zero ? false : OutlooksMainWindowIsInFront() ? true : null,
+                _ => true) == true)
+            {
+                Tell("that Outlook's main window took, not the pane");
+                Assert.True(Q149ForegroundHolder.BringForward(window), "the draft's window did not come to the front again");
+                Click(fresh);
+            }
+
             _ = WaitForWindow("the question on the button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", DraftReplacement.Question));
             WaitForTheKeyboardOn(fresh);
             Tell("on the button");
@@ -830,6 +840,9 @@ public sealed partial class LivePaneTests
             throw;
         }
     }
+
+    private bool OutlooksMainWindowIsInFront() =>
+        OutlookWindowReadings.Take(Marker).Any(f => f.Kind == "main" && f.Handle == TestWin32.GetForegroundWindow());
 
     /// <summary>What the pane says, and where the keyboard and the front are: for a test's output.</summary>
     private static string StateOf(IntPtr window, IntPtr button) =>

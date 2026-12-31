@@ -50,7 +50,7 @@ namespace OutlookAI.Core.Com
     /// <item><description>
     /// <b>The editor promotion</b> (<see cref="PromoteForWordEditor"/>), for when the page gives no editor or a direct read
     /// is refused - <c>Activate()</c> the inspector,
-    /// whose window exists already and is hidden, then <c>ShowWindow(SW_HIDE)</c> that one window again.
+    /// whose window exists already and is hidden, then have that one window hidden again.
     /// Measured on Office LTSC 2021 (2 runs): 53-79 ms from the <c>Activate()</c> to a live WordEditor -
     /// the activation itself took 314-611 ms - with the window ending <c>IsWindowVisible == false</c>: absent
     /// from the screen, the taskbar and Alt-Tab.
@@ -290,6 +290,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Hides again what the promotion put on screen, where it stands. Safe to call repeatedly.
+        /// Outlook's own thread does it, as when Outlook hides a window itself, so the window beside it is the active one
+        /// again and has the keyboard. Until 2026-12-31 it was hidden from here and stayed the active one with nobody seeing
+        /// it, so keys typed in Outlook's main window went nowhere (runbook section 4.27).
         /// </summary>
         private static void HideTheDraftsWindow(IReadOnlyList<WindowState>? before, IntPtr draftWindow)
         {
@@ -298,7 +301,7 @@ namespace OutlookAI.Core.Com
                 IReadOnlyList<WindowState> after = SnapshotOutlookWindows();
                 foreach (IntPtr h in SelectWindowsToHide(before, after, draftWindow))
                 {
-                    _ = NativeWindows.ShowWindow(h, NativeWindows.SW_HIDE);
+                    _ = NativeWindows.ShowWindowAsync(h, NativeWindows.SW_HIDE);
                 }
             }
             catch (Exception)
