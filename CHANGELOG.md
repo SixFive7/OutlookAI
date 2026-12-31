@@ -5423,6 +5423,15 @@ published under the MIT License and stay under it.
   with a clock that only moves forward. How long ago Outlook started is still read from Windows'
   clock.
 
+- ✅ **A live test no longer takes a mail that is just being sent for a wrong number of mails.**
+  While mails come and go it holds the number of mails per folder that a search goes by against
+  Outlook's own, asked right before and right after. A sent mail stood in the Outbox for 25 to 170 ms
+  on a test machine, and one round of the test takes 140 to 400. So Outlook could say 0 both times and
+  the mailbox, rightly, 1 in between, and the test failed. For seven mails that was measured closely:
+  the mailbox's number changed with Outlook's every time. While mail is sent only fewer mails in the
+  Outbox than Outlook says count as wrong. A search never compares the Outbox. Every other folder is
+  held to Outlook's exact number, as before.
+
 - ✅ **Windows no longer restarts the Exchange test machine in the middle of a test run.**
   It is the one test machine with internet. On 2026-12-30 Windows installed its monthly update there under a whole
   live run and restarted the machine 42 minutes into the tests, so the run gave no result. The policy set for this,
