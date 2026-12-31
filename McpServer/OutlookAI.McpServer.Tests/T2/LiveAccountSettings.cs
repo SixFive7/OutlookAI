@@ -7,11 +7,11 @@ namespace OutlookAI.McpServer.Tests.T2;
 internal static class LiveAccountSettings
 {
     /// <summary>The offline settings of every account but <paramref name="account"/>, by section: compared, and never written out.</summary>
-    public static string OfTheOthers(IProfileSectionRegistry profile, string account) => Of(profile.ReadSections()
-        .Where(section => !section.Values.Values.Any(value => ProfileAccountEntries.AddressEquals(OutlookProfileRegistry.Text(value), account))));
-
-    /// <summary>The same of every account of the profile.</summary>
-    public static string OfAll(IProfileSectionRegistry profile) => Of(profile.ReadSections());
+    public static string OfTheOthers(IProfileSectionRegistry profile, string account) => string.Join("\n", profile.ReadSections()
+        .Where(section => !section.Values.Values.Any(value => ProfileAccountEntries.AddressEquals(OutlookProfileRegistry.Text(value), account)))
+        .OrderBy(section => section.Key, StringComparer.Ordinal)
+        .SelectMany(section => new[] { AccountCachedMode.MonthsValueName, AccountCachedMode.DaysValueName, AccountCachedMode.FlagsValueName }
+            .Select(name => section.Key + "|" + name + "|" + (section.Values.TryGetValue(name, out object? raw) ? AccountCachedMode.DecodeLong(raw) : null))));
 
     /// <summary>One account's, as <see cref="WhatOutlookShows"/> words them.</summary>
     public static string Describe(OfflinePeriod? period, bool? sharedFolders) => period?.Label + ", shared folders " + (sharedFolders == true ? "On" : "Off");
@@ -34,9 +34,4 @@ internal static class LiveAccountSettings
             .TrimEnd('\'').Split('\'').Last() ?? "not read, see the output";
         return Between("READ: slider position") + ", shared folders " + Between("READ: 'Download shared folders' is ");
     }
-
-    private static string Of(IEnumerable<ProfileRegistryEntry> sections) => string.Join("\n", sections
-        .OrderBy(section => section.Key, StringComparer.Ordinal)
-        .SelectMany(section => new[] { AccountCachedMode.MonthsValueName, AccountCachedMode.DaysValueName, AccountCachedMode.FlagsValueName }
-            .Select(name => section.Key + "|" + name + "|" + (section.Values.TryGetValue(name, out object? raw) ? AccountCachedMode.DecodeLong(raw) : null))));
 }

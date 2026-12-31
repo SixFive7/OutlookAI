@@ -35,10 +35,10 @@ namespace OutlookAI.AuditLogStress
     ///     the test host can be, because another test there has set the process up already
     ///     (T1/SignatureCodePageTests).
     /// settings-window &lt;mailboxes left out&gt; [locked]
-    ///     the .NET Framework build only: opens OutlookAI Settings and says what it shows (<c>SettingsWindow</c>); locked: with
-    ///     Outlook settings that an earlier OutlookAI locked, which it unlocks.
-    /// settings-window &lt;lock | unlock&gt;
-    ///     the same in this user's own settings, on the Exchange test machine alone (T2/LiveEarlierPolicyRemovalTests).
+    ///     the .NET Framework build only: opens OutlookAI Settings and says what it shows (<c>SettingsWindow</c>); locked: after
+    ///     Outlook settings that an earlier OutlookAI locked were unlocked, at the second of two starts.
+    /// settings-window lock
+    ///     locks them for the user who runs it, on the Exchange test machine alone (T2/LiveEarlierPolicyRemovalTests).
     /// </code>
     /// It refuses any directory outside %TEMP%, so it can never be pointed at the real log.
     /// </summary>
@@ -70,9 +70,9 @@ namespace OutlookAI.AuditLogStress
                 }
 
 #if NETFRAMEWORK
-                if (args.Length == 2 && args[0] == "settings-window" && (args[1] == "lock" || args[1] == "unlock"))
+                if (args.Length == 2 && args[0] == "settings-window" && args[1] == "lock")
                 {
-                    return SettingsWindow.OnTheExchangeMachine(args[1] == "lock", Say);
+                    return SettingsWindow.LockOnTheExchangeMachine(Say);
                 }
 
                 if ((args.Length == 2 || (args.Length == 3 && args[2] == "locked")) && args[0] == "settings-window")
@@ -81,7 +81,7 @@ namespace OutlookAI.AuditLogStress
                 }
 #endif
 
-                Console.Error.WriteLine("usage: write <dir> <writer> <lines|-1> <seed> <on|off> <event> | tear <dir> <event> | bench <dir> <count> <bytes> | signature <dir> <text|html|rtf> <body> | settings-window <mailboxes left out> [locked] | settings-window <lock|unlock>");
+                Console.Error.WriteLine("usage: write <dir> <writer> <lines|-1> <seed> <on|off> <event> | tear <dir> <event> | bench <dir> <count> <bytes> | signature <dir> <text|html|rtf> <body> | settings-window <mailboxes left out> [locked] | settings-window lock");
                 return 2;
             }
             catch (Exception ex)

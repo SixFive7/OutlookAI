@@ -405,15 +405,16 @@
     the first profile back.
 
 .PARAMETER EarlierPolicy
-    The Exchange VM only: the run that shows what "Unlock these settings" does in a real Outlook
-    (T2/LiveEarlierPolicyRemovalTests; Docs/live-tier-on-the-vm.md section 4.24). It names -Checkpoint, starts from it and goes
-    back to it on every path, so neither the policy values nor the second Outlook profile outlives the run. PREPARE stops
-    the run, with nothing changed, when AutoArchive or "Empty Deleted Items folders when exiting Outlook" is on; turns
-    the add-in installed there off; makes a SECOND Outlook profile, OutlookAI-Policy, that holds the test account alone
-    (Invoke-ExchangeSignIn.ps1 -Mode NewProfile), so the real mailbox is not open in it; and writes the Cached Mode policy
-    values as OutlookAI 3.0.0.319 to 3.1.0.325 did. No Outlook starts on the first profile between that and the
-    checkpoint's return, and every write in a mailbox is refused (machineProfile ExchangeGuest). The next run there names
-    -Checkpoint as well: a restored .ost is older than the server.
+    The Exchange VM only: the run that shows in a real Outlook that the settings an earlier OutlookAI locked unlock by
+    themselves when Outlook starts (T2/LiveEarlierPolicyRemovalTests; Docs/live-tier-on-the-vm.md section 4.24). It names
+    -Checkpoint, starts from it and goes back to it on every path. PREPARE stops the run, with nothing changed, when
+    AutoArchive or "Empty Deleted Items folders when exiting Outlook" is on; installs the tested commit's add-in, as
+    -WithAddIn does; makes a SECOND Outlook profile, OutlookAI-Policy, that holds the test account alone
+    (Invoke-ExchangeSignIn.ps1 -Mode NewProfile); turns the add-in off, which the test turns on again; takes the first
+    profile away and copies the second, so that no setting of the real mailbox is here for the add-in to change while it
+    still has more than one profile to go through; and writes the Cached Mode policy values as OutlookAI 3.0.0.319 to
+    3.1.0.325 did. The suite writes in the test account alone. The next run there names -Checkpoint as well: a restored
+    .ost is older than the server.
 .PARAMETER UpdateWindows
     The one moment the Exchange VM's Windows is updated (Docs/live-tier-on-the-vm.md section 4.23): after the restart
     that closes Outlook, everything Windows would install by itself goes in, with a restart after each round, until
@@ -626,8 +627,8 @@ $FilterSharedMailbox = 'Category=Live&(Requires=DelegateStore|Requires=SharedMai
 $ExchangeProfileName = 'Outlook'
 $SharedProfileName = 'OutlookAI-Shared'
 $SharedMailboxMails = 8
-# The run in which a person unlocks what an earlier OutlookAI locked by policy (section 4.24): its one test, the second
-# profile it runs in, and the program that writes the policy and presses the button (OutlookAI.AuditLogStress).
+# The run in which what an earlier OutlookAI locked by policy unlocks at Outlook's start (section 4.24): its one test, the
+# second profile it runs in, and the program that writes the policy (OutlookAI.AuditLogStress).
 $FilterEarlierPolicy = 'Category=Live&FullyQualifiedName~T2.LiveEarlierPolicyRemovalTests'
 $PolicyProfileName = 'OutlookAI-Policy'
 $SettingsWindowProgram = "$GuestRoot\src\McpServer\OutlookAI.AuditLogStress\bin\Release\net48\OutlookAI.AuditLogStress.exe"
@@ -1102,14 +1103,14 @@ function Get-SharedMailboxRefusal {
     return ''
 }
 
-# Why a run may not be the one that unlocks an earlier OutlookAI's policy, or '' when it may (or was not asked for).
+# Why a run may not be the one in which an earlier OutlookAI's policy unlocks, or '' when it may (or was not asked for).
 function Get-EarlierPolicyRefusal {
     param([bool] $Asked, [bool] $Exchange, [string] $From, [string] $RestOn, [string] $GreenCheckpoint, [string] $Override, [bool] $SharedMailbox)
     if (-not $Asked) { return '' }
     if (-not $Exchange) { return '-EarlierPolicy is the Exchange VM''s: only an Exchange account has an offline period.' }
-    if (-not $From) { return '-EarlierPolicy without -Checkpoint: the run changes the settings of every account on the VM and makes a second Outlook profile, so it starts from a named checkpoint and goes back to it.' }
+    if (-not $From) { return '-EarlierPolicy without -Checkpoint: the run takes the VM''s Outlook profile away and makes one of its own, so it starts from a named checkpoint and goes back to it.' }
     if ($RestOn -and $RestOn -ne $From) { return '-EarlierPolicy goes back to the checkpoint it started from: leave -RestingCheckpoint out.' }
-    if ($GreenCheckpoint) { return '-EarlierPolicy with -GreenCheckpoint: that checkpoint would hold the second Outlook profile, and accounts nobody has compared with what they were.' }
+    if ($GreenCheckpoint) { return '-EarlierPolicy with -GreenCheckpoint: that checkpoint would hold the run''s own Outlook profile in place of the VM''s.' }
     if ($Override) { return '-EarlierPolicy chooses the run''s filter itself.' }
     if ($SharedMailbox) { return '-EarlierPolicy and the two shared-mailbox runs each make a second Outlook profile of their own: one run, one of them.' }
     return ''
@@ -1305,7 +1306,7 @@ function Get-ExchangeStartPlan {
     $pause = 'pause Windows'' own updates'
     $keep = 'the test account keeps all its mail'
     if ($MakeProfile -ceq $PolicyProfileName) {
-        return @('restore the named checkpoint', $pause, 'restart', 'AutoArchive and emptying Deleted Items are off', 'the add-in off', "make the empty profile $PolicyProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the test account in', 'restart', 'both still off', 'an earlier OutlookAI''s policy', 'Outlook NOT elevated', 'wait for one index root per indexed store', 'preflight')
+        return @('restore the named checkpoint', $pause, 'restart', 'AutoArchive and emptying Deleted Items are off', 'the tested commit''s add-in', "make the empty profile $PolicyProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the test account in', 'restart', 'the add-in off', 'both still off', 'no profile but that one and its copy', 'an earlier OutlookAI''s policy', 'Outlook NOT elevated', 'wait for one index root per indexed store', 'preflight')
     }
     if ($MakeProfile) {
         $first = 'resume as the last run left it'
@@ -2252,7 +2253,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the run sets it before it starts Outlook and reads it again after' $true ($cacheSetAt -gt 0 -and $cacheStartAt -gt $cacheSetAt -and $cacheReadAt -gt $cacheStartAt)
     $signatureStep = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$SignatureSettingsScript"))
     Assert-SelfTestEqual 'the signature script opens for the profile this makes' $true $signatureStep.Contains("`$SharedProfileName = '$SharedProfileName'")
-    Write-Host '== a person unlocks an earlier OutlookAI''s policy (section 4.24) =='
+    Write-Host '== an earlier OutlookAI''s policy unlocks at Outlook''s start (section 4.24) =='
     Assert-SelfTestEqual 'the run not asked for is no refusal' '' (Get-EarlierPolicyRefusal $false $false '' '' 'G' 'F' $true)
     Assert-SelfTestEqual 'it runs on the Exchange VM from a named checkpoint, which it may name twice' @('', '') @((Get-EarlierPolicyRefusal $true $true 'CP' '' '' '' $false), (Get-EarlierPolicyRefusal $true $true 'CP' 'cp' '' '' $false))
     Assert-SelfTestEqual 'nowhere else' $true (Get-EarlierPolicyRefusal $true $false 'CP' '' '' '' $false).Contains('the Exchange VM')
@@ -2272,9 +2273,10 @@ function Invoke-SelfTest {
     [void][System.Management.Automation.Language.Parser]::ParseInput($takerScript, [ref] $null, [ref] $err)
     Assert-SelfTestEqual 'the guest''s half parses, and prints what this reads, run here on a user with none of them set' '0|6' "$(@($err).Count)|$(@([regex]::Matches(([scriptblock]::Create($takerScript).Invoke() | Out-String -Width 400), '(?m)^MAIL-TAKER Software\\\S+\\(DoAging|EmptyTrash) = ')).Count)"
     $policyPlan = @(Get-ExchangeStartPlan $true $PolicyProfileName) -join '|'
-    Assert-SelfTestEqual 'nothing is made before both are read, and the policy stands before Outlook starts for the test' $true ($policyPlan.IndexOf('AutoArchive') -lt $policyPlan.IndexOf('the add-in off') -and $policyPlan.IndexOf('both still off') -lt $policyPlan.IndexOf('earlier OutlookAI') -and $policyPlan.IndexOf('sign the test account in') -lt $policyPlan.IndexOf('earlier OutlookAI') -and $policyPlan.IndexOf('earlier OutlookAI') -lt $policyPlan.IndexOf('Outlook NOT elevated'))
+    $planOrder = @('AutoArchive', 'the tested commit', 'sign the test account in', 'the add-in off', 'both still off', 'no profile but', 'earlier OutlookAI', 'Outlook NOT elevated') | ForEach-Object { $policyPlan.IndexOf($_) }
+    Assert-SelfTestEqual 'nothing is made before both are read, and the add-in is off and the real mailbox''s profile gone before the policy is written' "$(@($planOrder | Sort-Object) -join ',')|True" "$($planOrder -join ',')|$($planOrder[0] -gt 0)"
     $main = $runner.Substring($runner.LastIndexOf('if ($SelfTest) { exit (Invoke-SelfTest) }'))
-    $order = @('Confirm-NoMailTaker ''before the second profile is made''', "Invoke-Guest 'make-profile'", 'Confirm-NoMailTaker ''before the policy is written''', "Invoke-Guest 'earlier-policy'", "`$o = Invoke-Guest 'start-outlook' `"& '`$GuestRoot\Start-OutlookUnelevated.ps1' -Profile '`$outlookProfile'") | ForEach-Object { $main.IndexOf($_) }
+    $order = @('Confirm-NoMailTaker ''before the second profile is made''', "        Install-GuestAddIn`n", "Invoke-Guest 'make-profile'", "                    Disable-GuestAddIn`n", 'Confirm-NoMailTaker ''before the policy is written''', "Invoke-Guest 'earlier-policy'", "`$o = Invoke-Guest 'start-outlook' `"& '`$GuestRoot\Start-OutlookUnelevated.ps1' -Profile '`$outlookProfile'") | ForEach-Object { $main.IndexOf($_) }
     Assert-SelfTestEqual 'and the run does it in that order' "$(@($order | Sort-Object) -join ',')|True" "$($order -join ',')|$($order[0] -gt 0)"
     $restAt = $main.IndexOf('if ($EarlierPolicy) { $exchangeFilter = $FilterEarlierPolicy; $RestingCheckpoint = $Checkpoint }')
     Assert-SelfTestEqual 'it rests on the checkpoint it started from, decided before the run asks whether the machine is carried forward' $true ($restAt -gt 0 -and $restAt -lt $main.IndexOf('$exchangeRestCarry = [bool]$facts.Exchange -and -not $RestingCheckpoint'))
@@ -2925,7 +2927,7 @@ STACK      the faulting thread
     [void][System.Management.Automation.Language.Parser]::ParseInput($off, [ref]$null, [ref]$err)
     Assert-SelfTestEqual 'the add-in''s step parses, and writes LoadBehavior 0 under the installer''s key and reads it back' '0|True' "$(@($err).Count)|$($off.Contains('Set-ItemProperty -LiteralPath $k -Name LoadBehavior -Value 0 -Type DWord') -and $off.Contains("'ADDIN-OFF {0} (was {1})'"))"
     Assert-SelfTestEqual 'the key is the one Install-OutlookAIAddIn.ps1 registers' $true ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Install-OutlookAIAddIn.ps1')).Contains('HKCU\Software\Microsoft\Office\Outlook\Addins\OutlookAI') -and $AddInRegistryKey -eq 'HKCU:\Software\Microsoft\Office\Outlook\Addins\OutlookAI')
-    $offAt = $runCode.IndexOf("Invoke-Guest 'addin-off'")
+    $offAt = $runCode.IndexOf("            if (`$WithoutAddIn) {`n")
     Assert-SelfTestEqual 'the add-in goes off in the frozen start''s prepare, before the Outlook it hands the suite starts' $true ($offAt -gt 0 -and $offAt -lt $runCode.IndexOf("Invoke-Guest 'start-outlook' `"& '`$GuestRoot\Start-OutlookUnelevated.ps1' -Profile '`$TierProfileName'"))
     Assert-SelfTestEqual 'each round says whether OUTLOOK.EXE holds the .NET runtime the add-in needs' $true ($hunt.Contains("HUNT-OUTLOOK round {0} pid {1} clr {2}") -and $hunt.IndexOf('HUNT-OUTLOOK') -gt $hunt.IndexOf('$round = $done + 1'))
 
@@ -3198,12 +3200,13 @@ if (-not $CredentialRepoRoot) {
 $credentialFile = Join-Path $CredentialRepoRoot 'McpServer\OutlookAI.McpServer.Tests\live-fixtures\vm-credentials.json'
 if (-not (Test-Path -LiteralPath $credentialFile)) { Stop-Refused "no guest credential at $credentialFile. It lives in the main checkout only (gitignored); pass -CredentialRepoRoot." }
 if (-not $SdkInstallerPath) { $SdkInstallerPath = Join-Path $CredentialRepoRoot ".work\media\$SdkInstallerName" }
-if ($WithAddIn -and -not $VstoRuntimePath) {
+$installsAddIn = $WithAddIn -or $EarlierPolicy
+if ($installsAddIn -and -not $VstoRuntimePath) {
     $VstoRuntimePath = @((Join-Path $CredentialRepoRoot '.work\media\vstor_redist.exe'), (Join-Path $CredentialRepoRoot 'Redist\vstor_redist.exe')) |
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if (-not $VstoRuntimePath) { Stop-Refused "-WithAddIn needs the staged vstor_redist.exe (Testbed/MEDIA.md): not at .work\media\ or Redist\ of $CredentialRepoRoot - name it with -VstoRuntimePath" }
+    if (-not $VstoRuntimePath) { Stop-Refused "the tested commit's add-in needs the staged vstor_redist.exe (Testbed/MEDIA.md): not at .work\media\ or Redist\ of $CredentialRepoRoot - name it with -VstoRuntimePath" }
 }
-if ($WithAddIn -and -not (Test-Path -LiteralPath $VstoRuntimePath)) { Stop-Refused "no VSTO runtime at $VstoRuntimePath (Testbed/MEDIA.md); pass -VstoRuntimePath." }
+if ($installsAddIn -and -not (Test-Path -LiteralPath $VstoRuntimePath)) { Stop-Refused "no VSTO runtime at $VstoRuntimePath (Testbed/MEDIA.md); pass -VstoRuntimePath." }
 if (-not (Test-Path -LiteralPath $SdkInstallerPath)) { Stop-Refused "no SDK installer at $SdkInstallerPath (Testbed/MEDIA.md); pass -SdkInstallerPath." }
 
 $sha = (@(Invoke-NativeCommand { & git -C $repo rev-parse --verify "$Ref^{commit}" 2>&1 }) | Out-String).Trim()
@@ -3238,7 +3241,7 @@ $kindText = 'unindexed'
 if ($facts.Indexed) { $kindText = 'indexed' }
 if ($facts.Exchange) { $kindText = 'Exchange, test account the hub' }
 if ($SharedMailboxName) { $kindText = 'Exchange, the test account somebody else''s mailbox in a second Outlook profile, read-only' }
-if ($EarlierPolicy) { $kindText = 'Exchange, the test account alone in a second Outlook profile, read-only' }
+if ($EarlierPolicy) { $kindText = 'Exchange, the test account alone in an Outlook profile of its own' }
 # The Exchange VM's run marker and the earlier runs' it must sweep, from the host's ledger.
 $runMarker = $null
 $priorMarkers = @()
@@ -3422,6 +3425,18 @@ function Confirm-NoMailTaker([string] $When) {
     $why = Get-MailTakerRefusal (Invoke-Guest "mail-takers-$($script:mailTakerReads)" (Get-MailTakerScript) 120 -Session0)
     if ($why) { throw "$When, $why - guest\mail-takers-$($script:mailTakerReads).log" }
     Say "mail       AutoArchive and emptying Deleted Items on exit are off, the user's own and by policy, for every profile: read $When"
+}
+# The tested commit's add-in over the one the checkpoint holds, as the guest's default task, elevated; it starts no Outlook.
+function Install-GuestAddIn {
+    $o = Invoke-Guest 'addin-install' "& '$GuestRoot\Register-InteractiveTask.ps1' -RunLevel Highest -Script `"& '$GuestRoot\Install-OutlookAIAddIn.ps1' -Phase Install -Execute`"; `"ADDIN-INSTALL-EXIT `$LASTEXITCODE`"" 900 -Session0
+    if ($o -notmatch 'ADDIN-INSTALL-EXIT 2') { throw 'the tested commit''s add-in did not install - guest\addin-install.log' }
+}
+# OutlookAI's own add-in off, from the next Outlook start on.
+function Disable-GuestAddIn {
+    $o = Invoke-Guest 'addin-off' (Get-AddInOffScript $AddInRegistryKey) 120
+    if ($o -notmatch 'ADDIN-OFF 0 ') { throw 'OutlookAI''s add-in could not be turned off for this run - guest\addin-off.log' }
+    $script:huntAddIn = 'off: ' + ([regex]::Match($o, 'ADDIN-OFF [^\r\n]*').Value)
+    Say "add-in     OutlookAI's own turned off for this run - $script:huntAddIn; the checkpoint's value comes back at REST"
 }
 # What the tests wrote, from the guest: the TRX and the console first of all.
 $resultsDir = Join-Path $runDir 'results'
@@ -3639,7 +3654,7 @@ try {
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & (Join-Path $PSScriptRoot 'Publish-LiveTierPayload.ps1') -RepoRoot $tree -OutDir (Join-Path $runDir 'livetier') -Ref HEAD -SkipPackages -SdkInstallerPath $SdkInstallerPath -ExpectedSha512 $SdkSha512 *> (Join-Path $runDir 'publish-livetier.log')
         if ($LASTEXITCODE -ne 0) { throw "Publish-LiveTierPayload.ps1 failed ($LASTEXITCODE) - publish-livetier.log" }
-        if ($WithAddIn) {
+        if ($installsAddIn) {
             # The tested commit's add-in, built as a release is, with the Q81 guards: nothing of it reaches this host's Outlook.
             # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
             & (Join-Path $PSScriptRoot 'Publish-AddInPayload.ps1') -RepoRoot $tree -Ref HEAD -OutDir (Join-Path $runDir 'addin') -VstoRuntimePath $VstoRuntimePath *> (Join-Path $runDir 'publish-addin.log')
@@ -3785,11 +3800,11 @@ try {
             Say "restored $Checkpoint"
         }
         $files = @((Join-Path $runDir "payload\$GuestScriptsArchive"), (Join-Path $runDir 'payload\McpServer.zip'), (Join-Path $runDir 'payload\Tools.zip'), (Join-Path $runDir 'livetier\Source.zip'), (Join-Path $runDir 'livetier\NuGet.zip'), (Join-Path $runDir 'live-test-settings.json'))
-        if ($WithAddIn) { $files += (Join-Path $runDir 'addin\AddIn.zip') }
+        if ($installsAddIn) { $files += (Join-Path $runDir 'addin\AddIn.zip') }
         if ($ReleasedServer) { $files += (Join-Path $runDir 'released\ReleasedServer.zip') }
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName $facts.Name -Session (Get-GuestSession) -Path $files -Destination $GuestPayloadDir *> (Join-Path $runDir 'copy.log')
-        if ($WithAddIn) {
+        if ($installsAddIn) {
             # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
             & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName $facts.Name -Session (Get-GuestSession) -Path $VstoRuntimePath -Destination "$GuestRoot\media" *>> (Join-Path $runDir 'copy.log')
         }
@@ -3889,11 +3904,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 if ($UpdateWindows) { Update-GuestWindows }
                 if ($EarlierPolicy) {
                     Confirm-NoMailTaker 'before the second profile is made'
-                    # The add-in installed there is one that writes the policy itself, whenever Windows lets it.
-                    $o = Invoke-Guest 'addin-off' (Get-AddInOffScript $AddInRegistryKey) 120 -Session0
-                    if ($o -notmatch 'ADDIN-OFF 0 ') { throw 'OutlookAI''s add-in could not be turned off for this run - guest\addin-off.log' }
-                    $huntAddIn = 'off: ' + ([regex]::Match($o, 'ADDIN-OFF [^\r\n]*').Value)
-                    Say "add-in     OutlookAI's own turned off for this run - $huntAddIn; the checkpoint's value comes back at REST"
+                    Install-GuestAddIn
                 }
                 if ($makeProfile) {
                     $o = Invoke-Guest 'make-profile' "& '$GuestRoot\Set-DefaultOutlookProfile.ps1' -Name '$makeProfile' -CreateEmpty -Execute; 'MAKE-PROFILE-DONE'" 300 -Session0
@@ -3923,12 +3934,14 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                     $sharedCacheSet = Read-SharedCache (Invoke-Guest 'shared-cache' (Get-SharedCacheScript $true) 120 -Session0)
                 }
                 if ($EarlierPolicy) {
+                    Disable-GuestAddIn
+                    $huntAddIn = "the tested commit's, $($sha.Substring(0, 12)), off until the test turns it on"
+                    Confirm-NoMailTaker 'before the policy is written'
                     # Elevated, because Windows lets only an administrator make that key; the user may change it afterwards,
                     # as on a PC where the earlier OutlookAI could write it.
-                    Confirm-NoMailTaker 'before the policy is written'
-                    $o = Invoke-Guest 'earlier-policy' "& '$SettingsWindowProgram' settings-window lock; `"EARLIER-POLICY-EXIT `$LASTEXITCODE`"" 120 -Session0
-                    if ($o -notmatch 'EARLIER-POLICY-EXIT 0') { throw 'the policy of an earlier OutlookAI was not written - guest\earlier-policy.log' }
-                    Say 'policy     the five Cached Mode values stand as OutlookAI 3.0.0.319 to 3.1.0.325 wrote them, before Outlook starts for the test'
+                    $o = Invoke-Guest 'earlier-policy' "`$ErrorActionPreference = 'Stop'; Set-Location -LiteralPath 'HKCU:\Software\Microsoft\Office\16.0\Outlook\Profiles'; Remove-Item -LiteralPath '$ExchangeProfileName' -Recurse; Copy-Item -LiteralPath '$PolicyProfileName' -Destination '$PolicyProfileName-Copy' -Recurse; `"PROFILES `$(@(Get-ChildItem).PSChildName -join ', ')`"; Set-Location '$GuestRoot'; & '$SettingsWindowProgram' settings-window lock; `"EARLIER-POLICY-EXIT `$LASTEXITCODE`"" 120 -Session0
+                    if ($o -notmatch "(?m)^PROFILES $PolicyProfileName, $PolicyProfileName-Copy\s*`$" -or $o -notmatch 'EARLIER-POLICY-EXIT 0') { throw 'the profiles or the policy of an earlier OutlookAI are not as this run needs them - guest\earlier-policy.log' }
+                    Say "policy     the five Cached Mode values stand as OutlookAI 3.0.0.319 to 3.1.0.325 wrote them; the profiles here are $PolicyProfileName and a copy of it"
                 }
             }
             $askOutlook = "if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0) { 'OUTLOOK-RUNNING yes' } else { 'OUTLOOK-RUNNING no' }"
@@ -3996,8 +4009,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
             if ($WithAddIn) {
                 # The tested commit's add-in over the checkpoint's: installed as the guest's default task, elevated
                 # (exit 2, INSTALLED-NEVER-RAN), then started once NOT elevated (ADDIN-READY), and Outlook closed again.
-                $o = Invoke-Guest 'addin-install' "& '$GuestRoot\Register-InteractiveTask.ps1' -RunLevel Highest -Script `"& '$GuestRoot\Install-OutlookAIAddIn.ps1' -Phase Install -Execute`"; `"ADDIN-INSTALL-EXIT `$LASTEXITCODE`"" 900 -Session0
-                if ($o -notmatch 'ADDIN-INSTALL-EXIT 2') { throw 'the tested commit''s add-in did not install - guest\addin-install.log' }
+                Install-GuestAddIn
                 $o = Invoke-Guest 'addin-firstrun' "& '$GuestRoot\Install-OutlookAIAddIn.ps1' -Phase FirstRun -Execute; exit `$LASTEXITCODE" 900
                 if ($o -notmatch 'ADDIN-READY') { throw 'the tested commit''s add-in did not reach ADDIN-READY - guest\addin-firstrun.log' }
                 $o = Invoke-Guest 'addin-outlook-closed' "`$until = (Get-Date).AddMinutes(4); while ((Get-Process OUTLOOK -ErrorAction SilentlyContinue) -and (Get-Date) -lt `$until) { Start-Sleep -Seconds 5 }; if (Get-Process OUTLOOK -ErrorAction SilentlyContinue) { 'OUTLOOK-STILL-RUNNING' } else { 'OUTLOOK-CLOSED' }" 300 -Session0
@@ -4021,10 +4033,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 # A run without OutlookAI's own add-in (2026-11-18): its LoadBehavior 0 for this run, in the session
                 # Outlook runs in and before it starts, so no Outlook of the run loads it. The restore at REST puts the
                 # checkpoint's value back.
-                $o = Invoke-Guest 'addin-off' (Get-AddInOffScript $AddInRegistryKey) 120
-                if ($o -notmatch 'ADDIN-OFF 0 ') { throw 'OutlookAI''s add-in could not be turned off for this run - guest\addin-off.log' }
-                $huntAddIn = 'off: ' + ([regex]::Match($o, 'ADDIN-OFF [^\r\n]*').Value)
-                Say "add-in     OutlookAI's own turned off for this run - $huntAddIn; the checkpoint's value comes back at REST"
+                Disable-GuestAddIn
             }
             if ($SearchServiceRequests) {
                 $o = Invoke-Guest 'search-requests' "& '$GuestRoot\$SearchRequestsScript' -Start" 180 -Session0

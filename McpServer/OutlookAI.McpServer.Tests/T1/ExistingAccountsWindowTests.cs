@@ -43,7 +43,6 @@ public sealed class ExistingAccountsWindowTests
 
         Assert.Single(Regex.Matches(all, @"OutlookTuningService\.SetExistingAccounts\("));
         Assert.Equal(2, Regex.Matches(all, @"(?<!\.|ExistingAccountsChange |void )\bSetExistingAccounts\(").Count);
-        Assert.Contains("SaysYes(question, ", Member("SettingsDialog.ExistingAccounts.cs", "private bool MayTakeMailOffThisPc("), StringComparison.Ordinal);
-        Assert.Contains("MessageBoxDefaultButton.Button2", Member("SettingsDialog.cs", "private bool SaysYes("), StringComparison.Ordinal);
+        Assert.Contains("MessageBoxDefaultButton.Button2", Member("SettingsDialog.ExistingAccounts.cs", "private bool MayTakeMailOffThisPc("), StringComparison.Ordinal);
     }
 }

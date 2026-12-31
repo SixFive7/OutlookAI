@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
@@ -43,11 +42,6 @@ namespace OutlookAI.AuditLogStress
     {
         private const int WheelTurned = 0x020A;
         private const int KeyDown = 0x0100;
-        private const int Command = 0x0111;
-        private const int Close = 0x0010;
-        private const int Yes = 6;
-        private const int No = 7;
-        private const int TextOfABox = 0xFFFF;
         private const int FirstVisibleLine = 0x00CE;
         private const int ThemeChanged = 0x031A;
         private static readonly IntPtr CurrentUser = new IntPtr(unchecked((int)0x80000001));
@@ -74,12 +68,15 @@ namespace OutlookAI.AuditLogStress
                     });
                 }
 
-                if (locked)
+                return OnAThreadForWindows(() =>
                 {
-                    LockAsAnEarlierOutlookAI();
-                }
+                    if (locked)
+                    {
+                        LockAndUnlock(say);
+                    }
 
-                return OnAThreadForWindows(() => Show(locked, say));
+                    return Show(say);
+                });
             }
             finally
             {
@@ -93,20 +90,15 @@ namespace OutlookAI.AuditLogStress
         }
 
         /// <summary>
-        /// The same on the settings of the person who runs it, for <c>T2/LiveEarlierPolicyRemovalTests</c> and on the test machine it
-        /// runs on alone: "lock", which only an administrator can, or "unlock", the button pressed in the window and answered Yes.
+        /// The policy of an earlier OutlookAI on the settings of the person who runs this, for <c>T2/LiveEarlierPolicyRemovalTests</c>
+        /// and on the test machine it runs on alone. Only an administrator can.
         /// </summary>
-        internal static int OnTheExchangeMachine(bool locks, Action<string> say)
+        internal static int LockOnTheExchangeMachine(Action<string> say)
         {
             if (!Environment.MachineName.StartsWith("OAI-EXCHANGE", StringComparison.OrdinalIgnoreCase))
             {
                 say("refused: this changes the Outlook settings of the person who runs it, so it runs on the Exchange test machine alone");
                 return 2;
-            }
-
-            if (!locks)
-            {
-                return OnAThreadForWindows(() => ShowAndUnlock(say));
             }
 
             using (RegistryKey? policy = Registry.CurrentUser.OpenSubKey(CachedModeSettings.Keys().GroupPolicy))
@@ -158,22 +150,40 @@ namespace OutlookAI.AuditLogStress
             return new RegistryAccessRule(WindowsIdentity.GetCurrent().User, rights, type);
         }
 
-        private static int ShowAndUnlock(Action<string> say)
+        /// <summary>
+        /// Two starts of Outlook as the add-in makes them, with the window opened after the first: Windows refuses at that one and not
+        /// at the next. A start before both has written everything else OutlookAI keeps, which asks for a restart too.
+        /// </summary>
+        private static void LockAndUnlock(Action<string> say)
         {
+            Start();
+            LockAsAnEarlierOutlookAI();
+            string policy = CachedModeSettings.Keys().GroupPolicy;
+            RegistryAccessRule noChange = Rule(RegistryRights.SetValue, AccessControlType.Deny);
+            ChangeRights(policy, rights => rights.AddAccessRule(noChange));
+            Start();
             string? problem = SettingsDialog.ShowSettings();
-            if (problem == null)
-            {
-                Form window = Application.OpenForms.OfType<SettingsDialog>().Single();
-                Application.DoEvents();
-                Press(window, (Button)Find(window, "unlock button", c => c.Name == "btnUnlock"), Yes, "yes", say);
-                SettingsDialog.CloseIfOpen();
-            }
-
-            say(problem ?? "closed: " + (SettingsDialog.IsOpen ? "no" : "yes"));
-            return problem == null ? 0 : 1;
+            say(problem ?? WhatIsLocked(Application.OpenForms.OfType<SettingsDialog>().Single()));
+            SettingsDialog.CloseIfOpen();
+            ChangeRights(policy, rights => rights.RemoveAccessRule(noChange));
+            Start();
         }
 
-        private static int Show(bool locked, Action<string> say)
+        private static void Start()
+        {
+            OutlookTuningService.ReconcileOnStartup();
+            OutlookTuningService.UnlockEarlierPolicy();
+        }
+
+        private static string WhatIsLocked(Form window)
+        {
+            Application.DoEvents();
+            Control why = Find(window, "line on what is locked", c => c.Name == "lblStillLocked");
+            return Below(window).OfType<ComboBox>().Count(c => c.Name.StartsWith("cmbCachedMode", StringComparison.Ordinal) && c.Enabled) + " of the settings can be changed, the line on a restart is "
+                + (Find(window, "restart line", c => c.Name == "lblRestart").Visible ? "shown" : "hidden") + ", what is locked: " + (why.Visible ? why.Text : "nothing");
+        }
+
+        private static int Show(Action<string> say)
         {
             Swallowed swallowed = new Swallowed();
             Debug.Listeners.Add(swallowed);
@@ -186,13 +196,7 @@ namespace OutlookAI.AuditLogStress
                 Application.DoEvents();
                 say("opened: rows of mailboxes left out " + (rows.Visible ? "shown, " + rows.Controls[0].Controls.OfType<TableLayoutPanel>().Count() : "hidden")
                     + ", room for them " + (rows.Visible && rows.Height > 0 ? "yes" : "no"));
-                Button unlock = (Button)Find(window, "unlock button", c => c.Name == "btnUnlock");
-                say("unlock button: " + (unlock.Visible ? "shown" : "hidden"));
-                if (locked)
-                {
-                    Unlock(window, unlock, say);
-                }
-
+                say(WhatIsLocked(window));
                 foreach (TabPage page in tabs.TabPages)
                 {
                     tabs.SelectedTab = page;
@@ -213,57 +217,6 @@ namespace OutlookAI.AuditLogStress
 
             say(problem ?? "closed: " + (SettingsDialog.IsOpen ? "no" : "yes"));
             return problem == null ? 0 : 1;
-        }
-
-        /// <summary>The button under the locked settings, reached with the Tab key: a No, a Yes that Windows does not allow, and a Yes.</summary>
-        private static void Unlock(Form window, Button unlock, Action<string> say)
-        {
-            // Windows Forms refuses to show a box where nobody sees the screen, as in the session the build VM tests in. Windows
-            // itself shows it there as it does the window.
-            if (!SystemInformation.UserInteractive)
-            {
-                typeof(SystemInformation).GetField("isUserInteractive", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, true);
-            }
-
-            window.SelectNextControl(Find(window, "tick box", c => c.Name == "chkCaching"), true, true, true, false);
-            say("unlock button: the Tab key " + (window.ActiveControl == unlock ? "reaches it" : "goes to " + window.ActiveControl?.Name)
-                + ", its text " + (unlock.Width >= unlock.GetPreferredSize(Size.Empty).Width ? "fits" : "is cut off"));
-            Press(window, unlock, No, "no", say);
-            string policy = CachedModeSettings.Keys().GroupPolicy;
-            RegistryAccessRule noChange = Rule(RegistryRights.SetValue, AccessControlType.Deny);
-            ChangeRights(policy, rights => rights.AddAccessRule(noChange));
-            Press(window, unlock, Yes, "yes, and Windows refuses", say);
-            ChangeRights(policy, rights => rights.RemoveAccessRule(noChange));
-            Press(window, unlock, Yes, "yes", say);
-        }
-
-        /// <summary>Presses it, answers its question, closes the box that may follow, and says what both said and what the window shows then.</summary>
-        private static void Press(Form window, Button unlock, int answer, string named, Action<string> say)
-        {
-            // A box runs its own message loop, which this timer goes on in.
-            using (System.Windows.Forms.Timer boxes = new System.Windows.Forms.Timer { Interval = 50 })
-            {
-                boxes.Tick += (sender, e) =>
-                {
-                    IntPtr box = GetLastActivePopup(window.Handle);
-                    if (box == window.Handle)
-                    {
-                        return;
-                    }
-
-                    StringBuilder text = new StringBuilder(4096);
-                    GetDlgItemText(box, TextOfABox, text, text.Capacity);
-                    say("message: " + text.ToString().Replace("\r\n", " | "));
-                    bool asks = GetDlgItem(box, Yes) != IntPtr.Zero;
-                    SendMessage(box, asks ? Command : Close, asks ? new IntPtr(answer) : IntPtr.Zero, IntPtr.Zero);
-                };
-                boxes.Start();
-                unlock.PerformClick();
-            }
-
-            say("after " + named + ": the button is " + (unlock.Visible ? "shown" : "hidden") + ", "
-                + Below(window).OfType<ComboBox>().Count(c => c.Name.StartsWith("cmbCachedMode", StringComparison.Ordinal) && c.Enabled) + " of the settings can be changed, "
-                + "the line on a restart is " + (Find(window, "restart line", c => c.Name == "lblRestart").Visible ? "shown" : "hidden"));
         }
 
         /// <summary>
@@ -418,15 +371,6 @@ namespace OutlookAI.AuditLogStress
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetLastActivePopup(IntPtr window);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetDlgItem(IntPtr dialog, int item);
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        private static extern int GetDlgItemText(IntPtr dialog, int item, StringBuilder text, int length);
 
         [DllImport("advapi32.dll")]
         private static extern int RegOverridePredefKey(IntPtr key, SafeRegistryHandle newKey);

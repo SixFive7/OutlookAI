@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Security.Cryptography;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
@@ -34,23 +33,21 @@ public sealed class LiveOlderMailTests
 {
     private const string Scenario = "the measurement of the older mail that Outlook fetches";
 
-    private const string NothingShown = ", so this says nothing about the older mail";
+    private const string NothingShown = LiveOlderMails.NothingShown;
 
     /// <summary>The line the test writes when the gate of its collection holds it back.</summary>
     internal const string NotRunLine =
         "NOT RUN: how older mail comes after a change is measured only in a run that selects this test alone - it changes the period of the test account and restarts Outlook - with "
         + "Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -RunTimeoutMinutes 240 -FilterSuffix '&FullyQualifiedName~LiveOlderMailTests'.";
 
-    /// <summary>The time a mail was received, PR_MESSAGE_DELIVERY_TIME, in UTC.</summary>
-    private const string Received = "0x0E060040";
-
-    private const int Mails = 12;
+    private const int Mails = LiveOlderMails.Count;
 
     private static readonly OfflinePeriod Shortest = OfflinePeriods.At(0);
 
     private readonly LiveSearchRepairFixture _fixture;
     private readonly ITestOutputHelper _output;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private LiveOlderMails? _older;
 
     public LiveOlderMailTests(LiveSearchRepairFixture fixture, ITestOutputHelper output)
     {
@@ -59,6 +56,8 @@ public sealed class LiveOlderMailTests
     }
 
     private string Hub => _fixture.Settings.TestHubStoreDisplayName;
+
+    private LiveOlderMails Older => _older ??= new LiveOlderMails(Hub, _fixture.RunMarker, Say);
 
     [Fact]
     [Trait("Requires", "CachedExchange")]
@@ -70,7 +69,6 @@ public sealed class LiveOlderMailTests
         }
 
         Assert.True(_fixture.Settings.MachineProfile == LiveMachineProfile.ExchangeTestAccount, "this changes an account's period, and only the test account's may be changed");
-        ServerMails server = new(LiveOutlookTestMailer.ReadStoreAddress(Hub), _fixture.RunMarker);
         LiveProfileSectionRegistry profile = Profile();
         AccountCaching found = AccountCachedMode.Read(profile.ReadSections(), Hub) ?? throw new InvalidOperationException("the profile holds no section of the test account's, or more than one");
         OfflinePeriod before = found.Period ?? throw new InvalidOperationException("the test account's offline period is not one of Outlook's eleven");
@@ -92,16 +90,14 @@ public sealed class LiveOlderMailTests
 
         try
         {
-            MakeOlderMails();
-            Assert.True(
-                Until(TimeSpan.FromMinutes(10), () => server.Older() == Mails), "the server does not have the " + Mails + " older mails yet, but " + server.Older() + NothingShown);
+            Older.Make();
 
             // The shortest period: Outlook drops them here, and the search says that this mailbox is not whole.
             Set(Shortest);
             Restart();
-            Assert.True(Until(TimeSpan.FromMinutes(15), () => InboxOf(Hub) == 0), InboxOf(Hub) + " of the older mails are still on the PC under the shortest period" + NothingShown);
-            Assert.True(server.Older() == Mails, "Outlook took older mails off the server as well: " + server.Older() + " of " + Mails + " are left");
-            Say("the shortest period: " + Counts(server));
+            Assert.True(LiveOlderMails.Until(TimeSpan.FromMinutes(15), () => Older.Here() == 0), Older.Here() + " of the older mails are still on the PC under the shortest period" + NothingShown);
+            Assert.True(Older.OnServer() == Mails, "Outlook took older mails off the server as well: " + Older.OnServer() + " of " + Mails + " are left");
+            Say("the shortest period: " + Counts());
             Using(service =>
             {
                 AskedSearch refused = Ask(service, a => a.Reason == "keptOnlyPartly");
@@ -113,8 +109,8 @@ public sealed class LiveOlderMailTests
             // What the repair writes, by what it writes it with, under the Outlook that runs. Outlook reads it at its next start.
             Set(OfflinePeriods.All);
             Using(service => Assert.Equal("outlookNotRestarted", Ask(service, a => a.Reason == "outlookNotRestarted").Reason));
-            bool cameEarly = Until(TimeSpan.FromMinutes(2), () => InboxOf(Hub) > 0);
-            Say("two minutes without a restart: " + (cameEarly ? "older mail came all the same. " : "no older mail came. ") + Counts(server));
+            bool cameEarly = LiveOlderMails.Until(TimeSpan.FromMinutes(2), () => Older.Here() > 0);
+            Say("two minutes without a restart: " + (cameEarly ? "older mail came all the same. " : "no older mail came. ") + Counts());
 
             Restart();
             Stopwatch since = Stopwatch.StartNew();
@@ -133,18 +129,18 @@ public sealed class LiveOlderMailTests
             })
             {
                 take();
-                came = Until(TimeSpan.FromMinutes(15), () =>
+                came = LiveOlderMails.Until(TimeSpan.FromMinutes(15), () =>
                 {
-                    int here = InboxOf(Hub);
+                    int here = Older.Here();
                     if (here != last)
                     {
-                        Say(Seconds(since) + " s after the restart: " + Counts(server));
+                        Say(Seconds(since) + " s after the restart: " + Counts());
                         last = here;
                     }
 
                     return here == Mails;
                 });
-                Say(Seconds(since) + " s after the restart, " + way + ": " + (came ? "all" : InboxOf(Hub) + " of") + " " + Mails + " older mails are listed");
+                Say(Seconds(since) + " s after the restart, " + way + ": " + (came ? "all" : Older.Here() + " of") + " " + Mails + " older mails are listed");
                 await meanwhile.WaitAsync(TimeSpan.FromMinutes(10));
                 if (came)
                 {
@@ -187,10 +183,10 @@ public sealed class LiveOlderMailTests
     private void NoSilentAnswerWhileMailIsMissing(MailService service)
     {
         int seen = 0;
-        while (InboxOf(Hub) < Mails && seen < 4)
+        while (Older.Here() < Mails && seen < 4)
         {
             AskedSearch asked = Ask(service, _ => true);
-            int here = InboxOf(Hub);
+            int here = Older.Here();
             Say("with " + here + " of " + Mails + " older mails here: " + (asked.Answer?.NotOnThisPc ?? asked.Reason ?? "answered without a word about the server")
                 + (asked.Answer == null ? string.Empty : " The hits: " + ByPlace(asked.Answer)));
             Assert.True(here == Mails || SaysMailIsMissing(asked), "a search answered as if all mail were here: " + asked.Describe());
@@ -228,73 +224,9 @@ public sealed class LiveOlderMailTests
         Say("the period after the restart: (" + months + ", " + days + ")");
     }
 
-    /// <summary>
-    /// Mails of the run, dated back ten to three hundred days: older than the shortest period, which is three days, and within the
-    /// year this machine keeps. A third of them has 2 MB with it, so that the time says something about size too.
-    /// </summary>
-    private void MakeOlderMails()
-    {
-        string attachment = Path.Combine(Path.GetTempPath(), _fixture.RunMarker + ".bin");
-        try
-        {
-            // Of chance, so that nothing on the way makes it smaller.
-            File.WriteAllBytes(attachment, RandomNumberGenerator.GetBytes(2 * 1024 * 1024));
-            for (int n = 1; n <= Mails; n++)
-            {
-                LiveOutlookTestMailer.SendSelfMail(
-                    Hub, LiveOutlookTestMailer.TaggedSubject(_fixture.RunMarker, "older" + n.ToString(CultureInfo.InvariantCulture)), "An ordinary mail of a test.", n % 3 == 0 ? attachment : null);
-            }
-        }
-        finally
-        {
-            File.Delete(attachment);
-        }
-
-        int polls = 0;
-        bool here = Until(TimeSpan.FromSeconds(LiveInboxArrival.DeadlineSeconds), () =>
-        {
-            LiveInboxArrival.NudgeIfDue(polls++);
-            return InboxOf(Hub) == Mails;
-        });
-        Assert.True(here, InboxOf(Hub) + " of the " + Mails + " mails of the run came into the Inbox" + NothingShown);
-
-        int older = 0;
-        foreach ((string label, string id) in Listed(Hub))
-        {
-            LiveOutlookTestMailer.SetTimeReceived(Hub, id, _fixture.RunMarker, DateTime.UtcNow.AddDays(-10 - (290.0 * older++ / (Mails - 1))));
-            Assert.True(Age(Hub, id) is >= 10 and < 301, label + " was dated back, and says " + OutlookAsks.Property(Hub, id, Received) + NothingShown);
-        }
-
-        Say(Mails + " mails of the run are dated back ten to three hundred days");
-    }
-
-    /// <summary>How many days ago this entry says the mail was received, or null when it does not say it.</summary>
-    private static double? Age(string entry, string id) =>
-        DateTime.TryParse(OutlookAsks.Property(entry, id, Received), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime received)
-            ? (DateTime.UtcNow - received).TotalDays
-            : null;
-
-    /// <summary>The run's mails in this Inbox as Outlook lists them.</summary>
-    private IReadOnlyList<(string Label, string Id)> Listed(string entry) => OutlookAsks.Marked(entry, 6, _fixture.RunMarker);
-
-    private int InboxOf(string entry) => Listed(entry).Count;
-
-    private string Counts(ServerMails server) =>
-        InboxOf(Hub) + " of the older mails here and " + server.Older() + " on the server; the folders' own counts add up to " + OutlookAsks.FolderCounts(Hub).Values.Sum()
-            + " here and " + server.EverythingThere() + " items are on the server";
-
-    /// <summary>What the server holds of the test account, asked anew at each call: no copy on the PC, whichever entry of the profile shows it, answers this.</summary>
-    private sealed record ServerMails((string Profile, byte[] StoreId) Mailbox, string Marker)
-    {
-        /// <summary>The mails of the run that the test dated back: a copy among the sent mails is of today.</summary>
-        public int Older() => Items().Count(i => LiveOutlookTestMailer.CarriesSubjectTag(i.Subject) && i.Subject!.Contains(Marker, StringComparison.Ordinal)
-            && i.Received < DateTime.UtcNow.AddDays(-5));
-
-        public int EverythingThere() => Items().Count();
-
-        private IEnumerable<ServerItem> Items() =>
-            MapiMailbox.Use(Mailbox.Profile, Mailbox.StoreId, onServer: true, forWriting: false, m => m.Read()).SelectMany(f => f.Items);
-    }
+    private string Counts() =>
+        Older.Here() + " of the older mails here and " + Older.OnServer() + " on the server; the folders' own counts add up to " + OutlookAsks.FolderCounts(Hub).Values.Sum()
+            + " here and " + Older.EverythingOnServer() + " items are on the server";
 
     /// <summary>With a mail service of its own, gone before Outlook is ended: one that lives on holds Outlook.</summary>
     private static void Using(Action<MailService> work)
@@ -305,22 +237,6 @@ public sealed class LiveOlderMailTests
 
     private AskedSearch Ask(MailService service, Predicate<AskedSearch> enough) => AskedSearch.Until(
         service, new SearchRequest { Query = _fixture.RunMarker, StoreId = LiveIds.StoreId(service, Hub), Top = 50 }, enough, TimeSpan.FromMinutes(10), Say);
-
-    private static bool Until(TimeSpan atMost, Func<bool> so)
-    {
-        LiveWaitBudget budget = LiveWaitBudget.Of(atMost);
-        while (!so())
-        {
-            if (!budget.HasTimeLeft)
-            {
-                return false;
-            }
-
-            Thread.Sleep(TimeSpan.FromSeconds(5));
-        }
-
-        return true;
-    }
 
     private static string Seconds(Stopwatch since) => since.Elapsed.TotalSeconds.ToString("0", CultureInfo.InvariantCulture);
 

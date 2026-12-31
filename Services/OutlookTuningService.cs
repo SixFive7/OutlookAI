@@ -214,21 +214,28 @@ namespace OutlookAI.Services
         }
 
         /// <summary>
-        /// Removes the Cached Mode policy values an earlier OutlookAI wrote, for the one button in the settings dialog that asks
-        /// first. <see cref="EarlierPolicyRemoval"/> first gives every account in every profile as its own what the policy gave
-        /// it, and removes nothing when one cannot be set. Reconciles afterwards, so the user's own settings the policy values
-        /// stood over are written at once. The registry alone, so the dialog's own thread waits on nothing.
+        /// Takes away the Cached Mode policy values an earlier OutlookAI wrote, once at every start of Outlook and after
+        /// <see cref="ReconcileOnStartup"/>. <see cref="EarlierPolicyRemoval"/> first gives every account in every profile as its
+        /// own what the policy gave it, and takes nothing away when one cannot be set. Reconciles afterwards, so the user's own
+        /// settings the policy values stood over are written at once. Never throws; what did not go is tried again at the next start.
         /// </summary>
-        public static EarlierPolicyRemovalResult RemoveEarlierPolicyValues()
+        public static void UnlockEarlierPolicy()
         {
-            EarlierPolicyRemovalResult result;
             lock (_gate)
             {
-                result = EarlierPolicyRemoval.Remove(Store, ExistingAccounts.OfEveryProfile());
+                _earlierPolicy = EarlierPolicyRemoval.Remove(Store, ExistingAccounts.OfEveryProfile);
+                if (_earlierPolicy.Removed.Count > 0)
+                    ReconcileFromUi();
             }
-            if (result.Removed.Count > 0)
-                ReconcileFromUi();
-            return result;
+        }
+
+        /// <summary>What <see cref="UnlockEarlierPolicy"/> did at this start of Outlook; null until it ran.</summary>
+        private static EarlierPolicyRemovalResult _earlierPolicy;
+
+        /// <summary>Why an earlier OutlookAI still locks one of these settings, and what helps; empty when it locks none.</summary>
+        public static string WhyStillLocked(List<CachedModeSettingState> states)
+        {
+            lock (_gate) { return EarlierPolicyRemoval.WhyStillLocked(states, _earlierPolicy); }
         }
 
         /// <summary>

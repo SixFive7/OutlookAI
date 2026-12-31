@@ -1525,12 +1525,13 @@ seven `Requires=DelegateStore` tests and the measurement of what Outlook itself 
 write refused in every mailbox. The VM then stands on the second profile, and the next ordinary run
 names `-Checkpoint` to bring the first one back; its sweep takes the eight mails.
 
-**What "Unlock these settings" does in a real Outlook (2026-12-29, runbook §4.24; it passed on 2026-12-30).** `-EarlierPolicy` with
-`-Checkpoint` makes a second profile, `OutlookAI-Policy`, that holds the test account alone, writes the policy of an earlier
-OutlookAI, and runs `T2/LiveEarlierPolicyRemovalTests`: the button, a restart, Outlook's own Account Settings and the
-folders' counts. The real mailbox is not open in it, every write in a mailbox is refused, and the run stops before it
-changes anything when AutoArchive or emptying Deleted Items on exit is on. It ends on the checkpoint it started from, so the
-next run there names `-Checkpoint` too.
+**The settings an earlier OutlookAI locked, unlocked by the add-in in a real Outlook (question 293, runbook §4.24).**
+`-EarlierPolicy` with `-Checkpoint` installs the tested commit's add-in and leaves it off, makes an Outlook profile,
+`OutlookAI-Policy`, that holds the test account alone, takes the VM's own profile away, writes the policy of an earlier
+OutlookAI, and runs `T2/LiveEarlierPolicyRemovalTests`: twelve older mails in the test account, a start with the add-in on, a
+restart, Outlook's own Account Settings and the folders' counts. The real mailbox is not open in Outlook, and none of its
+settings are there to be changed. The run stops before it changes anything when AutoArchive or emptying Deleted Items on exit
+is on. It ends on the checkpoint it started from, so the next run there names `-Checkpoint` too.
 
 **The one write the bystander ever gets: its confirmed leftover (Q138, Q219).** The maintainer
 confirmed the one tagged item the workstation years left in the bystander's Sent Items by its EntryID

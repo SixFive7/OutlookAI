@@ -629,7 +629,8 @@ the indexed guest and the two live tests on a guest installed this way.
 `HKCU\Software\Policies`: the add-in writes the Cached Mode values as the user's own settings
 (`HKCU\Software\Microsoft\Office\<major>\Outlook\Cached Mode`), reads Microsoft 365 Cloud Policy and
 Group Policy only to show a value an organization sets - or one an earlier OutlookAI wrote, told apart
-by `Tuning\Applied` (Q151 (a)) - and leaves such a value alone. So the reconcile above lists nothing in
+by `Tuning\Applied` (Q151 (a)) - and leaves such a value alone (since 2026-12-31 it takes an earlier
+OutlookAI's away again once Outlook has started, question 293 (b), section 4.24). So the reconcile above lists nothing in
 `Tuning\NeedsAdministrator`, and the walk is 11 values, not 13. An existing account's own offline period
 lives in its Outlook profile, which OutlookAI did not write then; since 2026-12-28 the settings dialog does
 (`McpServer/OutlookAI.Core/AddIn/ExistingAccounts.cs`). Run on a
@@ -7699,59 +7700,58 @@ Windows, which closes Outlook, and writes the old period back; when that fails i
 `period` line says which. The machine rests with Outlook closed since then, and the next run starts it. A run that is killed
 does none of this, and the next one finds All where it expects the account's own period, and says to give `-Checkpoint`.
 
-### 4.24 A person unlocks what an earlier OutlookAI locked - `OutlookAI-Exchange` (question 293)
+### 4.24 The settings an earlier OutlookAI locked unlock when Outlook starts - `OutlookAI-Exchange` (question 293)
 
 **Why this section exists.** OutlookAI 3.0.0.319 to 3.1.0.325 wrote its Cached Mode settings as a policy, which holds every
-account at all mail whatever the account's own settings say. "Unlock these settings" in OutlookAI Settings gives every
-account the policy's values as its own and then takes the policy away. If it left out an account whose own setting is
-shorter, Outlook would take that account's older mail off the PC, where OutlookAI searches it. So the whole way is run once
-in a real Outlook: the policy, the button, the restart, Outlook's own Account Settings, and the folders' counts.
+account at all mail whatever the account's own settings say. The add-in takes that policy away once Outlook has started
+(`McpServer/OutlookAI.Core/AddIn/EarlierPolicyRemoval.cs`), after it has given every account the policy's values as its own. If
+it left out an account whose own setting is shorter, Outlook would take that account's older mail off the PC, where OutlookAI
+searches it. So the whole way is run once in a real Outlook with the add-in on.
 
-**The run**, one call, on a commit that has `T2/LiveEarlierPolicyRemovalTests`:
+**The run**, one call:
 
 ```
 pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <commit> -EarlierPolicy -Checkpoint <the newest checkpoint>
 ```
 
-**The real mailbox is never open in Outlook while anything is changed.** The button sets every account of every profile, so
-the real account's settings on this PC too. An Outlook that then opened that mailbox would fetch all of its mail, and with
-AutoArchive on it could move what it fetched off the server. So:
+**The real mailbox is not open in Outlook while anything is changed, and none of its settings are there to be changed.** The
+add-in sets every account of every profile, by itself, at an Outlook start. An Outlook that opened the real mailbox at all mail
+would fetch all of it, and with AutoArchive on it could move what it fetched off the server. So:
 
-1. The run starts from the named checkpoint and goes back to it on every path, so neither the policy nor the second profile
-   is there for the next run. It is refused without `-Checkpoint`. The checkpoint was taken with Outlook open on the VM's own
-   profile: that Outlook runs until the runner restarts Windows, and again from the return to the checkpoint until the VM is
-   saved. Nothing is changed at either moment.
+1. The run starts from the named checkpoint and goes back to it on every path, and is refused without `-Checkpoint`. The
+   checkpoint was taken with the VM's own profile: nothing is changed before the runner has restarted Windows, nor after the
+   checkpoint is back.
 2. AutoArchive and "Empty Deleted Items folders when exiting Outlook" are read first, the user's own and both kinds of
-   policy (`guest\mail-takers-1.log`). Outlook keeps both for the user and not for a profile, so one reading holds for both
-   profiles. One that is on, or that could not be read, stops the run before anything is changed. They are read again before
-   the policy is written.
-3. The add-in installed on the VM is switched off, because its build of 2026-11-17 writes the policy itself. The profile
-   `OutlookAI-Policy` is made with the test account alone, by the sign-in of section 4.21, and is the only one any Outlook
-   opens until the checkpoint is back. The runner then writes the five policy values and their records as the earlier
-   OutlookAI did, with the right to change them for the user.
-4. The settings are `machineProfile` `ExchangeGuest` (`New-LiveTestSettings.ps1 -TestAccountAlone`): every write in a mailbox
-   is refused, and the test makes none.
+   policy (`guest\mail-takers-1.log`). Outlook keeps both for the user and not for a profile. One that is on, or that could
+   not be read, stops the run before anything is changed. They are read again before the policy is written.
+3. The tested commit's add-in is installed over the checkpoint's, as `-WithAddIn` does on the other guests. The profile
+   `OutlookAI-Policy` is made with the test account alone, by the sign-in of section 4.21, and is the only one any Outlook opens
+   from then on. The add-in is on for that sign-in, where it finds no policy, and then turned off.
+4. The VM's own profile, `Outlook`, is deleted from the registry until the checkpoint brings it back, and `OutlookAI-Policy` is
+   copied, so that the add-in still has two profiles to go through (`guest\earlier-policy.log`). The runner then writes the five
+   policy values and their records as the earlier OutlookAI did, with the right to change them for the user.
+5. The settings name the test account alone (`New-LiveTestSettings.ps1 -TestAccountAlone`): the suite writes there and nowhere
+   else, by the rules of section 4.4a, and its sweep takes back what it made, on the server too.
 
-**The test.** It gives the test account three days and no shared folders as its own settings, restarts Outlook under the
-policy, and writes down what Account Settings show there and what the folders hold. It then opens the add-in's own settings
-window in a process beside Outlook, presses the button and answers Yes (`OutlookAI.AuditLogStress settings-window unlock`).
-After that no policy value may be left, and every account of both profiles has to say all mail and shared folders. Outlook is
-restarted, Account Settings have to show the same for the test account, and five minutes later no folder may hold fewer
-mails. Mail that goes, goes sooner than that: set to three days, the test account had lost all twelve older mails of
-`T2/LiveOlderMailTests` within a minute, the restart included, and the folders' counts showed it
-(`20261229-124522-exchange-88d46e434615`). At the end, on every path, every setting the button can change goes back, and the first profile is read back and
-compared. When it is not as it was, the run fails and says that no Outlook is started on that profile and that the next run
-has to name `-Checkpoint`. That run has to name it in any case, because a restored `.ost` is older than the server.
+**The test.** It makes twelve mails in the test account, dated back ten to three hundred days, waits until the server has them
+so, gives the account three days and no shared folders as its own settings in both profiles, restarts Outlook under the policy
+with the add-in still off, and writes down what Account Settings show there and what the folders hold. It turns the add-in on
+and restarts Outlook. No policy value may be left then, and at the first one that is gone both accounts already have to say all
+mail and shared folders. After one more restart, which clears the add-in's request for one, Account Settings have to show the
+same, and five minutes later the twelve mails have to be there, with no folder holding fewer mails. Mail that goes, goes sooner:
+set to three days, the test account had lost all twelve older mails of `T2/LiveOlderMailTests` within a minute, the restart
+included (`20261229-124522-exchange-88d46e434615`). Nothing is put back at the end, because the checkpoint is. The next run has
+to name `-Checkpoint` in any case: a restored `.ost` is older than the server.
 
-**What it cannot show.** The test account holds little old mail, and only mail older than three days could leave the PC: the
-test writes how many it found. What Account Settings show under a policy was not measured before, so it is written down and
-not required. Past Office's grace (section 4.4a) the runner takes only tests marked `Writes=Nothing`, and this one is not.
+**What it cannot show.** Nobody shares a mailbox with the test account, so of shared folders only the setting is seen. What
+Account Settings show under a policy is written down and not required. Past Office's grace (section 4.4a) Outlook there makes no
+mail, so the test cannot run.
 
 **The runs.**
 
 | Run | Commit | Outcome |
 |---|---|---|
-| `20261230-034631-exchange-f977b6654e79` | `f977b665`, from `CP-11-OFFICE-REARMED-2` | passed, in 13 minutes. Under the policy Outlook's Account Settings showed All and shared folders On, though the account's own settings said three days and Off. The box named the four locked settings; after Yes the button was gone, all four could be changed, and the window asked for a restart. After it Account Settings showed All and On again, and five minutes later no folder held fewer mails. Two mails were older than three days, so only two could have shown a loss. Every setting went back, and the first profile's were as they had been |
+| `20261230-034631-exchange-f977b6654e79` | `f977b665`, from `CP-11-OFFICE-REARMED-2` | passed, in 13 minutes, when a button in OutlookAI Settings took the policy away instead of the start. Under the policy Outlook's Account Settings showed All and shared folders On, though the account's own settings said three days and Off. After the button and a restart they showed All and On again, and five minutes later no folder held fewer mails. The run made no mails, and only two in the account were older than three days |
 
 ## 5. Which tests are in which bucket, and how to find out
 

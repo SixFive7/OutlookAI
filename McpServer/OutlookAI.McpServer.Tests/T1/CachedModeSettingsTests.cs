@@ -309,8 +309,7 @@ public sealed class CachedModeSettingsTests
             Assert.False(s.Editable);
         });
         Assert.Equal(new[] { "All", "On", "On", "On" }, states.Select(s => s.InEffect));
-        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSetByEarlierOutlookAI,
-                     CachedModeSettings.ExistingAccountAdvice(states[0].Source, null));
+        Assert.Equal(string.Empty, CachedModeSettings.ExistingAccountAdvice(states[0].Source, null)); // EarlierPolicyRemoval.WhyStillLocked says it
     }
 
     [Theory]
