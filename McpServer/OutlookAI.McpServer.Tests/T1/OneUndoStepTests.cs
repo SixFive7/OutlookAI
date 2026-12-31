@@ -140,6 +140,95 @@ public sealed class OneUndoStepTests
         }
     }
 
+    /// <summary>
+    /// <c>update_draft</c> in a window the person types on in: his keys come between any two of its calls. A refused change is
+    /// taken back, and never the one before it, which is saved: until 2026-12-31 the steps were undone until the text was that of
+    /// right before the call, which none of them was once a key came after it, because Word undoes that together with the keys
+    /// before it.
+    /// </summary>
+    [Theory]
+    [InlineData("begin")]
+    [InlineData("end")]
+    [InlineData("undo")]
+    [InlineData("begin undo")]
+    [InlineData("begin end undo")]
+    public void AChangeThatFailsWhileThePersonTypes_IsTakenBack_AndNeverTheOneBeforeIt(string when)
+    {
+        FakeWordDocument draft = FakeWordDocument.Draft("Oldest words|", Signature);
+        Assert.True(WriteAnswer(draft).Inserted);
+        string kept = draft.Content.Text;
+        draft.Type(0, "q");
+        int undone = 0;
+        draft.Meanwhile = moment =>
+        {
+            if (when.Contains(moment, StringComparison.Ordinal) && (moment != "undo" || ++undone == 1))
+            {
+                draft.Type(0, "q");
+            }
+        };
+
+        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () =>
+        {
+            Assert.True(ComposeDocument.WriteDraftText(draft, "Asked", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true).Inserted);
+            return "the user typed";
+        });
+
+        Assert.Equal(("the user typed", false), (failed.Error, failed.PartlyChanged));
+        Assert.Equal(kept, draft.Content.Text.TrimStart('q'));
+        Assert.StartsWith(when.Contains("begin", StringComparison.Ordinal) ? "qq" : "q", draft.Content.Text, StringComparison.Ordinal);
+        Assert.Equal(Signature.TrimEnd('|').Replace('|', '\r'), ComposeDocument.ReadSignatureText(draft));
+    }
+
+    /// <summary>
+    /// A key after every single undo, as from somebody who types faster than a program can undo: then no step below them is
+    /// ever reached. The change stands and is said to, without its mark, and the change before it has not come in its place.
+    /// </summary>
+    [Fact]
+    public void AFailedChangeThatIsTypedOnFasterThanItIsUndone_Stands_AndNothingOlderComesInItsPlace()
+    {
+        FakeWordDocument draft = FakeWordDocument.Draft("Oldest words|", Signature);
+        Assert.True(WriteAnswer(draft).Inserted);
+        string asked = string.Empty;
+        draft.Meanwhile = moment =>
+        {
+            if (moment != "begin")
+            {
+                draft.Type(0, "q");
+            }
+        };
+
+        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () =>
+        {
+            Assert.True(ComposeDocument.WriteDraftText(draft, "Asked", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true).Inserted);
+            asked = draft.Content.Text;
+            return "the user typed";
+        });
+
+        Assert.Equal(("the user typed", true), (failed.Error, failed.PartlyChanged));
+        Assert.Equal(asked, draft.Content.Text.Replace("q", string.Empty, StringComparison.Ordinal));
+        Assert.DoesNotContain(OneUndoStep.Mark, draft.Everything, StringComparison.Ordinal);
+    }
+
+    /// <summary>Without its own mark in the record nobody knows which step is the change's, so none is undone and it says so.</summary>
+    [Fact]
+    public void AFailedChangeWhoseRecordHasEnded_Stands_AndNoStepIsUndone()
+    {
+        FakeWordDocument draft = FakeWordDocument.Draft("Oldest words|", Signature);
+        Assert.True(WriteAnswer(draft).Inserted);
+        string asked = string.Empty;
+
+        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () =>
+        {
+            Assert.True(ComposeDocument.WriteDraftText(draft, "Asked", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true).Inserted);
+            asked = draft.Everything;
+            draft.Application.UndoRecord.EndCustomRecord();
+            return "no more";
+        });
+
+        Assert.Equal(("no more", true), (failed.Error, failed.PartlyChanged));
+        Assert.Equal(asked, draft.Everything);
+    }
+
     /// <summary>The add-in is built only on the maintainer's workstation, never on the build VM, so this reads its source.</summary>
     [Fact]
     public void WhatThePaneWrites_GoesThroughTheWritesThatAreOneStep()

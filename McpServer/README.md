@@ -478,9 +478,12 @@ in the window, and the window's next save would put that back.
 - **A reply written in the reading pane has no window and no inspector.** It is the `ActiveInlineResponse`
   of one of Outlook's main windows, and its text is that window's `ActiveInlineResponseWordEditor`. Never
   ask it for an inspector and never show it: either takes it out of the pane.
-- A failed update is undone in the document (`OpenDraftWindow.PutBack`), because what was typed there since
-  the last save is nowhere else. An update that the user typed in the middle of can fail for that
-  (`DraftAsOpened.StandsBelowTheTextOf`).
+- A failed update is undone in the document, because what was typed there since the last save is nowhere
+  else. An update that the user typed in the middle of can fail for that
+  (`DraftAsOpened.StandsBelowTheTextOf`). The write, that look and the save are one step (`OneUndoStep`),
+  which sets a hidden bookmark of its own when it fails and undoes until that is gone. Never undo by a
+  count or until the text looks right: the user's keys are steps too, and the step below may be an earlier
+  update that is saved. What they typed during the update goes with it, and the error says so.
 - **`send` saves the window first** and sends the window's own mail, so the preview, the confirm code and the
   mail are what the user sees there. When the window cannot be saved, nothing is sent.
 - **`discard_draft` saves nothing.** It refuses (`open_with_unsaved_changes`) while the window holds what the

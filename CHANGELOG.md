@@ -4298,11 +4298,13 @@ published under the MIT License and stay under it.
   Drafts by itself: it is changed where it stands and stays there. `displayed` is true only when the
   draft is on the screen afterwards. A minimized window comes up only when the draft is to be shown.
   When a change fails, it is taken back in your window as Ctrl+Z would do it, so what you had typed
-  there since the last save is still there.
-  Before, the window was closed then too, and that text was gone. Should taking it back fail as well,
-  the error says that your window shows a part of the change and that none of it is saved. The change
-  is taken back in the same way when you typed in that window at the same moment and your signature or
-  the quoted mail no longer stands where it stood; the assistant is told to wait a moment and try again.
+  there before it is still there, saved or not. Before, the window was closed then too, and that text
+  was gone. The change is taken back in the same way when you typed in that window at the same moment
+  and your signature or the quoted mail no longer stands where it stood. What you typed while the
+  change was being made goes with it, because Outlook keeps both in one undo step; the assistant is
+  told so, and to wait a moment and try again. An earlier change is never taken back with it: each
+  change carries a hidden mark of its own, and undoing stops as soon as that is gone. Where Outlook
+  does not undo a change, it stays in your window and the error says that it is there.
 
 - 🐛 **A search finds what Outlook's own search box finds.**
   A mail you could find in Outlook could stay unfound here. A search word had to be a whole word in

@@ -225,8 +225,8 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 DraftWriteReport written = DraftWriteReport.Nothing;
-                OneUndoStep.Outcome outcome = OneUndoStep.Run(document, UndoName, formatted =>
-                    written = Write(document, start, end, Trimmed(text ?? string.Empty), objects, going, TextOf, formatted));
+                OneUndoStep.Outcome outcome = OneUndoStep.Run(document, UndoName, () =>
+                    written = Write(document, start, end, Trimmed(text ?? string.Empty), objects, going, TextOf));
                 report = outcome.Error == null ? written : DraftWriteReport.Failed(outcome.PartlyChanged);
                 return (outcome.Error == null, outcome.Error);
             }
@@ -251,7 +251,7 @@ namespace OutlookAI.Core.AddIn
 
         private static DraftWriteReport Write(
             object document, int start, int end, string text, IReadOnlyList<DraftObject> objects, HashSet<int> going,
-            Func<DraftObject, string> textOf, Action formatted)
+            Func<DraftObject, string> textOf)
         {
             int draftEnd = ComposeDocument.FindDraftEnd(document);
             int documentEnd = ComposeDocument.GetDocumentEnd(document);
@@ -263,7 +263,7 @@ namespace OutlookAI.Core.AddIn
             // Text below a table that ends the selection would run into the paragraph that follows it.
             bool endsInTable = staying.Count > 0 && staying[staying.Count - 1] is { Kind: DraftObjectKind.Table } last && last.End == left;
             DraftWritePlan plan = DraftRewrite.Write(
-                document, start, left, draftEnd - (end - left), text, staying, endsInTable, freshLook: null, formatted, out bool unchanged);
+                document, start, left, draftEnd - (end - left), text, staying, endsInTable, freshLook: null, out bool unchanged);
 
             int moved = ComposeDocument.GetDocumentEnd(document) - documentEnd;
             if (ComposeDocument.FindDraftEnd(document) != draftEnd + moved)

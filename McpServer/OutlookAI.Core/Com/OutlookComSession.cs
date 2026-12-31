@@ -6523,8 +6523,7 @@ namespace OutlookAI.Core.Com
             string? error = null;
             bool flushed = false;
             bool openOnScreen = false;
-            bool wrote = false;
-            bool takenBack = false;
+            bool saving = false;
             string? storedBefore = null;
             string wordBefore = string.Empty;
             string wordAfter = string.Empty;
@@ -6643,33 +6642,46 @@ namespace OutlookAI.Core.Com
 
                 if (error == null)
                 {
-                    wrote = true;
                     object written = document!;
                     ComSignatureOverride? signature = signatureOverride;
-                    (error, signatureRemoved, accountDefaultApplied, objects) = openOnScreen
-                        ? AsOneStep(
-                            written, opened!, signature == null && !removeSignature,
-                            () => WriteInto(written, body, signature, signatureIsAccountDefault, removeSignature), out takenBack)
-                        : WriteInto(written, body, signature, signatureIsAccountDefault, removeSignature);
-                    wordAfter = ComposeDocument.ReadWholeText(written);
-                    if (error == null && opened != null && body != null)
+                    DraftAsOpened? held = opened;
+                    void ReadTextAfter()
                     {
-                        opened.TextAfter = DraftAsOpened.Read(written, openOnScreen).TextAsStored;
+                        if (held != null && body != null)
+                        {
+                            held.TextAfter = DraftAsOpened.Read(written, openOnScreen).TextAsStored;
+                        }
+                    }
+
+                    if (openOnScreen)
+                    {
+                        // His window stays open, so there is no close to commit with: the mail in it is saved, and that is part
+                        // of the step, so that a save that fails takes the text back too.
+                        (error, signatureRemoved, accountDefaultApplied, objects) = AsOneStep(
+                            written, held!, signature == null && !removeSignature,
+                            () => WriteInto(written, body, signature, signatureIsAccountDefault, removeSignature),
+                            () =>
+                            {
+                                ReadTextAfter();
+                                string? refused = DraftEdit.MarkChanged(inspector!);
+                                saving = refused == null;
+                                return refused ?? DraftEdit.Save(inspector!);
+                            });
+                        flushed = error == null;
+                    }
+                    else
+                    {
+                        (error, signatureRemoved, accountDefaultApplied, objects) =
+                            WriteInto(written, body, signature, signatureIsAccountDefault, removeSignature);
+                        wordAfter = ComposeDocument.ReadWholeText(written);
+                        if (error == null)
+                        {
+                            ReadTextAfter();
+                        }
                     }
                 }
 
-                if (error == null && openOnScreen)
-                {
-                    // His window stays open, so there is no close to commit with: the mail in it is saved.
-                    error = DraftEdit.MarkChanged(inspector!);
-                    if (error == null)
-                    {
-                        saveStarted = true;
-                        error = DraftEdit.Save(inspector!);
-                        flushed = error == null;
-                    }
-                }
-                else if (error == null && route == DraftEditorRoute.Direct)
+                if (error == null && !openOnScreen && route == DraftEditorRoute.Direct)
                 {
                     // ⚠ THE DIRECT ROUTE'S COMMIT: Close(olSave), which keeps the edit only because the inspector's own
                     // item was changed first (DraftEdit.MarkChanged). Without that the same close keeps nothing (B2,
@@ -6677,12 +6689,12 @@ namespace OutlookAI.Core.Com
                     error = DraftEdit.MarkChanged(inspector!);
                     if (error == null)
                     {
-                        saveStarted = true;
+                        saving = true;
                         ((dynamic)inspector!).Close(ComposeSurface.OlSave);
                         flushed = true;
                     }
                 }
-                else if (error == null)
+                else if (error == null && !openOnScreen)
                 {
                     // ⚠ THE PROMOTED ROUTE'S COMMIT, and it is NOT Close(olSave).
                     // On an ALREADY-SAVED draft Close(olSave) after an activation does nothing - live-measured:
@@ -6694,7 +6706,7 @@ namespace OutlookAI.Core.Com
                     // olDiscard on purpose: the save already happened, and a second
                     // save-on-close would re-render the document from the item (the D37
                     // footgun) for no gain. Every promoted draft of W6 and W7 committed this way.
-                    saveStarted = true;
+                    saving = true;
                     error = DraftEdit.Save(inspector!);
                     flushed = error == null;
                     if (flushed)
@@ -6719,17 +6731,18 @@ namespace OutlookAI.Core.Com
                     return (false, ComErrorTokens.EditNotKept);
                 }
 
-                return (flushed, flushed ? error : error + AsLeft(document!, wrote && openOnScreen && !takenBack ? opened : null));
+                return (flushed, error);
             }
             catch (Exception ex) when (!flushed && IsComCallFailure(ex))
             {
                 // Only while nothing is saved: past that, the one step left is reading the draft back, and when that fails
                 // nobody knows whether the text is in it. The caller then answers with an error; "not placed" would have a
                 // creator put the text in a second time.
-                return (false, DescribeComFailure(ex) + AsLeft(document!, wrote && openOnScreen && !takenBack ? opened : null));
+                return (false, DescribeComFailure(ex));
             }
             finally
             {
+                saveStarted = saving;
                 if (!flushed && inspector != null && !openOnScreen)
                 {
                     // Discard, never save: the draft must survive a failed revision
@@ -6756,29 +6769,35 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// <paramref name="write"/> (<see cref="WriteInto"/>) in a window the person has open: all of it is one step there, for
-        /// his Ctrl+Z, and it is taken back whole when a part of it is refused (<paramref name="takenBack"/>). So it is when he
-        /// typed there meanwhile: what is written goes to the places read before, and the signature's mark with it.
+        /// <paramref name="write"/> (<see cref="WriteInto"/>) and the <paramref name="save"/> after it in a window the person has
+        /// open: all of it is one step there, for his Ctrl+Z, and it is taken back whole when a part of it is refused. So it is
+        /// when he typed there meanwhile: what is written goes to the places read before, and the signature's mark with it. The
+        /// error says what the window shows after it.
         /// </summary>
         internal static (string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects) AsOneStep(
             object document,
             DraftAsOpened opened,
             bool signatureStays,
             Func<(string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects)> write,
-            out bool takenBack)
+            Func<string?> save)
         {
             (string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects) written = default;
             OneUndoStep.Outcome step = OneUndoStep.Run(document, "OutlookAI", () =>
             {
                 written = write();
-                return written.Error ?? (opened.StandsBelowTheTextOf(document, signatureStays) ? null : TypedMeanwhile);
+                return written.Error ?? (opened.StandsBelowTheTextOf(document, signatureStays) ? save() : TypedMeanwhile);
             });
-            takenBack = step.Error != null && !step.PartlyChanged;
-            return (step.Error, written.SignatureRemoved, written.AccountDefaultApplied, written.Objects ?? DraftWriteReport.Nothing);
+            string? error = step.Error == null ? null : step.Error + (step.PartlyChanged ? StillThere : TakenBack);
+            return (error, written.SignatureRemoved, written.AccountDefaultApplied, written.Objects ?? DraftWriteReport.Nothing);
         }
 
         private const string TypedMeanwhile =
             "the user typed in the draft's open window while it was being changed. Ask them to leave it for a moment, and try again";
+
+        private const string TakenBack =
+            "; the draft's open window shows the text of before again, without what was typed there during the change";
+
+        private const string StillThere = "; the draft's open window still shows the change, or a part of it";
 
         /// <summary>
         /// Everything a revision writes in the draft's document, in this order: the signature that goes, the one that comes,
@@ -6864,16 +6883,6 @@ namespace OutlookAI.Core.Com
                 draft = OpenItem(entryId, storeId);
             }
         }
-
-        /// <summary>
-        /// Takes back what a failed revision wrote in the window that held <paramref name="opened"/>, null when nothing is
-        /// left there of it, and returns what the failure adds when that did not work.
-        /// </summary>
-        private static string AsLeft(object document, DraftAsOpened? opened) =>
-            opened == null || OpenDraftWindow.PutBack(document, opened) ? string.Empty : NotPutBack;
-
-        private const string NotPutBack =
-            "; the draft is open in a window, which now shows a part of the change; none of it is saved";
 
         /// <summary>The text of <paramref name="item"/>'s saved draft, from the item opened again by its EntryID - never from the held object.</summary>
         private string? ReadStoredText(object item)

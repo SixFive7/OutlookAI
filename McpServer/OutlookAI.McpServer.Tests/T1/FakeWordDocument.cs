@@ -315,6 +315,12 @@ public sealed class FakeWordDocument
     /// <summary>What a person types in the middle of a write: right after the change counted so, those keys at that place.</summary>
     public (int AfterChange, int At, string Keys)? TypedMeanwhile { get; set; }
 
+    /// <summary>
+    /// What a person does between two calls: asked with "begin" before an undo record begins, "end" after it ended, and "undo"
+    /// after each undo.
+    /// </summary>
+    public Action<string>? Meanwhile { get; set; }
+
     /// <summary>Puts something in, written as for <see cref="Draft"/>: what a person does while the AI is at work.</summary>
     public void Put(int at, string what)
     {
@@ -322,6 +328,21 @@ public sealed class FakeWordDocument
         _ = Append(marks, what);
         Replace(at, at, marks);
     }
+
+    /// <summary>What a person types: as in Word, keys with nothing in between are one undo step together.</summary>
+    public void Type(int at, string keys)
+    {
+        bool goesOn = _typing;
+        Put(at, keys);
+        if (goesOn)
+        {
+            _undo.RemoveAt(_undo.Count - 1);
+        }
+
+        _typing = !_recording;
+    }
+
+    private bool _typing;
 
     /// <summary>Anchors a floating drawing at a character, without a position of its own: nobody has seen Word do that.</summary>
     public void Float(int at) => Change(now => now with { Marks = now.Marks.Select((m, i) => i == at ? m with { Floating = true } : m).ToList() });
@@ -366,7 +387,9 @@ public sealed class FakeWordDocument
             throw Failure("Undo");
         }
 
-        return Move(_undo, _redo, times);
+        bool moved = Move(_undo, _redo, times);
+        Meanwhile?.Invoke("undo");
+        return moved;
     }
 
     public bool Redo(int times) => Move(_redo, _undo, times);
@@ -378,6 +401,7 @@ public sealed class FakeWordDocument
             return false;
         }
 
+        _typing = false;
         for (int i = 0; i < times; i++)
         {
             to.Add(_now);
@@ -417,6 +441,7 @@ public sealed class FakeWordDocument
         }
 
         _redo.Clear();
+        _typing = false;
         _now = next;
         if (TypedMeanwhile is (int after, int at, string keys) && after == _changes)
         {
@@ -426,14 +451,18 @@ public sealed class FakeWordDocument
     }
 
     /// <summary>Puts <paramref name="marks"/> in place of [start, end). What is put at a bookmark's start goes into it.</summary>
-    /// <remarks>A range somebody holds moves along, as Word's do.</remarks>
+    /// <remarks>
+    /// A range somebody holds moves along, as Word's do. A mark at one place, with nothing in it, goes with the text it stands
+    /// in or before when that is replaced, which Word does too (2026-12-31).
+    /// </remarks>
     private void Replace(int start, int end, IReadOnlyList<Mark> marks)
     {
         int moved = marks.Count - (end - start);
         int Shift(int at) => at >= end && at > start ? at + moved : Math.Min(at, start + marks.Count);
         Change(now => new State(
             now.Marks.Take(start).Concat(marks).Concat(now.Marks.Skip(end)).ToList(),
-            now.Bookmarks.ToDictionary(b => b.Key, b => (Shift(b.Value.Start), Shift(b.Value.End)))));
+            now.Bookmarks.Where(b => b.Value.Start != b.Value.End || b.Value.Start < start || b.Value.Start >= end)
+                .ToDictionary(b => b.Key, b => (Shift(b.Value.Start), Shift(b.Value.End)))));
         foreach (WordRange range in _ranges)
         {
             range.Move(Shift(range.Start), Shift(range.End));
@@ -570,9 +599,19 @@ public sealed class FakeWordDocument
 
         internal WordUndoRecord(FakeWordDocument document) => _document = document;
 
-        public void StartCustomRecord(string name) => (_document._recording, _document._recorded) = (true, false);
+        public bool IsRecordingCustomRecord => _document._recording;
 
-        public void EndCustomRecord() => _document._recording = false;
+        public void StartCustomRecord(string name)
+        {
+            _document.Meanwhile?.Invoke("begin");
+            (_document._recording, _document._recorded, _document._typing) = (true, false, false);
+        }
+
+        public void EndCustomRecord()
+        {
+            _document._recording = false;
+            _document.Meanwhile?.Invoke("end");
+        }
     }
 
     public sealed class WordRange

@@ -7449,7 +7449,38 @@ keys and after a program's edit of the text.
 `update_draft` therefore looks for a window that shows the draft and works on the mail in it (`OpenDraftWindow`). The same
 run changed a draft in its open window, in an Outlook with a main window and in one without: a text written there and saved
 through the window's own mail was in the stored draft and the window stayed (4 of 4), and one `Undo` took back a text that
-was not saved yet (4 of 4), which is what a failed update does.
+was not saved yet (4 of 4).
+
+**An update that is refused takes back its own change and no other** (2026-12-31, Office LTSC 2024, on `OutlookAI-Unindexed`).
+The whole unindexed tier had shown a window that held the text of before an earlier, saved update after the next one was
+refused, because somebody was typing. The failed change was undone until the text read as it did before the call, which it
+never does again once a key came in between, so the undoing went on into older steps. With a key every 15 ms in the text while
+a second update runs, it came on demand: 8 of 8 rounds were refused, and in 5 the window held a text of before the change,
+once that of before the earlier update too, while the message said that it showed a part of the change
+(`20261231-082647-unindexed-1814a2d30cd0`, the code of before the repair). What Word does with the keys, measured in
+`20261231-085021-unindexed-0b85b2d2faef` with code that is not kept:
+
+* Keys typed while a custom undo record is open are in the record, and those that came right after its end went with it too.
+  One `Undo` took all of that back at once in all four cases: two with keys and two without, one of them with the mail saved
+  inside the record and one with it saved after.
+* A hidden bookmark set inside the record is gone with that `Undo`, 4 of 4. That is how the step knows its own end now
+  (`OneUndoStep`).
+* `Redo` answers False once a key was typed since the `Undo`, 2 of 2, and True when nobody typed, 2 of 2. So one step too many
+  cannot be made good while somebody types.
+* With 15 ms between two keys and five calls for each step, each `Undo` took the one key that had come since the last, a
+  hundred times over (`20261231-091236-unindexed-371e6059b4bb`). With two calls for each step it keeps ahead.
+* A mark with nothing in it, at the place where a new text is written, is gone with the old text and comes back with the
+  `Undo` (`20261231-105726-indexed-b473dfded870`). So where Word gives no undo record, and the mark is the first step of
+  the change, it does not have to be there at the end.
+
+What a person types while the refused update runs is lost with it: about 45 of 130 keys at 15 ms, which is some 0.7 s of
+typing on this guest. The rest, typed before and after, stays. The message says so.
+
+With the repair all 51 updates that were refused were taken back, with the signature as it was, 32 of them with a key every
+15 ms and 19 with one every 40 ms: `20261231-092520-unindexed-c4d0c48b40e3`, `20261231-095642-indexed-931fd29b2258`,
+`20261231-114558-unindexed-14d42671217b` and `20261231-122652-indexed-14d42671217b`, two of them the whole class
+`LiveDraftAsAskedTests`. The tests of the pane and of the draft edits passed with the add-in in
+`20261231-105726-indexed-b473dfded870`. All of this on Office LTSC 2024; LTSC 2021 was not measured.
 
 **T1.** `UnmarkedQuoteTests`, `UnmarkedSignatureTests`, `UnmarkedDraftTests`, `RefusedDraftWriteTests`, `DraftAsOpenedTests`
 and `DraftReadBackTests` hold the repairs and the comparison to made-up drafts; `DraftEditTests` holds the loading of Word to
@@ -7485,6 +7516,10 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
     draft may go and its window goes with it.
   * Six updates of a draft while somebody types a letter every 40 ms in its text: each is made, or refused with the text of
     before in the window, and the signature stays below it, whole and once.
+  * Eight pairs of updates, the second of each while a letter comes every 15 ms: after a refusal the window has the text and
+    the signature of right before the call, or the refused text when the error says so, and never an older one. And a step
+    that fails without having written anything, after a change of the format alone and after a new text, with Word's undo
+    record and without: the draft is as it was each time, with no mark left behind.
   * A mail written in Outlook has Outlook's marks in it, over its sender's signature and over what he quoted: replies to
     one and forwards of one, with a signature and without, updated and given another, keep all of it.
   * A reply begun in another mail program keeps the mail it quotes, for the way Outlook's apps write one, Gmail's and Apple
