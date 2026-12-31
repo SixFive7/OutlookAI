@@ -6545,6 +6545,74 @@ pointer. This section's crash is in another module (`mso40uiwin32client.dll`), o
 Outlook serves a call. Whether both come from other programs that used Word's objects is not known. Nothing was lost: no
 folder of any store had an item fewer. It has come once.
 
+**Outlook can crash when it makes a reply in a window that was once drawn with a picture in it, LTSC 2021 and LTSC 2024
+alike - found and kept away from 2026-12-31.** In `20261230-084408-unindexed-50a9d0f345b7` (`OutlookAI-Unindexed3` from
+`CP-18B-OFFICE2021`, with the add-in, 241 tests) OUTLOOK.EXE crashed once, at `OUTLOOK.EXE+0x709BCB`, reading 0x40000,
+while a plain-text mail got a reply to all with a signature and a file (`LivePlainTextDraftTests`). That test alone did
+not bring it back, nor did 5,319 calls of the agent's loop in one Outlook (`20261230-112237-unindexed-853605b1985d`).
+
+*The way it was found.* Windows can give every block of a program's memory a page of its own (page heap: `GlobalFlag`
+0x02000000 and `PageHeapFlags` 3 under OUTLOOK.EXE's Image File Execution Options), so that a program that uses memory it
+gave back stops there and then. With that on, and the classes that had run before the crash, Outlook stopped in three of
+three runs at `mso.dll+0x1C2B07`, in `Reply()` each time. Breakpoints of the hunt's debugger at the entry of
+`GetInspector`, `WordEditor`, `Close` and `Reply` then wrote down at each call what Word's window had in its list.
+
+*What happens*, all of it inside Outlook and Word, with nothing of OutlookAI's on any stack:
+
+* Outlook opens every mail that nobody sees in one hidden compose window, and `Reply()`, `ReplyAll()` and `Forward()` make
+  their mail there too. After 66 closes it throws that window away and makes a new one at the next open.
+* When Word draws that window it keeps a list of what it drew, and the background of the mail's page is in it when the mail
+  has a picture. It draws the window while it makes it, and when it is shown. The background is freed when the mail is
+  closed. The list is not made anew: it names freed memory for the rest of the window's life.
+* Opening a mail in such a window does no harm. `Reply()` gives the window a view of the drawing, and when Outlook next has
+  nothing to do Word draws by the old list: `mso.dll` asks whether the freed shape was deleted, and at other places sets bit
+  0x40000 in it (+0x5E344E, +0xCCE7E3). Without page heap that memory is another object's by then, mostly without a trace.
+  In the dump of 30 December the freed background is the block that had gone to a mail, with 0x40000 at the place where
+  `mso.dll` keeps a shape's flags.
+
+*What brings it about on LTSC 2021* - cells of four to eight minutes, page heap on, runs `20261231-062748`, `-065949`,
+`-074959`, `-083647`, `-110403` and `-115223` on `OutlookAI-Unindexed3`:
+
+| Before each reply | Stopped |
+| --- | --- |
+| `new_draft` and two `update_draft` calls, signature with a picture | in the 1st, 17th and 33rd round |
+| the product's tools in any order | at the 10th call, twice |
+| a draft whose linked picture was lost and put back | in the 16th and 17th round |
+| the tests' own read of the signature engine, which shows the window | in the 1st or 2nd round, every time |
+| a draft shown on the screen and closed again | not in 114 rounds, though the window kept the old list |
+| one `update_draft`, or none | not in 316 and 585 rounds: the 66th close always fell on a new draft, which has no picture |
+
+A reply that a person starts with Outlook's own button does not go through `Reply()`: 6 of 6 after such a window, no
+crash.
+
+*What the mail server does* (`KeptComposeWindow.Renew`, before every `Reply()`, `ReplyAll()` and `Forward()`; T1
+`KeptComposeWindowTests` and `ComposeOnReopenedDraftTests`). It opens two empty plain-text mails at once, unseen, and
+closes both without saving. The second needs a window of its own, Outlook throws the kept one away, and the reply gets a
+window in which nothing was drawn. In one Outlook with page heap on, `20261231-123847-unindexed-894a12b44d73`: two
+updates before each reply 60 rounds, the lost picture 59, the window shown before each reply while a person had a draft
+of their own open 50, and 237 calls of the tools in any order, with no crash and no kept window at any of the 212
+`Reply()` calls. Switched off in that same Outlook, the third reply crashed it. LTSC 2024 did the same in
+`20261231-133328-indexed-3f67067b2742` (`OutlookAI-Indexed`, page heap on): 280 pairs of empty mails in a row, 136 calls
+of the tools in any order and 21 rounds of two updates and a reply without a crash, and then, switched off in that same
+Outlook, a crash at the first reply after the window was shown, at `mso.dll+0x2141F7`, on the same way through Word's
+drawing. In all runs together 1,558 empty mails were opened and closed, and Outlook refused none. The measuring code is
+commit 3f67067b, never merged. Ways that did not keep it away: one empty mail opened and closed before the reply, one
+held open during it, and one resized to have it drawn.
+
+*What it costs*, without page heap and with the add-in, 160 replies in turns with it and without it: a reply took 0.63 s
+where it took 0.49 s on LTSC 2024 (`20261231-131736-indexed-3f67067b2742`) and 0.49 s for 0.39 s on LTSC 2021
+(`20261231-132556-unindexed-3f67067b2742`), at the median; one that is then shown 0.96 s for 0.80 s and 1.11 s for 0.81
+s.
+
+*The live classes on the repaired product.* Those that had stopped Outlook LTSC 2021 in three of three runs passed three
+times over with page heap on, and so did the drafts of an Outlook that shows no window: 96 tests, and no access violation
+in Outlook (`20261231-133236-unindexed-b48b02b50dee`).
+
+*Not known.* Whether the crash of LTSC 2024 at the start of this section is this one. It meets a pointer of 0x40000, the
+bit `mso.dll` sets in the freed shape, and it needs a window that was shown and a signature, so it very likely is; its
+dumps were not read for it. How often it comes in daily use: on LTSC 2021, without page heap, it came once in a whole
+live tier, and not in 5,319 calls of the loop.
+
 ### 4.16 The VMs' folders - every testbed VM, 2026-11-30
 
 **What changed.** All ten testbed VMs were moved with Hyper-V's `Move-VMStorage`, run elevated (it refuses

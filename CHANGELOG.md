@@ -3975,6 +3975,20 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **Outlook no longer crashes now and then while the mail server makes a reply or a forward.**
+  The fault is Outlook's own. It opens every mail that nobody sees in one hidden window, makes the
+  mail server's replies and forwards there too, and takes a new window after 66 mails. Once a mail
+  with a picture, such as the logo in a signature, has been drawn in that window, Word keeps a note of
+  that page after the mail is closed, and works by it at the next reply. By then the memory the note
+  points at can be another's. Mostly nothing is seen of that, and now and then Outlook crashes, as
+  Office LTSC 2021 did once in a live run on 2026-12-30. Changing a draft twice and then answering a
+  mail is enough for it. The mail server now opens two empty mails unseen before each reply and
+  forward and closes them unsaved, after which Outlook takes a new window. With Windows set to stop
+  Outlook at the first use of memory it had given back, Office LTSC 2021 made 262 replies and forwards
+  without a crash, and crashed at the third one after this was switched off; Office LTSC 2024 made 77,
+  and then crashed at the first. A reply takes 0.1 to 0.3 seconds longer. v3.1.0.325 makes its replies
+  in the same window, read in its code.
+
 - 🐛 **A draft that Claude opens while you work in another program has its AI pane.**
   Outlook shows a new mail in the window of the last one. When that last mail closed while another
   program was in front, as when Claude throws a draft away and writes another, the next one had no pane,
