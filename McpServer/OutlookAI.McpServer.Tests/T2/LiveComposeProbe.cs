@@ -504,6 +504,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private int _sentWhileOutlookForeground;
     private int _sentWhileOutlookFocus;
     private string? _skippedTo;
+    private bool _kept;
 
     public Q149ForegroundHolder()
     {
@@ -653,6 +654,27 @@ internal sealed class Q149ForegroundHolder : IDisposable
     public bool TakeForeground() => BringForward(_hwnd);
 
     /// <summary>
+    /// <see cref="TakeForeground"/>, and no program may take it from this window by itself until it closes, or a person
+    /// clicks elsewhere. Windows lets the program that had the last click or key come to the front, and after a test that
+    /// clicks in Outlook that is Outlook. Asked again it lets go first: a second lock on top of the first was refused
+    /// (Office LTSC 2024's guest, 2026-12-31).
+    /// </summary>
+    public bool KeepForeground()
+    {
+        LetForegroundGo();
+        return TakeForeground() && (_kept = Q149Native.LockSetForegroundWindow(Q149Native.LsfwLock));
+    }
+
+    private void LetForegroundGo()
+    {
+        if (_kept)
+        {
+            _ = Q149Native.LockSetForegroundWindow(Q149Native.LsfwUnlock);
+            _kept = false;
+        }
+    }
+
+    /// <summary>
     /// Brings <paramref name="window"/> to the foreground as <see cref="TakeForeground"/> brings the holder's own: another
     /// program's window that the person clicks. True when it has it now.
     /// </summary>
@@ -739,6 +761,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
     public void Dispose()
     {
         _ = StopTyping();
+        LetForegroundGo();
         _closing = true;
         _sampler?.Join(TimeSpan.FromSeconds(2));
         if (_hwnd != IntPtr.Zero)
@@ -1954,6 +1977,14 @@ internal static class Q149Native
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfoValue(uint action, uint param, IntPtr value, uint winIni);
+
+    internal const uint LsfwLock = 1;
+    internal const uint LsfwUnlock = 2;
+
+    /// <summary>Keeps every other program from taking the foreground, or lets them again - only the foreground process may ask it.</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool LockSetForegroundWindow(uint lockCode);
 
     /// <summary>Lets <paramref name="processId"/> take the foreground once - only the foreground process may grant it.</summary>
     [DllImport("user32.dll", SetLastError = true)]

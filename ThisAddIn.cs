@@ -414,22 +414,26 @@ namespace OutlookAI
             try
             {
                 var events = (Outlook.InspectorEvents_10_Event)inspector;
-                bool handled = false;
+                var watch = new System.Windows.Forms.Timer { Interval = PaneForNewWindow.LookEveryMs };
+                var opened = new PaneForNewWindow(() => IsOnTheScreen(inspector), () => ShowTaskPaneForInspector(inspector) != null);
 
                 Outlook.InspectorEvents_10_ActivateEventHandler activateHandler = null;
                 Outlook.InspectorEvents_10_CloseEventHandler closeHandler = null;
 
                 activateHandler = () =>
                 {
-                    if (handled) return;
-                    handled = true;
-                    events.Activate -= activateHandler;
-                    ShowTaskPaneForInspector(inspector);
+                    opened.Activated();
+                    StopWhenDone();
+                };
+                watch.Tick += (sender, e) =>
+                {
+                    opened.Look();
+                    StopWhenDone();
                 };
                 closeHandler = () =>
                 {
-                    handled = true;
-                    events.Activate -= activateHandler;
+                    opened.Closed();
+                    StopWhenDone();
                     events.Close -= closeHandler;
 
                     // The pane (if present) owns the inspector RCW and releases it on dispose;
@@ -440,15 +444,31 @@ namespace OutlookAI
 
                 events.Activate += activateHandler;
                 events.Close += closeHandler;
+                watch.Start();
+
+                void StopWhenDone()
+                {
+                    if (!opened.IsDone)
+                        return;
+                    events.Activate -= activateHandler;
+                    watch.Dispose();
+                }
             }
             catch
             {
-                if (!ShowTaskPaneForInspector(inspector))
+                if (ShowTaskPaneForInspector(inspector) != true)
                     ReleaseCom(inspector);
             }
         }
 
-        private bool ShowTaskPaneForInspector(Outlook.Inspector inspector)
+        private static bool IsOnTheScreen(Outlook.Inspector inspector)
+        {
+            IntPtr window = NativeWindows.WindowOf(inspector);
+            return window != IntPtr.Zero && NativeWindows.IsWindowVisible(window);
+        }
+
+        /// <summary>Gives the window its pane. True when it has one, false when its mail needs none, null when that failed.</summary>
+        private bool? ShowTaskPaneForInspector(Outlook.Inspector inspector)
         {
             Outlook.MailItem mailItem = null;
             try
@@ -479,7 +499,7 @@ namespace OutlookAI
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("ShowTaskPaneForInspector error: " + ex.Message);
-                return false;
+                return null;
             }
             finally
             {
