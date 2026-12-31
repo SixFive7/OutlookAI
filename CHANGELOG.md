@@ -1336,7 +1336,12 @@ published under the MIT License and stay under it.
   `792a0eea`, and the day before the other two, with those of `c75f5d30` and `e87b7570`. The program
   that listens heard "Working... 0 s", "Stopping..." and "Stopped. Your draft stays as you have it.",
   and no other running time. No process was left 11.1 s after Stop: the pane now first asks Claude Code to break
-  off its answer, and the silent stand-in lets the 10 seconds for that go by.
+  off its answer, and the silent stand-in lets the 10 seconds for that go by. In one whole run on
+  2026-12-31 the click with another program in front brought no question on "Draft new email", and
+  the test could not say what had become of it. In 470 more such clicks, 180 of them with the
+  processors busy, none was lost (runbook section 4.27). The test now writes down for that click
+  which window got the mouse and the keyboard, what came to the front, what the pane says and
+  whether a request was sent.
 
 - ✅ **A live run can set a signature policy before Outlook starts, and measure what Outlook inserts.**
   Outlook reads an administrator's signature policy, a default deployed in its general mail settings

@@ -7840,6 +7840,41 @@ Not measured: any of this on an Exchange mailbox, where no test contact has a bi
 and a move that leaves the contact in both mailboxes, which no refusal here brought about. The answer for that is held by a
 stand-in for Outlook alone (`T1/ContactWorkTests`).
 
+### 4.27 A click from another program that brought no question - the unindexed Outlook guests, 2026-12-31
+
+In `20261231-065346-unindexed-fba39b957138`, the whole live tier with the add-in on Office LTSC 2024,
+`LivePaneTests.ARequestEndsWithStop_WithAFailure_OrWithItsDraft_AndANewDraftAsksBeforeItReplacesOne` clicked "Draft new email"
+with another program in front and waited 120 s for the question on the button. The same press with Outlook in front had just
+brought it. The indexed guest passed on the same commit.
+
+**It did not come back.** Two loops on that commit, with an add-in that wrote down every message its pane's controls got
+(kept on no branch):
+
+| Run | What it did | Clicks | Lost | The question came after |
+|---|---|---|---|---|
+| `20261231-082631-unindexed-8059b5fd1baf` | the click alone, after a failed request and one after another, 0.05 or 0.5 s after the other program came to the front; 170 of them with 12 busy threads on the guest's 6 processors | 410 | 0 | 31 to 83 ms |
+| `20261231-101842-unindexed-d9916ad3dcdb` | the six tests that ran before it in the run that failed, then the test's own steps up to the click, 10 of the 60 times with the processors busy, then the test itself | 60 | 0 | 30 to 52 ms |
+
+Every click that was written out went the same way: the button gets the press, Office's answer "bring the window to the front
+and drop the click" is turned into "and keep it", Outlook gives the keyboard to the mail's text, the button takes it, and the
+pane asks. The pane did not scroll or lay itself out again in between.
+
+**What the run that failed does not tell** is what became of its click: whether the button got it, whether another window
+stood there in the moment between the test's look and its press, or whether the pane took it and did not ask. Its output holds
+only that the question was not seen. The question stands 5 s and the test looks once a second, so it did not come and go
+unseen unless the test itself stood still that long. Section 4.25's `PaneForNewWindow` is no likely cause: it stops looking at
+a window as soon as that window has its pane. The commit before it was not measured, because a loop that loses nothing has
+nothing to compare.
+
+So `ClickFromAnotherProgram` now writes down, for a click that is taken and for one that is not, what Windows told of Outlook
+after the press: which window got the mouse and the keyboard, what came to the front, and which of the add-in's controls moved
+or changed its text; and beside it what the pane says, what stands at the place of the click, and how many requests reached the
+stand-in. When it happens again, compare it with a click that was taken. In `20261231-123919-unindexed-5ae51305cde0`, counted from the
+test's look, Outlook came to the front after 181 ms, the mail's text got the keyboard after 185, the button after 187 and the
+mouse after 190, and the question stood there after 289. All of `LivePaneTests` passed in
+`20261231-115840-unindexed-8a6a886a7100`, 18 of 18, one of which did none of its work, because Outlook there opens a reply in a
+window of its own.
+
 ## 5. Which tests are in which bucket, and how to find out
 
 The classification is **two traits on the test itself**, not a list in a document that can drift -
