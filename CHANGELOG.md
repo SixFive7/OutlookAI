@@ -715,7 +715,8 @@ published under the MIT License and stay under it.
   Office LTSC 2024 and 2021, checks length and hash against one list, `Testbed/media/media.json`, and makes the Office disc
   images. The build and test scripts read the same list. Windows alone is still got by hand, because Microsoft's page gives
   an address that lasts a day; the script checks what was put there. The image that page gives today, Windows 11 26H2, made
-  a build machine with the same scripts as the 25H2 one, nothing changed. The Office configurations are in the repository and
+  a build machine with the same scripts as the 25H2 one, nothing changed, and the whole suite and every self-test pass on it.
+  The Office configurations are in the repository and
   hold no key: Office puts in Microsoft's public one by itself at its first start, and that is when its 30 days begin
   (measured on a clean Windows on 2026-12-31). `MEDIA.md` is a third of what it was and says what to do when Microsoft no
   longer offers a file. The build machine's steps now run straight from an empty disk to the state every test run starts
