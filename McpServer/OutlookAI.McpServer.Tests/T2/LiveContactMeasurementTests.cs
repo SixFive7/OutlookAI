@@ -119,20 +119,7 @@ public sealed class LiveContactMeasurementTests
             Step(place + ": " + step, seen =>
             {
                 id = action(seen);
-                TestContactCensus now = contacts.Appointments();
-                seen["appointments"] = now.Items.Select(i => contacts.Describe(i.Store) + " " + i.Folder + ": " + i.Subject).ToArray();
-                seen["items more than at the start"] = Growth(before, now);
-                if (contacts.Opens(store, id))
-                {
-                    _ = contacts.With(store, id, item =>
-                    {
-                        seen["birthday link"] = Link(contacts, item, LiveContacts.BirthdayLink);
-                        seen["anniversary link"] = Link(contacts, item, LiveContacts.AnniversaryLink);
-                        seen["appointments that lacked the tag"] =
-                            new[] { LiveContacts.BirthdayLink, LiveContacts.AnniversaryLink }.Count(l => contacts.TagLinkedAppointment(item, l));
-                        return true;
-                    });
-                }
+                Days(contacts, seen, before, store, id);
             });
         }
 
@@ -195,6 +182,25 @@ public sealed class LiveContactMeasurementTests
             seen["appointments"] = contacts.Appointments().Items.Select(i => contacts.Describe(i.Store) + " " + i.Folder).ToArray();
         });
         Cleared(contacts, place, before);
+    }
+
+    /// <summary>The appointments there are, where this contact's links lead, and the tag on any appointment that lacks it.</summary>
+    private static void Days(LiveContacts contacts, Dictionary<string, object?> seen, TestContactCensus before, string store, string id)
+    {
+        TestContactCensus now = contacts.Appointments();
+        seen["appointments"] = now.Items.Select(i => contacts.Describe(i.Store) + " " + i.Folder + ": " + i.Subject).ToArray();
+        seen["items more than at the start"] = Growth(before, now);
+        if (contacts.Opens(store, id))
+        {
+            _ = contacts.With(store, id, item =>
+            {
+                seen["birthday link"] = Link(contacts, item, LiveContacts.BirthdayLink);
+                seen["anniversary link"] = Link(contacts, item, LiveContacts.AnniversaryLink);
+                seen["appointments that lacked the tag"] =
+                    new[] { LiveContacts.BirthdayLink, LiveContacts.AnniversaryLink }.Count(l => contacts.TagLinkedAppointment(item, l));
+                return true;
+            });
+        }
     }
 
     private void Cleared(LiveContacts contacts, string place, TestContactCensus before)
@@ -962,6 +968,280 @@ public sealed class LiveContactMeasurementTests
         {
             string id = contacts.Create(Hub, Values(("FullName", "Anna Voorbeeld"), (ContactFields.Photo, NewFile("own.jpg"))));
             seen["the same bytes"] = File.ReadAllBytes(NewFile("own.jpg")).AsSpan().SequenceEqual(contacts.With(Hub, id, i => Samples.PictureOf(i)));
+        });
+    });
+
+    // ------------------------------------------------------------------ K
+
+    /// <summary>The other mailboxes a test may write contacts in: the second made-up one of a guest with data files.</summary>
+    private static List<string> Others(LiveContacts contacts)
+    {
+        List<string> others = contacts.WritableStores().Where(s => !LiveStoreWriteGuard.Allowlist.IsHub(s)).ToList();
+        Assert.True(others.Count > 0, "No other mailbox of this profile may get a contact from a test.");
+        return others;
+    }
+
+    [Fact]
+    [Trait("Requires", "PstStore")]
+    public void K_ABirthdayWhoseContactGoesToAnotherMailbox() => Measure("K birthday elsewhere", 20, contacts =>
+    {
+        foreach (string other in Others(contacts))
+        {
+            string place = contacts.Describe(other);
+            TestContactCensus before = contacts.Appointments();
+            string store = Hub;
+            string id = string.Empty;
+
+            void Act(string step, Func<Dictionary<string, object?>, string> action) => Step(place + ": " + step, seen =>
+            {
+                (string from, string old) = (store, id);
+                id = action(seen);
+                if (old.Length > 0 && !string.Equals(old, id, StringComparison.OrdinalIgnoreCase))
+                {
+                    seen["the old entry id opens"] = contacts.Opens(from, old);
+                }
+
+                Days(contacts, seen, before, store, id);
+            });
+
+            string To(string target)
+            {
+                string moved = contacts.Move(store, id, target, contacts.DefaultFolderId(target, LiveContacts.ContactsFolder)!);
+                store = target;
+                return moved;
+            }
+
+            string Set(string field, object value) => contacts.Change(store, id, i => LiveContacts.SetProperty(i, field, value));
+
+            Dictionary<string, string> dated = Values(("FullName", "Anna Voorbeeld"), ("Birthday", "1980-04-12"), ("Anniversary", "2005-06-18"));
+            Act("made in the hub", _ => contacts.Create(Hub, dated));
+            Act("moved there", _ => To(other));
+            Act("a number changed there", _ => Set("MobileTelephoneNumber", "+1 206 555 0123"));
+            Act("the birthday changed there", _ => Set("Birthday", new DateTime(1981, 5, 13)));
+            Act("the anniversary emptied there", _ => Set("Anniversary", LiveContactRules.NoDate));
+            Act("the birthday emptied there", _ => Set("Birthday", LiveContactRules.NoDate));
+            Act("moved back", _ => To(Hub));
+            Act("the birthday set again", _ => Set("Birthday", new DateTime(1982, 6, 14)));
+            Act("moved there again", _ => To(other));
+            Act("moved back again", _ => To(Hub));
+            Act("moved there a third time", _ => To(other));
+            Act("deleted there", _ => contacts.MoveToDeletedItems(other, id));
+            Act("moved out of Deleted Items to the hub", _ => To(Hub));
+            Act("a number changed after that", _ => Set("MobileTelephoneNumber", "+1 206 555 0124"));
+            Cleared(contacts, place, before);
+
+            store = Hub;
+            id = string.Empty;
+            Act("made in the hub without a day", _ => contacts.Create(Hub, Values(("FullName", "Berta Voorbeeld"))));
+            Act("moved there without a day", _ => To(other));
+            Act("the birthday added there", _ => Set("Birthday", new DateTime(1982, 6, 14)));
+            Cleared(contacts, place, before);
+
+            store = Hub;
+            id = string.Empty;
+            string file = NewFile("elsewhere.msg");
+            Act("made in the hub, and written to a file", _ =>
+            {
+                string made = contacts.Create(Hub, dated);
+                contacts.SaveToFile(Hub, made, file);
+                return made;
+            });
+            Act("made there from the file", _ =>
+            {
+                store = other;
+                return contacts.PutBackFromFile(file, other, contacts.DefaultFolderId(other, LiveContacts.ContactsFolder)!);
+            });
+            Cleared(contacts, place, before);
+
+            // What decides whether a move back makes a second appointment, and how the first is got rid of.
+            string SetBoth(DateTime birthday, DateTime anniversary) => contacts.Change(store, id, i =>
+            {
+                LiveContacts.SetProperty(i, "Birthday", birthday);
+                LiveContacts.SetProperty(i, "Anniversary", anniversary);
+            });
+
+            string Empty() => SetBoth(LiveContactRules.NoDate, LiveContactRules.NoDate);
+
+            string Anew()
+            {
+                _ = Empty();
+                return SetBoth(new DateTime(1980, 4, 12), new DateTime(2005, 6, 18));
+            }
+
+            foreach (string history in new[] { "with its days from the start", "its days set later", "its days set anew after each move" })
+            {
+                store = Hub;
+                id = string.Empty;
+                Act(history + ": made in the hub", _ => contacts.Create(Hub, history[0] == 'w' ? dated : Values(("FullName", "Anna Voorbeeld"))));
+                if (history[0] != 'w')
+                {
+                    Act(history + ": set", _ => Anew());
+                }
+
+                foreach (string target in new[] { other, Hub, other, Hub })
+                {
+                    string where = history + ": moved " + (target == Hub ? "back" : "there");
+                    Act(where, _ => To(target));
+                    if (history.EndsWith("move", StringComparison.Ordinal))
+                    {
+                        Act(where + ", and set anew", _ => Anew());
+                    }
+                }
+
+                Act(history + ": a number changed", _ => Set("MobileTelephoneNumber", "+1 206 555 0125"));
+                Act(history + ": both emptied", _ => Empty());
+                Cleared(contacts, place, before);
+            }
+        }
+    });
+
+    // ------------------------------------------------------------------ L
+
+    [Fact]
+    [Trait("Requires", "PstStore")]
+    public void L_AGroupWhoseMemberIsAContact() => Measure("L group elsewhere", 10, contacts =>
+    {
+        string other = Others(contacts)[0];
+        string person = contacts.Create(
+            Hub, Values(("FullName", "Anna Voorbeeld"), ("Email1Address", "anna@example.com"), ("Email2Address", "anna.home@example.com")));
+        string group = string.Empty;
+        string store = Hub;
+        void Look(Dictionary<string, object?> seen) => seen["group"] = contacts.With(store, group, WhoIsIn);
+        Step("a group with the contact and an address", seen =>
+        {
+            group = contacts.Create(Hub, Values((ContactFields.GroupName, "Voorbeelden"), (ContactFields.Members, "berta@example.com")), beforeSave: i =>
+            {
+                using ComScope com = new();
+                ((dynamic)i).AddMember(com.Keep(contacts.FromTheAddressBook()));
+            });
+            Look(seen);
+        });
+        Step("the group moved to the other mailbox", seen =>
+        {
+            group = contacts.Move(Hub, group, other, contacts.DefaultFolderId(other, LiveContacts.ContactsFolder)!);
+            store = other;
+            Look(seen);
+        });
+        Step("the contact got another address", seen =>
+        {
+            _ = contacts.Change(Hub, person, i => LiveContacts.SetProperty(i, "Email1Address", "anna.new@example.com"));
+            Look(seen);
+        });
+        Step("the contact moved to the other mailbox too", seen =>
+        {
+            person = contacts.Move(Hub, person, other, contacts.DefaultFolderId(other, LiveContacts.ContactsFolder)!);
+            Look(seen);
+        });
+        Step("the group moved back", seen =>
+        {
+            group = contacts.Move(other, group, Hub, contacts.DefaultFolderId(Hub, LiveContacts.ContactsFolder)!);
+            store = Hub;
+            Look(seen);
+        });
+        Step("the contact deleted", seen =>
+        {
+            LiveOutlookTestMailer.DeleteItemByEntryId(other, person, contacts.Marker);
+            Look(seen);
+        });
+    });
+
+    /// <summary>A group's members, each with what its address book entry is: 10 is a contact of Outlook, 30 a plain address.</summary>
+    private static object WhoIsIn(object group)
+    {
+        List<object> members = new();
+        for (int n = 1; n <= (int)((dynamic)group).MemberCount; n++)
+        {
+            using ComScope com = new();
+            dynamic member = com.Keep(((dynamic)group).GetMember(n));
+            members.Add(new Dictionary<string, object?>
+            {
+                ["name"] = Refusable(() => (string?)member.Name),
+                ["address"] = Refusable(() => (string?)member.Address),
+                ["kind"] = Refusable(() =>
+                {
+                    using ComScope entry = new();
+                    return (int)entry.Keep(member.AddressEntry).AddressEntryUserType;
+                }),
+                ["its contact opens"] = Refusable(() =>
+                {
+                    using ComScope entry = new();
+                    dynamic? contact = entry.Keep(member.AddressEntry).GetContact();
+                    return contact == null ? "none" : (string?)entry.Keep((object)contact).Email1Address;
+                }),
+            });
+        }
+
+        return members;
+    }
+
+    // ------------------------------------------------------------------ M
+
+    [Fact]
+    [Trait("Requires", "PstStore")]
+    public void M_AMoveThatIsRefusedOnTheWay() => Measure("M refused move", 10, contacts =>
+    {
+        string contactsFolder = contacts.DefaultFolderId(Hub, LiveContacts.ContactsFolder)!;
+        foreach (string target in contacts.WritableStores())
+        {
+            void Act(string step, Func<LiveContacts, string, bool> refuses) => Step("to " + contacts.Describe(target) + ": " + step, seen =>
+            {
+                string id = contacts.Create(Hub, Values(("FullName", "Anna Voorbeeld"), ("CompanyName", step)));
+                string folder = contacts.MakeFolder(target, "Refused " + Guid.NewGuid().ToString("N")[..8]);
+                int asked = 0;
+                bool Ask(object session)
+                {
+                    asked++;
+                    return refuses(contacts.Through(session), folder);
+                }
+
+                try
+                {
+                    using MovesRefused refused = new(contactsFolder, contacts.StoreId(Hub), Ask);
+                    string moved = contacts.Move(Hub, id, target, folder);
+                    seen["answer"] = string.Equals(moved, id, StringComparison.OrdinalIgnoreCase) ? "the same entry id" : "another entry id";
+                }
+                catch (Exception ex)
+                {
+                    seen["answer"] = ex.GetType().Name + " 0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + ": " + ex.Message;
+                }
+
+                seen["asked"] = asked;
+                seen["the old entry id opens"] = contacts.Opens(Hub, id);
+                seen["contacts"] = contacts.Contacts().Items
+                    .Select(i => contacts.Describe(i.Store) + " " + i.Folder.Replace(contacts.Marker, string.Empty, StringComparison.Ordinal)).ToArray();
+                _ = contacts.RemoveItems();
+            });
+
+            Act("nobody refuses it", (_, _) => false);
+            Act("a program refuses it", (_, _) => true);
+            Act("the folder is gone for good by then", (own, folder) =>
+            {
+                own.RemoveFolder(target, folder);
+                return false;
+            });
+        }
+
+        Step("the key two copies of an item share", seen =>
+        {
+            const string Key = LiveContacts.TagProperties + "300B0102";
+            string other = Others(contacts)[0];
+            string id = contacts.Create(Hub, Values(("FullName", "Anna Voorbeeld")));
+            string? KeyOf(string store, string item) => contacts.With(store, item, i => LiveContacts.HexOf(LiveContacts.MapiProperty(i, Key)));
+            string key = KeyOf(Hub, id)!;
+            string folder = contacts.DefaultFolderId(other, LiveContacts.ContactsFolder)!;
+            object Found()
+            {
+                using ComScope com = new();
+                dynamic opened = com.Keep(contacts.Folder(other, folder));
+                return Refusable(() => (int)com.Keep(opened.GetTable("@SQL=\"" + Key + "\" = '" + key + "'")).GetRowCount())!;
+            }
+
+            seen["found before the move"] = Found();
+            string copy = contacts.Copy(Hub, id);
+            seen["a copy has the same"] = KeyOf(Hub, copy) == key;
+            id = contacts.Move(Hub, id, other, folder);
+            seen["the same after the move"] = KeyOf(other, id) == key;
+            seen["found after the move"] = Found();
         });
     });
 

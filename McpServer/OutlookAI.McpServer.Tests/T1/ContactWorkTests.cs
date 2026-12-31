@@ -233,7 +233,7 @@ public sealed class ContactWorkTests
         Assert.Equal(("Colour", "Blue"), Assert.Single(read.OwnFields!.Select(o => (o.Key, o.Value))));
 
         // The stand-in has these besides, empty; every other field was asked for under its own name, and refused.
-        string[] empty = { "FirstName", "Email1DisplayName", "Email2DisplayName", "Email3DisplayName", "MobileTelephoneNumber", "Children", "Companies" };
+        string[] empty = { "FirstName", "Anniversary", "Email1DisplayName", "Email2DisplayName", "Email3DisplayName", "MobileTelephoneNumber", "Children", "Companies" };
         Assert.Equal(ContactFields.All.Where(f => f.OnContact).Select(f => f.Name).Except(read.Values.Keys).Except(empty), read.Unread);
         Assert.Empty(contact.Written);
         Assert.Null(read.FormattedNotes);
@@ -523,6 +523,159 @@ public sealed class ContactWorkTests
             Assert.Equal((null, refusal), (saved, error));
             Assert.Empty(contact.Written);
         }
+    }
+
+    /// <summary>What a move or a delete left behind when Outlook answered it with an error: the answer says where the contact was seen then.</summary>
+    [Theory]
+    [InlineData("F2", "it stays", "NotMoved:COMException 0x80004005", null)]
+    [InlineData("F2", "it goes all the same", null, "F2")]
+    [InlineData("F2", "it is gone", "COMException 0x80004005", null)]
+    [InlineData("B1", "it stays", "NotMoved:COMException 0x80004005", null)]
+    [InlineData("B1", "a copy comes there", "InBothMailboxes:COMException 0x80004005", null)]
+    [InlineData("B1", "it is gone", "COMException 0x80004005", null)]
+    [InlineData("B1", "nobody can say", "COMException 0x80004005", null)]
+    [InlineData(null, "it stays", "NotMoved:COMException 0x80004005", null)]
+    [InlineData(null, "it goes all the same", null, "FD")]
+    public void AMoveOrADeleteThatFails_SaysWhereTheContactIs_AndIsNotDoneTwice(string? to, string what, string? expected, string? isIn)
+    {
+        Folder there = new("B1", "Contacts") { CountFails = what == "nobody can say" };
+        Outlook outlook = new(
+            new Mailbox("M1", 3, new Folder("F1", "Contacts"), new Folder("F2", "Suppliers"), new Folder("FD", "Deleted Items", "IPF.Note")),
+            new Mailbox("M2", 3, there, new Folder("BD", "Deleted Items", "IPF.Note")));
+        Contact contact = outlook.Put(new Contact("C1") { FullName = "Jane Doe" }, "F1");
+        contact.LeavesBadly = _ =>
+        {
+            switch (what)
+            {
+                case "it goes all the same":
+                    contact.Parent = outlook.GetFolderFromID(isIn!);
+                    break;
+                case "a copy comes there":
+                    there.Held = 4;
+                    break;
+                case "it is gone":
+                    outlook.Lose(contact);
+                    break;
+            }
+        };
+
+        ComContact? left = Work(outlook).Move("C1", null, Noon, to, out string? saved, out string? error);
+
+        Assert.Equal((expected, isIn, isIn == null ? null : "C1"), (error, left?.Folder!.EntryId, saved));
+        Assert.Single(contact.Written);
+    }
+
+    // ------------------------------------------------------------------ the days in the calendar
+
+    private static readonly DateTime Born = new(1980, 4, 12);
+
+    /// <summary>
+    /// Two mailboxes, A and B, each with Contacts (A1, B1), a calendar (AC, BC) and Deleted Items (AD, BD), and a contact with a
+    /// birthday and an anniversary in A1: from its first save, or set after it.
+    /// </summary>
+    private static Outlook TwoCalendars(bool later = false)
+    {
+        Mailbox Of(string name) => new(
+            name, 3, new Folder(name + "1", "Contacts"), new Folder(name + "C", "Calendar", "IPF.Appointment"), new Folder(name + "D", "Deleted Items", "IPF.Note"));
+        Outlook outlook = new(Of("A"), Of("B"));
+        Contact contact = outlook.Put(new Contact("C1") { FullName = "Jane Doe" }, "A1");
+        if (later)
+        {
+            contact.Save();
+        }
+
+        contact.Birthday = Born;
+        contact.Anniversary = Born.AddYears(25);
+        contact.Save();
+        Assert.Equal(2, outlook.DaysIn("AC"));
+        return outlook;
+    }
+
+    private static ComContact Moved(Outlook outlook, string id, string? to, bool withDays = false)
+    {
+        DateTime changed = DateTime.SpecifyKind((DateTime)((Contact)outlook.GetItemFromID(id)).PropertyAccessor.Values[LastChange], DateTimeKind.Utc);
+        ComContact? moved = Work(outlook).Move(id, null, changed, to, out _, out string? error, withDays);
+        Assert.Null(error);
+        return moved!;
+    }
+
+    private static (int A, int B) InTheCalendars(Outlook outlook) => (outlook.DaysIn("AC"), outlook.DaysIn("BC"));
+
+    /// <summary>Outlook itself leaves them in the first calendar, and has those that were set later in both once the contact is back.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AContactThatGoesToAnotherMailbox_TakesItsDaysAlong_AndHasThemOnce(bool later)
+    {
+        Outlook outlook = TwoCalendars(later);
+        string id = "C1";
+        foreach ((string to, (int, int) days) in new[] { ("B1", (0, 2)), ("A1", (2, 0)), ("B1", (0, 2)), ("A1", (2, 0)) })
+        {
+            ComContact moved = Moved(outlook, id, to);
+            id = moved.EntryId;
+            Assert.Equal(days, InTheCalendars(outlook));
+            Assert.Equal(("1980-04-12", "2005-04-12"), (moved.Values["Birthday"], moved.Values["Anniversary"]));
+        }
+
+        // A person moved it: Outlook left its days here. What the move back makes there goes along, what the person's left is not touched.
+        outlook = TwoCalendars(later);
+        Contact byHand = ((Contact)outlook.GetItemFromID("C1")).Move(outlook.GetFolderFromID("B1"));
+        Assert.Equal((2, 0), InTheCalendars(outlook));
+        _ = Moved(outlook, byHand.EntryID, "A1");
+        Assert.Equal((later ? 4 : 2, 0), InTheCalendars(outlook));
+
+        // None is made that the user took out of the calendar.
+        outlook = TwoCalendars(later);
+        outlook.Appointments[0].Delete();
+        Contact there = (Contact)outlook.GetItemFromID(Moved(outlook, "C1", "B1").EntryId);
+        Assert.Equal((0, 1), InTheCalendars(outlook));
+        Assert.Equal(new[] { "Anniversary", "Save", "Anniversary", "Save" }, there.Written);
+    }
+
+    /// <summary>The contact is moved all the same, and what is read back, which the answer compares with what was there, has what it lost.</summary>
+    [Fact]
+    public void ADayThatOutlookDoesNotTakeAgain_ShowsInWhatIsReadBack()
+    {
+        foreach ((int saves, string? birthday, int inTheFirst) in new[] { (0, (string?)"1980-04-12", 2), (1, null, 0) })
+        {
+            Outlook outlook = TwoCalendars();
+            ((Contact)outlook.GetItemFromID("C1")).SavesBeforeItFails = saves;
+            Assert.Equal(birthday, Moved(outlook, "C1", "B1").Values.GetValueOrDefault("Birthday"));
+            Assert.Equal((inTheFirst, 0), InTheCalendars(outlook));
+        }
+    }
+
+    /// <summary>A delete leaves them, as Outlook does. The undo of a contact that was made takes them away, and the undo of that brings them back.</summary>
+    [Fact]
+    public void ADelete_LeavesTheDays_UnlessItUndoesTheContact_AndWhatComesBackHasThem()
+    {
+        Outlook outlook = TwoCalendars();
+        string deleted = Moved(outlook, "C1", null).EntryId;
+        Assert.Equal((2, 0), InTheCalendars(outlook));
+        string back = Moved(outlook, deleted, "A1").EntryId;
+        Assert.Equal((2, 0), InTheCalendars(outlook));
+
+        deleted = Moved(outlook, back, null, withDays: true).EntryId;
+        Assert.Equal((0, 0, 2), (outlook.DaysIn("AC"), outlook.DaysIn("BC"), outlook.DaysIn("AD")));
+        _ = Moved(outlook, deleted, "A1");
+        Assert.Equal((2, 0), InTheCalendars(outlook));
+
+        // One that is made again from its file, whose days went with a move.
+        string run = ContactCopyFilesTests.NewRun();
+        outlook = TwoCalendars();
+        Contact contact = (Contact)outlook.GetItemFromID("C1");
+        object birthday = contact.PropertyAccessor.Values[Days[0].Link];
+        ComContactCopy copy = Work(outlook).Copy("C1", null, run, "0001", out _)!;
+        outlook.Lose((Contact)outlook.GetItemFromID(Moved(outlook, "C1", "B1").EntryId));
+        outlook.FillsIn = made =>
+        {
+            made.Birthday = Born;
+            made.PropertyAccessor.Values[Days[0].Link] = birthday;
+        };
+        Assert.Equal(0, outlook.DaysIn("AC"));
+        Assert.Equal("1980-04-12", Work(outlook).Restore(copy.MessageFile, "A1", out _, out string? error)!.Values["Birthday"]);
+        Assert.Null(error);
+        Assert.Equal(1, outlook.DaysIn("AC"));
     }
 
     [Fact]

@@ -68,7 +68,6 @@ public static partial class StandInContacts
         public object OtherAddressCountry => throw Failed();
         public object OtherAddressPostOfficeBox => throw Failed();
         public object SelectedMailingAddress => throw Failed();
-        public object Anniversary => throw Failed();
         public object Spouse => throw Failed();
         public object Hobby => throw Failed();
         public object Language => throw Failed();

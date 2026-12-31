@@ -129,6 +129,17 @@ the agent has every value and does that better.
   fails ends the run, and `notAttempted` says which came after it.
 - **`mark` is the moment of a contact's last change.** A write gives it back, and is refused when the
   contact has another by then.
+- **A move or a delete that Outlook answers with an error** is settled as a mail's is
+  ([Moving and archiving mail](#moving-and-archiving-mail)): a contact that still stands in its folder is
+  `unchanged`, and the same call can be sent again. Between two mailboxes Outlook copies and then deletes, so
+  there the target folder is counted too. One that holds more than before means that the contact can be in
+  both (`InBothMailboxes`): the answer is `unknown` and names both places, and OutlookAI deletes neither.
+  No test had Outlook end a move that way: refused by a program, or with its target folder deleted on the way,
+  it left the contact where it was.
+- **A birthday stands in the calendar of the mailbox its contact is in.** Outlook makes an appointment of a
+  birthday and of an anniversary and leaves it behind when the contact goes to another mailbox, so
+  `ContactWork.KeepDays` has it made anew there and deletes the old one. A delete leaves it, as Outlook does,
+  and the tool's text says so; only the undo of a contact that the run itself made takes it away as well.
 - **A run can be undone for 90 days** (question 271). Its copies and its journal stand in
   `%LOCALAPPDATA%\OutlookAI\contacts\<run>` (`ContactCopies`, `ContactJournal`), and an uninstall takes them
   all away. An undo is a run too. A line in the journal before a write, without one after it, means that
@@ -842,16 +853,18 @@ them. So that folder is read mail by mail from both sides (`MailService.FindMiss
 many are remembered by address (`SearchCheck/FolderLooks`, 50,000 at most) and subtracted from every later
 count.
 
-**Such a look is no snapshot**, because mail comes and goes while it is made. The index's list is read before
-and after Outlook's, and Outlook's once more when a mail is missing. Left over is only what both lists of the
-index hold; missing is only what neither holds and Outlook still has at the end. How long a mail is missing
-counts for that very mail (`FolderLook.MissingSince`), because the same two numbers can be about another one an
-hour later.
+**Such a look is no snapshot**, because mail comes and goes while it is made. The index's list is read first,
+then Outlook's. What the two leave open is asked of the index once more, by the times those mails came in
+(`MissingMails.Around`), and Outlook's list is read once more when a mail is missing. Left over is only what the
+index held both times; missing is only what it held neither time and Outlook still has at the end. How long a
+mail is missing counts for that very mail (`FolderLook.MissingSince`), because the same two numbers can be about
+another one an hour later.
 
 **A large folder is looked at beside the search** (`SearchCheck/FolderLooker`). One search looks at 10,000 mails
-at most, all its folders together (`MostMailsLookedAt`, 0.75 ms a mail). A look beside it goes in steps of about
-a second, and no step begins while a call of this server is at work. It begins only after the difference stood
-for 40 seconds: when a mail is deleted or moved, the index follows in 8 to 17 seconds by itself.
+at most, all its folders together (`MostMailsLookedAt`). 88,037 mails took 9 to 38 seconds on the indexed guest,
+0.1 to 0.4 ms a mail. A look beside it goes in steps of about a second, and no step begins while a call of this
+server is at work. It begins only after the difference stood for 40 seconds: when a mail is deleted or moved, the
+index follows in 8 to 17 seconds by itself.
 
 **A mail that Windows Search passed over is read again before it is called unreadable**
 (`SearchCheck/MailsReadAgain`). When a process with which Windows Search reads mail crashes or hangs, it leaves
@@ -1617,6 +1630,15 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
       mail. So a contact is deleted with `Delete()`, which returns nothing, and `ContactWork.Delete` finds it
       by what Deleted Items holds more afterwards.
     - Its birthday stays in the calendar after a delete, and goes to Deleted Items when `Birthday` is emptied.
+    - Its birthday also stays in the calendar of the mailbox it is moved out of, and the contact keeps the ID
+      of that appointment (measured 2026-12-31 with two data files). When the birthday was set after the
+      contact's first save, Outlook itself loses track of it there: emptying `Birthday` then leaves the
+      appointment, and each further move to another mailbox makes one more in the calendar of the mailbox the
+      contact leaves. So an appointment left behind is deleted by its ID. Outlook's own copy of a contact has
+      the same ID, so a copy that goes to another mailbox takes along the one birthday that both had. With
+      Exchange none of this is measured: no test contact there has a birthday.
+    - A group keeps a name and an address of each member and not the contact, so it goes to another mailbox
+      whole, and nothing that is done to the contact reaches it.
     - A `.msg` gives the whole contact back only through `CreateItemFromTemplate(file, folder)` and `Save()`.
       An item from `OpenSharedItem` refuses `Save` and `Move`.
     - `RTFBody` can be read late-bound and not set, not even to the bytes just read. `Com/FormattedNotes.cs`
@@ -1822,8 +1844,9 @@ of them, in this order:
   because `System.Data.OleDb` fails on a `GROUP ON` answer (the comment on `AdodbIndexClient`).
 - The index files a shared mailbox's folders flat (fact 3). Those of one name are added up and compared as one.
 - Outlook's side is one table per mailbox, read by a MAPI session of the COM host's own (`MailboxTables`,
-  `MapiQuestions`). A mailbox that gives none, or that the profile lists twice, is asked folder by folder
-  (`CountFolders`).
+  `MapiQuestions`). A mailbox that gives none is asked folder by folder (`CountFolders`). So is one the profile
+  lists twice, unless its ID opened the copy on this PC: only that one has the ID of a data file
+  (`PR_OST_OSTID`).
 - Left out are folders for contacts, appointments, tasks, notes and journal entries, the Outbox and "Sync
   Issues". The folder "Not searchable" is set aside: `message` says how many mails there the index lacks.
 - The server's list of mailboxes is up to five minutes old. The check asks Outlook how many there are and

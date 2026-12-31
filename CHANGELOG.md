@@ -154,10 +154,15 @@ published under the MIT License and stay under it.
   order given, and stops at the first entry that is not done. Everything is checked before anything is
   written. A contact that changed since it was read is not written over, one in somebody else's mailbox
   is written only when the call names that mailbox, and a value Outlook stored in another form than asked
-  is told. A deleted contact goes to Deleted Items. Before a contact is touched it is copied whole to
+  is told. A deleted contact goes to Deleted Items. A contact that goes to another mailbox takes its
+  birthday and its anniversary along from the one calendar to the other, where Outlook itself leaves them
+  behind and can double them when the contact comes back. When Outlook refuses a move or a delete, the answer
+  says that the contact is still where it was, or that a copy of it can be in both mailboxes, and nothing
+  is deleted to settle that. Before a contact is touched it is copied whole to
   `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days, or until OutlookAI is
   uninstalled. `undo_contact_changes` puts one call back from them, also after Deleted Items was emptied,
-  leaves a contact that was changed since as it is, and can itself be undone. Notes are read and set as
+  leaves a contact that was changed since as it is, and can itself be undone. The birthday of a contact
+  that the call made leaves the calendar with it. Notes are read and set as
   plain text: `read_contacts` says when they have formatting, and an undo brings the formatting back.
   Finding doubles and merging them is for the assistant: the tools give it every value, and
   `change_contacts` tells it to ask you before it changes what it picked by itself. `create_folder` makes
@@ -578,6 +583,18 @@ published under the MIT License and stay under it.
   period on 2026-11-17 and the box on 2026-12-29: what is written while Outlook runs is what it goes
   by from its next start on, and what its own Account Settings show (Q145 (a)).
 
+- ✨ **Outlook settings that an earlier OutlookAI locked unlock by themselves when Outlook starts.**
+  Versions 3.0.0.319 to 3.1.0.325 could lock how much mail Outlook keeps on your PC, and whether
+  shared folders and mailboxes are kept there. Outlook greys its own setting out, and OutlookAI
+  Settings shows such a row as "Set by an earlier OutlookAI". OutlookAI now takes the lock away once
+  Outlook has started, without a question and without administrator rights, and asks for a restart of
+  Outlook as it does after any change. No mail leaves your PC: every Exchange account, in every
+  Outlook profile, is first set to keep its mail and shared folders, and when one cannot be set,
+  nothing is unlocked. Nor is it when your own Outlook setting would then drop other people's folders
+  and OutlookAI may not look after it, or when Windows lets only an administrator unlock it. OutlookAI
+  Settings then says below the rows why they are still locked and what helps, and the next start of
+  Outlook tries again. What your organization sets is never touched (Q151 (a), question 293 (b)).
+
 - ✨ **OutlookAI Settings shows Outlook's Cached Mode settings and who sets them, and can change them.**
   There are four: how much mail Outlook keeps offline in accounts you add later, caching shared
   folders and other people's mail in new profiles, and keeping shared mailboxes fully cached. Each
@@ -690,6 +707,15 @@ published under the MIT License and stay under it.
   Beside the version stands what an AI chat needs that is open during an update; in the sidebar it
   shows when you point at the version.
 
+- ✅ **Live tests move contacts between two mailboxes, as an AI app does.**
+  On the two offline test machines a test may also make contacts in the second made-up mailbox (question
+  291). There a contact with every field, a picture, a birthday and an anniversary goes to the other
+  mailbox and back with nothing lost, a group keeps its members whatever happens to the contacts it was
+  made from, and a move that a program or a deleted folder refuses leaves the contact in one place. That
+  showed what Outlook does with a birthday: it stays in the calendar of the first mailbox, and one that was
+  filled in after the contact was first saved is added to a calendar once more at each further move. Both
+  days go along now, and none stays behind.
+
 - ✅ **A live test reads the text of a report that a mail was not delivered.**
   A report from an Exchange server is an item of its own kind in Outlook, and Outlook is said to
   garble the text of one. So the test sends two such reports to the test mailbox, one with plain
@@ -718,6 +744,20 @@ published under the MIT License and stay under it.
   test machine on 2026-12-29, Outlook puts it on every file it saves for a program, from a mail of an
   outside address, one the mailbox sent itself and a draft, and on a mail attached to another. The
   tool keeps it, so nothing had to change.
+
+- ✅ **A live test starts Outlook on settings an earlier OutlookAI locked, and counts the mail after it.**
+  On the Exchange test machine, with the tested commit's add-in installed. An earlier OutlookAI's
+  policy stands, and the test account's own settings say three days of mail and no shared folders, so
+  taking the policy away alone would lose the older mail there. The test turns the add-in on and
+  starts Outlook: the policy has to go, with every account of both Outlook profiles set to all mail
+  and shared folders before that. After one more restart Outlook's own Account Settings have to show
+  the same, and five minutes later no folder may hold fewer mails. It passed on 2026-12-31.
+  `Invoke-LiveTierOnGuest.ps1 -EarlierPolicy` prepares it. The real mailbox there is not touched: its
+  Outlook profile is taken away for the run, and what is used is one with the test account alone and a
+  copy of that. No mailbox is written to, so the older mail is the little that the test account holds:
+  two mails, and both stayed. The run refuses to go on when AutoArchive or emptying Deleted Items on
+  exit is on, and it starts from a named checkpoint and goes back to it.
+  `T2/LiveEarlierPolicyRemovalTests`, `Docs/live-tier-on-the-vm.md` section 4.24.
 
 - ✅ **Every live test that changes mail in Outlook itself first asks whether it may write there.**
   The live tests write in the test mailbox alone, and one check in code refuses every other mailbox.
@@ -2115,7 +2155,11 @@ published under the MIT License and stay under it.
   for inside the call, and so does `fix_search`: up to 40 seconds for a change that Windows Search
   has not taken in yet, and up to 130 for a mail it passed over. A folder of more than 10,000 mails
   whose numbers do not tell whether one is missing is compared mail by mail, and the search waits
-  until that is done. Other calls can use Outlook meanwhile. What takes Windows Search longer, such
+  until that is done: 9 to 38 seconds for 88,037 mails on a test machine. The index's list of the
+  folder is read once for that, and the index is asked again only about the mails that are still
+  open. While the list was read twice, the middle one of eight looks took 19 seconds. Now the middle
+  one of nine takes 13.
+  Other calls can use Outlook meanwhile. What takes Windows Search longer, such
   as a mailbox it is still taking in, is refused, with how many mails are still to come. Windows
   Search passes over a mail when its own reader crashes or hangs on it. Asked for such mails once
   more it read all 22, 21 of them within 4 seconds and one after 64, so a search asks for them
@@ -2170,9 +2214,13 @@ published under the MIT License and stay under it.
   ten seconds, and a mail that came in between two searches could be missing. A search over
   everything needs the number of mails in every folder, and gets those of all mailboxes in one
   question. That took 18 to 31 ms for two mailboxes with 77 folders on a test machine, and 0.7
-  seconds folder by folder; with every processor at work it was 0.2 seconds against 3.9. One with
-  `folder_id` or `store_id` counts those folders alone. Unless you name a folder, new mail is read
-  from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so after a rule
+  seconds folder by folder; with every processor at work it was 0.2 seconds against 3.9. A mailbox
+  that Outlook lists twice, as an account and as a shared mailbox, is in that question too, when
+  Outlook opened its copy on this PC. With one of those two mailboxes listed twice a check took 35
+  to 40 ms where it took 169 to 200, and with every processor at work 0.4 to 0.6 seconds where it
+  took 1.5 to 2.5. A search with `folder_id` or `store_id` counts those folders alone. Unless you
+  name a folder, new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and
+  the Outbox, so after a rule
   files mail elsewhere a search can take some 20 seconds, the time Windows Search needs for it. The
   fields that said an answer was incomplete are gone, because no such answer is given any more:
   `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`,
@@ -2485,9 +2533,9 @@ published under the MIT License and stay under it.
   your own Outlook settings live, and only reads the two policy keys, Microsoft 365 Cloud Policy's
   and Group Policy's, to show and leave alone a value your organization sets. Cloud Policy comes
   first, as it does in Outlook; it used to be ignored. Values an earlier OutlookAI wrote as policy
-  stay where they are, shown as "Set by an earlier OutlookAI". The health report's policyConflicts
-  names every tuning value a policy sets, found by reading both keys, where it used to name only a
-  value OutlookAI had applied and then seen changed.
+  are shown as "Set by an earlier OutlookAI", and go by themselves when Outlook starts. The
+  health report's policyConflicts names every tuning value a policy sets, found by reading both
+  keys, where it used to name only a value OutlookAI had applied and then seen changed.
 
 - 🔧 **Drafts use the signature defaults of the profile Outlook is running, and every profile is listed.**
   OutlookAI read only the profile recorded as Outlook's default, and when none was recorded it merged
@@ -3922,6 +3970,17 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A draft that Claude opens while you work in another program has its AI pane.**
+  Outlook shows a new mail in the window of the last one. When that last mail closed while another
+  program was in front, as when Claude throws a draft away and writes another, the next one had no pane,
+  also not once you came to it: only the ribbon's "AI Assistant" button brought it. The pane came with
+  Outlook's word that a window had become the active one, and Outlook never says that of such a window.
+  Now OutlookAI also looks at a new mail's window itself, twice a second, until it is on the screen. A
+  window that stays hidden, in which the mail server writes a mail you do not see, gets no pane, and a
+  pane that could not be made is tried again. Measured on Office LTSC 2024 and LTSC 2021 on 2026-12-31:
+  the add-in as it was left the second of two such drafts without a pane for two minutes, and now it is
+  there within half a second. v3.1.0.325 has the same fault, read in its code.
+
 - 🐛 **The mouse wheel scrolls the AI pane also while the pointer is over the instruction box.**
   In a low window the pane is taller than the room it has, and the wheel brings its lower buttons into
   view. Over the buttons and over the pane's edge it did. Over the box nothing moved: Windows gives the
@@ -4085,9 +4144,9 @@ published under the MIT License and stay under it.
   when you turn the add-in on under Outlook's COM add-ins. The add-in then listened only to the main
   window in front. A mail window that was open got no pane by itself, one opened with the ribbon's
   button was not cleaned up when that window closed, and a reply in a second main window got none.
-  Now every window that is open is treated as one that opens later: the pane comes the next time you
-  go to the window. Found by reading the code; v3.1.0.325 has the same fault for an add-in that is
-  turned on.
+  Now every window that is open is treated as one that opens later, and a mail you are writing has its
+  pane at once. Found by reading the code; v3.1.0.325 has the same fault for an add-in that is turned
+  on.
 
 - 🐛 **A click on the AI pane counts when you come from another program.**
   With another program in front, a click on a button of the pane only brought the mail's window to
@@ -5367,6 +5426,15 @@ published under the MIT License and stay under it.
   the same fault; it has no time limit at all since Q257 (2026-12-21). These ages are measured now
   with a clock that only moves forward. How long ago Outlook started is still read from Windows'
   clock.
+
+- ✅ **A live test no longer takes a mail that is just being sent for a wrong number of mails.**
+  While mails come and go it holds the number of mails per folder that a search goes by against
+  Outlook's own, asked right before and right after. A sent mail stood in the Outbox for 25 to 170 ms
+  on a test machine, and one round of the test takes 140 to 400. So Outlook could say 0 both times and
+  the mailbox, rightly, 1 in between, and the test failed. For seven mails that was measured closely:
+  the mailbox's number changed with Outlook's every time. While mail is sent only fewer mails in the
+  Outbox than Outlook says count as wrong. A search never compares the Outbox. Every other folder is
+  held to Outlook's exact number, as before.
 
 - ✅ **Windows no longer restarts the Exchange test machine in the middle of a test run.**
   It is the one test machine with internet. On 2026-12-30 Windows installed its monthly update there under a whole

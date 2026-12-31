@@ -38,6 +38,9 @@ internal sealed class SearchWorld
     private static readonly Regex Addresses = new("System\\.ItemUrl='([^']*)'", RegexOptions.CultureInvariant);
     private static readonly Regex Limits = new("System\\.Message\\.DateReceived (>=|<) '([^']*)'", RegexOptions.CultureInvariant);
 
+    /// <summary>Two limits in brackets of their own: one of the times a part of a folder is asked for by.</summary>
+    private static readonly Regex SomeTimes = new(@"\(System\.Message\.DateReceived >= '[^']*' AND System\.Message\.DateReceived < '[^']*'\)", RegexOptions.CultureInvariant);
+
     private readonly List<Mailbox> _mailboxes = new();
     private readonly List<Mailbox> _onlyInTheIndex = new();
     private readonly List<Mailbox> _imap = new();
@@ -286,6 +289,9 @@ internal sealed class SearchWorld
 
     /// <summary>How often tables were asked for, of however many mailboxes together.</summary>
     internal int TablesAsked { get; private set; }
+
+    /// <summary>The mailboxes a table was asked for, and whether only the copy on this PC was to be read.</summary>
+    internal List<(string Mailbox, bool OnlyTheCopyHere)> AskedForItsTable { get; } = new();
 
     /// <summary>How often the servers were asked.</summary>
     internal int ServersAsked { get; private set; }
@@ -652,7 +658,8 @@ internal sealed class SearchWorld
         TablesAsked++;
         return mailboxes.Select(asked =>
         {
-            Mailbox mailbox = _mailboxes.Single(m => m.StoreEntryId == asked.StoreEntryId);
+            Mailbox mailbox = _mailboxes.Single(m => m.StoreEntryId == asked.StoreEntryId && (!asked.OnlyTheCopyHere || m.Detail.IsCachedExchange == true));
+            AskedForItsTable.Add((mailbox.Name, asked.OnlyTheCopyHere));
             Xunit.Assert.Equal(TestFolders.RootEntryId(mailbox.Key), asked.TopFolderEntryId);
             return GivesNoTable(mailbox) ? null : Count(asked.StoreEntryId, null, below: true, untilMail: false);
         }).ToList();
@@ -1028,13 +1035,19 @@ internal sealed class SearchWorld
 
         private IEnumerable<(Folder Folder, Mail Mail)> Held(string? scope, string sql)
         {
-            List<(string Sign, DateTime Moment)> limits = Limits.Matches(sql)
+            static List<(string Sign, DateTime Moment)> LimitsIn(string sql) => Limits.Matches(sql)
                 .Select(m => (m.Groups[1].Value, DateTime.Parse(
                     m.Groups[2].Value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal)))
                 .ToList();
+            List<List<(string Sign, DateTime Moment)>> periods = SomeTimes.Matches(sql).Select(m => LimitsIn(m.Value)).ToList();
+            List<(string Sign, DateTime Moment)> limits = LimitsIn(SomeTimes.Replace(sql, string.Empty));
+            bool undated = sql.Contains("System.Message.DateReceived IS NULL", StringComparison.Ordinal);
             return Folders(scope, sql)
                 .SelectMany(f => f.InIndex.Select(m => (f, m)))
-                .Where(e => limits.All(l => l.Sign == "<" ? !(e.m.CameInUtc >= l.Moment) : e.m.CameInUtc >= l.Moment));
+                .Where(e => limits.All(l => l.Sign == "<" ? !(e.m.CameInUtc >= l.Moment) : e.m.CameInUtc >= l.Moment))
+                .Where(e => limits.Count > 0 || (periods.Count == 0 && !undated) || (e.m.CameInUtc == null
+                    ? undated
+                    : periods.Any(p => e.m.CameInUtc >= p[0].Moment && e.m.CameInUtc < p[1].Moment)));
         }
 
         private static string PathOf(Folder folder) => "/" + folder.Mailbox.IndexName + "/" + folder.IndexPath;

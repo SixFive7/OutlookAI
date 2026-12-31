@@ -53,6 +53,15 @@ namespace OutlookAI.Core.Com
         /// <summary>A call failed before the one that writes. The detail is its failure.</summary>
         public const string NotWritten = "NotWritten";
 
+        /// <summary>Outlook answered its move or delete with a failure, and it is still where it was.</summary>
+        public const string NotMoved = ComErrorTokens.NotMoved;
+
+        /// <summary>
+        /// The same for a move to another mailbox, where Outlook copies and then deletes: the contact is still where it was, and
+        /// the other folder holds more than before, so a copy of it is there too.
+        /// </summary>
+        public const string InBothMailboxes = "InBothMailboxes";
+
         /// <summary>The copy of a contact could not be made whole. The detail is what failed; files may be left.</summary>
         public const string CopyFailed = "CopyFailed";
 

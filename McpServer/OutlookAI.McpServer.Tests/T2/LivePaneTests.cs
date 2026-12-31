@@ -130,7 +130,7 @@ public sealed partial class LivePaneTests
 
     /// <summary>
     /// A mail window that was open before the add-in started - Outlook opened while setup was at work, or a person switched
-    /// the add-in on later - gets its pane when a person comes back to it, as one opened later does.
+    /// the add-in on later - gets its pane by itself, as one opened later does.
     /// </summary>
     [Fact]
     [Trait("Requires", "AddInRegistry")]
@@ -835,14 +835,7 @@ public sealed partial class LivePaneTests
             }
 
             _ = WaitFor<bool?>("the add-in to answer again", () => WithAddIn(addIn => (object?)addIn.Object != null) ? true : null, up => up == true);
-            Assert.Equal(IntPtr.Zero, Pane());
-            using Q149ForegroundHolder other = new();
-            _ = WaitForWindow("the pane, once a person comes back to the window", () =>
-            {
-                _ = other.TakeForeground();
-                _ = Q149ForegroundHolder.BringForward(window);
-                return Pane();
-            });
+            _ = WaitForWindow("the pane, with nobody coming back to the window", Pane);
             Assert.True(ToggleReadsPressed(draft.EntryId), "the AI Assistant toggle must read pressed while that pane shows");
         }
         finally

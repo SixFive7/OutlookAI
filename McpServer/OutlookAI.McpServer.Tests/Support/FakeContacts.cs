@@ -37,6 +37,9 @@ internal sealed class FakeContacts
     /// <summary>The fields each change was given, in order.</summary>
     internal List<IReadOnlyDictionary<string, string>> Given { get; } = new();
 
+    /// <summary>The names of the contacts whose birthday was deleted with them.</summary>
+    internal List<string> DeletedWithDays { get; } = new();
+
     /// <summary>What goes wrong at the given call of a member, from 1.</summary>
     internal Func<string, int, Fault?>? Fails { get; set; }
 
@@ -151,6 +154,11 @@ internal sealed class FakeContacts
                 return Write(member, args, contact =>
                 {
                     string? refused = Move(contact, (string?)args[3]);
+                    if ((bool)args[6]!)
+                    {
+                        DeletedWithDays.Add(contact.Values["FullName"]);
+                    }
+
                     ProxyArgs.SetOut(member, args, "savedEntryId", refused == null ? contact.EntryId : null);
                     return refused;
                 });

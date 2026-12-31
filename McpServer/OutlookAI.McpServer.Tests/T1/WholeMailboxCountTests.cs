@@ -53,22 +53,40 @@ public sealed class WholeMailboxCountTests
         Assert.Equal((1, "alice@example.com"), (world.TablesAsked, string.Join(", ", world.Counted)));
     }
 
-    /// <summary>A table is opened by the mailbox's id alone, which the two entries of a mailbox that is listed twice share.</summary>
-    [Fact]
-    public void AMailboxOutlookListsTwice_IsAskedOfOutlook_WhichKnowsItsEntry()
+    /// <summary>
+    /// A table is opened by the mailbox's id alone, which the two entries of a mailbox that is listed twice share. So its table counts
+    /// only when it was read from the copy on this PC, and Outlook, which knows the entry, is asked when it was not.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AMailboxOutlookListsTwice_IsCountedFromTheCopyOnThisPc(bool oneFolder, bool opensAnother)
     {
         SearchWorld world = SearchAnswerOrRefusalTests.ListedTwice(out Mailbox own, out _);
-        world.PutIndexed(own.Holding(world, "Inbox", 3), "invoice one", Noon.AddDays(-2));
-        List<string> asked = new();
-        world.GivesNoTable = m =>
-        {
-            asked.Add(m.Name);
-            return false;
-        };
+        Folder inbox = own.Holding(world, "Inbox", 3);
+        world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
+        string name = own.Name;
+        world.GivesNoTable = m => opensAnother && m.Name == name;
         using MailService service = world.Service();
 
-        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(Request())));
-        Assert.Equal(new[] { "alice@example.com" }, asked);
+        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(oneFolder ? Request(folderId: inbox.Id) : Request())));
+        Assert.Equal(oneFolder ? new[] { (name, true) } : new[] { ("alice@example.com", false), (name, true) }, world.AskedForItsTable);
+        Assert.Single(world.Counted, name);
+    }
+
+    [Fact]
+    public void AMailboxOutlookListsTwice_AndKeepsNoCopyOf_IsAskedForNoTable()
+    {
+        ComStoreDetail[] twice = { new("Info", "AA80", 1, false), new("info@example.com", "AA80", 4, false) };
+        SearchWorld world = new();
+        Mailbox[] entries = twice.Select(d => world.Add(new Mailbox(d, null, d.DisplayName, null))).ToArray();
+        entries[1].Holding(world, "Inbox", 4);
+        using MailService service = world.Service();
+
+        Assert.Equal(4, service.CountMails(TestFolders.WithRoots(twice)[1]));
+        Assert.Equal(0, world.TablesAsked);
     }
 
     [Fact]

@@ -188,6 +188,11 @@ namespace OutlookAI
             try { OutlookTuningService.ReconcileOnStartup(); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Tuning reconcile: " + ex.Message); }
 
+            // What an earlier OutlookAI locked by policy unlocks by itself (question 293 (b), 2026-12-31). Off the UI thread, because
+            // it reads every account of every profile first; registry alone, like the reconcile above, and after it, because a
+            // reconcile at the start takes away the sign that Outlook has to restart.
+            System.Threading.Tasks.Task.Run(() => OutlookTuningService.UnlockEarlierPolicy());
+
             // Keep the mail server registered in the AI apps on this PC as OutlookAI Settings say, at
             // every Outlook start - the maintainer's "re-done if need be on every install, update and
             // launch" (Q250, Q252, 2026-12-15). Off the UI thread, unlike the tuning reconcile above:
@@ -409,22 +414,26 @@ namespace OutlookAI
             try
             {
                 var events = (Outlook.InspectorEvents_10_Event)inspector;
-                bool handled = false;
+                var watch = new System.Windows.Forms.Timer { Interval = PaneForNewWindow.LookEveryMs };
+                var opened = new PaneForNewWindow(() => IsOnTheScreen(inspector), () => ShowTaskPaneForInspector(inspector) != null);
 
                 Outlook.InspectorEvents_10_ActivateEventHandler activateHandler = null;
                 Outlook.InspectorEvents_10_CloseEventHandler closeHandler = null;
 
                 activateHandler = () =>
                 {
-                    if (handled) return;
-                    handled = true;
-                    events.Activate -= activateHandler;
-                    ShowTaskPaneForInspector(inspector);
+                    opened.Activated();
+                    StopWhenDone();
+                };
+                watch.Tick += (sender, e) =>
+                {
+                    opened.Look();
+                    StopWhenDone();
                 };
                 closeHandler = () =>
                 {
-                    handled = true;
-                    events.Activate -= activateHandler;
+                    opened.Closed();
+                    StopWhenDone();
                     events.Close -= closeHandler;
 
                     // The pane (if present) owns the inspector RCW and releases it on dispose;
@@ -435,15 +444,31 @@ namespace OutlookAI
 
                 events.Activate += activateHandler;
                 events.Close += closeHandler;
+                watch.Start();
+
+                void StopWhenDone()
+                {
+                    if (!opened.IsDone)
+                        return;
+                    events.Activate -= activateHandler;
+                    watch.Dispose();
+                }
             }
             catch
             {
-                if (!ShowTaskPaneForInspector(inspector))
+                if (ShowTaskPaneForInspector(inspector) != true)
                     ReleaseCom(inspector);
             }
         }
 
-        private bool ShowTaskPaneForInspector(Outlook.Inspector inspector)
+        private static bool IsOnTheScreen(Outlook.Inspector inspector)
+        {
+            IntPtr window = NativeWindows.WindowOf(inspector);
+            return window != IntPtr.Zero && NativeWindows.IsWindowVisible(window);
+        }
+
+        /// <summary>Gives the window its pane. True when it has one, false when its mail needs none, null when that failed.</summary>
+        private bool? ShowTaskPaneForInspector(Outlook.Inspector inspector)
         {
             Outlook.MailItem mailItem = null;
             try
@@ -474,7 +499,7 @@ namespace OutlookAI
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("ShowTaskPaneForInspector error: " + ex.Message);
-                return false;
+                return null;
             }
             finally
             {

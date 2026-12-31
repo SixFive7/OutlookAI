@@ -32,12 +32,12 @@ namespace OutlookAI.Core.SearchCheck
 
     /// <summary>
     /// Looks beside the searches at the folders a search needs mail by mail and that are too large to look at while somebody waits:
-    /// 88,037 mails took 67 seconds (measured 2026-12-28). One folder at a time, on a thread of its own below normal priority, and in
+    /// 88,037 mails took 9 to 38 seconds (measured 2026-12-31). One folder at a time, on a thread of its own below normal priority, and in
     /// steps: while a caller of this server waits for an answer no step begins, so that it waits for one step at most.
     /// </summary>
     internal sealed class FolderLooker : IDisposable
     {
-        /// <summary>The mails one second of looking covers. It was 1,300 when it was measured.</summary>
+        /// <summary>The mails one second of looking covers at the least. It was 2,300 to 10,000 when it was measured.</summary>
         internal const int MailsASecond = 1_000;
 
         /// <summary>The shortest and the longest time a look is said to take, and so the longest a search waits before it looks whether it goes on.</summary>

@@ -41,6 +41,29 @@ public sealed class LiveFolderTableTests
     public void TheTableOfADataFile_SaysWhatOutlookSays_FolderByFolder()
         => Compare(s => s.ExchangeStoreType == StoreTypes.NotExchange);
 
+    /// <summary>
+    /// A mailbox the profile lists twice opens by one id for both of its entries. What was opened says whether it is the copy on this PC, so that a
+    /// table counts only then: as the profile has it, it is, and on its server it is not.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "CachedExchange")]
+    [Trait("Writes", "Nothing")]
+    public void WhatWasOpened_SaysWhetherItIsTheCopyOnThisPc() => LiveHelperProcess.Run(_output, outlook =>
+    {
+        ComStoreDetail[] all = outlook.Run(s => s.GetStoreDetails()).ToArray();
+        ComStoreDetail[] kept = all.Where((s, i) => s.IsCachedExchange == true && !StoreTwins.IsOtherEntry(all, i)).ToArray();
+        Assert.NotEmpty(kept);
+        string profile = outlook.Run(s => s.GetProfileName());
+        foreach (ComStoreDetail store in kept)
+        {
+            string Opened(bool onTheServer) => MapiQuestions.Ask(
+                profile, new[] { new ComMailboxToCount(store.StoreId, store.RootFolderEntryId, onlyTheCopyHere: true) }, onTheServer, MapiQuestions.TimeLimitMs,
+                (_, _, _) => "read", because => because)[0];
+            _output.WriteLine($"one with {all.Count(s => string.Equals(s.StoreId, store.StoreId, StringComparison.OrdinalIgnoreCase))} entries in the profile");
+            Assert.Equal(("read", "its id opened no copy on this PC"), (Opened(onTheServer: false), Opened(onTheServer: true)));
+        }
+    });
+
     private void Compare(Func<ComStoreDetail, bool> which) => LiveHelperProcess.Run(_output, outlook =>
     {
         ComStoreDetail[] stores = outlook.Run(s => s.GetStoreDetails()).Where(s => s.OpenFailure == null && which(s)).ToArray();
@@ -157,9 +180,11 @@ internal static class FolderTableComparison
 {
     /// <summary>
     /// Each folder of which Outlook said the same before and after, and the table something else, or that is on one side alone. The folder's
-    /// path stands in it only with <paramref name="mayBeNamed"/>.
+    /// path stands in it only with <paramref name="mayBeNamed"/>. While <paramref name="mailIsSent"/> the Outbox can hold more
+    /// (<see cref="MailWentThrough"/>).
     /// </summary>
-    internal static IReadOnlyList<string> Differences(ComFolderCounts before, ComFolderCounts table, ComFolderCounts after, bool mayBeNamed)
+    internal static IReadOnlyList<string> Differences(
+        ComFolderCounts before, ComFolderCounts table, ComFolderCounts after, bool mayBeNamed, bool mailIsSent = false)
     {
         Assert.True(before.AllRead && after.AllRead && table.AllRead);
         Dictionary<string, ComFolderCount> first = ById(before);
@@ -174,7 +199,8 @@ internal static class FolderTableComparison
             {
                 found.Add($"{name} with {folder.Items} items is not in the table (for mail: {folder.IsMailFolder})");
             }
-            else if (Of(row) != Of(folder))
+            else if (Of(row) != Of(folder)
+                && !(mailIsSent && MailWentThrough(folder.IsOutbox, row.Items, folder.Items) && Of(row) == Of(folder) with { Items = row.Items }))
             {
                 found.Add(
                     $"{name}: {folder.Items} items in Outlook and {row.Items} in the table; the same path: {row.Path == folder.Path}, name: {row.Name == folder.Name}; "
@@ -186,6 +212,13 @@ internal static class FolderTableComparison
             .Select(f => $"{(mayBeNamed ? "'" + f.Value.Path + "'" : "a folder")} with {f.Value.Items} items is in the table alone (for mail: {f.Value.IsMailFolder})"));
         return found;
     }
+
+    /// <summary>
+    /// Whether a number is that of an Outbox that a mail went through between Outlook's two answers: it stays there for a fraction of a second, so
+    /// Outlook can say 0 both times and the mailbox, rightly, 1 in between. That is no harm to a search, which never compares the
+    /// Outbox and reads it whole when it is not empty. Fewer than Outlook said both times is wrong there too: a search would pass over a mail that waits.
+    /// </summary>
+    internal static bool MailWentThrough(bool isOutbox, long? items, long? outlook) => isOutbox && items > outlook;
 
     private static Dictionary<string, ComFolderCount> ById(ComFolderCounts counts)
         => counts.Folders.ToDictionary(f => f.EntryId!, StringComparer.OrdinalIgnoreCase);

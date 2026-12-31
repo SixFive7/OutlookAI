@@ -7,7 +7,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// Has Outlook refuse every move out of one folder for as long as this stands, by a cancel to the folder's own event
-/// <c>BeforeItemMove</c>, which is how an add-in keeps a mail where it is. It changes nothing itself.
+/// <c>BeforeItemMove</c>, which is how an add-in keeps a mail where it is. It changes nothing itself. A test can also have it
+/// do something just before each move, and let the move go on.
 /// </summary>
 internal sealed class MovesRefused : IDisposable
 {
@@ -17,7 +18,10 @@ internal sealed class MovesRefused : IDisposable
     private OutlookQuitSinkRegistration? _registration;
 
     /// <summary>Stands on the folder with this EntryID, in the store with this StoreID.</summary>
-    public MovesRefused(string folderEntryId, string storeId)
+    /// <param name="folderEntryId">The folder's EntryID.</param>
+    /// <param name="storeId">The StoreID of its store.</param>
+    /// <param name="refuses">Asked before each move, with the Outlook session of this object's own thread; null refuses every one.</param>
+    public MovesRefused(string folderEntryId, string storeId, Func<object, bool>? refuses = null)
     {
         try
         {
@@ -25,6 +29,7 @@ internal sealed class MovesRefused : IDisposable
             {
                 dynamic app = Hold(LiveOutlookTestMailer.CreateOutlookApplication());
                 dynamic session = Hold(app.GetNamespace("MAPI"));
+                _sink.Refuses = refuses == null ? () => true : () => refuses((object)session);
                 object folder = Hold(session.GetFolderFromID(folderEntryId, storeId));
                 Guid events = typeof(IOutlookFolderEventsSink).GUID;
                 ((IConnectionPointContainer)folder).FindConnectionPoint(ref events, out IConnectionPoint? point);
@@ -78,9 +83,14 @@ public sealed class MovesRefusedSink : IOutlookFolderEventsSink
 {
     internal int Refused;
 
+    internal Func<bool> Refuses { get; set; } = () => true;
+
     public void BeforeItemMove(object item, object? moveTo, ref bool cancel)
     {
-        cancel = true;
-        _ = Interlocked.Increment(ref Refused);
+        if (Refuses())
+        {
+            cancel = true;
+            _ = Interlocked.Increment(ref Refused);
+        }
     }
 }

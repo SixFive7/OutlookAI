@@ -629,7 +629,8 @@ the indexed guest and the two live tests on a guest installed this way.
 `HKCU\Software\Policies`: the add-in writes the Cached Mode values as the user's own settings
 (`HKCU\Software\Microsoft\Office\<major>\Outlook\Cached Mode`), reads Microsoft 365 Cloud Policy and
 Group Policy only to show a value an organization sets - or one an earlier OutlookAI wrote, told apart
-by `Tuning\Applied` (Q151 (a)) - and leaves such a value alone. So the reconcile above lists nothing in
+by `Tuning\Applied` (Q151 (a)) - and leaves such a value alone (since 2026-12-31 it takes an earlier
+OutlookAI's away again once Outlook has started, question 293 (b), section 4.24). So the reconcile above lists nothing in
 `Tuning\NeedsAdministrator`, and the walk is 11 values, not 13. An existing account's own offline period
 lives in its Outlook profile, which OutlookAI did not write then; since 2026-12-28 the settings dialog does
 (`McpServer/OutlookAI.Core/AddIn/ExistingAccounts.cs`). Run on a
@@ -5239,7 +5240,6 @@ the second time built by SDK 11, offline, from 10.0.404's packs - and rung 4 ran
 read `UTC` and `vmadmin`'s password `never` on every member.
 
 
-
 **The two Outlook guests: new frozen checkpoints with SDK 11.** By
 section 4.5's "Making a new frozen checkpoint", each under a lease, and as fast as it could be done,
 because every second between the restore and the next checkpoint moves the frozen instant and the
@@ -5450,7 +5450,6 @@ and `\Processor(_Total)\% Processor Time` alike):
 | --- | --- | --- |
 | A build run waits for the load, holding nothing | `20261118-033327-156063d5f0c0`, `Invoke-TestsOnBuildVm.ps1` at `156063d` | Its first look took 30 s; at 03:34:00 it printed `queued: the host's processors were 99 % busy over the last 30 s, not under the 70 % limit`, and once a minute after that `still waiting, since 03:34:00 (n min)`. No lease, no owner file and no `runs.log` line named it; `Set-TestbedPause.ps1` listed it with what it waited for and since when. Stopped at 03:42 to make room for the run on the final commit: it left only `Source.zip` and `request.json`, and the next status dropped its waiting record as the record of a process that had ended. |
 | The pause switch holds back a waiting build run and a live run before its build | the run above, and `20261118-033611-indexed-156063d5f0c0`, `Invoke-LiveTierOnGuest.ps1 -Kind Indexed` at `156063d` | `Set-TestbedPause.ps1 -On -Reason 'stream Q proof'` at 03:35:57: the build run's next line read `still waiting, since 03:34:00 (2 min): the testbed is paused, since 2026-11-18 03:35 ('stream Q proof')`; the live run, started at 03:36:12, printed `waiting: the testbed is paused, ...` a second later and built nothing - its run directory held only `run.log` - and took no lease. `-Off` at 03:37: both went back to waiting for the load, 99 %. |
-
 
 **The proofs in the queue** - real runs of this branch once the polling cut of section 4.10 was in it,
 while other agents' runs, on runners without the gate, kept the three build VMs and two Outlook guests
@@ -5986,7 +5985,8 @@ a ribbon callback that fails again shows there.
 **OutlookAI's own add-in loads in every Outlook of these runs, and the crash does not need it.** Every Outlook
 guest's frozen checkpoint holds it installed and loading (`LoadBehavior` 3), and the first catch's dump has the .NET
 runtime it needs, `clr.dll`, in OUTLOOK.EXE, with 653 .NET exceptions thrown inside Outlook in the debugger's count.
-Inside Outlook the add-in hooks every new inspector and, when one is activated - every compose window the
+Inside Outlook the add-in hooks every new inspector and, when one is activated or, since 2026-12-31, found on the
+screen (section 4.25) - every compose window the
 typed-text tests display - adds its "AI Assistant" task pane to it, which Office's own UI code hosts; it removes the
 pane when the inspector closes. So `-HuntWithoutAddIn` (`-WithoutAddIn` since 2026-12-21, for any run on an Outlook guest;
 the old name still works) turns it off for a hunting run: `LoadBehavior` 0, written in
@@ -6569,7 +6569,6 @@ and takes the project folder from the testbed VMs that exist (`-ProjectPath` whe
 `Testbed/host/New-TestbedClone.ps1` puts a clone in a folder of its own beside its source's, and stages
 its export in the project folder's `_exports`. Neither asks the host for its default folders.
 `Testbed/testbed.json` names the Exchange VM's disk where it is now.
-
 
 ### 4.17 Where the windows of OutlookAI's drafts open - the Outlook guests, 2026-12-21 (stream N3)
 
@@ -7709,6 +7708,137 @@ seconds and makes one of the same name again. In `20261230-114141-exchange-846dc
 its old place under its old name when the test came to that, and in one of six more rounds it had left Deleted Items a
 second later. Likely Outlook put back what the server still had; it says nothing of it. The test deletes such a folder again
 before it makes a new one.
+
+### 4.24 The settings an earlier OutlookAI locked unlock when Outlook starts - `OutlookAI-Exchange` (question 293)
+
+**Why this section exists.** OutlookAI 3.0.0.319 to 3.1.0.325 wrote its Cached Mode settings as a policy, which holds every
+account at all mail whatever the account's own settings say. The add-in takes that policy away once Outlook has started
+(`McpServer/OutlookAI.Core/AddIn/EarlierPolicyRemoval.cs`), after it has given every account the policy's values as its own. If
+it left out an account whose own setting is shorter, Outlook would take that account's older mail off the PC, where OutlookAI
+searches it. So the whole way is run once in a real Outlook with the add-in on.
+
+**The run**, one call:
+
+```
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <commit> -EarlierPolicy -Checkpoint <the newest checkpoint>
+```
+
+**The real mailbox is not open in Outlook while anything is changed, and none of its settings are there to be changed.** The
+add-in sets every account of every profile, by itself, at an Outlook start. An Outlook that opened the real mailbox at all mail
+would fetch all of it, and with AutoArchive on it could move what it fetched off the server. So:
+
+1. The run starts from the named checkpoint and goes back to it on every path, and is refused without `-Checkpoint`. The
+   checkpoint was taken with the VM's own profile: nothing is changed before the runner has restarted Windows, nor after the
+   checkpoint is back.
+2. AutoArchive and "Empty Deleted Items folders when exiting Outlook" are read first, the user's own and both kinds of
+   policy (`guest\mail-takers-1.log`). Outlook keeps both for the user and not for a profile. One that is on, or that could
+   not be read, stops the run before anything is changed. They are read again before the policy is written.
+3. The tested commit's add-in is installed over the checkpoint's, as `-WithAddIn` does on the other guests. The profile
+   `OutlookAI-Policy` is made with the test account alone, by the sign-in of section 4.21, and is the only one any Outlook opens
+   from then on. The add-in is on for that sign-in, where it finds no policy, and then turned off.
+4. The VM's own profile, `Outlook`, is deleted from the registry until the checkpoint brings it back, and `OutlookAI-Policy` is
+   copied, so that the add-in still has two profiles to go through (`guest\earlier-policy.log`). The runner then writes the five
+   policy values and their records as the earlier OutlookAI did, with the right to change them for the user.
+5. The settings name the test account alone, with `machineProfile` `ExchangeGuest` (`New-LiveTestSettings.ps1
+   -TestAccountAlone`): every write in a mailbox is refused, and the count tripwire watches the test account itself.
+
+**The test.** It gives the account three days and no shared folders as its own settings in both profiles, restarts Outlook under
+the policy with the add-in still off, and writes down what Account Settings show there and what the folders hold. It turns the add-in on
+and restarts Outlook. No policy value may be left then, and at the first one that is gone both accounts already have to say all
+mail and shared folders. After one more restart, which clears the add-in's request for one, Account Settings have to show the
+same, and five minutes later no folder may hold fewer mails. Mail that goes, goes sooner:
+set to three days, the test account had lost all twelve older mails of `T2/LiveOlderMailTests` within a minute, the restart
+included (`20261229-124522-exchange-88d46e434615`). Nothing is put back at the end, because the checkpoint is. The next run has
+to name `-Checkpoint` in any case: a restored `.ost` is older than the server.
+
+**What it cannot show.** The test account holds little mail older than three days, and only that could leave the PC: the test
+writes how many it found, and fails when there is none. It does not make older mails itself. With the test account writable and
+alone in its profile the count tripwire has nothing it can fail on, and refuses the run (`20261231-013235-exchange-cfc0f10c09f4`,
+which had changed no mail by then). Making them in a run before it, as section 4.21 does, would leave tagged mails between two
+runs, which rule 4 of AGENTS.md's mailbox rules is against. Nobody shares a mailbox with the test account, so of shared folders
+only the setting is seen. What Account Settings show under a policy is written down and not required. Past Office's grace
+(section 4.4a) the runner takes only tests marked `Writes=Nothing`, and this one is not.
+
+**The runs.**
+
+| Run | Commit | Outcome |
+|---|---|---|
+| `20261230-034631-exchange-f977b6654e79` | `f977b665`, from `CP-11-OFFICE-REARMED-2` | passed, in 13 minutes, when a button in OutlookAI Settings took the policy away instead of the start. Under the policy Outlook's Account Settings showed All and shared folders On, though the account's own settings said three days and Off. After the button and a restart they showed All and On again, and five minutes later no folder held fewer mails. Two mails were older than three days |
+| `20261231-021300-exchange-ce59a5224591` | `ce59a522`, from `CP-12-WINDOWS-UPDATED` | passed, in 15 minutes. Locked and with the add-in off, Account Settings showed All and shared folders On, though the account's own settings said three days and Off. Outlook started with the add-in on: all five values were gone, at the first of them both profiles' accounts already said All and On, and a restart was asked for. After it the request was gone, Account Settings showed All and On, and five minutes later no folder held fewer mails. The account held 59 items, two of them older than three days, and both stayed |
+
+### 4.25 The pane of a draft that opens behind another program - the Outlook guests, 2026-12-31
+
+In `20261230-100802-indexed-50a9d0f345b7` a draft that Outlook showed had no AI pane for three minutes, in a fresh Outlook
+with the add-in connected. It was no slow machine. The add-in made the pane when Outlook raised the inspector's `Activate`
+event, and for some windows that event never comes. An add-in that wrote each event down (`b7ed9547bfcd`, not kept) showed
+when, on Office LTSC 2024:
+
+- Outlook shows the next mail in the window of the last one, with the same window handle.
+- When a mail's window closes while another program is in front, it stays the active window of Outlook's own thread. The
+  mail that opens there next, also behind that program, gets `NewInspector` and no `Activate`. `Inspector.Activate()` does
+  not raise it, and neither does a person who comes to the window: no pane within 20 s of either
+  (`20261230-113331-indexed-b7ed9547bfcd`, `20261230-113351-indexed-b7ed9547bfcd`).
+- A draft that comes to the front as it opens gets the event, so does the first one behind another program, and so does
+  the next mail once Outlook has been in front in between.
+
+So it takes a draft that closes while the person works in another program, because the AI throws it away or sends it, and
+a next one that opens while he still does. In the run that failed nobody was at the machine, and the desktop had been in
+front since an Outlook without a window ran there.
+
+Since then `PaneForNewWindow` (`Core/AddIn`) decides when a new window gets its pane: at Outlook's word, or when a look
+twice a second finds the window on the screen. `LivePaneTests.DraftsThatOpenBehindAnotherProgram_HaveTheirPane` holds a
+window of its own in front and has the mail server open the drafts; it fails when a draft takes the front, because it
+would prove nothing then. The first one did after the tests that click in Outlook (`20261231-012831-indexed-1fd0f06ec0aa`):
+Windows lets the program that had the last click come to the front. So the test's window keeps the others from it with
+`LockSetForegroundWindow`. The runs, each right after a test that clicks:
+
+| Office | The add-in as it was | With the repair |
+|---|---|---|
+| LTSC 2024 | the next draft had no pane in 120 s (`20261231-025822-indexed-3d562e56d7e6`) | after 0.33 s (`20261231-025751-unindexed-c2eb8114548e`) |
+| LTSC 2021 | the next draft had no pane in 120 s (`20261231-025924-unindexed-3d562e56d7e6`) | after 0.33 s (`20261231-025853-unindexed-c2eb8114548e`) |
+
+A draft that the AI changes in its open window keeps its pane, also with the add-in as it was. The three tests of the run that
+failed pass in the same order (`20261231-013109-indexed-1fd0f06ec0aa`), and so do the other 17 of the pane on both versions
+(`20261231-021014-indexed-234406319814`, `20261231-013008-unindexed-1fd0f06ec0aa`), one of which leaves a reply in the reading
+pane to a person, as before.
+
+### 4.26 Contacts in two mailboxes - the two offline Outlook guests, 2026-12-31 (question 291)
+
+**What was measured first**, by `LiveContactMeasurementTests` K_, L_ and M_ on `OutlookAI-Unindexed`, Outlook 16.0.0.17932,
+between the hub and the identity mailbox, two data files in one profile (`20261231-011625-unindexed-67ab06786941`, 5 of 5,
+and K_ with more histories in `20261231-025336-unindexed-6b3010802431`; nothing left behind in either):
+
+| What was done | What Outlook does |
+| --- | --- |
+| a contact with a birthday and an anniversary moved to the other mailbox | both appointments stay in the first calendar, and the contact there still holds their IDs. Its old ID opens nothing, and every field, the picture and the notes are as they were |
+| moved back and there again, with days it had at its first save | nothing more: two appointments, in the first calendar |
+| moved back and there again, with days that were set after its first save | one more appointment for each day at every move, in the calendar of the mailbox it is moved out of, and the contact holds that one's ID from then on. After four moves there were eight |
+| the days emptied while their appointments are in the other calendar | with days from the first save, the appointments go to Deleted Items of their mailbox. With days set later they stay, and the contact no longer holds their IDs |
+| a birthday set on a contact that has none | the appointment is made in the calendar of the mailbox the contact is in |
+| a group with a contact as member moved, and the contact changed, moved and deleted | nothing in the group changes: it holds a name and an address |
+| a move refused by a program (`BeforeItemMove` cancelled), in the mailbox or to the other | `0x80004004`, and the contact is where it was, with the same ID, once |
+| a move whose target folder is deleted for good on the way | `0x8004010A`, and the same |
+
+So another chat's note that a move adds a birthday each time (`Docs/research/contacts.md`) holds for days that were set later,
+between mailboxes, from the second move on. A save adds none, and neither does a move within a mailbox.
+
+**What OutlookAI does with that**: `ContactWork.KeepDays` empties both days of a contact that came to another mailbox
+and sets them again, so Outlook makes them in the calendar there, and then deletes the old ones by their IDs, to Deleted
+Items. The first version left the deleting to Outlook, and both guests showed that it does not do it on the way back
+(`20261231-020249-unindexed-dc8c44b32f34`, `20261231-020251-indexed-dc8c44b32f34`). When a person moved the contact in
+Outlook before, what that move left in the first calendar stays there: another contact can hold the same ID, as
+Outlook's own copy of one does. A move or a delete that fails is settled by where the contact is seen after it, with the
+code that does so for mail.
+
+**What proves it**: `LiveContactToolsTests.TwoMailboxes.cs`, seven tests through the tools' own service, each of which counts
+what Contacts, Calendar and Deleted Items of every mailbox a test may write in hold, before and after. With the add-in
+installed, all of `LiveContactToolsTests` is green on both guests and leaves nothing behind: 18 of 18 on the indexed one
+(`20261231-030625-indexed-e8110a57cdb3`), and 17 of 17 on the unindexed one, which has no index for the eighteenth
+(`20261231-030624-unindexed-e8110a57cdb3`).
+
+Not measured: any of this on an Exchange mailbox, where no test contact has a birthday (AGENTS.md, Mailbox Safety, rule 10);
+and a move that leaves the contact in both mailboxes, which no refusal here brought about. The answer for that is held by a
+stand-in for Outlook alone (`T1/ContactWorkTests`).
 
 ## 5. Which tests are in which bucket, and how to find out
 

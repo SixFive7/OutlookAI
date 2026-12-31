@@ -19,25 +19,26 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// Each test but the last goes to the service in this process; the last goes to the server over its own wire.
 /// <para>
 /// SAFETY: every contact is made in the hub, with the tag and the run's marker together in its suffix - a group in its name - and
-/// is removed for good after its test. A birthday is set on a guest with data files only. What the tools copied before they wrote
-/// is removed too: the folders of these tests' own runs, by name, and no other.
+/// is removed for good after its test. On a guest with data files some go to the second made-up mailbox and back, and only there
+/// a birthday is set. What the tools copied before they wrote is removed too: the folders of these tests' own runs, by name, and
+/// no other.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Contacts)]
 [Trait("Category", "Live")]
-public sealed class LiveContactToolsTests : IDisposable
+public sealed partial class LiveContactToolsTests : IDisposable
 {
     private readonly LiveContactFixture _fixture;
     private readonly ITestOutputHelper _output;
     private readonly List<string> _copies = new();
-    private readonly (int Contacts, int Deleted) _held;
+    private readonly Dictionary<string, (int Contacts, int Deleted, int Days)> _held;
 
     public LiveContactToolsTests(LiveContactFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;
         _fixture.Begin(output);
-        _held = Held();
+        _held = HeldAnywhere();
     }
 
     private MailService Service => _fixture.Service;
@@ -58,7 +59,7 @@ public sealed class LiveContactToolsTests : IDisposable
         Assert.DoesNotContain(_copies, Directory.Exists);
 
         // What a test made without its tag, the cleanup leaves and nothing else would show.
-        Assert.Equal(_held, Held());
+        Assert.Equal(_held, HeldAnywhere());
     }
 
     // ------------------------------------------------------------------ the tests
@@ -101,10 +102,18 @@ public sealed class LiveContactToolsTests : IDisposable
         Same(row.Fields, held.Contact.Values.Where(v => ContactFields.Find(v.Key)!.Listed));
         Assert.Equal(0, Service.ListContacts(Marker + " 020 7946 0999").Matched);
 
-        _ = Undo(made);
+        // The undo takes the birthday out of the calendar too, and the undo of that brings it back.
+        int days = Held(Hub).Days;
+        Assert.Equal(_held[Hub].Days + (asked.ContainsKey("Birthday") ? 2 : 0), days);
+        ContactUndoOutcome undone = Undo(made);
         Assert.Equal(0, Service.ListContacts(Marker).Matched);
+        Assert.Equal(_held[Hub].Days, Held(Hub).Days);
         ContactRunView run = Assert.Single(Service.ListContactRuns().Runs, r => r.Run == made.Run);
         Assert.Equal((1, "all"), (run.Created, run.Undone));
+        ContactUndoOutcome again = Service.UndoContactChanges(undone.Run!);
+        Keep(again.Run, again.Entries);
+        Same(held.Contact.Values, Assert.Single(Own()).Contact.Values);
+        Assert.Equal(days, Held(Hub).Days);
     }
 
     [Fact]
@@ -361,13 +370,13 @@ public sealed class LiveContactToolsTests : IDisposable
         });
         static bool IsGroup(FullContact contact) => contact.Contact.Values.ContainsKey(ContactFields.GroupName);
         Dictionary<bool, FullContact> before = Own().ToDictionary(IsGroup);
-        (int Contacts, int Deleted) held = Held();
+        (int Contacts, int Deleted, int Days) held = Held(Hub);
         int days = Look(contacts => contacts.Appointments().Items.Count);
         Assert.Equal(dated ? 2 : 0, days);
         ContactChangesOutcome deleted = Change(Entry("delete", Read(Row("maria").Id)), Entry("delete", Read(Row("voorbeelden").Id)));
 
         // Outlook made nothing else of them.
-        Assert.Equal((held.Contacts - 1, held.Deleted + 2), Held());
+        Assert.Equal((held.Contacts - 1, held.Deleted + 2, held.Days), Held(Hub));
 
         // Deleted Items is emptied. The days in the calendar stay, as they do for a person.
         foreach (FullContact gone in Own())
@@ -384,7 +393,7 @@ public sealed class LiveContactToolsTests : IDisposable
         Assert.Equal(people, after[false].FolderId);
 
         // Each is there once, and so is each of its days.
-        Assert.Equal(held, Held());
+        Assert.Equal(held, Held(Hub));
         Assert.Equal(1, Look(contacts => contacts.Holds(Hub, people)));
         Assert.Equal(days, Look(contacts => contacts.Appointments().Items.Count));
     }
@@ -608,18 +617,21 @@ public sealed class LiveContactToolsTests : IDisposable
         _copies.Add(folder);
         foreach (ContactRunEntry entry in ContactJournal.Read(run, DateTime.UtcNow, File.ReadLines(Path.Combine(folder, "journal.jsonl"))).Entries)
         {
-            LiveArtifactLedger.Record(Hub, entry.After?.EntryId ?? entry.WrittenEntryId, Marker, "contact run");
+            LiveArtifactLedger.Record(entry.After?.Store ?? Hub, entry.After?.EntryId ?? entry.WrittenEntryId, Marker, "contact run");
         }
     }
 
     // ------------------------------------------------------------------ past the product
 
-    /// <summary>How many items the hub's Contacts and Deleted Items hold in all.</summary>
-    private (int Contacts, int Deleted) Held() => Look(contacts =>
+    /// <summary>How many items a mailbox's Contacts, Deleted Items and Calendar hold in all.</summary>
+    private (int Contacts, int Deleted, int Days) Held(string store) => Look(contacts =>
     {
-        int Holds(int folder) => contacts.Holds(Hub, contacts.DefaultFolderId(Hub, folder)!);
-        return (Holds(LiveContacts.ContactsFolder), Holds(LiveContacts.DeletedItemsFolder));
+        int Holds(int folder) => contacts.Holds(store, contacts.DefaultFolderId(store, folder)!);
+        return (Holds(LiveContacts.ContactsFolder), Holds(LiveContacts.DeletedItemsFolder), Holds(LiveContacts.CalendarFolder));
     });
+
+    /// <summary>The same for every mailbox a test may write contacts in.</summary>
+    private Dictionary<string, (int Contacts, int Deleted, int Days)> HeldAnywhere() => Look(contacts => contacts.WritableStores()).ToDictionary(s => s, Held);
 
     private T Look<T>(Func<LiveContacts, T> look) => LiveContacts.Run(_fixture.Settings, Marker, look);
 
@@ -638,8 +650,8 @@ public sealed class LiveContactToolsTests : IDisposable
         .Select(m => m[(m.LastIndexOf('<') + 1)..].TrimEnd('>'))
         .Order(StringComparer.Ordinal);
 
-    /// <summary>The hub's own Contacts, as the tools name it.</summary>
-    private string ContactsFolder() => Id(Look(contacts => contacts.DefaultFolderId(Hub, LiveContacts.ContactsFolder)!));
+    /// <summary>A mailbox's own Contacts, as the tools name it: the hub's when none is named.</summary>
+    private string ContactsFolder(string? store = null) => Id(Look(contacts => contacts.DefaultFolderId(store ?? Hub, LiveContacts.ContactsFolder)!));
 
     private static string Id(string folderEntryId) => OutlookIds.FolderIdFromEntryId(folderEntryId)!;
 

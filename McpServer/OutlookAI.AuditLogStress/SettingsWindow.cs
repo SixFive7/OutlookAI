@@ -7,6 +7,8 @@ using System.Globalization;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -45,7 +47,7 @@ namespace OutlookAI.AuditLogStress
         private static readonly IntPtr CurrentUser = new IntPtr(unchecked((int)0x80000001));
 
         /// <summary>Says "opened" with what it shows, or why it did not open; 0 when it opened.</summary>
-        internal static int Open(int leftOut, Action<string> say)
+        internal static int Open(int leftOut, bool locked, Action<string> say)
         {
             string name = @"Software\OutlookAI-SettingsWindow-" + Guid.NewGuid().ToString("N");
             using (RegistryKey own = Registry.CurrentUser.CreateSubKey(name))
@@ -66,7 +68,15 @@ namespace OutlookAI.AuditLogStress
                     });
                 }
 
-                return OnAThreadForWindows(() => Show(say));
+                return OnAThreadForWindows(() =>
+                {
+                    if (locked)
+                    {
+                        LockAndUnlock(say);
+                    }
+
+                    return Show(say);
+                });
             }
             finally
             {
@@ -77,6 +87,100 @@ namespace OutlookAI.AuditLogStress
 
                 Registry.CurrentUser.DeleteSubKeyTree(name, false);
             }
+        }
+
+        /// <summary>
+        /// The policy of an earlier OutlookAI on the settings of the person who runs this, for <c>T2/LiveEarlierPolicyRemovalTests</c>
+        /// and on the test machine it runs on alone. Only an administrator can.
+        /// </summary>
+        internal static int LockOnTheExchangeMachine(Action<string> say)
+        {
+            if (!Environment.MachineName.StartsWith("OAI-EXCHANGE", StringComparison.OrdinalIgnoreCase))
+            {
+                say("refused: this changes the Outlook settings of the person who runs it, so it runs on the Exchange test machine alone");
+                return 2;
+            }
+
+            using (RegistryKey? policy = Registry.CurrentUser.OpenSubKey(CachedModeSettings.Keys().GroupPolicy))
+            {
+                if (policy != null && policy.ValueCount > 0)
+                {
+                    say("refused: a policy stands there already");
+                    return 1;
+                }
+            }
+
+            LockAsAnEarlierOutlookAI();
+            say("locked");
+            return 0;
+        }
+
+        /// <summary>
+        /// The Cached Mode values and their records as OutlookAI 3.0.0.319 to 3.1.0.325 wrote them, in a key the person may change, as
+        /// on a PC where it could write them.
+        /// </summary>
+        private static void LockAsAnEarlierOutlookAI()
+        {
+            string key = CachedModeSettings.Keys().GroupPolicy;
+            foreach (TuningEntry entry in CachedModeSettings.CatalogEntries())
+            {
+                Registry.SetValue(@"HKEY_CURRENT_USER\" + key, entry.ValueName, entry.DefaultDesired);
+                foreach (string record in new[] { TuningReconciler.DesiredKeyPath, TuningReconciler.AppliedKeyPath })
+                {
+                    Registry.SetValue(@"HKEY_CURRENT_USER\" + record, CachedModeSettings.EarlierPolicyEntryIdPrefix + entry.ValueName, entry.DefaultDesired);
+                }
+            }
+
+            ChangeRights(key, rights => rights.AddAccessRule(Rule(RegistryRights.FullControl, AccessControlType.Allow)));
+        }
+
+        private static void ChangeRights(string keyPath, Action<RegistrySecurity> change)
+        {
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(keyPath, RegistryKeyPermissionCheck.ReadWriteSubTree,
+                RegistryRights.ReadPermissions | RegistryRights.ChangePermissions) ?? throw new InvalidOperationException("the policy key is gone"))
+            {
+                RegistrySecurity rights = key.GetAccessControl();
+                change(rights);
+                key.SetAccessControl(rights);
+            }
+        }
+
+        private static RegistryAccessRule Rule(RegistryRights rights, AccessControlType type)
+        {
+            return new RegistryAccessRule(WindowsIdentity.GetCurrent().User, rights, type);
+        }
+
+        /// <summary>
+        /// Two starts of Outlook as the add-in makes them, with the window opened after the first: Windows refuses at that one and not
+        /// at the next. A start before both has written everything else OutlookAI keeps, which asks for a restart too.
+        /// </summary>
+        private static void LockAndUnlock(Action<string> say)
+        {
+            Start();
+            LockAsAnEarlierOutlookAI();
+            string policy = CachedModeSettings.Keys().GroupPolicy;
+            RegistryAccessRule noChange = Rule(RegistryRights.SetValue, AccessControlType.Deny);
+            ChangeRights(policy, rights => rights.AddAccessRule(noChange));
+            Start();
+            string? problem = SettingsDialog.ShowSettings();
+            say(problem ?? WhatIsLocked(Application.OpenForms.OfType<SettingsDialog>().Single()));
+            SettingsDialog.CloseIfOpen();
+            ChangeRights(policy, rights => rights.RemoveAccessRule(noChange));
+            Start();
+        }
+
+        private static void Start()
+        {
+            OutlookTuningService.ReconcileOnStartup();
+            OutlookTuningService.UnlockEarlierPolicy();
+        }
+
+        private static string WhatIsLocked(Form window)
+        {
+            Application.DoEvents();
+            Control why = Find(window, "line on what is locked", c => c.Name == "lblStillLocked");
+            return Below(window).OfType<ComboBox>().Count(c => c.Name.StartsWith("cmbCachedMode", StringComparison.Ordinal) && c.Enabled) + " of the settings can be changed, the line on a restart is "
+                + (Find(window, "restart line", c => c.Name == "lblRestart").Visible ? "shown" : "hidden") + ", what is locked: " + (why.Visible ? why.Text : "nothing");
         }
 
         private static int Show(Action<string> say)
@@ -92,6 +196,7 @@ namespace OutlookAI.AuditLogStress
                 Application.DoEvents();
                 say("opened: rows of mailboxes left out " + (rows.Visible ? "shown, " + rows.Controls[0].Controls.OfType<TableLayoutPanel>().Count() : "hidden")
                     + ", room for them " + (rows.Visible && rows.Height > 0 ? "yes" : "no"));
+                say(WhatIsLocked(window));
                 foreach (TabPage page in tabs.TabPages)
                 {
                     tabs.SelectedTab = page;

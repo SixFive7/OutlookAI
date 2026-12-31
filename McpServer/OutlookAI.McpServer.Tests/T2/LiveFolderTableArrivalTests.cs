@@ -13,7 +13,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// Outlook's own would let a mail that is missing go unseen. Mails arrive in the hub's Inbox, are moved and are deleted, and all the while
 /// the table is held against what Outlook says of those folders right before it and right after it. So is what the mailbox says of its
 /// default folders alone, by which the check of new mail skips the ones without an item. Both are asked without a pause, so of a mailbox
-/// that stays open the whole time, as it does between two searches.
+/// that stays open the whole time, as it does between two searches. The Outbox is judged by itself
+/// (<see cref="FolderTableComparison.MailWentThrough"/>).
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
 [Trait("Category", "Live")]
@@ -143,18 +144,18 @@ public sealed class LiveFolderTableArrivalTests
                     _behind.Add($"+{at.TotalSeconds:F2} s ({stage}): the mailbox did not name its Inbox and Drafts");
                 }
 
-                foreach (DefaultFolder folder in own.Values)
+                foreach ((int kind, DefaultFolder folder) in own)
                 {
                     long? then = Items(before, folder);
                     long? now = Items(after, folder);
                     _filled += then == 0 && now > 0 ? 1 : 0;
-                    if (then == now && folder.Items != now)
+                    if (then == now && folder.Items != now && !FolderTableComparison.MailWentThrough(kind == SpecialFolders.OlFolderOutbox, folder.Items, now))
                     {
                         _behind.Add($"+{at.TotalSeconds:F2} s ({stage}): the mailbox says '{folder.Name}' has {folder.Items} items and Outlook {now}");
                     }
                 }
 
-                _behind.AddRange(FolderTableComparison.Differences(before, table, after, mayBeNamed: true).Select(d => $"+{at.TotalSeconds:F2} s ({stage}): {d}"));
+                _behind.AddRange(FolderTableComparison.Differences(before, table, after, mayBeNamed: true, mailIsSent: true).Select(d => $"+{at.TotalSeconds:F2} s ({stage}): {d}"));
                 string change = string.Join(", ", after.Folders.Join(before.Folders, f => f.EntryId, f => f.EntryId, (now, then) => (now, then))
                     .Where(f => f.now.Items != f.then.Items).Select(f => $"'{f.now.Path}' {f.then.Items} -> {f.now.Items}"));
                 if (change.Length > 0)

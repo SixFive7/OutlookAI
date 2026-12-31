@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.SearchCheck;
@@ -51,7 +52,7 @@ public sealed class MissingMailsTests
     }
 
     /// <summary>An entry with the address it is known by.</summary>
-    private static IndexFolderRow At(string url, string subject) => new(subject, 100, Noon, Noon, url);
+    private static IndexFolderRow At(string url, string subject, DateTime? received = null) => new(subject, 100, received ?? Noon, Noon, url);
 
     [Fact]
     public void WhatChangedWhileAFolderWasRead_IsNeitherMissingNorLeftOver()
@@ -61,7 +62,7 @@ public sealed class MissingMailsTests
         MissingMailsResult found = MissingMails.Pair(
             read,
             new[] { stays, old, At("3", "Went after it was read"), At("4", "Went before it was read") },
-            new[] { old, stays, At("5", "Came after it was read") });
+            _ => new[] { old, stays, At("5", "Came after it was read") });
         Assert.Equal(new[] { "c" }, Ids(found.Missing));
         Assert.Equal(new[] { "2" }, found.LeftoverEntries.Select(e => e.ItemUrl));
     }
@@ -70,10 +71,77 @@ public sealed class MissingMailsTests
     public void OfEntriesThatAreAlike_TheSameOneIsLeftOver_InWhateverOrderTheIndexGivesThem()
     {
         IndexFolderRow first = At("1", "Offer"), second = At("2", "Offer");
-        MissingMailsResult found = MissingMails.Pair(new[] { Mail("a", "Offer", 100, Noon, Noon) }, new[] { first, second }, new[] { second, first });
+        MissingMailsResult found = MissingMails.Pair(new[] { Mail("a", "Offer", 100, Noon, Noon) }, new[] { first, second }, _ => new[] { second, first });
         Assert.Empty(found.Missing);
         Assert.Single(found.LeftoverEntries);
     }
+
+    [Fact]
+    public void WhereEveryMailHasItsEntry_TheIndexIsNotAskedAgain()
+    {
+        MissingMailsResult found = MissingMails.Pair(
+            new[] { Mail("a", "Offer", 100, Noon, Noon) }, new[] { At("1", "Offer") }, _ => throw new InvalidOperationException("asked again"));
+        Assert.Equal((0, 0, 1), (found.Missing.Count, found.Leftovers, found.Entries.Count));
+    }
+
+    [Fact]
+    public void TheIndexIsAskedAgain_OnlyAboutTheTimesThatAreOpen()
+    {
+        Arrivals? asked = null;
+        MissingMails.Pair(
+            new[] { Mail("a", "Damaged", 100, Noon), Mail("b", "Two seconds later", 100, Noon.AddSeconds(2)), Mail("c", "Three more", 100, Noon.AddSeconds(5)) },
+            new[] { At("2", "Two seconds later", Noon.AddSeconds(2)), At("3", "Three more", Noon.AddSeconds(5)) },
+            around =>
+            {
+                asked = around;
+                return Array.Empty<IndexFolderRow>();
+            });
+        Assert.Equal((Noon.AddSeconds(-1), Noon.AddSeconds(4)), (Assert.Single(asked!.Periods).FromUtc, asked.Periods[0].BeforeUtc));
+        Assert.False(asked.Undated);
+    }
+
+    /// <summary>
+    /// The whole list of the index a second time, as it was read before 2026-12-31, against the few times that are open: the same mails are
+    /// missing and the same entries are left over. In folders with few subjects and few seconds, so that mails are alike, stand side by side and
+    /// take each other's entries, while the index takes in, drops and reads again between the two questions.
+    /// </summary>
+    [Fact]
+    [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "The numbers make up folders to compare two ways with, the same ones in every run.")]
+    public void AskingAgainOnlyAboutWhatIsOpen_FindsWhatTheWholeListFinds()
+    {
+        int differences = 0, narrower = 0;
+        for (int seed = 0; seed < 4_000; seed++)
+        {
+            Random random = new(seed);
+            int seconds = random.Next(5, 400);
+            DateTime? Time() => random.Next(12) == 0 ? null : Noon.AddMilliseconds(random.Next(seconds * 1_000));
+            string Subject() => "Subject " + random.Next(3);
+            List<ComFolderRow> mails = Enumerable.Range(0, random.Next(1, 60)).Select(i => Mail("m" + i, Subject(), random.Next(3), Time(), Noon.AddDays(random.Next(3)))).ToList();
+            int urls = 0;
+            IndexFolderRow Of(ComFolderRow mail) => new(
+                mail.Subject, random.Next(8) == 0 ? 99 : mail.Size, mail.ReceivedUtc?.AddMilliseconds(random.Next(-900, 900)), mail.ModifiedUtc, "u" + (++urls).ToString("D4"));
+            IndexFolderRow Another() => new(Subject(), random.Next(3), Time(), Noon.AddDays(random.Next(3)), "u" + (++urls).ToString("D4"));
+            List<IndexFolderRow> before = mails.Where(_ => random.Next(10) > 0).Select(Of).Concat(Enumerable.Range(0, random.Next(4)).Select(_ => Another())).ToList();
+            List<IndexFolderRow> after = before.Where(_ => random.Next(20) > 0).Concat(mails.Where(_ => random.Next(20) == 0).Select(Of))
+                .Concat(Enumerable.Range(0, random.Next(3)).Select(_ => Another())).OrderBy(_ => random.Next()).ToList();
+
+            MissingMailsResult first = MissingMails.Pair(mails, InOrder(before)), last = MissingMails.Pair(mails, InOrder(after));
+            string whole = string.Join(' ', last.Missing.Intersect(first.Missing).Select(m => m.EntryId)) + "|"
+                + string.Join(' ', last.LeftoverEntries.Select(e => e.ItemUrl).Intersect(first.LeftoverEntries.Select(e => e.ItemUrl)));
+            MissingMailsResult open = MissingMails.Pair(mails, before, around =>
+            {
+                List<IndexFolderRow> some = after.Where(e => around.Cover(e.ReceivedUtc)).ToList();
+                narrower += some.Count < after.Count ? 1 : 0;
+                return some;
+            });
+            differences += whole == string.Join(' ', open.Missing.Select(m => m.EntryId)) + "|" + string.Join(' ', open.LeftoverEntries.Select(e => e.ItemUrl)) ? 0 : 1;
+        }
+
+        Assert.Equal(0, differences);
+        Assert.True(narrower > 1_000, $"only {narrower} of the folders were asked about in part");
+    }
+
+    private static List<IndexFolderRow> InOrder(IEnumerable<IndexFolderRow> index) => index.OrderBy(e => e.ItemUrl, StringComparer.Ordinal).ToList();
 
     [Theory]
     [InlineData(0.4)]

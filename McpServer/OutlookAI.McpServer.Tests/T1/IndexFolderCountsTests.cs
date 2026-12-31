@@ -66,7 +66,43 @@ public sealed class IndexFolderCountsTests
         Assert.DoesNotContain("DateReceived >=", sql, StringComparison.Ordinal);
         Assert.EndsWith(
             " IS NOT NULL AND System.Message.DateReceived >= '2026-07-01 12:00:00'",
-            WsSqlBuilder.BuildFolderRows(User + "a($1)", "/a/Inbox", new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc)), StringComparison.Ordinal);
+            WsSqlBuilder.BuildFolderRows(User + "a($1)", "/a/Inbox", Arrivals.Since(new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc))), StringComparison.Ordinal);
+    }
+
+    /// <summary><paramref name="count"/> periods of a second, each a minute after the one before it.</summary>
+    private static Arrivals Seconds(int count, bool undated)
+    {
+        DateTime noon = new(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);
+        return Arrivals.In(Enumerable.Range(0, count).Select(i => (noon.AddMinutes(i), noon.AddMinutes(i).AddSeconds(1))).ToList(), undated);
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void TheFolderStatement_AsksForTheMailOfSomeTimes_AndForWhatHasNone()
+    {
+        Assert.EndsWith(
+            " IS NOT NULL AND ((System.Message.DateReceived >= '2026-07-01 12:00:00' AND System.Message.DateReceived < '2026-07-01 12:00:01')"
+            + " OR (System.Message.DateReceived >= '2026-07-01 12:01:00' AND System.Message.DateReceived < '2026-07-01 12:01:01') OR System.Message.DateReceived IS NULL)",
+            WsSqlBuilder.BuildFolderRows(User + "a($1)", "/a/Inbox", Seconds(2, undated: true)), StringComparison.Ordinal);
+        Assert.EndsWith(
+            " IS NOT NULL AND System.Message.DateReceived IS NULL", WsSqlBuilder.BuildFolderRows(User + "a($1)", "/a/Inbox", Seconds(0, undated: true)), StringComparison.Ordinal);
+    }
+
+    /// <summary>Windows pairs conditions that stand beside each other from the left, and fails when they lie too deep in one another.</summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void MoreTimesThanOneStatementTakes_AreJoinedWhereTheyAreNearest()
+    {
+        string sql = WsSqlBuilder.BuildFolderRows(User + "a($1)", "/a/Inbox", Seconds(1_000, undated: true));
+        int periods = sql.Split(" OR (").Length;
+        Assert.Equal((WsSqlBuilder.MostPeriods, WsSqlBuilder.MaxDepth), (periods, periods + 3));
+
+        DateTime noon = new(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);
+        List<(DateTime, DateTime)> hours = Enumerable.Range(0, WsSqlBuilder.MostPeriods).Select(i => (noon.AddHours(i), noon.AddHours(i).AddSeconds(1))).ToList();
+        hours.Insert(1, (noon.AddSeconds(9), noon.AddSeconds(10)));
+        Arrivals joined = Arrivals.In(hours, undated: false);
+        Assert.Equal((WsSqlBuilder.MostPeriods, noon, noon.AddSeconds(10)), (joined.Periods.Count, joined.Periods[0].FromUtc, joined.Periods[0].BeforeUtc));
+        Assert.Equal((true, true, false, false), (joined.Cover(noon), joined.Cover(noon.AddSeconds(5)), joined.Cover(noon.AddSeconds(10)), joined.Cover(null)));
     }
 
     [Fact]

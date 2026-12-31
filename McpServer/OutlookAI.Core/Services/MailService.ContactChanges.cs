@@ -237,7 +237,7 @@ namespace OutlookAI.Core.Services
                     }
 
                     step.TargetEntryId = folder.EntryId;
-                    step.TargetPath = folder.Path;
+                    step.TargetPath = PlaceOf(folder.Path, folder.StoreDisplayName);
                     CheckFolderMayBeWritten(folder, "The folder", sharedAllowed, faults);
                 }
                 catch (ArgumentException ex)
@@ -446,7 +446,7 @@ namespace OutlookAI.Core.Services
                 }
                 else
                 {
-                    (entry.Outcome, view.Error) = DescribeContactNotWritten(error, step.TargetPath);
+                    (entry.Outcome, view.Error) = DescribeContactNotWritten(error, PlaceOf(was?.Folder?.Path, was?.Folder?.StoreDisplayName), step.TargetPath);
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -517,7 +517,7 @@ namespace OutlookAI.Core.Services
 
             return step.Action == ContactActions.Change
                 ? session.TryChangeContact(was.EntryId, was.Folder?.StoreEntryId, was.ModifiedUtc, step.Values, out error)
-                : session.TryMoveContact(was.EntryId, was.Folder?.StoreEntryId, was.ModifiedUtc, step.TargetEntryId, out savedId, out error);
+                : session.TryMoveContact(was.EntryId, was.Folder?.StoreEntryId, was.ModifiedUtc, step.TargetEntryId, out savedId, out error, step.WithDays);
         }
 
         /// <summary>The line after a write, and its line in the audit log. Gives why one of them could not be written.</summary>
@@ -623,10 +623,24 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// What an answer without a contact means: only <see cref="ContactErrorTokens.WrittenUnreadable"/> comes after the write, and
-        /// a bare failure comes from the write itself.
+        /// a bare failure comes from the write itself. A move or a delete that failed says where the contact was seen after it.
         /// </summary>
-        private static (string Outcome, string Error) DescribeContactNotWritten(string? error, string? targetPath)
+        private static (string Outcome, string Error) DescribeContactNotWritten(string? error, string? path, string? targetPath)
         {
+            if (ComErrorTokens.TryRead(error, ContactErrorTokens.NotMoved, out string refused))
+            {
+                return (MutationOutcome.Unchanged,
+                    "Not done: Outlook answered with an error (" + refused + "). The contact is still in '" + path + "', as it was and with the same id. "
+                    + "The same call can be sent again. When it fails again, ask the user to do it in Outlook, which says why it cannot be done.");
+            }
+
+            if (ComErrorTokens.TryRead(error, ContactErrorTokens.InBothMailboxes, out string halfway))
+            {
+                return (MutationOutcome.Unknown,
+                    "Done by half: Outlook answered with an error (" + halfway + "). The contact is still in '" + path + "', as it was and with the same id, "
+                    + "and a copy of it is in '" + targetPath + "' as well. Neither was deleted: ask the user which one is to stay.");
+            }
+
             if (ComErrorTokens.TryRead(error, ContactErrorTokens.WrittenUnreadable, out string unread))
             {
                 return (MutationOutcome.Applied,
@@ -637,6 +651,12 @@ namespace OutlookAI.Core.Services
             return why == null
                 ? (MutationOutcome.Unknown, DescribeContactUnknown(error ?? "unknown"))
                 : (MutationOutcome.Unchanged, "Not done: " + why + ".");
+        }
+
+        /// <summary>A folder as a text names it: with its mailbox, because each mailbox has a Contacts.</summary>
+        private static string? PlaceOf(string? path, string? mailbox)
+        {
+            return path == null || mailbox == null ? path : path + " (" + mailbox + ")";
         }
 
         /// <summary>The words for an error that means nothing was written; null for any other.</summary>
@@ -851,6 +871,11 @@ namespace OutlookAI.Core.Services
             {
                 contacts.NotUndone.UnionWith(foundAs.OfType<string>());
             }
+            else if (entry.Action == ContactActions.Move)
+            {
+                // The run did not know what became of it, and a move to another mailbox that fails can leave a copy there.
+                view.Error += " A copy of it can be in '" + entry.Target + "': look there.";
+            }
 
             return view;
         }
@@ -892,7 +917,7 @@ namespace OutlookAI.Core.Services
             if (entry.Action == ContactActions.Create || entry.Action == ContactActions.Undelete || was == null)
             {
                 return now == null ? (null, entry.After == null && entry.WrittenEntryId == null ? CutOffWhileItPutOneIn(entry.Target) : "It is not there any more, so there is nothing to undo.")
-                    : asLeft ? (new ContactStep { Entry = entry.Entry, Action = ContactActions.Delete, Contact = held }, null)
+                    : asLeft ? (new ContactStep { Entry = entry.Entry, Action = ContactActions.Delete, Contact = held, WithDays = was == null }, null)
                     : (null, ChangedAfterTheRun);
             }
 
@@ -917,7 +942,7 @@ namespace OutlookAI.Core.Services
                         CopyFile = entry.Copy.MessageFile,
                         Copied = was,
                         TargetEntryId = was.FolderEntryId,
-                        TargetPath = was.Folder,
+                        TargetPath = PlaceOf(was.Folder, was.Store),
                     }, null);
             }
 
@@ -930,7 +955,7 @@ namespace OutlookAI.Core.Services
                     Action = entry.Action == ContactActions.Delete ? ContactActions.Undelete : ContactActions.Move,
                     Contact = held,
                     TargetEntryId = was.FolderEntryId,
-                    TargetPath = was.Folder,
+                    TargetPath = PlaceOf(was.Folder, was.Store),
                 }, null);
         }
 
@@ -993,7 +1018,7 @@ namespace OutlookAI.Core.Services
             /// <summary>The folder to make it in or move it to; null for Deleted Items.</summary>
             public string? TargetEntryId { get; set; }
 
-            /// <summary>That folder's path, to read.</summary>
+            /// <summary>That folder, to read (<see cref="PlaceOf"/>).</summary>
             public string? TargetPath { get; set; }
 
             /// <summary>What Outlook is given to write.</summary>
@@ -1007,6 +1032,9 @@ namespace OutlookAI.Core.Services
 
             /// <summary>What is in that copy.</summary>
             public ContactState? Copied { get; set; }
+
+            /// <summary>Whether a delete takes its birthday out of the calendar too: that of a contact the run made was not there before.</summary>
+            public bool WithDays { get; set; }
         }
 
         /// <summary>A contact as it was last read or left, for every step that is about it.</summary>

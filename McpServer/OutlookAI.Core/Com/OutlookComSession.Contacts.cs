@@ -84,12 +84,13 @@ namespace OutlookAI.Core.Com
 
         /// <inheritdoc />
         public ComContact? TryMoveContact(
-            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error)
+            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error,
+            bool withDays = false)
         {
             Require(entryIdHex, nameof(entryIdHex));
             return OnContacts(
                 (ContactWork work, out string? saved, out string? failure) =>
-                    work.Move(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out saved, out failure),
+                    work.Move(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out saved, out failure, withDays),
                 out savedEntryId, out error);
         }
 
