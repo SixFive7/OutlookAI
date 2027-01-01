@@ -6,7 +6,7 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.IndexSearch
 {
     /// <summary>
-    /// One compact SystemIndex hit (v3.MD section 8 payload discipline: subject, sender,
+    /// One compact SystemIndex hit (payload discipline: subject, sender,
     /// date, folder, decoded EntryID, snippet - nothing bulkier). Full bodies are read
     /// through COM in a later layer; the index snippet (<see cref="AutoSummary"/>) is for
     /// triage only.
@@ -58,7 +58,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>System.Message.ConversationID (string or hex of the raw value).</summary>
         public string? ConversationId { get; internal set; }
 
-        // ---- Derived via EntryIdCodec / MapiItemUrl (v3.MD section 4) ----
+        // ---- Derived via EntryIdCodec / MapiItemUrl ----
 
         /// <summary>
         /// Decoded 48-hex-char MAPI EntryID ready for Namespace.GetItemFromID. For

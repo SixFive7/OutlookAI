@@ -6,7 +6,7 @@ namespace OutlookAI.McpServer;
 /// Server-level MCP metadata. <see cref="Instructions"/> is returned verbatim as the
 /// <c>instructions</c> field of the MCP <c>initialize</c> result. Claude Code injects it
 /// passively into EVERY session at start - including sessions whose MCP tools are deferred
-/// name-only by tool search (probe-proven, v3.MD D36) - so it must stay short: the budget
+/// name-only by tool search (probe-proven) - so it must stay short: the budget
 /// here is a fraction of the 2048 UTF-16 code units at which Claude Code cuts this field
 /// (measured 2026-08-18 against client 2.1.234 - see
 /// <c>DescriptionBudgetCiTests.ClientTruncationBudget</c>), and T1 pins it. Written per the

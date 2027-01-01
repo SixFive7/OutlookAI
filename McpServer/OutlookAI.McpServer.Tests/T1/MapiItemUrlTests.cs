@@ -7,7 +7,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// T1 URL-grammar tests on synthetic URLs (fabricated SID, example.com store, fabricated
-/// hash - v3.MD S6). Grammar per v3.MD section 4:
+/// hash). Grammar:
 /// mapi16://{SID}/Store($hash)/StoreType/Folders.../EncodedEntryID[/at=EncodedAttachId:FileName]
 /// </summary>
 public sealed class MapiItemUrlTests

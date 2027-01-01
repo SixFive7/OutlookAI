@@ -6,7 +6,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the attachment-recall fix (soak fix 16, v3.MD section 0.8 block (q)): the SQL no
+/// Pins the attachment-recall fix (soak fix 16): the SQL no
 /// longer filters on System.Kind under a mapi scope, so admission happens here - an
 /// attachment-content row (/at=) is kept whatever its kind, and nothing outside the mapi
 /// namespace is ever kept.

@@ -9,7 +9,7 @@ using static OutlookAI.McpServer.Tests.T2.LiveDraftChecks;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Soak-fix batch B live acceptance (B1 + B2, v3.MD D45) - the blocker from the field
+/// Soak-fix batch B live acceptance (B1 + B2) - the blocker from the field
 /// report: an agent could not produce a formatted formal letter.
 /// <para>
 /// <b>B1</b> pins that <c>body_html</c> arrives as REAL HTML inside the DRAFT REGION:

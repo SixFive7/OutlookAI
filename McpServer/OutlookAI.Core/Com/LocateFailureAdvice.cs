@@ -10,8 +10,8 @@ namespace OutlookAI.Core.Com
     /// Turns a <see cref="HitLocationResult.Error"/> token into a sentence a calling agent
     /// can act on.
     /// <para>
-    /// Why: the index legitimately outlives the mailbox. A read-only probe (2026-07-27,
-    /// v3.MD section 0.8 block (q)) found ~460 rows in one delegate store filed under a leaf
+    /// Why: the index legitimately outlives the mailbox. A read-only probe (2026-07-27)
+    /// found ~460 rows in one delegate store filed under a leaf
     /// path with NO corresponding Outlook folder - searching returns them, opening them
     /// cannot work, and the shipped message said "Re-run search - the item may have moved",
     /// which is the one remedy that provably does not help: the next search returns the

@@ -138,7 +138,7 @@ public sealed class LivePhase4Fixture : IDisposable
         Assert.Equal(before.ReplyForward, now?.ReplyForward);
     }
 
-    /// <summary>Gitignored screenshots directory (v3.MD S6): McpServer/**/screenshots/.</summary>
+    /// <summary>Gitignored screenshots directory: McpServer/**/screenshots/.</summary>
     public string ScreenshotsDirectory
     {
         get

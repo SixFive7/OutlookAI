@@ -7,9 +7,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// T1 codec tests against SYNTHETIC fixtures only - the encoding algorithm is
-/// deterministic (byte -> WCHAR b + 0xAC00, v3.MD section 4), so fixtures are fabricated
+/// deterministic (byte -> WCHAR b + 0xAC00), so fixtures are fabricated
 /// in code. No live-recorded EntryIDs, store UIDs or subjects may ever be committed
-/// (v3.MD S6 - public repo).
+/// (public repo).
 /// </summary>
 public sealed class EntryIdCodecTests
 {

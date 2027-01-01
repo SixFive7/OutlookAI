@@ -9,7 +9,7 @@ using OutlookAI.McpServer.Tests.T2;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// Hand-rolled stdio MCP client for the T3 tier (v3.MD section 0.6): spawns the built
+/// Hand-rolled stdio MCP client for the T3 tier: spawns the built
 /// server exe and speaks raw newline-delimited JSON-RPC - initialize,
 /// notifications/initialized, tools/list, tools/call - proving the wire protocol
 /// independent of the ModelContextProtocol package. Also the documented fallback

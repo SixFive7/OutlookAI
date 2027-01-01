@@ -8,7 +8,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 pins for the PRE-COM attachment gate (v3.MD D46/C3). The user granted NO path
+/// T1 pins for the PRE-COM attachment gate. The user granted NO path
 /// restrictions, so these tests deliberately do NOT assert on where a file lives - they
 /// assert that a file is genuinely ATTACHABLE (rooted, present, a file, readable,
 /// non-empty) and that a bad set is refused WHOLE, with every offending path named.

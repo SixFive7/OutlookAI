@@ -6,7 +6,7 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// The guardrail that makes <c>discard_draft</c> safe (v3.MD D46 / S1 v3): a
+    /// The guardrail that makes <c>discard_draft</c> safe: a
     /// PER-PROCESS record of the draft EntryIDs THIS SERVER produced - every item
     /// created by new_draft / reply_draft / replyall_draft / forward_draft and every
     /// draft update_draft touched. <c>discard_draft</c> refuses anything that is not in
@@ -19,7 +19,7 @@ namespace OutlookAI.Core.Services
     /// draft from a previous server process are all structurally out of reach, not merely
     /// policy-protected.
     /// <para>
-    /// EntryIDs are NOT stable (v3.MD section 12: any move or relocate mints a new one),
+    /// EntryIDs are NOT stable (any move or relocate mints a new one),
     /// so <see cref="Replace"/> re-keys an entry when an operation changes the id, and
     /// registration is always by the id the item carries AFTER the operation settled.
     /// </para>

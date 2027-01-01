@@ -8,12 +8,12 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Phase-3 T2 live acceptance for the show-me layer (v3.MD section 0.6 Phase 3):
+/// Phase-3 T2 live acceptance for the show-me layer:
 /// goto_folder must land ActiveExplorer().CurrentFolder.FolderPath on the target,
 /// open_in_outlook must yield an Inspector for the requested EntryID (closed again by
 /// the test - closing a window the test itself opened is allowed and is not an Outlook
 /// restart, S7), and show_search_results must drive the real search UI without error,
-/// with the olSearchScope enum values feature-tested (v3.MD risk register) and ONE S5
+/// with the olSearchScope enum values feature-tested, and ONE S5
 /// screenshot of a test-hub-scoped result list as visual evidence (navigation pane and
 /// to-do bar hidden during capture so no other store's folder names are in frame; the
 /// capture is window-rect only). All UI work targets the test-hub store (S2/S5);
@@ -149,7 +149,7 @@ public sealed class LiveShowMeTests
         // apply to hub content only, and the later screenshot is S5-clean.
         Service.GotoFolder(storeId: LiveIds.StoreId(Service, Hub));
 
-        // --- Feature test all four olSearchScope values (v3.MD risk register) with a
+        // --- Feature test all four olSearchScope values with a
         // query that matches nothing, so no business-store content is put on screen.
         const string nonsense = "OutlookAiMcpNoSuchTerm7391";
         var findings = new List<string>();
@@ -203,7 +203,7 @@ public sealed class LiveShowMeTests
             _output.WriteLine($"show_search_results ok: captionPresent={shown.ExplorerCaption != null} folderPresent={shown.ExplorerFolderPath != null}");
 
             // The UI search populates asynchronously - give it a moment, then record
-            // what COM can see of the search state (enum findings for v3.MD 0.8).
+            // what COM can see of the search state.
             Thread.Sleep(4000);
             ComExplorerState? searchState = _fixture.VerifySession.TryGetActiveExplorerState(out _);
             _output.WriteLine($"post-search explorer: folderName='{searchState?.CurrentFolderName}' (search-results view swap observable={searchState?.CurrentFolderName != null})");

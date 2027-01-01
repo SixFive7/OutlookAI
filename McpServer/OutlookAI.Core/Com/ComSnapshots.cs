@@ -35,8 +35,8 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Full detail snapshot of an opened item for the MCP <c>read</c> tool (v3.MD
-    /// section 8 L2). All strings are plain data; the body arrives already capped at the
+    /// Full detail snapshot of an opened item for the MCP <c>read</c> tool.
+    /// All strings are plain data; the body arrives already capped at the
     /// requested maximum with the real total length reported separately.
     /// </summary>
     public sealed class ComItemDetail
@@ -592,7 +592,7 @@ namespace OutlookAI.Core.Com
 
     /// <summary>
     /// Compact mail snapshot used by the fresh-mode gap sweep and the COM conversation
-    /// walk (v3.MD D19). Carries the REAL EntryID, so reads on these hits skip the
+    /// walk. Carries the REAL EntryID, so reads on these hits skip the
     /// locate step entirely. Public constructor: the merge logic is unit-tested with
     /// fabricated instances.
     /// </summary>
@@ -1053,7 +1053,7 @@ namespace OutlookAI.Core.Com
         public string? Error { get; }
     }
 
-    /// <summary>How a derived draft is created from its source mail (v3.MD section 3: threading ONLY via these).</summary>
+    /// <summary>How a derived draft is created from its source mail (threading ONLY via these).</summary>
     public enum ComDerivedDraftKind
     {
         /// <summary>MailItem.Reply() - answer the sender.</summary>
@@ -1155,7 +1155,7 @@ namespace OutlookAI.Core.Com
 
     /// <summary>
     /// The agent-authored body of a draft, in exactly one of the two forms the tools
-    /// accept (soak fix batch B - B1, v3.MD D45). Plain text is the default and unchanged
+    /// accept (soak fix batch B). Plain text is the default and unchanged
     /// path; HTML carries an ALREADY-NORMALIZED fragment (see
     /// <c>HtmlFragmentNormalizer</c>) that is inserted as real markup into the draft
     /// region only. Keeping the two apart in one object means the COM layer never has to
@@ -1486,7 +1486,7 @@ namespace OutlookAI.Core.Com
         /// <summary>The created draft (EntryID is final - post-move when a move happened).</summary>
         public ComDraftInfo Draft { get; }
 
-        /// <summary>True when SendUsingAccount was pinned from a matched Account OBJECT (v3.MD section 3).</summary>
+        /// <summary>True when SendUsingAccount was pinned from a matched Account OBJECT.</summary>
         public bool AccountResolved { get; }
 
         /// <summary>
@@ -1560,8 +1560,8 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Sendable-state snapshot of a mail item for the send tool (Phase 5, v3.MD D4;
-    /// Q257): where the item lives, whether it is still unsent, its recipients and
+    /// Sendable-state snapshot of a mail item for the send tool
+    /// (Q257): where the item lives, whether it is still unsent, its recipients and
     /// plain-text body (hash input - never logged), and the account whose delivery
     /// store contains it (= the identity a send would use; null when no profile account
     /// delivers into that store, e.g. delegate caches).
@@ -1983,14 +1983,13 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Folders where the per-folder item cap cut the sweep short - the cap is applied
         /// newest-first, so the OLDEST items in the freshness window are the ones that
-        /// vanish. Named so the caller can say which coverage is partial (section-12
-        /// no-silent-caps discipline).
+        /// vanish. Named so the caller can say which coverage is partial (no silent caps).
         /// </summary>
         public IReadOnlyList<string> ItemCappedFolders { get; }
     }
 
     /// <summary>
-    /// Outcome of <c>update_draft</c> (v3.MD D46/C1): the re-snapshotted draft plus what
+    /// Outcome of <c>update_draft</c>: the re-snapshotted draft plus what
     /// the revision actually changed, all read back from the SAVED item rather than
     /// echoed from the request.
     /// </summary>
@@ -2098,7 +2097,7 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Outcome of <c>discard_draft</c> (v3.MD D46/C2, S1 v3): the identity of the draft
+    /// Outcome of <c>discard_draft</c>: the identity of the draft
     /// that was SOFT-deleted, its source folder, and - best effort - where it landed, so
     /// the operation stays reversible in the same way a move is.
     /// </summary>

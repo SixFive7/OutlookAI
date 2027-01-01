@@ -11,7 +11,7 @@ using OutlookAI.Core.IndexSearch;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// Pure logic behind fresh-mode merging (v3.MD D19): matching the words searched for in
+    /// Pure logic behind fresh-mode merging: matching the words searched for in
     /// gap-swept items (the sweep has no CONTAINS engine, so <see cref="SearchWords"/> does it
     /// here, over the fields the index searches) and boundary de-duplication between index
     /// hits and swept items. Unit-tested in T1; no COM, no I/O.
@@ -226,9 +226,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Store display name a hit belongs to under the delegate rule (v3.MD section
-        /// 0.8 fact 3: /1/ subtree items live in the store named by the first folder
-        /// segment).
+        /// Store display name a hit belongs to under the delegate rule (/1/ subtree
+        /// items live in the store named by the first folder segment).
         /// </summary>
         public static string? ResolveHitStore(IndexHit hit)
         {

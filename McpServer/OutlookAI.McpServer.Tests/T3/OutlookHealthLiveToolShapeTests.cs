@@ -140,7 +140,7 @@ public sealed class OutlookHealthLiveToolShapeTests
         JsonElement registration = report.GetProperty("registration");
         Assert.False(string.IsNullOrWhiteSpace(registration.GetProperty("runningFrom").GetString()));
 
-        // Degraded reports must SAY why (compact problem lines - section 12).
+        // Degraded reports must SAY why (compact problem lines).
         if (status == "degraded")
         {
             Assert.True(report.GetProperty("problems").GetArrayLength() > 0);

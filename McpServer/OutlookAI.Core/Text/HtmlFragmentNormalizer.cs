@@ -35,7 +35,7 @@ namespace OutlookAI.Core.Text
     }
 
     /// <summary>
-    /// Whitelist normalizer for the <c>body_html</c> draft argument (v3.MD D45).
+    /// Whitelist normalizer for the <c>body_html</c> draft argument.
     /// <para>
     /// Agent-authored HTML is injected into a real mail draft, so it is never trusted verbatim:
     /// a single unclosed tag from a model must not swallow the signature or the quoted thread,

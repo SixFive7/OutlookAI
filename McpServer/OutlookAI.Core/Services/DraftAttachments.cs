@@ -35,7 +35,7 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// PRE-COM validation of the draft tools' <c>attachments</c> argument (v3.MD D46/C3).
+    /// PRE-COM validation of the draft tools' <c>attachments</c> argument.
     /// The user granted NO path restrictions - any absolute path the server process can
     /// read may be attached - so the checks here are about the file being ATTACHABLE, not
     /// about where it lives: rooted path, exists, is a file and not a directory, is

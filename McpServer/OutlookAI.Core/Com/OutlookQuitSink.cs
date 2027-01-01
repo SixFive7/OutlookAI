@@ -8,7 +8,7 @@ namespace OutlookAI.Core.Com
 {
     /// <summary>
     /// Minimal IDispatch event sink for the Outlook Application source dispinterface,
-    /// advised on the pumped STA (v3.MD section 0.5.2 obligation - advise sinks need a
+    /// advised on the pumped STA (advise sinks need a
     /// real message pump). Only DISPID 61447 (Quit) is mapped; other event DISPIDs
     /// resolve to DISP_E_MEMBERNOTFOUND, which COM event sources ignore by design.
     ///

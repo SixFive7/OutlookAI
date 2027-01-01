@@ -11,7 +11,7 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// THE INVISIBLE COMPOSE SURFACE (v3.MD D49, soak fix 22).
+    /// THE INVISIBLE COMPOSE SURFACE (soak fix 22).
     /// <para>
     /// What it rests on, measured on Office LTSC 2021 (16.0.14334) by the D49 probe of 2026-07-31 - 22 runs on
     /// one machine, kept with their sample sizes in <c>Docs/research/q149-draft-text/</c>:

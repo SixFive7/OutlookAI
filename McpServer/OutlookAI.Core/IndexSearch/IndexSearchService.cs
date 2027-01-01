@@ -116,7 +116,7 @@ namespace OutlookAI.Core.IndexSearch
     }
 
     /// <summary>
-    /// Staleness self-report (v3.MD R7/D19): the index only advances while classic Outlook
+    /// Staleness self-report: the index only advances while classic Outlook
     /// runs, so the newest indexed DateReceived versus the clock is surfaced to callers -
     /// stale results are served, never silently.
     /// </summary>
@@ -212,12 +212,12 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>How many sampled item URLs fell under this prefix.</summary>
         public int SampleCount { get; }
 
-        /// <summary>True when SCOPE='&lt;prefix&gt;/1' returned rows (delegate-store subtree, v3.MD section 5).</summary>
+        /// <summary>True when SCOPE='&lt;prefix&gt;/1' returned rows (delegate-store subtree).</summary>
         public bool HasDelegateSubtree { get; }
     }
 
     /// <summary>
-    /// The Phase-1 index search core (v3.MD section 0.6): WS-SQL over the SystemIndex with
+    /// The index search core: WS-SQL over the SystemIndex with
     /// compact hit mapping, store-scope discovery and the staleness probe. Stateless and
     /// parallel-safe; works with Outlook closed (results go stale, never wrong).
     /// </summary>
@@ -265,7 +265,7 @@ namespace OutlookAI.Core.IndexSearch
             query.WordLanguage = query.WordLanguage ?? _wordLanguage();
 
             // The Kind predicate no longer fences the statement (attachment rows carry the
-            // attachment's kind - v3.MD block (q)), so admission happens in code and the
+            // attachment's kind), so admission happens in code and the
             // statement over-fetches candidates to keep "TOP n" meaning n ADMITTED rows.
             int sqlTop = IndexRowFilter.ComputeSqlTop(query.Top, query.Scope != null, WsSqlBuilder.MaxTop);
             IndexSearchResult result = Search(query, sqlTop, commandTimeoutSeconds, out bool wider);
@@ -719,7 +719,7 @@ namespace OutlookAI.Core.IndexSearch
         /// prefixes (WS-SQL has no DISTINCT). For each discovered store, probes
         /// SCOPE='&lt;prefix&gt;/1' to detect delegate subtrees. A busy store can dominate
         /// small samples - use <see cref="TryDiscoverStoreScopeByAddress"/> for stores the
-        /// sample misses (the 2000-row pull measured 552 ms in the section-5 probes).
+        /// sample misses (the 2000-row pull measured 552 ms in the first probes).
         /// <para>
         /// <paramref name="commandTimeoutSeconds"/> reaches BOTH statements - the sample and
         /// the per-store delegate probe. It was declared and then passed to neither, so

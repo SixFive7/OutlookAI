@@ -8,7 +8,7 @@ namespace OutlookAI.Core.IndexSearch
     /// <summary>
     /// Row admission for the index tier, applied in code AFTER the SQL returns.
     /// <para>
-    /// Why this exists (measured read-only probe 2026-07-27, v3.MD section 0.8 block (q)):
+    /// Why this exists (measured read-only probe 2026-07-27):
     /// the shipped predicate <c>(System.Kind='email' OR System.Kind='document')</c> assumed
     /// every attachment-content row is a <c>document</c>. It is not. An attachment row
     /// carries the kind of the ATTACHMENT, so images index as <c>picture</c>, embedded
@@ -81,7 +81,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>
         /// Kinds enumerated on an UNSCOPED statement, where SCOPE cannot fence the query to
         /// the MAPI namespace. This is the measured union of message-level and
-        /// attachment-row kinds on this profile (block (q)); anything outside it is still
+        /// attachment-row kinds on this profile; anything outside it is still
         /// caught by <see cref="Keep"/>, this list only keeps the provider selective.
         /// </summary>
         public static readonly IReadOnlyList<string> UnscopedKinds = new[]

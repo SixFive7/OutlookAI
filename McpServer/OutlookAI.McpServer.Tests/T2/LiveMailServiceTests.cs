@@ -10,7 +10,7 @@ using OutlookAI.McpServer.Tests.T1;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Phase-2 T2 live acceptance (v3.MD section 0.6): search-to-read round-trips on real
+/// Phase-2 T2 live acceptance: search-to-read round-trips on real
 /// hits across all three stores, truncation flags on a >100 KB mail, attachment save
 /// from an index document hit, exact list_accounts (3 accounts + delegates distinct +
 /// online-only flags), list_folders, thread on both paths, and outlook_health. Logging is

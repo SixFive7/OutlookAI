@@ -28,7 +28,7 @@ namespace OutlookAI.Core.IndexSearch
 
     /// <summary>
     /// Wire names for <see cref="SearchIn"/> and the host-neutral parser behind the
-    /// <c>search_in</c> tool argument (v3.MD section 0.5.2: Core carries no MCP types).
+    /// <c>search_in</c> tool argument (Core carries no MCP types).
     /// </summary>
     public static class SearchInValues
     {
@@ -102,7 +102,7 @@ namespace OutlookAI.Core.IndexSearch
 
     /// <summary>
     /// Which ROW SHAPES an index query covers - message-level rows, attachment-content
-    /// rows, or both. A query is never emitted without one (v3.MD section 12).
+    /// rows, or both. A query is never emitted without one.
     /// <para>
     /// THE NAMES CHANGED WITH THE RULE (gap B3, maintainer decision 2026-08-18). They used
     /// to be <c>EmailAndDocuments</c> / <c>EmailOnly</c> / <c>DocumentsOnly</c> /
@@ -158,7 +158,7 @@ namespace OutlookAI.Core.IndexSearch
 
     /// <summary>
     /// Parameters for one SystemIndex search. Translated to Windows Search SQL by
-    /// <see cref="WsSqlBuilder"/>, which enforces the v3.MD section-12 anti-pattern guards.
+    /// <see cref="WsSqlBuilder"/>, which holds every statement to the rules its summary lists.
     /// </summary>
     public sealed class IndexQuery
     {
@@ -166,7 +166,7 @@ namespace OutlookAI.Core.IndexSearch
         /// SCOPE predicate value restricting the search to a store or folder subtree, e.g.
         /// <c>mapi16://{SID}/account($hash)</c> or <c>.../account($hash)/0/Inbox</c>.
         /// Must use a mapi scheme when set - path filtering via
-        /// <c>System.ItemPathDisplay LIKE</c> is a 9-10 s property scan (v3.MD section 12).
+        /// <c>System.ItemPathDisplay LIKE</c> is a 9-10 s property scan.
         /// Null searches the whole index (all stores; anything else indexed is excluded by
         /// the kind filter).
         /// </summary>
@@ -179,10 +179,10 @@ namespace OutlookAI.Core.IndexSearch
         /// rows (those inherit the parent message's folder display path).
         /// <para>
         /// Equality on this column is index-backed (<c>isColumn</c> in the property
-        /// schema; measured 6-49 ms) - it is NOT the section-12 <c>LIKE</c>-on-
+        /// schema; measured 6-49 ms) - it is NOT the slow <c>LIKE</c>-on-
         /// <c>System.ItemPathDisplay</c> property scan. The shallow <c>DIRECTORY=</c>
         /// predicate is deliberately NOT used: it returns zero <c>System.Kind='document'</c>
-        /// rows, dropping up to 41% of a folder's hits (v3.MD section 12).
+        /// rows, dropping up to 41% of a folder's hits.
         /// </para>
         /// <para>
         /// Null = no folder narrowing (a bare <see cref="Scope"/> is recursive). Values

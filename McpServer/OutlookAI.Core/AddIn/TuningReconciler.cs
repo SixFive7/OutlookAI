@@ -168,7 +168,7 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// THE TUNING RECONCILE, as logic over a registry it is handed (R12 / v3 plan section 0.5.3).
+    /// THE TUNING RECONCILE, as logic over a registry it is handed.
     ///
     /// <para>
     /// IT NEVER STOPS EARLY - decided by the maintainer 2026-10-03 (Q128). Until then the whole walk

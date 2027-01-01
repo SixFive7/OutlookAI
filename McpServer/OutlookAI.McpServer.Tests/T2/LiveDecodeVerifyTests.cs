@@ -8,15 +8,15 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 hit-mapping verification (v3.MD section 0.6 Phase 1): 25 hits sampled across the
-/// three stores; every hit must become an openable COM item whose Subject and
+/// T2 hit-mapping verification: 25 hits sampled across the
+/// indexed stores; every hit must become an openable COM item whose Subject and
 /// ReceivedTime match the index row, with at least 24 mapped by the module's primary
 /// path and the remainder by the ItemPathDisplay fallback.
 ///
-/// PHASE-1 REALITY (recorded in v3.MD section 0.8): on this machine all stores are
-/// cached Exchange, whose object model exposes 70-byte Exchange EntryIDs -
-/// GetItemFromID rejects the 24-byte OST-internal id decoded from the index URL
-/// (0x80040107) in every store. The decode still yields the correct 16-byte store UID
+/// PHASE-1 REALITY: the object model of a cached Exchange mailbox exposes 70-byte
+/// Exchange EntryIDs - GetItemFromID rejects the 24-byte OST-internal id decoded from
+/// the index URL there (0x80040107). In a data file that id opens its mail
+/// (McpServer/README.md, load-bearing fact 1). The decode still yields the correct 16-byte store UID
 /// (asserted below against the real EntryID bytes 4..19), and mapping goes through
 /// <see cref="HitLocator"/>: the id itself on a data file, URL folder segments -> narrow folder probe on
 /// Exchange (both primary), ItemPathDisplay derivation (fallback). Every located item is then re-opened by its
@@ -89,7 +89,7 @@ public sealed class LiveDecodeVerifyTests
                 fallback++;
             }
 
-            // v3.MD section-4 store-UID claim: the real EntryID carries the decoded
+            // The store-UID claim: the real EntryID carries the decoded
             // 16-byte store UID at bytes 4..19 (hex chars 8..39).
             string realId = location.EntryId;
             if (hit.StoreUidHex != null && realId.Length >= 40
@@ -144,7 +144,7 @@ public sealed class LiveDecodeVerifyTests
         Assert.Equal(SampleTarget, primary + fallback);
         Assert.Equal(SampleTarget, verifiedOpens);
         // Store-UID correspondence must hold for every NON-delegate hit; delegate-subtree
-        // hits legitimately carry the owner store's UID (logged + recorded in v3.MD 0.8).
+        // hits legitimately carry the owner store's UID (logged).
         Assert.Equal(0, uidMismatchNonDelegate);
 
         foreach (string store in Indexed)
@@ -203,11 +203,11 @@ public sealed class LiveDecodeVerifyTests
     [Trait("Requires", "PstStore")]
     public void ShortDecodedId_OpensAsTheItemItself_OnAPstStore()
     {
-        // The PST half (Q74 C3), the one a test guest can pass. INFERRED, NOT YET RUN: on a PST the
+        // The PST half (Q74 C3), the one a test guest can pass: on a PST the
         // 24-byte id decoded from the index URL - zero flags, the store's record key, the node id -
         // is the message's own entry id (Mapi/EntryIdCodec.cs; the record key is what the URL
-        // carries, measured on a guest in Q92), so GetItemFromID should open it, and open THAT
-        // item. Asserted outright, so the first guest live run confirms the inference or fails it.
+        // carries, measured on a guest in Q92), so GetItemFromID opens it, and opens THAT
+        // item (McpServer/README.md, load-bearing fact 1).
         ComStoreDetail store = FirstIndexedStoreOf(DecodedIdStoreFormat.Pst);
         Assert.Equal(
             DecodedIdOutcome.OpensAsTheItemItself,

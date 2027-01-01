@@ -109,7 +109,7 @@ public enum LiveMachineProfile
 /// <summary>
 /// Machine-local settings for the T2 live tier, loaded from the gitignored
 /// live-fixtures/ folder: account/store identifiers must never be committed to this
-/// PUBLIC repo (v3.MD S6/D13). The file is created once per machine - see
+/// PUBLIC repo. The file is created once per machine - see
 /// <c>Docs/live-tier-on-the-vm.md</c> for the two shapes it can take.
 /// </summary>
 public sealed class LiveTestSettings
@@ -128,7 +128,7 @@ public sealed class LiveTestSettings
     [JsonIgnore]
     public bool RefusesEveryWrite => LiveWriteAccess.RefusesEveryWrite(MachineProfile);
 
-    /// <summary>Display name of the designated test-hub store (v3.MD S2/D14).</summary>
+    /// <summary>Display name of the designated test-hub store.</summary>
     public string TestHubStoreDisplayName { get; set; } = string.Empty;
 
     /// <summary>
@@ -216,7 +216,7 @@ public sealed class LiveTestSettings
     /// </summary>
     public List<string> BystanderStoreDisplayNames { get; set; } = new();
 
-    /// <summary>The section-5 probe term (generic word; proven to hit on this machine).</summary>
+    /// <summary>The probe term (generic word; proven to hit on this machine).</summary>
     public string ProbeTerm { get; set; } = string.Empty;
 
     /// <summary>The SF-6 / D40 recall-regression population (see <see cref="SubjectOnlyProbeSettings"/>).</summary>
@@ -290,9 +290,10 @@ public sealed class LiveTestSettings
         if (!File.Exists(path))
         {
             throw new InvalidOperationException(
-                $"Live-test settings not found at '{path}'. The T2 live tier only runs on the dev machine; "
-                + "create the gitignored file with testHubStoreDisplayName, expectedStoreDisplayNames and probeTerm "
-                + "(account identifiers are never committed - v3.MD S6).");
+                $"Live-test settings not found at '{path}'. The live tier runs only on the test machines (Testbed/README.md, "
+                + "sections 4c and 4e), never on the maintainer's workstation; create the gitignored "
+                + "file with testHubStoreDisplayName, expectedStoreDisplayNames and probeTerm "
+                + "(account identifiers are never committed).");
         }
 
         LiveTestSettings settings = Parse(File.ReadAllText(path));

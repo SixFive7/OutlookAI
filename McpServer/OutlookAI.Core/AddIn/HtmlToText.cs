@@ -9,7 +9,7 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// Minimal HTML-to-plain-text conversion for mail bodies whose plain-text rendering
-    /// is unavailable (the MCP <c>read</c> tool always returns text - v3.MD section 8).
+    /// is unavailable (the MCP <c>read</c> tool always returns text).
     /// Outlook itself maintains <c>MailItem.Body</c> as the plain-text rendering, so this
     /// is the fallback path only. Pure logic, no dependencies; every regex carries a
     /// timeout so hostile input degrades to raw-ish text instead of hanging.

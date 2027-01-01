@@ -25,7 +25,7 @@ namespace OutlookAI.Core.Services
     /// mapping functions are T1-tested; the machine probes are small, content-free and
     /// never throw (health must always produce a report). Registry-only where possible:
     /// the tuning summary reads the add-in's HKCU state directly so the server stays
-    /// decoupled from add-in code (R12/section 0.5.3).
+    /// decoupled from add-in code.
     /// </summary>
     public static class HealthReporting
     {

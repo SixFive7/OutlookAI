@@ -8,7 +8,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Phase-7 payload-size review (v3.MD section 12 compact-payload discipline): PINS
+/// Payload-size review: PINS
 /// every tool-facing cap so accidental cap creep fails the build, and covers the
 /// capped list mappers (recipients/attachments) that keep read/draft/send payloads
 /// bounded with has-more indicators.
@@ -18,7 +18,7 @@ public sealed class PayloadDisciplineTests
     [Fact]
     public void Caps_ArePinned()
     {
-        // Search hits: small pages, iterate instead of dumping (section 8/12).
+        // Search hits: small pages, iterate instead of dumping.
         Assert.Equal(100, MailService.SearchTopCap);
         Assert.Equal(25, MailService.SearchTopDefault);
         Assert.Equal(1000, MailService.SnippetCharsCap);

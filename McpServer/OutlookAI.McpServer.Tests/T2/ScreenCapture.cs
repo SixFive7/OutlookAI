@@ -24,7 +24,7 @@ internal sealed class ScreenCaptureSkippedException : Exception
 }
 
 /// <summary>
-/// Screenshot evidence helper for the S5 cases (v3.MD section 0.5.1): captures ONLY the
+/// Screenshot evidence helper for the S5 cases: captures ONLY the
 /// Outlook main window's screen rectangle - never the full desktop, so no other
 /// application's content can leak into the image. Callers are responsible for the S5
 /// content rules (view scoped to the test-hub store, navigation pane hidden) and for

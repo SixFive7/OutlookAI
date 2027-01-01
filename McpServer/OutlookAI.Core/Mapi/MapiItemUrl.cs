@@ -9,7 +9,7 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Mapi
 {
     /// <summary>
-    /// Parser for Windows Search MAPI item URLs (v3.MD section 4). Official grammar:
+    /// Parser for Windows Search MAPI item URLs. Official grammar:
     /// <c>mapi16://{SID}/StoreDisplayName($HashNumber)/StoreType/FolderA/.../EncodedEntryID[/at=EncodedAttachID:FileName]</c>
     /// where StoreType is 0 = default-type store, 1 = delegate, 2 = public-folder favorites.
     ///
@@ -278,7 +278,7 @@ namespace OutlookAI.Core.Mapi
 
         /// <summary>
         /// Derives the <c>System.ItemFolderPathDisplay</c> value of a FOLDER-level mapi
-        /// URL by pure string transform (v3.MD Phase-7 probe block, rule (f), verified on
+        /// URL by pure string transform (verified on
         /// 25/25 folders across all five stores): <c>'/'</c> + the store segment with its
         /// <c>($hash)</c> suffix stripped + <c>'/'</c> + every segment after the
         /// store-type segment.

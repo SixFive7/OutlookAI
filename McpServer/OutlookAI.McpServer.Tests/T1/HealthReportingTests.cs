@@ -8,8 +8,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <summary>
 /// Pure health-report mapping logic (Phase 7): WSearch start-mode naming and the
 /// tuning-state reader (fed by a fabricated value getter here; production feeds it
-/// from HKCU\Software\OutlookAI\Tuning - registry layout per v3.MD section 0.8
-/// Phase-6 fact 5).
+/// from HKCU\Software\OutlookAI\Tuning - its value names are in
+/// AddInServerContract).
 /// </summary>
 public sealed class HealthReportingTests
 {

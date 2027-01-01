@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Phase-5 T2 live tests of send (v3.MD D4/L5; Q257, decided by the maintainer 2026-12-21): the two ways
+/// Phase-5 T2 live tests of send (Q257, decided by the maintainer 2026-12-21): the two ways
 /// through, and what keeps a draft from going out twice.
 /// <list type="bullet">
 /// <item>A call with neither a confirm code nor the user's words sends nothing and shows the mail - its

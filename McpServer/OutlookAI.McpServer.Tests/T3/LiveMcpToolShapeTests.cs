@@ -8,7 +8,7 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 live acceptance (v3.MD section 0.6 Phase 2): EVERY L1/L2 tool called over REAL
+/// T3 live acceptance: the search and read tools called over REAL
 /// stdio MCP against the built server exe with golden-shape asserts on live data. One
 /// spawned server per test so hit ids stay within their own session cache. May start
 /// Outlook (S7/D17). Output stays content-free for business stores (S4).

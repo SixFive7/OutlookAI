@@ -12,7 +12,7 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Live proof of the attachment-recall fix (soak fix 16 / v3.MD block (q)): the shipped
+/// Live proof of the attachment-recall fix (soak fix 16): the shipped
 /// <c>(System.Kind='email' OR System.Kind='document')</c> predicate kept only the
 /// <c>document</c> slice of attachment-content rows, so a term living solely inside an
 /// image, an embedded message or an <c>.ics</c> invite could never find its parent mail -

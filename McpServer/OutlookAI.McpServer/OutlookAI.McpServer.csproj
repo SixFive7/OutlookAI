@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- net11.0-windows x64 console host (v3.MD section 0.4, Option A). -->
+    <!-- net11.0-windows x64 console host. -->
     <TargetFramework>net11.0-windows</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
     <RootNamespace>OutlookAI.McpServer</RootNamespace>

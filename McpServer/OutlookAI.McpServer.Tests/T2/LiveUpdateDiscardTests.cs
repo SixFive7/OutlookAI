@@ -10,7 +10,7 @@ using static OutlookAI.McpServer.Tests.T2.LiveDraftChecks;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Live acceptance for soak fix batch C (v3.MD D46) - HUB ONLY (S2), every artifact
+/// Live acceptance for soak fix batch C - HUB ONLY (S2), every artifact
 /// tagged and helper-purged (S3).
 /// <para>
 /// <b>C1 update_draft</b> is proven against the RAW saved <c>HTMLBody</c>, because that

@@ -36,7 +36,7 @@ public enum StoreWriteKind
 /// write to a delegate/shared or business mailbox is not a policy the agent must remember
 /// but a state the process cannot reach.
 /// <para>
-/// Tiers (v3.MD S2 + the Q-it2-3a exception, nothing wider):
+/// The tiers, and nothing wider:
 /// <list type="bullet">
 /// <item><b>hub</b> - the designated test mailbox from the gitignored live-test settings:
 /// every kind of write.</item>

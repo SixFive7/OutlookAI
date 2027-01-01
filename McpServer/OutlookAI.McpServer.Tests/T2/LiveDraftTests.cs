@@ -8,7 +8,7 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Phase-4 T2 live acceptance (v3.MD section 0.6 Phase 4). Full draft matrix on the
+/// Phase-4 T2 live acceptance. Full draft matrix on the
 /// designated test hub (S2): new_draft lands in the hub's Drafts with the hub identity
 /// and signature state recorded; reply/replyall/forward derive from a self-sent seed
 /// (D20) with ConversationIndex EXTENDING the original, quoted history present and

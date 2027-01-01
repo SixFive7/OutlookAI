@@ -2791,6 +2791,15 @@ published under the MIT License and stay under it.
   network clears the backoff and checks shortly after, and "Check for updates" always runs straight
   away.
 
+- 📝 **Comments no longer point to a plan nobody can read, and the README explains their short codes.**
+  The mail server was built in July and August 2026 after a plan that is not in this repository, because it
+  holds private data. Some 180 places in over 80 files named that file or a section of it, so whoever followed
+  one found nothing. Those are gone. The numbers from the plan that stay, such as S3, D17 and "soak fix
+  15", are in `McpServer/README.md` under "What the short codes in the comments mean": each rule and
+  decision as it holds today, and where the same letter and number means something else. Three comments
+  and messages were wrong as well. The one a live test gives when its settings are missing said that the
+  live tests run on the developer's PC; it now names the test machines.
+
 - ✅ **A new test machine no longer defragments its disk every week.**
   The disk of a test machine is a file on the PC, and that file grows by every block Windows moves inside it. On
   31 December 2026 one new machine that did nothing and had no network grew by 10 GB in two and a half minutes, and Windows'

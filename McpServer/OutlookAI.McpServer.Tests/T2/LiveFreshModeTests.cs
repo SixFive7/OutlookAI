@@ -9,7 +9,7 @@ using OutlookAI.McpServer.Tests.T1;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Fresh-mode proof (v3.MD section 0.6 Phase 2 acceptance, D19/D20): a mail sent
+/// Fresh-mode proof: a mail sent
 /// from the test hub to itself via COM must be findable through search within
 /// seconds - even before the Windows Search index has caught up - because the COM
 /// gap-sweep covers items newer than the index frontier. The round trip continues into

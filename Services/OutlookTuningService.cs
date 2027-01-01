@@ -8,7 +8,7 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Services
 {
     /// <summary>
-    /// Keeps the user's proven Outlook tuning applied (R12 / v3 plan section 0.5.3): local
+    /// Keeps the user's proven Outlook tuning applied: local
     /// search behavior, how much mail Outlook keeps on this PC, and room for it in its data file.
     ///
     /// Desired state, per-group toggles, and reconcile bookkeeping live under

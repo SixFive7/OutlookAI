@@ -13,11 +13,11 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Audit
 {
     /// <summary>
-    /// Structured write-op audit log (v3.MD sections 0.5/0.5.2, LIVE and load-bearing
-    /// from Phase 4): every write operation of the product appends one structured line
-    /// under the shared %LOCALAPPDATA%\OutlookAI state root - a gitignored,
-    /// machine-local location (S6). Host-neutral: no MCP types, no console assumptions;
-    /// the add-in can share the same file in v3.1.
+    /// Structured write-op audit log, LIVE and load-bearing: every write
+    /// operation of the product appends one structured line
+    /// under the shared %LOCALAPPDATA%\OutlookAI state root, on
+    /// this PC and outside every repository. Host-neutral: no MCP types, no console
+    /// assumptions, so the add-in can share the same file.
     ///
     /// Line grammar (one line per operation, parse-friendly):
     ///   ts=2026-07-23T10:11:12.345Z op=new_draft key="value" key2="value2" pid="4242" run="0a1b2c3d" seq="17" crc="89abcdef"
@@ -161,7 +161,7 @@ namespace OutlookAI.Core.Audit
         /// </summary>
         private static string? _redirectedDirectory;
 
-        /// <summary>Shared OutlookAI state root (v3.MD section 0.5.2): <see cref="SharedState.Root"/>.</summary>
+        /// <summary>Shared OutlookAI state root: <see cref="SharedState.Root"/>.</summary>
         public static string DefaultDirectory => SharedState.Root;
 
         /// <summary>Full path of the audit log file every write op appends to.</summary>

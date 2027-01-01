@@ -44,7 +44,7 @@ public sealed class ShortDecodedIdExpectationTests
     [Fact]
     public void TheRejectionIsTheInvalidEntryIdHResult()
     {
-        // The Phase-1 finding as recorded in v3.MD 0.8 and asserted since: 0x80040107.
+        // The Phase-1 finding (McpServer/README.md, load-bearing fact 1), asserted since: 0x80040107.
         Assert.Equal("80040107", ShortDecodedIdExpectation.InvalidEntryIdHResult);
         Assert.Equal(3, StoreTypes.NotExchange);
     }

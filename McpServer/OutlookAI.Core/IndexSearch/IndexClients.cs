@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 
 namespace OutlookAI.Core.IndexSearch
 {
-    /// <summary>Which query path reached the SystemIndex (v3.MD section 0.6 Phase 1: record either way).</summary>
+    /// <summary>Which query path reached the SystemIndex (recorded either way).</summary>
     public enum IndexProviderKind
     {
         /// <summary>System.Data.OleDb over Search.CollatorDSO - the primary path.</summary>
@@ -42,7 +42,7 @@ namespace OutlookAI.Core.IndexSearch
     /// <summary>Primary client: System.Data.OleDb over the Search.CollatorDSO provider.</summary>
     public sealed class OleDbIndexClient : IIndexClient
     {
-        /// <summary>Connection string from the validated probes (v3.MD section 4).</summary>
+        /// <summary>Connection string from the validated probes.</summary>
         public const string ConnectionString = "Provider=Search.CollatorDSO;Extended Properties='Application=Windows';";
 
         /// <inheritdoc />
@@ -108,7 +108,7 @@ namespace OutlookAI.Core.IndexSearch
     }
 
     /// <summary>
-    /// Fallback client: late-bound ADODB COM (the exact path the section-5 probe scripts
+    /// Fallback client: late-bound ADODB COM (the exact path the first probe scripts
     /// proved on this machine). Used when the OleDb provider path fails, and always for a GROUP ON
     /// statement: that answers with a column holding each group's own rows, and System.Data.OleDb
     /// cannot read past it - 80 of 80 tries on the indexed guest on 2026-12-28 ended in a null

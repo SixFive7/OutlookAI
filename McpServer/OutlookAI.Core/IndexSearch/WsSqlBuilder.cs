@@ -11,7 +11,7 @@ namespace OutlookAI.Core.IndexSearch
 {
     /// <summary>
     /// Builds Windows Search SQL for SystemIndex queries. Every emitted statement honors
-    /// the v3.MD section-12 anti-pattern checklist:
+    /// these rules:
     /// <list type="bullet">
     /// <item>Scoping only via <c>SCOPE='mapi...'</c> - never LIKE on System.ItemPathDisplay.
     /// Non-recursive narrowing adds <c>System.ItemFolderPathDisplay=</c> equality
@@ -40,7 +40,7 @@ namespace OutlookAI.Core.IndexSearch
     /// guard) and an enumerated kind list without one, because an attachment row carries
     /// the ATTACHMENT's kind - 'document' alone dropped 22.6% of them - and since gap B3
     /// a message row is admitted whatever its class. Admission is decided by
-    /// IndexRowFilter after the rows come back (v3.MD section 0.8 block (q)).</item>
+    /// IndexRowFilter after the rows come back.</item>
     /// <item>ORDER BY ranks the rows BEFORE the TOP cut, so a row the ordering column
     /// cannot rank competes for that cut on terms nothing in this file controls (the
     /// provider's NULL ordering). <see cref="BuildOrderKeyPresence"/> is the predicate that
@@ -73,7 +73,7 @@ namespace OutlookAI.Core.IndexSearch
         };
 
         /// <summary>
-        /// Columns that must never appear in a SELECT list (v3.MD sections 4/12): MessageId
+        /// Columns that must never appear in a SELECT list: MessageId
         /// errors combined queries, Contents is query-only, Search.EntryID is a recyclable
         /// catalog-internal int32 unrelated to the MAPI EntryID.
         /// </summary>
@@ -589,7 +589,7 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Kind predicate for a statement with no SCOPE. Enumerates the kinds actually seen
-        /// on message-level and attachment-content rows (v3.MD block (q)); it keeps the
+        /// on message-level and attachment-content rows; it keeps the
         /// provider selective, while <see cref="IndexRowFilter"/> supplies correctness.
         /// </summary>
         private static Condition BuildUnscopedKindPredicate()
@@ -855,7 +855,7 @@ namespace OutlookAI.Core.IndexSearch
             if (schemeEnd <= 0 || !trimmed.Substring(0, schemeEnd).StartsWith("mapi", StringComparison.OrdinalIgnoreCase))
             {
                 throw new ArgumentException(
-                    "Scope must be a mapi URL (mapi16://...). Path filtering outside SCOPE is a property scan (v3.MD section 12).",
+                    "Scope must be a mapi URL (mapi16://...). Path filtering outside SCOPE is a property scan.",
                     nameof(scope));
             }
 

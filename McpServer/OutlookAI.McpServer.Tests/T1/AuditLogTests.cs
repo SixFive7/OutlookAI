@@ -6,7 +6,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for the structured write-op audit log (v3.MD Phase 4: audit goes LIVE and
+/// T1 for the structured write-op audit log (LIVE and
 /// load-bearing). Format golden-shapes, escaping, validation, and real file appends
 /// against a temp directory - never the shared %LOCALAPPDATA% location.
 /// </summary>

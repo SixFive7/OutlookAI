@@ -11,15 +11,14 @@ namespace OutlookAI.Core.Com
 {
     /// <summary>
     /// One dedicated STA thread that runs a REAL Win32 message pump plus a serialized
-    /// work queue - the v3.MD section-0.5.2 obligation for the ComGateway thread: COM
-    /// cross-apartment calls into this STA (and, in v3.1, out-of-process event advise
-    /// sinks) arrive as window messages, so the thread must dispatch messages while it
+    /// work queue, which the ComGateway thread cannot do without: COM
+    /// cross-apartment calls into this STA arrive as window messages, so the thread must dispatch messages while it
     /// waits for work, not merely block on a queue.
     ///
     /// Implementation: <c>MsgWaitForMultipleObjectsEx(QS_ALLINPUT | MWMO_INPUTAVAILABLE)</c>
     /// over a work-available event; queued work runs between message bursts, and every
     /// pending window message is translated + dispatched. All Outlook COM objects are
-    /// created and used exclusively on this thread (v3.MD section 12: never marshal
+    /// created and used exclusively on this thread (never marshal
     /// Outlook objects across threads).
     /// </summary>
     internal sealed class PumpedStaRunner : IDisposable

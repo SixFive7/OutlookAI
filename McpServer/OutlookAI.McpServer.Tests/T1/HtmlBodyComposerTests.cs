@@ -6,7 +6,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for the draft body composition rules (v3.MD sections 3/12): agent text becomes an
+/// T1 for the draft body composition rules: agent text becomes an
 /// escaped HTML fragment and is inserted at the TOP of the existing HTML body - above
 /// the signature Outlook injected and above the quoted reply/forward history.
 /// </summary>

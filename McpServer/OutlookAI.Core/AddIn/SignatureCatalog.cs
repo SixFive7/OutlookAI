@@ -108,8 +108,8 @@ namespace OutlookAI.Core.AddIn
     /// <summary>
     /// Reads the signature files in the folder Outlook uses (<see cref="SignatureFolder"/>): names,
     /// renditions, pictures and short plain-text excerpts. Content is never logged. Pure
-    /// filesystem - no COM, no registry beyond the folder value, safe on any machine, host-neutral
-    /// (v3.MD section 0.5.2). Which account uses which signature is <see cref="SignatureEnvironment"/>.
+    /// filesystem - no COM, no registry beyond the folder value, safe on any machine, host-neutral.
+    /// Which account uses which signature is <see cref="SignatureEnvironment"/>.
     /// </summary>
     public static class SignatureCatalog
     {

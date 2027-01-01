@@ -10,7 +10,7 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 live acceptance for the Phase-4 draft tools (v3.MD section 0.6): all four called
+/// T3 live acceptance for the Phase-4 draft tools: all four called
 /// over REAL stdio MCP against the built server exe with golden-shape asserts, and an
 /// audit-log line asserted for EVERY write (the Phase-4 audit goes live). All artifacts
 /// target the test hub (S2), carry tag + run marker, use display:false, and are deleted

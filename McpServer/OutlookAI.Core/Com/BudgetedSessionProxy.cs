@@ -125,8 +125,8 @@ namespace OutlookAI.Core.Com
                 throw new ArgumentNullException(nameof(targetMethod));
             }
 
-            // Stopwatch.GetElapsedTime is net7+; Core still gates on net48 for the v3.1
-            // event host, so the same arithmetic is written out.
+            // Stopwatch.GetElapsedTime is net7+; Core is built for net48 too, which the
+            // add-in runs on, so the same arithmetic is written out.
             long elapsed = (Stopwatch.GetTimestamp() - _startTimestamp) * 1000L / Stopwatch.Frequency;
             if (!CanDispatch(_budgetMilliseconds, elapsed))
             {

@@ -112,8 +112,8 @@ public sealed class HeadlessFirstDisciplineTests
     [Fact]
     public void ShowMeTools_AreExactlyTheDocumentedThree()
     {
-        // D33's allow-list is part of the product contract (v3.MD): growing it is a
-        // decision-table change, not a code change.
+        // D33's allow-list is part of the product contract: growing it is a
+        // decision to take first, not a code change.
         Assert.Equal(["goto_folder", "open_in_outlook", "show_search_results"],
             ShowMeTools.OrderBy(n => n, StringComparer.Ordinal).ToArray());
     }

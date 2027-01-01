@@ -23,7 +23,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <!-- PNG encoding for the S5 screenshot evidence (T2 live tier only; Windows-only
-         like the rest of the test host). Pinned in the 11.0.x family (v3.MD D31; 10.0.x until
+         like the rest of the test host). Pinned in the 11.0.x family (10.0.x until
          the move to .NET 11, Q172). -->
     <PackageReference Include="System.Drawing.Common" Version="11.0.0" />
   </ItemGroup>
@@ -97,7 +97,7 @@
       <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\OutlookAI.McpServer\bin\$(Configuration)\net11.0-windows\OutlookAI.McpServer.exe'))</_Parameter2>
     </AssemblyAttribute>
     <!-- Test project directory, so T2 live tests can locate the gitignored
-         live-fixtures/ folder (machine-local settings; never committed - v3.MD S6). -->
+         live-fixtures/ folder (machine-local settings; never committed). -->
     <!-- Where the stress writer's builds land: <this>\net11.0-windows and <this>\net48 (Q117). -->
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>AuditLogStressBinDir</_Parameter1>

@@ -8,7 +8,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// <summary>
 /// T3 CI-safe slice of the Phase-7 hardening surface: the outlook_health tool is ADVERTISED
 /// with its read-only promise intact, and the has-more wording on the search/thread tool
-/// descriptions is pinned (section 12 payload contract on the wire). Reading a description is
+/// descriptions is pinned (the payload contract on the wire). Reading a description is
 /// a tools/list answer and touches nothing.
 /// <para>
 /// CALLING outlook_health moved to <see cref="OutlookHealthLiveToolShapeTests"/>. It really

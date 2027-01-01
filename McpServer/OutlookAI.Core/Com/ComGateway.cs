@@ -53,7 +53,7 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// The single owner of Outlook COM access for a host process (v3.MD section 0.5):
+    /// The single owner of Outlook COM access for a host process:
     /// ONE dedicated pumped STA thread (inside <see cref="OutlookComSession"/>) with a
     /// serialized request queue, connected lazily on the first COM-requiring call and
     /// HELD OPEN for the gateway's lifetime - the standing session keeps a headless

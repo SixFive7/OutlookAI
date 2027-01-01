@@ -7,7 +7,7 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Mapi
 {
     /// <summary>
-    /// Pure logic for the Windows Search MAPI URL byte encoding (v3.MD sections 4/12).
+    /// Pure logic for the Windows Search MAPI URL byte encoding.
     ///
     /// The Windows Search index stores each Outlook item's MAPI EntryID (and attachment
     /// IDs) inside the item URL, encoded per Microsoft's documented algorithm: every byte
@@ -35,7 +35,7 @@ namespace OutlookAI.Core.Mapi
         /// <summary>
         /// Encodes raw bytes into the Windows Search MAPI URL representation
         /// (byte -> WCHAR b + 0xAC00). Used to fabricate deterministic synthetic test
-        /// fixtures - live-recorded EntryIDs must never be committed (v3.MD S6).
+        /// fixtures - live-recorded EntryIDs must never be committed.
         /// </summary>
         public static string EncodeBytes(byte[] bytes)
         {

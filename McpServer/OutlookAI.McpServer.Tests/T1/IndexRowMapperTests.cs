@@ -86,7 +86,7 @@ public sealed class IndexRowMapperTests
         Assert.Equal("invoice.pdf", hit.AttachmentFileName);
         Assert.Equal(parentUrl, hit.ParentItemUrl);
         Assert.Equal(new[] { "document" }, hit.Kinds);
-        // Attachment hits resolve to the PARENT message EntryID (v3.MD section 4).
+        // Attachment hits resolve to the PARENT message EntryID.
         Assert.Equal(EntryIdCodecTests.SyntheticEntryIdHex, hit.EntryIdHex);
     }
 

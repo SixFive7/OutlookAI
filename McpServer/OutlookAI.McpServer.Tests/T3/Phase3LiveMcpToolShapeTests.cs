@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 live acceptance for the Phase-3 tools (v3.MD section 0.6): open_in_outlook,
+/// T3 live acceptance for the Phase-3 tools: open_in_outlook,
 /// goto_folder and show_search_results called over REAL stdio
 /// MCP against the built server exe with golden-shape asserts. All UI targets the
 /// test-hub store (S2/S5). The test uses its own COM session to verify/close windows

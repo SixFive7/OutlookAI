@@ -50,7 +50,7 @@ public sealed class LivePhase3Fixture : IDisposable
     /// </summary>
     public IReadOnlyList<ComWalkedItem> TestHubCorpus => _hubCorpus.Value;
 
-    /// <summary>Gitignored screenshots directory (v3.MD S6): McpServer/**/screenshots/.</summary>
+    /// <summary>Gitignored screenshots directory: McpServer/**/screenshots/.</summary>
     public string ScreenshotsDirectory
     {
         get

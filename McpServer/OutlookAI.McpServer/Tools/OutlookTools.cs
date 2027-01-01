@@ -155,11 +155,11 @@ internal static class ServerRuntime
 }
 
 /// <summary>
-/// The MCP tool surface (v3.MD section 0.5): search/thread/read/save_attachment,
+/// The MCP tool surface: search/thread/read/save_attachment,
 /// move_mail/archive_mail (D39), list_accounts/list_folders/list_signatures,
 /// manage_signature, the show-me tools, the draft tools, send, outlook_health,
 /// audit_log (Q93) and fix_search (question 260).
-/// Payloads are compact JSON (camelCase, nulls omitted - section 12 discipline);
+/// Payloads are compact JSON (camelCase, nulls omitted);
 /// domain failures come back as an {"error": ...} object instead of protocol faults
 /// so agents can react.
 /// </summary>

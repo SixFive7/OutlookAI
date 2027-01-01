@@ -108,7 +108,7 @@ namespace OutlookAI.Core.Services
         public int SnippetChars { get; set; } = MailService.SnippetCharsDefault;
     }
 
-    /// <summary>One agent-facing hit: compact triage payload (v3.MD sections 8/12).</summary>
+    /// <summary>One agent-facing hit: compact triage payload.</summary>
     public sealed class HitSummary
     {
         /// <summary>Opaque hit id for read/save_attachment/thread ("h1", "h2", ...). Cached per server process.</summary>
@@ -246,7 +246,7 @@ namespace OutlookAI.Core.Services
         /// True when <see cref="Folders"/> was dropped because the sweep covered more
         /// than <see cref="MailService.SweptFolderListCap"/> folders. Without this the
         /// omission is indistinguishable from "no folders to report" - a cap must never
-        /// be invisible (section-12 discipline). Null when the list is present.
+        /// be invisible. Null when the list is present.
         /// </summary>
         public bool? FolderListOmitted { get; set; }
 
@@ -379,8 +379,8 @@ namespace OutlookAI.Core.Services
         public IReadOnlyList<HitSummary> Hits { get; set; } = Array.Empty<HitSummary>();
 
         /// <summary>
-        /// True when the 'top' cap cut the result list - more matches EXIST (section 12
-        /// has-more discipline: raise top or narrow the query). Determined by
+        /// True when the 'top' cap cut the result list - more matches EXIST
+        /// (raise top or narrow the query). Determined by
         /// over-fetching one row past the cap, so true is definite, not a guess.
         /// </summary>
         public bool Truncated { get; set; }
@@ -1316,7 +1316,7 @@ namespace OutlookAI.Core.Services
         public IReadOnlyList<string>? Advice { get; set; }
     }
 
-    /// <summary>open_in_outlook outcome (v3.MD L3).</summary>
+    /// <summary>open_in_outlook outcome.</summary>
     public sealed class OpenInOutlookOutcome
     {
         /// <summary>The hit id used (when one was).</summary>
@@ -1332,7 +1332,7 @@ namespace OutlookAI.Core.Services
         public bool Displayed { get; set; }
     }
 
-    /// <summary>goto_folder outcome (v3.MD L3).</summary>
+    /// <summary>goto_folder outcome.</summary>
     public sealed class GotoFolderOutcome
     {
         /// <summary>Store display name navigated to.</summary>
@@ -1514,7 +1514,7 @@ namespace OutlookAI.Core.Services
         public long? AttachmentsTotalBytes { get; set; }
     }
 
-    /// <summary>Draft-tool outcome (v3.MD L4/D4): the draft is SAVED, never sent.</summary>
+    /// <summary>Draft-tool outcome: the draft is SAVED, never sent.</summary>
     public sealed class DraftOutcome : DraftOutcomeBase
     {
         /// <summary>"new", "reply", "replyall" or "forward".</summary>
@@ -1572,7 +1572,7 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// update_draft outcome (v3.MD D46/C1). Everything is read back from the SAVED draft;
+    /// update_draft outcome. Everything is read back from the SAVED draft;
     /// <see cref="Changed"/> names exactly which parts this call rewrote, so an agent can
     /// see that an omitted field really was left alone.
     /// </summary>
@@ -1645,7 +1645,7 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// discard_draft outcome (v3.MD D46/C2, S1 v3). The delete is SOFT: the draft is in
+    /// discard_draft outcome. The delete is SOFT: the draft is in
     /// Deleted Items, and <see cref="NewEntryId"/> + <see cref="FromFolder"/> make the
     /// operation reversible exactly like a move (D39).
     /// </summary>
@@ -2031,7 +2031,7 @@ namespace OutlookAI.Core.Services
     /// <summary>
     /// Tuning block of the health report (Phase 7): read straight from the
     /// HKCU\Software\OutlookAI\Tuning registry state the add-in maintains - the server
-    /// stays decoupled from add-in code (R12/section 0.5.3).
+    /// stays decoupled from add-in code.
     /// </summary>
     public sealed class TuningHealthView
     {
@@ -2339,7 +2339,7 @@ namespace OutlookAI.Core.Services
         public IReadOnlyList<string>? Advice { get; set; }
     }
 
-    /// <summary>show_search_results outcome (v3.MD L3).</summary>
+    /// <summary>show_search_results outcome.</summary>
     public sealed class ShowSearchResultsOutcome
     {
         /// <summary>The query now in Outlook's search box.</summary>

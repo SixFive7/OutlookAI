@@ -27,7 +27,7 @@ public sealed class Phase7LiveMcpToolShapeTests
         LiveTestSettings settings = LiveTestSettings.Load();
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(6));
 
-        // The hub store holds a small double-digit mail corpus (v3.MD Phase-1 oracle):
+        // The hub store holds a small double-digit mail corpus:
         // top=1 must cut the list and say so.
         JsonElement capped = await client.CallWhenReadyAsync("search", new
         {

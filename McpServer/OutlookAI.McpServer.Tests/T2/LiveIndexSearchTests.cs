@@ -7,7 +7,7 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 live tier (v3.MD section 0.6 Phase 1): reproduces the section-5 probe queries
+/// T2 live tier: reproduces the queries of the first probes
 /// through the IndexSearch module against the real SystemIndex. Read-only. Logging is
 /// content-free for business stores (S4): counts, ids, timings, booleans - never
 /// subjects/bodies.
@@ -42,7 +42,7 @@ public sealed class LiveIndexSearchTests
         _output.WriteLine(_fixture.ProviderReport);
 
         // The fallback would still be a pass functionally, but the chosen path must be
-        // recorded either way (v3.MD Phase 1 row). OleDb is the expected primary.
+        // recorded either way. OleDb is the expected primary.
         Assert.False(string.IsNullOrWhiteSpace(_fixture.ProviderReport));
         Assert.Equal(IndexProviderKind.OleDb, _fixture.Service.Provider);
     }
@@ -94,7 +94,7 @@ public sealed class LiveIndexSearchTests
     [Trait("Requires", "ProbePopulation")]
     public void ProbeParity_McpShapedQuery_ScopeKindContainsOrderBy()
     {
-        // Section-5 R3 shape: store scope + kind + CONTAINS + ORDER BY DESC, TOP 25.
+        // The first probes' shape: store scope + kind + CONTAINS + ORDER BY DESC, TOP 25.
         int totalHits = 0;
         foreach (string storeName in Indexed)
         {

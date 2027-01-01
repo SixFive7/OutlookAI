@@ -75,7 +75,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Subject (null when absent).</summary>
         public string? Subject { get; }
 
-        /// <summary>Plain-text body. Only request walks with bodies on the designated test store (v3.MD S2/S4).</summary>
+        /// <summary>Plain-text body. Only request walks with bodies on the designated test store.</summary>
         public string? Body { get; }
 
         /// <summary>When it came in, in UTC; null for one that never did, such as a draft.</summary>
@@ -91,7 +91,7 @@ namespace OutlookAI.Core.Com
     /// <summary>
     /// Outlook COM session: late-bound dynamic dispatch (no PIA - keeps dotnet build
     /// working), all COM confined to ONE dedicated STA thread that runs a REAL message
-    /// pump (<see cref="PumpedStaRunner"/>, the v3.MD section-0.5.2 obligation). Started
+    /// pump (<see cref="PumpedStaRunner"/>). Started
     /// in Phase 1 for decode verification and the completeness-oracle walk; Phase 2 adds
     /// the read/attachment/accounts/folders/gap-sweep surface behind the MCP tools.
     /// Never quits or kills Outlook (S7); may start it when allowed (D17), except while
@@ -582,7 +582,7 @@ namespace OutlookAI.Core.Com
             }
 
             // SF-2, part 1 - DEFENSE-IN-DEPTH: advise the Application Quit sink on
-            // the pumped STA (section 0.5.2). Probe-measured 2026-07-23: on this
+            // the pumped STA. Probe-measured 2026-07-23: on this
             // build the event does NOT fire for a programmatic Quit from another
             // client (Outlook parks instead) - the process-exit watcher below is
             // the load-bearing signal; the sink covers any path that does raise
@@ -820,7 +820,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Verify-on-open (v3.MD section 4): opens an EntryID via
+        /// Verify-on-open: opens an EntryID via
         /// Namespace.GetItemFromID(entryIdHex, storeId) and snapshots Subject/ReceivedTime
         /// for comparison against the index row. Returns null on failure with a
         /// content-free error description (exception type + HRESULT only, S4).
@@ -1107,7 +1107,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Full read of one item by its REAL EntryID (v3.MD section 8 L2): the COMPLETE
+        /// Full read of one item by its REAL EntryID: the COMPLETE
         /// plain-text body (HTML converted when Outlook has no text rendering; windowing
         /// happens in MailService against its body cache - soak fix D37), recipients
         /// with SMTP addresses, attachment list, and transport headers on request.
@@ -1630,8 +1630,8 @@ namespace OutlookAI.Core.Com
         /// with siblings sorted by folder name (case-insensitive ordinal) - so an offset
         /// into the flattened list pages deterministically across calls. Paths carry
         /// item/unread counts (PR_CONTENT_COUNT / PR_CONTENT_UNREAD). Bounded only by
-        /// <paramref name="absoluteWalkCap"/> (a pathological-store guard, v3.MD
-        /// section 12) - the per-call page bound lives in MailService.
+        /// <paramref name="absoluteWalkCap"/> (a pathological-store guard) -
+        /// the per-call page bound lives in MailService.
         /// </summary>
         public ComFolderTree ListFolders(string? storeEntryId, int absoluteWalkCap)
         {
@@ -2094,7 +2094,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Fresh-mode gap sweep (v3.MD D19): enumerates the folders a search covers for
+        /// Fresh-mode gap sweep: enumerates the folders a search covers for
         /// items received/sent at or after <paramref name="sinceUtc"/>. Items are opened
         /// for authoritative properties and carry their REAL EntryIDs; bodies are fetched
         /// only when the caller needs term matching. Bounded by
@@ -2317,8 +2317,7 @@ namespace OutlookAI.Core.Com
                                 if (outcome == SweepOutcome.Failed)
                                 {
                                     // A folder whose table could not be read has NO
-                                    // freshness coverage - reporting it as swept was a
-                                    // lie (section-12 no-silent-caps discipline).
+                                    // freshness coverage - reporting it as swept was a lie.
                                     skipped++;
                                     tally.Failed++;
                                     continue;
@@ -2540,7 +2539,7 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Mutable counters a sweep collects so the caller can report partial coverage
-        /// instead of implying complete coverage (section-12 no-silent-caps discipline).
+        /// instead of implying complete coverage.
         /// </summary>
         internal sealed class SweepTally
         {
@@ -2767,7 +2766,7 @@ namespace OutlookAI.Core.Com
             return storeName + "/" + (string.IsNullOrEmpty(name) ? fallbackKind : name!);
         }
 
-        // ------------------------------------------------------------------ show-me (Phase 3, v3.MD L3)
+        // ------------------------------------------------------------------ show-me
 
         /// <summary>
         /// open_in_outlook backbone: opens the item by REAL EntryID and calls
@@ -2867,7 +2866,7 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// goto_folder backbone: resolves the store-relative folder path (empty path:
         /// the store's Inbox, falling back to its root folder), makes sure a VISIBLE
-        /// Explorer window exists (created + shown when Outlook runs headless, D17/D30),
+        /// Explorer window exists (created + shown when Outlook runs headless, D17),
         /// sets ActiveExplorer().CurrentFolder to it and returns the explorer's state once it
         /// shows that folder (<see cref="ShowFolder"/>).
         /// </summary>
@@ -2922,7 +2921,7 @@ namespace OutlookAI.Core.Com
         /// show_search_results backbone: optionally navigates to a store/folder first
         /// (so current-folder scopes apply there), then drives Outlook's real search UI
         /// via Explorer.Search(query, olSearchScope). olSearchScope values are
-        /// feature-tested live in Phase 3 (v3.MD risk register) - an unsupported value
+        /// feature-tested live in Phase 3 - an unsupported value
         /// surfaces as a content-free error here. Returns the explorer state after the
         /// call (the search itself populates asynchronously in the UI).
         /// </summary>
@@ -3487,10 +3486,10 @@ namespace OutlookAI.Core.Com
 
         internal static string DescribeComFailure(Exception ex) => ComObjects.DescribeFailure(ex);
 
-        // ------------------------------------------------------------------ drafts (Phase 4, v3.MD L4/D4)
+        // ------------------------------------------------------------------ drafts
 
         /// <summary>
-        /// new_draft backbone (v3.MD sections 3/8 L4). Creates the mail DIRECTLY in the
+        /// new_draft backbone. Creates the mail DIRECTLY in the
         /// sending account's Drafts folder (Items.Add - a plain CreateItem would save
         /// into the DEFAULT store's Drafts), pins <c>SendUsingAccount</c> from the
         /// Account OBJECT first, then touches <c>GetInspector</c> so Outlook injects
@@ -3615,7 +3614,7 @@ namespace OutlookAI.Core.Com
                     dynamic draft = mail!;
 
                     // Identity FIRST: the Account OBJECT, before anything else touches
-                    // the item (v3.MD section 3 - omitting it silently uses the default
+                    // the item (omitting it silently uses the default
                     // account; a string would not bind).
                     SetSendUsingAccount(mail!, account);
 
@@ -3742,7 +3741,7 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// reply_draft/replyall_draft/forward_draft backbone: derives the draft ONLY via
         /// COM <c>Reply()</c>/<c>ReplyAll()</c>/<c>Forward()</c> (threading + quoted
-        /// history - v3.MD section 12: never rebuild replies with CreateItem), pins
+        /// history: never rebuild replies with CreateItem), pins
         /// <c>SendUsingAccount</c> from the Account whose delivery store contains the
         /// source mail BEFORE the <c>GetInspector</c> signature touch, prepends the
         /// agent text ABOVE the quoted block, saves into that store's Drafts (moving the
@@ -5390,7 +5389,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Sendable-state snapshot for the send tool (Phase 5, v3.MD D4; Q257): opens the item,
+        /// Sendable-state snapshot for the send tool (Q257): opens the item,
         /// requires it to be a mail item, and captures subject, whether it reads as sent or
         /// submitted (<see cref="ReadsSentOrSubmitted"/>), recipients, plain-text body
         /// (content-hash input) and the account whose delivery store contains it. Read-only -
@@ -5510,7 +5509,7 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The <c>SentOnBehalfOfName</c> a confirmed send writes onto the draft - null to write
         /// none - and, because it is the same decision, the on-behalf value the send result
-        /// reports. Pure, and internal - T1 reaches it through Core's InternalsVisibleTo (V5) - so T1
+        /// reports. Pure, and internal - T1 reaches it through Core's InternalsVisibleTo - so T1
         /// pins it (Q74 D1): send-on-behalf needs an Exchange
         /// mailbox and a delegate permission on it, so no live tier ever reaches this line - the
         /// test VMs have no Exchange, and the live tests that may run on the maintainer's
@@ -5528,7 +5527,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Executes the APPROVED send of a saved draft (Phase 5, v3.MD D4/L5; Q257) as ONE
+        /// Executes the APPROVED send of a saved draft (Q257) as ONE
         /// STA operation so nothing can change between the checks and <c>Send()</c>:
         /// re-opens the draft, and saves the window a person has it open in (<see cref="SaveItsWindow"/>), re-verifies it is unsent mail (neither sent nor submitted),
         /// RECOMPUTES the content hash against <paramref name="expectedContentHash"/> (which
@@ -5722,7 +5721,7 @@ namespace OutlookAI.Core.Com
         // ------------------------------------------------------------------ update / discard drafts (D46, soak fix 19)
 
         /// <summary>
-        /// update_draft backbone (v3.MD D46/C1). Revises an EXISTING unsent draft in
+        /// update_draft backbone. Revises an EXISTING unsent draft in
         /// place: the draft region is REPLACED through the batch-A/B one-held-Inspector
         /// model (so the signature and any quoted original survive byte-identically),
         /// recipients follow REPLACE semantics per class, and a subject change carries the
@@ -5857,7 +5856,7 @@ namespace OutlookAI.Core.Com
                     //      inspector has no Word editor yet, so the compose refuses with
                     //      NoWordEditor. (Re-acquiring the inspector to retry is worse
                     //      still - every GetInspector materializes ANOTHER hidden inspector
-                    //      (section 12) and asking for a second one wedged Outlook solid.)
+                    //      and asking for a second one wedged Outlook solid.)
                     //
                     // What works is neither: compose FIRST on a freshly opened item (the
                     // proven shape - the inspector is the first thing touched after the
@@ -6163,7 +6162,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// discard_draft backbone (v3.MD D46/C2, S1 v3 - the ONLY mail-deleting code path
+        /// discard_draft backbone (the ONLY mail-deleting code path
         /// in the product). SOFT delete only: <c>MailItem.Delete()</c>, which moves the
         /// item to the store's Deleted Items exactly like pressing Delete in Outlook.
         /// <c>PermanentlyDelete</c> is never called, Deleted Items is never emptied and
@@ -6386,7 +6385,7 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Null when the item's parent folder IS its store's Drafts folder or sits underneath
         /// it; otherwise the refusal code. Folder identity is compared by EntryID, never by
-        /// name - Drafts is localized (v3.MD D39's localization-proof rule).
+        /// name - Drafts is localized.
         /// <para>
         /// Drafts is looked up WITHOUT creating it (<see cref="SpecialFolderGuards.DraftsFolderRefusal"/>,
         /// Q84 decision A). This used to ask <c>GetDefaultFolder(16)</c>, which makes a Drafts
@@ -6549,8 +6548,8 @@ namespace OutlookAI.Core.Com
 
                 // EXACTLY ONE acquisition, deliberately - matching the creators.
                 // A retry loop was tried here and REMOVED: every GetInspector call
-                // materializes another hidden Inspector for the same item (v3.MD section
-                // 12), and asking for a second one after releasing the first wedged
+                // materializes another hidden Inspector for the same item,
+                // and asking for a second one after releasing the first wedged
                 // Outlook indefinitely on a headless instance. One inspector, held to the
                 // close, is the only shape this codebase has ever proven.
                 // A new draft's first inspector touch is where Outlook injects the account's default
@@ -7847,8 +7846,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// STA-side: when the saved item's parent folder differs from
-        /// <paramref name="targetFolder"/>, moves it there (EntryIDs CHANGE on move -
-        /// v3.MD section 12; callers snapshot AFTER this). Returns the item to use from
+        /// <paramref name="targetFolder"/>, moves it there (EntryIDs CHANGE on move;
+        /// callers snapshot AFTER this). Returns the item to use from
         /// now on (the moved RCW when a move happened) and releases the stale one.
         /// </summary>
         private static object RelocateToFolderIfNeeded(object mailObject, object targetFolder, out bool moved, out string? initialFolderName, out bool inTargetFolder)
@@ -8213,7 +8212,7 @@ namespace OutlookAI.Core.Com
         /// not itself an account of the profile cannot be sent (send refuses it as
         /// <c>no_sending_account</c>) and why a reply to mail there reports
         /// <c>accountResolved: false</c>. Pure, and internal - T1 reaches it through Core's
-        /// InternalsVisibleTo (V5) - so T1 pins it (Q74 D1): delegate
+        /// InternalsVisibleTo - so T1 pins it (Q74 D1): delegate
         /// mailboxes exist only on Exchange, so no live tier can write into one.
         /// <para>
         /// By StoreID over all the accounts first. By display name only when no account's store has that id, because store EntryID wrappings can
@@ -9598,7 +9597,7 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Recursively walks every folder of a store and snapshots all mail items
         /// (OlObjectClass 43), including plain-text bodies. Intended ONLY for the
-        /// designated tiny test store (completeness oracle, v3.MD S2) - walking a
+        /// designated tiny test store (completeness oracle) - walking a
         /// multi-GB store would be the exact scan anti-pattern this project exists to
         /// avoid.
         /// </summary>

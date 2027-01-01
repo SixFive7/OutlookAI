@@ -10,7 +10,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 conformance tier (v3.MD section 0.6): spawns the built server exe and speaks raw
+/// T3 conformance tier: spawns the built server exe and speaks raw
 /// MCP JSON-RPC over stdio - initialize, notifications/initialized, tools/list, tools/call.
 /// The client is deliberately hand-rolled (not the SDK client) so the wire protocol itself
 /// is proven, independent of the ModelContextProtocol package on both ends. This test needs

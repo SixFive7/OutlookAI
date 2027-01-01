@@ -8570,7 +8570,7 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
 
     **So the live tier runs at `RunLevel Limited`** (decided 2026-09-24): the index tests need the index to
     move while they run, and Outlook and the test host need the same integrity level, because COM does not
-    attach across them (v3.MD S8). `Register-InteractiveTask.ps1 -RunLevel` stays `Highest` by default,
+    attach across them. `Register-InteractiveTask.ps1 -RunLevel` stays `Highest` by default,
     because the installers refuse without it. `Testbed/README.md` section 4c carries the run lines and the
     elevation audit: nothing in the live tier needs elevation.
 

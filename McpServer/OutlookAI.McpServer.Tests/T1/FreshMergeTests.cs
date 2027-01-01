@@ -9,7 +9,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1: fresh-mode merge logic (v3.MD D19) - the words of a search over gap-swept items
+/// T1: fresh-mode merge logic - the words of a search over gap-swept items
 /// and boundary de-duplication against index hits. Index hits are fabricated through
 /// the public IndexRowMapper (synthetic URLs, S6-safe).
 /// </summary>

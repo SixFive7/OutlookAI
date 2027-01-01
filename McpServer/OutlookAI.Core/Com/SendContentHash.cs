@@ -10,8 +10,8 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Canonical content hash a send confirm code is bound to (v3.MD D4, widened by
-    /// D46): subject + recipients + plain-text body + the requested send-on-behalf-of
+    /// Canonical content hash a send confirm code is bound to:
+    /// subject + recipients + plain-text body + the requested send-on-behalf-of
     /// address + THE ATTACHMENT SET + a digest of the HTML body. Any change to the draft
     /// between the preview and the send changes the hash, and the code no longer fits.
     /// Pure logic (T1-tested); recomputed INSIDE the STA send operation right before

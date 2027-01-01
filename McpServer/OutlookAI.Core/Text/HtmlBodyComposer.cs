@@ -6,8 +6,8 @@ using System.Text;
 namespace OutlookAI.Core.Text
 {
     /// <summary>
-    /// HTML composition helpers for the draft tools (v3.MD sections 3/8 L4). The write
-    /// path sets HTMLBody exactly ONCE per draft (section 12: .Body vs .HTMLBody -
+    /// HTML composition helpers for the draft tools. The write
+    /// path sets HTMLBody exactly ONCE per draft (.Body vs .HTMLBody -
     /// last one set wins) with the agent's text placed at the TOP of the existing body,
     /// i.e. ABOVE the signature Outlook injected and ABOVE the quoted reply/forward
     /// history. Pure logic - T1-tested.

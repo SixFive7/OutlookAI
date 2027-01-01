@@ -1672,7 +1672,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Writes the fragment as a self-contained utf-8 .htm file for Word's converter.
-        /// It lives under the shared state root (v3.MD section 0.5.2), never in a mailbox
+        /// It lives under the shared state root, never in a mailbox
         /// path, and is deleted immediately after the insert; a trailing empty paragraph
         /// is added when a signature/quote region follows, so Word cannot merge the last
         /// body paragraph into it.

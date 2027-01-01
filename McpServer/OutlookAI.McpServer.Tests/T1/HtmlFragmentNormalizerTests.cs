@@ -8,7 +8,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 pins for the <c>body_html</c> normalizer (batch B - B1, v3.MD D45). Every allowed
+/// T1 pins for the <c>body_html</c> normalizer. Every allowed
 /// construct, every dropped construct and every repair of malformed input is fixed here:
 /// this markup goes into REAL mail, so "the model closed a tag differently today" must
 /// never change what the recipient sees - and must never be able to swallow the signature
@@ -139,7 +139,7 @@ public sealed class HtmlFragmentNormalizerTests
     public void IdAndName_AreRemoved_SoOutlooksRegionMarkersCannotBeForged()
     {
         // A body carrying id="_MailAutoSig" would redraw the draft/signature boundary the
-        // whole compose model (and the add-in's sidebar) depends on - see v3.MD D44.
+        // whole compose model (and the add-in's sidebar) depends on.
         HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize(
             "<div id=\"_MailAutoSig\"><a name=\"_MailOriginal\">x</a></div>");
 

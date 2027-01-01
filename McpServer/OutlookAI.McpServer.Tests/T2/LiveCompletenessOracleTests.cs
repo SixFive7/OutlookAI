@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 completeness oracle (v3.MD section 0.6 Phase 1, S2/D19): a full COM walk of the
+/// T2 completeness oracle: a full COM walk of the
 /// tiny designated test-hub store builds ground truth; for at least three probe terms the
 /// set of expected matches (direct Subject/Body word inspection) must equal the
 /// index-search results, with any difference explained by the reported staleness
@@ -182,10 +182,10 @@ public sealed class LiveCompletenessOracleTests
         }
 
         // Location failures = residual rows whose item no longer exists at the indexed
-        // location. Index rows CAN outlive their item (v3.MD Phase-2 fact 9 for deleted
-        // artifacts; discovered again in Phase 7 after the tuning service's slider=All
-        // full-caching resync rebuilt this store's OST and left orphan rows pending
-        // indexer garbage collection). The product surfaces these as re-run-search
+        // location. Index rows CAN outlive their item (McpServer/README.md, load-bearing
+        // fact 12, for deleted artifacts; discovered again in Phase 7 after the tuning
+        // service's slider=All full-caching resync rebuilt this store's OST and left orphan
+        // rows pending indexer garbage collection). The product surfaces these as re-run-search
         // errors, so the oracle tolerates a SMALL residue - correctness is carried by
         // the strict asserts above: recall (expectedOnly=0 unless staleness-explained)
         // and precision (no located mail row outside ground truth). A residue burst

@@ -247,7 +247,7 @@ public static partial class LiveOutlookTestMailer
                         }
                     }
 
-                    // D20/v3.MD section 3: SendUsingAccount takes the Account OBJECT and
+                    // SendUsingAccount takes the Account OBJECT and
                     // must be set BEFORE Send. ⚠ Phase-4 live finding: it is a
                     // PROPERTYPUTREF property - a plain dynamic assignment SILENTLY
                     // NO-OPS (the Phase-2/3 seeds actually went out from the DEFAULT

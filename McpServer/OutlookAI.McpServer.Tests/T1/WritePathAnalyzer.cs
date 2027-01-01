@@ -240,7 +240,7 @@ internal static class WritePathAnalyzer
     /// The CHECK ON THE LIST: walks INSIDE the product from <paramref name="starts"/> - direct calls,
     /// lambdas, state machines, and interface or virtual dispatch to every product implementation -
     /// and reports every write it can see there: an audit-log append (the product audits every write
-    /// it makes, v3.MD S1), a late-bound COM mutation, a registry write, or a file written, moved or
+    /// it makes), a late-bound COM mutation, a registry write, or a file written, moved or
     /// deleted. A member on <see cref="ReadOnlyProductApi"/> must reach none of them, so the list is a
     /// claim the build re-checks rather than one it trusts.
     /// </summary>

@@ -6,7 +6,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 pins for the registry that makes discard_draft safe (v3.MD D46/C2, S1 v3). This
+/// T1 pins for the registry that makes discard_draft safe. This
 /// is the whole guardrail behind the product's only mail-deleting tool, so its rules are
 /// pinned directly rather than inferred from the live tests: unknown ids are NOT
 /// members, an EntryID change re-keys the entry instead of losing it, a discarded draft

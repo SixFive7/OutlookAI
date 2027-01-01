@@ -6,7 +6,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 shape tests for the WS-SQL builder, including the v3.MD section-12 anti-patterns as
+/// T1 shape tests for the WS-SQL builder, including the shapes it must never emit, as
 /// NEGATIVE tests: no LIKE on System.ItemPathDisplay, never SELECT System.Message.MessageId
 /// / System.Search.Contents / System.Search.EntryID, no CONTAINS('*'), mapi-only SCOPE,
 /// index-backed sender/recipient shapes (per-column CONTAINS - Phase-1 probes measured
@@ -542,7 +542,7 @@ public sealed class WsSqlBuilderTests
 
         string sql = WsSqlBuilder.Build(query);
 
-        // The 9-10 s property-scan anti-patterns (v3.MD sections 5/12 + Phase-1 probes).
+        // The 9-10 s property-scan anti-patterns (Phase-1 probes).
         Assert.DoesNotContain("LIKE", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("System.ItemPathDisplay LIKE", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("FromAddress =", sql, StringComparison.OrdinalIgnoreCase);

@@ -9,7 +9,7 @@ using OutlookAI.Core.Services;
 using OutlookAI.McpServer;
 using OutlookAI.McpServer.Tools;
 
-// OutlookAI.McpServer - stdio MCP host (v3.MD section 0.5, Option A).
+// OutlookAI.McpServer - stdio MCP host.
 
 // Setup's own start, right after an install or an update: everything up to the list of tools, which loads the files an
 // ordinary start waits for, and nothing else. It answers nobody and removes no old copy of a contact, because setup may run

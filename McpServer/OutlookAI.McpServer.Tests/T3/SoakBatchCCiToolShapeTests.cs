@@ -7,7 +7,7 @@ using static OutlookAI.McpServer.Tests.T3.ToolShapes;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// Wire pins for soak fix batch C (v3.MD D46): the two NEW tools - update_draft and
+/// Wire pins for soak fix batch C: the two NEW tools - update_draft and
 /// discard_draft - plus the attachments parameter on all five draft tools. CI-safe:
 /// tools/list schema and description assertions, and structured-error calls whose
 /// arguments are rejected BEFORE any COM work (unknown hit id, bad paths, empty

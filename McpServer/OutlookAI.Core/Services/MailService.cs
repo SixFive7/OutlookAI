@@ -17,7 +17,7 @@ using OutlookAI.Core.SearchCheck;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// Host-neutral orchestrator behind the MCP L1/L2 tools (v3.MD section 0.5): index
+    /// Host-neutral orchestrator behind the MCP tools: index
     /// search + always-on COM gap-sweep merge (D19/D34 - it is refused when COM is unavailable, question 260), lazy hit
     /// location with caching (Phase-1 guidance: locate cost avg ~2 s - never locate
     /// eagerly, always cache), EntryID-based reads, attachment saving, thread lookup,
@@ -105,8 +105,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Above this many swept folders the sweep block reports the count only - the
-        /// list exists to make a narrow scope legible, not to bloat every payload
-        /// (section-12 compact-payload discipline).
+        /// list exists to make a narrow scope legible, not to bloat every payload.
         /// </summary>
         public const int SweptFolderListCap = 12;
 
@@ -190,7 +189,7 @@ namespace OutlookAI.Core.Services
         private static readonly TimeSpan FolderPathCacheTtl = StoreDetailsCacheTtl;
 
         // ------------------------------------------------------------ payload caps
-        // Section 12 compact-payload discipline, reviewed in Phase 7: every list a tool
+        // Compact payloads, reviewed in Phase 7: every list a tool
         // can return is capped, every cap has a has-more/truncated indicator, and the
         // values are public constants so T1 tests pin them against accidental creep.
 
@@ -279,7 +278,7 @@ namespace OutlookAI.Core.Services
         public const int MinRawEntryIdHexChars = Mapi.EntryIdCodec.MessageEntryIdLength * 2;
 
         /// <summary>
-        /// Folders per list_folders page (section 12 discipline bound; real profiles fit
+        /// Folders per list_folders page (a bound; real profiles fit
         /// in one page - offset paging exists for the pathological rest). Raised
         /// 500 -> 1000 (soak fix D38, user-ordered).
         /// </summary>
@@ -632,7 +631,7 @@ namespace OutlookAI.Core.Services
                 HasAttachments = request.HasAttachments,
                 OrderBy = request.OrderBySizeDescending ? IndexOrder.SizeDescending : IndexOrder.DateReceivedDescending,
                 // Over-fetch by ONE row: a full page then means "more matches EXIST",
-                // making the truncated flag definite (section 12 has-more discipline).
+                // making the truncated flag definite.
                 Top = top + 1,
             };
 
@@ -833,7 +832,7 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// A caller <c>top</c> above <see cref="SearchTopCap"/> is clamped, not rejected -
         /// but a silent clamp makes a 500-hit request look like a complete 100-hit answer.
-        /// Section-12 discipline: every cap is reported (soak fix 15).
+        /// So every cap is reported (soak fix 15).
         /// </summary>
         private static void AddTopClampAdvice(List<string> advice, int requestedTop, int effectiveTop)
         {
@@ -1505,7 +1504,7 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<RecipientView> recipients = CapRecipients(detail.Recipients, out int recipientTotal, out bool recipientsTruncated);
             IReadOnlyList<AttachmentView> attachments = CapAttachments(detail.Attachments, out int attachmentTotal, out bool attachmentsTruncated);
 
-            // The raw HTML is bulky, so it obeys the payload discipline of section 12: one
+            // The raw HTML is bulky, so it obeys the payload discipline: one
             // window from the START (no paging - the point is to inspect structure), with
             // the true total size and a truncation flag always reported. Its budget is its
             // own (HtmlCharsDefault), see that constant for why.
@@ -1739,7 +1738,7 @@ namespace OutlookAI.Core.Services
                 + "than replacing it, because this tool never overwrites.");
         }
 
-        // ------------------------------------------------------------------ show-me (Phase 3, v3.MD L3)
+        // ------------------------------------------------------------------ show-me
 
         /// <summary>
         /// Opens a mail in a visible Outlook Inspector window (MailItem.Display) so the
@@ -1825,7 +1824,7 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Maps the tool-facing scope name to the OlSearchScope enum value
         /// (feature-tested live in Phase 3: all four values accepted on this Outlook
-        /// build - see v3.MD section 0.8 Phase-3 facts).
+        /// build).
         /// </summary>
         public static int MapSearchScope(string scope)
         {
@@ -1923,7 +1922,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Creates a new draft in <paramref name="account"/>'s Drafts folder with that
-        /// account's identity and signature (v3.MD section 3 mechanics), optionally
+        /// account's identity and signature, optionally
         /// displayed for the user (D4 default). Never sends. Audit-logged (load-bearing).
         /// </summary>
         public DraftOutcome NewDraft(
@@ -2693,7 +2692,7 @@ namespace OutlookAI.Core.Services
         public ServerDraftRegistry DraftRegistry => _draftRegistry;
 
         /// <summary>
-        /// update_draft (v3.MD D46/C1): revises an existing UNSENT draft in place. Only
+        /// update_draft: revises an existing UNSENT draft in place. Only
         /// the parts supplied are touched; everything omitted is left exactly as it is.
         /// <para>
         /// RECIPIENTS ARE REPLACE, NOT APPEND - deliberately the opposite of the draft
@@ -3103,7 +3102,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// discard_draft (v3.MD D46/C2, the S1 v3 amendment): SOFT-deletes a draft THIS
+        /// discard_draft: SOFT-deletes a draft THIS
         /// server created or last updated - <c>Delete()</c>, which moves it to Deleted
         /// Items exactly like pressing Delete in Outlook. It is the only mail-deleting
         /// tool in the product and it is narrow by construction:
@@ -3556,7 +3555,7 @@ namespace OutlookAI.Core.Services
             + "signature set, and it is put in anew with its pictures. A picture the user pasted does not come back that way: tell the "
             + "user, who has to paste it again.";
 
-        // ------------------------------------------------------------------ send (Phase 5, v3.MD L5/D4; Q257)
+        // ------------------------------------------------------------------ send (Q257)
 
         /// <summary>
         /// How much of the mail's text a preview shows. The model shows it to the user before asking, so it
@@ -3789,7 +3788,7 @@ namespace OutlookAI.Core.Services
             AuditSendStarted(state, hitId, sentOnBehalfOf, approvedBy, direction, codeSetAside);
 
             // Execute as ONE STA operation (re-verify content INSIDE, pin + hard-verify identity, then
-            // Send) - v3.MD section 12 Phase-4/5 rules.
+            // Send).
             string? sendError = null;
             ComSendResult? sent;
             try
@@ -4966,7 +4965,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Maps recipients into the payload view capped at <see cref="RecipientsCap"/>
-        /// (section 12: caps with has-more indicators). Pure and public for T1 pinning.
+        /// (caps with has-more indicators). Pure and public for T1 pinning.
         /// The CAP is presentation-only - operations (send hash, identity checks,
         /// transport) always use the full COM-side list.
         /// </summary>
@@ -6483,7 +6482,7 @@ namespace OutlookAI.Core.Services
                 {
                     // The remedy depends on WHY: a stale row for a folder that no longer
                     // exists cannot be fixed by re-running the search (it returns the same
-                    // orphan row), so say which case this is (block (q), soak fix 16).
+                    // orphan row), so say which case this is (soak fix 16).
                     throw new InvalidOperationException(LocateFailureAdvice.Describe(location.Error));
                 }
 
@@ -7457,7 +7456,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Item URLs sampled to discover store scopes. The 2000-row pull measured 552 ms in
-        /// the section-5 probes; a busy store dominates smaller samples, and the tiny idle
+        /// the first probes; a busy store dominates smaller samples, and the tiny idle
         /// ones it still misses are found by targeted per-address discovery instead.
         /// </summary>
         private const int StoreDiscoverySampleSize = 2000;

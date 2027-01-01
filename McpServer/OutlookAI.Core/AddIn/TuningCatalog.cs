@@ -6,7 +6,7 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// The Outlook settings OutlookAI keeps applied: which value lives in which key, and its shipped
-    /// default (v3 plan D22, D24, D25). The desired numbers themselves live in the registry (<see cref="TuningReconciler.DesiredKeyPath"/>),
+    /// default (D22, D24, D25). The desired numbers themselves live in the registry (<see cref="TuningReconciler.DesiredKeyPath"/>),
     /// where they can be tuned.
     /// </summary>
     public static class TuningCatalog

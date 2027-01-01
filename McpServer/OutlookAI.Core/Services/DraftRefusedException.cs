@@ -5,8 +5,8 @@ using System;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// Thrown when <c>update_draft</c> or <c>discard_draft</c> refuses to touch an item
-    /// (v3.MD D46, S1 v3): the item is not a mail item, has already been sent, does not
+    /// Thrown when <c>update_draft</c> or <c>discard_draft</c> refuses to touch an item:
+    /// the item is not a mail item, has already been sent, does not
     /// live in a Drafts folder, or - for a discard - was not created or last updated by
     /// THIS server process.
     /// <para>

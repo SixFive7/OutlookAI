@@ -6,7 +6,7 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.Mapi
 {
     /// <summary>
-    /// Fallback mapping input derived from <c>System.ItemPathDisplay</c> (v3.MD section 4):
+    /// Fallback mapping input derived from <c>System.ItemPathDisplay</c>:
     /// the display path has the shape <c>/StoreDisplayName/FolderA/.../ItemDisplayName</c>,
     /// so the folder path is recovered by stripping the first and last segments. Used when
     /// an EntryID decode fails verification: walk
