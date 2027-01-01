@@ -51,7 +51,7 @@ public sealed class RunningCallsTests
     [Fact]
     public void TheStillRunningAnswer_IsWhatBrowserAiSaysToo()
     {
-        // Agreed word for word on 2026-12-28; a change here is a change in both programs.
+        // Agreed word for word on 2026-12-28, and "usually" on 2027-01-01; a change here is a change in both programs.
         CallToolResult answer = OutlookTools.StillRunning("5f0c2a9be1d34786a0b1c2d3e4f50617", "move_mail", 45);
 
         Assert.NotEqual(true, answer.IsError);
@@ -61,7 +61,7 @@ public sealed class RunningCallsTests
             {
                 ("status", "still_running"), ("call", "5f0c2a9be1d34786a0b1c2d3e4f50617"), ("tool", "move_mail"), ("runningSeconds", "45"),
                 ("advice", "Nothing went wrong: move_mail is still running. Call wait_for_result with this 'call' to get its result, "
-                    + "which can be fetched once. It answers within 45 seconds too, so call it again while it says still_running. Do not call move_mail again."),
+                    + "which can be fetched once. It answers usually within 45 seconds, so call it again while it says still_running. Do not call move_mail again."),
             },
             json.RootElement.EnumerateObject().Select(field => (field.Name, field.Value.ToString())));
     }

@@ -46,8 +46,8 @@ public static partial class OutlookTools
                 tool,
                 runningSeconds,
                 advice = $"Nothing went wrong: {tool} is still running. Call {RunningCalls.WaitTool} with this 'call' to get its "
-                    + $"result, which can be fetched once. It answers within {AnswerWithinSeconds} seconds too, so call it again while it says "
-                    + $"still_running. Do not call {tool} again.",
+                    + $"result, which can be fetched once. It answers usually within {AnswerWithinSeconds} seconds, so call it again while it "
+                    + $"says still_running. Do not call {tool} again.",
             },
             Json));
     }
