@@ -682,9 +682,9 @@ begin
 
   if not WizardSilent then
     MsgBox('The .NET runtime the mail server needs could not be set up. ' + Reason + #13#10 + #13#10 +
-      'The Outlook add-in will still work. The mail server that lets AI apps' + #13#10 +
+      'The Outlook add-in will still work. The mail server that lets AI apps ' +
       'search and read your mail needs it, and will not start without it.' + #13#10 + #13#10 +
-      'OutlookAI tries again at every Outlook start. You can also run the' + #13#10 +
+      'OutlookAI tries again at every Outlook start. You can also run the ' +
       'installer again, or install the .NET 11 runtime from:' + #13#10 +
       '{#ServerRuntimeManualUrl}', mbError, MB_OK);
 end;
@@ -1286,7 +1286,7 @@ begin
       // in-box Windows component is Windows Update's job, not setup's.
       if not IsNetFramework48Installed then
         MsgBox('OutlookAI needs .NET Framework 4.8, which is not installed on this computer.' + #13#10 + #13#10 +
-          'It is part of Windows 10 version 1903 and later, and of every Windows 11, so this' + #13#10 +
+          'It is part of Windows 10 version 1903 and later, and of every Windows 11, so this ' +
           'normally means Windows is older than OutlookAI supports.' + #13#10 + #13#10 +
           'Install .NET Framework 4.8 from Windows Update or from' + #13#10 +
           'https://dotnet.microsoft.com/download/dotnet-framework/net48,' + #13#10 +
