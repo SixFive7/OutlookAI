@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
@@ -20,6 +21,11 @@ namespace OutlookAI.Core.Com
     /// kept window, and Outlook crashed as before. Both windows are on what <c>CreateItem</c> returned, where a draft's text
     /// must never be written (section 4.6); empty and closed unsaved, 1,558 of them did no harm.
     /// </para>
+    /// <para>
+    /// AND THREE, when the first one's window is still there after two. Outlook counts the windows it has in use, and keeps or
+    /// destroys one by that count. A closed mail that had an Office object and a chart in it is often counted off twice, and
+    /// after two such mails Outlook destroys the new window and keeps the old one. With three it keeps a new one (section 4.15).
+    /// </para>
     /// </summary>
     internal static class KeptComposeWindow
     {
@@ -35,35 +41,48 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static void Renew(object application)
         {
-            object? first = null;
-            object? firstWindow = null;
-            object? second = null;
-            object? secondWindow = null;
+            if (!IsGoneAfter(2, application))
+            {
+                _ = IsGoneAfter(3, application);
+            }
+        }
+
+        /// <summary>Opens so many empty mails at once and closes them, the second first. Is the window of the first one gone then?</summary>
+        private static bool IsGoneAfter(int mails, object application)
+        {
+            object?[] mail = new object?[mails];
+            object?[] window = new object?[mails];
+            IntPtr kept = IntPtr.Zero;
             try
             {
-                first = ((dynamic)application).CreateItem(OlMailItem);
-                firstWindow = Open(first!);
-                second = ((dynamic)application).CreateItem(OlMailItem);
-                secondWindow = Open(second!);
+                for (int i = 0; i < mails; i++)
+                {
+                    mail[i] = ((dynamic)application).CreateItem(OlMailItem);
+                    ((dynamic)mail[i]!).BodyFormat = OlFormatPlain;
+                    window[i] = ((dynamic)mail[i]!).GetInspector;
+                }
+
+                kept = NativeWindows.WindowOf(window[0]);
             }
             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
             {
             }
             finally
             {
-                ComposeSurface.CloseUnsaved(secondWindow);
-                ComposeSurface.CloseUnsaved(firstWindow);
-                OutlookComSession.Release(secondWindow);
-                OutlookComSession.Release(second);
-                OutlookComSession.Release(firstWindow);
-                OutlookComSession.Release(first);
-            }
-        }
+                (window[0], window[1], mail[0], mail[1]) = (window[1], window[0], mail[1], mail[0]);
+                for (int i = 0; i < mails; i++)
+                {
+                    ComposeSurface.CloseUnsaved(window[i]);
+                }
 
-        private static object? Open(object emptyMail)
-        {
-            ((dynamic)emptyMail).BodyFormat = OlFormatPlain;
-            return ((dynamic)emptyMail).GetInspector;
+                for (int i = 0; i < mails; i++)
+                {
+                    OutlookComSession.Release(window[i]);
+                    OutlookComSession.Release(mail[i]);
+                }
+            }
+
+            return !NativeWindows.IsWindow(kept);
         }
     }
 }

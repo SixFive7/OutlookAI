@@ -12,10 +12,11 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// What a picture, a table, an Office object, a chart and a floating drawing in a draft are to Word in Outlook's compose
-/// window, and what is left of them after a rewrite, an undo, and a save as HTML mail (question 262). A measurement: it
-/// writes what it found to the test's output, one line a reading, and a step Word refuses is a line too. It fails only
-/// when the draft cannot be made or read, or when anything of its own is left behind.
+/// What a picture, a table, an Office object and a floating drawing in a draft are to Word in Outlook's compose window, and
+/// what is left of them after a rewrite, an undo, and a save as HTML mail (question 262). A measurement: it writes what it
+/// found to the test's output, one line a reading, and a step Word refuses is a line too. It fails only when the draft cannot
+/// be made or read, or when anything of its own is left behind. A chart has a mail of its own in
+/// <see cref="LiveDraftEditTests"/>, never one with an Office object in it (<see cref="OpenDraftDocument.PutIn"/>).
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
@@ -62,12 +63,7 @@ public sealed class LiveDraftObjectProbeTests
             Step(draft, "one undo after the whole region is overwritten", MeasureUndoOfAnOverwrite);
             Step(draft, "a move without the clipboard", MeasureMove);
             Step(draft, "an Office object", document => AddOfficeObject(document));
-            Step(draft, "a chart", document =>
-            {
-                OpenDraftDocument.Insert(document, 1, "inline", (shapes, at) => shapes.AddChart2(201, 51, at));
-                Describe(document, "a chart before line one");
-            });
-            Step(draft, "one undo after the product's write, an Office object and a chart in the draft", MeasureUndo);
+            Step(draft, "one undo after the product's write, an Office object in the draft", MeasureUndo);
             Step(draft, "the product's write around all of them", document =>
             {
                 Write(document, "New first line\n[[picture:1]]\nNew last line");

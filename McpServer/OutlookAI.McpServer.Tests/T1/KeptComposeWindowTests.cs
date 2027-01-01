@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Runtime.InteropServices;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using Xunit;
 
@@ -8,7 +9,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// What Outlook is asked before it makes a reply or a forward (<see cref="KeptComposeWindow"/>): two empty mails, open at once
-/// and closed unsaved. That it keeps Outlook LTSC 2021 from the crash is measured, not shown here (runbook section 4.15).
+/// and closed unsaved, and three when that did not take the kept window away. That it keeps Outlook from the crash is
+/// measured, not shown here (runbook section 4.15).
 /// </summary>
 public sealed class KeptComposeWindowTests
 {
@@ -21,6 +23,27 @@ public sealed class KeptComposeWindowTests
 
         Assert.Equal(new[] { "mail 1 plain", "mail 1 open", "mail 2 plain", "mail 2 open", "mail 2 closed 1", "mail 1 closed 1" }, outlook.Said);
     }
+
+    /// <summary>The desktop's window stands in for a kept window that is still there after the two.</summary>
+    [Fact]
+    public void WhenTheKeptWindowIsStillThere_ThreeAreOpenAtOnce()
+    {
+        StandInOutlook outlook = new() { KeptWindow = GetDesktopWindow() };
+
+        KeptComposeWindow.Renew(outlook);
+
+        Assert.Equal(
+            new[]
+            {
+                "mail 1 plain", "mail 1 open", "mail 2 plain", "mail 2 open", "mail 2 closed 1", "mail 1 closed 1",
+                "mail 3 plain", "mail 3 open", "mail 4 plain", "mail 4 open", "mail 5 plain", "mail 5 open",
+                "mail 4 closed 1", "mail 3 closed 1", "mail 5 closed 1",
+            },
+            outlook.Said);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDesktopWindow();
 
     /// <summary>The reply is made all the same, so nothing is thrown, and no window is left behind.</summary>
     [Theory]
@@ -46,6 +69,9 @@ public sealed class KeptComposeWindowTests
         internal List<string> Said { get; } = new();
 
         internal string? Refuses { get; init; }
+
+        /// <summary>The window the first mail opens in.</summary>
+        internal IntPtr KeptWindow { get; init; }
 
         public object CreateItem(int itemType)
         {
@@ -89,7 +115,7 @@ public sealed class KeptComposeWindowTests
         }
     }
 
-    public sealed class StandInWindow
+    public sealed class StandInWindow : NativeWindows.IOleWindow
     {
         private readonly StandInOutlook _outlook;
         private readonly string _name;
@@ -101,5 +127,13 @@ public sealed class KeptComposeWindowTests
         }
 
         public void Close(int saveMode) => _outlook.Say(_name + " closed " + saveMode);
+
+        public int GetWindow(out IntPtr phwnd)
+        {
+            phwnd = _name == "mail 1" ? _outlook.KeptWindow : IntPtr.Zero;
+            return 0;
+        }
+
+        public int ContextSensitiveHelp(bool enterMode) => 0;
     }
 }

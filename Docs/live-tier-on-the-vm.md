@@ -6618,31 +6618,77 @@ with "NOT WHAT WAS ASKED", because the text of another was in the draft. The sec
 servers were two mail services in one test process, each with a COM thread of its own, and not two programs. At one crash
 in 79 calls, 42 rounds say little: the longer loop is commit 3e98bcfb, for a night.
 
-**Another crash, not this one: Outlook closing after a long run of tests - read 2026-12-31.** OUTLOOK.EXE crashed at
-`combase.dll+0x19DA08`, reading address 0x10, three times, each time as `LiveOutlookRestart.Stop` had just closed its last
-window for `LiveDraftWindowPlaceTests`: `20261229-085148-indexed-44e9dd5757ab` (Office LTSC 2024, after 34 minutes),
-`20261231-144334-unindexed-3773e7d45fd7` (Office LTSC 2021, after 47 minutes) and, brought back on purpose with the tier's
-compose classes alone, `20261231-182808-unindexed-19aaaaa9420c` (LTSC 2021, after 13 minutes). About 2,000 other ends of
-Outlook in the kept runs went well. The first came before `KeptComposeWindow.Renew` existed, so the renewal does not make it.
+**Another crash, not this one: Outlook can crash as it closes, after two mails that had an Office object and a chart in
+them - the cause found 2027-01-01.** OUTLOOK.EXE crashed at `combase.dll+0x19DA08` four times, each time as
+`LiveOutlookRestart.Stop` had just closed its last window for `LiveDraftWindowPlaceTests`:
+`20261229-085148-indexed-44e9dd5757ab` (Office LTSC 2024), and on LTSC 2021 `20261231-144334-unindexed-3773e7d45fd7`,
+`20261231-182808-unindexed-19aaaaa9420c` and `20261231-222752-unindexed-ca3356a741c0`. About 2,000 other ends of Outlook
+in the kept runs went well.
 
-*What happens* (breakpoints of the hunt's debugger, LTSC 2021). An Outlook that ends first closes the hidden window it keeps
-for its next mail, and with it Word's document in it; then has Word shut Visual Basic, for every document that is left; then
-has Word close those. Each document has an object of Visual Basic's around it. When another program has had the document,
-through `WordEditor`, COM holds a pointer into that object and lets go of it as Word closes the document. In the three
-crashes the kept window was not closed in the first step. So Visual Basic's object was gone when COM let go of it. The
-document was the last draft's; no other program held it any more. A document that no other program ever had does no harm
-there: Outlook's template and Word's helper for an equation were closed that late at every end that was read.
+*What happens* (the four dumps, and breakpoints of the hunt's debugger on LTSC 2021). Outlook counts the windows it has in
+use, main windows and mails alike. When the last one closes and the count comes to nothing, Outlook destroys the hidden
+windows it keeps for its next mail, with Word's documents in them. Then it has Word shut Visual Basic for every document
+that is left, and then has Word close those. Two things together make the crash:
 
-*When.* In all three, and in no other whole tier since 2026-12-28, every mail of those window tests stood in one and the same
-window, Outlook's kept one, and five or more other mail windows of earlier tests were still there, hidden.
+- *The count is too low.* When a mail with an Office object and a chart in it is closed, Outlook often counts its window
+  off twice: it does not hide the window the first time, finds it still on the screen a moment later and closes it again.
+  After two such mails the last window takes the count from -1 to -2, so the kept window stays. The count is -2 in all
+  four dumps.
+- *The kept window's document was given out.* A window keeps one document for all its mails. Once a mail was shown in it
+  and a program had the document through `WordEditor`, Word holds a COM pointer into the object that Visual Basic has
+  around it, and lets go of it as it closes the document. By then Visual Basic is shut and that object is gone.
 
-*What a person loses:* nothing that was found. The crash comes after the last window has closed. No folder had an item fewer,
-no window of Windows' or Office's stood in the way, and the next start went without a question.
+*How to bring it on* within a minute, on `OutlookAI-Unindexed3` from `CP-18B-OFFICE2021`: put an Excel sheet and a chart
+into a few mails in their windows, save and close them, show one more draft, close it, and end Outlook. In
+`20270101-032731-unindexed-9f1ee273e4bf`, `20270101-043843-unindexed-7417f1cd8c16` and
+`20270101-050332-unindexed-c41fd9fe0338`:
 
-*No prevention is built.* Making the kept window anew after every draft too left no such document at the two ends of Outlook
-that were read with it (`20261231-200120-unindexed-a0b580f4eaab`), but it costs 0.15 s and four handles a draft, and no run
-shows that it keeps the crash away. The add-in's repair told of further down takes away hidden windows of closed mails, which
-all three crashes had. Whether that keeps the crash away is not known.
+| Put into one mail | Mails counted off twice |
+| --- | --- |
+| a sheet and a chart | 34 of 80 |
+| a chart, or two | 1 of 42 |
+| a sheet, or two | 0 of 30 |
+| nothing | 0 of 6 |
+
+| How Outlook ended | Crashed |
+| --- | --- |
+| two mails or more counted off twice, the kept window's document given out | 6 of 6 |
+| two or three counted off twice, its document given to nobody | 0 of 3 |
+| three counted off twice, no mail ever shown in it | 0 of 1 |
+| one or none counted off twice | 0 of 32 |
+
+It goes with the time a close takes: of the mails with both, all 29 that took two seconds longer to close were counted off
+twice, and 5 of the other 51. What makes a close take longer was not found.
+
+*What a person loses:* nothing that was found. The crash comes after the last window has closed. No folder had an item
+fewer, no window of Windows' or Office's stood in the way, and the next start went without a question.
+
+*Whose fault.* Outlook's: it counted wrong with OutlookAI's add-in switched off too, and OutlookAI puts no Office object
+and no chart into a mail. But OutlookAI gives documents out: the mail server for every draft, the pane when the AI writes.
+So it can be OutlookAI that makes the second condition true. The add-in alone, with its pane unused, asked for no
+document.
+
+*What keeps it away, and why OutlookAI does not do it.* Making the kept window anew after the last mail has closed: no
+mail was ever shown in the new window, so Word does not hold its document. In `20270101-054406-unindexed-06f55cffa984`
+mails with both were made until the count was two too low, one more draft was shown and closed, and Outlook was ended:
+with `KeptComposeWindow.Renew` after that draft it ended well, 3 of 3 times, and without it crashed, 2 of 2, in turns. In
+the product it would have to come after the person closes the mail, so in the add-in, for every mail whose text OutlookAI
+had, and it holds Outlook up for 0.15 s each time. That is too much for a crash that takes nothing. Two other ways do not
+work:
+
+- The add-in's repair told of further down has no effect on this crash. The fourth one had it. The two hidden windows that
+  were there belonged to Outlook itself: the one it keeps for a mail that is written, and the one for a mail that is read.
+- Making the window anew as the last main window closes is too late. In the add-in's `Explorer.Close` Outlook has counted
+  that window off already. It read address 0 in `GetInspector`, at `OUTLOOK.EXE+0x4A4484`, and died (1 of 1,
+  `20270101-031338-unindexed-0811694820de`).
+
+*The live tests keep away from it.* Until 2027-01-01 three of them each put both into one mail, in the same Outlook. Now
+an Office object and a chart have a mail each (`OpenDraftDocument.PutIn`). In `20270101-050332-unindexed-c41fd9fe0338` the
+classes with those tests passed and no window was counted off twice; with one of the two in each mail it came once in 72
+mails, in all runs. Only the measurement of memory with objects (`LiveOutlookHandleGrowthTests`, which the tier leaves
+out) still puts both into one mail, and its Outlook can crash as it ends.
+
+*Not measured:* LTSC 2024. It has the same code and its dump the same count, but the recipe was not run there.
 
 **Outlook can crash when it makes a reply in a window that was once drawn with a picture in it, LTSC 2021 and LTSC 2024
 alike - found and kept away from 2026-12-31.** In `20261230-084408-unindexed-50a9d0f345b7` (`OutlookAI-Unindexed3` from
@@ -6697,6 +6743,12 @@ Outlook, a crash at the first reply after the window was shown, at `mso.dll+0x21
 drawing. In all runs together 1,558 empty mails were opened and closed, and Outlook refused none. The measuring code is
 commit 3f67067b, never merged. Ways that did not keep it away: one empty mail opened and closed before the reply, one
 held open during it, and one resized to have it drawn.
+
+*Three, when the kept window is still there after two* (since 2027-01-01). In an Outlook that counted two mails with an Office
+object and a chart off twice, as the crash at its end above tells, two empty mails did nothing: Outlook destroyed the new
+window and kept the old one. With three open it kept a new one, 4 of 4 times (`20270101-053525-unindexed-d868e64a4249` and
+`20270101-054406-unindexed-06f55cffa984`, LTSC 2021). None of 18 replies in Outlooks with another count needed the three
+(`20270101-050332-unindexed-c41fd9fe0338`).
 
 *What it costs*, without page heap and with the add-in, 160 replies in turns with it and without it: a reply took 0.63 s
 where it took 0.49 s on LTSC 2024 (`20261231-131736-indexed-3f67067b2742`) and 0.49 s for 0.39 s on LTSC 2021

@@ -79,24 +79,34 @@ public sealed class LiveDraftEditTests
                 Check((bool)((dynamic)document).Undo(1), "one undo step");
                 Same(before, document, "one undo takes the signature's change back");
             });
+        });
+    }
 
-            // An Office object and a chart. In the first seconds after one went in, Word answers an undo with "nothing to
-            // undo" (2026-12-28; LiveDraftObjectProbeTests measures how long), so the edit comes a while later, as a person's.
-            foreach (string kind in new[] { "Excel.Sheet.12", "chart" })
+    /// <summary>
+    /// The same with an Office object or a chart in the draft. In the first seconds after one went in, Word answers an undo with
+    /// "nothing to undo" (2026-12-28; LiveDraftObjectProbeTests measures how long), so the edit comes a while later, as a person's.
+    /// </summary>
+    [Theory]
+    [InlineData("Excel.Sheet.12")]
+    [InlineData("chart")]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
+    public void AnEditOfADraftWithAnOfficeObjectOrAChart_KeepsIt_AndOneCtrlZBringsAllOfItBack(string kind)
+    {
+        using TestSignature signature = TestSignature.Create(Marker);
+        WithDraft("edit-" + kind, signature.Name, Drafted, draft =>
+        {
+            In(draft, document => OpenDraftDocument.PutIn(document, kind));
+            Thread.Sleep(20_000);
+            string before = string.Empty;
+            In(draft, document =>
             {
-                In(draft, document => OpenDraftDocument.Insert(document, 1, "inline", (shapes, at) => kind == "chart"
-                    ? shapes.AddChart2(201, 51, at)
-                    : shapes.AddOLEObject(kind, Type.Missing, false, false, Type.Missing, Type.Missing, Type.Missing, at)));
-                Thread.Sleep(20_000);
-                In(draft, document =>
-                {
-                    before = OpenDraftDocument.Whole(document);
-                    Say("with " + kind + ": " + before);
-                    DraftWriteReport report = Write(document, "Newer first\nNewer last");
-                    Say("kept: " + string.Join(" ", report.Kept));
-                });
-                PressCtrlZ(draft, before, "a rewrite with " + kind + " in the draft");
-            }
+                before = OpenDraftDocument.Whole(document);
+                Say("with " + kind + ": " + before);
+                DraftWriteReport report = Write(document, "Newer first\nNewer last");
+                Check(report.Kept.Count == 2, "it and the table stay: " + string.Join(" ", report.Kept));
+            });
+            PressCtrlZ(draft, before, "a rewrite with " + kind + " in the draft");
         });
     }
 
@@ -541,29 +551,21 @@ public sealed class LiveDraftEditTests
         return lines.Values.ToList();
     }
 
-    [Fact]
+    [Theory]
+    [InlineData("Excel.Sheet.12")]
+    [InlineData("chart")]
     [Trait("Requires", "MailAccount")]
-    public void UpdateDraft_OfAMailWithAnOfficeObjectAndAChart_KeepsThem()
+    public void UpdateDraft_OfAMailWithAnOfficeObjectOrAChart_KeepsIt(string kind)
     {
-        WithDraft("objects", "none", "<p>Line one</p><p>Line two</p>", draft =>
+        WithDraft("object-" + kind, "none", "<p>Line one</p><p>Line two</p>", draft =>
         {
-            foreach (string kind in new[] { "Excel.Sheet.12", "chart" })
-            {
-                In(draft, document => Say(kind + ": " + OpenDraftDocument.Try(() =>
-                {
-                    OpenDraftDocument.Insert(document, 1, "inline", (shapes, at) => kind == "chart"
-                        ? shapes.AddChart2(201, 51, at)
-                        : shapes.AddOLEObject(kind, Type.Missing, false, false, Type.Missing, Type.Missing, Type.Missing, at));
-                    return "inserted";
-                })));
-            }
-
+            In(draft, document => OpenDraftDocument.PutIn(document, kind));
             In(draft, document => Say("as saved: " + OpenDraftDocument.Whole(document) + " read as " + ComposeDocument.ReadDraftText(document)), saveAndClose: true);
             string id = draft.EntryId;
             Say("the saved mail: " + LiveDraftObjectProbeTests.CountHtml(LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id)));
             UpdateDraftOutcome updated = Update(ref id, "a plain body", text: "New body");
             Say("the revised mail: " + LiveDraftObjectProbeTests.CountHtml(LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id)));
-            Check(updated.ObjectsKept?.Count == 2, "both are still in the draft: " + string.Join(" ", updated.ObjectsKept ?? Array.Empty<string>()));
+            Check(updated.ObjectsKept?.Count == 1, "it is still in the draft: " + string.Join(" ", updated.ObjectsKept ?? Array.Empty<string>()));
         });
     }
 

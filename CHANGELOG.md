@@ -4077,11 +4077,13 @@ published under the MIT License and stay under it.
   points at can be another's. Mostly nothing is seen of that, and now and then Outlook crashes, as
   Office LTSC 2021 did once in a live run on 2026-12-30. Changing a draft twice and then answering a
   mail is enough for it. The mail server now opens two empty mails unseen before each reply and
-  forward and closes them unsaved, after which Outlook takes a new window. With Windows set to stop
-  Outlook at the first use of memory it had given back, Office LTSC 2021 made 262 replies and forwards
-  without a crash, and crashed at the third one after this was switched off; Office LTSC 2024 made 77,
-  and then crashed at the first. A reply takes 0.1 to 0.3 seconds longer. v3.1.0.325 makes its replies
-  in the same window, read in its code.
+  forward and closes them unsaved, after which Outlook takes a new window. After mails with both an
+  Office object and a chart in them Outlook can keep the old window all the same. Then the mail server
+  opens three, and the old window was gone 4 of 4 times. With Windows set to stop Outlook at the first
+  use of memory it had given back, Office LTSC 2021 made 262 replies and forwards without a crash, and
+  crashed at the third one after this was switched off; Office LTSC 2024 made 77, and then crashed at
+  the first. A reply takes 0.1 to 0.3 seconds longer. v3.1.0.325 makes its replies in the same window,
+  read in its code.
 
 - 🐛 **A draft that Claude opens while you work in another program has its AI pane.**
   Outlook shows a new mail in the window of the last one. When that last mail closed while another
@@ -5558,6 +5560,17 @@ published under the MIT License and stay under it.
   the same fault; it has no time limit at all since Q257 (2026-12-21). These ages are measured now
   with a clock that only moves forward. How long ago Outlook started is still read from Windows'
   clock.
+
+- ✅ **The live tests no longer make Outlook crash now and then as it closes.**
+  It crashed four times from 2026-12-29 to 2026-12-31, as a long run of tests closed it. The fault is
+  Outlook's own. It counts its open windows, and when a mail that had both an Office object and a chart
+  put into it closes, it often counts that window off twice, 34 of 80 times. After two such mails it
+  does not throw away its last mail window in time, and it crashes when OutlookAI or another program
+  had the text of a mail shown in that window. A person's Outlook can crash in that way too. Nothing
+  was lost by it, and OutlookAI does nothing against it. Three live tests put both into one mail. They
+  now put one of the two into a mail, and such a mail was counted off twice once in 72 times. The
+  runbook, section 4.15, has the cause, how to bring the crash on within a minute, and what would keep
+  it away.
 
 - ✅ **A live test no longer takes a mail that is just being sent for a wrong number of mails.**
   While mails come and go it holds the number of mails per folder that a search goes by against

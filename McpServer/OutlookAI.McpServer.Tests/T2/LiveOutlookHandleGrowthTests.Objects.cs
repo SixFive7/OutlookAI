@@ -204,10 +204,13 @@ public sealed partial class LiveOutlookHandleGrowthTests
         Thread.Sleep(2000);
     }
 
+    /// <summary>
+    /// Both in one mail, which no test of the tier does: the Outlook of this measurement can crash as it ends
+    /// (<see cref="OpenDraftDocument.PutIn"/>).
+    /// </summary>
     private static void AddOfficeObjectAndChart(object document, bool closeItsNumbers)
     {
-        OpenDraftDocument.Insert(document, 1, "inline", (shapes, at) => shapes.AddOLEObject(
-            "Excel.Sheet.12", Type.Missing, false, false, Type.Missing, Type.Missing, Type.Missing, at));
+        OpenDraftDocument.PutIn(document, "Excel.Sheet.12");
         OpenDraftDocument.Insert(document, 1, "inline", (shapes, at) =>
         {
             object chart = shapes.AddChart2(201, 51, at);

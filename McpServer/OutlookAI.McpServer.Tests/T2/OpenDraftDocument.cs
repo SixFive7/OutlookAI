@@ -49,6 +49,15 @@ internal static class OpenDraftDocument
         }
     }
 
+    /// <summary>
+    /// Puts an Office object, or a <c>chart</c>, at the start of the draft. Not both in one mail: Outlook then often counts the
+    /// closed mail's window off twice, and after two such mails it can crash as it ends (runbook section 4.15).
+    /// </summary>
+    internal static void PutIn(object document, string kind) =>
+        Insert(document, 1, "inline", (shapes, at) => kind == "chart"
+            ? shapes.AddChart2(201, 51, at)
+            : shapes.AddOLEObject(kind, Type.Missing, false, false, Type.Missing, Type.Missing, Type.Missing, at));
+
     /// <summary>The draft region as one line: its text and the count of what stands in it.</summary>
     internal static string Look(object document)
     {
