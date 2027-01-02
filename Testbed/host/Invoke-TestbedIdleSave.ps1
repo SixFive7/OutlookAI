@@ -43,7 +43,8 @@
     Says what would be saved and changes nothing.
 
 .PARAMETER SelfTest
-    Checks, on leases in a scratch directory, that a VM whose lease was taken meanwhile is not saved. No
+    Checks, on leases in a scratch directory, that a VM whose lease was taken meanwhile is not saved, and
+    that Register-IdleSaveTask.ps1 takes its task away, with a task of another name that runs nothing. No
     Hyper-V: the save itself is a stand-in. Runs on the build VM with every other -SelfTest.
 
 .EXAMPLE
@@ -101,6 +102,16 @@ function Invoke-SelfTest {
         $own = [System.IO.File]::ReadAllText($PSCommandPath)
         $body = $own.Substring($own.LastIndexOf('if ($SelfTest) { exit'))
         Assert-SelfTestEqual 'the script saves through that one function' @('True', 'False') @([string]$body.Contains('Save-UnleasedVm -Name $name'), [string]$body.Contains('Save-VM -Name'))
+
+        # The task that runs this script, removed on a machine without Hyper-V.
+        $task = 'OutlookAI-SelfTest-' + [guid]::NewGuid().ToString('N')
+        $register = Join-Path $PSScriptRoot 'Register-IdleSaveTask.ps1'
+        [void](Register-ScheduledTask -TaskName $task -Action (New-ScheduledTaskAction -Execute 'wscript.exe' -Argument '//B') -Settings (New-ScheduledTaskSettingsSet -Disable))
+        try {
+            Assert-SelfTestEqual 'the task goes without a question to Hyper-V' @("Removed $task.", 0) @((& $register -Unregister -TaskName $task), @(Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue).Count)
+            Assert-SelfTestEqual 'and one that is not there is not said to be removed' "There is no task $task." (& $register -Unregister -TaskName $task)
+        }
+        finally { Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue }
     }
     finally {
         $script:TestbedLeaseDirectoryOverride = ''

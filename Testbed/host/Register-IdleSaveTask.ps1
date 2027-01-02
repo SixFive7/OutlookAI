@@ -18,7 +18,11 @@
     How often to check. Default: 15.
 
 .PARAMETER Unregister
-    Remove the task instead of creating it.
+    Remove the task instead of creating it. This asks Hyper-V nothing, so an account that lost its access
+    to it can still take the task away.
+
+.PARAMETER TaskName
+    The task's name. Another one is for the self-test of Invoke-TestbedIdleSave.ps1.
 
 .EXAMPLE
     Testbed/host/Register-IdleSaveTask.ps1
@@ -27,11 +31,18 @@
 [CmdletBinding()]
 param(
     [int] $IntervalMinutes = 15,
-    [switch] $Unregister
+    [switch] $Unregister,
+    [string] $TaskName = 'OutlookAI-TestbedIdleSave'
 )
 
 $ErrorActionPreference = 'Stop'
-$taskName = 'OutlookAI-TestbedIdleSave'
+
+if ($Unregister) {
+    if (-not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) { Write-Output "There is no task $TaskName."; return }
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+    Write-Output "Removed $TaskName."
+    return
+}
 
 # Without Hyper-V access the task would register and then do nothing, time after time.
 try {
@@ -40,11 +51,6 @@ try {
     throw "Cannot query Hyper-V as $env:USERNAME. Add the account to the local 'Hyper-V Administrators' group and log on again, then re-run this. (Group membership is fixed when a logon session is created.)"
 }
 
-if ($Unregister) {
-    Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
-    Write-Output "Removed $taskName (if it existed)."
-    return
-}
 
 $script = Join-Path $PSScriptRoot 'Invoke-TestbedIdleSave.ps1'
 if (-not (Test-Path -LiteralPath $script)) {
@@ -73,9 +79,9 @@ $settings = New-ScheduledTaskSettingsSet `
     -StartWhenAvailable `
     -DontStopOnIdleEnd
 
-Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
-Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal `
+Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal `
     -Trigger $trigger -Settings $settings -Description 'Saves idle OutlookAI testbed VMs so the host reclaims RAM and CPU. Never starts or deletes a VM.' | Out-Null
 
-Write-Output "Registered ${taskName}: every $IntervalMinutes minutes, as $env:USERNAME at ordinary privilege."
+Write-Output "Registered ${TaskName}: every $IntervalMinutes minutes, as $env:USERNAME at ordinary privilege."
 Write-Output "It saves a testbed VM only when it is Running, unleased, and up past the grace period."
