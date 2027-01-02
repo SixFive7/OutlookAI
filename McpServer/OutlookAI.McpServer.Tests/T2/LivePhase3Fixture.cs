@@ -49,17 +49,6 @@ public sealed class LivePhase3Fixture : IDisposable
     /// </summary>
     public IReadOnlyList<ComWalkedItem> TestHubCorpus => _hubCorpus.Value;
 
-    /// <summary>Folder for screenshots; gitignored.</summary>
-    public string ScreenshotsDirectory
-    {
-        get
-        {
-            string testProjectDir =
-                RepoPaths.TestProjectDir();
-            return Path.Combine(testProjectDir, "screenshots");
-        }
-    }
-
     public void Dispose()
     {
         try

@@ -934,7 +934,7 @@ public sealed class CorpusPopulationTests
         Assert.Equal(CorpusPopulation.SubjectOnlyTerm, probe.SubjectTerm);
         Assert.Equal(CorpusPopulation.SubjectOnlySenderFragment, probe.SenderFragment);
 
-        // SubjectOnlyMail_IndexTier_HalfAWordFindsTheSubjectToo leaves its last two letters off.
+        // HalfAWordInTheSubject_IsFoundToo leaves its last two letters off.
         Assert.True(probe.SubjectTerm.Length >= 5);
         string stem = probe.SubjectTerm[..^2];
 

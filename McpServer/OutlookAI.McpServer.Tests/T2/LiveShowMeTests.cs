@@ -134,35 +134,23 @@ public sealed class LiveShowMeTests
     [Fact]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "GeneratedPopulation")]
-    public void ShowSearchResults_ScopeFeatureTest_AndHubScopedScreenshot()
+    public void ShowSearchResults_SearchesInEveryScope_AndShowsTheHubAlone()
     {
         // The window goes to the hub first: the narrower scopes then search the hub alone, and the picture shows nothing else.
         Service.GotoFolder(storeId: LiveIds.StoreId(Service, Hub));
 
         // All four scopes, with a word that no mail holds, so that nothing of another mailbox comes on the screen.
         const string nonsense = "OutlookAiMcpNoSuchTerm7391";
-        var findings = new List<string>();
-        bool currentFolderWorks = false;
         foreach (string scope in new[] { "current_folder", "subfolders", "all_folders", "all_outlook" })
         {
-            try
-            {
-                ShowSearchResultsOutcome probe = Service.ShowSearchResults(nonsense, scope);
-                findings.Add($"{scope}=ok(displayed={probe.Displayed})");
-                currentFolderWorks |= scope == "current_folder";
-            }
-            catch (Exception ex) when (ex is not Xunit.Sdk.XunitException)
-            {
-                findings.Add($"{scope}=FAIL({ex.GetType().Name}:{ex.Message})");
-            }
-
+            ShowSearchResultsOutcome probe = Service.ShowSearchResults(nonsense, scope);
+            _output.WriteLine($"{scope}: displayed={probe.Displayed}");
+            Assert.True(probe.Displayed, scope + " was not displayed");
+            Assert.Equal(scope, probe.Scope);
             Thread.Sleep(400);
             _fixture.VerifySession.TryClearSearch(out _);
             Thread.Sleep(200);
         }
-
-        _output.WriteLine("olSearchScope feature test: " + string.Join(" ", findings));
-        Assert.True(currentFolderWorks, "olSearchScopeCurrentFolder must work: " + string.Join(" ", findings));
 
         // For the picture a word of the hub's own mails, so that the list is not empty. The navigation pane and the
         // to-do bar are hidden first, so that nothing outside the hub is in it, and shown again afterwards.
@@ -200,8 +188,8 @@ public sealed class LiveShowMeTests
             {
                 string path = ScreenCapture.CaptureOutlookWindow(
                     searchState?.Caption,
-                    _fixture.ScreenshotsDirectory,
-                    $"phase3-show-search-results-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+                    ScreenCapture.Folder,
+                    $"show-search-results-{DateTime.Now:yyyyMMdd-HHmmss}.png");
 
                 var file = new FileInfo(path);
                 Assert.True(file.Exists, "screenshot file must exist");
@@ -210,7 +198,7 @@ public sealed class LiveShowMeTests
             }
             catch (ScreenCaptureSkippedException ex)
             {
-                _output.WriteLine($"screenshot skipped: {ex.Message}");
+                _output.WriteLine($"no screenshot written: {ex.Message}");
             }
         }
         finally

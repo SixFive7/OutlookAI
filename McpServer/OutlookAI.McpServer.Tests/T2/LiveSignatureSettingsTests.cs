@@ -47,7 +47,7 @@ public sealed class LiveSignatureSettingsTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
-    public void G1_ADraftGetsTheRunningProfilesDefault_WhicheverProfileIsRecordedAsTheDefault()
+    public void ADraftGetsTheRunningProfilesDefault_WhicheverProfileIsRecordedAsTheDefault()
     {
         string running = _fixture.VerifySession.GetProfileName();
         SignaturesOutcome before = Service.ListSignatures();
@@ -64,7 +64,7 @@ public sealed class LiveSignatureSettingsTests
         RawRegistryValues recordedDefault = RawRegistryValues.Capture(
             OutlookProfileRegistry.OutlookRootKeyPath, OutlookProfileRegistry.DefaultProfileValueName);
         RawRegistryValues hubDefaults = LivePhase4Fixture.CaptureDefaults(hubRow);
-        using TestSignature sig = TestSignature.Create(Marker, "G1");
+        using TestSignature sig = TestSignature.Create(Marker, "Running");
         string? draftId = null;
         try
         {
@@ -91,10 +91,10 @@ public sealed class LiveSignatureSettingsTests
             Assert.Equal(sig.Name, row.NewMessage);
             Assert.Equal(sig.Name, row.EffectiveNewMessage);
 
-            string agentText = "G1 default from the running profile " + Marker;
+            string agentText = "The running profile's default " + Marker;
             DraftOutcome draft = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null,
-                _fixture.TaggedSubject("g1-running-profile"), agentText, display: false, signature: null);
+                _fixture.TaggedSubject("running-profile"), agentText, display: false, signature: null);
             draftId = draft.EntryId;
 
             Assert.Equal(sig.Name, draft.Signature);
@@ -127,7 +127,7 @@ public sealed class LiveSignatureSettingsTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
-    public void G2_ADeployedDefault_GivesWayToTheAccountsOwn_AnotherChoiceStaysAllowed_AndOutlooksViewIsRecorded()
+    public void ADeployedDefault_GivesWayToTheAccountsOwn_AnotherChoiceStaysAllowed_AndOutlooksViewIsRecorded()
     {
         string running = _fixture.VerifySession.GetProfileName();
         ProfileAccountEntry? hubRow = _fixture.HubSignatureRow(running);
@@ -180,8 +180,8 @@ public sealed class LiveSignatureSettingsTests
             string notCreated = deployed.Name + "-New";
             foreach (ManageSignatureRequest refused in new[]
             {
-                new ManageSignatureRequest { Action = "create", Name = notCreated, BodyText = "G2 " + Marker },
-                new ManageSignatureRequest { Action = "update", Name = own.Name, Replace = new[] { new SignatureTextEdit { Find = own.BodyMarker, Replace = "G2 changed" } } },
+                new ManageSignatureRequest { Action = "create", Name = notCreated, BodyText = "Not made " + Marker },
+                new ManageSignatureRequest { Action = "update", Name = own.Name, Replace = new[] { new SignatureTextEdit { Find = own.BodyMarker, Replace = "changed" } } },
                 new ManageSignatureRequest { Action = "delete", Name = own.Name },
                 new ManageSignatureRequest { Action = "delete", Name = deployed.Name },
                 new ManageSignatureRequest
@@ -202,7 +202,7 @@ public sealed class LiveSignatureSettingsTests
 
             DraftOutcome byDefault = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null,
-                _fixture.TaggedSubject("g2-own-default"), "G2 own default " + Marker, display: false, signature: null);
+                _fixture.TaggedSubject("own-default"), "The account's own default " + Marker, display: false, signature: null);
             drafts.Add(byDefault.EntryId);
             Assert.Equal(own.Name, byDefault.Signature);
             Assert.Equal("accountDefault", byDefault.SignatureSource);
@@ -211,7 +211,7 @@ public sealed class LiveSignatureSettingsTests
             // Another choice stays allowed, the deployed one too, and the account's own default is suggested.
             DraftOutcome chosen = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null,
-                _fixture.TaggedSubject("g2-chosen"), "G2 chosen " + Marker, display: false, signature: deployed.Name);
+                _fixture.TaggedSubject("chosen"), "A chosen signature " + Marker, display: false, signature: deployed.Name);
             drafts.Add(chosen.EntryId);
             Assert.Equal(deployed.Name, chosen.Signature);
             Assert.Equal(own.Name, chosen.SignatureSuggestion);
@@ -278,45 +278,8 @@ public sealed class LiveSignatureSettingsTests
             ?? throw new InvalidOperationException("The hub account is not in the running profile's account list, where the "
                 + "step set its own defaults.");
 
-        // What the step promised, or there is nothing to read: both defaults of the setting from its own source, and
-        // only test signatures named.
-        SignaturePolicySource source = scenario == LiveSignatureSettingsStep.GroupPolicy
-            ? SignaturePolicySource.GroupPolicy
-            : SignaturePolicySource.Preference;
         SignaturePolicy policy = SignaturePolicy.Read(WindowsRegistry.Live);
-        Assert.False(policy.SignaturesDisabled, "the step never disables signatures");
-        Dictionary<string, string> roles = new(StringComparer.Ordinal);
-        if (LiveSignatureSettingsStep.WritesSetting(scenario))
-        {
-            Assert.Equal(source, policy.NewMessageSource);
-            Assert.Equal(source, policy.ReplyForwardSource);
-            roles[RequireTestSignature(policy.NewMessage, "the setting's new-mail default")] =
-                source == SignaturePolicySource.GroupPolicy ? "the policy's new-mail default" : "the deployed new-mail default";
-            roles[RequireTestSignature(policy.ReplyForward, "the setting's reply and forward default")] =
-                source == SignaturePolicySource.GroupPolicy ? "the policy's reply default" : "the deployed reply default";
-        }
-        else
-        {
-            Assert.True(policy.NewMessage == null && policy.ReplyForward == null, "the control makes no setting, and OutlookAI reads none");
-        }
-
-        string? ownNew = hubRow.NewSignature == null ? null : RequireTestSignature(hubRow.NewSignature, "the hub account's own new-mail default");
-        string? ownReply = hubRow.ReplyForwardSignature == null ? null : RequireTestSignature(hubRow.ReplyForwardSignature, "the hub account's own reply default");
-        (bool ownNewPlanned, bool ownReplyPlanned) = LiveSignatureSettingsStep.HubOwnDefaults(scenario);
-        Assert.True((ownNew != null) == ownNewPlanned && (ownReply != null) == ownReplyPlanned,
-            $"the {scenario} step gives the hub its own defaults for {(ownNewPlanned ? "new mail" : string.Empty)}"
-            + $"{(ownNewPlanned && ownReplyPlanned ? " and " : string.Empty)}{(ownReplyPlanned ? "replies" : string.Empty)}; "
-            + $"the profile holds new '{ownNew ?? "-"}', reply '{ownReply ?? "-"}'");
-        if (ownNew != null)
-        {
-            roles[ownNew] = "the account's own new-mail default";
-        }
-
-        if (ownReply != null)
-        {
-            roles[ownReply] = "the account's own reply default";
-        }
-
+        Dictionary<string, string> roles = RolesOfTheStepsSignatures(scenario, policy, hubRow);
         List<string> candidates = roles.Keys.ToList();
         foreach (string name in candidates)
         {
@@ -326,10 +289,10 @@ public sealed class LiveSignatureSettingsTests
         string Role(string inserted) => roles.TryGetValue(inserted, out string? role) ? "'" + inserted + "' (" + role + ")" : inserted;
 
         // How the step wrote the two values: Outlook treats an expandable string and a plain one differently.
-        string settingKey = SignaturePolicy.KeyPath(source);
+        string settingKey = SignaturePolicy.KeyPath(SourceOf(scenario));
         string valueKinds = RegistryValueKinds(settingKey, SignaturePolicy.NewSignatureValueName, SignaturePolicy.ReplySignatureValueName);
-        _output.WriteLine($"MEASURED {scenario}: HKCU\\{settingKey} holds {valueKinds}; the hub's own defaults are new '{ownNew ?? "-"}', "
-            + $"reply '{ownReply ?? "-"}'");
+        _output.WriteLine($"MEASURED {scenario}: HKCU\\{settingKey} holds {valueKinds}; the hub's own defaults are new '{hubRow.NewSignature ?? "-"}', "
+            + $"reply '{hubRow.ReplyForwardSignature ?? "-"}'");
 
         string seedSubject = _fixture.TaggedSubject("signature-step-seed");
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, "Seed for the signature setting measurement " + Marker, attachmentPath: null);
@@ -468,22 +431,7 @@ public sealed class LiveSignatureSettingsTests
             ?? throw new InvalidOperationException("The hub account is not in the running profile's account list, where the "
                 + "step set its own defaults.");
         SignaturePolicy policy = SignaturePolicy.Read(WindowsRegistry.Live);
-        string setting = policy.NewMessageSource == SignaturePolicySource.GroupPolicy ? "the policy's" : "the deployed";
-        Dictionary<string, string> roles = new(StringComparer.Ordinal);
-        if (LiveSignatureSettingsStep.WritesSetting(scenario))
-        {
-            roles[RequireTestSignature(policy.NewMessage, "the setting's new-mail default")] = setting + " new-mail default";
-            roles[RequireTestSignature(policy.ReplyForward, "the setting's reply and forward default")] = setting + " reply default";
-        }
-        if (hubRow.NewSignature != null)
-        {
-            roles[RequireTestSignature(hubRow.NewSignature, "the hub account's own new-mail default")] = "the account's own new-mail default";
-        }
-
-        if (hubRow.ReplyForwardSignature != null)
-        {
-            roles[RequireTestSignature(hubRow.ReplyForwardSignature, "the hub account's own reply default")] = "the account's own reply default";
-        }
+        Dictionary<string, string> roles = RolesOfTheStepsSignatures(scenario, policy, hubRow);
 
         string Box(SignatureDialogControl? control) => control == null
             ? "not found"
@@ -554,7 +502,7 @@ public sealed class LiveSignatureSettingsTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
-    public void G3_ARelocatedSignatureFolder_IsWhereSignaturesAreListedWrittenAndInserted()
+    public void ARelocatedSignatureFolder_IsWhereSignaturesAreListedWrittenAndInserted()
     {
         string key = SignatureFolderLocation.GeneralKeyPath;
         RawRegistryValues original = RawRegistryValues.Capture(key, SignatureFolderLocation.ValueName);
@@ -586,7 +534,7 @@ public sealed class LiveSignatureSettingsTests
 
             DraftOutcome draft = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null,
-                _fixture.TaggedSubject("g3-relocated"), "G3 relocated folder " + Marker, display: false, signature: name);
+                _fixture.TaggedSubject("relocated"), "A relocated folder " + Marker, display: false, signature: name);
             draftId = draft.EntryId;
             Assert.True(draft.SignatureApplied, $"the relocated signature must go in (error: {draft.SignatureError ?? "-"})");
             Assert.Contains(bodyMarker, Service.Read(draft.EntryId).Body, StringComparison.Ordinal);
@@ -617,6 +565,52 @@ public sealed class LiveSignatureSettingsTests
         Assert.True(name!.StartsWith(SignatureCatalog.TestSignaturePrefix, StringComparison.Ordinal),
             what + " is not a test signature - the step names only " + SignatureCatalog.TestSignaturePrefix + "* ones");
         return name;
+    }
+
+    private static SignaturePolicySource SourceOf(string scenario) =>
+        scenario == LiveSignatureSettingsStep.GroupPolicy ? SignaturePolicySource.GroupPolicy : SignaturePolicySource.Preference;
+
+    /// <summary>
+    /// What each signature of the step is for, by its name, after the check that the step kept its promise: both defaults
+    /// of the setting from its own source, the hub's own defaults, and only test signatures named. Without that there is
+    /// nothing to read.
+    /// </summary>
+    private static Dictionary<string, string> RolesOfTheStepsSignatures(string scenario, SignaturePolicy policy, ProfileAccountEntry hubRow)
+    {
+        Assert.False(policy.SignaturesDisabled, "the step never disables signatures");
+        Dictionary<string, string> roles = new(StringComparer.Ordinal);
+        if (LiveSignatureSettingsStep.WritesSetting(scenario))
+        {
+            SignaturePolicySource source = SourceOf(scenario);
+            Assert.Equal(source, policy.NewMessageSource);
+            Assert.Equal(source, policy.ReplyForwardSource);
+            string setting = source == SignaturePolicySource.GroupPolicy ? "the policy's" : "the deployed";
+            roles[RequireTestSignature(policy.NewMessage, "the setting's new-mail default")] = setting + " new-mail default";
+            roles[RequireTestSignature(policy.ReplyForward, "the setting's reply and forward default")] = setting + " reply default";
+        }
+        else
+        {
+            Assert.True(policy.NewMessage == null && policy.ReplyForward == null, "the control makes no setting, and OutlookAI reads none");
+        }
+
+        string? ownNew = hubRow.NewSignature == null ? null : RequireTestSignature(hubRow.NewSignature, "the hub account's own new-mail default");
+        string? ownReply = hubRow.ReplyForwardSignature == null ? null : RequireTestSignature(hubRow.ReplyForwardSignature, "the hub account's own reply default");
+        (bool ownNewPlanned, bool ownReplyPlanned) = LiveSignatureSettingsStep.HubOwnDefaults(scenario);
+        Assert.True((ownNew != null) == ownNewPlanned && (ownReply != null) == ownReplyPlanned,
+            $"the {scenario} step gives the hub its own defaults for {(ownNewPlanned ? "new mail" : string.Empty)}"
+            + $"{(ownNewPlanned && ownReplyPlanned ? " and " : string.Empty)}{(ownReplyPlanned ? "replies" : string.Empty)}; "
+            + $"the profile holds new '{ownNew ?? "-"}', reply '{ownReply ?? "-"}'");
+        if (ownNew != null)
+        {
+            roles[ownNew] = "the account's own new-mail default";
+        }
+
+        if (ownReply != null)
+        {
+            roles[ownReply] = "the account's own reply default";
+        }
+
+        return roles;
     }
 
     private string InsertedByOutlookAI(DraftOutcome draft, IReadOnlyList<string> candidates)

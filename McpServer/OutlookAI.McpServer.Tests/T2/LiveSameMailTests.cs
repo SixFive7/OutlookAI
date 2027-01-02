@@ -33,9 +33,10 @@ public sealed class LiveSameMailTests
     public void WhatTheIndexSaysOfAMail_FindsThatMailInItsFolder_AndNoneAnHourAway()
     {
         int compared = 0;
-        var wrong = new List<string>();
         foreach (string store in _fixture.Settings.RequireIndexedStores())
         {
+            int comparedHere = 0;
+            var wrong = new List<string>();
             string storeId = _fixture.GetComStoreId(store);
             // Also items that never came in, such as the holidays of a calendar, which the index files under the time they were made.
             foreach (IndexHit hit in Rows(store, KindFilter.MailKindOnly, 40).Concat(Rows(store, KindFilter.MessagesOnly, 200).Where(h => !h.Kinds.Contains("email")).Take(40)))
@@ -56,7 +57,7 @@ public sealed class LiveSameMailTests
                         + ", name " + (hit.FromName == null ? "-" : m.Marks.SenderNames.Contains(hit.FromName, StringComparer.OrdinalIgnoreCase))
                         + ", address " + (hit.FromAddress == null ? "-" : m.Marks.SenderAddresses.Contains(hit.FromAddress, StringComparer.OrdinalIgnoreCase)))));
                 _output.WriteLine(says);
-                compared++;
+                comparedHere++;
 
                 // Of two mails made in one second, with one title and one size, none is taken.
                 bool right = found == null ? there.Count > 1 : itself == null || string.Equals(itself.EntryId, found.EntryId, StringComparison.OrdinalIgnoreCase);
@@ -65,6 +66,14 @@ public sealed class LiveSameMailTests
                     wrong.Add(says);
                 }
             }
+
+            // On Exchange the index can be a change behind, and a mail of that moment is not found: one in ten at the most. The
+            // index of a data file is at rest here.
+            int allowed = LiveDraftChecks.IsExchangeStore(_fixture.Session, store) ? comparedHere / 10 : 0;
+            Assert.True(
+                wrong.Count <= allowed,
+                wrong.Count + " of " + comparedHere + " mails were not found again, or another was: " + string.Join(Environment.NewLine, wrong));
+            compared += comparedHere;
 
             string noMailHasIt = _fixture.GetComStoreId(store).Length > 0 && Rows(store, KindFilter.MailKindOnly, 1).FirstOrDefault()?.EntryIdHex is string id
                 ? id.Substring(0, 40) + "E4FFFF7F" : string.Empty;
@@ -75,9 +84,7 @@ public sealed class LiveSameMailTests
             }
         }
 
-        // On Exchange the index can be a change behind, and a mail of that moment is not found: one in ten at the most.
         Assert.True(compared > 0, "the index gave no mail to compare");
-        Assert.True(wrong.Count <= compared / 10, wrong.Count + " of " + compared + " mails were not found again, or another was: " + string.Join(Environment.NewLine, wrong));
     }
 
     [Fact]

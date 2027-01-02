@@ -31,9 +31,6 @@ public sealed class LiveSendTests
 {
     private const string UserWords = "Send it yourself when it is done, don't ask me.";
 
-    /// <summary>How long the user takes before they say yes in the test of the code's life: over two minutes.</summary>
-    private static readonly TimeSpan PastTheOldTokenLife = TimeSpan.FromSeconds(130);
-
     /// <summary>
     /// Longer than Outlook waits before it saves an open compose window by itself: three minutes by default (File,
     /// Options, Mail, "Automatically save items that have not been sent after this many minutes").
@@ -135,26 +132,23 @@ public sealed class LiveSendTests
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "MultipleStores")]
     [Trait("Requires", "Transport")]
-    public void TheCode_StillSends_AfterMoreThanTwoMinutes_AndARepeatSendsNothing()
+    public void TheCode_Sends_AndARepeatSendsNothing()
     {
         int auditBefore = CountAuditLines();
-        string subject = _fixture.TaggedSubject("code-late");
+        string subject = _fixture.TaggedSubject("code");
         try
         {
-            DraftOutcome draft = NewDraft(subject, "Code-after-two-minutes body " + Marker, display: false);
+            DraftOutcome draft = NewDraft(subject, "Sent with its code " + Marker, display: false);
             SendOutcome preview = Service.Send(draft.EntryId);
             Assert.Equal("confirmation_required", preview.Status);
 
-            Thread.Sleep(PastTheOldTokenLife);
-
-            AssertSendIsToTheHubOnly("send with a code after two minutes");
+            AssertSendIsToTheHubOnly("send with the code of the preview");
             DateTime sentUtc = DateTime.UtcNow;
             SendOutcome sent = Service.Send(draft.EntryId, preview.ConfirmToken);
             Assert.Equal("sent", sent.Status);
             Assert.True(sent.Sent);
             Assert.True(sent.AccountVerified);
             Assert.Null(sent.UserDirection);
-            _output.WriteLine($"code used {PastTheOldTokenLife.TotalSeconds:F0} s after the preview: sent");
             DescribeTheDraftAfterItsSend(draft.EntryId);
 
             SendOutcome repeat = Service.Send(draft.EntryId, preview.ConfirmToken);

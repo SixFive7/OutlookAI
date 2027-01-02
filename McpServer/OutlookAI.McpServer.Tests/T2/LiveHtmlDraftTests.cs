@@ -344,7 +344,7 @@ public sealed class LiveHtmlDraftTests
             {
                 string path = ScreenCapture.CaptureOutlookWindowByCaptionFragment(
                     Marker,
-                    _fixture.ScreenshotsDirectory,
+                    ScreenCapture.Folder,
                     $"html-draft-{DateTime.Now:yyyyMMdd-HHmmss}.png");
                 FileInfo file = new(path);
                 Assert.True(file.Exists && file.Length > 0, "screenshot must exist and be non-empty");

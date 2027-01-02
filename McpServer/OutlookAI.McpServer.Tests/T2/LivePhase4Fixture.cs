@@ -123,17 +123,6 @@ public sealed class LivePhase4Fixture : IDisposable
         Assert.Equal(before.ReplyForwardSignature, now?.ReplyForwardSignature);
     }
 
-    /// <summary>Folder for screenshots; gitignored.</summary>
-    public string ScreenshotsDirectory
-    {
-        get
-        {
-            string testProjectDir =
-                RepoPaths.TestProjectDir();
-            return Path.Combine(testProjectDir, "screenshots");
-        }
-    }
-
     public void Dispose()
     {
         try

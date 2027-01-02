@@ -51,7 +51,7 @@ public sealed class LiveSearchInTests
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "ProbePopulation")]
     [Trait("Writes", "Nothing")]
-    public void SubjectOnlyMail_IndexTier_IsFoundByTheDefaultScope()
+    public void AWordInTheSubjectAlone_IsFoundByTheDefaultScope_InTheIndex()
     {
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         string scope = ResolveProbeFolderScope(index);
@@ -78,7 +78,7 @@ public sealed class LiveSearchInTests
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "ProbePopulation")]
     [Trait("Writes", "Nothing")]
-    public void SubjectOnlyMail_IndexTier_HalfAWordFindsTheSubjectToo()
+    public void HalfAWordInTheSubject_IsFoundToo()
     {
         Assert.True(Probe.SubjectTerm.Length >= 5, "probe term too short to stem");
 
@@ -101,7 +101,7 @@ public sealed class LiveSearchInTests
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "ProbePopulation")]
     [Trait("Writes", "Nothing")]
-    public void SubjectOnlyMail_ToolTier_DefaultQueryReturnsHits_BodyScopeReturnsNone()
+    public void AWordInTheSubjectAlone_IsFoundByTheTool_AndNotInBodies()
     {
         SearchOutcome byDefault = Service.SearchWhenReady(NewProbeRequest(SearchInValues.Default));
         SearchOutcome bySubject = Service.SearchWhenReady(NewProbeRequest(SearchIn.SubjectOnly));
@@ -160,7 +160,7 @@ public sealed class LiveSearchInTests
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
-    [Trait("Requires", "ProbePopulation")]
+    [Trait("Requires", "GeneratedPopulation")]
     [Trait("Writes", "Nothing")]
     public void AllTiers_SubjectOnlyAndBodyOnlyTerms_AreSeparatedConsistently()
     {

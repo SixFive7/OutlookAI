@@ -43,7 +43,7 @@ public sealed class LiveSaveAttachmentFolderTests
 
     private string Marker => _fixture.RunMarker;
 
-    private string Tag => "OutlookAI-McpTest-q198-" + Marker;
+    private string Tag => "OutlookAI-McpTest-save-" + Marker;
 
     private static string Startup =>
         Environment.GetFolderPath(Environment.SpecialFolder.Startup, Environment.SpecialFolderOption.DoNotVerify);
@@ -57,7 +57,7 @@ public sealed class LiveSaveAttachmentFolderTests
         string ours = Path.Combine(AttachmentFileWriter.DownloadFolder, Tag);
         string junction = Path.Combine(AttachmentFileWriter.DownloadFolder, Tag + "-junction");
         string payload = "OutlookAI save_attachment folder probe " + Marker;
-        string source = Path.Combine(sources, "q198-" + Marker + ".txt");
+        string source = Path.Combine(sources, "save-" + Marker + ".txt");
         List<string> saved = new();
         string? entryId = null;
         Directory.CreateDirectory(sources);
@@ -66,7 +66,7 @@ public sealed class LiveSaveAttachmentFolderTests
         try
         {
             entryId = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(
-                Hub, _fixture.TaggedSubject("q198 save folder"), "save_attachment folder probe " + Marker, new[] { source });
+                Hub, _fixture.TaggedSubject("save folder"), "save_attachment folder probe " + Marker, new[] { source });
             string downloads = AttachmentFileWriter.CheckFolder(null);
 
             // No target_dir: the download folder itself, with Outlook writing into the file the writer made.
@@ -166,12 +166,12 @@ public sealed class LiveSaveAttachmentFolderTests
 
         // As long as Outlook can still read, which is a path under 250 characters, and longer than the download folder
         // leaves room for, so that the save shortens it.
-        string longPrefix = "q198-" + Marker + "-3-";
+        string longPrefix = "save-" + Marker + "-3-";
         int filler = Math.Max(1, 250 - (sources.Length + 1) - longPrefix.Length - ".txt".Length);
         string[] plainNames =
         {
-            "q198-" + Marker + "-1\u202Efdp.txt",
-            " q198-" + Marker + "-2 leading space.txt",
+            "save-" + Marker + "-1\u202Efdp.txt",
+            " save-" + Marker + "-2 leading space.txt",
             longPrefix + new string('n', filler) + ".txt",
         };
         string ours = Path.Combine(AttachmentFileWriter.DownloadFolder, Tag);
@@ -184,7 +184,7 @@ public sealed class LiveSaveAttachmentFolderTests
 
             IReadOnlyList<string> contents = WriteSources(sources, plainNames, out IReadOnlyList<string> paths);
             drafts.Add(LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(
-                Hub, _fixture.TaggedSubject("q198 save names"), "save_attachment name probe " + Marker, paths));
+                Hub, _fixture.TaggedSubject("save names"), "save_attachment name probe " + Marker, paths));
             SaveEachAndCheck(drafts[0], plainNames, contents, folder, saved);
 
             Assert.Equal(saved.Count, Directory.EnumerateFiles(folder).Count());

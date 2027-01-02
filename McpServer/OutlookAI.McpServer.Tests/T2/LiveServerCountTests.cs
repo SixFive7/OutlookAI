@@ -66,17 +66,21 @@ public sealed class LiveServerCountTests
         }
     });
 
-    /// <summary>A data file has no server. The answer says so in words, and Outlook works on in the same process.</summary>
+    /// <summary>
+    /// A data file has no server, and the same question gives the folders in the file itself. Outlook works on in the same
+    /// process.
+    /// </summary>
     [Fact]
     [Trait("Requires", "PstStore")]
     [Trait("Writes", "Nothing")]
-    public void ADataFile_IsAnsweredInWords_AndOutlookWorksOn() => LiveHelperProcess.Run(_output, outlook =>
+    public void ADataFile_GivesTheFoldersInTheFile_AndOutlookWorksOn() => LiveHelperProcess.Run(_output, outlook =>
     {
         ComStoreDetail[] files = outlook.Run(s => s.GetStoreDetails())
             .Where(s => s.OpenFailure == null && s.ExchangeStoreType == StoreTypes.NotExchange).ToArray();
         IReadOnlyList<ComServerFolders> answers = Ask(outlook, files);
 
         Assert.All(answers, a => _output.WriteLine($"{a.Folders.Count} folders; {a.NotReadBecause ?? "read"}"));
+        Assert.All(answers, a => Assert.True(a.NotReadBecause == null && a.Folders.Count > 0, "a data file gave no folders: " + a.NotReadBecause));
         Assert.Equal(files.Length, outlook.Run(s => s.GetStoreDetails()).Count(s => s.OpenFailure == null && s.ExchangeStoreType == StoreTypes.NotExchange));
     });
 

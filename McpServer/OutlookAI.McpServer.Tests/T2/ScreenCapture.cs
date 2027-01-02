@@ -33,6 +33,9 @@ internal sealed class ScreenCaptureSkippedException : Exception
 /// </summary>
 internal static class ScreenCapture
 {
+    /// <summary>Where the live tests put their pictures. Git ignores it.</summary>
+    public static string Folder => Path.Combine(RepoPaths.TestProjectDir(), "screenshots");
+
     private const string OutlookExplorerWindowClass = "rctrl_renwnd32";
 
     /// <summary>How often the window is asked to the front before this gives up.</summary>

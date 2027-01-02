@@ -119,9 +119,8 @@ public static class LiveRunFilters
     /// What the Exchange VM does not have when its test account is the hub, in the order its filter names them:
     /// signatures that are sure to stay on the machine; somebody else's mailbox; made-up test data (a test there makes
     /// what it needs and the clean-up removes it); a second account to draft in, because the other mailbox is a real
-    /// one that no test writes in; mails chosen by hand; and a data file. What has a run of its own is left out too:
-    /// the two runs for a shared mailbox, and the removal of a confirmed leftover, a write in that real mailbox which
-    /// runs only when it is named.
+    /// one that no test writes in; mails chosen by hand; and a data file. What has runs of its own is left out too: the
+    /// tests for a shared mailbox.
     /// </summary>
     public static IReadOnlyList<string> ExchangeTestAccountLacks { get; } =
         new[] { LocalSignatures, DelegateStore, GeneratedPopulation, IdentityAccount, ProbePopulation, PstStore, SharedMailbox };
