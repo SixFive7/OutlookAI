@@ -319,8 +319,9 @@ writes one: the names from the top of the store down, joined by `/`.
 
 **A value Outlook does not give costs its own field and nothing else**, and a text it does not give is
 `bodyOrigin: "unreadable"`, with an `advice` that says so. HTML asked for with `include_html` is left out then, and
-the `advice` says that too. An Outlook that goes away in the middle of a read is an error, and never a mail without a
-sender. `ComObjects.TryRead` knows the difference (`IsRefusal`), so write no `try` of your own around one value.
+the `advice` says that too. An Outlook that goes away in the middle of a read, or is too busy with a window of its own to
+answer, is an error, and never a mail without a sender. `ComObjects.TryRead` knows the difference (`IsRefusal`, `IsBusy`), so
+write no `try` of your own around one value.
 
 ### How a draft is composed
 

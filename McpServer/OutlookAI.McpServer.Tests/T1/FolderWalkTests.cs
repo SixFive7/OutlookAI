@@ -196,6 +196,17 @@ public sealed class FolderWalkTests
         Assert.False(ComObjects.IsRefusal(new NullReferenceException()));
     }
 
+    [Theory]
+    [InlineData(0x80010001)]
+    [InlineData(0x8001010A)]
+    public void AValueABusyOutlookDidNotLookAt_IsAnError_AndNoMailWithoutIt(uint busy)
+    {
+        COMException raised = new("busy", unchecked((int)busy));
+        Assert.Same(raised, Assert.Throws<COMException>(() => ComObjects.TryGetString(() => throw raised)));
+        Assert.Same(raised, Assert.Throws<COMException>(() => ComObjects.TryGetValue<int>(() => throw raised)));
+        Assert.Null(ComObjects.TryGetString(() => throw Refused()));
+    }
+
     [Fact]
     public void ASharedMailboxesHit_IsLookedForAgain_UntilAllFoldersWereRead()
     {

@@ -81,8 +81,20 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Whether Outlook was too busy for this call, as it is while it shows a window that waits for an answer. The call was
+        /// not looked at, so it says nothing about what was asked for.
+        /// </summary>
+        public static bool IsBusy(Exception ex)
+        {
+            const int CallRejected = unchecked((int)0x80010001); // RPC_E_CALL_REJECTED
+            const int RetryLater = unchecked((int)0x8001010A); // RPC_E_SERVERCALL_RETRYLATER
+            return ex is COMException com && (com.HResult == CallRejected || com.HResult == RetryLater);
+        }
+
+        /// <summary>
         /// Reads one value Outlook may refuse, and says whether it gave it: one field that does not read does not cost the rest
-        /// of a mail, and an Outlook that went away stays an error and is never a mail without values (<see cref="IsRefusal"/>).
+        /// of a mail. An Outlook that went away or is too busy to answer stays an error, and is never a mail without values
+        /// (<see cref="IsRefusal"/>, <see cref="IsBusy"/>).
         /// </summary>
         public static bool TryRead<T>(Func<T> read, out T value)
         {
@@ -96,7 +108,7 @@ namespace OutlookAI.Core.AddIn
                 value = read();
                 return true;
             }
-            catch (Exception ex) when (IsRefusal(ex))
+            catch (Exception ex) when (IsRefusal(ex) && !IsBusy(ex))
             {
                 value = default!;
                 return false;
