@@ -707,7 +707,7 @@ namespace OutlookAI.Core.Services
         // ------------------------------------------------------------------ the size of an answer
 
         /// <summary>How many runs the list of them shows: about 200 characters each.</summary>
-        private const int ContactRunsShown = 200;
+        internal const int ContactRunsShown = 200;
 
         /// <summary>What is said of the entries behind the one a run stopped at: one line, however many there are.</summary>
         private static string? DescribeNotAttempted(ContactRunState run, IReadOnlyList<int> rest)

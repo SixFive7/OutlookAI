@@ -17,7 +17,7 @@ public static partial class OutlookTools
     /// What every folder_id (and parent_id) argument says about IDs, written once, so that the arguments do not drift
     /// apart. An agent reads here what an ID is, where it comes from, and that a name or a path is refused.
     /// </summary>
-    internal const string FolderIdRule = "A folderId, copied exactly, from find_folder, list_folders, a hit, a read or a "
+    internal const string FolderIdRule = "A folderId, copied exactly, from find_folder, list_folders, a read or a "
         + "move; a name or a path is refused.";
 
     /// <summary>What every store_id argument says about IDs.</summary>
@@ -26,7 +26,7 @@ public static partial class OutlookTools
     [McpServerTool(Name = "find_folder", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Find folders by NAME and get their folderId, which every folder argument takes: call this when the user "
         + "names a folder ('my Projects folder', 'Archive/2026'). Read-only.\n\n"
-        + "It returns CANDIDATES, each with its folderId, store, path and item counts: exact names first, then folders "
+        + "It returns up to 50 CANDIDATES, each with its folderId, store, path and item counts: exact names first, then folders "
         + "whose path ends with the text ('Projects/2026' finds 2026 in Projects), then names that contain it. Capitals "
         + "make no difference. When several match, pick by store and path; if that does not settle it, ASK THE USER, never "
         + "guess. No match means Outlook lists no such folder, unless storesUnopened or foldersNotRead names what it could not open: "

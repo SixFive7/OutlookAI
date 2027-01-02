@@ -51,6 +51,35 @@ public sealed class BudgetCompositionTests
         }
     }
 
+    /// <summary>A limit that a description names is the one of the code.</summary>
+    [Theory]
+    [InlineData(nameof(OutlookTools.NewDraft), "subject", "at most {0} characters", MailService.SubjectCharsCap)]
+    [InlineData(nameof(OutlookTools.UpdateDraft), "subject", "at most {0} characters", MailService.SubjectCharsCap)]
+    [InlineData(nameof(OutlookTools.UpdateDraft), "remove_attachments", "at most {0},", DraftAttachments.MaxRemoveNames)]
+    [InlineData(nameof(OutlookTools.NewDraft), "attachments", "Max {0} files", DraftAttachments.MaxFiles)]
+    [InlineData(nameof(OutlookTools.Read), null, "recipients and attachments (the first {0} of each)", MailService.RecipientsCap)]
+    [InlineData(nameof(OutlookTools.Read), null, "attachments (the first {0} of each)", MailService.AttachmentsCap)]
+    [InlineData(nameof(OutlookTools.Read), "max_body_chars", "max {0};", MailService.BodyCharsCap)]
+    [InlineData(nameof(OutlookTools.Thread), "top", "max {0}", MailService.ThreadTopCap)]
+    [InlineData(nameof(OutlookTools.ManageSignature), "name", "at most {0} characters", SignatureManager.NameMaxChars)]
+    [InlineData(nameof(OutlookTools.ManageSignature), "replace", "at most {0},", SignatureManager.MaxTextEdits)]
+    [InlineData(nameof(OutlookTools.ManageSignature), "pictures", "at most {0} in a call", SignatureManager.MaxPictureChanges)]
+    [InlineData(nameof(OutlookTools.DiscardDraft), "id", "the last {0} drafts", ServerDraftRegistry.Capacity)]
+    [InlineData(nameof(OutlookTools.FindFolder), null, "up to {0} CANDIDATES", MailService.FindFolderCandidatesCap)]
+    [InlineData(nameof(OutlookTools.CreateFolder), "name", "At most {0} characters", MailService.FolderNameCharsCap)]
+    [InlineData(nameof(OutlookTools.UndoContactChanges), null, "the newest {0}", MailService.ContactRunsShown)]
+    [InlineData(nameof(OutlookTools.Send), "user_direction", "the first {0} characters", SendApproval.UserDirectionMaxChars)]
+    [InlineData(nameof(OutlookTools.FixSearch), "user_direction", "the first {0} characters", SendApproval.UserDirectionMaxChars)]
+    [InlineData(nameof(OutlookTools.MoveMail), null, "1-{0} ids", MailService.MoveIdsCap)]
+    [InlineData(nameof(OutlookTools.ArchiveMail), null, "1-{0} ids", MailService.MoveIdsCap)]
+    public void ALimitThatADescriptionNames_IsTheLimitOfTheCode(string tool, string? argument, string says, int limit)
+    {
+        Assert.Contains(
+            string.Format(CultureInfo.InvariantCulture, says, limit),
+            argument == null ? ToolDescription(tool) : ParameterDescription(tool, argument),
+            StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// How many results <c>search</c> gives by default and at most, as its description says it. The 1 is written by hand in
     /// the code too.

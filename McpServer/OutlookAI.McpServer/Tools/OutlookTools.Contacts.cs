@@ -70,9 +70,9 @@ public static partial class OutlookTools
     }
 
     [McpServerTool(Name = "undo_contact_changes")]
-    [Description("Undo one call of change_contacts. Without 'run' it lists the calls that can still be undone and changes "
-        + "nothing. A contact that was changed again after that call is left as it is, and named. An undo is a run too, and can "
-        + "itself be undone."
+    [Description("Undo one call of change_contacts. Without 'run' it lists the calls that can still be undone, the newest 200, "
+        + "and changes nothing. A contact that was changed again after that call is left as it is, and named. An undo is a run "
+        + "too, and can itself be undone."
         + OutcomeHint)]
     public static async Task<CallToolResult> UndoContactChanges(
         [Description("The run change_contacts gave.")] string? run = null,
