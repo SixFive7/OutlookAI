@@ -211,9 +211,10 @@ namespace OutlookAI.Core.Services
                 if (scope.NewMail != null)
                 {
                     step = "the index's count of older mail";
-                    foreach (MailboxToJudge mailbox in mailboxes)
+                    foreach (IGrouping<object, MailboxToJudge> atOnePlace in mailboxes
+                        .GroupBy(m => m.FiledAs == null ? (object)m : (m.IndexStore?.StorePrefix, m.FiledAs.ToUpperInvariant())))
                     {
-                        AddNewMail(mailbox, scope.NewMail, indexSeconds);
+                        AddNewMail(atOnePlace.ToList(), scope.NewMail, indexSeconds);
                     }
                 }
 
@@ -371,35 +372,54 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Says for each folder of one mailbox in which the search's new-mail check read something what the search finds
-        /// there: the mails the check read, and the older ones the index holds. The index is asked for those in one
-        /// statement of their own, so that a mail it takes in meanwhile is counted on one side only.
+        /// Says for each folder in which the search's new-mail check read something what the search finds there: the mails the check
+        /// read, and the older ones the index holds. The index is asked for those in one statement of their own, so that a mail it
+        /// takes in meanwhile is counted on one side only. <paramref name="atOnePlace"/> is one mailbox, or the shared ones of one name
+        /// that the index has at one place: it counts their mail together, so their new mail is counted together too, from one moment
+        /// on. With the new mail of one alone, a mail of the other is missing in the number, and can hide an entry of a mail that is gone.
         /// </summary>
-        private void AddNewMail(MailboxToJudge mailbox, NewMailRead newMail, int indexSeconds)
+        private void AddNewMail(IReadOnlyList<MailboxToJudge> atOnePlace, NewMailRead newMail, int indexSeconds)
         {
-            mailbox.Folders = mailbox.Folders
-                .Select(f => f.With(f.Items, newMail.CountReadWhole(f.EntryId), readWhole: newMail.CountReadWhole(f.EntryId) != null))
-                .ToList();
-            DateTime? border = newMail.BorderUtc(mailbox.Folders.Select(f => f.EntryId));
-            mailbox.NewMailFromUtc = border;
-            if (mailbox.IndexStore == null || border == null)
+            foreach (MailboxToJudge mailbox in atOnePlace)
+            {
+                mailbox.Folders = mailbox.Folders
+                    .Select(f => f.With(f.Items, newMail.CountReadWhole(f.EntryId), readWhole: newMail.CountReadWhole(f.EntryId) != null))
+                    .ToList();
+            }
+
+            DateTime? border = newMail.BorderUtc(atOnePlace.SelectMany(m => m.Folders).Select(f => f.EntryId));
+            foreach (MailboxToJudge mailbox in atOnePlace)
+            {
+                mailbox.NewMailFromUtc = border;
+            }
+
+            StoreScopeInfo? place = atOnePlace[0].IndexStore;
+            if (place == null || border == null)
             {
                 return;
             }
 
             IReadOnlyDictionary<string, long> older = IndexFolderCounts.Read(
-                _index, mailbox.IndexStore.StorePrefix, new[] { mailbox.IndexStore }, FolderWalkAbsoluteCap, indexSeconds, border).Of(mailbox.IndexStore);
-            mailbox.Folders = mailbox.Folders
-                .GroupBy(mailbox.IndexPathOf, StringComparer.OrdinalIgnoreCase)
-                .SelectMany(together =>
-                {
-                    long? read = newMail.CountSince(together.Select(f => f.EntryId).ToList(), border.Value);
-                    older.TryGetValue(together.Key, out long held);
-                    return together.All(f => f.ReadWhole)
-                        ? together
-                        : together.Select(f => f.With(f.Items, held + read));
-                })
-                .ToList();
+                _index, place.StorePrefix, new[] { place }, FolderWalkAbsoluteCap, indexSeconds, border).Of(place);
+            Dictionary<string, long?> found = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var together in atOnePlace.SelectMany(m => m.Folders.Select(f => (Mailbox: m, Folder: f)))
+                .GroupBy(f => f.Mailbox.IndexPathOf(f.Folder), StringComparer.OrdinalIgnoreCase)
+                .Where(together => together.Any(f => !f.Folder.ReadWhole)))
+            {
+                List<long> read = together.GroupBy(f => f.Mailbox)
+                    .Select(own => newMail.CountSince(own.Select(f => f.Folder.EntryId).ToList(), border.Value))
+                    .OfType<long>()
+                    .ToList();
+                older.TryGetValue(together.Key, out long held);
+                found[together.Key] = read.Count == 0 ? (long?)null : held + read.Sum();
+            }
+
+            foreach (MailboxToJudge mailbox in atOnePlace)
+            {
+                mailbox.Folders = mailbox.Folders
+                    .Select(f => found.TryGetValue(mailbox.IndexPathOf(f), out long? finds) ? f.With(f.Items, finds) : f)
+                    .ToList();
+            }
         }
 
         /// <summary>

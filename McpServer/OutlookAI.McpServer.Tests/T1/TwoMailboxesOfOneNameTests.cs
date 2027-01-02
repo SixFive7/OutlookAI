@@ -301,6 +301,17 @@ public sealed class TwoMailboxesOfOneNameTests
     }
 
     [Fact]
+    public void NewMailOfTwoSharedMailboxesAtOnePlace_IsCountedForBoth()
+    {
+        SearchWorld world = TwoSales(out Mailbox one, out Mailbox two);
+        world.Put(one.Holding(world, "Inbox", 30), "invoice, new, for the one");
+        world.Put(two.Holding(world, "Inbox", 40), "invoice, new, for the two", Noon.AddMinutes(-1));
+        using MailService service = world.Service();
+
+        Assert.Equal(new[] { "invoice, new, for the one: the one's", "invoice, new, for the two: the other's" }, HitsAndWhose(service.Search(Request()), one, two));
+    }
+
+    [Fact]
     public void TwoSharedMailboxesWithTheSameNumbers_AreNotToldApart_UntilTheNumbersDiffer()
     {
         SearchWorld world = TwoSales(out Mailbox one, out Mailbox two);
