@@ -154,43 +154,7 @@ namespace OutlookAI.Core.Com
                 throw new ArgumentException("A folder or a store to navigate to is required.", nameof(folderEntryId));
             }
 
-            string? capturedError = null;
-            ComExplorerState? result = _runner.Run<ComExplorerState?>(() =>
-            {
-                object? folder = null;
-                object? explorer = null;
-                try
-                {
-                    folder = ResolveNavigationFolder(folderEntryId, storeEntryId, out string? folderError);
-                    if (folder == null)
-                    {
-                        capturedError = folderError;
-                        return null;
-                    }
-
-                    explorer = EnsureVisibleExplorer(folder, out string? explorerError);
-                    if (explorer == null)
-                    {
-                        capturedError = explorerError;
-                        return null;
-                    }
-
-                    return ShowFolder(explorer!, folder!, out capturedError);
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                    capturedError = DescribeComFailure(ex);
-                    return null;
-                }
-                finally
-                {
-                    Release(explorer);
-                    Release(folder);
-                }
-            });
-
-            error = capturedError;
-            return result;
+            return ShowInMainWindow(folderEntryId, storeEntryId, search: null, out error);
         }
 
         /// <summary>
@@ -211,6 +175,16 @@ namespace OutlookAI.Core.Com
                 throw new ArgumentException("Query must not be blank.", nameof(query));
             }
 
+            return ShowInMainWindow(folderEntryId, storeEntryId, explorer => ((dynamic)explorer).Search(query, olSearchScope), out error);
+        }
+
+        /// <summary>
+        /// What goto_folder and show_search_results do in Outlook's main window: shows the folder or the store when one
+        /// is given, and then runs <paramref name="search"/> when there is one. Opens a window when there is none.
+        /// Returns the window's state, or null with the reason.
+        /// </summary>
+        private ComExplorerState? ShowInMainWindow(string? folderEntryId, string? storeEntryId, Action<object>? search, out string? error)
+        {
             string? capturedError = null;
             ComExplorerState? result = _runner.Run<ComExplorerState?>(() =>
             {
@@ -236,13 +210,14 @@ namespace OutlookAI.Core.Com
                     }
 
                     // Wait until the window shows the folder: a search of one folder covers the folder that is shown.
-                    if (folder != null && ShowFolder(explorer!, folder, out capturedError) == null)
+                    ComExplorerState? shown = folder == null ? null : ShowFolder(explorer, folder, out capturedError);
+                    if (search == null || capturedError != null)
                     {
-                        return null;
+                        return shown;
                     }
 
-                    ((dynamic)explorer!).Search(query, olSearchScope);
-                    return SnapshotExplorer(explorer!);
+                    search(explorer);
+                    return SnapshotExplorer(explorer);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
