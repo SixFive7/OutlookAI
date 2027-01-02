@@ -22,7 +22,9 @@
     server, and Windows Update never touches that private copy. So a security release of .NET reaches
     nobody until the pinned version moves and OutlookAI is released. Microsoft's release metadata for
     the channel names every release, its runtime and whether it is a security release; one newer than
-    the pinned one is a finding. To move the pin, change the version in
+    the pinned one is a finding. Once Microsoft's support of the channel has ended, no security release
+    of it comes any more, so the list says nothing then, and the channel itself has to move. To move the
+    pin, change the version in
     McpServer/OutlookAI.Core.AddIn/ServerDotnetRuntime.cs and the package's length and SHA-512 in
     McpServer/OutlookAI.RuntimeSetup/PrivateRuntime.cs.
 
@@ -32,8 +34,8 @@
     source list without nuget.org is "not checked", never "clean".
 
     Exit codes: 0 no known vulnerability; 1 at least one vulnerable package, or a security release of
-    the runtime after the pinned one; 3 not checked - the network, the restore, no nuget.org, or no
-    answer about the runtime; 4 refused.
+    the runtime after the pinned one; 3 not checked - the network, the restore, no nuget.org, no
+    answer about the runtime, or one that is out of support; 4 refused.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to the folder above this script's.
@@ -134,8 +136,9 @@ function Get-PinnedRuntime([string] $Source) {
 }
 
 # Microsoft's release metadata against the pinned runtime. Problem is set when the list is no answer
-# about it; Newer holds a sentence for each security release after it.
-function Read-RuntimeReleases([string] $Json, [string] $Pinned) {
+# about it, which it also is once the channel's support has ended by -Today (yyyy-MM-dd); Newer holds a
+# sentence for each security release after the pinned one.
+function Read-RuntimeReleases([string] $Json, [string] $Pinned, [string] $Today) {
     $result = [pscustomobject]@{ Newer = @(); Problem = $null }
     try { $doc = $Json | ConvertFrom-Json } catch { $doc = $null }
     if ($null -eq $doc -or $null -eq $doc.releases) { $result.Problem = 'the answer is not Microsoft''s release metadata'; return $result }
@@ -149,7 +152,11 @@ function Read-RuntimeReleases([string] $Json, [string] $Pinned) {
             $result.Newer += ".NET runtime $Pinned is pinned, and $version ($($release.'release-date')) is a security release after it: $((@($release.'cve-list') | ForEach-Object { $_.'cve-id' }) -join ', ')"
         }
     }
+    $ends = [string]$doc.'eol-date'
     if (-not $known) { $result.Problem = "Microsoft's release metadata does not name the pinned runtime $Pinned" }
+    elseif ($ends -match '^\d{4}-\d\d-\d\d$' -and [string]::CompareOrdinal($ends, $Today) -lt 0) {
+        $result.Problem = "Microsoft's support of .NET $($doc.'channel-version') ended on $ends, and no security release of it comes any more: pin a runtime of a version that is supported"
+    }
     return $result
 }
 
@@ -225,20 +232,21 @@ function Invoke-SelfTest {
     Write-Host '== the pinned .NET runtime =='
     # The shape of Microsoft's release metadata, with made-up releases.
     $releases = @'
-{"channel-version":"11.0","latest-release":"11.0.3","releases":[
+{"channel-version":"11.0","latest-release":"11.0.3","eol-date":"2028-11-14","releases":[
  {"release-date":"2027-02-09","release-version":"11.0.3","security":true,"cve-list":[{"cve-id":"CVE-2027-0003"},{"cve-id":"CVE-2027-0004"}],"runtime":{"version":"11.0.3"}},
  {"release-date":"2027-01-12","release-version":"11.0.2","security":false,"cve-list":[],"runtime":{"version":"11.0.2"}},
  {"release-date":"2026-12-08","release-version":"11.0.1","security":true,"cve-list":[{"cve-id":"CVE-2026-0001"}],"runtime":{"version":"11.0.1"}},
  {"release-date":"2026-10-25","release-version":"11.0.0-rc.3","security":true,"cve-list":[],"runtime":{"version":"11.0.0-rc.3.26522.148"}}]}
 '@
-    $r = Read-RuntimeReleases -Json $releases -Pinned '11.0.1'
+    $r = Read-RuntimeReleases -Json $releases -Pinned '11.0.1' -Today '2027-03-01'
     Assert-SelfTestEqual 'a security release after the pinned one is a finding, a release that is none is not' @('.NET runtime 11.0.1 is pinned, and 11.0.3 (2027-02-09) is a security release after it: CVE-2027-0003, CVE-2027-0004') @($r.Newer)
     Assert-SelfTestEqual 'and the list is an answer' '' ([string]$r.Problem)
-    $r = Read-RuntimeReleases -Json $releases -Pinned '11.0.3'
-    Assert-SelfTestEqual 'the newest one pinned is clean' $true (@($r.Newer).Count -eq 0 -and $null -eq $r.Problem)
-    Assert-SelfTestEqual 'a list without the pinned one is not checked' 'Microsoft''s release metadata does not name the pinned runtime 11.0.9' (Read-RuntimeReleases -Json $releases -Pinned '11.0.9').Problem
+    $r = Read-RuntimeReleases -Json $releases -Pinned '11.0.3' -Today '2028-11-14'
+    Assert-SelfTestEqual 'the newest one pinned is clean, up to the last day of the channel''s support' $true (@($r.Newer).Count -eq 0 -and $null -eq $r.Problem)
+    Assert-SelfTestEqual 'and after that day it is not checked: nothing newer comes any more' $true ([string](Read-RuntimeReleases -Json $releases -Pinned '11.0.3' -Today '2028-11-15').Problem).StartsWith('Microsoft''s support of .NET 11.0 ended on 2028-11-14')
+    Assert-SelfTestEqual 'a list without the pinned one is not checked' 'Microsoft''s release metadata does not name the pinned runtime 11.0.9' (Read-RuntimeReleases -Json $releases -Pinned '11.0.9' -Today '2027-03-01').Problem
     foreach ($answer in @('', '<html>sign in</html>', '{"error":"no"}')) {
-        Assert-SelfTestEqual "'$answer' is not checked" 'the answer is not Microsoft''s release metadata' (Read-RuntimeReleases -Json $answer -Pinned '11.0.1').Problem
+        Assert-SelfTestEqual "'$answer' is not checked" 'the answer is not Microsoft''s release metadata' (Read-RuntimeReleases -Json $answer -Pinned '11.0.1' -Today '2027-03-01').Problem
     }
     Assert-SelfTestEqual 'the pin is where this script reads it' $true ((Get-PinnedRuntime (Get-TypeSource (Join-Path $RepoRoot $RuntimePinFile))) -match '^\d+\.\d+\.\d+$')
 
@@ -306,7 +314,7 @@ try {
     $answer = [System.IO.File]::ReadAllText($runtimeAnswer)
 }
 catch { Say "  $($_.Exception.Message)" }
-$runtime = Read-RuntimeReleases -Json $answer -Pinned $pinned
+$runtime = Read-RuntimeReleases -Json $answer -Pinned $pinned -Today ([DateTime]::UtcNow.ToString('yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture))
 foreach ($n in @($runtime.Newer)) { Say "  VULNERABLE   $n" }
 if ($runtime.Problem) { $notChecked += ".NET runtime ${pinned}: $($runtime.Problem)"; Say "  NOT CHECKED  .NET runtime $pinned - $($runtime.Problem)" }
 elseif (@($runtime.Newer).Count -eq 0) { Say "  clean        .NET runtime $pinned" }
