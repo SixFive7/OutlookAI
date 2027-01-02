@@ -10,24 +10,24 @@ using System.Threading.Tasks;
 namespace OutlookAI.Core.SearchCheck
 {
     /// <summary>
-    /// The question to Windows Search that got no answer in time, kept for the whole server. A question cannot be taken back: it holds a thread
-    /// until Windows Search answers or its service ends. So while one is open no other is asked, and a service that hangs holds one thread and
-    /// not one for every look.
+    /// The questions to Windows Search that got no answer in time, kept for the whole server. A question cannot be taken back: it holds a thread
+    /// until Windows Search answers or its service ends. So while any of them is open no other is asked: a service that hangs holds the threads
+    /// of the searches that were at it together, mostly one, and not one for every look.
     /// </summary>
-    internal sealed class LateWindowsSearchQuestion
+    internal sealed class LateWindowsSearchQuestions
     {
         private readonly object _lock = new object();
-        private Task? _asked;
-        private Stopwatch _since = new Stopwatch();
+        private readonly List<(Task Asked, Stopwatch Since)> _late = new List<(Task Asked, Stopwatch Since)>();
 
-        /// <summary>How long a question is open now that was late; null when none is.</summary>
+        /// <summary>How long the first of those that are open now has been open; null when none is.</summary>
         internal TimeSpan? OpenFor
         {
             get
             {
                 lock (_lock)
                 {
-                    return _asked == null || _asked.IsCompleted ? (TimeSpan?)null : _since.Elapsed;
+                    _late.RemoveAll(q => q.Asked.IsCompleted);
+                    return _late.Count == 0 ? (TimeSpan?)null : _late.Max(q => q.Since.Elapsed);
                 }
             }
         }
@@ -36,11 +36,7 @@ namespace OutlookAI.Core.SearchCheck
         {
             lock (_lock)
             {
-                if (_asked == null || _asked.IsCompleted)
-                {
-                    _asked = asked;
-                    _since = since;
-                }
+                _late.Add((asked, since));
             }
         }
     }
@@ -53,11 +49,11 @@ namespace OutlookAI.Core.SearchCheck
     internal sealed class WindowsSearchCalls
     {
         private readonly IWindowsSearch _windowsSearch;
-        private readonly LateWindowsSearchQuestion _open;
+        private readonly LateWindowsSearchQuestions _open;
         private readonly int _seconds;
         private TimeSpan? _late;
 
-        internal WindowsSearchCalls(IWindowsSearch windowsSearch, LateWindowsSearchQuestion open, int seconds)
+        internal WindowsSearchCalls(IWindowsSearch windowsSearch, LateWindowsSearchQuestions open, int seconds)
         {
             _windowsSearch = windowsSearch;
             _open = open;
@@ -67,7 +63,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What it is doing; when it was late with this or an earlier answer, a reading that says so.</summary>
         internal WindowsSearchReading Read()
         {
-            return Ask(_windowsSearch.Read, null)
+            return Ask(_windowsSearch.Read, null, null)
                 ?? new WindowsSearchReading { Error = "no answer within " + ((long)_late!.Value.TotalSeconds).ToString(CultureInfo.InvariantCulture) + " seconds" };
         }
 
@@ -77,24 +73,25 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         internal bool? Indexes(string url)
         {
-            bool? included = Ask(() => _windowsSearch.Indexes(url), null);
+            bool? included = Ask(() => _windowsSearch.Indexes(url), null, null);
             return _late == null ? included : true;
         }
 
         /// <summary>
-        /// <see cref="IWindowsSearch.ReadAgain"/>. When it is late the questions still go on, so then it counts as having taken them all.
+        /// <see cref="IWindowsSearch.ReadAgain"/>. When it is late the questions still go on, so then it counts as having taken them all. Null when
+        /// it was not asked, because an earlier question is open.
         /// </summary>
-        internal IReadOnlyList<bool> ReadAgain(IReadOnlyList<string> urls)
+        internal IReadOnlyList<bool>? ReadAgain(IReadOnlyList<string> urls)
         {
-            return Ask(() => _windowsSearch.ReadAgain(urls), urls.Select(url => true).ToList());
+            return Ask<IReadOnlyList<bool>?>(() => _windowsSearch.ReadAgain(urls), urls.Select(url => true).ToList(), null);
         }
 
-        private T Ask<T>(Func<T> ask, T whenLate)
+        private T Ask<T>(Func<T> ask, T whenLate, T notAsked)
         {
             _late ??= _open.OpenFor;
             if (_late != null)
             {
-                return whenLate;
+                return notAsked;
             }
 
             Stopwatch clock = Stopwatch.StartNew();

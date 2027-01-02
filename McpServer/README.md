@@ -2130,8 +2130,9 @@ mailbox than it seems to:
 - Before anything else the check looks whether its program `SearchIndexer.exe` runs, because asking the catalog starts
   a stopped service within a second, and a check that reads must not do that. When it does not run, that is the whole
   answer, without a mailbox in it.
-- The catalog is asked after the counting. A question has 4 seconds, and after one late answer no other is asked until
-  that one has ended: a question cannot be taken back, and holds a thread of the server.
+- The catalog is asked after the counting. A question of the check has 4 seconds and one of a search 60. While one that
+  was late is still open no other is asked, of any search: a question cannot be taken back, and holds a thread of the
+  server. A mail that could not be asked for because of that is asked for by the next look, and its time begins then.
 - It is `stuck` when it has work and this server has not seen it move for 8 minutes; `secondsWithoutProgress` counts.
   An early `stuck` would send the user to restart a service that still works.
 - **Two looks far apart cannot tell a service that stands still from one that was done in between and is busy again.**

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -342,6 +343,25 @@ public sealed class SearchCheckTests
 
         end.Set();
         Assert.True(SpinWait.SpinUntil(() => service.CheckSearch().Verdict == "complete", TimeSpan.FromSeconds(30)));
+    }
+
+    /// <summary>Searches that came together each asked before one was late. The end of one of those questions says nothing of the others.</summary>
+    [Fact]
+    public void OfSeveralQuestionsToWindowsSearchThatAreLate_TheLastHasToEnd_BeforeAnotherIsAsked()
+    {
+        LateWindowsSearchQuestions late = new();
+        TaskCompletionSource one = new();
+        TaskCompletionSource another = new();
+        late.Keep(one.Task, Stopwatch.StartNew());
+        late.Keep(another.Task, Stopwatch.StartNew());
+        FakeWindowsSearch windows = new(Idle());
+
+        one.SetResult();
+        Assert.StartsWith("no answer within ", new WindowsSearchCalls(windows, late, 30).Read().Error, StringComparison.Ordinal);
+        Assert.Equal(0, windows.Reads);
+
+        another.SetResult();
+        Assert.Equal((null, 1), (new WindowsSearchCalls(windows, late, 30).Read().Error, windows.Reads));
     }
 
     [Fact]

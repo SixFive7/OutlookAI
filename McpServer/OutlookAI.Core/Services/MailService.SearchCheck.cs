@@ -22,7 +22,9 @@ namespace OutlookAI.Core.Services
     {
         private readonly WindowsSearchWatch _searchWatch = new WindowsSearchWatch();
         private readonly DifferenceWatch _differences = new DifferenceWatch();
-        private readonly LateWindowsSearchQuestion _lateWindowsSearchQuestion = new LateWindowsSearchQuestion();
+
+        /// <summary>The questions to Windows Search that are late and still open, of every caller together.</summary>
+        internal LateWindowsSearchQuestions LateQuestions { get; } = new LateWindowsSearchQuestions();
 
         /// <summary>
         /// Where mail was found in a mailbox the index does not hold: the mailbox, and the folder when only that was asked
@@ -169,7 +171,7 @@ namespace OutlookAI.Core.Services
                 return NotRunning(clock.ElapsedMilliseconds);
             }
 
-            WindowsSearchCalls windowsSearch = new WindowsSearchCalls(WindowsSearch, _lateWindowsSearchQuestion, indexSeconds);
+            WindowsSearchCalls windowsSearch = new WindowsSearchCalls(WindowsSearch, LateQuestions, indexSeconds);
             string step = "Outlook's list of mailboxes";
             try
             {
@@ -230,7 +232,7 @@ namespace OutlookAI.Core.Services
 
         private SearchJudgement NotJudged(string step, Exception failure, long elapsedMs, WindowsSearchCalls? windowsSearch = null)
         {
-            return LookAtWindowsSearch(windowsSearch ?? new WindowsSearchCalls(WindowsSearch, _lateWindowsSearchQuestion, CheckIndexSeconds), elapsedMs, step, failure);
+            return LookAtWindowsSearch(windowsSearch ?? new WindowsSearchCalls(WindowsSearch, LateQuestions, CheckIndexSeconds), elapsedMs, step, failure);
         }
 
         /// <summary>
@@ -242,7 +244,7 @@ namespace OutlookAI.Core.Services
             Stopwatch clock = Stopwatch.StartNew();
             return WindowsSearch.IsRunning() == false
                 ? NotRunning(clock.ElapsedMilliseconds)
-                : LookAtWindowsSearch(new WindowsSearchCalls(WindowsSearch, _lateWindowsSearchQuestion, SearchIndexTimeoutSeconds), clock.ElapsedMilliseconds);
+                : LookAtWindowsSearch(new WindowsSearchCalls(WindowsSearch, LateQuestions, SearchIndexTimeoutSeconds), clock.ElapsedMilliseconds);
         }
 
         /// <summary>No mailbox stands in it. The look counts for the standstill as any other does.</summary>

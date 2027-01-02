@@ -47,9 +47,10 @@ namespace OutlookAI.Core.SearchCheck
         /// <paramref name="ask"/> says of each address whether Windows Search took it; one it did not take is not waited for, and the next search
         /// tries it again. A mail without an address is left alone. <paramref name="done"/>: Windows Search has nothing else to do.
         /// </summary>
-        internal void Ask(
+        /// <returns>False when <paramref name="ask"/> gives null, because it could not ask: nothing is known of these mails then, and no time runs for them.</returns>
+        internal bool Ask(
             IEnumerable<MissingMailView> mails, Func<MissingMailView, DateTime> missingSinceUtc, int? indexer, bool done, DateTime nowUtc,
-            Func<IReadOnlyList<string>, IReadOnlyList<bool>> ask)
+            Func<IReadOnlyList<string>, IReadOnlyList<bool>?> ask)
         {
             List<MissingMailView> now;
             lock (_lock)
@@ -72,17 +73,19 @@ namespace OutlookAI.Core.SearchCheck
 
             if (now.Count == 0)
             {
-                return;
+                return true;
             }
 
-            IReadOnlyList<bool> taken = ask(now.Select(m => m.IndexUrl!).ToList());
+            IReadOnlyList<bool>? taken = ask(now.Select(m => m.IndexUrl!).ToList());
             lock (_lock)
             {
-                foreach (MissingMailView refused in now.Where((mail, i) => !taken[i]))
+                foreach (MissingMailView refused in now.Where((mail, i) => taken == null || !taken[i]))
                 {
                     _asked.Remove(refused.EntryId);
                 }
             }
+
+            return taken != null;
         }
 
         /// <summary>For when more than <see cref="MostOtherWork"/> waits: no mail has had its time then, and each is asked for anew after it.</summary>

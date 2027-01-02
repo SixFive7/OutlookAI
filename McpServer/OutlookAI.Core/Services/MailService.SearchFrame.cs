@@ -672,8 +672,11 @@ namespace OutlookAI.Core.Services
         private SearchRefusedException NotInTheIndex(
             SearchJudgement judged, MailboxStanding mailbox, FolderVerdict folder, IReadOnlyList<MissingMailView> mails, TimeSpan missingFor, bool mailToSend, DateTime now)
         {
-            AskToReadAgain(mails, m => DateTime.MinValue, judged, now);
-            SearchVerdict verdict = AfterReadingAgain(mails, missingFor, now, judged, now, out int? readAgain, out TimeSpan? unreadableIn);
+            int? readAgain = null;
+            TimeSpan? unreadableIn = null;
+            SearchVerdict verdict = AskToReadAgain(mails, m => DateTime.MinValue, judged, now)
+                ? AfterReadingAgain(mails, missingFor, now, judged, now, out readAgain, out unreadableIn)
+                : SearchVerdict.Behind;
             MailboxStanding cannot = new MailboxStanding(
                 mailbox.Compared, verdict, folder,
                 new MissingMailsView

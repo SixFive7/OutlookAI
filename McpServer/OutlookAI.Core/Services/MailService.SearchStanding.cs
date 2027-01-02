@@ -328,11 +328,11 @@ namespace OutlookAI.Core.Services
             TimeSpan? unreadableIn = null;
             if (missing.Count > 0 && ComesToThem(judged, missing.Count))
             {
-                AskToReadAgain(
+                bool asked = AskToReadAgain(
                     look!.Found.Missing.Where(m => look.MissingFor(new[] { m }, judged.Reading.ProcessId, now) >= DifferenceWatch.AnnouncementTime),
                     m => look.MissingSince[m.EntryId], judged, now);
                 stood = look.MissingFor(missing, judged.Reading.ProcessId, now);
-                if (stood >= DifferenceWatch.AnnouncementTime)
+                if (asked && stood >= DifferenceWatch.AnnouncementTime)
                 {
                     verdict = AfterReadingAgain(missing, stood, look.TakenUtc, judged, now, out readAgain, out unreadableIn);
                     lookedAt = verdict == SearchVerdict.Behind && readAgain == null && unreadableIn == null && kept ? LookBeside() : null;
@@ -375,12 +375,15 @@ namespace OutlookAI.Core.Services
                     && judged.Reading.Waiting <= MailsReadAgain.MostOtherWork && missing <= SearchPatience.FewMails);
         }
 
-        /// <summary>Asks Windows Search to read these mails again; see <see cref="MailsReadAgain.Ask"/>.</summary>
-        private void AskToReadAgain(IEnumerable<MissingMailView> mails, Func<MissingMailView, DateTime> missingSinceUtc, SearchJudgement judged, DateTime now)
+        /// <summary>
+        /// Asks Windows Search to read these mails again; see <see cref="MailsReadAgain.Ask"/>. False when it could not be asked now: then they are
+        /// behind, and the next look asks.
+        /// </summary>
+        private bool AskToReadAgain(IEnumerable<MissingMailView> mails, Func<MissingMailView, DateTime> missingSinceUtc, SearchJudgement judged, DateTime now)
         {
-            _readAgain.Ask(
+            return _readAgain.Ask(
                 mails, missingSinceUtc, judged.Reading.ProcessId, judged.Windows == WindowsSearchCondition.Done, now,
-                new WindowsSearchCalls(WindowsSearch, _lateWindowsSearchQuestion, SearchIndexTimeoutSeconds).ReadAgain);
+                new WindowsSearchCalls(WindowsSearch, LateQuestions, SearchIndexTimeoutSeconds).ReadAgain);
         }
 
         /// <summary>

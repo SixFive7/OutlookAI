@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Diagnostics;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
@@ -269,6 +270,45 @@ public sealed class ReadAgainTests
         world.TakesReadAgain = true;
         Assert.Equal(("behind", ToReadAgain), (Refused(service).Refusal.Reason, WaitsFor(Refused(service).Refusal)));
         Assert.Equal(2, world.ReadAgain.Count);
+    }
+
+    /// <summary>
+    /// A question to Windows Search that another search waits for in vain keeps this one from being asked. A mail that nobody asked for has no time
+    /// that runs, and none is offered to be moved for it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMailThatCouldNotBeAskedFor_IsAskedForByTheNextSearch_AndHasItsTimeFromThenOn(bool isNew)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Put(inbox, "a very long newsletter", isNew ? Noon : Noon.AddDays(-9), cut: isNew);
+        using MailService service = world.Service();
+        Assert.Equal(isNew ? "newMailNotRead" : "behind", Refused(service).Refusal.Reason);
+        world.Now += DifferenceWatch.AnnouncementTime;
+        TaskCompletionSource another = new();
+        world.Before = (step, _) =>
+        {
+            // After Windows Search said that it is done, and before it is asked for the mail.
+            if (step == (isNew ? "search" : "mails") && !another.Task.IsCompleted)
+            {
+                service.LateQuestions.Keep(another.Task, Stopwatch.StartNew());
+            }
+        };
+
+        // For older mail a search looks once more before it refuses, and that look is told that Windows Search does not answer.
+        SearchRefusal notAsked = Refused(service).Refusal;
+        Assert.Equal(
+            isNew ? ("behind", "a change", null) : ("windowsSearchDoesNotAnswer", "nothing, and time helps", null),
+            (notAsked.Reason, WaitsFor(notAsked), notAsked.Repair));
+        Assert.Empty(world.ReadAgain);
+
+        another.SetResult();
+        world.Now += MailsReadAgain.Time;
+        SearchRefusal asked = Refused(service).Refusal;
+        Assert.Equal(("behind", ToReadAgain, null, 1), (asked.Reason, WaitsFor(asked), asked.Repair, world.ReadAgain.Count));
+        world.Now += MailsReadAgain.Time;
+        Assert.Equal(("unreadableMails", 1), (Refused(service).Refusal.Reason, world.ReadAgain.Count));
     }
 
     /// <summary>In an Exchange account an id can be longer, and nobody can make the mail's address in the index of it.</summary>
