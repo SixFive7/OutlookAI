@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Runtime.InteropServices;
 using OutlookAI.Core.Com;
 
 namespace OutlookAI.RemediationTools;
@@ -37,23 +36,18 @@ public static partial class ComCorpusMailbox
 
     /// <summary>
     /// Creates one undated item of <paramref name="spec"/>'s kind in the folder whose Items collection is
-    /// <paramref name="items"/>, saves it, and returns its EntryID, the StoreID of the store the save put it in
-    /// - the caller compares that with the target - and why the delivery time could not be removed, or null.
-    /// The build and the undated probe both call it, so the probe proves the write path the build uses.
+    /// <paramref name="items"/>, saves it, and returns its EntryID and the StoreID of the store the save put it
+    /// in, which the caller compares with the target. The build and the undated probe both call it, so the probe
+    /// proves the write path the build uses.
     /// <para>
     /// It writes no received date, moves nothing, adds no recipient and sends nothing. An appointment gets no
     /// attendees, so it is never a meeting request, and no reminder; a task no due date and no reminder; a
     /// contact no e-mail address.
     /// </para>
     /// <para>
-    /// A refused removal is returned, not thrown: the item is saved by then, and the caller needs its EntryID
-    /// to delete or record it.
-    /// </para>
-    /// <para>
-    /// <paramref name="removeDeliveryTime"/> false skips the removal, for an item that has to be undated in the
-    /// index and not in the store (<see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>). A PST refuses the
-    /// removal for every kind, and the index does not use a contact's delivery time (both seen on Office LTSC
-    /// 2024).
+    /// A PST gives each of the three kinds a PR_MESSAGE_DELIVERY_TIME at its first save, and refuses to remove it
+    /// through the PropertyAccessor (UnauthorizedAccessException). A contact keeps it, because the index does not
+    /// use a contact's (both seen on Office LTSC 2024).
     /// </para>
     /// <para>
     /// A <see cref="CorpusUndatedDetail.DeliveryUtc"/> - an all-kinds appointment or task has one - is written
@@ -61,8 +55,8 @@ public static partial class ComCorpusMailbox
     /// and read back. The caller records the read-back, or the refusal, before it judges it.
     /// </para>
     /// </summary>
-    private static (string EntryId, string? SavedStoreId, string? RemovalRefused, DateTime? DeliveryReadBackUtc, string? DeliveryRefused) CreateUndatedItem(
-        dynamic items, CorpusItemSpec spec, string body, CorpusUndatedDetail detail, bool removeDeliveryTime = true)
+    private static (string EntryId, string? SavedStoreId, DateTime? DeliveryReadBackUtc, string? DeliveryRefused) CreateUndatedItem(
+        dynamic items, CorpusItemSpec spec, string body, CorpusUndatedDetail detail)
     {
         dynamic? item = null;
         try
@@ -98,11 +92,6 @@ public static partial class ComCorpusMailbox
 
             // Read as soon as it exists, so every path below can hand it back for deletion.
             string entryId = (string)item!.EntryID;
-
-            // A PST gives an appointment, a contact and a task PR_MESSAGE_DELIVERY_TIME at this first save, and
-            // refuses to remove it through the PropertyAccessor (UnauthorizedAccessException; both seen on
-            // Office LTSC 2024). So a refusal is returned, for the probe and the build to report.
-            string? removalRefused = removeDeliveryTime ? TryRemoveDeliveryTime((object)item!) : null;
             DateTime? deliveryReadBack = null;
             string? deliveryRefused = null;
             if (detail.DeliveryUtc is DateTime planned)
@@ -110,8 +99,7 @@ public static partial class ComCorpusMailbox
                 (deliveryReadBack, deliveryRefused) = WritePlannedDeliveryTime((object)item!, planned);
             }
 
-            return (TryRead<string>(() => (string)item!.EntryID) ?? entryId, SavedItemStoreId(item), removalRefused,
-                deliveryReadBack, deliveryRefused);
+            return (TryRead<string>(() => (string)item!.EntryID) ?? entryId, SavedItemStoreId(item), deliveryReadBack, deliveryRefused);
         }
         finally
         {
@@ -152,52 +140,6 @@ public static partial class ComCorpusMailbox
         }
 
         return (ReadDeliveryTime(item), null);
-    }
-
-    /// <summary>
-    /// <see cref="RemoveDeliveryTime"/>, with a refusal returned as its description instead of thrown. Null
-    /// when the property is gone or was never there.
-    /// </summary>
-    private static string? TryRemoveDeliveryTime(dynamic item)
-    {
-        try
-        {
-            RemoveDeliveryTime(item);
-            return null;
-        }
-        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-        {
-            return ToolFailure.Describe(ex);
-        }
-    }
-
-    /// <summary>
-    /// Removes PR_MESSAGE_DELIVERY_TIME from a saved undated item and saves it again. An item that does not
-    /// carry the property is left alone and not saved twice. Any other failure goes to
-    /// <see cref="TryRemoveDeliveryTime"/>, which reports it, so the build refuses to file an item the index
-    /// would date.
-    /// </summary>
-    private static void RemoveDeliveryTime(dynamic item)
-    {
-        dynamic? accessor = null;
-        try
-        {
-            accessor = item.PropertyAccessor;
-            try
-            {
-                accessor!.DeleteProperty(PrMessageDeliveryTime);
-            }
-            catch (COMException ex) when (IsPropertyNotFound(ex))
-            {
-                return;
-            }
-        }
-        finally
-        {
-            Release(accessor);
-        }
-
-        item.Save();
     }
 
     /// <summary>

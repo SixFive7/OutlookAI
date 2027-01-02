@@ -9,9 +9,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// The second look at whether an appointment, contact or task has a received date: the folder's own table, beside the
 /// item's PropertyAccessor.
 /// <para>
-/// In a data file the PropertyAccessor reads a delivery time on each of them, and Outlook refuses to remove it
-/// (<c>UnauthorizedAccessException</c>). The table says, without a write, whether the store holds that value too, and
-/// the refusal is part of the answer instead of the end of the run.
+/// In a data file the PropertyAccessor reads a delivery time on each of them. The table says, without a write, whether
+/// the store holds that value too. Both are printed by the probe, and neither decides whether a build goes on.
 /// </para>
 /// </summary>
 public sealed class CorpusUndatedTableTests
@@ -63,58 +62,22 @@ public sealed class CorpusUndatedTableTests
         => Assert.Equal(expected, CorpusUndatedTable.Verdict(foundWhereUndated, foundWhereDated));
 
     [Fact]
-    public void TheLine_CarriesTheTableAnswer_AndARefusedRemovalOnlyWhenThereIsOne()
+    public void TheLine_CarriesTheTableAnswer_AndARefusedWriteOnlyWhenThereIsOne()
     {
         var measured = new CorpusUndatedProbe(
-            CorpusItemKind.Appointment, true, true, true, false, true, true, null,
-            "UnauthorizedAccessException: does not support this operation.", false);
+            CorpusItemKind.Appointment, true, true, true, false, true, true, null, StoreTableSaysUndated: false)
+        {
+            DeliveryWriteRefused = "UnauthorizedAccessException: does not support this operation.",
+        };
         string line = CorpusUndatedFidelity.Line(measured);
         Assert.Contains("appointment", line, StringComparison.Ordinal);
         Assert.Contains(" undated=False tableUndated=False ", line, StringComparison.Ordinal);
-        Assert.Contains(" removalRefused=UnauthorizedAccessException: does not support this operation.", line, StringComparison.Ordinal);
+        Assert.Contains(" deliveryRefused=UnauthorizedAccessException: does not support this operation.", line, StringComparison.Ordinal);
         Assert.DoesNotContain("error=", line, StringComparison.Ordinal);
 
         // The control: nothing was refused and the table gave no answer.
-        string plain = CorpusUndatedFidelity.Line(measured with { DeliveryTimeRemovalRefused = null, StoreTableSaysUndated = null });
+        string plain = CorpusUndatedFidelity.Line(measured with { DeliveryWriteRefused = null, StoreTableSaysUndated = null });
         Assert.Contains(" tableUndated=(unknown) ", plain, StringComparison.Ordinal);
-        Assert.DoesNotContain("removalRefused", plain, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ADatedItem_WhoseRemovalWasRefused_IsRefused_NamingTheRefusalAndTheTable()
-    {
-        IReadOnlyList<CorpusItemKind> kinds = new[] { CorpusItemKind.Appointment };
-        var probe = new CorpusUndatedProbe(
-            CorpusItemKind.Appointment, true, true, true, false, true, true, null, "UnauthorizedAccessException: no", false);
-        (bool proceed, string message) = CorpusUndatedFidelity.Decide(kinds, new[] { probe });
-        Assert.False(proceed);
-        Assert.Contains("CARRIES a delivery time", message, StringComparison.Ordinal);
-        Assert.Contains("(the folder's own table agrees)", message, StringComparison.Ordinal);
-        Assert.Contains("Outlook refused to remove it (UnauthorizedAccessException: no)", message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AnItemThatReadsUndated_ButTheTableDates_IsRefused()
-    {
-        IReadOnlyList<CorpusItemKind> kinds = new[] { CorpusItemKind.Task };
-        var contradicted = new CorpusUndatedProbe(CorpusItemKind.Task, true, true, true, true, true, true, null, null, false);
-        (bool proceed, string message) = CorpusUndatedFidelity.Decide(kinds, new[] { contradicted });
-        Assert.False(proceed);
-        Assert.Contains("TASK", message, StringComparison.Ordinal);
-        Assert.Contains("the folder's own table finds it DATED", message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AnUndatedItem_TheTableAgreesWith_OrCouldNotAnswerFor_Proceeds_TheControl()
-    {
-        // The control: only a contradiction is refused. When the table cannot answer, what the PropertyAccessor read
-        // decides.
-        IReadOnlyList<CorpusItemKind> kinds = new[] { CorpusItemKind.Contact };
-        foreach (bool? table in new bool?[] { true, null })
-        {
-            var probe = new CorpusUndatedProbe(CorpusItemKind.Contact, true, true, true, true, true, true, null, null, table);
-            (bool proceed, string message) = CorpusUndatedFidelity.Decide(kinds, new[] { probe });
-            Assert.True(proceed, message);
-        }
+        Assert.DoesNotContain("deliveryRefused", plain, StringComparison.Ordinal);
     }
 }

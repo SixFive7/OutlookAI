@@ -400,17 +400,15 @@ public static class CorpusCommands
             + " body(ies) and " + probeTermAttachments.ToString(invariant) + " text attachment(s)");
         output.WriteLine("  undated items         : "
             + (undatedKinds.Count == 0
-                ? (population.Kind != CorpusPopulationKind.Identity && !plan.Options.IncludeUndatedItems
+                ? (population.Kind != CorpusPopulationKind.Identity
                     ? "none - built without them: a PST gives these kinds a delivery time, and Outlook will not remove it"
                     : "none")
                 : string.Join(", ", undatedKinds.Select(k => k.Key + "=" + k.Value.ToString(invariant)))
-                    + (population.UndatedCriterion == CorpusUndatedCriterion.IndexDatesAsPlanned
-                        ? " - the contacts UNDATED in the index for LiveOrderKeyCollationTests, the appointments and tasks DATED "
-                            + "at planned instants older than every mail item, from "
-                            + CorpusManifest.FormatUtc(Enumerable.Range(1, plan.FixedItemCount ?? 0)
-                                .Select(o => population.PlannedDeliveryUtc(o)).Where(d => d != null).Max()!.Value)
-                            + " back"
-                        : " - no delivery time, for LiveOrderKeyCollationTests")));
+                    + " - the contacts UNDATED in the index for LiveOrderKeyCollationTests, the appointments and tasks DATED "
+                    + "at planned instants older than every mail item, from "
+                    + CorpusManifest.FormatUtc(Enumerable.Range(1, plan.FixedItemCount ?? 0)
+                        .Select(o => population.PlannedDeliveryUtc(o)).Where(d => d != null).Max()!.Value)
+                    + " back"));
         if (population.SubjectOnlyProbe != null)
         {
             CorpusSubjectOnlyProbe probe = population.SubjectOnlyProbe;
@@ -484,37 +482,29 @@ public static class CorpusCommands
     private static (bool Proceed, string Message) ProbeUndated(CorpusOptions options, CorpusPlan plan, TextWriter output)
     {
         IReadOnlyList<CorpusItemKind> kinds = plan.Population?.UndatedKinds ?? Array.Empty<CorpusItemKind>();
-        CorpusUndatedCriterion criterion = plan.Population?.UndatedCriterion ?? CorpusUndatedCriterion.None;
         if (kinds.Count == 0)
         {
-            return CorpusUndatedFidelity.Decide(kinds, Array.Empty<CorpusUndatedProbe>(), criterion);
+            return CorpusUndatedFidelity.Decide(kinds, Array.Empty<CorpusUndatedProbe>());
         }
 
+        // The appointment and the task get a delivery time the way the build gives each its planned instant - the
+        // youngest instant the plan uses - and must read it back. The contact keeps the delivery time a PST gives
+        // it and Outlook will not remove.
         output.WriteLine("== undated probe ==");
-        DateTime? plannedDelivery = criterion == CorpusUndatedCriterion.IndexDatesAsPlanned
-            ? DateTime.SpecifyKind(plan.Options.AnchorUtc, DateTimeKind.Utc).AddSeconds(-(plan.Population!.OldestDatedAgeSeconds + 86_400L))
-            : null;
-
-        // An all-kinds population: the appointment and the task get a delivery time the way the build gives
-        // each its planned instant - the youngest instant the plan uses - and must read it back. The contact
-        // keeps the delivery time a PST gives it and Outlook will not remove.
-        if (plannedDelivery != null)
-        {
-            output.WriteLine("  held to the INDEX kind by kind: the appointment and the task are DATED "
-                + CorpusManifest.FormatUtc(plannedDelivery.Value) + " after their first save and read back; the contact keeps the "
-                + "store's delivery time, unjudged - corpus-indexed checks both in the index");
-        }
+        DateTime plannedDelivery = DateTime.SpecifyKind(plan.Options.AnchorUtc, DateTimeKind.Utc)
+            .AddSeconds(-(plan.Population!.OldestDatedAgeSeconds + 86_400L));
+        output.WriteLine("  held to the INDEX kind by kind: the appointment and the task are DATED "
+            + CorpusManifest.FormatUtc(plannedDelivery) + " after their first save and read back; the contact keeps the "
+            + "store's delivery time, unjudged - corpus-indexed checks both in the index");
 
         IReadOnlyList<CorpusUndatedProbe> probes = ComCorpusMailbox.ProbeUndated(
-            options.Store!, plan.Options.CorpusId, kinds,
-            removeDeliveryTime: CorpusUndatedCriteria.StoreMustHoldNoDate(criterion),
-            plannedDeliveryUtc: plannedDelivery);
+            options.Store!, plan.Options.CorpusId, kinds, plannedDelivery);
         foreach (CorpusUndatedProbe p in probes)
         {
             output.WriteLine(CorpusUndatedFidelity.Line(p));
         }
 
-        return CorpusUndatedFidelity.Decide(kinds, probes, criterion);
+        return CorpusUndatedFidelity.Decide(kinds, probes);
     }
 
     /// <summary>Runs the enrichment probe and reports it. Shared by <c>corpus-probe</c> and <c>corpus-build</c>.</summary>

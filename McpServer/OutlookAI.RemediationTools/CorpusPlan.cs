@@ -105,19 +105,6 @@ public sealed record CorpusPlanOptions(string CorpusId, long Seed, DateTime Anch
     public CorpusMailboxOwner? Owner { get; init; }
 
     /// <summary>
-    /// Whether a population carries its appointments, contacts and tasks as items the store itself must hold
-    /// undated. Off, and no command sets it: a PST gives every one of those kinds a
-    /// <c>PR_MESSAGE_DELIVERY_TIME</c> when it is saved, and Outlook refuses to remove it (Office LTSC 2024).
-    /// The indexed guest has the same items through <see cref="IncludeAllKinds"/>.
-    /// <para>
-    /// Not part of <see cref="ShapeKey"/>. The undated items are a population's last ordinals and every other
-    /// item's description is the same either way, so a population without them is a prefix of one with them,
-    /// and one can be extended or torn down as the other.
-    /// </para>
-    /// </summary>
-    public bool IncludeUndatedItems { get; init; }
-
-    /// <summary>
     /// Whether a hub or bystander population carries all three non-mail kinds - the hub four appointments,
     /// four contacts and four tasks, the bystander fourteen of each - each with the date the index can be held
     /// to:
@@ -132,9 +119,9 @@ public sealed record CorpusPlanOptions(string CorpusId, long Seed, DateTime Anch
     /// seed and the anchor and not from when the build ran. The build reads every one back from the store, and
     /// <c>corpus-indexed</c> holds the index to the same instant.</description></item>
     /// </list>
-    /// Part of <see cref="ShapeKey"/> (<see cref="AllKindsShapeKeyMarker"/>), because the appointments and tasks
-    /// carry a date <see cref="IncludeUndatedItems"/> does not give them. Exclusive with that option, and
-    /// refused for the identity population, which carries no undated item.
+    /// They are a population's last ordinals, and every other item's description is the same without them. Part of
+    /// <see cref="ShapeKey"/> (<see cref="AllKindsShapeKeyMarker"/>), and refused for the identity population,
+    /// which carries no undated item.
     /// </summary>
     public bool IncludeAllKinds { get; init; }
 
@@ -230,45 +217,6 @@ public enum CorpusItemKind
 
     /// <summary>A task in Tasks, with no due date and no reminder.</summary>
     Task = 4,
-}
-
-/// <summary>
-/// Where a population's undated items must be undated. It decides what the write path does, what the probe and
-/// the read-back require, and what <c>corpus-indexed</c> reports. See
-/// <see cref="CorpusPopulation.UndatedCriterion"/>.
-/// </summary>
-public enum CorpusUndatedCriterion
-{
-    /// <summary>The population carries no undated item.</summary>
-    None = 0,
-
-    /// <summary>
-    /// In the store: no <c>PR_MESSAGE_DELIVERY_TIME</c>, removed after the first save and checked by the probe
-    /// and the read-back (<see cref="CorpusPlanOptions.IncludeUndatedItems"/>). A PST refuses the removal for
-    /// every kind.
-    /// </summary>
-    StoreHoldsNoDate = 1,
-
-    /// <summary>
-    /// Held to the index, kind by kind (<see cref="CorpusPlanOptions.IncludeAllKinds"/>). A contact is undated
-    /// in the index although the store gives it a delivery time Outlook will not remove: nothing tries to
-    /// remove it, the probe and the read-back do not ask for its absence, and <c>corpus-indexed</c> checks the
-    /// index's own column. An appointment and a task get a planned delivery time written after their first save
-    /// (<see cref="CorpusUndatedDetail.DeliveryUtc"/>), the build reads it back from the store, and the index
-    /// must date them at that instant.
-    /// </summary>
-    IndexDatesAsPlanned = 2,
-}
-
-/// <summary>What each <see cref="CorpusUndatedCriterion"/> asks of the store. Pure.</summary>
-public static class CorpusUndatedCriteria
-{
-    /// <summary>
-    /// Whether the store must hold no delivery time on an undated item. Only under
-    /// <see cref="CorpusUndatedCriterion.StoreHoldsNoDate"/>, whose write path removes it.
-    /// </summary>
-    public static bool StoreMustHoldNoDate(CorpusUndatedCriterion criterion)
-        => criterion == CorpusUndatedCriterion.StoreHoldsNoDate;
 }
 
 /// <summary>The fixed Outlook facts about each <see cref="CorpusItemKind"/>. Pure.</summary>

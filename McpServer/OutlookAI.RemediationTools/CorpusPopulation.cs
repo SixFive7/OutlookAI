@@ -338,7 +338,7 @@ public sealed record CorpusSubjectOnlyProbe(int FolderId, string FolderPath, str
 /// The delivery time the write path gives the item after its first save, which the store must read back
 /// and the index must date it at. Set only for an appointment or a task of an all-kinds population
 /// (<see cref="CorpusPlanOptions.IncludeAllKinds"/>, <see cref="CorpusPopulation.PlannedDeliveryUtc"/>).
-/// Null everywhere else: the item keeps what the store gives it, or has it removed.
+/// Null everywhere else: the item keeps what the store gives it.
 /// </param>
 public sealed record CorpusUndatedDetail(
     CorpusItemKind Kind, DateTime? AppointmentStartUtc, int? AppointmentMinutes, string? ContactFullName, DateTime? DeliveryUtc = null);
@@ -569,17 +569,6 @@ public sealed class CorpusPopulation
     public IReadOnlyList<int> UndatedFolderIds => UndatedKinds.Select(CorpusItemKinds.FolderIdOf).ToList();
 
     /// <summary>
-    /// Where this population's undated items must be undated: nowhere when it carries none; in the store under
-    /// <see cref="CorpusPlanOptions.IncludeUndatedItems"/>; held to the index for an all-kinds population
-    /// (<see cref="CorpusPlanOptions.IncludeAllKinds"/>).
-    /// </summary>
-    public CorpusUndatedCriterion UndatedCriterion
-        => UndatedKinds.Count == 0
-            ? CorpusUndatedCriterion.None
-            : _options.IncludeAllKinds ? CorpusUndatedCriterion.IndexDatesAsPlanned
-            : CorpusUndatedCriterion.StoreHoldsNoDate;
-
-    /// <summary>
     /// The age, in seconds before the anchor, of the oldest dated item this population can hold: the upper end
     /// of every dated slot's band, or its fixed age. Every planned delivery time
     /// (<see cref="PlannedDeliveryUtc"/>) is older.
@@ -659,14 +648,6 @@ public sealed class CorpusPopulation
             }
         }
 
-        if (options.IncludeAllKinds && options.IncludeUndatedItems)
-        {
-            throw new ArgumentException(
-                "A population carries one undated set: the one without a delivery time in the store (IncludeUndatedItems) "
-                + "or the indexed guest's three kinds (IncludeAllKinds) - not both: they give the same items different dates.",
-                nameof(options));
-        }
-
         if (options.IncludeAllKinds && kind == CorpusPopulationKind.Identity)
         {
             throw new ArgumentException(
@@ -676,11 +657,10 @@ public sealed class CorpusPopulation
         }
 
         // The undated items are each layout's last ordinals, so leaving them out changes no other item.
-        bool fullSet = options.IncludeUndatedItems || options.IncludeAllKinds;
         (Slot[] slots, IReadOnlyList<CorpusPopulationFolder> folders) = kind switch
         {
-            CorpusPopulationKind.Hub => HubLayout(fullSet),
-            CorpusPopulationKind.Bystander => BystanderLayout(fullSet),
+            CorpusPopulationKind.Hub => HubLayout(options.IncludeAllKinds),
+            CorpusPopulationKind.Bystander => BystanderLayout(options.IncludeAllKinds),
             CorpusPopulationKind.Identity => IdentityLayout(),
             _ => throw new ArgumentOutOfRangeException(nameof(options), "Unknown population kind."),
         };

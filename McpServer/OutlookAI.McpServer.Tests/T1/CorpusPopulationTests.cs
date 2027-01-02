@@ -41,15 +41,11 @@ public sealed class CorpusPopulationTests
     /// </summary>
     private const int HubSearchRowCeiling = 80;
 
-    /// <param name="undated">
-    /// Adds the undated items (<see cref="CorpusPlanOptions.IncludeUndatedItems"/>), which no command of the tool does.
-    /// </param>
-    private static CorpusPlan Plan(CorpusPopulationKind kind, string store, long seed = 8181, string? id = null, bool undated = false, bool allKinds = false)
+    private static CorpusPlan Plan(CorpusPopulationKind kind, string store, long seed = 8181, string? id = null, bool allKinds = false)
         => new(new CorpusPlanOptions(id ?? kind.ToString().ToLowerInvariant() + "-synthetic", seed, Anchor)
         {
             Population = kind,
             Owner = CorpusMailboxOwner.ForStore(store),
-            IncludeUndatedItems = undated,
             IncludeAllKinds = allKinds,
         });
 
@@ -57,9 +53,9 @@ public sealed class CorpusPopulationTests
 
     private static CorpusPlan AllKindsBystander() => Plan(CorpusPopulationKind.Bystander, BystanderStore, 8282, allKinds: true);
 
-    private static CorpusPlan Hub(bool undated = false) => Plan(CorpusPopulationKind.Hub, HubStore, undated: undated);
+    private static CorpusPlan Hub() => Plan(CorpusPopulationKind.Hub, HubStore);
 
-    private static CorpusPlan Bystander(bool undated = false) => Plan(CorpusPopulationKind.Bystander, BystanderStore, 8282, undated: undated);
+    private static CorpusPlan Bystander() => Plan(CorpusPopulationKind.Bystander, BystanderStore, 8282);
 
     private static CorpusPlan Identity() => Plan(CorpusPopulationKind.Identity, IdentityStore, 8383);
 
@@ -165,35 +161,33 @@ public sealed class CorpusPopulationTests
         Assert.Equal(PinnedHubDigest, Sha256(Render(Hub())));
     }
 
-    /// <summary>The hub as it is built, population version 2: its fifty-six dated items, ordinals 1 to 56.</summary>
+    /// <summary>The hub of mail alone, population version 2: its fifty-six dated items, ordinals 1 to 56.</summary>
     private const string PinnedHubDigest = "F53EEF8213C6B98AE1BD8DE5F649AC3854C9DE7BE0E4102FDC98D30911771F9D";
 
     [Fact]
-    public void TheHubPopulationWithItsUndatedItems_IsStillVersionTwo_Unchanged()
+    public void TheAllKindsHub_ContentDigestIsPinned()
     {
-        // The hub with all three undated kinds. The all-kinds population has the same items at the same ordinals, and
-        // there an appointment and a task get a date as well.
-        Assert.Equal(PinnedHubDigestWithUndatedItems, Sha256(Render(Hub(undated: true))));
+        Assert.Equal(PinnedAllKindsHubDigest, Sha256(Render(AllKindsHub())));
     }
 
     /// <summary>
     /// The dated items of <see cref="PinnedHubDigest"/>, then four appointments, four contacts and four tasks,
-    /// ordinals 57 to 68.
+    /// ordinals 57 to 68. The delivery times planned for the appointments and the tasks are not in it:
+    /// <see cref="TheAllKindsDates_AreOlderThanEveryDatedItem_DistinctAndFixedByTheAnchor"/> holds those.
     /// </summary>
-    private const string PinnedHubDigestWithUndatedItems = "A791C745CBF20C5505001E086E20003AB518790354D693F21E486FE670874D24";
+    private const string PinnedAllKindsHubDigest = "A791C745CBF20C5505001E086E20003AB518790354D693F21E486FE670874D24";
 
     [Fact]
     public void ByDefault_NoPopulationCarriesAnUndatedItem_AndEachIsAPrefixOfTheOneThatDoes()
     {
         // Off by default: in a data file Outlook gives an item of each of these kinds a delivery time and refuses to
         // remove it.
-        Assert.False(new CorpusPlanOptions("x", 1, Anchor).IncludeUndatedItems);
+        Assert.False(new CorpusPlanOptions("x", 1, Anchor).IncludeAllKinds);
 
         foreach ((CorpusPlan built, CorpusPlan full, int dated, int undated) in new[]
         {
-            (Hub(), Hub(undated: true), 56, 12),
-            (Bystander(), Bystander(undated: true), 300, 42),
-            (Identity(), Plan(CorpusPopulationKind.Identity, IdentityStore, 8383, undated: true), 8, 0),
+            (Hub(), AllKindsHub(), 56, 12),
+            (Bystander(), AllKindsBystander(), 300, 42),
         })
         {
             string kind = built.Population!.Kind.ToString();
@@ -204,9 +198,7 @@ public sealed class CorpusPopulationTests
             Assert.Empty(built.Population.UndatedFolderIds);
             Assert.Equal(undated, Undated(full).Count());
 
-            // The undated items come last and every item before them is the same. So the switch is not in the shape
-            // key, and a tool with the switch on can tear down a population that was built without them.
-            Assert.Equal(full.Options.ShapeKey, built.Options.ShapeKey);
+            // The undated items come last, and every item before them is the same.
             Assert.Equal(Enumerable.Range(1, dated), Dated(full));
             foreach (int o in Ordinals(built))
             {
@@ -216,58 +208,49 @@ public sealed class CorpusPopulationTests
             }
         }
 
+        // The identity store never has one.
+        Assert.Equal(8, Identity().FixedItemCount);
+        Assert.Empty(Undated(Identity()));
+        Assert.Empty(Identity().Population!.UndatedKinds);
+        Assert.Empty(Identity().Population!.UndatedFolderIds);
+
         // The control: with no undated kind there is nothing to probe, and the build is not refused for it.
         (bool proceed, string message) = CorpusUndatedFidelity.Decide(Hub().Population!.UndatedKinds, Array.Empty<CorpusUndatedProbe>());
         Assert.True(proceed, message);
         Assert.Contains("carries no undated item", message, StringComparison.Ordinal);
 
-        // No switch of the command line turns them on: what the tool plans here is a hub of 56 and a bystander of
-        // 300.
+        // Without --all-kinds the command line plans none either: a hub of 56 and a bystander of 300.
         foreach ((string population, string store, int items) in new[] { ("hub", HubStore, 56), ("bystander", BystanderStore, 300), ("identity", IdentityStore, 8) })
         {
             CorpusOptions cli = CorpusOptions.Parse(new[] { "--population", population, "--store", store, "--corpus-id", population + "-x", "--seed", "1", "--anchor", "2026-10-03T08:00:00Z" });
-            Assert.False(cli.ToPlanOptions().IncludeUndatedItems);
+            Assert.False(cli.ToPlanOptions().IncludeAllKinds);
             Assert.Equal(items, new CorpusPlan(cli.ToPlanOptions()).FixedItemCount);
         }
     }
 
-    [Fact]
-    public void TheContactsProbe_AcceptsADeliveryTimeInTheStore_AndRefusesEverythingElse()
-    {
-        // What a contact saved into a PST reads back as: in its folder, tagged, its class - and DATED in
-        // the store (the PropertyAccessor and the folder's table agree). With nothing trying to remove the date,
-        // no removal is refused either.
-        IReadOnlyList<CorpusItemKind> kinds = new[] { CorpusItemKind.Contact };
-        var measured = new CorpusUndatedProbe(CorpusItemKind.Contact, true, true, true, HasNoDeliveryTime: false, true, true, null, null, StoreTableSaysUndated: false);
+    /// <summary>The delivery time the probe writes on its appointment and its task.</summary>
+    private static readonly DateTime WrittenByTheProbe = Anchor.AddDays(-61);
 
-        (bool proceed, string message) = CorpusUndatedFidelity.Decide(kinds, new[] { measured }, CorpusUndatedCriterion.IndexDatesAsPlanned);
+    /// <summary>
+    /// What a probe item saved into a data file reads back as: in its folder, tagged, its own class, and dated in the
+    /// store, where the PropertyAccessor and the folder's table agree. The appointment and the task keep the delivery
+    /// time that the probe wrote, and the contact keeps the one that the store gave it.
+    /// </summary>
+    private static CorpusUndatedProbe Landed(CorpusItemKind kind)
+        => new(kind, true, true, true, HasNoDeliveryTime: false, true, true, null, StoreTableSaysUndated: false)
+        {
+            PlannedDeliveryUtc = kind == CorpusItemKind.Contact ? null : WrittenByTheProbe,
+            DeliveryReadBackUtc = kind == CorpusItemKind.Contact ? null : WrittenByTheProbe,
+        };
+
+    [Fact]
+    public void TheContactsProbe_AcceptsADeliveryTimeInTheStore()
+    {
+        (bool proceed, string message) = CorpusUndatedFidelity.Decide(
+            new[] { CorpusItemKind.Contact }, new[] { Landed(CorpusItemKind.Contact) });
         Assert.True(proceed, message);
         Assert.Contains("the contact keeps the delivery time a PST gives it", message, StringComparison.Ordinal);
         Assert.Contains("corpus-indexed", message, StringComparison.Ordinal);
-
-        // The control: the same probe judged as version 2's full set - undated in the STORE - is refused, as it was.
-        (bool storeCriterion, string storeWhy) = CorpusUndatedFidelity.Decide(kinds, new[] { measured });
-        Assert.False(storeCriterion);
-        Assert.Contains("CARRIES a delivery time", storeWhy, StringComparison.Ordinal);
-        Assert.False(CorpusUndatedFidelity.Decide(kinds, new[] { measured }, CorpusUndatedCriterion.StoreHoldsNoDate).Proceed);
-
-        // Everything else still refuses a contact: a lost tag, a save outside the target, the wrong folder or class.
-        foreach (Func<CorpusUndatedProbe, CorpusUndatedProbe> spoil in new Func<CorpusUndatedProbe, CorpusUndatedProbe>[]
-        {
-            p => p with { FolderReachable = false },
-            p => p with { InTheFolder = false },
-            p => p with { SubjectTagParses = false },
-            p => p with { ClassMatches = false },
-            p => p with { InTheTargetStore = false },
-            p => p with { Error = "boom" },
-        })
-        {
-            (bool refused, string why) = CorpusUndatedFidelity.Decide(kinds, new[] { spoil(measured) }, CorpusUndatedCriterion.IndexDatesAsPlanned);
-            Assert.False(refused);
-            Assert.Contains("CONTACT", why, StringComparison.Ordinal);
-        }
-
-        Assert.False(CorpusUndatedFidelity.Decide(kinds, Array.Empty<CorpusUndatedProbe>(), CorpusUndatedCriterion.IndexDatesAsPlanned).Proceed);
     }
 
     // ================================================================ all three kinds, dated as the index needs it
@@ -296,46 +279,27 @@ public sealed class CorpusPopulationTests
     }
 
     [Fact]
-    public void TheAllKindsPopulation_IsVersion2sFullSet_AtItsOrdinals_AndOnlyTheAppointmentsAndTasksGainADate()
+    public void TheAllKindsPopulation_AddsEachKindAfterTheMail_AndThePlanDatesOnlyTheAppointmentsAndTasks()
     {
-        // The full undated set at its own ordinals: four of each kind in the hub, fourteen in the bystander. Only an
-        // appointment and a task differ, by a planned delivery time. In a data file the Windows index gives those two
-        // the time of their creation as received date, and gives a contact none (measured on the indexed guest).
-        foreach ((CorpusPlan built, CorpusPlan full, CorpusPlan allKinds, int dated, int perKind) in new[]
+        // Four of each kind in the hub, fourteen in the bystander. In a data file the Windows index gives an
+        // appointment and a task the time of their creation as received date, and gives a contact none (measured on
+        // the indexed guest). So the plan dates the first two.
+        foreach ((CorpusPlan built, CorpusPlan allKinds, int dated, int perKind) in new[]
         {
-            (Hub(), Hub(undated: true), AllKindsHub(), 56, 4),
-            (Bystander(), Bystander(undated: true), AllKindsBystander(), 300, 14),
+            (Hub(), AllKindsHub(), 56, 4),
+            (Bystander(), AllKindsBystander(), 300, 14),
         })
         {
-            string kind = built.Population!.Kind.ToString();
             Assert.Equal(dated + (3 * perKind), allKinds.FixedItemCount);
-            Assert.Equal(full.FixedItemCount, allKinds.FixedItemCount);
             Assert.Equal(CorpusItemKinds.Undated, allKinds.Population!.UndatedKinds);
-            Assert.Equal(CorpusUndatedCriterion.IndexDatesAsPlanned, allKinds.Population.UndatedCriterion);
             Assert.Equal(Enumerable.Range(dated + 1, 3 * perKind), Undated(allKinds));
 
             foreach (int o in Ordinals(allKinds))
             {
-                Assert.True(allKinds.Describe(o) == full.Describe(o), $"{kind} ordinal {o} differs from the full set");
-                Assert.Equal(Body(full, o), Body(allKinds, o));
-                Assert.Equal(full.Enrich(o), allKinds.Enrich(o));
-                CorpusUndatedDetail? want = full.UndatedDetail(o);
-                CorpusUndatedDetail? got = allKinds.UndatedDetail(o);
-                Assert.Equal(want == null, got == null);
-                if (want != null)
-                {
-                    // The same appointment at the same hour, the same contact under the same name: only the date is
-                    // added.
-                    Assert.Equal(want, got! with { DeliveryUtc = null });
-                    Assert.Null(want.DeliveryUtc);
-                    bool dates = got.Kind is CorpusItemKind.Appointment or CorpusItemKind.Task;
-                    Assert.Equal(dates, got.DeliveryUtc != null);
-                    Assert.Equal(got.DeliveryUtc, allKinds.Population.PlannedDeliveryUtc(o));
-                }
-                else
-                {
-                    Assert.Null(allKinds.Population.PlannedDeliveryUtc(o));
-                }
+                CorpusUndatedDetail? detail = allKinds.UndatedDetail(o);
+                Assert.Equal(o > dated, detail != null);
+                Assert.Equal(detail?.Kind is CorpusItemKind.Appointment or CorpusItemKind.Task, detail?.DeliveryUtc != null);
+                Assert.Equal(detail?.DeliveryUtc, allKinds.Population.PlannedDeliveryUtc(o));
             }
 
             // The dated items are those of the default, so the hub's newest mail is the same.
@@ -343,12 +307,10 @@ public sealed class CorpusPopulationTests
                 built.Report(1, built.FixedItemCount!.Value).NewestReceivedUtc,
                 allKinds.Report(1, allKinds.FixedItemCount!.Value).NewestReceivedUtc);
 
-            // In the shape key, because the appointments and tasks have a date that the full undated set does not
-            // give them.
+            // In the shape key, so that the manifest of a population says whether it has them.
             Assert.Equal(built.Options.ShapeKey + CorpusPlanOptions.AllKindsShapeKeyMarker, allKinds.Options.ShapeKey);
             Assert.True(CorpusPlanOptions.ShapeKeyCarriesAllKinds(allKinds.Options.ShapeKey));
-            Assert.False(CorpusPlanOptions.ShapeKeyCarriesAllKinds(full.Options.ShapeKey));
-            Assert.NotEqual(full.Options.ShapeKey, allKinds.Options.ShapeKey);
+            Assert.False(CorpusPlanOptions.ShapeKeyCarriesAllKinds(built.Options.ShapeKey));
         }
     }
 
@@ -387,19 +349,16 @@ public sealed class CorpusPopulationTests
     }
 
     [Fact]
-    public void TheAllKindsOption_IsRefusedWhereItDescribesNothing_OrBesideAnotherUndatedSet()
+    public void TheAllKindsOption_IsRefusedWhereItDescribesNothing()
     {
         ArgumentException identity = Assert.Throws<ArgumentException>(
             () => Plan(CorpusPopulationKind.Identity, IdentityStore, 8383, allKinds: true));
         Assert.Contains("--all-kinds", identity.Message, StringComparison.Ordinal);
-        Assert.Contains("one undated set", Assert.Throws<ArgumentException>(
-            () => Plan(CorpusPopulationKind.Hub, HubStore, undated: true, allKinds: true)).Message, StringComparison.Ordinal);
 
         // The command line: --all-kinds reaches the plan, and needs a population.
         CorpusOptions hub = CorpusOptions.Parse(new[] { "--population", "hub", "--store", HubStore, "--corpus-id", "hub-x", "--seed", "1", "--anchor", "2026-10-03T08:00:00Z", "--all-kinds" });
         Assert.True(hub.AllKinds);
         Assert.True(hub.ToPlanOptions().IncludeAllKinds);
-        Assert.False(hub.ToPlanOptions().IncludeUndatedItems);
         Assert.False(CorpusOptions.Parse(new[] { "--population", "hub", "--store", HubStore, "--corpus-id", "hub-x", "--seed", "1", "--anchor", "2026-10-03T08:00:00Z" }).ToPlanOptions().IncludeAllKinds);
         Assert.Equal(68, new CorpusPlan(hub.ToPlanOptions()).FixedItemCount);
         CorpusOptions corpus = CorpusOptions.Parse(new[] { "--corpus-id", "vm-x", "--seed", "1", "--anchor", "2026-10-03", "--all-kinds" });
@@ -410,16 +369,10 @@ public sealed class CorpusPopulationTests
     public void TheAllKindsProbe_RequiresTheAppointmentAndTheTaskToKeepTheDateWrittenToThem()
     {
         IReadOnlyList<CorpusItemKind> kinds = CorpusItemKinds.Undated;
-        DateTime written = Anchor.AddDays(-61);
-        CorpusUndatedProbe Landed(CorpusItemKind kind) =>
-            new CorpusUndatedProbe(kind, true, true, true, HasNoDeliveryTime: false, true, true, null, null, StoreTableSaysUndated: false)
-            {
-                PlannedDeliveryUtc = kind == CorpusItemKind.Contact ? null : written,
-                DeliveryReadBackUtc = kind == CorpusItemKind.Contact ? null : written,
-            };
+        DateTime written = WrittenByTheProbe;
         CorpusUndatedProbe[] measured = kinds.Select(Landed).ToArray();
 
-        (bool proceed, string message) = CorpusUndatedFidelity.Decide(kinds, measured, CorpusUndatedCriterion.IndexDatesAsPlanned);
+        (bool proceed, string message) = CorpusUndatedFidelity.Decide(kinds, measured);
         Assert.True(proceed, message);
         Assert.Contains("took the delivery time written to them", message, StringComparison.Ordinal);
         Assert.Contains("plannedDelivery=" + CorpusManifest.FormatUtc(written), CorpusUndatedFidelity.Line(measured[0]), StringComparison.Ordinal);
@@ -435,7 +388,7 @@ public sealed class CorpusPopulationTests
         })
         {
             CorpusUndatedProbe[] spoiled = measured.Select(p => p.Kind == CorpusItemKind.Task ? spoil(p) : p).ToArray();
-            (bool refused, string text) = CorpusUndatedFidelity.Decide(kinds, spoiled, CorpusUndatedCriterion.IndexDatesAsPlanned);
+            (bool refused, string text) = CorpusUndatedFidelity.Decide(kinds, spoiled);
             Assert.False(refused);
             Assert.Contains("TASK", text, StringComparison.Ordinal);
             Assert.Contains(why, text, StringComparison.Ordinal);
@@ -444,26 +397,20 @@ public sealed class CorpusPopulationTests
         // Within the index's own tolerance it has landed.
         Assert.True(CorpusUndatedFidelity.Decide(
             kinds,
-            measured.Select(p => p.Kind == CorpusItemKind.Task ? p with { DeliveryReadBackUtc = written.AddSeconds(1) } : p).ToArray(),
-            CorpusUndatedCriterion.IndexDatesAsPlanned).Proceed);
+            measured.Select(p => p.Kind == CorpusItemKind.Task ? p with { DeliveryReadBackUtc = written.AddSeconds(1) } : p).ToArray()).Proceed);
     }
 
     [Fact]
-    public void TheAllKindsReadBack_HoldsTheAppointmentsAndTasksToTheirPlannedInstant()
+    public void TheAllKindsReadBack_HoldsTheAppointmentsAndTasksToTheirPlannedInstant_AndEachItemToItsKind()
     {
         CorpusPlan hub = AllKindsHub();
         int count = hub.FixedItemCount!.Value;
-        List<CorpusEnrichmentObservation> seen = PerfectReadBack(hub)
-            .Select(o => hub.Describe(o.Ordinal).IsUndated
-                ? o with { HasDeliveryTime = true, DeliveryUtc = hub.Population!.PlannedDeliveryUtc(o.Ordinal) ?? Anchor.AddSeconds(30) }
-                : o)
-            .ToList();
+        List<CorpusEnrichmentObservation> seen = PerfectReadBack(hub);
         CorpusEnrichmentReport report = CorpusEnrichmentCheck.Compare(hub, count, seen);
         Assert.Equal(12, report.UndatedPlanned);
         Assert.Equal(8, report.UndatedDatedAsPlanned);
         Assert.Equal(0, report.UndatedDeliveryMismatches);
         Assert.Equal(4, report.UndatedDatedInTheStore);
-        Assert.Equal(0, report.UndatedCarryingADate);
         (bool clean, string message) = CorpusEnrichmentCheck.Decide(report);
         Assert.True(clean, message);
         Assert.Contains("8 appointment(s) and task(s) carry their planned delivery time", message, StringComparison.Ordinal);
@@ -476,6 +423,17 @@ public sealed class CorpusPopulationTests
         (bool wrong, string why) = CorpusEnrichmentCheck.Decide(CorpusEnrichmentCheck.Compare(hub, count, seen));
         Assert.False(wrong);
         Assert.Contains("do not carry their PLANNED delivery time", why, StringComparison.Ordinal);
+
+        // So is an appointment that came back as mail.
+        seen = PerfectReadBack(hub);
+        int appointment = Undated(hub).First();
+        Assert.Equal(CorpusItemKind.Appointment, hub.Describe(appointment).Kind);
+        seen[appointment - 1] = seen[appointment - 1] with { MessageClass = "IPM.Note" };
+        CorpusEnrichmentReport asMail = CorpusEnrichmentCheck.Compare(hub, count, seen);
+        Assert.Equal(1, asMail.UndatedClassMismatches);
+        (bool wrongKind, string whichKind) = CorpusEnrichmentCheck.Decide(asMail);
+        Assert.False(wrongKind);
+        Assert.Contains("message class", whichKind, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -483,13 +441,7 @@ public sealed class CorpusPopulationTests
     {
         CorpusPlan hub = AllKindsHub();
         int count = hub.FixedItemCount!.Value;
-        List<CorpusIndexedRow> AsPlanned() => Ordinals(hub)
-            .Select(o => new CorpusIndexedRow(
-                o,
-                hub.Describe(o).IsUndated ? hub.Population!.PlannedDeliveryUtc(o) : hub.Describe(o).ReceivedUtc))
-            .ToList();
-
-        CorpusIndexCoverageReport all = CorpusIndexCoverage.Compare(hub, count, AsPlanned(), null);
+        CorpusIndexCoverageReport all = CorpusIndexCoverage.Compare(hub, count, PerfectIndex(hub), null);
         (bool complete, string message) = CorpusIndexCoverage.Decide(all);
         Assert.True(complete, message);
         Assert.Equal(4, all.UndatedPlanned);
@@ -503,7 +455,7 @@ public sealed class CorpusPopulationTests
 
         // An appointment that the index dates at its creation is not ready. The wait then ends in a refusal, and not
         // in a run on a hub with another order than the plan's.
-        List<CorpusIndexedRow> rows = AsPlanned();
+        List<CorpusIndexedRow> rows = PerfectIndex(hub);
         int appointment = Undated(hub).First();
         Assert.Equal(CorpusItemKind.Appointment, hub.Describe(appointment).Kind);
         rows[appointment - 1] = rows[appointment - 1] with { DateReceivedUtc = Anchor.AddSeconds(40) };
@@ -515,7 +467,7 @@ public sealed class CorpusPopulationTests
         Assert.Equal(Anchor.AddMinutes(-1), creationDated.NewestIndexedUtc);
 
         // A contact the index DID date is counted out of the undated rows, and said so.
-        List<CorpusIndexedRow> contactDated = AsPlanned();
+        List<CorpusIndexedRow> contactDated = PerfectIndex(hub);
         int contact = Undated(hub).First(o => hub.Describe(o).Kind == CorpusItemKind.Contact);
         contactDated[contact - 1] = contactDated[contact - 1] with { DateReceivedUtc = Anchor };
         (bool stillComplete, string dated) = CorpusIndexCoverage.Decide(CorpusIndexCoverage.Compare(hub, count, contactDated, null));
@@ -768,7 +720,7 @@ public sealed class CorpusPopulationTests
         // LiveSearchInTests.AllTiers_SubjectOnlyAndBodyOnlyTerms and the probe of two terms in LiveSweepScopeTests
         // need a word that is in one field and nowhere in the other, also not as a part of a word. Checked for the
         // whole vocabulary, and with the undated items, which add words to it.
-        foreach (CorpusPlan plan in new[] { Hub(undated: true), Bystander(undated: true), Identity() })
+        foreach (CorpusPlan plan in new[] { AllKindsHub(), AllKindsBystander(), Identity() })
         {
             List<string> subjects = Ordinals(plan).Select(o => plan.Describe(o).Subject.ToLowerInvariant()).ToList();
             List<string> bodies = Ordinals(plan).Select(o => Body(plan, o).ToLowerInvariant()).ToList();
@@ -802,7 +754,7 @@ public sealed class CorpusPopulationTests
         // such a term would be a hit that they do not expect. So neither vocabulary has a word of the other, also not
         // as a part of a word, in any text that a dated item carries: subject, body, attachments and their names,
         // people and addresses.
-        foreach (CorpusPlan plan in new[] { Hub(undated: true), Bystander(undated: true), Identity() })
+        foreach (CorpusPlan plan in new[] { AllKindsHub(), AllKindsBystander(), Identity() })
         {
             var datedText = new StringBuilder();
             foreach (int o in Dated(plan))
@@ -849,7 +801,7 @@ public sealed class CorpusPopulationTests
     {
         // LiveOrderKeyCollationTests measure where a row without a received date sorts. The hub has every undated
         // kind, and the bystander has the number that takes, because a search of the hub has to stay under 100 hits.
-        CorpusPlan hub = Hub(undated: true);
+        CorpusPlan hub = AllKindsHub();
         Assert.Equal(new[] { CorpusItemKind.Appointment, CorpusItemKind.Contact, CorpusItemKind.Task }, CorpusItemKinds.Undated);
         Assert.Equal(CorpusItemKinds.Undated, hub.Population!.UndatedKinds);
         foreach (CorpusItemKind kind in CorpusItemKinds.Undated)
@@ -859,13 +811,12 @@ public sealed class CorpusPopulationTests
 
         Assert.Equal(Enumerable.Range(57, 12), Undated(hub));
 
-        CorpusPlan bystander = Bystander(undated: true);
+        CorpusPlan bystander = AllKindsBystander();
         Assert.Equal(CorpusItemKinds.Undated, bystander.Population!.UndatedKinds);
-        Assert.Equal(42, Undated(bystander).Count());
-
-        // The test of the widened search sizes its search by the undated rows it counts, and needs twelve
-        // (T2/OrderKeyContest).
-        Assert.NotNull(OrderKeyContest.Size(Undated(bystander).Count()));
+        foreach (CorpusItemKind kind in CorpusItemKinds.Undated)
+        {
+            Assert.Equal(14, Undated(bystander).Count(o => bystander.Describe(o).Kind == kind));
+        }
 
         // None of them is mail. Outlook files a new unsent mail in the Drafts of the profile's default store at its
         // first save, and a population is never built in the default store.
@@ -883,7 +834,7 @@ public sealed class CorpusPopulationTests
     [InlineData(CorpusPopulationKind.Bystander, BystanderStore)]
     public void EveryUndatedItem_LivesInItsKindsFolder_CarriesNoDate_AndHasNoSenderOrRecipient(CorpusPopulationKind kind, string store)
     {
-        CorpusPlan plan = Plan(kind, store, undated: true);
+        CorpusPlan plan = Plan(kind, store, allKinds: true);
         Assert.NotEmpty(Undated(plan));
         foreach (int o in Undated(plan))
         {
@@ -1045,8 +996,8 @@ public sealed class CorpusPopulationTests
         Assert.Contains(Ordinals(hub), o => Body(hub, o).Contains(CorpusPopulation.ProbeTerm, StringComparison.Ordinal));
 
         // Never in an undated item: other tests search for it in every store, and read the mail of the attachment
-        // they find. Asked of the hub with its undated items, because the hub as it is built has none.
-        CorpusPlan full = Hub(undated: true);
+        // they find. Asked of the hub with all kinds, because the other has no undated item.
+        CorpusPlan full = AllKindsHub();
         Assert.NotEmpty(Undated(full));
         Assert.DoesNotContain(Undated(full), o => (full.Describe(o).Subject + Body(full, o)).Contains(CorpusPopulation.ProbeTerm, StringComparison.OrdinalIgnoreCase));
     }
@@ -1267,7 +1218,7 @@ public sealed class CorpusPopulationTests
     {
         // An item in Drafts means that Outlook filed it as a draft. Nothing is planned there: appointments, contacts
         // and tasks are each counted in their own folder.
-        CorpusPlan hub = Hub(undated: true);
+        CorpusPlan hub = AllKindsHub();
         int count = hub.FixedItemCount!.Value;
         List<CorpusSighting> perfect = Ordinals(hub).Select(o => new CorpusSighting(o, hub.Describe(o).FolderId)).ToList();
         CorpusCensusReport clean = CorpusCensus.Compare(hub, count, perfect);
@@ -1308,7 +1259,7 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void ThePlanReport_CountsUndatedItems_AndLeavesThemOutOfEveryDateLine()
     {
-        CorpusPlan hub = Hub(undated: true);
+        CorpusPlan hub = AllKindsHub();
         CorpusPlanReport report = hub.Report(1, hub.FixedItemCount!.Value);
         Assert.Equal(12, report.UndatedItems);
         Assert.Equal(hub.FixedItemCount!.Value, report.ByFolderId.Values.Sum());
@@ -1328,7 +1279,7 @@ public sealed class CorpusPopulationTests
         CorpusCommands.WriteReport(corpus, corpus.Report(1, 200), corpusOutput);
         Assert.DoesNotContain("undated", corpusOutput.ToString(), StringComparison.Ordinal);
 
-        // The hub as it is built has none, and its sheet says why. The identity store never has any, and its sheet
+        // The hub of mail alone has none, and its sheet says why. The identity store never has any, and its sheet
         // says just that.
         CorpusPlan built = Hub();
         using var builtOutput = new StringWriter(CultureInfo.InvariantCulture);
@@ -1343,7 +1294,7 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void Freshness_NeverCountsAnUndatedItemInAWindow()
     {
-        CorpusPlan hub = Hub(undated: true);
+        CorpusPlan hub = AllKindsHub();
         int count = hub.FixedItemCount!.Value;
         CorpusFreshnessReport atAnchor = CorpusFreshness.Evaluate(hub, count, TimeSpan.Zero, Anchor);
         Assert.Equal(Dated(hub).Count(), atAnchor.Windows.Single(w => w.Days == 365).PlannedCount);
@@ -1361,10 +1312,10 @@ public sealed class CorpusPopulationTests
         Assert.Equal(new[] { 16, 6, 5, 23, 4, 3 }, ComCorpusMailbox.ScanFolderIdsFor(null));
         Assert.Equal(new[] { 16, 6, 5, 23, 4, 3 }, ComCorpusMailbox.ScanFolderIdsFor(Array.Empty<int>()));
 
-        IReadOnlyList<int> hub = ComCorpusMailbox.ScanFolderIdsFor(Hub(undated: true).Population!.UndatedFolderIds);
+        IReadOnlyList<int> hub = ComCorpusMailbox.ScanFolderIdsFor(AllKindsHub().Population!.UndatedFolderIds);
         Assert.Equal(new[] { 16, 6, 5, 23, 4, 9, 10, 13, 3 }, hub);
         Assert.Equal(hub.Count, hub.Distinct().Count());
-        Assert.Equal(new[] { 9, 10, 13 }, Bystander(undated: true).Population!.UndatedFolderIds);
+        Assert.Equal(new[] { 9, 10, 13 }, AllKindsBystander().Population!.UndatedFolderIds);
         Assert.Empty(Identity().Population!.UndatedFolderIds);
 
         // A population that is built without them scans the same folders as the corpus, and asks for no Calendar,
@@ -1426,12 +1377,15 @@ public sealed class CorpusPopulationTests
             CorpusItemEnrichment? e = plan.Enrich(o);
             if (e == null)
             {
-                // An undated item reads back as its own kind, with no delivery time.
-                CorpusItemKind kind = plan.Describe(o).Kind;
+                // An undated item reads back as its own kind. An appointment and a task have the delivery time that
+                // the plan gives them, and a contact has the one that the store gave it at its save.
                 return new CorpusEnrichmentObservation(
                     o, null, null, null, null, null, null, null,
-                    CorpusItemKinds.MessageClassOf(kind),
-                    false);
+                    CorpusItemKinds.MessageClassOf(plan.Describe(o).Kind),
+                    true)
+                {
+                    DeliveryUtc = plan.Population!.PlannedDeliveryUtc(o) ?? Anchor.AddSeconds(30),
+                };
             }
 
             return new CorpusEnrichmentObservation(
@@ -1521,39 +1475,10 @@ public sealed class CorpusPopulationTests
     }
 
     [Fact]
-    public void AReadBack_CatchesAnUndatedItemOfTheWrongKind_ADatedOne_AndOneItCouldNotDate()
-    {
-        CorpusPlan hub = Hub(undated: true);
-        int count = hub.FixedItemCount!.Value;
-        List<CorpusEnrichmentObservation> seen = PerfectReadBack(hub);
-        CorpusEnrichmentReport perfect = CorpusEnrichmentCheck.Compare(hub, count, seen);
-        Assert.Equal(12, perfect.UndatedPlanned);
-        (bool cleanPerfect, string perfectMessage) = CorpusEnrichmentCheck.Decide(perfect);
-        Assert.True(cleanPerfect, perfectMessage);
-        Assert.Contains("12 of them UNDATED", perfectMessage, StringComparison.Ordinal);
-
-        int appointment = Undated(hub).First(o => hub.Describe(o).Kind == CorpusItemKind.Appointment);
-        int task = Undated(hub).First(o => hub.Describe(o).Kind == CorpusItemKind.Task);
-        int contact = Undated(hub).First(o => hub.Describe(o).Kind == CorpusItemKind.Contact);
-        seen[appointment - 1] = seen[appointment - 1] with { MessageClass = "IPM.Note" };
-        seen[task - 1] = seen[task - 1] with { HasDeliveryTime = true };
-        seen[contact - 1] = seen[contact - 1] with { HasDeliveryTime = null };
-
-        CorpusEnrichmentReport report = CorpusEnrichmentCheck.Compare(hub, count, seen);
-        Assert.Equal(1, report.UndatedClassMismatches);
-        Assert.Equal(1, report.UndatedCarryingADate);
-        Assert.Equal(1, report.UndatedDateUnestablished);
-        (bool clean, string message) = CorpusEnrichmentCheck.Decide(report);
-        Assert.False(clean);
-        Assert.Contains("CARRYING a delivery time", message, StringComparison.Ordinal);
-        Assert.Contains("message class", message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void TheUndatedProbe_RefusesUnlessEveryKindLandedInTheTargetStoreTaggedAndUndated()
+    public void TheUndatedProbe_RefusesUnlessEveryKindLandedInTheTargetStoreTaggedAndAsItsOwnKind()
     {
         IReadOnlyList<CorpusItemKind> kinds = CorpusItemKinds.Undated;
-        List<CorpusUndatedProbe> good = kinds.Select(k => new CorpusUndatedProbe(k, true, true, true, true, true, true, null)).ToList();
+        List<CorpusUndatedProbe> good = kinds.Select(Landed).ToList();
         (bool proceed, string message) = CorpusUndatedFidelity.Decide(kinds, good);
         Assert.True(proceed, message);
 
@@ -1562,7 +1487,6 @@ public sealed class CorpusPopulationTests
             p => p with { FolderReachable = false },
             p => p with { InTheFolder = false },
             p => p with { SubjectTagParses = false },
-            p => p with { HasNoDeliveryTime = false },
             p => p with { ClassMatches = false },
             p => p with { InTheTargetStore = false },
             p => p with { Error = "boom" },
@@ -1584,25 +1508,29 @@ public sealed class CorpusPopulationTests
 
     // ================================================================ is the population in the index yet
 
+    /// <summary>The index as the plan wants it: a contact has no received date, and everything else has its planned one.</summary>
     private static List<CorpusIndexedRow> PerfectIndex(CorpusPlan plan)
-        => Ordinals(plan).Select(o => new CorpusIndexedRow(o, plan.Describe(o).IsUndated ? null : plan.Describe(o).ReceivedUtc)).ToList();
+        => Ordinals(plan)
+            .Select(o => new CorpusIndexedRow(
+                o, plan.Describe(o).IsUndated ? plan.Population!.PlannedDeliveryUtc(o) : plan.Describe(o).ReceivedUtc))
+            .ToList();
 
     [Fact]
     public void IndexCoverage_IsCompleteOnlyWhenEveryOrdinalHasARow()
     {
-        // The hub as it is built plans no undated row. With its undated items it plans twelve, below.
+        // The hub of mail alone plans no undated row. With all kinds it plans its four contacts, below.
         CorpusPlan built = Hub();
         CorpusIndexCoverageReport builtAll = CorpusIndexCoverage.Compare(built, 56, PerfectIndex(built), null);
         Assert.True(CorpusIndexCoverage.Decide(builtAll).Complete);
         Assert.Equal(0, builtAll.UndatedPlanned);
 
-        CorpusPlan hub = Hub(undated: true);
+        CorpusPlan hub = AllKindsHub();
         int count = hub.FixedItemCount!.Value;
         CorpusIndexCoverageReport all = CorpusIndexCoverage.Compare(hub, count, PerfectIndex(hub), null);
         (bool complete, string message) = CorpusIndexCoverage.Decide(all);
         Assert.True(complete, message);
         Assert.Equal(count, all.Indexed);
-        Assert.Equal(12, all.UndatedPlanned);
+        Assert.Equal(4, all.UndatedPlanned);
         Assert.Equal(0, all.DatedMismatched);
         Assert.Equal(Anchor.AddMinutes(-1), all.NewestIndexedUtc);
         Assert.Equal(all.NewestPlannedUtc, all.NewestIndexedUtc);
@@ -1618,25 +1546,21 @@ public sealed class CorpusPopulationTests
     }
 
     [Fact]
-    public void IndexCoverage_ReportsAUtcOffsetShift_AndAnUndatedItemTheIndexDated_WithoutFailingOnThem()
+    public void IndexCoverage_ReportsAUtcOffsetShiftOfTheMail_WithoutFailingOnIt()
     {
         // The dates are the staleness test's to judge; this only says when the index is ready.
-        CorpusPlan hub = Hub(undated: true);
+        CorpusPlan hub = Hub();
         int count = hub.FixedItemCount!.Value;
         List<CorpusIndexedRow> shifted = PerfectIndex(hub)
-            .Select(r => r.DateReceivedUtc == null ? r : r with { DateReceivedUtc = r.DateReceivedUtc.Value.AddHours(2) })
+            .Select(r => r with { DateReceivedUtc = r.DateReceivedUtc!.Value.AddHours(2) })
             .ToList();
-        int appointment = Undated(hub).First(o => hub.Describe(o).Kind == CorpusItemKind.Appointment);
-        shifted[appointment - 1] = shifted[appointment - 1] with { DateReceivedUtc = Anchor };
 
         CorpusIndexCoverageReport report = CorpusIndexCoverage.Compare(hub, count, shifted, null);
-        Assert.Equal(Dated(hub).Count(), report.DatedMismatched);
+        Assert.Equal(count, report.DatedMismatched);
         Assert.Equal(7200, report.ModalMismatchSeconds);
-        Assert.Equal(1, report.UndatedIndexedWithADate);
         (bool complete, string message) = CorpusIndexCoverage.Decide(report);
         Assert.True(complete, message);
         Assert.Contains("7200 s", message, StringComparison.Ordinal);
-        Assert.Contains("UNDATED", message, StringComparison.Ordinal);
     }
 
     [Fact]

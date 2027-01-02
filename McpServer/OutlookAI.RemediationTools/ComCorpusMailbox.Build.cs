@@ -122,14 +122,11 @@ public static partial class ComCorpusMailbox
                                     folderItems[spec.FolderId] = undatedItems!;
                                 }
 
-                                // A population whose items have to be undated in the index gets no removal
-                                // attempt, because a PST refuses it (CreateUndatedItem). An all-kinds
-                                // appointment or task gets its planned delivery time, and the manifest records
-                                // what the store read back.
-                                bool removeDeliveryTime = CorpusUndatedCriteria.StoreMustHoldNoDate(plan.Population!.UndatedCriterion);
+                                // An appointment or a task gets its planned delivery time, and the manifest
+                                // records what the store read back.
                                 CorpusUndatedDetail undatedDetail = plan.UndatedDetail(ordinal)!;
-                                (string undatedId, string? undatedStoreId, string? removalRefused, DateTime? deliveryReadBack, string? deliveryRefused) =
-                                    CreateUndatedItem((object)undatedItems!, spec, plan.BuildBody(spec), undatedDetail, removeDeliveryTime);
+                                (string undatedId, string? undatedStoreId, DateTime? deliveryReadBack, string? deliveryRefused) =
+                                    CreateUndatedItem((object)undatedItems!, spec, plan.BuildBody(spec), undatedDetail);
                                 RequireSavedInTarget(ns!, undatedId, undatedStoreId, targetStoreId, ordinal, plan.Options.CorpusId);
                                 var undatedLine = new CorpusManifestItem(
                                     ordinal,
@@ -146,7 +143,6 @@ public static partial class ComCorpusMailbox
 
                                 // Refused only after it is recorded: the item is in the target store and the
                                 // manifest names it, so corpus-teardown removes it.
-                                RequireDeliveryTimeRemoved(ordinal, removalRefused);
                                 RequirePlannedDeliveryTime(ordinal, undatedDetail.DeliveryUtc, deliveryReadBack, deliveryRefused);
                             }
                             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
@@ -310,8 +306,8 @@ public static partial class ComCorpusMailbox
     /// <summary>
     /// Refuses the build when an all-kinds appointment or task does not carry its planned delivery time in the
     /// store: the write was refused, or the store reads back another instant. Called after the item is
-    /// recorded, like <see cref="RequireDeliveryTimeRemoved"/>, so a teardown still removes it. An item with
-    /// another instant would stand in the index's order where the plan did not put it.
+    /// recorded, so a teardown still removes it. An item with another instant would stand in the index's order
+    /// where the plan did not put it.
     /// </summary>
     private static void RequirePlannedDeliveryTime(int ordinal, DateTime? planned, DateTime? readBack, string? refused)
     {
@@ -334,25 +330,6 @@ public static partial class ComCorpusMailbox
                 + "). An all-kinds appointment or task is dated by the plan or not built at all; the item is "
                 + "recorded in the manifest, so corpus-teardown removes it.");
         }
-    }
-
-    /// <summary>
-    /// Stops the build when an undated item's delivery time could not be removed. The item is in the target
-    /// store and recorded in the manifest by then, so a teardown removes it. The undated probe checks the same
-    /// first, so a build should never get here.
-    /// </summary>
-    private static void RequireDeliveryTimeRemoved(int ordinal, string? removalRefused)
-    {
-        if (removalRefused == null)
-        {
-            return;
-        }
-
-        throw new InvalidOperationException(
-            "REFUSING to go on building: undated item " + ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            + " keeps its delivery time - Outlook refused to remove it (" + removalRefused + "). It is in the target "
-            + "store and recorded in the manifest, so corpus-teardown removes it. The undated probe checks this on a "
-            + "throwaway item, so a build should never get here; run corpus-probe and read its undated lines.");
     }
 
     /// <summary>

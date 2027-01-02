@@ -90,31 +90,14 @@ public sealed record CorpusEnrichmentReport(
     public int UndatedClassMismatches { get; init; }
 
     /// <summary>
-    /// Undated items that read back carrying a delivery time although the store must hold none. The index then
-    /// dates them, and the order-key tests have no undated row to measure.
-    /// </summary>
-    public int UndatedCarryingADate { get; init; }
-
-    /// <summary>Undated items whose delivery time could not be read either way.</summary>
-    public int UndatedDateUnestablished { get; init; }
-
-    /// <summary>
-    /// Where the plan's undated items must be undated (<see cref="CorpusPopulation.UndatedCriterion"/>). Under
-    /// <see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/> a contact's delivery time in the store is
-    /// expected - a PST gives a contact one and Outlook will not remove it - so it is counted in
-    /// <see cref="UndatedDatedInTheStore"/>, not as a fault, and the index is checked.
-    /// </summary>
-    public CorpusUndatedCriterion UndatedCriterion { get; init; }
-
-    /// <summary>
-    /// Under <see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>: contacts the store gives a delivery
-    /// time, which on a PST is every one. An observation; <c>corpus-indexed</c> checks the index.
+    /// Contacts the store gives a delivery time, which on a PST is every one, and Outlook will not remove it. An
+    /// observation, not a fault: <c>corpus-indexed</c> checks the index, which gives a contact no date.
     /// </summary>
     public int UndatedDatedInTheStore { get; init; }
 
     /// <summary>
-    /// Under <see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>: appointments and tasks the plan dates
-    /// (<see cref="CorpusUndatedDetail.DeliveryUtc"/>) that read back carrying that instant.
+    /// Appointments and tasks the plan dates (<see cref="CorpusUndatedDetail.DeliveryUtc"/>) that read back
+    /// carrying that instant.
     /// </summary>
     public int UndatedDatedAsPlanned { get; init; }
 
@@ -170,13 +153,9 @@ public static class CorpusEnrichmentCheck
         int indexes = 0;
         int undatedPlanned = 0;
         int undatedClass = 0;
-        int undatedDated = 0;
-        int undatedUnknownDate = 0;
         int undatedStoreDated = 0;
         int undatedAsPlanned = 0;
         int undatedDeliveryMismatches = 0;
-        CorpusUndatedCriterion criterion = plan.Population.UndatedCriterion;
-        bool storeMustHoldNoDate = CorpusUndatedCriteria.StoreMustHoldNoDate(criterion);
         var idsByThread = new SortedDictionary<int, List<string?>>();
         for (int ordinal = 1; ordinal <= itemCount; ordinal++)
         {
@@ -184,8 +163,8 @@ public static class CorpusEnrichmentCheck
             if (want == null)
             {
                 // An undated item has no sender, recipients, attachments or conversation to compare. It must be
-                // the right kind of item, and have no delivery time when the store is where it must be undated.
-                // When that is the index, a contact's delivery time in the store is expected and only counted.
+                // the right kind of item, and carry its planned delivery time when it has one. A contact has none:
+                // the delivery time the store gives it is expected and only counted.
                 CorpusItemSpec spec = plan.Describe(ordinal);
                 undatedPlanned++;
                 if (!byOrdinal.TryGetValue(ordinal, out CorpusEnrichmentObservation? seen))
@@ -219,20 +198,9 @@ public static class CorpusEnrichmentCheck
                         undatedDeliveryMismatches++;
                     }
                 }
-                else if (!storeMustHoldNoDate)
-                {
-                    if (seen.HasDeliveryTime == true)
-                    {
-                        undatedStoreDated++;
-                    }
-                }
                 else if (seen.HasDeliveryTime == true)
                 {
-                    undatedDated++;
-                }
-                else if (seen.HasDeliveryTime == null)
-                {
-                    undatedUnknownDate++;
+                    undatedStoreDated++;
                 }
 
                 continue;
@@ -306,9 +274,6 @@ public static class CorpusEnrichmentCheck
         {
             UndatedPlanned = undatedPlanned,
             UndatedClassMismatches = undatedClass,
-            UndatedCarryingADate = undatedDated,
-            UndatedDateUnestablished = undatedUnknownDate,
-            UndatedCriterion = criterion,
             UndatedDatedInTheStore = undatedStoreDated,
             UndatedDatedAsPlanned = undatedAsPlanned,
             UndatedDeliveryMismatches = undatedDeliveryMismatches,
@@ -374,18 +339,6 @@ public static class CorpusEnrichmentCheck
                 + "item than the plan made (message class)");
         }
 
-        if (report.UndatedCarryingADate > 0)
-        {
-            faults.Add($"{report.UndatedCarryingADate.ToString(invariant)} UNDATED item(s) came back CARRYING a delivery time, "
-                + "so the index will date them and LiveOrderKeyCollationTests measure no undated row at all");
-        }
-
-        if (report.UndatedDateUnestablished > 0)
-        {
-            faults.Add($"{report.UndatedDateUnestablished.ToString(invariant)} UNDATED item(s) could not be asked whether they "
-                + "carry a delivery time, so their being undated is not established");
-        }
-
         if (report.UndatedDeliveryMismatches > 0)
         {
             faults.Add($"{report.UndatedDeliveryMismatches.ToString(invariant)} appointment(s) or task(s) do not carry their PLANNED "
@@ -403,12 +356,10 @@ public static class CorpusEnrichmentCheck
 
         string undated = report.UndatedPlanned == 0
             ? string.Empty
-            : report.UndatedCriterion == CorpusUndatedCriterion.IndexDatesAsPlanned
-                ? $" {report.UndatedPlanned.ToString(invariant)} of them non-mail kinds held to the INDEX - the right kind "
-                    + $"of item; {report.UndatedDatedAsPlanned.ToString(invariant)} appointment(s) and task(s) carry their planned "
-                    + $"delivery time, and the store gives the {report.UndatedDatedInTheStore.ToString(invariant)} "
-                    + "contact(s) one Outlook will not remove, which the index does not use for a contact - corpus-indexed checks the index."
-                : $" {report.UndatedPlanned.ToString(invariant)} of them UNDATED - the right kind of item, with no delivery time.";
+            : $" {report.UndatedPlanned.ToString(invariant)} of them non-mail kinds held to the INDEX - the right kind "
+                + $"of item; {report.UndatedDatedAsPlanned.ToString(invariant)} appointment(s) and task(s) carry their planned "
+                + $"delivery time, and the store gives the {report.UndatedDatedInTheStore.ToString(invariant)} "
+                + "contact(s) one Outlook will not remove, which the index does not use for a contact - corpus-indexed checks the index.";
 
         return faults.Count == 0
             ? (true, head + " Every item carries the sender, recipients, attachments and conversation the plan names."
@@ -535,7 +486,7 @@ public static class CorpusEnrichmentFidelity
 /// two-key rule can delete it. It matters most for a contact: which of its name fields Outlook makes the
 /// subject from is not documented, and nothing here could ever remove a contact whose subject lost the tag.
 /// </param>
-/// <param name="HasNoDeliveryTime">PR_MESSAGE_DELIVERY_TIME is absent.</param>
+/// <param name="HasNoDeliveryTime">PR_MESSAGE_DELIVERY_TIME is absent. Printed, and not judged: a PST gives every kind one.</param>
 /// <param name="ClassMatches">The message class is the kind's own.</param>
 /// <param name="InTheTargetStore">
 /// The saved item is in the target store: its parent folder's StoreID is the target's. A save that
@@ -543,13 +494,6 @@ public static class CorpusEnrichmentFidelity
 /// is a write into a store no allowlist named.
 /// </param>
 /// <param name="Error">The COM failure that stopped this kind's probe, or null.</param>
-/// <param name="DeliveryTimeRemovalRefused">
-/// Why the write path could not remove PR_MESSAGE_DELIVERY_TIME after the first save, or null when it
-/// removed it or there was none. An observation, not a failure of the probe. For an appointment in a PST
-/// the PropertyAccessor refuses with <c>UnauthorizedAccessException: The property
-/// "http://schemas.microsoft.com/mapi/proptag/0x0E060040" does not support this operation.</c>
-/// (Office LTSC 2024).
-/// </param>
 /// <param name="StoreTableSaysUndated">
 /// What the folder's own table says through the store's restriction on the received date, which is the
 /// read the product's DASL paths make: true when the item is returned only where <c>datereceived IS
@@ -565,7 +509,6 @@ public sealed record CorpusUndatedProbe(
     bool ClassMatches,
     bool InTheTargetStore,
     string? Error,
-    string? DeliveryTimeRemovalRefused = null,
     bool? StoreTableSaysUndated = null)
 {
     /// <summary>
@@ -630,14 +573,14 @@ public static class CorpusUndatedTable
 /// <summary>
 /// The go or no-go on the undated probe, as a pure function: a population with undated items is only built into
 /// a store where one throwaway item of each kind proved that it lands in its folder, in the target store, and
-/// keeps its tag. No override, like every other probe.
+/// keeps its tag, and that an appointment and a task take the delivery time written to them. No override, like
+/// every other probe.
 /// </summary>
 public static class CorpusUndatedFidelity
 {
     /// <summary>
     /// The probe's line for one kind. <c>tableUndated</c> is the folder table's answer
-    /// (<see cref="CorpusUndatedProbe.StoreTableSaysUndated"/>, <c>(unknown)</c> when it gave none), and
-    /// <c>removalRefused=</c> appears only when the write path could not remove the delivery time.
+    /// (<see cref="CorpusUndatedProbe.StoreTableSaysUndated"/>, <c>(unknown)</c> when it gave none).
     /// </summary>
     public static string Line(CorpusUndatedProbe p)
     {
@@ -656,31 +599,19 @@ public static class CorpusUndatedFidelity
                 : $" plannedDelivery={CorpusManifest.FormatUtc(p.PlannedDeliveryUtc.Value)} readBack="
                     + (p.DeliveryReadBackUtc == null ? "(none)" : CorpusManifest.FormatUtc(p.DeliveryReadBackUtc.Value)))
             + (p.DeliveryWriteRefused == null ? string.Empty : $" deliveryRefused={p.DeliveryWriteRefused}")
-            + (p.DeliveryTimeRemovalRefused == null ? string.Empty : $" removalRefused={p.DeliveryTimeRemovalRefused}")
             + (p.Error == null ? string.Empty : $" error={p.Error}");
     }
 
     /// <summary>
-    /// Whether a build may proceed, and the sentence that says why either way, for a population whose undated
-    /// items the store itself must hold undated (<see cref="CorpusUndatedCriterion.StoreHoldsNoDate"/>).
+    /// Whether a build may proceed, and the sentence that says why either way. Every kind needs its folder, the
+    /// target store, the folder by EntryID, the tag and the class; the appointment and the task must carry the
+    /// delivery time written to them. The delivery time the store gives the contact is expected and not judged:
+    /// <c>corpus-indexed</c> checks the index for every built item.
     /// </summary>
     /// <param name="required">The undated kinds the population carries.</param>
     /// <param name="probes">What the probe found, one entry per kind it probed.</param>
     public static (bool Proceed, string Message) Decide(
         IReadOnlyList<CorpusItemKind> required, IReadOnlyList<CorpusUndatedProbe> probes)
-        => Decide(required, probes, CorpusUndatedCriterion.StoreHoldsNoDate);
-
-    /// <summary>
-    /// Whether a build may proceed, judged by where the population's undated items must be undated
-    /// (<see cref="CorpusPopulation.UndatedCriterion"/>). Every criterion requires the kind's folder, the
-    /// target store, the folder by EntryID, the tag and the class. Only
-    /// <see cref="CorpusUndatedCriterion.StoreHoldsNoDate"/> also requires the store to hold no delivery time.
-    /// Under <see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/> the store's delivery time is expected and
-    /// nothing tries to remove it; the appointment and the task must carry the planned one, and
-    /// <c>corpus-indexed</c> checks the index for every built item.
-    /// </summary>
-    public static (bool Proceed, string Message) Decide(
-        IReadOnlyList<CorpusItemKind> required, IReadOnlyList<CorpusUndatedProbe> probes, CorpusUndatedCriterion criterion)
     {
         ArgumentNullException.ThrowIfNull(required);
         ArgumentNullException.ThrowIfNull(probes);
@@ -688,8 +619,6 @@ public static class CorpusUndatedFidelity
         {
             return (true, "Undated probe: this population carries no undated item; nothing to probe.");
         }
-
-        bool storeMustHoldNoDate = CorpusUndatedCriteria.StoreMustHoldNoDate(criterion);
 
         var failed = new List<string>();
         foreach (CorpusItemKind kind in required)
@@ -729,35 +658,12 @@ public static class CorpusUndatedFidelity
                 why.Add("its subject lost the corpus tag, so the two-key rule could never delete it");
             }
 
-            if (!storeMustHoldNoDate)
-            {
-                // Undated in the index: the store's delivery time is expected and is not asked about.
-            }
-            else if (!probe.HasNoDeliveryTime)
-            {
-                why.Add("it CARRIES a delivery time, so the index would date it"
-                    + (probe.StoreTableSaysUndated == true
-                        ? " (though the folder's own table finds it undated - the two reads disagree)"
-                        : probe.StoreTableSaysUndated == false ? " (the folder's own table agrees)" : string.Empty)
-                    + (probe.DeliveryTimeRemovalRefused == null
-                        ? string.Empty
-                        : ", and Outlook refused to remove it (" + probe.DeliveryTimeRemovalRefused + ")"));
-            }
-            else if (probe.StoreTableSaysUndated == false)
-            {
-                // The PropertyAccessor reads nothing and the store's own restriction finds a received date: the
-                // item is dated where the product's DASL paths look, whatever the object model says.
-                why.Add("the folder's own table finds it DATED though the item reads no delivery time - the two reads disagree");
-            }
-
             if (!probe.ClassMatches)
             {
                 why.Add("it read back as another kind of item");
             }
 
-            if (criterion == CorpusUndatedCriterion.IndexDatesAsPlanned
-                && kind is CorpusItemKind.Appointment or CorpusItemKind.Task
-                && probe.PlannedDeliveryUtc == null)
+            if (kind is CorpusItemKind.Appointment or CorpusItemKind.Task && probe.PlannedDeliveryUtc == null)
             {
                 why.Add("the probe wrote it no planned delivery time, so it proves nothing about the write the build makes");
             }
@@ -782,21 +688,15 @@ public static class CorpusUndatedFidelity
         if (failed.Count > 0)
         {
             return (false, "REFUSING to build a population with undated items: " + string.Join("; ", failed) + ". "
-                + "An undated item that is dated, misfiled or untagged is exactly what LiveOrderKeyCollationTests would "
+                + "An item that is misdated, misfiled or untagged is exactly what LiveOrderKeyCollationTests would "
                 + "mis-measure, and an untagged one is an item teardown cannot remove. There is no flag for this.");
         }
 
         string kinds = string.Join(", ", required.Select(k => k.ToString().ToLowerInvariant()));
-        if (criterion == CorpusUndatedCriterion.IndexDatesAsPlanned)
-        {
-            return (true, "Undated probe verified for " + kinds
-                + ": each lands in its own folder of the target store, keeps its tag and its class; the appointment and the "
-                + "task took the delivery time written to them and read it back, as the build will date each one at its "
-                + "planned instant, and the contact keeps the delivery time a PST gives it, which the index does not use for "
-                + "a contact - corpus-indexed checks both in the index on every built item.");
-        }
-
         return (true, "Undated probe verified for " + kinds
-            + ": each lands in its own folder of the target store, keeps its tag, and carries no delivery time.");
+            + ": each lands in its own folder of the target store, keeps its tag and its class; the appointment and the "
+            + "task took the delivery time written to them and read it back, as the build will date each one at its "
+            + "planned instant, and the contact keeps the delivery time a PST gives it, which the index does not use for "
+            + "a contact - corpus-indexed checks both in the index on every built item.");
     }
 }

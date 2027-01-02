@@ -351,22 +351,15 @@ public static partial class ComCorpusMailbox
     /// landed, and purges what the soft delete leaves from Deleted Items and from the kind's own folder. A
     /// store that cannot say whether it has the folder is reported unreachable, which refuses the build.
     /// </summary>
-    /// <param name="removeDeliveryTime">
-    /// Whether to remove the delivery time after the first save, as the build will. False for a population
-    /// whose undated items have to be undated in the index
-    /// (<see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>).
-    /// </param>
     /// <param name="plannedDeliveryUtc">
-    /// For an all-kinds population: the delivery time the probe writes on its appointment and its task, as
-    /// the build writes each one's planned instant, and then reads back - so a store that will not take it
-    /// refuses the build before an item is made. Null, the default, writes none.
+    /// The delivery time the probe writes on its appointment and its task, as the build writes each one's planned
+    /// instant, and then reads back - so a store that will not take it refuses the build before an item is made.
     /// </param>
     public static IReadOnlyList<CorpusUndatedProbe> ProbeUndated(
         string storeDisplayName,
         string corpusId,
         IReadOnlyList<CorpusItemKind> kinds,
-        bool removeDeliveryTime = true,
-        DateTime? plannedDeliveryUtc = null)
+        DateTime plannedDeliveryUtc)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(corpusId);
         ArgumentNullException.ThrowIfNull(kinds);
@@ -385,8 +378,8 @@ public static partial class ComCorpusMailbox
                 foreach (CorpusItemKind kind in checkpoint.Steps(kinds, "undated probe"))
                 {
                     probes.Add(RunOneUndatedProbe(
-                        store!, ns!, storeId, corpusId, kind, checkpoint, removeDeliveryTime,
-                        kind is CorpusItemKind.Appointment or CorpusItemKind.Task ? plannedDeliveryUtc : null));
+                        store!, ns!, storeId, corpusId, kind, checkpoint,
+                        kind is CorpusItemKind.Appointment or CorpusItemKind.Task ? plannedDeliveryUtc : (DateTime?)null));
                     PurgeProbeResidue(store!, ns!, storeId, corpusId, checkpoint, folderIds);
                 }
 
@@ -401,7 +394,6 @@ public static partial class ComCorpusMailbox
         string corpusId,
         CorpusItemKind kind,
         ComStaCheckpoint checkpoint,
-        bool removeDeliveryTime,
         DateTime? plannedDeliveryUtc)
     {
         int folderId = CorpusItemKinds.FolderIdOf(kind);
@@ -444,14 +436,14 @@ public static partial class ComCorpusMailbox
                 kind == CorpusItemKind.Contact ? subject : null,
                 plannedDeliveryUtc);
             // The cast to object keeps the call, and so its tuple, statically typed.
-            (string createdId, string? savedStoreId, string? removalRefused, DateTime? deliveryReadBack, string? deliveryRefused) =
-                CreateUndatedItem((object)items!, spec, "undated probe", detail, removeDeliveryTime);
+            (string createdId, string? savedStoreId, DateTime? deliveryReadBack, string? deliveryRefused) =
+                CreateUndatedItem((object)items!, spec, "undated probe", detail);
             entryId = createdId;
             if (savedStoreId != null && !string.Equals(savedStoreId, storeId, StringComparison.OrdinalIgnoreCase))
             {
                 // Saved into another store: the finally deletes it there, and the kind is refused.
                 deleteFrom = savedStoreId;
-                return new CorpusUndatedProbe(kind, true, false, false, false, false, false, null, removalRefused)
+                return new CorpusUndatedProbe(kind, true, false, false, false, false, false, null)
                 {
                     PlannedDeliveryUtc = plannedDeliveryUtc,
                     DeliveryReadBackUtc = deliveryReadBack,
@@ -475,7 +467,7 @@ public static partial class ComCorpusMailbox
                 Answer(TableFind((object)folder!, CorpusUndatedTable.Filter(corpusId, withReceivedDate: false), entryId, checkpoint)),
                 Answer(TableFind((object)folder!, CorpusUndatedTable.Filter(corpusId, withReceivedDate: true), entryId, checkpoint)));
             return new CorpusUndatedProbe(
-                kind, true, inFolder, tagParses, dated == false, classMatches, true, null, removalRefused, tableUndated)
+                kind, true, inFolder, tagParses, dated == false, classMatches, true, null, tableUndated)
             {
                 PlannedDeliveryUtc = plannedDeliveryUtc,
                 // Read on the item as opened again: what the store holds, not what the handle that wrote it
