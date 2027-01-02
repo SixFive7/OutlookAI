@@ -774,9 +774,10 @@ public sealed class LiveGuardedGateway : IComGateway
 }
 
 /// <summary>
-/// Where every live fixture gets its <see cref="MailService"/>: the product's own, over a
+/// Where every live test gets its <see cref="MailService"/>: the product's own, over a
 /// <see cref="LiveGuardedGateway"/> where <see cref="LiveRunItemCheck.Current"/> has a check (the Exchange VM with its
-/// test account), and as the product makes it everywhere else.
+/// test account), and as the product makes it everywhere else. T1.LiveTestsWriteThroughTheGuardTests refuses a live test
+/// that makes its own.
 /// </summary>
 public static class LiveMailServices
 {
@@ -787,5 +788,14 @@ public static class LiveMailServices
         LiveRunItemCheck? check = LiveRunItemCheck.Current;
         ComGateway outlook = new ComGateway(allowStartingOutlook: true);
         return new MailService(check == null ? outlook : new LiveGuardedGateway(outlook, check), null, index);
+    }
+
+    /// <summary>
+    /// <paramref name="session"/> itself, or the guard over it on a machine that has a check: for a test that writes through a
+    /// session it opened itself.
+    /// </summary>
+    public static IOutlookSession Guarded(IOutlookSession session)
+    {
+        return LiveRunItemCheck.Current is { } check ? new LiveGuardedOutlookSession(session, check) : session;
     }
 }

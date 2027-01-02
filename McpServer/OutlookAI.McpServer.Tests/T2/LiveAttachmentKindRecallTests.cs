@@ -362,7 +362,7 @@ public sealed class LiveAttachmentKindRecallTests
         // and reading the hit opens its mail. It is the newest one that the index lists, so that a search for its name has
         // it among its first. That it is found is always asserted. That it opens depends on the mail still being where the
         // index has it, which is up to the owner of the mailbox.
-        using MailService service = MailService.CreateDefault();
+        using MailService service = LiveMailServices.CreateDefault();
         string[] previouslyDropped =
         {
             ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".heic", ".webp",

@@ -491,7 +491,7 @@ public sealed class LiveQ149WindowlessComposeTests
                 {
                     (ComDraftUpdateResult? Result, string? Error) outcome = LiveComposeProbe.Bounded("the shipped compose", LiveComposeProbe.StepBudget, () =>
                     {
-                        ComDraftUpdateResult? r = session.TryUpdateDraft(
+                        ComDraftUpdateResult? r = LiveMailServices.Guarded(session).TryUpdateDraft(
                             entryId, storeId, ComDraftBody.FromText(token), subject: null, toRecipients: null, ccRecipients: null, bccRecipients: null,
                             importance: null, requestReadReceipt: null, signatureOverride: null, attachmentsToAdd: Array.Empty<string>(),
                             attachmentsToRemove: Array.Empty<string>(), resume: null, display: false, out string? e);
@@ -1809,7 +1809,7 @@ public sealed class LiveQ149WindowlessComposeTests
         {
             (result, error) = LiveComposeProbe.Bounded("the product's compose", LiveComposeProbe.StepBudget, () =>
             {
-                ComDraftUpdateResult? r = session.TryUpdateDraft(
+                ComDraftUpdateResult? r = LiveMailServices.Guarded(session).TryUpdateDraft(
                     entryId, storeId, ComDraftBody.FromText(token), subject: null, toRecipients: null, ccRecipients: null, bccRecipients: null,
                     importance: null, requestReadReceipt: null, signatureOverride: null, attachmentsToAdd: Array.Empty<string>(),
                     attachmentsToRemove: Array.Empty<string>(), resume: null, display: false, out string? e);

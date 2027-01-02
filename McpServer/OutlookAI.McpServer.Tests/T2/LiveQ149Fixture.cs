@@ -32,7 +32,7 @@ public sealed class LiveQ149Fixture : IDisposable
         Settings = LiveTestSettings.Load();
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         ShouldRun = Q149RunGate.ShouldRun(LiveTierRunPlan.Current);
-        Run = new Q149Run(Settings, "q9" + Guid.NewGuid().ToString("N").Substring(0, 14), line => _output?.WriteLine(line));
+        Run = new Q149Run(Settings, LiveRunMarker.ForFixture("q9"), line => _output?.WriteLine(line));
         SignatureSnapshot = SignatureDirectorySnapshot.Capture();
         SignatureRegistry = SignatureRegistrySnapshot.Capture();
 
@@ -52,7 +52,7 @@ public sealed class LiveQ149Fixture : IDisposable
     public SignatureRegistrySnapshot SignatureRegistry { get; }
 
     /// <summary>The product's own service, made at its first use, against whatever Outlook runs then.</summary>
-    public MailService Service => _service ??= MailService.CreateDefault();
+    public MailService Service => _service ??= LiveMailServices.CreateDefault();
 
     /// <summary>
     /// Binds this test's output and says whether to run. A test the gate holds back writes one NOT RUN line and
