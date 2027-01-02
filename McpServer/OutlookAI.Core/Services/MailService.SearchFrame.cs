@@ -113,8 +113,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// What was settled of Drafts, which the check read whole. The search has Outlook's drafts and nothing of the index's,
-        /// whatever the numbers: a draft that was made can stand in for one that was sent, and an edit changes no number. Only the
-        /// entries of drafts the index was shown to hold as they are take part, in place of those drafts.
+        /// whatever the numbers: a draft that was made can stand in for one that was sent, and an edit changes no number. Only these
+        /// entries take part: those of drafts the index was shown to hold as they are, in place of those drafts, and after a wait
+        /// those of drafts it holds as they were, which the answer then says.
         /// </summary>
         private sealed class DraftsSettled
         {

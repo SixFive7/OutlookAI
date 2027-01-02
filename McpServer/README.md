@@ -971,6 +971,7 @@ until Outlook has told the server, and the answer says so. The server is not ask
 counted the mail of a folder five minutes after that was deleted here, so asking again at once wins nothing, and a
 wait that long would hold up every first search of a mailbox whose older mail really is still to come. Where Outlook
 keeps all mail, a folder that was whole is not compared again for a day, because its next mail is on the server first.
+Where it leaves the number of one folder out, what the others lack is said all the same.
 A server that gave no answer is left alone for five minutes, and the answer says that this was not checked. So it is for
 every mailbox where Outlook is a 32-bit program, because its MAPI library does not load in the helper, a 64-bit one; the
 answer then names that reason.
@@ -1063,6 +1064,9 @@ The Outbox and Drafts are read whole, up to the 1,000 mails that changed last (`
 - **It makes no folder.** `Store.GetDefaultFolder(23)` makes a Junk Email folder in a data file that has none, so
   `SpecialFolders.Resolve` reads the store's own list of folders first.
 - **It names a mailbox by its store's entry id** (`SweptStore`), because two mailboxes can have one name.
+- **A mail that the index has as well is one hit**: the same mailbox, folder, subject and second of arrival
+  (`FreshMerge.IsDuplicate`). The folder goes by its whole path, except in a shared mailbox, of which the index has only
+  its name.
 - When it fails, the search refuses (`newMailNotRead`). What it did not come to is missing in the numbers.
 
 **It never takes what Outlook does not give for empty.** A mail that does not match for certain, and of which
@@ -1080,7 +1084,7 @@ which holds a logo in the text too. The index is taken to go by the same; that w
 **The Outbox never makes a search refuse, and no mail in it is opened**: a program that touches a waiting mail can
 stop it from being sent. Its numbers are not compared, and what the index holds of it is no hit. Its mails are read
 from the folder's table, which gives 255 characters of the text, people by name and no names of attachments. `advice`
-says so.
+says so. Where Outlook does not say which folder it is, a search with `folder_id` reads no new mail in that mailbox.
 
 **Drafts are read from the table too**, because no number shows an edit. A draft never came in, so `after`, `before`, the
 order and `receivedUtc` go by when it was made, which is the date the index has of it. When a word may stand in what the table does
@@ -1199,9 +1203,9 @@ say where the folder stands, the search is refused: its mail could not be told f
 
 **A shared mailbox is flat in the index** (fact 3), so its `folder_id` becomes the mailbox and the names of the
 folders (`FoldersCompared`). Two of its folders with one name are one folder there: they are counted together, and a
-search of one gives the mail of both. Then `scope.pathShared` is true and `advice` names the other. With an own mailbox
-only two folders side by side with one name are one path, and the entries of the other are told apart by Outlook's own
-list.
+search of one gives the mail of both. Then `scope.pathShared` is true and `advice` names the other. In the user's own
+mailboxes the index has the whole path, so two folders rarely have one, and the entries of the other are then told apart
+by Outlook's own list.
 
 ### What the words mean
 
@@ -1217,6 +1221,7 @@ found, the index and the new-mail check. Written twice, a mail would come and go
   amount stays whole (`1.234,56`). `zebra-finch` and `zebrafinch` find each other.
 - Words in double quotes are one phrase of whole words. `"annual rep*"` leaves each of them open. A double quote between
   two Hebrew letters is the mark of an abbreviation and opens no phrase.
+- `after` and `before` go by whole seconds, as the index does. A part of one counts as all of it.
 - In `from` and `to` an address stands whole, or from its beginning, in one name or address. `example.com` finds
   everybody there.
 - `OR`, `NOT`, a leading minus and names of fields (`from:`) are refused, also in the other languages of western Europe:
@@ -1266,14 +1271,16 @@ With `id`, Outlook is first asked for that mail's conversation (`Conversation.Ge
 the mail stands in, also where the index is not complete, with three limits:
 
 - **Outlook leaves Deleted Items out of a conversation**, says nothing of Drafts, and a mail in the Outbox is never
-  opened. So those three folders are judged as in a search (`ComConversation.FoldersApart`). A waiting mail without an
-  ID in the table is left out, and `advice` says so. Reading the property that says how an ID was made crashed Outlook
+  opened. So those three folders are judged as in a search (`ComConversation.FoldersApart`). The list of the Outbox is
+  read first, and where it does not read, nothing in that mailbox is opened (`T1/WaitingMailIsNotOpenedTests`). A
+  waiting mail without an ID in the list is left out, and `advice` says so. Reading the property that says how an ID was made crashed Outlook
   (`T1/ConversationTrackingReadTests`).
 - **Where Outlook's conversation can lack a member**, the mailbox has to be complete in the index like any other:
   Outlook gave no conversation, a member did not open, or the index holds one that Outlook did not give.
 - **The ID has to mean the same conversation to both.** When the index holds one of Outlook's members and nothing it
   finds by the ID has the subject of one, nothing is known of the other mailboxes, and `thread` refuses
-  (`notChecked`).
+  (`notChecked`). It refuses an `id` with the `conversation_id` of another conversation too: under an ID that is not
+  Outlook's, the two have to have a mail in common, and an equal subject is not enough.
 
 A refusal names what still works: the same call with the `store_id` of the mail's mailbox, or with the `id` of a mail
 where only `conversation_id` was given. `T1/ThreadAnswerOrRefusalTests` and `T1/ThreadScopedStoreTests` hold this. Not
