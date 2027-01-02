@@ -115,7 +115,7 @@ public sealed class DraftPromptTests
         _sections[PromptSection.ReplyRules] = " ";
         string cleared = words.Edit("Fix it", null, all, first: false);
         InOrder(cleared, "This no longer applies:", "RULE OF A REPLY", "## Current Draft");
-        Assert.Equal(1, Count(cleared, "RULE"));
+        Assert.Equal(1, SourceText.Count(cleared, "RULE"));
         Assert.DoesNotContain("RULE", words.Edit("Fix it", null, all, first: false), StringComparison.Ordinal);
 
         string unsigned = words.Edit("Fix it", null, Round("Dear Anna", "", "Are you there?"), first: false);

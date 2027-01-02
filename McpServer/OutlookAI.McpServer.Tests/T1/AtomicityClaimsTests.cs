@@ -1119,9 +1119,6 @@ public sealed class AtomicityClaimsTests
         "search", "thread", "read", "outlook_health", "list_accounts", "list_folders", "list_signatures",
     };
 
-    /// <summary>manage_signature answers with an outcome too, and its description does not say so.</summary>
-    private static readonly string[] ToolsThatDoNotTeachTheirOutcome = { "manage_signature" };
-
     [Fact]
     public void EveryToolThatCanChangeSomething_TeachesTheOutcomeField_AndNoOtherToolDoes()
     {
@@ -1133,7 +1130,7 @@ public sealed class AtomicityClaimsTests
         string[] changing = tools.Where(t => !t.ReadOnly && !UnmarkedToolsThatOnlyRead.Contains(t.Name)).Select(t => t.Name).ToArray();
         string[] teaching = tools.Where(t => t.Description.Contains("outcome:", StringComparison.Ordinal)).Select(t => t.Name).ToArray();
 
-        Assert.Equal(changing.Except(ToolsThatDoNotTeachTheirOutcome).Order(StringComparer.Ordinal), teaching.Order(StringComparer.Ordinal));
+        Assert.Equal(changing.Order(StringComparer.Ordinal), teaching.Order(StringComparer.Ordinal));
     }
 
     [Fact]
