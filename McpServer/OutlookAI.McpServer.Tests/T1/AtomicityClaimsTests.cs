@@ -1131,7 +1131,7 @@ public sealed class AtomicityClaimsTests
             }
         }
 
-        Assert.True(missing.Count == 0, "these tools no longer teach the outcome field: " + string.Join(", ", missing));
+        Assert.True(missing.Count == 0, "the descriptions of these tools do not name the outcome field: " + string.Join(", ", missing));
     }
 
     [Fact]
@@ -1176,7 +1176,7 @@ public sealed class AtomicityClaimsTests
             }
         }
 
-        throw new InvalidOperationException("No tool named '" + toolName + "' - this test can no longer prove anything.");
+        throw new InvalidOperationException("No tool named '" + toolName + "', so this test proves nothing.");
     }
 
     // ---------------------------------------------------------------- support

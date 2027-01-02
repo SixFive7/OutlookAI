@@ -457,7 +457,7 @@ public sealed class CachedModeSettingsTests
         Assert.DoesNotContain(solution.Descendants("Project"),
             p => ((string?)p.Attribute("Path") ?? "").Contains("PolicyWriter", StringComparison.OrdinalIgnoreCase));
         // The project file and not the folder: a checkout that built the helper once still has its bin and obj.
-        Assert.False(File.Exists(Path.Combine(RepoPaths.RepoRoot(), "PolicyWriter", "OutlookAI.PolicyWriter.csproj")), "PolicyWriter/ was the elevated helper");
+        Assert.False(File.Exists(Path.Combine(RepoPaths.RepoRoot(), "PolicyWriter", "OutlookAI.PolicyWriter.csproj")), "the elevated helper PolicyWriter is in the tree");
     }
 
     [Fact]

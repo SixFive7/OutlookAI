@@ -210,7 +210,7 @@ public sealed class AuditLogToolTests
         RequireIsolation();
         string id = RandomEntryId();
         Directory.CreateDirectory(AuditLog.EffectiveDirectory);
-        string archive = Path.Combine(AuditLog.EffectiveDirectory, "audit.until-q93-test.log");
+        string archive = Path.Combine(AuditLog.EffectiveDirectory, "audit.until-tool-test.log");
         File.WriteAllText(archive, AuditLog.FormatLine(DateTime.UtcNow, "new_draft", new (string, string?)[] { ("entryId", id) }) + "\r\n");
         try
         {

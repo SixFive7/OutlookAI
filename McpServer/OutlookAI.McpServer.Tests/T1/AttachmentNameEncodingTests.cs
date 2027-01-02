@@ -67,8 +67,8 @@ public sealed class AttachmentNameEncodingTests
     [Fact]
     public void TheNamedAttachmentHelper_RefusesWhatItMustNotRun()
     {
-        string tagged = LiveOutlookTestMailer.TaggedSubject("q99marker0000001", "attachment names");
-        const string Marker = "q99marker0000001";
+        string tagged = LiveOutlookTestMailer.TaggedSubject("testmarker000001", "attachment names");
+        const string Marker = "testmarker000001";
         NamedAttachment file = new NamedAttachment(@"C:\probe\OutlookAI 50% off.txt");
         NamedAttachment shown = new NamedAttachment(@"C:\probe\att3.txt", "OutlookAI a/b why?.txt");
         NamedAttachment embedded = new NamedAttachment(null, EmbeddedEntryId: "00000000AB");

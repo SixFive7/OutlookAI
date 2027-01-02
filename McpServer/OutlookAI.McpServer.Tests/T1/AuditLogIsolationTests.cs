@@ -96,7 +96,7 @@ public sealed class AuditLogIsolationTests
             IsSameOrUnder(AuditLog.EffectiveDirectory, AuditLog.DefaultDirectory),
             "redirected at the real directory - refusing to append anything");
 
-        string sentinel = "q86-sentinel-" + Guid.NewGuid().ToString("N");
+        string sentinel = "isolation-sentinel-" + Guid.NewGuid().ToString("N");
 
         // The call every write of the product makes.
         AuditLog.Append("isolation_sentinel", ("sentinel", sentinel));
@@ -301,7 +301,7 @@ public sealed class AuditLogIsolationTests
         {
             if (!mentions.ContainsKey(typeName))
             {
-                problems.Add(typeName + " is allowlisted (" + reason + ") but no longer names the real audit log - "
+                problems.Add(typeName + " is allowlisted (" + reason + ") but does not name the real audit log - "
                     + "remove it from MayNameTheRealLog so the list cannot hide a later mention.");
             }
 
@@ -325,8 +325,8 @@ public sealed class AuditLogIsolationTests
         Assert.True(
             mentions.TryGetValue("OutlookAI.McpServer.Tests.T1.AuditLogTests", out SortedSet<string>? pin)
                 && pin.Count == 3,
-            "the IL walk no longer sees AuditLogTests' pin of the default path - it has stopped resolving call targets "
-            + "and this ratchet is green by accident");
+            "the scan does not find where AuditLogTests names the real log, so it does not resolve call targets "
+            + "and a clean result proves nothing");
     }
 
     // ------------------------------------------------------------------ helpers

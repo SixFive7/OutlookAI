@@ -184,7 +184,7 @@ public sealed class BudgetCompositionTests
 
         Assert.True(
             MailService.MoveBatchBudgetMs < (long)MailService.MoveIdsCap * ComOperationBudgets.OperationDeadlineMs,
-            "the batch budget must be smaller than the worst case it replaces");
+            "the budget of a whole batch must be smaller than the deadlines of its items together");
 
         // With less time left than this an item is not started and is reported so. The COM host would refuse it as a bare
         // timeout.

@@ -63,7 +63,7 @@ public sealed class ComHostErrorFidelityTests
         Assert.Equal(contract.Length, audited);
         Assert.True(
             audited >= AuditedOperationCount,
-            "The audit covered " + audited + " operations; " + AuditedOperationCount + " were covered when it was written.");
+            "Only " + audited + " operations were asked; there are at least " + AuditedOperationCount + ".");
     }
 
     [Fact]

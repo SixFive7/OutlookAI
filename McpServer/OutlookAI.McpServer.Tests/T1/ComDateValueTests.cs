@@ -296,9 +296,9 @@ public sealed class ComDateValueTests
                 if (!same)
                 {
                     Assert.Fail(
-                        $"{input:o} ({input.Kind}) in {TimeZoneInfo.Local.Id}: was {before:o} ({before.Kind}), is now "
-                        + $"{now:o} ({now?.Kind}) through the machine overload and {explicitLocal:o} ({explicitLocal?.Kind}) "
-                        + "with the machine's zone passed in.");
+                        $"{input:o} ({input.Kind}) in {TimeZoneInfo.Local.Id}: .NET gives {before:o} ({before.Kind}), the product "
+                        + $"{now:o} ({now?.Kind}) by itself and {explicitLocal:o} ({explicitLocal?.Kind}) "
+                        + "with the PC's zone passed in.");
                 }
 
                 compared++;

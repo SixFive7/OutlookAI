@@ -125,7 +125,7 @@ public sealed class CensusIdentityBudgetTests
         // After the walk gives up, the tree still has to be read and every folder counted, and that gets the ordinary time.
         Assert.True(
             LiveOutlookTestMailer.CensusStaBudget - identity >= TimeSpan.FromMinutes(3),
-            "the counting half of the census keeps the budget it always had");
+            "the counting half of the census gets less than the ordinary three minutes");
     }
 
     [Fact]
