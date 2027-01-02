@@ -453,10 +453,9 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // These three are raised before the request goes out.
-                bool sent = !(ex is OutlookBusyException || ex is OutlookUnavailableException || ex is OperationCanceledException);
-                entry.Outcome = sent ? MutationOutcome.Unknown : MutationOutcome.Unchanged;
-                view.Error = sent ? DescribeContactUnknown(WhyFailed(ex)) : ex.Message;
+                (entry.Outcome, view.Error) = WasNeverSent(ex)
+                    ? (MutationOutcome.Unchanged, ex.Message)
+                    : (MutationOutcome.Unknown, DescribeContactUnknown(WhyFailed(ex)));
             }
 
             if (now != null)

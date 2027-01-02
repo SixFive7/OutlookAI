@@ -419,6 +419,15 @@ namespace OutlookAI.Core.Services
         private static bool SaysNothingChanged(Exception ex) => OutcomeOf(ex) == Com.MutationOutcome.Unchanged;
 
         /// <summary>
+        /// Whether a write failed before it was with Outlook: Outlook or its COM host was not ready (<see cref="OutlookNotReadyException"/>),
+        /// OutlookAI is being updated, the client gave up first, or the failure says so itself. Nothing was changed then.
+        /// </summary>
+        private static bool WasNeverSent(Exception ex)
+        {
+            return ex is OutlookNotReadyException || ex is OutlookUnavailableException || ex is OperationCanceledException || SaysNothingChanged(ex);
+        }
+
+        /// <summary>
         /// Whether a move that failed left the mail where it was. That is so for every code named here: each comes
         /// before <c>Move()</c>, or from a look at the mail after it (<see cref="Com.ComErrorTokens.NotMoved"/>). For
         /// anything else nobody knows.

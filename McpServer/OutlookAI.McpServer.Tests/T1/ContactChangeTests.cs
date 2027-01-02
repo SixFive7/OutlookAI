@@ -266,6 +266,23 @@ public sealed class ContactChangeTests : IDisposable
 
     // ------------------------------------------------------------------ what goes wrong
 
+    [Theory]
+    [MemberData(nameof(NotReadyFailures.Names), MemberType = typeof(NotReadyFailures))]
+    public void AWriteOutlookWasNotReadyFor_ChangedNothing_AndLeavesNothingToUndo(string why)
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        _contacts.Fails = (called, _) => called == Changing ? new(Exception: NotReadyFailures.Create(why)) : null;
+
+        ContactChangesOutcome done = Change(Entry("change", ana, ("FullName", "Ana Other")));
+
+        ContactChangeView entry = Assert.Single(done.Entries);
+        Assert.Equal("unchanged", entry.Outcome);
+        Assert.Equal(NotReadyFailures.Create(why).Message, entry.Error);
+        Assert.False(entry.Done);
+        Assert.Null(done.Run);
+        Assert.Null(done.UndoUntil);
+    }
+
     /// <summary>A merge: the first contact takes over the values of the second, which is deleted after it.</summary>
     [Theory]
     [InlineData(Copying, "CopyFailed:notes", null, false, "unchanged")]

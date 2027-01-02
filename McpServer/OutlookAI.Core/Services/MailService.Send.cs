@@ -327,17 +327,11 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Whether after this failure of the one call that sends nobody knows if the mail went. Left out is what is
-        /// decided before that call reaches Outlook: an update of OutlookAI, Outlook not ready
-        /// (<see cref="OutlookNotReadyException"/>), a refusal, a client that gave up.
+        /// decided before that call reaches Outlook (<see cref="WasNeverSent"/>), and a refusal.
         /// </summary>
         private static bool IsSendRoundTripFailure(Exception ex)
         {
-            return !(ex is OperationCanceledException
-                || ex is OutlookUnavailableException
-                || ex is OutlookNotReadyException
-                || ex is SendRefusedException
-                || SaysNothingChanged(ex)
-                || ex is ArgumentException);
+            return !(WasNeverSent(ex) || ex is SendRefusedException || ex is ArgumentException);
         }
 
         /// <summary>Where a draft in Deleted Items lies and who put it there, as far as the audit log knows.</summary>

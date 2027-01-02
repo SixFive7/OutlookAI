@@ -926,13 +926,9 @@ namespace OutlookAI.Core.Services
 
                 throw;
             }
-            catch (Exception ex) when (
-                ex is OutlookNotReadyException || ex is OutlookUnavailableException || ex is OperationCanceledException
-                || SaysNothingChanged(ex))
+            catch (Exception ex) when (WasNeverSent(ex))
             {
-                // The change never reached Outlook: it was starting, stuck, busy or closed for an update of OutlookAI,
-                // or the client gave up first. A record this call made has nothing to finish; one of an earlier call
-                // still has.
+                // A record this call made has nothing to finish; one of an earlier call still has.
                 if (!resumed)
                 {
                     _updateIntents.Settle(intentKey);
