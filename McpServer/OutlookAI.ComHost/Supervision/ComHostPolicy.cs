@@ -19,23 +19,6 @@ namespace OutlookAI.ComHost.Supervision
         Faulted = 3,
     }
 
-    /// <summary>What to do with a request that needs the COM child.</summary>
-    internal enum DispatchVerdict
-    {
-        Dispatch = 0,
-
-        StartThenDispatch = 1,
-
-        /// <summary>Too many starts in a row failed; refuse at once for a while.</summary>
-        RefuseBackoff = 2,
-    }
-
-    /// <summary>What <see cref="ComHostPolicy.DecideDispatch"/> goes by.</summary>
-    internal readonly record struct DispatchInput(
-        ComHostState State,
-        int ConsecutiveStartFailures,
-        long MillisecondsSinceLastStartFailure);
-
     /// <summary>What to do about an Outlook that did not answer several times in a row.</summary>
     internal enum BreakerVerdict
     {
@@ -47,32 +30,6 @@ namespace OutlookAI.ComHost.Supervision
 
         /// <summary>The pause is over; ask one cheap question before a request is sent.</summary>
         HalfOpen = 2,
-    }
-
-    /// <summary>What <see cref="ComHostPolicy.DecideBreaker"/> goes by.</summary>
-    internal readonly record struct BreakerInput(
-        int ConsecutiveTimeouts,
-        long MillisecondsSinceLastTimeout);
-
-    /// <summary>What Outlook's state, as Windows shows it, means for a request.</summary>
-    internal enum LivenessVerdict
-    {
-        Proceed = 0,
-
-        /// <summary>Outlook runs and does not respond; refuse at once, because a COM call would not return.</summary>
-        Hung = 1,
-
-        /// <summary>Outlook is on its way. A tool's request waits for it; outlook_health says so at once.</summary>
-        Starting = 2,
-
-        /// <summary>Outlook does not run and may be started now.</summary>
-        MayStart = 3,
-
-        /// <summary>
-        /// Outlook does not run, and it was started moments ago. A start on top of an Outlook that is still ending can
-        /// leave one that hangs.
-        /// </summary>
-        StartSuppressed = 4,
     }
 
     /// <summary>
@@ -177,21 +134,6 @@ namespace OutlookAI.ComHost.Supervision
             return wholeSeconds < callDeadlineMilliseconds ? wholeSeconds : callDeadlineMilliseconds;
         }
 
-        internal static DispatchVerdict DecideDispatch(DispatchInput input)
-        {
-            if (input.State == ComHostState.Ready)
-            {
-                return DispatchVerdict.Dispatch;
-            }
-
-            if (IsInStartBackoff(input.ConsecutiveStartFailures, input.MillisecondsSinceLastStartFailure))
-            {
-                return DispatchVerdict.RefuseBackoff;
-            }
-
-            return DispatchVerdict.StartThenDispatch;
-        }
-
         /// <summary>Whether starts are paused after several that failed.</summary>
         internal static bool IsInStartBackoff(int consecutiveStartFailures, long millisecondsSinceLastStartFailure)
         {
@@ -209,85 +151,6 @@ namespace OutlookAI.ComHost.Supervision
         /// </summary>
         internal const long AutostartCooldownMilliseconds = 20_000;
 
-        /// <summary>
-        /// After how long a start of Outlook is worth looking at again: the time it takes to settle, and the connection
-        /// after it.
-        /// </summary>
-        internal const int StartingRetryAfterSeconds = OutlookStartPolicy.StartRetryAfterSeconds;
-
-        /// <summary>After how long an Outlook that does not respond is worth asking again.</summary>
-        internal const int UnresponsiveRetryAfterSeconds = 30;
-
-        /// <summary>
-        /// What Outlook's state means for a request, from Windows' plain verdict. Asked before any COM call, because
-        /// Windows knows at once what a call would find out only at its deadline.
-        /// </summary>
-        internal static LivenessVerdict DecideLiveness(
-            OutlookLivenessState liveness,
-            long millisecondsSinceLastStartAttempt)
-        {
-            OutlookStartState state = liveness switch
-            {
-                OutlookLivenessState.Responsive => OutlookStartState.Ready,
-                OutlookLivenessState.Hung => OutlookStartState.NotResponding,
-                OutlookLivenessState.Starting => OutlookStartState.Settling,
-                _ => OutlookStartState.NotRunning,
-            };
-            return DecideLiveness(state, millisecondsSinceLastStartAttempt);
-        }
-
-        /// <summary>
-        /// The same from <see cref="OutlookStartPolicy"/>, which also knows an Outlook that has not settled since its start
-        /// and one that has been starting for too long.
-        /// </summary>
-        internal static LivenessVerdict DecideLiveness(
-            OutlookStartState state,
-            long millisecondsSinceLastStartAttempt)
-        {
-            switch (state)
-            {
-                case OutlookStartState.Ready:
-                    return LivenessVerdict.Proceed;
-
-                case OutlookStartState.NotResponding:
-                    return LivenessVerdict.Hung;
-
-                case OutlookStartState.Settling:
-                    return LivenessVerdict.Starting;
-
-                case OutlookStartState.NotRunning:
-                default:
-                    return millisecondsSinceLastStartAttempt < AutostartCooldownMilliseconds
-                        ? LivenessVerdict.StartSuppressed
-                        : LivenessVerdict.MayStart;
-            }
-        }
-
-        /// <summary>How long, in seconds, a caller is told to wait for a verdict.</summary>
-        internal static int RetryAfterSecondsFor(LivenessVerdict verdict, long millisecondsSinceLastStartAttempt)
-        {
-            switch (verdict)
-            {
-                case LivenessVerdict.Starting:
-                    return StartingRetryAfterSeconds;
-
-                case LivenessVerdict.StartSuppressed:
-                    long remaining = AutostartCooldownMilliseconds - millisecondsSinceLastStartAttempt;
-                    if (remaining < 1_000)
-                    {
-                        remaining = 1_000;
-                    }
-
-                    return (int)((remaining + 999) / 1000);
-
-                case LivenessVerdict.Hung:
-                    return UnresponsiveRetryAfterSeconds;
-
-                default:
-                    return 0;
-            }
-        }
-
         /// <summary>Timeouts in a row before requests are refused at once.</summary>
         internal const int UnresponsiveTimeoutThreshold = 2;
 
@@ -301,14 +164,14 @@ namespace OutlookAI.ComHost.Supervision
         /// <see cref="UnresponsiveCooldownMilliseconds"/>; then one cheap question is asked. Any call that succeeds ends
         /// it.
         /// </summary>
-        internal static BreakerVerdict DecideBreaker(BreakerInput input)
+        internal static BreakerVerdict DecideBreaker(int consecutiveTimeouts, long millisecondsSinceLastTimeout)
         {
-            if (input.ConsecutiveTimeouts < UnresponsiveTimeoutThreshold)
+            if (consecutiveTimeouts < UnresponsiveTimeoutThreshold)
             {
                 return BreakerVerdict.Closed;
             }
 
-            return input.MillisecondsSinceLastTimeout >= UnresponsiveCooldownMilliseconds
+            return millisecondsSinceLastTimeout >= UnresponsiveCooldownMilliseconds
                 ? BreakerVerdict.HalfOpen
                 : BreakerVerdict.Open;
         }

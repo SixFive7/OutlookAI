@@ -43,9 +43,9 @@ The bound on a call lives in the parent, and its enforcement is `Process.Kill`.
 
 ## Supervision
 
-`ComHostPolicy` holds the decisions as pure functions, so that T1 pins every branch without a real Outlook that hangs:
-`DecideLiveness` (**Asking Windows first**), `DecideBreaker` (**The breaker**), `DecideDispatch` (send, start a child,
-or refuse) and `DecideInFlight` (wait on, end the child, or stop waiting).
+The decisions are pure functions, so that T1 pins every branch without a real Outlook that hangs:
+`OutlookStartPolicy.Decide` says how Outlook stands (**Asking Windows first**), and `ComHostPolicy` holds the deadlines,
+what each request may wait for and when the breaker opens (`DecideBreaker`, **The breaker**).
 
 The deadlines go by operation class (`ComOperationClasses.ClassOf`, `ComHostPolicy.DeadlineFor`). Their values and the
 measurements behind them stand in `ComOperationBudgets`:

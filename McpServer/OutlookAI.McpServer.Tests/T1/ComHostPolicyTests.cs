@@ -13,64 +13,6 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class ComHostPolicyTests
 {
-    // ---------------------------------------------------------------- DecideDispatch
-
-    [Fact]
-    public void Dispatch_ReadyHost_IsUsedDirectly()
-    {
-        DispatchVerdict verdict = ComHostPolicy.DecideDispatch(
-            new DispatchInput(ComHostState.Ready, 0, long.MaxValue));
-
-        Assert.Equal(DispatchVerdict.Dispatch, verdict);
-    }
-
-    // The state comes as an int: ComHostState is internal, and a parameter of a public test method may not be less
-    // accessible than the method.
-    [Theory]
-    [InlineData((int)ComHostState.None)]
-    [InlineData((int)ComHostState.Starting)]
-    [InlineData((int)ComHostState.Faulted)]
-    public void Dispatch_WithoutReadyHost_StartsOne(int state)
-    {
-        DispatchVerdict verdict = ComHostPolicy.DecideDispatch(
-            new DispatchInput((ComHostState)state, 0, long.MaxValue));
-
-        Assert.Equal(DispatchVerdict.StartThenDispatch, verdict);
-    }
-
-    [Fact]
-    public void Dispatch_AfterRepeatedStartFailures_BacksOffInsteadOfThrashing()
-    {
-        DispatchVerdict verdict = ComHostPolicy.DecideDispatch(new DispatchInput(
-            ComHostState.Faulted,
-            ComHostPolicy.StartFailureBackoffThreshold,
-            MillisecondsSinceLastStartFailure: 0));
-
-        Assert.Equal(DispatchVerdict.RefuseBackoff, verdict);
-    }
-
-    [Fact]
-    public void Dispatch_OnceTheBackoffWindowHasPassed_TriesAgain()
-    {
-        DispatchVerdict verdict = ComHostPolicy.DecideDispatch(new DispatchInput(
-            ComHostState.Faulted,
-            ComHostPolicy.StartFailureBackoffThreshold,
-            ComHostPolicy.StartBackoffMilliseconds));
-
-        Assert.Equal(DispatchVerdict.StartThenDispatch, verdict);
-    }
-
-    [Fact]
-    public void Dispatch_BelowTheFailureThreshold_KeepsTrying()
-    {
-        DispatchVerdict verdict = ComHostPolicy.DecideDispatch(new DispatchInput(
-            ComHostState.Faulted,
-            ComHostPolicy.StartFailureBackoffThreshold - 1,
-            MillisecondsSinceLastStartFailure: 0));
-
-        Assert.Equal(DispatchVerdict.StartThenDispatch, verdict);
-    }
-
     [Theory]
     [InlineData(0, 0, false)]
     [InlineData(2, 0, false)]
@@ -83,12 +25,20 @@ public sealed class ComHostPolicyTests
         Assert.Equal(expected, ComHostPolicy.IsInStartBackoff(failures, sinceMs));
     }
 
+    [Fact]
+    public void AutostartCooldown_IsLongEnoughToOutlastAnExitingOutlook()
+    {
+        // Shorter, and the one before may still be ending; longer, and an Outlook the user closed takes too long to come back.
+        Assert.True(ComHostPolicy.AutostartCooldownMilliseconds >= 10_000);
+        Assert.True(ComHostPolicy.AutostartCooldownMilliseconds <= 60_000);
+    }
+
     // ------------------------------------------------------------------ DecideBreaker
 
     [Fact]
     public void Breaker_StartsClosed()
     {
-        Assert.Equal(BreakerVerdict.Closed, ComHostPolicy.DecideBreaker(new BreakerInput(0, long.MaxValue)));
+        Assert.Equal(BreakerVerdict.Closed, ComHostPolicy.DecideBreaker(0, long.MaxValue));
     }
 
     [Fact]
@@ -96,14 +46,13 @@ public sealed class ComHostPolicyTests
     {
         // One timeout can be a single slow operation, or the start of an Outlook with a large mailbox. Refusing after
         // the first would refuse work that Outlook can do.
-        Assert.Equal(BreakerVerdict.Closed, ComHostPolicy.DecideBreaker(new BreakerInput(1, 0)));
+        Assert.Equal(BreakerVerdict.Closed, ComHostPolicy.DecideBreaker(1, 0));
     }
 
     [Fact]
     public void Breaker_OpensOnRepeatedTimeouts()
     {
-        BreakerVerdict verdict = ComHostPolicy.DecideBreaker(
-            new BreakerInput(ComHostPolicy.UnresponsiveTimeoutThreshold, 0));
+        BreakerVerdict verdict = ComHostPolicy.DecideBreaker(ComHostPolicy.UnresponsiveTimeoutThreshold, 0);
 
         // Without this every call to an Outlook that hangs would wait out its own full deadline.
         Assert.Equal(BreakerVerdict.Open, verdict);
@@ -114,7 +63,7 @@ public sealed class ComHostPolicyTests
     {
         Assert.Equal(
             BreakerVerdict.Open,
-            ComHostPolicy.DecideBreaker(new BreakerInput(5, ComHostPolicy.UnresponsiveCooldownMilliseconds - 1)));
+            ComHostPolicy.DecideBreaker(5, ComHostPolicy.UnresponsiveCooldownMilliseconds - 1));
     }
 
     [Fact]
@@ -124,7 +73,7 @@ public sealed class ComHostPolicyTests
         // server.
         Assert.Equal(
             BreakerVerdict.HalfOpen,
-            ComHostPolicy.DecideBreaker(new BreakerInput(5, ComHostPolicy.UnresponsiveCooldownMilliseconds)));
+            ComHostPolicy.DecideBreaker(5, ComHostPolicy.UnresponsiveCooldownMilliseconds));
     }
 
     [Fact]
@@ -134,7 +83,7 @@ public sealed class ComHostPolicyTests
         // pause.
         Assert.Equal(
             BreakerVerdict.HalfOpen,
-            ComHostPolicy.DecideBreaker(new BreakerInput(99, ComHostPolicy.UnresponsiveCooldownMilliseconds * 100)));
+            ComHostPolicy.DecideBreaker(99, ComHostPolicy.UnresponsiveCooldownMilliseconds * 100));
     }
 
     [Fact]

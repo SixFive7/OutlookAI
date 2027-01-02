@@ -160,6 +160,19 @@ namespace OutlookAI.Core.Com
             WindowSeen = windowSeen;
         }
 
+        /// <summary>Test seam: an Outlook in this state, of which nothing more is known.</summary>
+        public static OutlookStartObservation AsIf(OutlookLivenessState state, string because)
+        {
+            return new OutlookStartObservation(
+                DateTime.UtcNow,
+                new OutlookLivenessSnapshot(state, because, null, null, IntPtr.Zero, false),
+                null,
+                AddInStartupStamp.Evaluate(null, null, null, null, null, null),
+                connectLockHeldElsewhere: false,
+                connectLockAbandoned: false,
+                connect: null);
+        }
+
         /// <summary>When the look was taken (UTC).</summary>
         public DateTime ObservedUtc { get; }
 

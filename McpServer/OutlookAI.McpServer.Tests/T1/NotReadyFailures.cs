@@ -25,7 +25,7 @@ internal static class NotReadyFailures
         nameof(OutlookBusyException) => new OutlookBusyException("TryUpdateDraft", null, 5_000),
         nameof(OutlookNotRespondingException) => new OutlookNotRespondingException("Outlook is not responding.", 30),
         nameof(ComHostStartingException) => new ComHostStartingException(10, "it was just started"),
-        nameof(ComHostUnresponsiveException) => new ComHostUnresponsiveException("its window is hung", 30),
+        nameof(ComHostUnresponsiveException) => new ComHostUnresponsiveException(2, 30),
         nameof(ComHostUnavailableException) => new ComHostUnavailableException("The Outlook COM host could not be started."),
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, "no such failure"),
     };

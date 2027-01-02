@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Com;
 using Xunit;
 
@@ -113,7 +112,6 @@ public sealed class OutlookStartPolicyTests
         OutlookStartVerdict verdict = Decide(
             OutlookLivenessState.Hung, age: age, stamped: stamped, finishedBefore: finishedBefore, lockElsewhere: true, stepMs: age);
         Assert.Equal((OutlookStartState.Settling, "not-answering-yet"), (verdict.State, verdict.ReasonCode));
-        Assert.Equal(LivenessVerdict.Starting, ComHostPolicy.DecideLiveness(verdict.State, long.MaxValue));
         Assert.Equal(OutlookStartPolicy.SettlingRetryAfterSeconds(age), verdict.RetryAfterSeconds);
     }
 
@@ -405,8 +403,7 @@ public sealed class OutlookStartPolicyTests
     public void AStartRequest_IsToldToComeBackAfterTheSettleWait()
     {
         // A caller that comes back sooner only finds the settle wait still going.
-        Assert.True(ComHostPolicy.StartingRetryAfterSeconds * 1000 > OutlookStartPolicy.MinimumAgeMilliseconds);
-        Assert.Equal(OutlookStartPolicy.StartRetryAfterSeconds, ComHostPolicy.StartingRetryAfterSeconds);
+        Assert.True(OutlookStartPolicy.StartRetryAfterSeconds * 1000 > OutlookStartPolicy.MinimumAgeMilliseconds);
     }
 
     // ------------------------------------------------------------------ every verdict explains itself
@@ -442,30 +439,6 @@ public sealed class OutlookStartPolicyTests
         }
 
         Assert.Equal(4 * 5 * 3 * 3 * 2 * 3 * 2 * 3, decided);
-    }
-
-    // ------------------------------------------------------------------ the supervisor's reading of it
-
-    [Fact]
-    public void TheSupervisor_MapsEveryStartState()
-    {
-        Assert.Equal(LivenessVerdict.Proceed, ComHostPolicy.DecideLiveness(OutlookStartState.Ready, long.MaxValue));
-        Assert.Equal(LivenessVerdict.Starting, ComHostPolicy.DecideLiveness(OutlookStartState.Settling, long.MaxValue));
-        Assert.Equal(LivenessVerdict.Hung, ComHostPolicy.DecideLiveness(OutlookStartState.NotResponding, long.MaxValue));
-        Assert.Equal(LivenessVerdict.MayStart, ComHostPolicy.DecideLiveness(OutlookStartState.NotRunning, long.MaxValue));
-        Assert.Equal(
-            LivenessVerdict.StartSuppressed,
-            ComHostPolicy.DecideLiveness(OutlookStartState.NotRunning, ComHostPolicy.AutostartCooldownMilliseconds - 1));
-    }
-
-    [Fact]
-    public void TheOldLivenessReading_StillMeansWhatItMeant()
-    {
-        // The test override and every existing caller still decide from Windows' plain verdict.
-        Assert.Equal(LivenessVerdict.Proceed, ComHostPolicy.DecideLiveness(OutlookLivenessState.Responsive, long.MaxValue));
-        Assert.Equal(LivenessVerdict.Starting, ComHostPolicy.DecideLiveness(OutlookLivenessState.Starting, long.MaxValue));
-        Assert.Equal(LivenessVerdict.Hung, ComHostPolicy.DecideLiveness(OutlookLivenessState.Hung, long.MaxValue));
-        Assert.Equal(LivenessVerdict.MayStart, ComHostPolicy.DecideLiveness(OutlookLivenessState.NotRunning, long.MaxValue));
     }
 
     // ------------------------------------------------------------------ the look itself

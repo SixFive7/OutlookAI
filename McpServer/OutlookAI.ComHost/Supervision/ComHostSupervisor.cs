@@ -107,7 +107,7 @@ namespace OutlookAI.ComHost.Supervision
         internal bool IsUnresponsive => Breaker != BreakerVerdict.Closed;
 
         private BreakerVerdict Breaker => ComHostPolicy.DecideBreaker(
-            new BreakerInput(ConsecutiveTimeouts, MillisecondsSince(Volatile.Read(ref _lastTimeoutTimestamp))));
+            ConsecutiveTimeouts, MillisecondsSince(Volatile.Read(ref _lastTimeoutTimestamp)));
 
         /// <summary>The child's process id, or null when none runs.</summary>
         internal int? ChildProcessId
@@ -162,36 +162,15 @@ namespace OutlookAI.ComHost.Supervision
         /// </summary>
         private void GateOutlookLiveness(string operation)
         {
-            long sinceStart = MillisecondsSince(Volatile.Read(ref _lastStartAttemptTimestamp));
-            LivenessVerdict verdict;
-            string reason;
-            int retryAfter;
-            OutlookStartVerdict? start = null;
-            OutlookStartObservation? observation = null;
+            // Win32 and the registry only, so nothing here can block on Outlook.
+            OutlookStartObservation observation = ForcedLiveness is OutlookLivenessState forced
+                ? OutlookStartObservation.AsIf(forced, "forced by " + LivenessOverrideVariable)
+                : _look();
+            OutlookStartVerdict start = OutlookStartPolicy.Decide(observation.ToFacts());
+            OutlookStartRecord.NoteWhatWasSeen(observation, start);
+            LogGateTransition(observation, start);
 
-            if (ForcedLiveness is OutlookLivenessState forced)
-            {
-                // Windows' plain verdict alone: the start checks below would find no Outlook on the machine that runs the
-                // tests.
-                reason = "forced by " + LivenessOverrideVariable;
-                verdict = ComHostPolicy.DecideLiveness(forced, sinceStart);
-                retryAfter = ComHostPolicy.RetryAfterSecondsFor(verdict, sinceStart);
-            }
-            else
-            {
-                // Win32 and the registry only, so nothing here can block on Outlook.
-                observation = _look();
-                start = OutlookStartPolicy.Decide(observation.ToFacts());
-                OutlookStartRecord.NoteWhatWasSeen(observation, start);
-                LogGateTransition(observation, start);
-                reason = start.Reason;
-                verdict = ComHostPolicy.DecideLiveness(start.State, sinceStart);
-                retryAfter = verdict == LivenessVerdict.Starting || verdict == LivenessVerdict.Hung
-                    ? start.RetryAfterSeconds
-                    : ComHostPolicy.RetryAfterSecondsFor(verdict, sinceStart);
-            }
-
-            bool closing = start?.ReasonCode == OutlookStartPolicy.ClosingCode;
+            bool closing = start.ReasonCode == OutlookStartPolicy.ClosingCode;
             if (closing && ChildProcessId != null && _turn.Wait(0))
             {
                 // Told to quit by another program, Outlook does not end before the last one that uses it has let go, and
@@ -199,10 +178,10 @@ namespace OutlookAI.ComHost.Supervision
                 LetGoOfOutlook(OutlookStartPolicy.ClosingCode);
             }
 
-            bool notRunning = verdict == LivenessVerdict.MayStart || verdict == LivenessVerdict.StartSuppressed;
+            bool notRunning = start.State == OutlookStartState.NotRunning;
 
             // An Outlook on its way out counts as starting: one that ends a moment later would be started again by the wait for it.
-            if ((notRunning || verdict == LivenessVerdict.Starting) && ComSessionOperations.NeverStartsOutlook(operation))
+            if ((notRunning || start.State == OutlookStartState.Settling) && ComSessionOperations.NeverStartsOutlook(operation))
             {
                 throw new OutlookUnavailableException("Outlook was closed, or is starting or closing, while a folder was read from it.");
             }
@@ -213,47 +192,42 @@ namespace OutlookAI.ComHost.Supervision
                 throw new OutlookUnavailableException(OutlookComSession.BeingUpdatedMessage);
             }
 
-            switch (verdict)
+            switch (start.State)
             {
-                case LivenessVerdict.Proceed:
+                case OutlookStartState.Ready:
                     return;
 
-                case LivenessVerdict.Hung:
-                    RecordFailure($"Outlook is not responding ({reason}); requests needing it are refused immediately.");
-                    if (start != null && observation != null)
-                    {
-                        // The report says how to end that Outlook. The user does that; OutlookAI never does.
-                        throw new OutlookNotRespondingException(
-                            OutlookHangReport.DescribeNow(start, observation), retryAfter, observation.Windows.ProcessId);
-                    }
+                case OutlookStartState.NotResponding:
+                    // The report says how to end that Outlook. The user does that; OutlookAI never does.
+                    RecordFailure($"Outlook is not responding ({start.Reason}); requests needing it are refused immediately.");
+                    throw new OutlookNotRespondingException(
+                        OutlookHangReport.DescribeNow(start, observation), start.RetryAfterSeconds, observation.Windows.ProcessId);
 
-                    throw new ComHostUnresponsiveException(reason, retryAfter);
-
-                case LivenessVerdict.Starting:
+                case OutlookStartState.Settling:
                     if (!closing)
                     {
                         _ = BeginWarmUp(startsOutlook: false);
                     }
 
-                    throw new ComHostStartingException(retryAfter, reason);
-
-                case LivenessVerdict.StartSuppressed:
-                    if (_warmUpFailure is string failure)
-                    {
-                        // So that an Outlook that cannot be started is not "being started" for as long as anybody asks.
-                        throw new OutlookUnavailableException("OutlookAI tried to start Outlook a moment ago and could not: " + failure);
-                    }
-
-                    throw new ComHostStartingException(retryAfter, "a start was attempted moments ago");
-
-                case LivenessVerdict.MayStart:
-                default:
-                    Volatile.Write(ref _lastStartAttemptTimestamp, Stopwatch.GetTimestamp());
-                    OutlookStartLog.Write("gate.start", OutlookStartLog.Field("reason", "not-running"));
-                    _ = BeginWarmUp(startsOutlook: true);
-                    throw new ComHostStartingException(
-                        ComHostPolicy.StartingRetryAfterSeconds, "Outlook was not running and is being started");
+                    throw new ComHostStartingException(start.RetryAfterSeconds, start.Reason);
             }
+
+            long untilTheNextStart = ComHostPolicy.AutostartCooldownMilliseconds - MillisecondsSince(Volatile.Read(ref _lastStartAttemptTimestamp));
+            if (untilTheNextStart > 0)
+            {
+                if (_warmUpFailure is string failure)
+                {
+                    // So that an Outlook that cannot be started is not "being started" for as long as anybody asks.
+                    throw new OutlookUnavailableException("OutlookAI tried to start Outlook a moment ago and could not: " + failure);
+                }
+
+                throw new ComHostStartingException((int)((untilTheNextStart + 999) / 1000), "a start was attempted moments ago");
+            }
+
+            Volatile.Write(ref _lastStartAttemptTimestamp, Stopwatch.GetTimestamp());
+            OutlookStartLog.Write("gate.start", OutlookStartLog.Field("reason", "not-running"));
+            _ = BeginWarmUp(startsOutlook: true);
+            throw new ComHostStartingException(OutlookStartPolicy.StartRetryAfterSeconds, "Outlook was not running and is being started");
         }
 
         /// <summary>Writes the gate's verdict to the start log when it changes, and not at every request.</summary>
@@ -587,7 +561,7 @@ namespace OutlookAI.ComHost.Supervision
 
         private ComHostUnresponsiveException DoesNotAnswer()
         {
-            return new ComHostUnresponsiveException(ConsecutiveTimeouts, ComHostPolicy.UnresponsiveRetryAfterSeconds);
+            return new ComHostUnresponsiveException(ConsecutiveTimeouts, OutlookStartPolicy.NotRespondingRetryAfterSeconds);
         }
 
         private void ReleaseTurn()
@@ -702,24 +676,17 @@ namespace OutlookAI.ComHost.Supervision
 
         private async Task EnsureStartedAsync(long handshakeBudgetMilliseconds)
         {
-            DispatchVerdict verdict = ComHostPolicy.DecideDispatch(new DispatchInput(
-                _state,
-                Volatile.Read(ref _consecutiveStartFailures),
-                MillisecondsSince(Volatile.Read(ref _lastStartFailureTimestamp))));
-
-            switch (verdict)
+            if (_state == ComHostState.Ready)
             {
-                case DispatchVerdict.Dispatch:
-                    return;
+                return;
+            }
 
-                case DispatchVerdict.RefuseBackoff:
-                    throw new ComHostUnavailableException(
-                        $"The helper process that drives Outlook failed to start {Volatile.Read(ref _consecutiveStartFailures)} times in a row; "
-                        + "further attempts are paused briefly. Check outlook_health.");
-
-                case DispatchVerdict.StartThenDispatch:
-                default:
-                    break;
+            int failures = Volatile.Read(ref _consecutiveStartFailures);
+            if (ComHostPolicy.IsInStartBackoff(failures, MillisecondsSince(Volatile.Read(ref _lastStartFailureTimestamp))))
+            {
+                throw new ComHostUnavailableException(
+                    $"The helper process that drives Outlook failed to start {failures} times in a row; "
+                    + "further attempts are paused briefly. Check outlook_health.");
             }
 
             // Only the request that holds the turn comes here, so nobody else is starting a child.

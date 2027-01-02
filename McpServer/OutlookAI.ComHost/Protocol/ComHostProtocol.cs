@@ -64,7 +64,7 @@ namespace OutlookAI.ComHost.Protocol
             where TMessage : class
         {
             byte[] header = new byte[4];
-            if (!await ReadExactlyAsync(stream, header, cancellationToken).ConfigureAwait(false))
+            if (!await FillAsync(stream, header, cancellationToken).ConfigureAwait(false))
             {
                 return null;
             }
@@ -82,7 +82,7 @@ namespace OutlookAI.ComHost.Protocol
             }
 
             byte[] payload = new byte[length];
-            if (!await ReadExactlyAsync(stream, payload, cancellationToken).ConfigureAwait(false))
+            if (!await FillAsync(stream, payload, cancellationToken).ConfigureAwait(false))
             {
                 return null;
             }
@@ -95,24 +95,14 @@ namespace OutlookAI.ComHost.Protocol
                 ?? throw new ComHostProtocolException("Frame deserialized to null.");
         }
 
-        private static async Task<bool> ReadExactlyAsync(Stream stream, byte[] buffer, CancellationToken cancellationToken)
+        /// <summary>
+        /// False at the end of the stream. In the middle of a frame that means that the other side died while it sent.
+        /// </summary>
+        private static async Task<bool> FillAsync(Stream stream, byte[] buffer, CancellationToken cancellationToken)
         {
-            int offset = 0;
-            while (offset < buffer.Length)
-            {
-                int read = await stream
-                    .ReadAsync(buffer.AsMemory(offset, buffer.Length - offset), cancellationToken)
-                    .ConfigureAwait(false);
-                if (read == 0)
-                {
-                    // The end of the stream. In the middle of a frame it means that the other side died while it sent.
-                    return false;
-                }
-
-                offset += read;
-            }
-
-            return true;
+            return await stream
+                .ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken)
+                .ConfigureAwait(false) == buffer.Length;
         }
 
         internal static string NewPipeName()

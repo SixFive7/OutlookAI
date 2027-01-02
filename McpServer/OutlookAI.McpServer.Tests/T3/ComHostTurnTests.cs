@@ -98,6 +98,10 @@ public sealed class ComHostTurnTests
         {
             await Task.Delay(100);
             told = await Record.ExceptionAsync(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample));
+            if (told is ComHostStartingException starting)
+            {
+                Assert.InRange(starting.RetryAfterSeconds, 1, ComHostPolicy.AutostartCooldownMilliseconds / 1000);
+            }
         }
         while (told is ComHostStartingException && waited.Elapsed < TimeSpan.FromSeconds(15));
 

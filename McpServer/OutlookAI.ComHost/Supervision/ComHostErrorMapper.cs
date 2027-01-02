@@ -129,7 +129,6 @@ namespace OutlookAI.ComHost.Supervision
     /// <summary>Raised at once, without asking Outlook, while it is known not to respond.</summary>
     public sealed class ComHostUnresponsiveException : OutlookNotReadyException, IOutlookAway
     {
-        /// <summary>For an Outlook that did not answer several calls in a row.</summary>
         public ComHostUnresponsiveException(int consecutiveTimeouts, int retryAfterSeconds)
             : base($"Outlook did not answer {consecutiveTimeouts} call(s) in a row, so a call that needs it is refused at "
                  + "once instead of waiting. That ends by itself as soon as Outlook answers again.")
@@ -138,15 +137,7 @@ namespace OutlookAI.ComHost.Supervision
             RetryAfterSeconds = retryAfterSeconds;
         }
 
-        /// <summary>For an Outlook whose windows Windows itself reports as hung.</summary>
-        public ComHostUnresponsiveException(string observation, int retryAfterSeconds)
-            : base($"Outlook is running but not responding ({observation}; Windows says so), so a call that needs it is "
-                 + "refused at once instead of waiting. That ends by itself as soon as Outlook answers again.")
-        {
-            RetryAfterSeconds = retryAfterSeconds;
-        }
-
-        /// <summary>How many calls in a row had no answer; 0 when Windows said so.</summary>
+        /// <summary>How many calls in a row had no answer.</summary>
         public int ConsecutiveTimeouts { get; }
 
         /// <inheritdoc />
