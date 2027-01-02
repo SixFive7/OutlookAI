@@ -227,18 +227,8 @@ namespace OutlookAI.Core.AddIn
 
                 if (!TryFindTopLevelValueSpan(raw, ServersProperty, out serversStart, out serversEnd))
                 {
-                    // No mcpServers yet: the whole property goes in, with the file's own indentation.
-                    int brace = raw.IndexOf('{');
-                    if (brace < 0)
-                    {
-                        error = "the file is not a JSON object";
-                        return false;
-                    }
-                    string lead = LeadingLayoutAfter(raw, brace);
-                    string separator = HasAnyContentAfterBrace(raw, brace) ? "," : "";
-                    candidate = raw.Substring(0, brace + 1)
-                              + lead + "\"" + ServersProperty + "\": { \"" + ServerName + "\": " + entry + " }" + separator
-                              + raw.Substring(brace + 1);
+                    // No mcpServers yet: the whole property goes in.
+                    candidate = WithFirstMember(raw, raw.IndexOf('{'), "\"" + ServersProperty + "\": { \"" + ServerName + "\": " + entry + " }");
                 }
                 else if (raw[serversStart] != '{')
                 {
@@ -262,11 +252,7 @@ namespace OutlookAI.Core.AddIn
                     }
                     else
                     {
-                        string lead = LeadingLayoutAfter(raw, serversStart);
-                        string separator = IsEmptyObject(raw, serversStart) ? "" : ",";
-                        candidate = raw.Substring(0, serversStart + 1)
-                                  + lead + "\"" + ServerName + "\": " + entry + separator
-                                  + raw.Substring(serversStart + 1);
+                        candidate = WithFirstMember(raw, serversStart, "\"" + ServerName + "\": " + entry);
                     }
                 }
             }
@@ -505,11 +491,11 @@ namespace OutlookAI.Core.AddIn
             return true;
         }
 
-        /// <summary>Whether the object at <paramref name="objectStart"/> has no members.</summary>
-        public static bool IsEmptyObject(string json, int objectStart)
+        /// <summary>Puts a member first in the object that opens at <paramref name="brace"/>, with the file's own indentation.</summary>
+        private static string WithFirstMember(string json, int brace, string member)
         {
-            int i = SkipWhitespace(json, objectStart + 1);
-            return i < json.Length && json[i] == '}';
+            bool isEmpty = json[SkipWhitespace(json, brace + 1)] == '}';
+            return json.Substring(0, brace + 1) + LeadingLayoutAfter(json, brace) + member + (isEmpty ? "" : ",") + json.Substring(brace + 1);
         }
 
         /// <summary>
@@ -524,19 +510,6 @@ namespace OutlookAI.Core.AddIn
                 i++;
             string run = json.Substring(start, i - start);
             return run.IndexOf('\n') >= 0 ? run : "";
-        }
-
-        /// <summary>Whether anything but the closing brace comes after <paramref name="brace"/>.</summary>
-        public static bool HasAnyContentAfterBrace(string raw, int brace)
-        {
-            for (int i = brace + 1; i < raw.Length; i++)
-            {
-                char c = raw[i];
-                if (char.IsWhiteSpace(c))
-                    continue;
-                return c != '}';
-            }
-            return false;
         }
 
         private static int SkipWhitespace(string json, int i)
