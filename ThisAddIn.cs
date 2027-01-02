@@ -56,6 +56,19 @@ namespace OutlookAI
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("ReleaseCom: " + ex.Message); }
         }
 
+        /// <summary>
+        /// Another reference to the same COM object, as Office hands one out: whoever takes it lets go of it, whatever becomes of
+        /// the first one.
+        /// </summary>
+        internal static object AnotherReference(object obj)
+        {
+            if (obj == null)
+                return null;
+            IntPtr unknown = Marshal.GetIUnknownForObject(obj);
+            try { return Marshal.GetObjectForIUnknown(unknown); }
+            finally { Marshal.Release(unknown); }
+        }
+
         /// <summary>The name of the profile this Outlook runs with; null when it does not say. On Outlook's UI thread.</summary>
         internal static string RunningProfile()
         {
@@ -312,27 +325,15 @@ namespace OutlookAI
             }
         }
 
-        /// <summary>The add-in's own reference to a main window, or null while it does not listen to it.</summary>
-        private HookedExplorer FindHooked(Outlook.Explorer explorer)
-        {
-            foreach (var hooked in _hookedExplorers)
-            {
-                if (ComObjects.SameObject(hooked.Explorer, explorer))
-                    return hooked;
-            }
-            return null;
-        }
-
         private bool HookExplorer(Outlook.Explorer explorer)
         {
             try
             {
-                if (FindHooked(explorer) != null)
+                if (_hookedExplorers.Exists(hookedBefore => ComObjects.SameObject(hookedBefore.Explorer, explorer)))
                     return false;
                 var hooked = new HookedExplorer(explorer, this);
                 var events = (Outlook.ExplorerEvents_10_Event)explorer;
 
-                // Unlike a mail window's pane, the one here does not own the reference to its window, so that is released here.
                 Outlook.ExplorerEvents_10_CloseEventHandler closeHandler = null;
                 closeHandler = () =>
                 {
@@ -340,13 +341,13 @@ namespace OutlookAI
                     {
                         hooked.StopListening();
                         events.Close -= closeHandler;
-                        RemovePaneForWindow(explorer);
-                        bool wasTracked = UnhookExplorer(explorer);
-                        // Only when it was still listed: otherwise the shutdown has released it.
-                        if (wasTracked)
-                            ReleaseCom(explorer);
                     }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Explorer close cleanup: " + ex.Message); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Main window closing: " + ex.Message); }
+
+                    RemovePaneForWindow(explorer);
+                    // Only when it was still listed: otherwise the shutdown has released it.
+                    if (_hookedExplorers.Remove(hooked))
+                        ReleaseCom(explorer);
                 };
                 events.Close += closeHandler;
 
@@ -358,20 +359,6 @@ namespace OutlookAI
                 System.Diagnostics.Debug.WriteLine("HookExplorer failed: " + ex.Message);
                 return false;
             }
-        }
-
-        private bool UnhookExplorer(Outlook.Explorer explorer)
-        {
-            bool removed = false;
-            for (int i = _hookedExplorers.Count - 1; i >= 0; i--)
-            {
-                if (ComObjects.SameObject(_hookedExplorers[i].Explorer, explorer))
-                {
-                    _hookedExplorers.RemoveAt(i);
-                    removed = true;
-                }
-            }
-            return removed;
         }
 
         private void Explorers_NewExplorer(Outlook.Explorer explorer)
@@ -387,7 +374,7 @@ namespace OutlookAI
             {
                 var events = (Outlook.InspectorEvents_10_Event)inspector;
                 var watch = new System.Windows.Forms.Timer { Interval = PaneForNewWindow.LookEveryMs };
-                var opened = new PaneForNewWindow(() => IsOnTheScreen(inspector), () => ShowTaskPaneForInspector(inspector) != null);
+                var opened = new PaneForNewWindow(() => IsOnTheScreen(inspector), () => ShowTaskPaneForInspector(inspector));
 
                 Outlook.InspectorEvents_10_ActivateEventHandler activateHandler = null;
                 Outlook.InspectorEvents_10_CloseEventHandler closeHandler = null;
@@ -404,13 +391,16 @@ namespace OutlookAI
                 };
                 closeHandler = () =>
                 {
-                    opened.Closed();
-                    StopWhenDone();
-                    events.Close -= closeHandler;
+                    try
+                    {
+                        opened.Closed();
+                        StopWhenDone();
+                        events.Close -= closeHandler;
+                    }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Mail window closing: " + ex.Message); }
 
-                    // The pane owns the reference to its window and releases it when it goes. Without a pane it is released here.
-                    if (!RemovePaneForWindow(inspector))
-                        ReleaseCom(inspector);
+                    RemovePaneForWindow(inspector);
+                    ReleaseCom(inspector);
                 };
 
                 events.Activate += activateHandler;
@@ -421,14 +411,14 @@ namespace OutlookAI
                 {
                     if (!opened.IsDone)
                         return;
-                    events.Activate -= activateHandler;
                     watch.Dispose();
+                    events.Activate -= activateHandler;
                 }
             }
             catch
             {
-                if (ShowTaskPaneForInspector(inspector) != true)
-                    ReleaseCom(inspector);
+                ShowTaskPaneForInspector(inspector);
+                ReleaseCom(inspector);
             }
         }
 
@@ -438,47 +428,58 @@ namespace OutlookAI
             return window != IntPtr.Zero && NativeWindows.IsWindowVisible(window);
         }
 
-        /// <summary>Gives the window its pane. True when it has one, false when its mail needs none, null when that failed.</summary>
-        private bool? ShowTaskPaneForInspector(Outlook.Inspector inspector)
+        /// <summary>Gives the window its pane, when its mail is one that is being written. False when that failed.</summary>
+        private bool ShowTaskPaneForInspector(Outlook.Inspector inspector)
         {
-            Outlook.MailItem mailItem = null;
+            object item = null;
             try
             {
                 // The ribbon's button works before the add-in listens to the window. A pane it opened stays as it was left.
                 if (FindPaneForWindow(inspector) != null)
                     return true;
 
-                object rawItem = inspector.CurrentItem;
-                mailItem = rawItem as Outlook.MailItem;
-                if (mailItem == null)
+                item = inspector.CurrentItem;
+                if (item is Outlook.MailItem mail && !mail.Sent)
                 {
-                    ReleaseCom(rawItem);
-                    return false;
+                    AITaskPane pane = MakePane(item, inspector: inspector);
+                    if (_requestLeft.OpenedInAWindow(pane, _clock.Elapsed))
+                        pane.SayTheRequestLeft();
                 }
-                if (mailItem.Sent)
-                    return false;
-
-                var taskPaneControl = new AITaskPane(mailItem, inspector: inspector);
-                var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", inspector);
-                customTaskPane.Width = taskPaneControl.PreferredHostWidth;
-                customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
-                customTaskPane.Visible = true;
-                if (_requestLeft.OpenedInAWindow(taskPaneControl, _clock.Elapsed))
-                    taskPaneControl.SayTheRequestLeft();
                 return true;
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("ShowTaskPaneForInspector error: " + ex.Message);
-                return null;
+                return false;
             }
             finally
             {
-                ReleaseCom(mailItem);
+                ReleaseCom(item);
             }
         }
 
-        private bool RemovePaneForWindow(object window)
+        /// <summary>Makes the pane of a window and shows it: of a mail's own window, or of a main window with a reply in it.</summary>
+        private AITaskPane MakePane(object mail, Outlook.Inspector inspector = null, Outlook.Explorer explorer = null)
+        {
+            var control = new AITaskPane(mail, inspector, explorer);
+            CustomTaskPane pane;
+            try
+            {
+                pane = CustomTaskPanes.Add(control, "AI Assistant", (object)inspector ?? explorer);
+            }
+            catch
+            {
+                // It listens to the theme, the prompts and the updater, which would keep it until Outlook closes.
+                control.Dispose();
+                throw;
+            }
+            pane.Width = control.PreferredHostWidth;
+            pane.VisibleChanged += TaskPane_VisibleChanged;
+            pane.Visible = true;
+            return control;
+        }
+
+        private void RemovePaneForWindow(object window)
         {
             try
             {
@@ -487,17 +488,16 @@ namespace OutlookAI
                 {
                     pane.VisibleChanged -= TaskPane_VisibleChanged;
                     this.CustomTaskPanes.Remove(pane);
-                    return true;
                 }
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("RemovePaneForWindow: " + ex.Message);
             }
-            return false;
         }
 
         /// <param name="explorer">The window the reply opened in; the add-in's own reference, which it keeps.</param>
+        /// <param name="item">The reply, which is let go of here: the pane asks its window for it again.</param>
         private void Explorer_InlineResponse(Outlook.Explorer explorer, object item)
         {
             try
@@ -519,15 +519,15 @@ namespace OutlookAI
                     return;
                 }
 
-                var taskPaneControl = new AITaskPane(item, explorer: explorer);
-                var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", explorer);
-                customTaskPane.Width = taskPaneControl.PreferredHostWidth;
-                customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
-                customTaskPane.Visible = true;
+                MakePane(item, explorer: explorer);
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("InlineResponse error: " + ex.Message);
+            }
+            finally
+            {
+                ReleaseCom(item);
             }
         }
 
@@ -557,76 +557,36 @@ namespace OutlookAI
                 (_requestLeft.Ended(pane, _clock.Elapsed) as AITaskPane)?.SayTheRequestLeft();
         }
 
-        /// <param name="context">The window, a reference of its own: the pane of a mail window keeps it, and with a pane there already it is let go of here.</param>
+        /// <param name="context">The window, a reference that is let go of here.</param>
         public void ToggleTaskPane(object context)
         {
+            object reply = null;
             try
             {
                 var existingPane = FindPaneForWindow(context);
                 if (existingPane != null)
                 {
                     existingPane.Visible = !existingPane.Visible;
-                    ReleaseCom(context);
-                    return;
                 }
-
-                var asInspector = context as Outlook.Inspector;
-                var asExplorer = context as Outlook.Explorer;
-
-                if (asInspector != null)
+                else if (context is Outlook.Inspector inspector)
                 {
-                    Outlook.MailItem mailItem = null;
-                    try
-                    {
-                        object rawItem = asInspector.CurrentItem;
-                        mailItem = rawItem as Outlook.MailItem;
-                        if (mailItem == null)
-                        {
-                            ReleaseCom(rawItem);
-                        }
-                        else if (!mailItem.Sent)
-                        {
-                            var taskPaneControl = new AITaskPane(mailItem, inspector: asInspector);
-                            var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", asInspector);
-                            customTaskPane.Width = taskPaneControl.PreferredHostWidth;
-                            customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
-                            customTaskPane.Visible = true;
-                        }
-                    }
-                    finally
-                    {
-                        ReleaseCom(mailItem);
-                    }
+                    ShowTaskPaneForInspector(inspector);
                 }
-                else if (asExplorer != null)
+                else if (context is Outlook.Explorer explorer)
                 {
-                    Outlook.MailItem inlineItem = null;
-                    try
-                    {
-                        object rawInline = asExplorer.ActiveInlineResponse;
-                        inlineItem = rawInline as Outlook.MailItem;
-                        if (inlineItem == null)
-                        {
-                            ReleaseCom(rawInline);
-                        }
-                        else
-                        {
-                            var taskPaneControl = new AITaskPane(inlineItem, explorer: FindHooked(asExplorer)?.Explorer ?? asExplorer);
-                            var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", asExplorer);
-                            customTaskPane.Width = taskPaneControl.PreferredHostWidth;
-                            customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
-                            customTaskPane.Visible = true;
-                        }
-                    }
-                    finally
-                    {
-                        ReleaseCom(inlineItem);
-                    }
+                    reply = explorer.ActiveInlineResponse;
+                    if (reply is Outlook.MailItem)
+                        MakePane(reply, explorer: explorer);
                 }
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("ToggleTaskPane error: " + ex.Message);
+            }
+            finally
+            {
+                ReleaseCom(reply);
+                ReleaseCom(context);
             }
         }
 

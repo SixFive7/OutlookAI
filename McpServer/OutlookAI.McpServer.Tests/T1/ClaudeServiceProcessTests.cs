@@ -226,9 +226,9 @@ public sealed class ClaudeServiceProcessTests
 
         // Listening to a window is what takes its pane away when it closes, and one window is never listened to twice.
         string mail = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private void Inspectors_NewInspector(", "        ", "ThisAddIn"));
-        Assert.Contains("RemovePaneForWindow(inspector)", mail, StringComparison.Ordinal);
+        Assert.Contains("RemovePaneForWindow(inspector);", mail, StringComparison.Ordinal);
         string main = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private bool HookExplorer(", "        ", "ThisAddIn"));
-        Assert.Matches(@"if \(FindHooked\(explorer\) != null\)\s*return false;", main);
+        Assert.Matches(@"if \(_hookedExplorers\.Exists\(hookedBefore => ComObjects\.SameObject\(hookedBefore\.Explorer, explorer\)\)\)\s*return false;", main);
         Assert.Contains("RemovePaneForWindow(explorer);", main, StringComparison.Ordinal);
     }
 

@@ -67,10 +67,55 @@ public sealed class RibbonCallbackBindingTests
             "ThisAddIn.ReleaseCom(control);",
             Callback("Ribbon", "public void OnAIAssistantToggle(Office.IRibbonControl control, bool pressed)"),
             StringComparison.Ordinal);
-        Assert.Matches(@"existingPane\.Visible = !existingPane\.Visible;\s*ReleaseCom\(context\);\s*return;", Callback("ThisAddIn", "public void ToggleTaskPane(object context)"));
+        Assert.Matches(@"finally\s*\{\s*ReleaseCom\(reply\);\s*ReleaseCom\(context\);\s*\}", Callback("ThisAddIn", "public void ToggleTaskPane(object context)"));
     }
 
-    /// <summary>One callback's code in one of the add-in's types, without its comments.</summary>
+    /// <summary>
+    /// The pane, the add-in's handlers and the ribbon's callback each have a reference of their own to a window and each let go
+    /// of it, whoever made the pane and whatever fails on the way. So nobody has to know who else holds one.
+    /// </summary>
+    [Fact]
+    public void WhoeverHoldsAWindow_LetsGoOfIt_AndOnePlaceMakesThePane()
+    {
+        string pane = SourceText.CodeOnly(SourceText.OfType("TaskPane/AITaskPane"));
+        Assert.Contains("_owningInspector = (Outlook.Inspector)ThisAddIn.AnotherReference(inspector);", pane, StringComparison.Ordinal);
+        Assert.Contains("_owningExplorer = (Outlook.Explorer)ThisAddIn.AnotherReference(explorer);", pane, StringComparison.Ordinal);
+        Assert.Matches(
+            @"object window = \(object\)_owningInspector \?\? _owningExplorer;\s*_owningInspector = null;\s*_owningExplorer = null;\s*ThisAddIn\.ReleaseCom\(window\);",
+            Callback("TaskPane/AITaskPane", "partial void DisposeCustomResources()"));
+
+        // A window that cannot be listened to any more as it closes still loses its pane and its reference.
+        Assert.Matches(
+            @"events\.Close -= closeHandler;\s*\}\s*catch \(Exception ex\) \{[^}]*\}\s*RemovePaneForWindow\(inspector\);\s*ReleaseCom\(inspector\);\s*\};",
+            Callback("ThisAddIn", "private void Inspectors_NewInspector("));
+        Assert.Matches(
+            @"events\.Close -= closeHandler;\s*\}\s*catch \(Exception ex\) \{[^}]*\}\s*RemovePaneForWindow\(explorer\);\s*if \(_hookedExplorers\.Remove\(hooked\)\)\s*ReleaseCom\(explorer\);\s*\};",
+            Callback("ThisAddIn", "private bool HookExplorer("));
+        Assert.Matches(@"finally\s*\{\s*ReleaseCom\(item\);\s*\}", Callback("ThisAddIn", "private void Explorer_InlineResponse("));
+        Assert.Matches(@"finally\s*\{\s*ReleaseCom\(item\);\s*\}", Callback("ThisAddIn", "private bool ShowTaskPaneForInspector("));
+
+        // A pane that Outlook does not take goes at once: it listens to events that would keep it until Outlook closes.
+        Assert.Single(Regex.Matches(SourceText.CodeOnly(SourceText.OfType("ThisAddIn")), @"new AITaskPane\("));
+        Assert.Matches(
+            @"pane = CustomTaskPanes\.Add\([^;]*;\s*\}\s*catch\s*\{\s*control\.Dispose\(\);\s*throw;\s*\}",
+            Callback("ThisAddIn", "private AITaskPane MakePane("));
+    }
+
+    /// <summary>
+    /// A program that calls the add-in while it starts or closes is told that nothing was done. On the thread of the call, a
+    /// settings window would show and never answer.
+    /// </summary>
+    [Fact]
+    public void TheAutomationObject_WorksOnOutlooksOwnThreadAlone()
+    {
+        string body = Callback("AddInAutomation", "private static void OnUiThread(Action action)");
+
+        Assert.Matches(@"if \(ui == null \|\| ui\.IsDisposed\)\s*throw new InvalidOperationException\(""OutlookAI is starting or closing\.""\);", body);
+        Assert.Matches(@"if \(ui\.InvokeRequired\)\s*ui\.Invoke\(action\);\s*else\s*action\(\);", body);
+        Assert.Single(Regex.Matches(body, @"(?<!\.)\baction\(\)"));
+    }
+
+    /// <summary>One member's code in one of the add-in's types, without its comments.</summary>
     private static string Callback(string type, string declarationStart) => SourceText.CodeOnly(SourceText.MemberBody(
         SourceText.Lines(SourceText.OfType(type)), declarationStart, "        ", type));
 

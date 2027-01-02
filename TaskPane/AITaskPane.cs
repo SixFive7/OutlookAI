@@ -34,8 +34,9 @@ namespace OutlookAI.TaskPane
 
         /// <summary>
         /// The window the pane stands in: a mail's own, or the main window whose reading pane holds the reply. The mail is
-        /// always read from it, never from the active window, which can be another one with a mail of its own. The pane
-        /// lets go of an Inspector; an Explorer is the add-in's to release.
+        /// always read from it, never from the active window, which can be another one with a mail of its own. A reference
+        /// of the pane's own, which it lets go of when it goes: Outlook keeps a closed window behind, hidden, while
+        /// anybody holds one.
         /// </summary>
         private Outlook.Inspector _owningInspector;
         private Outlook.Explorer _owningExplorer;
@@ -81,8 +82,8 @@ namespace OutlookAI.TaskPane
         /// <param name="explorer">The window whose reading pane the reply is in; null for a mail in its own.</param>
         public AITaskPane(object mail, Outlook.Inspector inspector = null, Outlook.Explorer explorer = null)
         {
-            _owningInspector = inspector;
-            _owningExplorer = explorer;
+            _owningInspector = (Outlook.Inspector)ThisAddIn.AnotherReference(inspector);
+            _owningExplorer = (Outlook.Explorer)ThisAddIn.AnotherReference(explorer);
             _title = new DraftTitleMemory(TitleOf(mail));
             InitializeComponent();
             // In this order: the quick buttons ask _toolTip for their tip as they are made, and ApplyTheme has to see them.
@@ -618,10 +619,10 @@ namespace OutlookAI.TaskPane
             // Shared by the quick buttons, so none of them disposes it.
             _quickButtonFont?.Dispose();
             _quickButtonFont = null;
-            var inspector = _owningInspector;
+            object window = (object)_owningInspector ?? _owningExplorer;
             _owningInspector = null;
             _owningExplorer = null;
-            ThisAddIn.ReleaseCom(inspector);
+            ThisAddIn.ReleaseCom(window);
         }
     }
 }
