@@ -431,7 +431,7 @@ public sealed class PromptStoreTests
         Assert.False(result.Succeeded);
         Assert.Contains("more than one button named", result.Message);
         Assert.Equal(0, registry.TotalWrites);
-        Assert.Equal(0, registry.Deletes);
+        Assert.Empty(registry.Deletes);
     }
 
     [Theory]
@@ -688,19 +688,6 @@ public sealed class PromptStoreTests
         {
             Assert.NotNull(PromptStore.GetSection(section));
         }
-    }
-
-    [Fact]
-    public void TheHkcuBackingStore_ReportsAbsentRatherThanThrowing()
-    {
-        var registry = new HkcuPromptRegistry();
-
-        Assert.False(registry.TryReadString(Root, "NoSuchValueName_" + Guid.NewGuid().ToString("N"), out string text));
-        Assert.Equal(string.Empty, text);
-        Assert.False(registry.TryReadDword(Root, "NoSuchValueName_" + Guid.NewGuid().ToString("N"), out int number));
-        Assert.Equal(0, number);
-        Assert.NotNull(registry.ListValueNames("NoSuchSubKey_" + Guid.NewGuid().ToString("N")));
-        Assert.Empty(registry.ListValueNames("NoSuchSubKey_" + Guid.NewGuid().ToString("N")));
     }
 
     [Fact]

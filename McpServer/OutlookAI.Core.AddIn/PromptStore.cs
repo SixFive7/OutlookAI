@@ -4,46 +4,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>
-    /// The registry operations <see cref="PromptStore"/> needs, apart, so that its rules can be tested without a
-    /// registry. A subkey is the empty string for the root Prompts key, or
-    /// <see cref="PromptStore.ButtonPromptsSubKey"/> or <see cref="PromptStore.SectionsSubKey"/>.
-    /// <para>
-    /// A read does not throw: what is missing, unreadable or of another type reads as false or as an empty list.
-    /// Settings are read while the pane is built, and an exception there costs the person the pane. A write may throw;
-    /// the store tells its caller, so that nobody is told "saved" of a write that failed.
-    /// </para>
-    /// </summary>
-    public interface IPromptRegistry
-    {
-        /// <summary>
-        /// Reads a string value. False when it is absent or no string, which keeps absent (the six shipped buttons)
-        /// apart from empty (the person removed them all).
-        /// </summary>
-        bool TryReadString(string subKey, string valueName, out string value);
-
-        bool TryReadDword(string subKey, string valueName, out int value);
-
-        /// <summary>Creates the key if needed and writes a string value.</summary>
-        void WriteString(string subKey, string valueName, string value);
-
-        /// <summary>Creates the key if needed and writes a DWORD value.</summary>
-        void WriteDword(string subKey, string valueName, int value);
-
-        /// <summary>Deletes a value. A value that is already absent is not an error.</summary>
-        void DeleteValue(string subKey, string valueName);
-
-        /// <summary>
-        /// The names of the values under <paramref name="subKey"/>; an empty list when there is no such key. A new
-        /// list, so that the caller may delete while it goes through it.
-        /// </summary>
-        IList<string> ListValueNames(string subKey);
-    }
-
     /// <summary>
     /// What became of a save: done, or messages for the person. It is returned and not thrown, because a button name
     /// that cannot be is an ordinary thing to type. A write that the registry refused is a message as well.
@@ -113,16 +76,23 @@ namespace OutlookAI.Core.AddIn
     /// that no button in the list has. Names are compared without case, as the registry does, and two that are equal
     /// then are refused.
     /// </para>
+    /// <para>
+    /// What does not read counts as not there: the pane is built with these, and an error there costs the person the pane.
+    /// What does not write is told, so that nobody hears "saved" of it.
+    /// </para>
     /// </summary>
     public sealed class PromptStoreCore
     {
-        private readonly IPromptRegistry _registry;
+        private const string PromptsKeyPath = PromptStore.KeyPath + "\\" + PromptStore.ButtonPromptsSubKey;
+        private const string SectionsKeyPath = PromptStore.KeyPath + "\\" + PromptStore.SectionsSubKey;
+
+        private readonly IWindowsRegistry _registry;
         private readonly object _gate = new object();
 
         /// <summary>Raised after a write that succeeded.</summary>
         public event EventHandler Changed = delegate { };
 
-        public PromptStoreCore(IPromptRegistry registry)
+        public PromptStoreCore(IWindowsRegistry registry)
         {
             if (registry == null)
                 throw new ArgumentNullException(nameof(registry));
@@ -140,10 +110,8 @@ namespace OutlookAI.Core.AddIn
         {
             try
             {
-                string order;
-                IList<string> names = _registry.TryReadString(string.Empty, PromptStore.ButtonsValueName, out order)
-                    ? SplitNames(order)
-                    : PromptDefaults.ButtonNames;
+                string? order = _registry.TryReadText(PromptStore.KeyPath, PromptStore.ButtonsValueName);
+                IList<string> names = order != null ? SplitNames(order) : PromptDefaults.ButtonNames;
 
                 var buttons = new List<PromptButton>(names.Count);
                 foreach (string name in names)
@@ -222,22 +190,22 @@ namespace OutlookAI.Core.AddIn
                             PromptDefaults.SameText(button.Prompt, shipped))
                         {
                             // As shipped: with nothing stored, a better shipped text reaches this person.
-                            _registry.DeleteValue(PromptStore.ButtonPromptsSubKey, button.Name);
+                            _registry.Delete(PromptsKeyPath, button.Name);
                         }
                         else
                         {
-                            _registry.WriteString(PromptStore.ButtonPromptsSubKey, button.Name, button.Prompt);
+                            _registry.Write(PromptsKeyPath, button.Name, button.Prompt);
                         }
                     }
 
-                    _registry.WriteString(string.Empty, PromptStore.ButtonsValueName,
+                    _registry.Write(PromptStore.KeyPath, PromptStore.ButtonsValueName,
                         string.Join("\n", names));
 
                     var keep = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
-                    foreach (string existing in _registry.ListValueNames(PromptStore.ButtonPromptsSubKey))
+                    foreach (string existing in _registry.TryValueNames(PromptsKeyPath))
                     {
                         if (!keep.Contains(existing))
-                            _registry.DeleteValue(PromptStore.ButtonPromptsSubKey, existing);
+                            _registry.Delete(PromptsKeyPath, existing);
                     }
 
                     EnsureSchemaVersion();
@@ -262,9 +230,9 @@ namespace OutlookAI.Core.AddIn
             {
                 // The prompts first, the list last: when that fails half way, the person's own buttons have shipped
                 // prompts. The other way round, the shipped buttons would answer with edited ones.
-                foreach (string existing in _registry.ListValueNames(PromptStore.ButtonPromptsSubKey))
-                    _registry.DeleteValue(PromptStore.ButtonPromptsSubKey, existing);
-                _registry.DeleteValue(string.Empty, PromptStore.ButtonsValueName);
+                foreach (string existing in _registry.TryValueNames(PromptsKeyPath))
+                    _registry.Delete(PromptsKeyPath, existing);
+                _registry.Delete(PromptStore.KeyPath, PromptStore.ButtonsValueName);
             }, "buttons");
         }
 
@@ -276,17 +244,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public string GetSection(PromptSection section)
         {
-            try
-            {
-                string stored;
-                if (_registry.TryReadString(PromptStore.SectionsSubKey, SectionValueName(section), out stored))
-                    return stored;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("PromptStore.GetSection: " + ex.Message);
-            }
-            return PromptDefaults.GetSection(section);
+            return _registry.TryReadText(SectionsKeyPath, SectionValueName(section)) ?? PromptDefaults.GetSection(section);
         }
 
         /// <summary>Stores an edited section. A text that equals the shipped one deletes what was stored.</summary>
@@ -298,7 +256,7 @@ namespace OutlookAI.Core.AddIn
 
             return Write(delegate
             {
-                _registry.WriteString(PromptStore.SectionsSubKey, SectionValueName(section), value);
+                _registry.Write(SectionsKeyPath, SectionValueName(section), value);
             }, "prompt section");
         }
 
@@ -306,7 +264,7 @@ namespace OutlookAI.Core.AddIn
         {
             return Write(delegate
             {
-                _registry.DeleteValue(PromptStore.SectionsSubKey, SectionValueName(section));
+                _registry.Delete(SectionsKeyPath, SectionValueName(section));
             }, "prompt section");
         }
 
@@ -314,15 +272,9 @@ namespace OutlookAI.Core.AddIn
 
         private bool TryReadButtonOverride(string name, out string prompt)
         {
-            prompt = string.Empty;
-            string stored;
-            if (!_registry.TryReadString(PromptStore.ButtonPromptsSubKey, name, out stored))
-                return false;
+            prompt = _registry.TryReadText(PromptsKeyPath, name) ?? string.Empty;
             // A blank prompt is no instruction: a shipped button then has its shipped one.
-            if (string.IsNullOrEmpty(stored) || stored.Trim().Length == 0)
-                return false;
-            prompt = stored;
-            return true;
+            return prompt.Trim().Length > 0;
         }
 
         private PromptValidationResult Validate(IEnumerable<PromptButton> buttons, out List<PromptButton> accepted)
@@ -435,11 +387,9 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private void EnsureSchemaVersion()
         {
-            int stored;
-            if (_registry.TryReadDword(string.Empty, PromptStore.SchemaVersionValueName, out stored) &&
-                stored == PromptStore.SchemaVersion)
+            if (_registry.TryReadNumber(PromptStore.KeyPath, PromptStore.SchemaVersionValueName) == PromptStore.SchemaVersion)
                 return;
-            _registry.WriteDword(string.Empty, PromptStore.SchemaVersionValueName, PromptStore.SchemaVersion);
+            _registry.Write(PromptStore.KeyPath, PromptStore.SchemaVersionValueName, PromptStore.SchemaVersion);
         }
 
         private void RaiseChanged()
@@ -453,117 +403,6 @@ namespace OutlookAI.Core.AddIn
                 // A pane that could not rebuild its buttons does not make the save a failed one.
                 Debug.WriteLine("PromptStore.Changed handler: " + ex.Message);
             }
-        }
-    }
-
-    /// <summary><see cref="IPromptRegistry"/> over HKCU. It needs no administrator rights.</summary>
-    public sealed class HkcuPromptRegistry : IPromptRegistry
-    {
-        public bool TryReadString(string subKey, string valueName, out string value)
-        {
-            value = string.Empty;
-            try
-            {
-                using (var key = Registry.CurrentUser.OpenSubKey(KeyPathFor(subKey)))
-                {
-                    if (key == null)
-                        return false;
-                    var stored = key.GetValue(valueName);
-                    if (stored is string text)
-                    {
-                        value = text;
-                        return true;
-                    }
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("HkcuPromptRegistry.TryReadString: " + ex.Message);
-                return false;
-            }
-        }
-
-        public bool TryReadDword(string subKey, string valueName, out int value)
-        {
-            value = 0;
-            try
-            {
-                using (var key = Registry.CurrentUser.OpenSubKey(KeyPathFor(subKey)))
-                {
-                    if (key == null)
-                        return false;
-                    var stored = key.GetValue(valueName);
-                    if (stored is int number)
-                    {
-                        value = number;
-                        return true;
-                    }
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("HkcuPromptRegistry.TryReadDword: " + ex.Message);
-                return false;
-            }
-        }
-
-        public void WriteString(string subKey, string valueName, string value)
-        {
-            string path = KeyPathFor(subKey);
-            using (var key = Registry.CurrentUser.CreateSubKey(path))
-            {
-                if (key == null)
-                    throw new InvalidOperationException("Could not open HKCU\\" + path + " for writing.");
-                key.SetValue(valueName, value == null ? string.Empty : value, RegistryValueKind.String);
-            }
-        }
-
-        public void WriteDword(string subKey, string valueName, int value)
-        {
-            string path = KeyPathFor(subKey);
-            using (var key = Registry.CurrentUser.CreateSubKey(path))
-            {
-                if (key == null)
-                    throw new InvalidOperationException("Could not open HKCU\\" + path + " for writing.");
-                key.SetValue(valueName, value, RegistryValueKind.DWord);
-            }
-        }
-
-        public void DeleteValue(string subKey, string valueName)
-        {
-            using (var key = Registry.CurrentUser.OpenSubKey(KeyPathFor(subKey), writable: true))
-            {
-                if (key == null)
-                    return;
-                key.DeleteValue(valueName, throwOnMissingValue: false);
-            }
-        }
-
-        public IList<string> ListValueNames(string subKey)
-        {
-            try
-            {
-                using (var key = Registry.CurrentUser.OpenSubKey(KeyPathFor(subKey)))
-                {
-                    if (key == null)
-                        return new List<string>();
-                    return new List<string>(key.GetValueNames());
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("HkcuPromptRegistry.ListValueNames: " + ex.Message);
-                return new List<string>();
-            }
-        }
-
-        private static string KeyPathFor(string subKey)
-        {
-            return string.IsNullOrEmpty(subKey)
-                ? PromptStore.KeyPath
-                : PromptStore.KeyPath + "\\" + subKey;
         }
     }
 
@@ -635,7 +474,7 @@ namespace OutlookAI.Core.AddIn
 
         private static PromptStoreCore CreateCore()
         {
-            var core = new PromptStoreCore(new HkcuPromptRegistry());
+            var core = new PromptStoreCore(WindowsRegistry.Live);
             core.Changed += (sender, e) => Changed(null, EventArgs.Empty);
             return core;
         }

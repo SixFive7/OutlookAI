@@ -5,128 +5,30 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// An <see cref="IPromptRegistry"/> in memory. Names of keys and values are case-insensitive, as in the registry, and a read
-/// or a write can be made to fail, to reach what the store does then.
+/// The registry of the prompts: its keys go by their name below <see cref="PromptStore.KeyPath"/>, the empty one for that key
+/// itself, and a read or a write can be made to fail, to reach what the store does then.
 /// </summary>
-internal sealed class FakePromptRegistry : IPromptRegistry
+internal sealed class FakePromptRegistry : FakeRegistry
 {
-    private readonly Dictionary<string, Dictionary<string, object>> _keys =
-        new(StringComparer.OrdinalIgnoreCase);
+    internal bool ThrowOnRead { set => RefusesRead = (_, _) => value ? new InvalidOperationException("fabricated read failure") : null; }
 
-    internal bool ThrowOnRead { get; set; }
-    internal bool ThrowOnWrite { get; set; }
-    internal int StringWrites { get; private set; }
-    internal int DwordWrites { get; private set; }
-    internal int Deletes { get; private set; }
+    internal bool ThrowOnWrite { set => RefusesWrite = (_, _) => value ? new InvalidOperationException("fabricated write failure") : null; }
 
-    internal int TotalWrites => StringWrites + DwordWrites;
+    internal int StringWrites => Writes.Count(w => w.Value is string);
 
-    internal void Seed(string subKey, string valueName, object value)
-    {
-        Key(subKey, create: true)![valueName] = value;
-    }
+    internal int DwordWrites => Writes.Count(w => w.Value is int);
 
-    internal bool Has(string subKey, string valueName)
-    {
-        Dictionary<string, object>? key = Key(subKey, create: false);
-        return key != null && key.ContainsKey(valueName);
-    }
+    internal int TotalWrites => Writes.Count;
 
-    internal string? Raw(string subKey, string valueName)
-    {
-        Dictionary<string, object>? key = Key(subKey, create: false);
-        if (key == null || !key.TryGetValue(valueName, out var value))
-        {
-            return null;
-        }
-        return value as string;
-    }
+    internal void Seed(string subKey, string valueName, object value) => Set(PathOf(subKey), valueName, value);
 
-    public bool TryReadString(string subKey, string valueName, out string value)
-    {
-        if (ThrowOnRead)
-        {
-            throw new InvalidOperationException("fabricated read failure");
-        }
-        value = string.Empty;
-        Dictionary<string, object>? key = Key(subKey, create: false);
-        if (key == null || !key.TryGetValue(valueName, out var stored) || stored is not string text)
-        {
-            return false;
-        }
-        value = text;
-        return true;
-    }
+    internal new bool Has(string subKey, string valueName) => base.Has(PathOf(subKey), valueName);
 
-    public bool TryReadDword(string subKey, string valueName, out int value)
-    {
-        if (ThrowOnRead)
-        {
-            throw new InvalidOperationException("fabricated read failure");
-        }
-        value = 0;
-        Dictionary<string, object>? key = Key(subKey, create: false);
-        if (key == null || !key.TryGetValue(valueName, out var stored) || stored is not int number)
-        {
-            return false;
-        }
-        value = number;
-        return true;
-    }
+    internal string? Raw(string subKey, string valueName) => Get(PathOf(subKey), valueName) as string;
 
-    public void WriteString(string subKey, string valueName, string value)
-    {
-        if (ThrowOnWrite)
-        {
-            throw new InvalidOperationException("fabricated write failure");
-        }
-        StringWrites++;
-        Key(subKey, create: true)![valueName] = value;
-    }
+    internal IReadOnlyList<string> ListValueNames(string subKey) => ValueNames(PathOf(subKey));
 
-    public void WriteDword(string subKey, string valueName, int value)
-    {
-        if (ThrowOnWrite)
-        {
-            throw new InvalidOperationException("fabricated write failure");
-        }
-        DwordWrites++;
-        Key(subKey, create: true)![valueName] = value;
-    }
+    internal void DeleteValue(string subKey, string valueName) => Unset(PathOf(subKey), valueName);
 
-    public void DeleteValue(string subKey, string valueName)
-    {
-        if (ThrowOnWrite)
-        {
-            throw new InvalidOperationException("fabricated write failure");
-        }
-        Deletes++;
-        Key(subKey, create: false)?.Remove(valueName);
-    }
-
-    public IList<string> ListValueNames(string subKey)
-    {
-        if (ThrowOnRead)
-        {
-            throw new InvalidOperationException("fabricated read failure");
-        }
-        Dictionary<string, object>? key = Key(subKey, create: false);
-        return key == null ? new List<string>() : new List<string>(key.Keys);
-    }
-
-    private Dictionary<string, object>? Key(string subKey, bool create)
-    {
-        string name = subKey ?? string.Empty;
-        if (_keys.TryGetValue(name, out var key))
-        {
-            return key;
-        }
-        if (!create)
-        {
-            return null;
-        }
-        key = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-        _keys[name] = key;
-        return key;
-    }
+    private static string PathOf(string subKey) => subKey.Length == 0 ? PromptStore.KeyPath : PromptStore.KeyPath + "\\" + subKey;
 }
