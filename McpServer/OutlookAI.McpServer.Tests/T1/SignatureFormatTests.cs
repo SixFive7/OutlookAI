@@ -94,6 +94,21 @@ public sealed class SignatureFormatTests
         Assert.Equal(stored, SignatureText.EncodeHtml(decoded.Text, decoded));
     }
 
+    /// <summary>Wherever the charset stands in the file, it is the one the file is written in, so it is also the one it is read in.</summary>
+    [Theory]
+    [InlineData(10)]
+    [InlineData(4_070)]
+    [InlineData(4_200)]
+    public void Html_ThatDeclaresItsCharsetLate_ReadsBackAsItWas(int before)
+    {
+        string html = "<html><head><!--" + new string('a', before) + "--><meta charset=\"windows-1251\"></head><body>\u0410</body></html>";
+
+        DecodedSignatureText read = SignatureText.DecodeHtml(SignatureText.EncodeHtml(html, null));
+
+        Assert.Equal(html, read.Text);
+        Assert.Equal(html, SignatureText.DecodeHtml(SignatureText.EncodeHtml(read.Text, read)).Text);
+    }
+
     /// <summary>.NET refuses UTF-7, and no browser reads it, so that declaration counts for nothing.</summary>
     [Fact]
     public void Html_ThatDeclaresUtf7_IsReadAsIfItDeclaredNothing()
@@ -133,6 +148,21 @@ public sealed class SignatureFormatTests
         DecodedSignatureText utf8 = SignatureText.DecodePlain(Encoding.UTF8.GetBytes("é"));
         Assert.Equal("utf-8", utf8.EncodingName);
         Assert.Equal(Encoding.UTF8.GetBytes("è"), SignatureText.EncodeText("è", utf8));
+    }
+
+    /// <summary>
+    /// Bytes of an old code page can be UTF-8 too, and are then read as that: these two letters of a Japanese one as a paragraph
+    /// sign. What would not be read back as itself gets Outlook's own encoding.
+    /// </summary>
+    [Fact]
+    public void Text_ThatWouldBeReadBackAsSomethingElse_IsNotStoredThatWay()
+    {
+        DecodedSignatureText plain = SignatureText.DecodePlain(Encoding.ASCII.GetBytes("Jan"), 932);
+
+        byte[] stored = SignatureText.EncodeText("\uFF82\uFF76", plain, 932);
+
+        Assert.Equal("\uFF82\uFF76", SignatureText.DecodePlain(stored, 932).Text);
+        Assert.Equal(new byte[] { 0x93, 0xFA }, SignatureText.EncodeText("\u65E5", plain, 932));
     }
 
     /// <summary>A Windows in English can have Polish or Russian for the programs that wrote such a file.</summary>

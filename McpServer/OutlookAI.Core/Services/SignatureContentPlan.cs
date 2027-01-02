@@ -24,6 +24,9 @@ namespace OutlookAI.Core.Services
 
         public List<string> FormatsDerived { get; } = new List<string>();
 
+        /// <summary>What the files were that the plan was made from, by their paths; null for one that was not there.</summary>
+        public Dictionary<string, byte[]?> Before { get; } = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>Where the pictures are, or go.</summary>
         public string PictureDirectory { get; set; } = string.Empty;
 
@@ -43,6 +46,8 @@ namespace OutlookAI.Core.Services
         public List<string> PicturesToRemove { get; } = new List<string>();
 
         public byte[]? FileList { get; set; }
+
+        private const int MaxFileNameChars = 255;
 
         public List<SignatureReplacementView> Replacements { get; } = new List<SignatureReplacementView>();
 
@@ -101,14 +106,18 @@ namespace OutlookAI.Core.Services
 
             if (plan.PicturesToWrite.Count > 0 || plan.PicturesToRemove.Count > 0)
             {
-                string fileList = Path.Combine(resourceDirectory, "filelist.xml");
-                if (File.Exists(fileList))
-                {
-                    plan.FileList = UpdateFileList(File.ReadAllBytes(fileList), plan.PicturesAdded, plan.PicturesToRemove);
-                }
+                plan.FileList = plan.Read(Path.Combine(resourceDirectory, "filelist.xml")) is byte[] fileList
+                    ? UpdateFileList(fileList, plan.PicturesAdded, plan.PicturesToRemove)
+                    : null;
             }
 
             return plan;
+        }
+
+        /// <summary>A file the plan is made from, as it is now.</summary>
+        private byte[]? Read(string? path)
+        {
+            return path == null ? null : Before[path] = SignatureFiles.Content(path);
         }
 
         private static void PlanPictures(IReadOnlyList<SignaturePictureChange>? changes, HashSet<string> existing, SignatureContentPlan plan)
@@ -119,6 +128,12 @@ namespace OutlookAI.Core.Services
                 if (file.Length == 0 || file.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || file == "." || file == "..")
                 {
                     throw new ArgumentException("pictures: '" + file + "' is not a plain file name (no folders) for the picture folder. Nothing was written.");
+                }
+
+                if (file.Length > MaxFileNameChars)
+                {
+                    throw new ArgumentException("pictures: '" + Short(file) + "' is longer than the " + MaxFileNameChars
+                        + " characters Windows allows a file name. Nothing was written.");
                 }
 
                 if (string.Equals(file, "filelist.xml", StringComparison.OrdinalIgnoreCase))
@@ -211,9 +226,9 @@ namespace OutlookAI.Core.Services
             string? htmlPath = SignatureFiles.HtmlFileOf(root, name);
             string rtfPath = Path.Combine(root, name + ".rtf");
             string txtPath = Path.Combine(root, name + ".txt");
-            DecodedSignatureText? htmlBefore = htmlPath != null ? SignatureText.ReadHtml(htmlPath) : null;
-            string? rtfBefore = File.Exists(rtfPath) ? SignatureText.ReadRtf(rtfPath).Text : null;
-            DecodedSignatureText? textBefore = File.Exists(txtPath) ? SignatureText.ReadText(txtPath) : null;
+            DecodedSignatureText? htmlBefore = plan.Read(htmlPath) is byte[] htmlFile ? SignatureText.DecodeHtml(htmlFile) : null;
+            string? rtfBefore = plan.Read(rtfPath) is byte[] rtfFile ? SignatureText.DecodeRtf(rtfFile).Text : null;
+            DecodedSignatureText? textBefore = plan.Read(txtPath) is byte[] txtFile ? SignatureText.DecodePlain(txtFile) : null;
 
             RequireEveryRendition(name, request, htmlBefore != null, rtfBefore != null, textBefore != null);
 
@@ -345,8 +360,9 @@ namespace OutlookAI.Core.Services
                 plan.FormatsWritten.Add(SignatureFormats.Text);
             }
 
-            if ((plan.PicturesReplaced.Count > 0 || plan.PicturesToRemove.Count > 0) && !rtfChanged && rtfBefore != null
-                && SignatureRtf.FindPictures(rtfBefore).Count > 0)
+            // A text edit keeps the pictures in the RTF as they were; only an RTF that is sent whole says what becomes of them.
+            if ((plan.PicturesReplaced.Count > 0 || plan.PicturesToRemove.Count > 0) && string.IsNullOrWhiteSpace(request.BodyRtf)
+                && rtfBefore != null && SignatureRtf.FindPictures(rtfBefore).Count > 0)
             {
                 plan.Warnings.Add(
                     "The RTF rendition embeds its own copies of its pictures, so it still shows the old ones: to change them there "
@@ -560,16 +576,17 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Word's <c>filelist.xml</c> with the added pictures in it and the removed ones out. It is changed as text and
-        /// never parsed as XML, so nothing that a file in a user's folder declares is followed.
+        /// Word's <c>filelist.xml</c> with the added pictures in it and the removed ones out, in the encoding it has; null when
+        /// that changes nothing. It is changed as text and never parsed as XML, so nothing that a file in a user's folder declares
+        /// is followed.
         /// </summary>
-        private static byte[] UpdateFileList(byte[] original, IReadOnlyList<string> added, IReadOnlyList<string> removed)
+        private static byte[]? UpdateFileList(byte[] original, IReadOnlyList<string> added, IReadOnlyList<string> removed)
         {
             DecodedSignatureText decoded = SignatureText.DecodeHtml(original);
             string xml = decoded.Text;
             if (removed.Count > 0)
             {
-                xml = Regex.Replace(xml, @"[ \t]*<o:File\s+HRef=""(?<file>[^""]*)""\s*/>\r?\n?",
+                xml = Regex.Replace(xml, @"[ \t]*<o:File\s+HRef\s*=\s*(?<quote>[""'])(?<file>.*?)\k<quote>\s*/>\r?\n?",
                     entry => removed.Contains(WebUtility.HtmlDecode(entry.Groups["file"].Value), StringComparer.OrdinalIgnoreCase) ? string.Empty : entry.Value,
                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
             }
@@ -591,13 +608,7 @@ namespace OutlookAI.Core.Services
                 xml = xml.Substring(0, anchor) + entries + xml.Substring(anchor);
             }
 
-            if (decoded.HasBom)
-            {
-                Encoding marked = new UTF8Encoding(true);
-                return marked.GetPreamble().Concat(marked.GetBytes(xml)).ToArray();
-            }
-
-            return SignatureText.EncodeWithReferences(xml, SignatureText.CodePage(decoded.CodePage));
+            return xml == decoded.Text ? null : SignatureText.EncodeXml(xml, decoded);
         }
 
         /// <summary>Derives the HTML rendition from plain text (one &lt;p&gt; per line, escaped).</summary>

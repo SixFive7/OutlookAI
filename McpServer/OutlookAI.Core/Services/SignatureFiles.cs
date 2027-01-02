@@ -133,12 +133,27 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>Writes what was planned, and tells in <paramref name="outcome"/> what stands there.</summary>
+        /// <summary>
+        /// Writes what was planned, and tells in <paramref name="outcome"/> what stands there. Refuses, with nothing written, when a
+        /// file is not what the plan was made from: <see cref="SignatureManager.ClaimFolder"/> holds back another OutlookAI of this
+        /// PC, and not Outlook, nor an OutlookAI that reaches a shared folder from another PC or by another path.
+        /// </summary>
         public static void Write(string root, SignatureContentPlan plan, ManageSignatureOutcome outcome)
         {
-            // Filled as it goes: what stands in it when a write fails is what the answer says is written.
+            // Filled as it goes: what stands in them when a write fails is what the answer says is done.
             List<string> written = new List<string>();
+            List<string> removed = new List<string>();
             outcome.FilesWritten = written;
+            outcome.PicturesRemoved = removed;
+            string? changed = plan.Files.Keys.Union(plan.Before.Keys)
+                .FirstOrDefault(path => !SameBytes(Content(path), plan.Before.TryGetValue(path, out byte[]? before) ? before : null));
+            if (changed != null)
+            {
+                throw new OperationOutcomeException(Com.MutationOutcome.Unchanged,
+                    "Another program changed " + Path.GetFileName(changed) + " while this " + outcome.Action + " of signature '" + outcome.Name
+                    + "' was being prepared. Nothing was written. Read the signature with list_signatures(name) and call again.");
+            }
+
             Directory.CreateDirectory(root);
             foreach (KeyValuePair<string, byte[]> file in plan.Writes)
             {
@@ -153,13 +168,15 @@ namespace OutlookAI.Core.Services
                 {
                     File.Delete(path);
                 }
+
+                removed.Add(picture);
             }
 
             outcome.FormatsWritten = plan.FormatsWritten.Count > 0 ? plan.FormatsWritten.ToList() : null;
             outcome.FormatsDerived = plan.FormatsDerived.Count > 0 ? plan.FormatsDerived.ToList() : null;
             outcome.PicturesAdded = plan.PicturesAdded.Count > 0 ? plan.PicturesAdded.ToList() : null;
             outcome.PicturesReplaced = plan.PicturesReplaced.Count > 0 ? plan.PicturesReplaced.ToList() : null;
-            outcome.PicturesRemoved = plan.PicturesToRemove.Count > 0 ? plan.PicturesToRemove.ToList() : null;
+            outcome.PicturesRemoved = removed.Count > 0 ? removed : null;
             outcome.Replacements = plan.Replacements.Count > 0 ? plan.Replacements.ToList() : null;
         }
 
@@ -176,7 +193,8 @@ namespace OutlookAI.Core.Services
                 _ = Directory.CreateDirectory(directory);
             }
 
-            string temporary = path + ".outlookai-new";
+            // A short name of its own: one made from the target's can be longer than Windows allows.
+            string temporary = Path.Combine(directory ?? string.Empty, "outlookai-" + Path.GetRandomFileName());
             try
             {
                 File.WriteAllBytes(temporary, content);
@@ -214,12 +232,23 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>Whether a file or a folder is what the backup holds of it - or is not there, as it was not then either.</summary>
-        public static bool IsAsBackedUp(string path, string? backupPath)
+        /// <summary>What a file holds; null when it is not there.</summary>
+        internal static byte[]? Content(string? path) => File.Exists(path) ? File.ReadAllBytes(path) : null;
+
+        private static bool SameBytes(byte[]? one, byte[]? other)
+        {
+            return one == null || other == null ? one == other : one.AsSpan().SequenceEqual(other);
+        }
+
+        /// <summary>
+        /// Whether a file or a folder of the signature folder <paramref name="root"/> is what the backup holds of it - or is not
+        /// there, as it was not then either.
+        /// </summary>
+        public static bool IsAsBackedUp(string path, string root, string? backupPath)
         {
             try
             {
-                string? before = backupPath == null ? null : Path.Combine(backupPath, Path.GetFileName(path));
+                string? before = backupPath == null ? null : Path.Combine(backupPath, Path.GetRelativePath(root, path));
                 if (Directory.Exists(path))
                 {
                     return before != null && Directory.Exists(before)
@@ -227,9 +256,7 @@ namespace OutlookAI.Core.Services
                             == Directory.GetFiles(before, "*", SearchOption.AllDirectories).Length;
                 }
 
-                return File.Exists(path)
-                    ? before != null && File.Exists(before) && File.ReadAllBytes(path).SequenceEqual(File.ReadAllBytes(before))
-                    : before == null || !File.Exists(before);
+                return SameBytes(Content(path), Content(before));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

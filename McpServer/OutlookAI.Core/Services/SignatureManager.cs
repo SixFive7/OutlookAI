@@ -309,7 +309,7 @@ namespace OutlookAI.Core.Services
             {
                 List<string> left = existing.Where(e => File.Exists(e) || Directory.Exists(e)).ToList();
                 outcome = done.FilesDeleted!.Count > 0 ? Com.MutationOutcome.Applied
-                    : left.All(e => SignatureFiles.IsAsBackedUp(e, done.BackupPath)) ? Com.MutationOutcome.Unchanged
+                    : left.All(e => SignatureFiles.IsAsBackedUp(e, done.Folder!, done.BackupPath)) ? Com.MutationOutcome.Unchanged
                     : Com.MutationOutcome.Unknown;
                 state = "Deleted: " + NamesOf(done.FilesDeleted) + ". Still there: " + NamesOf(left)
                     + (left.Any(Directory.Exists) ? " (a folder may have lost some of its files)" : string.Empty)
@@ -318,13 +318,16 @@ namespace OutlookAI.Core.Services
             }
             else
             {
-                List<string> wanted = plan!.Writes.Select(w => w.Key).ToList();
-                List<string> left = wanted.Skip(done.FilesWritten!.Count).ToList();
-                outcome = done.FilesWritten.Count > 0 ? Com.MutationOutcome.Applied
-                    : left.Take(1).All(e => SignatureFiles.IsAsBackedUp(e, done.BackupPath)) ? Com.MutationOutcome.Unchanged
+                List<string> left = plan!.Writes.Select(w => w.Key).Skip(done.FilesWritten!.Count).ToList();
+                List<string> kept = plan.PicturesToRemove.Skip(done.PicturesRemoved!.Count).ToList();
+                outcome = done.FilesWritten.Count > 0 || done.PicturesRemoved.Count > 0 ? Com.MutationOutcome.Applied
+                    : left.Concat(kept.Select(picture => Path.Combine(plan.PictureDirectory, picture))).Take(1)
+                        .All(e => SignatureFiles.IsAsBackedUp(e, done.Folder!, done.BackupPath)) ? Com.MutationOutcome.Unchanged
                     : Com.MutationOutcome.Unknown;
                 state = "Written: " + NamesOf(done.FilesWritten) + ". Not written: " + NamesOf(left)
-                    + (plan.PicturesToRemove.Count > 0 ? ". Pictures that had to go may still be there" : string.Empty)
+                    + (plan.PicturesToRemove.Count > 0
+                        ? ". Pictures removed: " + NamesOf(done.PicturesRemoved) + ". Still there: " + NamesOf(kept)
+                        : string.Empty)
                     + ". Once nothing holds the files, call update with every version the signature has, or copy the backup back.";
             }
 

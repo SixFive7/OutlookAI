@@ -1361,6 +1361,85 @@ public sealed class SignatureManagerTests : IDisposable
 
     // ------------------------------------------------------------------ what may be changed, and what happens to what may not
 
+    /// <summary>The claim on the folder holds another OutlookAI of this PC back, not Outlook, nor one that uses the folder from another PC.</summary>
+    [Theory]
+    [InlineData("Busy.txt", "the text of another program")]
+    [InlineData("Busy.htm", null)]
+    [InlineData("Busy.rtf", "{\\rtf1 new}")]
+    public void AFileThatChangedSinceItWasRead_IsNotWrittenOver(string file, string? becomes)
+    {
+        SeedSignature("Busy", withResources: false);
+        string path = Path.Combine(Dir, file);
+
+        // Here the files are read, and the backup is about to be made.
+        OperationOutcomeException refused = Assert.ThrowsAny<OperationOutcomeException>(() => Manage(
+            new ManageSignatureRequest
+            {
+                Action = "update", Name = "Busy", BodyHtml = "<p>mine</p>", BodyText = "mine", BodyRtf = @"{\rtf1 mine}",
+            },
+            utcNow: () =>
+            {
+                File.Delete(path);
+                if (becomes != null)
+                {
+                    File.WriteAllText(path, becomes);
+                }
+
+                return DateTime.UtcNow;
+            }));
+
+        Assert.Equal(MutationOutcome.Unchanged, refused.Outcome);
+        Assert.Contains("Another program changed " + file, refused.Message, StringComparison.Ordinal);
+        Assert.Equal(becomes, File.Exists(path) ? File.ReadAllText(path) : null);
+        Assert.DoesNotContain(Directory.GetFiles(Dir), f => File.ReadAllText(f).Contains("mine", StringComparison.Ordinal));
+    }
+
+    /// <summary>Windows allows a file's name 255 characters. One that is longer is found out before the first file is written.</summary>
+    [Fact]
+    public void APictureMayHaveAsLongANameAsWindowsAllows_AndNoLonger()
+    {
+        ManageSignatureRequest Create(string name, int length) => new ManageSignatureRequest
+        {
+            Action = "create",
+            Name = name,
+            BodyText = "Jan",
+            Pictures = new[] { new SignaturePictureChange { File = new string('p', length - 4) + ".png", Path = _folder.Outside("p.png", TestPictures.Png(1, 1)) } },
+        };
+
+        Manage(Create("Fits", 255));
+        Assert.Single(Directory.GetFiles(Path.Combine(Dir, "Fits_files")));
+
+        ArgumentException refusal = Assert.Throws<ArgumentException>(() => Manage(Create("Over", 256)));
+        Assert.Contains("longer than the 255 characters", refusal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Directory.GetFileSystemEntries(Dir), e => Path.GetFileName(e).StartsWith("Over", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnUpdateThatOnlyTakesPicturesOut_AndStopsHalfWay_SaysWhichAreGone()
+    {
+        SeedSignature("Pics", withResources: false);
+        foreach (string picture in new[] { "a.png", "b.png" })
+        {
+            _folder.WriteBytes(Path.Combine("Pics_files", picture), TestPictures.Png(1, 1));
+        }
+
+        using (Held(Path.Combine(Dir, "Pics_files", "b.png")))
+        {
+            SignatureChangeException stopped = Assert.Throws<SignatureChangeException>(() => Manage(new ManageSignatureRequest
+            {
+                Action = "update",
+                Name = "Pics",
+                Pictures = new[] { new SignaturePictureChange { File = "a.png", Remove = true }, new SignaturePictureChange { File = "b.png", Remove = true } },
+            }));
+
+            Assert.Equal(MutationOutcome.Applied, stopped.Outcome);
+            Assert.Equal(new[] { "a.png" }, stopped.Done.PicturesRemoved);
+            Assert.Contains("Pictures removed: a.png. Still there: b.png", stopped.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(new[] { "b.png" }, Directory.GetFiles(Path.Combine(Dir, "Pics_files")).Select(Path.GetFileName));
+    }
+
     /// <summary>A sentence that says "src=", and an attribute whose name only ends in it, show no picture.</summary>
     [Fact]
     public void Create_ASentenceAboutALogo_IsNoLogo()
@@ -1371,6 +1450,60 @@ public sealed class SignatureManagerTests : IDisposable
         Manage(Create("<p>Our templates say src=\"logo.png\" now.</p><p data-src=\"logo.png\">Jan</p>"));
 
         Assert.True(File.Exists(Path.Combine(Dir, "Words.htm")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnotherPicture_WarnsThatTheRtfStillShowsTheOldOne_AlsoBesideAnEditOfTheText(bool edits)
+    {
+        _folder.Write("Logo.htm", "<html><body><p>Tel 1</p><img src=\"Logo_files/p.png\"></body></html>", Encoding.ASCII);
+        _folder.WriteBytes(Path.Combine("Logo_files", "p.png"), TestPictures.Png(1, 1, 1));
+        _folder.Write("Logo.rtf", @"{\rtf1\ansi Tel 1\par{\pict\pngblip " + TestPictures.Hex(TestPictures.Png(1, 1, 1)) + "}}", Encoding.ASCII);
+
+        ManageSignatureOutcome outcome = Manage(new ManageSignatureRequest
+        {
+            Action = "update",
+            Name = "Logo",
+            Replace = edits ? new[] { new SignatureTextEdit { Find = "Tel 1", Replace = "Tel 2" } } : null,
+            Pictures = new[] { new SignaturePictureChange { File = "p.png", Path = _folder.Outside("new.png", TestPictures.Png(1, 1, 2)) } },
+        });
+
+        Assert.Contains("The RTF rendition embeds its own copies of its pictures", outcome.Advice, StringComparison.Ordinal);
+    }
+
+    /// <summary>A list that declares UTF-16 and is stored in UTF-8 is no XML any more.</summary>
+    [Theory]
+    [InlineData("utf-8")]
+    [InlineData("utf-16")]
+    [InlineData("utf-16BE")]
+    public void Update_Pictures_KeepsTheEncodingOfWordsFileList(string declared)
+    {
+        Encoding marked = declared == "utf-8" ? new UTF8Encoding(true) : new UnicodeEncoding(declared == "utf-16BE", true);
+        SeedFileList("<?xml version=\"1.0\" encoding=\"" + declared.Replace("BE", string.Empty, StringComparison.Ordinal) + "\"?>\r\n"
+            + "<xml xmlns:o=\"urn:schemas-microsoft-com:office:office\">\r\n <o:MainFile HRef=\"../Listed.htm\"/>\r\n <o:File HRef=\"filelist.xml\"/>\r\n</xml>", marked);
+
+        UpdatePictures(new SignaturePictureChange { File = "caf\u00e9.png", Path = _folder.Outside("p.png", TestPictures.Png(1, 1)) });
+        Assert.Equal(marked.GetPreamble(), File.ReadAllBytes(FileListPath).Take(marked.GetPreamble().Length));
+        Assert.Equal(new[] { "caf\u00e9.png", "filelist.xml" }, ListedPictures());
+
+        UpdatePictures(new SignaturePictureChange { File = "caf\u00e9.png", Remove = true });
+        Assert.Equal(marked.GetPreamble(), File.ReadAllBytes(FileListPath).Take(marked.GetPreamble().Length));
+        Assert.Equal(new[] { "filelist.xml" }, ListedPictures());
+    }
+
+    [Theory]
+    [InlineData("<o:File HRef='old.png'/>")]
+    [InlineData("<o:File HRef = \"old.png\" />")]
+    [InlineData("<o:File\r\n  HRef= 'old.png' />")]
+    public void Update_APictureThatGoes_LeavesWordsFileList_HoweverItIsQuotedThere(string entry)
+    {
+        SeedFileList("<xml xmlns:o=\"urn:schemas-microsoft-com:office:office\">\r\n " + entry + "\r\n <o:File HRef='it&apos;s.png'/>\r\n <o:File HRef=\"filelist.xml\"/>\r\n</xml>", Encoding.ASCII);
+        _folder.WriteBytes(Path.Combine("Listed_files", "old.png"), TestPictures.Png(1, 1));
+
+        UpdatePictures(new SignaturePictureChange { File = "old.png", Remove = true });
+
+        Assert.Equal(new[] { "it's.png", "filelist.xml" }, ListedPictures());
     }
 
     private string FileListPath => Path.Combine(Dir, "Listed_files", "filelist.xml");

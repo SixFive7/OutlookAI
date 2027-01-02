@@ -100,9 +100,10 @@ namespace OutlookAI.Core.AddIn
         /// as a raw byte becomes <c>\'xx</c>. So a character above 0x7F outside <c>\bin</c> data always is a real one, that an edit
         /// put in.
         /// </summary>
-        public static DecodedSignatureText ReadRtf(string path)
+        public static DecodedSignatureText ReadRtf(string path) => DecodeRtf(File.ReadAllBytes(path));
+
+        internal static DecodedSignatureText DecodeRtf(byte[] bytes)
         {
-            byte[] bytes = File.ReadAllBytes(path);
             string rtf = Latin1.GetString(bytes);
             return new DecodedSignatureText(
                 IsAscii(rtf) ? rtf : SignatureRtf.EscapeRawBytes(rtf), Latin1.WebName, Latin1.CodePage, false, bytes.Length);
@@ -149,8 +150,8 @@ namespace OutlookAI.Core.AddIn
                 return marked!;
             }
 
-            string sniff = Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 4096));
-            Encoding? declared = DeclaredEncoding(sniff);
+            // Looked for in the whole document, as EncodeHtml does: a declaration only one of the two sees garbles every letter.
+            Encoding? declared = DeclaredEncoding(Encoding.ASCII.GetString(bytes));
             if (declared != null && !IsUtf16Or32(declared))
             {
                 return new DecodedSignatureText(declared.GetString(bytes), declared.WebName, declared.CodePage, false, bytes.Length);
@@ -202,8 +203,7 @@ namespace OutlookAI.Core.AddIn
 
             if (previous != null && previous.HasBom)
             {
-                Encoding marked = Encoding.GetEncoding(previous.CodePage);
-                return WithPreamble(marked, marked.GetBytes(html));
+                return Marked(html, previous.CodePage);
             }
 
             Encoding? declared = DeclaredEncoding(html);
@@ -212,7 +212,7 @@ namespace OutlookAI.Core.AddIn
                 // A file that had this declaration and was stored otherwise stays stored as it was.
                 return previous != null && IsUtf16Or32(DeclaredEncoding(previous.Text))
                     ? EncodeWithReferences(html, CodePage(previous.CodePage))
-                    : WithPreamble(Encoding.Unicode, Encoding.Unicode.GetBytes(html));
+                    : Marked(html, Encoding.Unicode.CodePage);
             }
 
             if (declared != null)
@@ -228,11 +228,17 @@ namespace OutlookAI.Core.AddIn
             return new UTF8Encoding(false).GetBytes(EnsureUtf8Declaration(html));
         }
 
+        /// <summary>The bytes to store an XML file as: the way it was stored, a letter with no place there as a numeric reference.</summary>
+        internal static byte[] EncodeXml(string xml, DecodedSignatureText previous) =>
+            previous.HasBom ? Marked(xml, previous.CodePage) : EncodeWithReferences(xml, CodePage(previous.CodePage));
+
         /// <summary>
-        /// The bytes to store a .txt as: in the old encoding when the text still fits it, else, and for a new signature, UTF-16 LE
-        /// with a mark, as Outlook writes it.
+        /// The bytes to store a .txt as: in the old encoding when the text still fits it and reads back from it as it is, else,
+        /// and for a new signature, UTF-16 LE with a mark, as Outlook writes it.
         /// </summary>
-        public static byte[] EncodeText(string text, DecodedSignatureText? previous)
+        public static byte[] EncodeText(string text, DecodedSignatureText? previous) => EncodeText(text, previous, AnsiCodePage);
+
+        internal static byte[] EncodeText(string text, DecodedSignatureText? previous, int ansiCodePage)
         {
             if (text == null)
             {
@@ -243,8 +249,7 @@ namespace OutlookAI.Core.AddIn
             {
                 if (previous.HasBom)
                 {
-                    Encoding marked = Encoding.GetEncoding(previous.CodePage);
-                    return WithPreamble(marked, marked.GetBytes(text));
+                    return Marked(text, previous.CodePage);
                 }
 
                 if (previous.CodePage == 65001)
@@ -252,10 +257,16 @@ namespace OutlookAI.Core.AddIn
                     return new UTF8Encoding(false).GetBytes(text);
                 }
 
-                Encoding ansi = StrictCodePage(previous.CodePage == 20127 ? AnsiCodePage : previous.CodePage);
+                Encoding ansi = StrictCodePage(previous.CodePage == 20127 ? ansiCodePage : previous.CodePage);
                 try
                 {
-                    return ansi.GetBytes(text);
+                    byte[] bytes = ansi.GetBytes(text);
+                    if (string.Equals(DecodePlain(bytes, ansi.CodePage).Text, text, StringComparison.Ordinal))
+                    {
+                        return bytes;
+                    }
+
+                    // The bytes of these letters are those of other letters in UTF-8.
                 }
                 catch (EncoderFallbackException)
                 {
@@ -263,7 +274,7 @@ namespace OutlookAI.Core.AddIn
                 }
             }
 
-            return WithPreamble(Encoding.Unicode, Encoding.Unicode.GetBytes(text));
+            return Marked(text, Encoding.Unicode.CodePage);
         }
 
         public static byte[] EncodeRtf(string rtf)
@@ -436,20 +447,15 @@ namespace OutlookAI.Core.AddIn
             return decoded != null;
         }
 
-        private static byte[] WithPreamble(Encoding encoding, byte[] body)
+        /// <summary>The text in UTF-8 or UTF-16, with the mark in front that says which.</summary>
+        private static byte[] Marked(string text, int codePage)
         {
-            byte[] preamble = encoding.GetPreamble();
-            if (preamble.Length == 0)
-            {
-                preamble = encoding.CodePage == 65001 ? new byte[] { 0xEF, 0xBB, 0xBF }
-                    : encoding.CodePage == 1200 ? new byte[] { 0xFF, 0xFE }
-                    : encoding.CodePage == 1201 ? new byte[] { 0xFE, 0xFF }
-                    : preamble;
-            }
-
-            byte[] result = new byte[preamble.Length + body.Length];
-            Buffer.BlockCopy(preamble, 0, result, 0, preamble.Length);
-            Buffer.BlockCopy(body, 0, result, preamble.Length, body.Length);
+            Encoding encoding = codePage == 65001 ? Encoding.UTF8 : codePage == 1201 ? Encoding.BigEndianUnicode : Encoding.Unicode;
+            byte[] mark = encoding.GetPreamble();
+            byte[] body = encoding.GetBytes(text);
+            byte[] result = new byte[mark.Length + body.Length];
+            Buffer.BlockCopy(mark, 0, result, 0, mark.Length);
+            Buffer.BlockCopy(body, 0, result, mark.Length, body.Length);
             return result;
         }
 
@@ -470,7 +476,7 @@ namespace OutlookAI.Core.AddIn
         /// character reference - so the declaration stays true and nothing renders as a question mark. The
         /// charsets of Chinese, Japanese and Korean are of that kind too.
         /// </summary>
-        internal static byte[] EncodeWithReferences(string html, Encoding declared)
+        private static byte[] EncodeWithReferences(string html, Encoding declared)
         {
             Encoding strict = StrictCodePage(declared.CodePage);
             try
