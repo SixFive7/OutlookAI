@@ -12,6 +12,7 @@ using Microsoft.Win32.SafeHandles;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Audit;
 using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tests;
 
 namespace OutlookAI.AuditLogStress
 {
@@ -218,7 +219,7 @@ namespace OutlookAI.AuditLogStress
 
             try
             {
-                SignatureManager.Manage(request, dir, Path.Combine(dir, "backups"), settings: new OfficeThatNeverRoams());
+                SignatureManager.Manage(request, dir, Path.Combine(dir, "backups"), registry: OfficeThatNeverRoams());
                 Say("created");
                 return 0;
             }
@@ -234,20 +235,12 @@ namespace OutlookAI.AuditLogStress
         /// An Office LTSC 2021, whatever this machine has. That one keeps no signatures in a mailbox. With an Office that may, a
         /// create reads the installed signatures first, and that sets up the code pages the test is about.
         /// </summary>
-        private sealed class OfficeThatNeverRoams : ISignatureSettingsRegistry
+        private static IWindowsRegistry OfficeThatNeverRoams()
         {
-            public object? ReadValue(SignatureRegistryHive hive, string keyPath, string valueName)
-            {
-                switch (valueName)
-                {
-                    case "VersionToReport":
-                        return "16.0.14334.21116";
-                    case "ProductReleaseIds":
-                        return "ProPlus2021Volume";
-                    default:
-                        return null;
-                }
-            }
+            FakeRegistry registry = new FakeRegistry();
+            registry.SetMachine(OfficeBuildInfo.ClickToRunConfigurationKey, "VersionToReport", "16.0.14334.21116");
+            registry.SetMachine(OfficeBuildInfo.ClickToRunConfigurationKey, "ProductReleaseIds", "ProPlus2021Volume");
+            return registry;
         }
 
         private static void RequireThrowaway(string dir)

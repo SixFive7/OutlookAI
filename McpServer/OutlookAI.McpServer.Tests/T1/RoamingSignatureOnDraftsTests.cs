@@ -106,8 +106,7 @@ public sealed class RoamingSignatureOnDraftsTests : IDisposable
     private SignatureEnvironment Environment(FakeSignatureSettings settings)
     {
         return SignatureEnvironment.Read(
-            settings,
-            new FakeProfileAccountRegistry().Add("Outlook", 1, FakeProfileAccountRegistry.Exchange(Jan)),
+            new FakeProfileAccountRegistry().Add("Outlook", 1, FakeProfileAccountRegistry.Exchange(Jan)).With(settings),
             _folder.Root, _folder.Directory);
     }
 

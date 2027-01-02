@@ -148,7 +148,7 @@ public sealed class SignatureEnvironmentTests
     {
         // An empty Cloud Policy value names nothing, so the Group Policy value under it is the one read.
         SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings()
-            .Set(SignatureRegistryHive.CurrentUser, SignaturePolicy.KeyPath(SignaturePolicySource.CloudPolicy), SignaturePolicy.NewSignatureValueName, " ")
+            .Policy(SignaturePolicySource.CloudPolicy, newMessage: " ")
             .Policy(SignaturePolicySource.GroupPolicy, newMessage: "Corporate"));
 
         Assert.Equal("Corporate", policy.NewMessage);
@@ -276,7 +276,7 @@ public sealed class SignatureEnvironmentTests
             FakeProfileAccountRegistry accounts = new FakeProfileAccountRegistry()
                 .Add("Outlook", 1, FakeProfileAccountRegistry.Exchange("jan@example.com"));
 
-            SignatureEnvironment environment = SignatureEnvironment.Read(new FakeSignatureSettings().Ltsc2024(), accounts, AppData, folder);
+            SignatureEnvironment environment = SignatureEnvironment.Read(accounts.With(new FakeSignatureSettings().Ltsc2024()), AppData, folder);
 
             Assert.Equal(SignatureRoamingState.Evident, environment.Roaming.State);
             Assert.True(environment.IsManagedInMailbox(Assert.Single(environment.Signatures)));
@@ -317,7 +317,7 @@ public sealed class SignatureEnvironmentTests
         {
             if (values[i].HasValue)
             {
-                settings.Set(SignatureRegistryHive.CurrentUser, SignatureRoaming.SwitchKeyPaths()[i], SignatureRoaming.DisableValueName, values[i]!.Value);
+                settings.Set(SignatureRoaming.SwitchKeyPaths()[i], SignatureRoaming.DisableValueName, values[i]!.Value);
             }
         }
 
@@ -358,7 +358,7 @@ public sealed class SignatureEnvironmentTests
             .Add("Work", 1, FakeProfileAccountRegistry.Pop3("jan@example.com", newSignature: "Office"))
             .Add("Work", 2, FakeProfileAccountRegistry.DataFile("jan@example.com"));
 
-        SignatureEnvironment environment = SignatureEnvironment.Read(new FakeSignatureSettings(), accounts, AppData, NoFolder);
+        SignatureEnvironment environment = SignatureEnvironment.Read(accounts.With(new FakeSignatureSettings()), AppData, NoFolder);
 
         Assert.Equal(new[] { "Outlook", "Work" }, environment.ProfileNames);
         Assert.Null(environment.Profiles.DefaultProfile);
@@ -373,7 +373,7 @@ public sealed class SignatureEnvironmentTests
     public void Environment_APartThatCannotBeRead_IsNamed_AndTheRestStillAnswers()
     {
         SignatureEnvironment environment = SignatureEnvironment.Read(
-            new FakeSignatureSettings(), new FakeRegistry { RefusesRead = (_, _) => new UnauthorizedAccessException("denied") }, AppData, NoFolder);
+            new FakeRegistry { RefusesRead = (_, _) => new UnauthorizedAccessException("denied") }, AppData, NoFolder);
 
         Assert.Contains(environment.Problems, p => p.StartsWith("the Outlook profile list", StringComparison.Ordinal));
         Assert.Contains(environment.Problems, p => p.StartsWith("the profiles' account lists", StringComparison.Ordinal));

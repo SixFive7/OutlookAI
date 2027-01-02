@@ -367,7 +367,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
 
     private ManageSignatureOutcome Manage(ManageSignatureRequest request, ISignatureDefaultsStore store)
     {
-        return SignatureManager.Manage(request, _dir, _backupRoot, store, settings: new FakeSignatureSettings());
+        return SignatureManager.Manage(request, _dir, _backupRoot, store, registry: new FakeSignatureSettings());
     }
 
     private static ManageSignatureRequest CreateWithDefault(string account, string scope)

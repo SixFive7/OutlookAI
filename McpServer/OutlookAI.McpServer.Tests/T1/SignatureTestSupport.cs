@@ -7,15 +7,11 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The registry as signatures are read from it, in memory and in the names and shapes Office writes: here the settings (folder
-/// value, policy, roaming, Click-to-Run), and below the profiles' account lists; and a temporary signature folder. Nothing here
-/// touches the real registry or the real Signatures folder.
+/// The registry with the settings signatures go by, in the names and shapes Office writes: folder value, policy, roaming,
+/// Click-to-Run. The profiles' account lists are <see cref="FakeProfileAccountRegistry"/>'s.
 /// </summary>
-internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
+internal sealed class FakeSignatureSettings : FakeRegistry
 {
-
-    private readonly Dictionary<(SignatureRegistryHive, string, string), object> _values = new();
-
     /// <summary>
     /// Office LTSC 2021 unless a test says otherwise: it cannot roam, so a name with an address behind it is just a name.
     /// </summary>
@@ -24,22 +20,11 @@ internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
         WithBuild("16.0.14334.20848", "ProPlus2021Volume");
     }
 
-    public FakeSignatureSettings Set(SignatureRegistryHive hive, string key, string value, object data)
-    {
-        _values[(hive, key.ToLowerInvariant(), value.ToLowerInvariant())] = data;
-        return this;
-    }
-
-    public FakeSignatureSettings Clear(SignatureRegistryHive hive, string key, string value)
-    {
-        _values.Remove((hive, key.ToLowerInvariant(), value.ToLowerInvariant()));
-        return this;
-    }
-
     public FakeSignatureSettings WithBuild(string version, string product)
     {
-        Set(SignatureRegistryHive.LocalMachine, OfficeBuildInfo.ClickToRunConfigurationKey, "VersionToReport", version);
-        return Set(SignatureRegistryHive.LocalMachine, OfficeBuildInfo.ClickToRunConfigurationKey, "ProductReleaseIds", product);
+        SetMachine(OfficeBuildInfo.ClickToRunConfigurationKey, "VersionToReport", version);
+        SetMachine(OfficeBuildInfo.ClickToRunConfigurationKey, "ProductReleaseIds", product);
+        return this;
     }
 
     /// <summary>Microsoft 365 Apps on a roaming build.</summary>
@@ -51,8 +36,8 @@ internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
     public FakeSignatureSettings RoamingSwitchedOff(bool policy = false, bool temporaryToggleName = false)
     {
         string key = (policy ? @"Software\Policies\Microsoft\Office\16.0" : @"Software\Microsoft\Office\16.0") + @"\Outlook\Setup";
-        return Set(SignatureRegistryHive.CurrentUser, key,
-            temporaryToggleName ? SignatureRoaming.DisableTemporaryToggleValueName : SignatureRoaming.DisableValueName, 1);
+        Set(key, temporaryToggleName ? SignatureRoaming.DisableTemporaryToggleValueName : SignatureRoaming.DisableValueName, 1);
+        return this;
     }
 
     public FakeSignatureSettings Policy(SignaturePolicySource source, bool? disable = null, string? newMessage = null, string? reply = null)
@@ -60,17 +45,17 @@ internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
         string key = SignaturePolicy.KeyPath(source);
         if (disable != null)
         {
-            Set(SignatureRegistryHive.CurrentUser, key, SignaturePolicy.DisableSignaturesValueName, disable.Value ? 1 : 0);
+            Set(key, SignaturePolicy.DisableSignaturesValueName, disable.Value ? 1 : 0);
         }
 
         if (newMessage != null)
         {
-            Set(SignatureRegistryHive.CurrentUser, key, SignaturePolicy.NewSignatureValueName, newMessage);
+            Set(key, SignaturePolicy.NewSignatureValueName, newMessage);
         }
 
         if (reply != null)
         {
-            Set(SignatureRegistryHive.CurrentUser, key, SignaturePolicy.ReplySignatureValueName, reply);
+            Set(key, SignaturePolicy.ReplySignatureValueName, reply);
         }
 
         return this;
@@ -82,8 +67,8 @@ internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
         foreach (SignaturePolicySource source in new[] { SignaturePolicySource.CloudPolicy, SignaturePolicySource.GroupPolicy, SignaturePolicySource.Preference })
         {
             string key = SignaturePolicy.KeyPath(source);
-            Set(SignatureRegistryHive.CurrentUser, key, SignaturePolicy.NewSignatureValueName, raw);
-            Set(SignatureRegistryHive.CurrentUser, key, SignaturePolicy.ReplySignatureValueName, raw);
+            Set(key, SignaturePolicy.NewSignatureValueName, raw);
+            Set(key, SignaturePolicy.ReplySignatureValueName, raw);
         }
 
         return this;
@@ -91,12 +76,8 @@ internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
 
     public FakeSignatureSettings FolderValue(string value)
     {
-        return Set(SignatureRegistryHive.CurrentUser, @"Software\Microsoft\Office\16.0\Common\General", "Signatures", value);
-    }
-
-    public object? ReadValue(SignatureRegistryHive hive, string keyPath, string valueName)
-    {
-        return _values.TryGetValue((hive, keyPath.ToLowerInvariant(), valueName.ToLowerInvariant()), out object? value) ? value : null;
+        Set(@"Software\Microsoft\Office\16.0\Common\General", "Signatures", value);
+        return this;
     }
 }
 

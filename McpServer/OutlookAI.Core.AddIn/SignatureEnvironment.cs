@@ -4,52 +4,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using Microsoft.Win32;
-
 
 namespace OutlookAI.Core.AddIn
 {
-    public enum SignatureRegistryHive
-    {
-        /// <summary>HKEY_CURRENT_USER: every per-user Outlook and Office setting, policy included.</summary>
-        CurrentUser,
-
-        /// <summary>HKEY_LOCAL_MACHINE: only the Click-to-Run configuration (the Office build and product).</summary>
-        LocalMachine,
-    }
-
-    /// <summary>
-    /// Read-only access to the registry values that decide about signatures, so that tests can give their own. OutlookAI never
-    /// writes a policy value.
-    /// </summary>
-    public interface ISignatureSettingsRegistry
-    {
-        /// <summary>
-        /// A value as stored: a string for REG_SZ (REG_EXPAND_SZ expanded), an int for REG_DWORD, a byte array for REG_BINARY, or
-        /// null when the key or the value is absent or cannot be read.
-        /// </summary>
-        object? ReadValue(SignatureRegistryHive hive, string keyPath, string valueName);
-    }
-
-    /// <summary>The registry of this PC. What cannot be read counts as absent.</summary>
-    public sealed class LiveSignatureSettingsRegistry : ISignatureSettingsRegistry
-    {
-        /// <inheritdoc />
-        public object? ReadValue(SignatureRegistryHive hive, string keyPath, string valueName)
-        {
-            try
-            {
-                RegistryKey root = hive == SignatureRegistryHive.LocalMachine ? Registry.LocalMachine : Registry.CurrentUser;
-                using RegistryKey? key = root.OpenSubKey(keyPath, writable: false);
-                return key?.GetValue(valueName);
-            }
-            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or System.IO.IOException)
-            {
-                return null;
-            }
-        }
-    }
-
     /// <summary>Where the signature files are, and why there (list_signatures' <c>folder</c>).</summary>
     public sealed class SignatureFolderInfo
     {
@@ -75,20 +32,13 @@ namespace OutlookAI.Core.AddIn
 
         public static SignatureFolderInfo Current()
         {
-            return Read(new LiveSignatureSettingsRegistry(),
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+            return Read(WindowsRegistry.Live, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
         }
 
         /// <summary>The folder that <paramref name="registry"/> names.</summary>
-        public static SignatureFolderInfo Read(ISignatureSettingsRegistry registry, string appDataRoaming)
+        public static SignatureFolderInfo Read(IWindowsRegistry registry, string appDataRoaming)
         {
-            if (registry == null)
-            {
-                throw new ArgumentNullException(nameof(registry));
-            }
-
-            string? recorded = registry.ReadValue(
-                SignatureRegistryHive.CurrentUser, SignatureFolderLocation.GeneralKeyPath, SignatureFolderLocation.ValueName) as string;
+            string? recorded = registry.TryReadText(SignatureFolderLocation.GeneralKeyPath, SignatureFolderLocation.ValueName);
             string path = SignatureFolderLocation.Resolve(appDataRoaming, recorded ?? string.Empty, out bool fromRegistry);
             return new SignatureFolderInfo(path, fromRegistry, string.IsNullOrWhiteSpace(recorded) ? null : recorded);
         }
@@ -259,13 +209,8 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        public static SignaturePolicy Read(ISignatureSettingsRegistry registry)
+        public static SignaturePolicy Read(IWindowsRegistry registry)
         {
-            if (registry == null)
-            {
-                throw new ArgumentNullException(nameof(registry));
-            }
-
             SignaturePolicySource[] order = { SignaturePolicySource.CloudPolicy, SignaturePolicySource.GroupPolicy, SignaturePolicySource.Preference };
             bool disabled = false;
             SignaturePolicySource? disabledBy = null;
@@ -279,7 +224,7 @@ namespace OutlookAI.Core.AddIn
 
                 // Only the two policies have this switch.
                 if (!disabled && source != SignaturePolicySource.Preference
-                    && IsOn(registry.ReadValue(SignatureRegistryHive.CurrentUser, key, DisableSignaturesValueName)))
+                    && IsOn(registry.TryRead(key, DisableSignaturesValueName)))
                 {
                     disabled = true;
                     disabledBy = source;
@@ -287,13 +232,13 @@ namespace OutlookAI.Core.AddIn
 
                 if (newMessage == null)
                 {
-                    newMessage = Name(registry.ReadValue(SignatureRegistryHive.CurrentUser, key, NewSignatureValueName));
+                    newMessage = Name(registry.TryRead(key, NewSignatureValueName));
                     newSource = newMessage != null ? source : null;
                 }
 
                 if (reply == null)
                 {
-                    reply = Name(registry.ReadValue(SignatureRegistryHive.CurrentUser, key, ReplySignatureValueName));
+                    reply = Name(registry.TryRead(key, ReplySignatureValueName));
                     replySource = reply != null ? source : null;
                 }
             }
@@ -352,16 +297,11 @@ namespace OutlookAI.Core.AddIn
                     || id.Trim().StartsWith("Microsoft365", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Reads Click-to-Run's configuration. What cannot be read is unknown.</summary>
-        public static OfficeBuildInfo Read(ISignatureSettingsRegistry registry)
+        public static OfficeBuildInfo Read(IWindowsRegistry registry)
         {
-            if (registry == null)
-            {
-                throw new ArgumentNullException(nameof(registry));
-            }
-
             return new OfficeBuildInfo(
-                registry.ReadValue(SignatureRegistryHive.LocalMachine, ClickToRunConfigurationKey, "VersionToReport") as string,
-                registry.ReadValue(SignatureRegistryHive.LocalMachine, ClickToRunConfigurationKey, "ProductReleaseIds") as string);
+                registry.TryReadMachine(ClickToRunConfigurationKey, "VersionToReport") as string,
+                registry.TryReadMachine(ClickToRunConfigurationKey, "ProductReleaseIds") as string);
         }
 
         private static int? ParseBuild(string? version)
@@ -470,19 +410,14 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>What the settings say, before any local copy is looked at.</summary>
-        public static SignatureRoaming Read(ISignatureSettingsRegistry registry)
+        public static SignatureRoaming Read(IWindowsRegistry registry)
         {
-            if (registry == null)
-            {
-                throw new ArgumentNullException(nameof(registry));
-            }
-
             string? switchedOffAt = null;
             foreach (string value in new[] { DisableValueName, DisableTemporaryToggleValueName })
             {
                 foreach (string key in SwitchKeyPaths())
                 {
-                    object? raw = registry.ReadValue(SignatureRegistryHive.CurrentUser, key, value);
+                    object? raw = registry.TryRead(key, value);
                     if (raw != null)
                     {
                         switchedOffAt ??= IsOne(raw) ? "HKCU\\" + key + "\\" + value : null;
@@ -694,46 +629,25 @@ namespace OutlookAI.Core.AddIn
 
         public static SignatureEnvironment ReadCurrent(string? directoryOverride = null)
         {
-            return Read(
-                new LiveSignatureSettingsRegistry(),
-                WindowsRegistry.Live,
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                directoryOverride);
+            return Read(WindowsRegistry.Live, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), directoryOverride);
         }
 
         /// <summary><paramref name="directoryOverride"/> takes the folder's place, for tests.</summary>
-        public static SignatureEnvironment Read(
-            ISignatureSettingsRegistry settings,
-            IWindowsRegistry accounts,
-            string appDataRoaming,
-            string? directoryOverride = null)
+        public static SignatureEnvironment Read(IWindowsRegistry registry, string appDataRoaming, string? directoryOverride = null)
         {
-            if (settings == null)
-            {
-                throw new ArgumentNullException(nameof(settings));
-            }
-
-            if (accounts == null)
-            {
-                throw new ArgumentNullException(nameof(accounts));
-            }
-
+            // A setting that Windows does not let us read counts as not set. A list that does not read is a problem that is told.
             List<string> problems = new List<string>();
             SignatureFolderInfo folder = directoryOverride != null
                 ? new SignatureFolderInfo(directoryOverride, false, null)
-                : Guard(() => SignatureFolder.Read(settings, appDataRoaming),
-                    SignatureFolder.Read(new EmptySettings(), appDataRoaming), "the signature folder value", problems);
-            ProfileList profiles = Guard(() => ProfileAccountEntries.ReadProfiles(accounts), new ProfileList(null, Array.Empty<string>()), "the Outlook profile list", problems);
+                : SignatureFolder.Read(registry, appDataRoaming);
+            ProfileList profiles = Guard(
+                () => ProfileAccountEntries.ReadProfiles(registry), new ProfileList(null, Array.Empty<string>()), "the Outlook profile list", problems);
             IReadOnlyList<ProfileAccountEntry> entries = Guard(
-                () => ProfileAccountEntries.ReadAll(accounts), Array.Empty<ProfileAccountEntry>(), "the profiles' account lists", problems);
-            SignaturePolicy policy = Guard(() => SignaturePolicy.Read(settings), SignaturePolicy.None, "the signature policy", problems);
-            SignatureRoaming roaming = Guard(
-                () => SignatureRoaming.Read(settings),
-                SignatureRoaming.Decide(OfficeBuildInfo.Unknown, null), "the roaming-signature settings", problems);
+                () => ProfileAccountEntries.ReadAll(registry), Array.Empty<ProfileAccountEntry>(), "the profiles' account lists", problems);
             IReadOnlyList<SignatureInfo> signatures = Guard(
                 () => SignatureCatalog.ListSignatures(folder.Path), Array.Empty<SignatureInfo>(), "the signature folder", problems);
-            roaming = roaming.WithEvidence(signatures.Select(s => s.Name), ExchangeAddresses(entries));
-            return new SignatureEnvironment(folder, profiles, entries, policy, roaming, signatures, problems);
+            SignatureRoaming roaming = SignatureRoaming.Read(registry).WithEvidence(signatures.Select(s => s.Name), ExchangeAddresses(entries));
+            return new SignatureEnvironment(folder, profiles, entries, SignaturePolicy.Read(registry), roaming, signatures, problems);
         }
 
         /// <summary>The addresses of every profile's Exchange accounts: no other account's signatures roam.</summary>
@@ -755,11 +669,6 @@ namespace OutlookAI.Core.AddIn
                 problems.Add(what + " could not be read (" + ex.GetType().Name + ")");
                 return fallback;
             }
-        }
-
-        private sealed class EmptySettings : ISignatureSettingsRegistry
-        {
-            public object? ReadValue(SignatureRegistryHive hive, string keyPath, string valueName) => null;
         }
     }
 }

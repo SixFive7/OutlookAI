@@ -24,6 +24,8 @@
     <Compile Remove="SettingsWindow.cs" />
     <!-- Core opens its internals to this assembly (the lock-disabled run and the torn write need them). -->
     <ProjectReference Include="..\OutlookAI.Core\OutlookAI.Core.csproj" />
+    <!-- A registry in memory, so that nothing of this machine's decides what is tried. -->
+    <Compile Include="..\OutlookAI.McpServer.Tests\Support\FakeRegistry.cs" Link="FakeRegistry.cs" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">

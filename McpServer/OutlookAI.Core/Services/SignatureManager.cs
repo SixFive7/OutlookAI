@@ -353,7 +353,7 @@ namespace OutlookAI.Core.Services
             string? backupRoot = null,
             ISignatureDefaultsStore? defaultsStore = null,
             Func<DateTime>? utcNow = null,
-            ISignatureSettingsRegistry? settings = null)
+            IWindowsRegistry? registry = null)
         {
             if (request == null)
             {
@@ -362,7 +362,7 @@ namespace OutlookAI.Core.Services
 
             string action = ValidateAction(request.Action);
             string name = action == "create" ? ValidateName(request.Name) : ValidateFileName(request.Name);
-            ISignatureSettingsRegistry registry = settings ?? new LiveSignatureSettingsRegistry();
+            registry ??= WindowsRegistry.Live;
             string root = directory ?? SignatureFolder.Read(
                 registry, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)).Path;
             using (ClaimFolder(root, ClaimWait))
@@ -402,7 +402,7 @@ namespace OutlookAI.Core.Services
             string backupRoot,
             ISignatureDefaultsStore store,
             Func<DateTime> utcNow,
-            ISignatureSettingsRegistry registry)
+            IWindowsRegistry registry)
         {
             SignaturePolicy policy = SignaturePolicy.Read(registry);
             SignatureRoaming roaming = SignatureRoaming.Read(registry);

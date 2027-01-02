@@ -205,6 +205,6 @@ public sealed class SignatureListingTests : IDisposable
 
     private SignatureEnvironment Environment(FakeProfileAccountRegistry accounts, FakeSignatureSettings? settings = null)
     {
-        return SignatureEnvironment.Read(settings ?? new FakeSignatureSettings(), accounts, _folder.Root, _folder.Directory);
+        return SignatureEnvironment.Read(accounts.With(settings ?? new FakeSignatureSettings()), _folder.Root, _folder.Directory);
     }
 }

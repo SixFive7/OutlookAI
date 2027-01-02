@@ -26,7 +26,7 @@ public sealed class SignatureChangeAuditTests : IDisposable
                 Action = "update", Name = name, Replace = new[] { new SignatureTextEdit { Find = "old", Replace = "new" } },
             },
             _folder.Directory, _folder.BackupRoot,
-            new ProfileSignatureDefaultsStore(new FakeProfileAccountRegistry()), settings: new FakeSignatureSettings());
+            new ProfileSignatureDefaultsStore(new FakeProfileAccountRegistry()), registry: new FakeSignatureSettings());
     }
 
     private static string LineOf(string name)

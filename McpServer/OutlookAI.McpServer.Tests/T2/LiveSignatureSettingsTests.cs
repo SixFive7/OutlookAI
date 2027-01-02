@@ -140,7 +140,7 @@ public sealed class LiveSignatureSettingsTests
 
         string preferenceKey = SignaturePolicy.KeyPath(SignaturePolicySource.Preference);
         RawRegistryValues original = RawRegistryValues.Capture(preferenceKey, SignaturePolicy.NewSignatureValueName);
-        if (SignaturePolicy.Read(new LiveSignatureSettingsRegistry()).NewMessage != null)
+        if (SignaturePolicy.Read(WindowsRegistry.Live).NewMessage != null)
         {
             _output.WriteLine("PROVED NOTHING: this machine already deploys a new-message default in Common\\MailSettings; "
                 + "the test does not overwrite a real setting.");
@@ -283,7 +283,7 @@ public sealed class LiveSignatureSettingsTests
         SignaturePolicySource source = scenario == LiveSignatureSettingsStep.GroupPolicy
             ? SignaturePolicySource.GroupPolicy
             : SignaturePolicySource.Preference;
-        SignaturePolicy policy = SignaturePolicy.Read(new LiveSignatureSettingsRegistry());
+        SignaturePolicy policy = SignaturePolicy.Read(WindowsRegistry.Live);
         Assert.False(policy.SignaturesDisabled, "the step never disables signatures");
         Dictionary<string, string> roles = new(StringComparer.Ordinal);
         if (LiveSignatureSettingsStep.WritesSetting(scenario))
@@ -467,7 +467,7 @@ public sealed class LiveSignatureSettingsTests
         SignatureDefaultsRow hubRow = _fixture.HubSignatureRow(running)
             ?? throw new InvalidOperationException("The hub account is not in the running profile's account list, where the "
                 + "step set its own defaults.");
-        SignaturePolicy policy = SignaturePolicy.Read(new LiveSignatureSettingsRegistry());
+        SignaturePolicy policy = SignaturePolicy.Read(WindowsRegistry.Live);
         string setting = policy.NewMessageSource == SignaturePolicySource.GroupPolicy ? "the policy's" : "the deployed";
         Dictionary<string, string> roles = new(StringComparer.Ordinal);
         if (LiveSignatureSettingsStep.WritesSetting(scenario))

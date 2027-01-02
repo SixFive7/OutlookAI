@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Security;
 
 using OutlookAI.Core.AddIn;
@@ -56,6 +60,23 @@ internal class FakeRegistry : IWindowsRegistry
 
     /// <summary>The same in the machine's part.</summary>
     public void SetMachine(string keyPath, string valueName, object value) => KeyIn(_machine, keyPath)[valueName] = value;
+
+    /// <summary>Takes over what stands in another one.</summary>
+    public FakeRegistry With(FakeRegistry other)
+    {
+        foreach ((var from, var to) in new[] { (other._user, _user), (other._machine, _machine) })
+        {
+            foreach ((string keyPath, Dictionary<string, object> values) in from)
+            {
+                foreach ((string valueName, object value) in values)
+                {
+                    KeyIn(to, keyPath)[valueName] = value;
+                }
+            }
+        }
+
+        return this;
+    }
 
     /// <summary>Makes a key that can stay empty.</summary>
     public void MakeKey(string keyPath) => KeyIn(_user, keyPath);
