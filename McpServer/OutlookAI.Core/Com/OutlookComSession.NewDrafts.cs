@@ -529,12 +529,7 @@ namespace OutlookAI.Core.Com
                 return null;
             }
 
-            if (display)
-            {
-                object draftToShow = mail!;
-                OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
-            }
-
+            bool displayed = display && ShowDraft(mail!);
             string? folderName = inDraftsFolder ? home.FolderName : null;
             string? folderEntryId = inDraftsFolder ? home.FolderEntryId : null;
             ComDraftInfo info = SnapshotDraft(mail!, home.StoreName, home.StoreId, folderName, folderEntryId, home.AccountSmtp);
@@ -545,7 +540,7 @@ namespace OutlookAI.Core.Com
                 composed.SignatureInjected,
                 moved,
                 initialFolder,
-                display,
+                displayed,
                 composed.SignatureName,
                 composed.OverrideApplied,
                 composed.OverrideError,
@@ -556,6 +551,22 @@ namespace OutlookAI.Core.Com
                 composeSurfacePromoted: composed.SurfacePromoted,
                 composeSurfaceError: composed.WordPlaced ? null : composed.OverrideError ?? ComErrorTokens.NoWordEditor,
                 signatureOutcome: composed.Signature);
+        }
+
+        /// <summary>
+        /// Opens a saved draft in a window for the user, and returns whether a window came up. That Outlook did not open
+        /// one is no failure of the call, because the draft is there. Runs on the STA thread. Internal for the tests.
+        /// </summary>
+        internal static bool ShowDraft(object draft)
+        {
+            try
+            {
+                return OpenedWindows.Open(() => ((dynamic)draft).Display());
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                return false;
+            }
         }
 
         /// <summary>

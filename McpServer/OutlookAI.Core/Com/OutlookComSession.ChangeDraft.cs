@@ -322,7 +322,7 @@ namespace OutlookAI.Core.Com
                         {
                             if (openWindow == IntPtr.Zero)
                             {
-                                displayed = OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
+                                displayed = ShowDraft(draftToShow);
                             }
                             else
                             {

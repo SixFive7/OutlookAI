@@ -268,7 +268,7 @@ public sealed class ComposeOnReopenedDraftTests
         int beside = update.IndexOf("fresh = OpenItem(entryIdHex, storeId);", StringComparison.Ordinal);
         Assert.True(found >= 0 && revise > found && kept > revise && beside > kept, "TryUpdateDraft must go on with the window's own mail, and open the draft again only without a window");
         Assert.Contains("displayed |= openWindow != IntPtr.Zero && NativeWindows.IsWindowVisible(openWindow);", update, StringComparison.Ordinal);
-        Assert.Contains("displayed = OpenedWindows.Open(", update, StringComparison.Ordinal);
+        Assert.Contains("ShowDraft(", update, StringComparison.Ordinal);
     }
 
     /// <summary>The read-back holds a draft against what it held before its text was written.</summary>
@@ -300,7 +300,7 @@ public sealed class ComposeOnReopenedDraftTests
         int changed = body.LastIndexOf(lastChange, StringComparison.Ordinal);
         int readBack = body.IndexOf(" " + error + " = ReadBack(ref ", StringComparison.Ordinal);
         int stop = body.IndexOf("if (" + error + " != null)", readBack < 0 ? 0 : readBack, StringComparison.Ordinal);
-        int shown = body.IndexOf("OpenedWindows.Open(", StringComparison.Ordinal);
+        int shown = body.IndexOf("ShowDraft(", StringComparison.Ordinal);
         Assert.True(changed >= 0 && readBack > changed, member + " must read the draft back after its last change");
         Assert.True(stop > readBack && shown > stop, member + " must refuse a draft that is not what was asked before it shows one");
         Assert.Equal(1, Count(body, "ReadBack(ref "));

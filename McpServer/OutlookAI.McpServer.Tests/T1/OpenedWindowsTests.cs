@@ -150,9 +150,9 @@ public sealed class OpenedWindowsTests
 
         Assert.True(bare.Count == 0, "a window is opened without OpenedWindows.Open, so nothing sees to it that it is on a monitor: " + string.Join("; ", bare));
 
-        // open_in_outlook, the shared end of new_draft, reply_draft and forward_draft, update_draft, and the main window
-        // goto_folder and show_search_results open where there is none.
-        Assert.Equal(4, opened);
+        // open_in_outlook, a saved draft after any of the draft tools, and the main window goto_folder and show_search_results
+        // open where there is none.
+        Assert.Equal(3, opened);
 
         // update_draft on a draft the person has open: Display() of one that is open brings its window forward.
         Assert.Equal(1, raised);

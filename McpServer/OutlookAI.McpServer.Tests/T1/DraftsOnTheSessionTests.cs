@@ -72,4 +72,12 @@ public sealed class DraftsOnTheSessionTests : IDisposable
         Assert.Equal(refusal == null ? ["Delete"] : [], draft.Done);
     }
 
+    // ------------------------------------------------------------------ showing
+
+    /// <summary>The draft is in the mailbox, whatever its window does.</summary>
+    [Fact]
+    public void ADraftThatOutlookDoesNotShow_IsNoFailure()
+    {
+        Assert.False(OutlookComSession.ShowDraft(new object()));
+    }
 }
