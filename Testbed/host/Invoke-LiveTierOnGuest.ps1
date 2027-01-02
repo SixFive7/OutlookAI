@@ -2427,6 +2427,7 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'LiveRunFilters.GuestUnindexed adds SearchIndex' $true $filters.Contains('GuestUnindexed { get; } = Guest + "&Requires!=" + SearchIndex')
     Assert-SelfTestEqual 'Reset-HubPopulation.ps1 reads the settings where this stages them' $true ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Reset-HubPopulation.ps1'))).Contains("`$SettingsPath = '$GuestSettingsPath'")
     Assert-SelfTestTrue 'Register-InteractiveTask.ps1 says that a task reached its limit in the words this looks for' ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Register-InteractiveTask.ps1')).Contains('No exit.txt after $TimeoutSeconds s') -and $runCode.Contains("`$pastLimit = (`$o -match 'No exit\.txt after \d+ s')"))
+    Assert-SelfTestTrue 'Publish-LiveTierPayload.ps1 archives the commit it says, not its name once more, which can have moved' ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\host\Publish-LiveTierPayload.ps1')).Contains('archive --format=zip -o $sourceZip $resolved'))
     $sdk = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Install-DotnetSdk.ps1'))
     Assert-SelfTestEqual 'Install-DotnetSdk.ps1 builds the source this stages' $true $sdk.Contains("'$GuestRoot\src'")
     Assert-SelfTestEqual 'and takes the installer and the version prefix this names it' $true ($sdk.Contains('[string]   $InstallerPath ') -and $sdk.Contains('[string]   $ExpectedSdkVersionPrefix '))

@@ -1535,7 +1535,7 @@ function Write-RenderedFile {
 #>
 function Get-DisplayPath {
     param([string] $Path, [string] $Root)
-    $full = [System.IO.Path]::GetFullPath($Path)
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
     $prefix = $Root.TrimEnd('\') + '\'
     if ($full.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
         return $full.Substring($prefix.Length).Replace('\', '/')

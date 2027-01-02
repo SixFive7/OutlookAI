@@ -257,9 +257,10 @@ function Invoke-SelfTest {
 # =============================================================================================
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-$RepoRoot = [System.IO.Path]::GetFullPath($RepoRoot)
+# From PowerShell's own folder: .NET would take the one the process started in.
+$RepoRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RepoRoot)
 if (-not $OutDir) { $OutDir = New-DefaultOutDir -Root $RepoRoot -When (Get-Date) }
-$OutDir = [System.IO.Path]::GetFullPath($OutDir)
+$OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $dotnet = @(Get-Command dotnet.exe -CommandType Application -ErrorAction SilentlyContinue)

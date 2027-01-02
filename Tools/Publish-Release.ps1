@@ -1156,8 +1156,9 @@ if ($bumpProblem) { throw $bumpProblem }
 if (Test-IsElevated) {
     throw 'REFUSING TO RUN ELEVATED. An elevated process can carry another account''s HKCU, and this build runs beside your own Outlook. Run it from an ordinary, unelevated shell.'
 }
-$RepoRoot = [System.IO.Path]::GetFullPath($RepoRoot)
-$WorkRoot = [System.IO.Path]::GetFullPath($WorkRoot)
+# From PowerShell's own folder: .NET would take the one the process started in.
+$RepoRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RepoRoot)
+$WorkRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($WorkRoot)
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $started = Get-Date
 $record = [ordered]@{ schema = 1; producedBy = 'Tools/Publish-Release.ps1'; mode = ''; started = $started.ToString('o') }

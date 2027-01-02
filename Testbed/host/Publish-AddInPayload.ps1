@@ -1056,7 +1056,8 @@ if ($Release) {
 if (-not $OutDir) { $OutDir = Join-Path $RepoRoot '.work\testbed-addin-payload' }
 if (-not $VstoRuntimePath) { $VstoRuntimePath = Join-Path $RepoRoot '.work\media\vstor_redist.exe' }
 if (-not $RegisterAiPath) { $RegisterAiPath = Join-Path $RepoRoot '.work\media\RegisterAI.exe' }
-$OutDir = [System.IO.Path]::GetFullPath($OutDir)
+# From PowerShell's own folder: .NET would take the one the process started in.
+$OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
 $outDirProblem = Get-MSBuildPathProblem $OutDir
 if ($outDirProblem) { throw "REFUSING: $outDirProblem. Nothing was created, signed or built." }
 

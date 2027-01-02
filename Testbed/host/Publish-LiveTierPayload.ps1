@@ -99,8 +99,8 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 if (-not $OutDir) { $OutDir = Join-Path $RepoRoot '.work\testbed-livetier-payload' }
 # Made absolute: the feed check's NuGet.config names the feed by this path, and NuGet reads a relative
 # source against the config file's own folder, so every project's check would fail with "the local source
-# doesn't exist".
-$OutDir = [System.IO.Path]::GetFullPath($OutDir)
+# doesn't exist". From PowerShell's own folder: .NET would take the one the process started in.
+$OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
 $sdkItem = Get-TestbedMediaItem 'dotnet-sdk'
 if (-not $SdkInstallerPath) { $SdkInstallerPath = Join-Path $RepoRoot ".work\media\$($sdkItem.file)" }
 if (-not $ExpectedSha512) { $ExpectedSha512 = $sdkItem.sha512 }
@@ -179,7 +179,7 @@ if (-not $SkipSource) {
     }
 
     Say "  archiving $Ref ($resolved)"
-    Invoke-NativeCommand { & git -C $RepoRoot archive --format=zip -o $sourceZip $Ref }
+    Invoke-NativeCommand { & git -C $RepoRoot archive --format=zip -o $sourceZip $resolved }
     if ($LASTEXITCODE -ne 0) { throw "git archive failed (exit $LASTEXITCODE)." }
     Say "  Source.zip  $(SizeMb $sourceZip) MB  -> expand on the guest into $GuestSourceRoot"
 }

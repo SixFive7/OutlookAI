@@ -94,7 +94,6 @@ namespace OutlookAICrashDump
     {
         private readonly byte[] _bytes;   // the whole file when small (self-test); else null
         private readonly FileStream _file;
-        public readonly List<string> Notes = new List<string>();
         public uint Signature, Version, StreamCount, DirRva, TimeDateStamp; public ulong Flags;
         public readonly Dictionary<uint, KeyValuePair<uint, uint>> Streams = new Dictionary<uint, KeyValuePair<uint, uint>>();
         public readonly List<Module> Modules = new List<Module>();
@@ -421,9 +420,6 @@ namespace OutlookAICrashDump
 
     public static class Walker
     {
-        [StructLayout(LayoutKind.Sequential)]
-        private struct RuntimeFunction { public uint Begin; public uint End; public uint Unwind; }
-
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate bool ReadMemory(IntPtr process, ulong address, IntPtr buffer, uint size, out uint read);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
@@ -766,7 +762,7 @@ function New-SelfTestDump {
 
 function Invoke-SelfTest {
     Start-SelfTest
-    Write-Host "Read-CrashDump.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). An in-memory dump; no file, no process."
+    Write-Host "Read-CrashDump.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). A made-up dump; no process."
     Import-CrashDumpReader
     $d = New-Object OutlookAICrashDump.Dump(, (New-SelfTestDump))
     Assert-SelfTestEqual 'the header: a full-memory minidump with six streams' @('True', '6') @((($d.Flags -band 2) -ne 0), $d.Streams.Count)
@@ -791,13 +787,26 @@ function Invoke-SelfTest {
     $scan = @([OutlookAICrashDump.Walker]::Scan($d, [uint64]0x0000009F00000000, [uint64]0x0000009F00000100, 8))
     Assert-SelfTestEqual 'the stack scan finds the return address after the CALL' 'wwtest.dll+0x220A (fn wwtest.dll+0x2200 +0xA)' (@($scan | ForEach-Object { $_.Text }) -join '|')
     $stop = $null
-    $frames = @([OutlookAICrashDump.Walker]::Unwind($d, $d.Context(1232 * 0 + $d.ExceptionContextRva, 1232), 8, [ref]$stop))
+    $frames = @([OutlookAICrashDump.Walker]::Unwind($d, $d.Context($d.ExceptionContextRva, 1232), 8, [ref]$stop))
     Assert-SelfTestEqual 'dbghelp unwinds the exception context: the faulting function, then its caller' 'wwtest.dll!DoWork+0x10|wwtest.dll+0x220A (fn wwtest.dll+0x2200 +0xA)' ((@($frames | Select-Object -First 2 | ForEach-Object { $_.Text })) -join '|')
     $report = [OutlookAICrashDump.Report]::Build($d, 4)
     Assert-SelfTestEqual 'the report names the fault' $true ($report.Contains('EXCEPTION  access violation (0xC0000005)') -and $report.Contains('WRITING 0x0000000000000018 - a null (or near-null) pointer'))
     Assert-SelfTestEqual 'and the class rcx points at' $true $report.Contains('rcx 0x0000020000001000  -> object of class CTestDocument [wwtest.dll]')
     $threw = $false; try { New-Object OutlookAICrashDump.Dump(, [byte[]](1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32)) | Out-Null } catch { $threw = $true }
     Assert-SelfTestEqual 'a file that is no minidump is refused' $true $threw
+
+    # The script itself, with names relative to the folder PowerShell stands in, which is not the one this process started in.
+    $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('read-crash-dump-' + [guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $scratch)
+    [System.IO.File]::WriteAllBytes((Join-Path $scratch 'made-up.dmp'), (New-SelfTestDump))
+    Push-Location -LiteralPath $scratch
+    try {
+        $said = ''
+        # ps51-native-stderr-ok: this script, not a program
+        try { $said = [string](& $PSCommandPath -Path 'made-up.dmp' -OutFile 'report.txt') } catch { $said = "threw: $($_.Exception.Message)" }
+        Assert-SelfTestTrue 'a relative name is taken from PowerShell''s own folder, and so is the report''s' ($said.StartsWith('CRASH DUMP ') -and $said.Contains('wwtest.dll!DoWork') -and (Test-Path -LiteralPath (Join-Path $scratch 'report.txt')))
+    }
+    finally { Pop-Location; Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
 
     return (Complete-SelfTest)
 }
@@ -808,7 +817,9 @@ function Invoke-SelfTest {
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
 Import-CrashDumpReader
-$full = [System.IO.Path]::GetFullPath($Path)
+# From PowerShell's own folder: .NET would take the one the process started in.
+$full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+if ($OutFile) { $OutFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutFile) }
 $dump = New-Object OutlookAICrashDump.Dump($full)
 try {
     $text = "CRASH DUMP $full`n" + [OutlookAICrashDump.Report]::Build($dump, $OtherThreadFrames)

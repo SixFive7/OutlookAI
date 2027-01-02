@@ -312,7 +312,8 @@ if ($RepoPath) { $from = $RepoPath }
 $top = (@(Invoke-NativeCommand { & git -C $from rev-parse --show-toplevel 2>&1 }) | Out-String).Trim()
 if ($LASTEXITCODE -ne 0) { throw "'$from' is not inside a git repository: $top" }
 $repo = [System.IO.Path]::GetFullPath($top)
-if ($RunsRoot) { $roots = @($RunsRoot | ForEach-Object { [System.IO.Path]::GetFullPath($_) }) }
+# From PowerShell's own folder: .NET would take the one the process started in.
+if ($RunsRoot) { $roots = @($RunsRoot | ForEach-Object { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($_) }) }
 else { $roots = @(Get-RunRoots $repo -OnlyRepo:([bool]$RepoPath)) }
 $r = Clear-EarlierRunCopies -Repo $repo -RunsRoot $roots -KeepMinutes $KeepMinutes -Execute ([bool]$Execute)
 foreach ($run in $r.Runs) { Write-Host "  $run" }
