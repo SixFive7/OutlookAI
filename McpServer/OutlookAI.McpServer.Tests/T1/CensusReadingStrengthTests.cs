@@ -101,7 +101,7 @@ public sealed class CensusReadingStrengthTests
     }
 
     [Fact]
-    public void TheSTOREBudgetRunningOutIsADifferentAnswerFromTheFolderBeingTooBig()
+    public void TheStoresBudgetRunningOutIsADifferentAnswerFromTheFolderBeingTooBig()
     {
         // The two point at different limits: DefaultPerStoreItemBudget and DefaultPerFolderLimit. The folder's own is asked
         // first: a folder that is too large is too large whatever the store has left.
