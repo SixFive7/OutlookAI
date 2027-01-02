@@ -242,72 +242,7 @@ function Get-CodexEntry([string] $Toml) {
     return [pscustomobject]$e
 }
 
-# That a step which fails is a failed check, also where its phase goes on. The two functions stand further down, where only
-# a guest comes, so they are taken out of this script's text. What they call is made up here.
-function Test-FailedStep {
-    $said = New-Object System.Collections.Generic.List[string]
-    function Add-Check([string] $What, [bool] $Ok, [string] $Seen) { $said.Add("$Ok $What") }
-    function Start-Process { }
-    function Save-Picture { }
-    function Remove-Item { }
-    function Wait-Until { return $null }
-    # ps51-native-stderr-ok: dot-sources one function of this script, no program
-    . (Get-ScriptFunction $PSCommandPath 'Open-NewMail')
-    # ps51-native-stderr-ok: dot-sources one function of this script, no program
-    . (Get-ScriptFunction $PSCommandPath 'Stop-AdminServer')
-    $mail = Open-NewMail
-    Assert-SelfTestEqual 'a new mail that does not open is a failed check' 'False a new mail opens' "$mail$($said -join ', ')"
-    $said.Clear()
-    Stop-AdminServer
-    Assert-SelfTestEqual 'and so is a mail server of an administrator that runs on' 'False the mail server that ran as administrator has ended' ($said -join ', ')
-}
-
-function Invoke-SelfTest {
-    Start-SelfTest
-    $c = [pscustomobject]@{ latestPath = '/repos/a/b/releases/latest'; downloadPath = '/a/b/releases/download/v2/x.exe'; candidateFile = 'x.exe'; runtimePath = '/dotnet/r.zip'; runtimeFile = 'r.zip' }
-    $etag = 'W/"abc"'
-    $a = Get-Answer 'api.github.com' '/repos/a/b/releases/latest' '' $etag $c
-    Assert-SelfTestTrue 'the latest release is answered with its JSON' ($a.Status -eq 200 -and $a.Json)
-    Assert-SelfTestEqual 'and with 304 when the updater already has it, also without the W/' 304 (Get-Answer 'api.github.com' '/repos/a/b/releases/latest' '"abc"' $etag $c).Status
-    Assert-SelfTestEqual 'another ETag gets the JSON' 200 (Get-Answer 'api.github.com' '/repos/a/b/releases/latest' '"x"' $etag $c).Status
-    $a = Get-Answer 'github.com' '/a/b/releases/download/v2/x.exe' '' $etag $c
-    Assert-SelfTestTrue 'the installer''s address answers 302 to the assets host, as GitHub does' ($a.Status -eq 302 -and $a.Location.StartsWith('https://release-assets.githubusercontent.com/'))
-    $to = [Uri]$a.Location
-    Assert-SelfTestEqual 'and that address is the installer' 'x.exe' (Get-Answer $to.Host $to.AbsolutePath '' $etag $c).File
-    Assert-SelfTestEqual 'the runtime package is served under Microsoft''s own name' 'r.zip' (Get-Answer 'builds.dotnet.microsoft.com' '/dotnet/r.zip' '' $etag $c).File
-    Assert-SelfTestEqual 'or refused, where the run is about that' 503 (Get-Answer 'builds.dotnet.microsoft.com' '/dotnet/r.zip' '' $etag $c 'refused').Status
-    Assert-SelfTestTrue 'or stops half-way' (Get-Answer 'builds.dotnet.microsoft.com' '/dotnet/r.zip' '' $etag $c 'stalls').Stalls
-    Assert-SelfTestTrue 'and then only the runtime' (-not (Get-Answer $to.Host $to.AbsolutePath '' $etag $c 'stalls').Stalls)
-    Assert-SelfTestEqual 'anything else is 404' 404 (Get-Answer 'github.com' '/a/b/other' '' $etag $c).Status
-    Assert-SelfTestEqual 'and so is one host''s path on another' 404 (Get-Answer 'github.com' '/dotnet/r.zip' '' $etag $c).Status
-
-    $d = Compare-Lines @('k\a = 1', 'k\b = x = y') @('k\b = x = y', 'k\a = 1', 'k\c = 3')
-    Assert-SelfTestTrue 'nothing lost when every value is still there, an equals sign in one too' (@($d.Lost).Count -eq 0 -and $d.New -contains 'k\c')
-    $d = Compare-Lines @('k\OutlookAI\Mcp\Status = 1', 'k\OutlookAI\Mcp\StatusBox = 1') @()
-    Assert-SelfTestEqual 'what the released version noted for itself may go, and nothing else' 'k\OutlookAI\Mcp\StatusBox is gone' (@($d.Lost | Where-Object { $_ -notmatch $OldNotes }) -join '; ')
-    $d = Compare-Lines @('k\a = 1', 'k\b = 2') @('k\a = 0')
-    Assert-SelfTestTrue 'a changed value and one that is gone are both lost' (@($d.Lost).Count -eq 2)
-    Assert-SelfTestTrue 'the version line is known by its version' ((Test-VersionLine 'v3.2.0.7 - checked 1m ago' '3.2.0.7') -and (Test-VersionLine 'v3.2.0.7' '3.2.0.7'))
-    Assert-SelfTestTrue 'and another version''s is not' (-not (Test-VersionLine 'v3.2.0.71 - checked' '3.2.0.7') -and -not (Test-VersionLine 'v3.1.0.325' '3.2.0.7'))
-    $texts = Get-TypeSource (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core.AddIn\ClaudeStream.cs')
-    $begins = @(@('NotInstalled\(string path\)\s*\{\s*return "([^"\\]+)', 'NotSignedIn =\s*"([^"\\]+)') | ForEach-Object { [regex]::Match($texts, $_).Groups[1].Value })
-    Assert-SelfTestEqual 'the pane''s two errors of a rehearsal are known by the words the product has for them, and not taken for each other' 'True False False True' "$($begins[0] -match $NoClaudeCode) $($begins[0] -match $NotSignedIn) $($begins[1] -match $NoClaudeCode) $($begins[1] -match $NotSignedIn)"
-    Test-FailedStep
-    $error5 = "Claude Code is not authenticated.`n`nThen sign in with your Claude subscription in the browser and try again."
-    Assert-SelfTestTrue 'an error read to its last words is whole' (Test-ErrorIsWhole $error5 'Claude Code is not authenticated. Then sign in with your Claude subscription in the browser and try again')
-    Assert-SelfTestTrue 'and one that ends in dots is not' (-not (Test-ErrorIsWhole $error5 'Claude Code is not authenticated. Then sign in with your Claude subscription in th...'))
-    $j = '{"mcpServers":{"outlookai":{"command":"C:\\x\\s.exe"},"other":{"command":"C:\\Tools\\other-server.exe"}}}'
-    $e = Get-ClaudeEntry $j '{"permissions":{"allow":["Bash(git status)","mcp__outlookai__*"]}}'
-    Assert-SelfTestTrue 'Claude Code''s entry, its rule and what is somebody else''s are read' ($e.command -eq 'C:\x\s.exe' -and $e.rule -and $e.otherServer -and $e.otherRule)
-    $e = Get-ClaudeEntry '{"numStartups":1}' ''
-    Assert-SelfTestTrue 'and that there is none' ($e.command -eq '' -and -not $e.rule -and -not $e.otherServer)
-    $e = Get-CodexEntry "[mcp_servers.other]`ncommand = 'C:\Tools\other-server.exe'`n[mcp_servers.outlookai]`ncommand = `"C:\\x\\s.exe`"`ndefault_tools_approval_mode = `"approve`"`n[mcp_servers.outlookai.tools.send]`ncommand = `"no`"`n"
-    Assert-SelfTestTrue 'Codex''s too' ($e.command -eq 'C:\x\s.exe' -and $e.approval -eq 'approve' -and $e.otherServer)
-    Assert-SelfTestEqual 'and that there is none' '' (Get-CodexEntry "model = `"x`"`n").command
-    Test-Practice
-    exit (Complete-SelfTest)
-}
-if ($SelfTest) { Invoke-SelfTest }
+if ($SelfTest) { . (Join-Path $PSScriptRoot 'Measure-ReleaseRehearsal.SelfTest.ps1'); Invoke-SelfTest $PSCommandPath }
 
 # ---- The guard, before anything else ----
 Assert-TestbedGuestIdentity
