@@ -4,7 +4,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -87,23 +86,9 @@ namespace OutlookAI.Services
         /// <summary>Whether <see cref="Start"/> hooked <see cref="NetworkChange"/>, which fails where Windows' network service is off.</summary>
         private static bool _networkHooked;
 
-        private static volatile string _lastChecked;
         private static volatile string _lastError;
         private static volatile string _status;
 
-        /// <summary>When the last check completed, by the PC's clock. How long ago that is comes from <see cref="_sinceStart"/>.</summary>
-        public static DateTime? LastChecked
-        {
-            get { var s = _lastChecked; return s == null ? (DateTime?)null : DateTime.ParseExact(s, "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind); }
-            private set
-            {
-                var text = value?.ToString("o");
-                if (_lastChecked == text)
-                    return;
-                _lastChecked = text;
-                RaiseStateChanged();
-            }
-        }
         public static string LastError
         {
             get { return _lastError; }
@@ -131,8 +116,7 @@ namespace OutlookAI.Services
         private static void MarkChecked()
         {
             Interlocked.Exchange(ref _checkedAtMs, _sinceStart.ElapsedMilliseconds);
-            // Last, because its setter tells the indicators.
-            LastChecked = DateTime.Now;
+            RaiseStateChanged();
         }
 
         /// <summary>Whether a check runs now, the poll's or one the person asked for.</summary>
@@ -143,7 +127,7 @@ namespace OutlookAI.Services
 
         /// <summary>
         /// Raised when something a version indicator shows has changed: <see cref="Status"/>, <see cref="LastError"/>,
-        /// <see cref="LastChecked"/> or <see cref="IsChecking"/>. That time goes by is not announced; <see cref="VersionLineTickMs"/>
+        /// <see cref="IsChecking"/> or when the last check completed. That time goes by is not announced; <see cref="VersionLineTickMs"/>
         /// is for that.
         /// <para>
         /// It comes on any thread, so a window has to get to its own before it touches a control. It is static, so whoever listens

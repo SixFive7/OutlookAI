@@ -38,8 +38,6 @@ namespace OutlookAI
         /// <summary>The ribbon's callbacks, once Office has asked for them; the automation surface reads the toggle through them.</summary>
         internal Ribbon RibbonCallbacks => _ribbon;
 
-        internal Microsoft.Office.Core.IRibbonUI RibbonUI { get; set; }
-
         // Made on Outlook's UI thread, so that a call from another thread can get there. Never shown.
         private System.Windows.Forms.Control _uiMarshalControl;
 

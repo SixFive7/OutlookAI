@@ -7,16 +7,14 @@ using Outlook = Microsoft.Office.Interop.Outlook;
 namespace OutlookAI
 {
     /// <summary>
-    /// What another program can ask of the add-in through COMAddIn.Object: to open and close OutlookAI Settings, whether Outlook
-    /// has to restart, and to read and press a compose window's AI Assistant toggle without driving the ribbon.
+    /// What another program can ask of the add-in through COMAddIn.Object: to open OutlookAI Settings, whether Outlook has to
+    /// restart, and to read and press a compose window's AI Assistant toggle without driving the ribbon.
     /// </summary>
     [ComVisible(true)]
     [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
     public interface IAddInAutomation
     {
         void OpenSettings();
-        void CloseSettings();
-        bool IsSettingsOpen();
         bool GetRestartNeeded();
 
         /// <summary>
@@ -62,16 +60,6 @@ namespace OutlookAI
             // The caller is a program, so it is told and no box waits for a click.
             if (problem != null)
                 throw new InvalidOperationException(problem);
-        }
-
-        public void CloseSettings()
-        {
-            OnUiThread(() => TaskPane.SettingsDialog.CloseIfOpen());
-        }
-
-        public bool IsSettingsOpen()
-        {
-            return TaskPane.SettingsDialog.IsOpen;
         }
 
         public bool GetRestartNeeded()

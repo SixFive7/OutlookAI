@@ -29,7 +29,6 @@ namespace OutlookAI
         public void OnRibbonLoad(Office.IRibbonUI ribbonUI)
         {
             _ribbonUIs.Add(ribbonUI);
-            Globals.ThisAddIn.RibbonUI = ribbonUI;
         }
 
         internal void InvalidateAll(string controlId)

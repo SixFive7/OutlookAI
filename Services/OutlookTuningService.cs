@@ -33,11 +33,6 @@ namespace OutlookAI.Services
         /// <summary>Every value, its key and its default: OutlookAI.Core.AddIn's, where the test suite reaches it.</summary>
         private static readonly IReadOnlyList<TuningEntry> Catalog = TuningCatalog.Entries();
 
-        internal static IReadOnlyList<TuningEntry> Entries
-        {
-            get { return Catalog; }
-        }
-
         // ===== Public operations =====
 
         /// <summary>At a start of Outlook: with nothing left to write, the sign that Outlook has to restart goes.</summary>
@@ -95,19 +90,9 @@ namespace OutlookAI.Services
             }
         }
 
-        public static bool GetMasterEnabled()
-        {
-            lock (_gate) { try { TuningReconciler.EnsureInitialized(Store, Catalog); return TuningReconciler.IsToggleOn(Store, AddInServerContract.TuningEnabledValueName); } catch { return true; } }
-        }
-
         public static void SetMasterEnabled(bool enabled)
         {
             lock (_gate) { try { TuningReconciler.EnsureInitialized(Store, Catalog); Store.WriteDword(TuningKeyPath, AddInServerContract.TuningEnabledValueName, enabled ? 1 : 0); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine("SetMasterEnabled: " + ex.Message); } }
-        }
-
-        public static bool GetGroupEnabled(string groupId)
-        {
-            lock (_gate) { try { TuningReconciler.EnsureInitialized(Store, Catalog); return TuningReconciler.IsToggleOn(Store, TuningReconciler.ToggleName(groupId)); } catch { return true; } }
         }
 
         public static void SetGroupEnabled(string groupId, bool enabled)

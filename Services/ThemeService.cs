@@ -208,7 +208,7 @@ namespace OutlookAI.Services
         /// The values: 0 Colorful, 3 Dark Gray, 4 Black, 5 White, 6 use system. Only Black is dark where a person reads and writes.
         /// Null for 6, for no value and for one that is not known.
         /// </summary>
-        internal static bool? OfficeThemeIsDark(object uiTheme)
+        private static bool? OfficeThemeIsDark(object uiTheme)
         {
             if (uiTheme is int themeValue)
             {

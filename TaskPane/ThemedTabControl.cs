@@ -155,22 +155,6 @@ namespace OutlookAI.TaskPane
             PushFontToNativeStrip();
         }
 
-        /// <summary>The bottom of the row of tabs, in pixels of the control.</summary>
-        internal int PageTop()
-        {
-            int top = 0;
-            try
-            {
-                for (int i = 0; i < TabCount; i++)
-                    top = Math.Max(top, GetTabRect(i).Bottom);
-            }
-            catch (ArgumentOutOfRangeException)
-            {
-                // A tab was added or removed meanwhile.
-            }
-            return top;
-        }
-
         protected override void OnPaint(PaintEventArgs e)
         {
             try

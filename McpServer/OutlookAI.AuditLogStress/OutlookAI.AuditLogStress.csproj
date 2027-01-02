@@ -34,7 +34,7 @@
       OutlookAI Settings, from the add-in's own files, for SettingsWindow.cs. The add-in itself cannot be built or loaded
       without Visual Studio and Outlook; its window needs neither.
     -->
-    <Compile Include="..\..\TaskPane\SettingsDialog*.cs;..\..\TaskPane\ThemedTabControl.cs;..\..\TaskPane\PageWheel.cs;..\..\TaskPane\UiThread.cs;..\..\Services\*.cs;..\..\Properties\LanguageFeatureStandIns.cs"
+    <Compile Include="..\..\TaskPane\SettingsDialog*.cs;..\..\TaskPane\ThemedTabControl.cs;..\..\TaskPane\PageWheel.cs;..\..\TaskPane\UiThread.cs;..\..\Services\*.cs"
              Link="AddIn\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\OutlookAI.ico" LogicalName="OutlookAI.ico" />
     <Reference Include="Microsoft.CSharp" />
