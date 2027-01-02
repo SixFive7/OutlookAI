@@ -246,7 +246,7 @@ namespace OutlookAI.Core.AddIn
                         return SignatureRtf.ToPlainText(rtf);
                     default:
                         string html = SignatureText.ReadHtml(path).Text;
-                        pictures = Regex.Matches(html, @"<(?:img|hr)\b", RegexOptions.IgnoreCase).Count;
+                        pictures = Regex.Matches(html, @"<(?:img|hr)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Count;
                         return HtmlToText.Convert(html);
                 }
             }

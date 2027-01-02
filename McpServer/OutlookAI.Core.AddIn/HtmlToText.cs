@@ -17,7 +17,7 @@ namespace OutlookAI.Core.AddIn
 
         private static readonly Regex RemovableBlocks = new Regex(
             @"<(script|style|head|title)\b[^>]*>.*?</\1\s*>",
-            RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.Compiled,
             RegexTimeout);
 
         private static readonly Regex Comments = new Regex(
@@ -27,12 +27,12 @@ namespace OutlookAI.Core.AddIn
 
         private static readonly Regex LineBreakTags = new Regex(
             @"<\s*(br|/p|/div|/tr|/li|/h[1-6]|/table|/blockquote)\b[^>]*>",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled,
             RegexTimeout);
 
         private static readonly Regex ListItemTags = new Regex(
             @"<\s*li\b[^>]*>",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled,
             RegexTimeout);
 
         private static readonly Regex AnyTag = new Regex(
