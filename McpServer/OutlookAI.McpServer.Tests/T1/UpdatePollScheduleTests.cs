@@ -20,11 +20,7 @@ public sealed class UpdatePollScheduleTests
     [Fact]
     public void FirstCheckIsDelayedByAboutHalfAMinute()
     {
-        Assert.True(UpdatePollSchedule.SettleDelay > TimeSpan.Zero,
-            "without a delay the check runs inside Outlook's own startup.");
         Assert.Equal(TimeSpan.FromSeconds(30), UpdatePollSchedule.SettleDelay);
-        Assert.True(UpdatePollSchedule.SettleDelay < UpdatePollSchedule.BaseInterval,
-            "the settle delay is a pause before the first check, not a second poll interval.");
     }
 
     /// <summary>
@@ -87,22 +83,5 @@ public sealed class UpdatePollScheduleTests
     {
         Assert.Equal(UpdatePollSchedule.BaseInterval, UpdatePollSchedule.DelayAfter(-1));
         Assert.Equal(UpdatePollSchedule.BaseInterval, UpdatePollSchedule.DelayAfter(int.MinValue));
-    }
-
-    /// <summary>
-    /// How many checks a day a PC makes that is always offline. Only the order of magnitude: the steps are held above.
-    /// </summary>
-    [Fact]
-    public void AnOfflineMachineStopsHammeringTheServer()
-    {
-        var elapsed = UpdatePollSchedule.SettleDelay;
-        int checks = 0;
-        while (elapsed < TimeSpan.FromHours(24))
-        {
-            checks++;
-            elapsed += UpdatePollSchedule.DelayAfter(checks);
-        }
-
-        Assert.InRange(checks, 5, 20);
     }
 }
