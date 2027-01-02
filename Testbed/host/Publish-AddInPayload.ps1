@@ -14,11 +14,12 @@
     there; the guest half is Testbed/guest/Install-OutlookAIAddIn.ps1.
 
     It builds a commit, a `git archive` of it and never the working tree, and does not take a released
-    installer. The add-in and the mail server agree about those registry values through one file,
-    McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs, and the suite on the guest is built from a commit by
-    Testbed/host/Publish-LiveTierPayload.ps1. A released add-in beside that suite would leave a change to
-    the contract untested, or let it pass for the wrong reason. The manifest this script writes records
-    the commit, and the guest script compares it with the suite's.
+    installer. The add-in and the mail server agree about those registry values through two files in
+    McpServer/OutlookAI.Core.AddIn, AddInServerContract.cs and OfficeSettingKeys.cs, and the suite on the
+    guest is built from a commit by Testbed/host/Publish-LiveTierPayload.ps1. A released add-in beside that
+    suite would leave a change to either file untested, or let it pass for the wrong reason. The manifest
+    this script writes records the commit and the hash of both files, and the guest script compares them with
+    the suite's.
 
     What it makes, in -OutDir:
 
@@ -33,9 +34,9 @@
                                                    carries it, but a silent install skips it, so the
                                                    guest script installs it from this copy.
 
-    A plain build of the add-in registers it on the PC that builds it. The VSTO build targets
-    (Microsoft.VisualStudio.Tools.Office.targets, under Visual Studio's MSBuild folder) run, as part of
-    an ordinary Build:
+    Visual Studio's VSTO build targets (Microsoft.VisualStudio.Tools.Office.targets, under its MSBuild
+    folder) register an add-in on the PC that builds it. This script keeps them from it whatever the
+    OutlookAI.csproj of the commit does about it. As part of an ordinary Build they run:
 
       RegisterOfficeAddin     -> SetOffice2007AddInRegistration writes
                                  HKCU\Software\Microsoft\Office\Outlook\Addins\OutlookAI with
@@ -60,7 +61,8 @@
       3. The host is compared before and after, and the script fails on any trace: the keys those tasks
          write, the add-in's own key and six CurrentUser certificate stores. A value that names this
          build's directory, its signing key or that key's thumbprint is a failure. So is any change to
-         the OutlookAI add-in registration, which is put back before the script stops.
+         the OutlookAI add-in registration. It is put back before the script stops when it names this
+         build's directory; anything else is somebody's own change, and stays.
 
     The VSTO targets themselves run unmodified. The manifests they make do not depend on the three tasks,
     as long as the add-in has no form region; the script refuses a commit that declares one.
@@ -116,8 +118,9 @@
 
 .PARAMETER OutDir
     Where everything lands. Default: .work/testbed-addin-payload under the repository root, which git
-    ignores. Refused inside a git working tree anywhere but under .work/, and refused when the full path
-    contains ',' or ';', which MSBuild's command line splits on.
+    ignores. An earlier build in it is replaced. Refused when it holds a source, an installer, a stage, a
+    Source.zip or an AddIn.zip that this script did not put there, inside a git working tree anywhere but
+    under .work/, and when the full path contains ',' or ';', which MSBuild's command line splits on.
 
 .PARAMETER Ref
     The commit to build. HEAD by default. Uncommitted changes are not in the build.
@@ -152,7 +155,7 @@
 .PARAMETER ReleaseSigningThumbprint
     For Tools/Publish-Release.ps1: build the release, signed with this certificate from
     Cert:\CurrentUser\My, and stop at the unsigned installer. -Version must then be the release's own,
-    never 99.99.99.0.
+    never one that starts with 99, as every developer build's does.
 
 .PARAMETER WithServer
     A testbed build whose installer carries the MCP server, its runtime helper and RegisterAI, as a
@@ -231,8 +234,8 @@ $StandInSentinel = 'TESTBED-NO-HOST-WRITE'
 # certificate with this subject and the build's thumbprint.
 $ThrowawaySubject = 'CN=OutlookAI Testbed'
 
-# What every developer build carries (Properties/AssemblyInfo.cs, McpServer/Directory.Build.props), so
-# a release build may not carry it.
+# What every developer build carries (Properties/AssemblyInfo.cs, McpServer/Directory.Build.props). The
+# add-in knows a developer build by the first number and never updates one, so no release may have it.
 $DeveloperVersion = '99.99.99.0'
 
 # The two executables the MCP server's publish must produce, each stamped with this build's version.
@@ -278,24 +281,6 @@ function Test-IsTestbedGuestIdentity {
     return $false
 }
 
-# Guard 3. A snapshot is a sorted list of lines, compared as a set.
-function Compare-HostSnapshot {
-    param([string[]] $Before, [string[]] $After)
-    $b = @{}
-    foreach ($l in @($Before)) { if ($null -ne $l) { $b[$l] = $true } }
-    $a = @{}
-    foreach ($l in @($After)) { if ($null -ne $l) { $a[$l] = $true } }
-    $added = @()
-    foreach ($l in $a.Keys) { if (-not $b.ContainsKey($l)) { $added += $l } }
-    $removed = @()
-    foreach ($l in $b.Keys) { if (-not $a.ContainsKey($l)) { $removed += $l } }
-    return [pscustomobject]@{
-        Added   = @($added | Sort-Object)
-        Removed = @($removed | Sort-Object)
-        Same    = ($added.Count -eq 0 -and $removed.Count -eq 0)
-    }
-}
-
 # Guard 3's verdict on traces. A throwaway key did not exist before the build, so any line that names it
 # afterwards is a trace. The release key did, and belongs there afterwards too - in My, and in
 # TrustedPublisher and CA where the installed release put its public half - so for it only lines the build
@@ -322,9 +307,9 @@ function Set-AssemblyInfoVersion {
     return $file.Replace($Text, ('AssemblyFileVersion("' + $Version + '")'))
 }
 
-# The MCP server's publish. Framework-dependent: self-contained would add about 70 MB and pass the
-# updater's 50 MB download cap. -p:Version gives the server the add-in's version. No build servers, so
-# nothing outlives the publish.
+# The MCP server's publish. Framework-dependent: self-contained would add about 70 MB, and the updater of
+# 3.1.0.325 downloads no more than 50 MB. -p:Version gives the server the add-in's version. No build
+# servers, so nothing outlives the publish.
 function Get-ServerPublishArgumentList {
     param([string] $ProjectPath, [string] $Version, [string] $OutputDir)
     $project = $ProjectPath
@@ -451,19 +436,21 @@ function Get-PayloadFileOrigins {
 
 # The list must name the version the installer carries. $Origins says of each program file of another
 # maker, by its place, where it comes from (above). Reported are a listed file whose line names something
-# else, and any other place in the notices that names one of those packages at another version, such as the
-# heading over a licence. A file with no line at all is for Get-UnnoticedPayloadFiles. Pure.
+# else or nothing, and any other place in the notices that names one of those packages at another version,
+# such as the heading over a licence. A file with no line at all is for Get-UnnoticedPayloadFiles. Pure.
 function Get-WrongNotices {
     param([System.Collections.IDictionary] $Origins, [string] $NoticesText)
     $problems = @()
     $onAFilesLine = @{}
     foreach ($relative in $Origins.Keys) {
         $listed = ConvertTo-NoticePlace -RelativePath $relative
-        $line = [regex]::Match($NoticesText, '(?mi)^  ' + [regex]::Escape($listed) + '[ \t]+(\S+(?: \S+)*)')
+        $line = [regex]::Match($NoticesText, '(?mi)^  ' + [regex]::Escape($listed) + '(?!\S)[ \t]*(\S+(?: \S+)*)?')
         if (-not $line.Success) { continue }
         $onAFilesLine[$line.Groups[1].Index] = $true
+        $says = $line.Groups[1].Value
+        if (-not $says) { $says = 'nothing' }
         $from = @($Origins[$relative])
-        if ($from -notcontains $line.Groups[1].Value) { $problems += "$listed is from $($from -join ' or '), and the list says $($line.Groups[1].Value)" }
+        if ($from -notcontains $says) { $problems += "$listed is from $($from -join ' or '), and the list says $says" }
     }
     $versions = @{}
     foreach ($from in @($Origins.Values | ForEach-Object { $_ })) {
@@ -553,6 +540,8 @@ function Get-RuntimeSetupPublishArgumentList {
 
 function Test-ThumbprintText { param([string] $Value) return [bool]($Value -match '^[0-9A-Fa-f]{40}$') }
 
+function Test-IsDeveloperVersion { param([string] $Version) return ([version]$Version).Major -eq ([version]$DeveloperVersion).Major }
+
 # ---------------------------------------------------------------------------------------------
 # I/O.
 # ---------------------------------------------------------------------------------------------
@@ -613,38 +602,27 @@ function Resolve-Dotnet {
     throw 'REFUSING TO BUILD: dotnet.exe was not found (PATH, Program Files\dotnet). The .NET 11 SDK publishes the MCP server this installer carries.'
 }
 
-# Called only when guard 3 has found the registration changed: puts back exactly what the snapshot
-# recorded, so the PC's Outlook is not left pointed at a build.
-function Restore-AddinRegistration {
-    param([string[]] $BeforeLines)
-    # The key's own values only, not a subkey's, which Select-KeyLines also returns.
-    $own = 'HKCU\' + $AddinRegistrationKey + '|'
-    $mine = @($BeforeLines | Where-Object { $_ -and $_.StartsWith($own, [System.StringComparison]::OrdinalIgnoreCase) -and -not $_.EndsWith('|<key>') })
-    $existedBefore = @(Select-KeyLines -Lines $BeforeLines -KeyPath $AddinRegistrationKey).Count -gt 0
-    if (-not $existedBefore) {
-        Say "  RESTORE: HKCU\$AddinRegistrationKey did not exist before the build - deleting it"
-        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($AddinRegistrationKey, $false)
-        return
+# Takes the last build's tree out of -OutDir. A folder this script built in holds its stand-in targets
+# file, which is written before anything is removed or built, so that a build that was stopped leaves it
+# too. In any other folder something called 'source' or 'installer' is somebody's own work.
+function Clear-BuildOutput {
+    param([Parameter(Mandatory = $true)] [string] $OutDir)
+    $standIns = Join-Path $OutDir 'NoHostWrite.targets'
+    $there = @(@('Source.zip', 'source', 'installer', 'stage', 'AddIn.zip') | Where-Object { Test-Path -LiteralPath (Join-Path $OutDir $_) })
+    if ($there.Count -gt 0 -and -not (Test-Path -LiteralPath $standIns)) {
+        throw "REFUSING: $OutDir holds $($there -join ', ') that no build of this script put there. Name an empty folder with -OutDir. Nothing was removed."
     }
-    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($AddinRegistrationKey)
-    try {
-        $wanted = @{}
-        foreach ($line in $mine) {
-            $afterPipe = $line.Substring($line.IndexOf('|') + 1)
-            $name = $afterPipe.Substring(0, $afterPipe.IndexOf('='))
-            $rest = $afterPipe.Substring($afterPipe.IndexOf('=') + 1)
-            $kind = $rest.Substring(0, $rest.IndexOf(':'))
-            $data = $rest.Substring($rest.IndexOf(':') + 1)
-            $wanted[$name] = $true
-            if ($kind -eq 'DWord') { $key.SetValue($name, [int]$data, [Microsoft.Win32.RegistryValueKind]::DWord) }
-            else { $key.SetValue($name, $data, [Microsoft.Win32.RegistryValueKind]::String) }
-            Say "  RESTORE: $name = $data"
-        }
-        foreach ($name in $key.GetValueNames()) {
-            if (-not $wanted.ContainsKey($name)) { $key.DeleteValue($name, $false); Say "  RESTORE: removed $name, which the build added" }
-        }
-    }
-    finally { $key.Close() }
+    Set-Content -LiteralPath $standIns -Value (Get-NoHostWriteTargets -WrittenBy 'Testbed/host/Publish-AddInPayload.ps1') -Encoding UTF8
+    foreach ($name in $there) { Remove-Item -LiteralPath (Join-Path $OutDir $name) -Recurse -Force }
+}
+
+# Copies a pinned file into the build tree, under the name Installer.iss gives it, and holds the copy to the
+# pin: the staged file can have been replaced since it was checked.
+function Copy-PinnedFile {
+    param([Parameter(Mandatory = $true)] [string] $Path, [Parameter(Mandatory = $true)] [string] $Destination, [Parameter(Mandatory = $true)] [string] $Sha256)
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Destination) | Out-Null
+    Copy-Item -LiteralPath $Path -Destination $Destination -Force
+    if ((Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash -ne $Sha256) { throw "The copy of $Path at $Destination does not hash to the pin." }
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -664,7 +642,7 @@ $Release = [bool]$ReleaseSigningThumbprint
 $releaseCert = $null
 if ($Release) {
     if (-not (Test-ThumbprintText $ReleaseSigningThumbprint)) { throw "-ReleaseSigningThumbprint '$ReleaseSigningThumbprint' is not a 40-character certificate thumbprint." }
-    if ($Version -eq $DeveloperVersion) { throw "REFUSING: a release build carries its own -Version. $DeveloperVersion is what every developer build carries, and no updater would ever replace it." }
+    if (Test-IsDeveloperVersion $Version) { throw "REFUSING: no release can be $Version. The add-in takes any version that starts as $DeveloperVersion does for a developer build, and never updates one." }
     $releaseCert = Get-Item -LiteralPath "Cert:\CurrentUser\My\$ReleaseSigningThumbprint" -ErrorAction SilentlyContinue
     if (-not $releaseCert) { throw "REFUSING: the release certificate $ReleaseSigningThumbprint is not in Cert:\CurrentUser\My." }
     if (-not $releaseCert.HasPrivateKey) { throw "REFUSING: Cert:\CurrentUser\My\$ReleaseSigningThumbprint has no private key on this machine, so it cannot sign." }
@@ -771,9 +749,7 @@ if ($dirty.Count -gt 0) {
     Say "  NOTE the working tree has $($dirty.Count) uncommitted change(s). They are NOT in this build - it is"
     Say '       built from a commit on purpose. Commit first if the guest is meant to see them.'
 }
-foreach ($p in @($sourceZip, $sourceDir, $installerDir, $stageDir)) {
-    if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
-}
+Clear-BuildOutput -OutDir $OutDir
 Invoke-NativeCommand { & git -C $RepoRoot archive --format=zip -o $sourceZip $commit }
 if ($LASTEXITCODE -ne 0) { throw "git archive failed (exit $LASTEXITCODE)." }
 # The framework's own zip, not Expand-Archive and Compress-Archive: Windows PowerShell 5.1 started from
@@ -794,22 +770,14 @@ if ($Release) {
 
 $project = Join-Path $sourceDir 'OutlookAI.csproj'
 if (-not (Test-Path -LiteralPath $project)) { throw "The archive has no OutlookAI.csproj at its root - $sourceDir" }
-$addinSources = @(Get-ChildItem -LiteralPath $sourceDir -Filter '*.cs' -File | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) +
-    @(foreach ($d in @('Services', 'TaskPane')) { Get-ChildItem -LiteralPath (Join-Path $sourceDir $d) -Filter '*.cs' -File -ErrorAction SilentlyContinue | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw } })
-$regions = Find-FormRegionDeclarations -SourceTexts $addinSources
-if ($regions.Count -gt 0) {
-    throw "REFUSING TO BUILD: this commit declares an Outlook form region ($($regions -join ', ')). The RegisterFormRegions stand-in would then drop it from the add-in manifest, and the guest would test a different add-in than the one released. Teach this script about form regions first."
-}
-
-Copy-Item -LiteralPath $VstoRuntimePath -Destination (New-Item -ItemType Directory -Force -Path (Join-Path $sourceDir 'Redist')).FullName -Force
+Assert-NoFormRegion -ProjectPath $project
+Copy-PinnedFile -Path $VstoRuntimePath -Destination (Join-Path $sourceDir 'Redist\vstor_redist.exe') -Sha256 $VstoRuntimeSha256
 
 # ---------------------------------------------------------------------------------------------
 Say ''
 Say '== Guard 3, before: snapshotting the host =='
 $before = Get-HostSnapshot
 Say "  $(@($before).Count) line(s) across $($WatchedRegistry.Count) HKCU key(s) and $($WatchedCertStores.Count) certificate store(s)"
-
-Set-Content -LiteralPath $standInPath -Value (Get-NoHostWriteTargets -WrittenBy 'Testbed/host/Publish-AddInPayload.ps1') -Encoding UTF8
 
 $cert = $null
 $thumb = $null
@@ -900,6 +868,10 @@ try {
         }
     }
 }
+catch {
+    # Recorded, and not thrown again: guard 3 below must look at the host whatever stopped the build.
+    $buildProblems += "the build stopped: $($_.Exception.Message)"
+}
 finally {
     # Never the release key: it was here before the build and stays.
     if ($thumb -and -not $Release) { Remove-ThrowawayCertificate -Thumbprint $thumb -Subject $ThrowawaySubject }
@@ -925,11 +897,11 @@ if (-not $regDiff.Same) {
     $hostFailures += "the OutlookAI add-in registration CHANGED during the build (HKCU\$AddinRegistrationKey):"
     $hostFailures += @($regDiff.Removed | ForEach-Object { '    was: ' + $_ })
     $hostFailures += @($regDiff.Added | ForEach-Object { '    now: ' + $_ })
-    Restore-AddinRegistration -BeforeLines $before
+    Restore-AddinRegistration -BeforeLines $before -KeyPath $AddinRegistrationKey -BuildDirectory $OutDir
 }
 if ($hostFailures.Count -gt 0) {
-    foreach ($l in $hostFailures) { Say "  FAIL $l" }
-    throw 'REFUSING TO STAGE: the host was touched by the build (above). Nothing was packaged.'
+    foreach ($l in $hostFailures + $buildProblems) { Say "  FAIL $l" }
+    throw 'REFUSING TO STAGE: the host changed during the build (above). Nothing was packaged.'
 }
 if (-not $allDiff.Same) {
     Say '  WARN something else under the watched keys changed while the build ran. Nothing of this build is in'
@@ -984,11 +956,8 @@ if ($Release -or $WithServer) {
     if ($setupStamped -ne $Version) { throw "$RuntimeSetupExecutable is stamped $setupStamped, not $Version." }
     Say "  $RuntimeSetupExecutable $setupStamped"
 
-    # RegisterAI, which that helper runs: the staged file, checked again once copied.
-    $registerAiOut = New-Item -ItemType Directory -Force -Path (Join-Path $sourceDir ('publish\' + $RegisterAiPublishFolder))
-    $registerAiCopy = Join-Path $registerAiOut.FullName $RegisterAiFileName
-    Copy-Item -LiteralPath $RegisterAiPath -Destination $registerAiCopy -Force
-    if ((Get-FileHash -LiteralPath $registerAiCopy -Algorithm SHA256).Hash -ne $RegisterAiSha256) { throw "The copy of RegisterAI at $registerAiCopy does not hash to the pin." }
+    # RegisterAI, which that helper runs.
+    Copy-PinnedFile -Path $RegisterAiPath -Destination (Join-Path $sourceDir "publish\$RegisterAiPublishFolder\$RegisterAiFileName") -Sha256 $RegisterAiSha256
     Say "  $RegisterAiPublishFolder\$RegisterAiFileName $RegisterAiVersion"
     $payloadMb = [math]::Round((Get-ChildItem -LiteralPath (Join-Path $sourceDir 'publish') -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 2)
     Say "  total uncompressed payload $payloadMb MB"
@@ -1117,7 +1086,6 @@ if ($shape.Count -gt 0) { throw ('The manifest this script just built is malform
 New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 Copy-Item -LiteralPath $installer -Destination $stageDir -Force
 Set-Content -LiteralPath (Join-Path $stageDir $ManifestFileName) -Value ($manifest | ConvertTo-Json -Depth 6) -Encoding UTF8
-if (Test-Path -LiteralPath $addinZip) { Remove-Item -LiteralPath $addinZip -Force }
 # The stage folder's contents, at the root of the zip.
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $addinZip)
 Say "  AddIn.zip  $([math]::Round((Get-Item -LiteralPath $addinZip).Length / 1MB, 1)) MB  (commit $commit)"

@@ -29,6 +29,7 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'three parts are refused' $false (Test-FourPartVersion '3.1.0')
     Assert-SelfTestEqual 'a part over 65535 is refused' $false (Test-FourPartVersion '1.2.3.70000')
     Assert-SelfTestEqual 'text is refused' $false (Test-FourPartVersion '1.2.3.x')
+    Assert-SelfTestEqual 'every version that starts with 99 is a developer build to the add-in, so no release' 'True|True|False' ('{0}|{1}|{2}' -f (Test-IsDeveloperVersion '99.99.99.0'), (Test-IsDeveloperVersion '99.0.0.1'), (Test-IsDeveloperVersion '3.2.0.1100'))
 
     Write-Host ''
     Write-Host '== guard 1: RegisterOfficeAddin is not scheduled =='
@@ -157,6 +158,7 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Write-Host '== form regions =='
     Assert-SelfTestEqual 'the designer boilerplate is not a form region' 0 (Find-FormRegionDeclarations -SourceTexts @('internal sealed partial class ThisFormRegionCollection : Microsoft.Office.Tools.Outlook.FormRegionCollectionBase')).Count
     Assert-SelfTestEqual 'a declared form region is found' '[FormRegionMessageClass' ((Find-FormRegionDeclarations -SourceTexts @('[FormRegionMessageClass("IPM.Note")]')) -join ',')
+    Assert-SelfTestEqual 'the add-in of this repository has none, in every file its project compiles' '' "$(Assert-NoFormRegion -ProjectPath (Join-Path $RepoRoot 'OutlookAI.csproj'))"
 
     Write-Host ''
     Write-Host '== the signing key, as the VSTO trust store holds it =='
@@ -191,6 +193,8 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     $fp = Find-BuildFootprint -Lines @('HKCU\Software\Microsoft\VSTO\Security\Inclusion\{g}|PublicKey=String:<RSAKeyValue><Modulus>xPrBMfdqBmy/OOrjKDK+dHjJIpIm85CujHMgp6EKe9PSDSKL</Modulus>') -BuildDirectory '' -Thumbprint '' -ModulusBase64 'xPrBMfdqBmy/OOrjKDK+dHjJIpIm85CujHMgp6EKe9PSDSKLzZrFlPsG'
     Assert-SelfTestEqual 'the throwaway public key is found in a trust entry' 1 $fp.Count
     Assert-SelfTestEqual 'the entries the PC had before are not a footprint' 0 (Find-BuildFootprint -Lines $before -BuildDirectory 'C:\w\.work\testbed-addin-payload' -Thumbprint 'FFFF' -ModulusBase64 'ZZZZ').Count
+    $sets = Compare-HostSnapshot -Before @('b', 'a', 'a', $null, 'C') -After @('c', 'a', 'd', 'b')
+    Assert-SelfTestEqual 'order, a line said twice, case and an empty line are no difference' 'd|' ('{0}|{1}' -f ($sets.Added -join ','), ($sets.Removed -join ','))
 
     Write-Host ''
     Write-Host '== the payload manifest =='
@@ -313,6 +317,9 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
         'line 7 names Lib.Core 1.0.0, and the installer carries Lib.Core 1.1.0') @(Get-WrongNotices -Origins ([ordered]@{ 'McpServer\Lib.Core.dll' = @('Lib.Core 1.1.0') }) -NoticesText $versionNotices)
     Assert-SelfTestEqual 'a file that comes from another package now is one too' 'setup.exe is from Lib 1.0.0, and the list says Visual Studio' (@(Get-WrongNotices -Origins ([ordered]@{ 'setup.exe' = @('Lib 1.0.0') }) -NoticesText $versionNotices) -join '|')
     Assert-SelfTestEqual 'where two packages provide the name and neither has the bytes, either passes' 0 @(Get-WrongNotices -Origins ([ordered]@{ 'McpServer\Lib.dll' = @('Lib 0.9.0', 'Lib 1.0.0') }) -NoticesText $versionNotices).Count
+    foreach ($rest in @('', '   ')) {
+        Assert-SelfTestEqual "a line with no source on it is reported, with $($rest.Length) spaces after the file" 'setup.exe is from Visual Studio, and the list says nothing' (@(Get-WrongNotices -Origins ([ordered]@{ 'setup.exe' = @('Visual Studio') }) -NoticesText "notices`n  setup.exe$rest`nVisual Studio`n") -join '|')
+    }
     Assert-SelfTestEqual 'a file the list does not name at all is the other check''s' 0 @(Get-WrongNotices -Origins ([ordered]@{ 'McpServer\Other.dll' = @('Other 1.0.0') }) -NoticesText $versionNotices).Count
     Assert-SelfTestEqual 'the repository''s notices name RegisterAI at the pinned version, and refuse it at another' '0|1' ('{0}|{1}' -f @(Get-WrongNotices -Origins ([ordered]@{ 'RegisterAI\RegisterAI.exe' = @("RegisterAI $RegisterAiVersion") }) -NoticesText $realNotices).Count, @(Get-WrongNotices -Origins ([ordered]@{ 'RegisterAI\RegisterAI.exe' = @('RegisterAI 99.0.0') }) -NoticesText $realNotices).Count)
 
@@ -350,6 +357,42 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
         Assert-SelfTestEqual 'a file is of the version whose bytes it has, and so is its deployment copy' 'Lib 1.1.0|Lib 1.0.0' ('{0}|{1}' -f (& $originOf 'Lib.dll'), (& $originOf 'Lib.dll.deploy'))
         Assert-SelfTestEqual 'with the bytes of neither it may be either' 'Lib 1.0.0 or Lib 1.1.0' (& $originOf 'changed\Lib.dll')
         Assert-SelfTestEqual 'and a file no package provides is Visual Studio''s' 'Visual Studio' (& $originOf 'setup.exe')
+
+        Write-Host ''
+        Write-Host '== what the project compiles, pinned files and the last build''s tree - real files too =='
+        $region = Join-Path $scratch 'project'
+        New-Item -ItemType Directory -Force -Path (Join-Path $region 'Regions\Deep') | Out-Null
+        $regionProject = Join-Path $region 'OutlookAI.csproj'
+        [System.IO.File]::WriteAllText($regionProject, '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><ItemGroup><Compile Include="Regions\Deep\Region.cs"><SubType>x</SubType></Compile></ItemGroup></Project>')
+        Assert-SelfTestThrows 'a compiled file that cannot be read stops the build' { Assert-NoFormRegion -ProjectPath $regionProject } 'Regions\Deep\Region.cs'
+        [System.IO.File]::WriteAllText((Join-Path $region 'Regions\Deep\Region.cs'), 'class A { }')
+        Assert-SelfTestEqual 'one without a form region does not' '' "$(Assert-NoFormRegion -ProjectPath $regionProject)"
+        [System.IO.File]::WriteAllText((Join-Path $region 'Regions\Deep\Region.cs'), '[FormRegionMessageClass("IPM.Note")] class A { }')
+        Assert-SelfTestThrows 'a form region is found in any folder the project compiles from' { Assert-NoFormRegion -ProjectPath $regionProject } 'declares an Outlook form region'
+        [System.IO.File]::WriteAllText($regionProject, '<Project />')
+        Assert-SelfTestThrows 'a project that compiles nothing says nothing about form regions' { Assert-NoFormRegion -ProjectPath $regionProject } 'names no file to compile'
+
+        $staged = Join-Path $scratch 'another name.exe'
+        $redist = Join-Path $scratch 'tree\Redist\vstor_redist.exe'
+        [System.IO.File]::WriteAllText($staged, 'the pinned bytes')
+        $pin = (Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash
+        Copy-PinnedFile -Path $staged -Destination $redist -Sha256 $pin
+        Assert-SelfTestEqual 'a pinned file gets the name the installer knows, whatever it was staged as' 'the pinned bytes' ([System.IO.File]::ReadAllText($redist))
+        [System.IO.File]::WriteAllText($staged, 'other bytes')
+        Assert-SelfTestThrows 'and one that changed since it was checked stops the build' { Copy-PinnedFile -Path $staged -Destination $redist -Sha256 $pin } 'does not hash to the pin'
+
+        $out = Join-Path $scratch 'out'
+        New-Item -ItemType Directory -Force -Path (Join-Path $out 'source') | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $out 'source\mine.txt'), 'somebody''s own work')
+        Assert-SelfTestThrows 'an -OutDir with somebody''s own source folder is refused' { Clear-BuildOutput -OutDir $out } 'Nothing was removed'
+        Assert-SelfTestEqual 'and the folder is as it was' 'somebody''s own work|1' ('{0}|{1}' -f [System.IO.File]::ReadAllText((Join-Path $out 'source\mine.txt')), @(Get-ChildItem -LiteralPath $out).Count)
+        $out = Join-Path $scratch 'out2'
+        New-Item -ItemType Directory -Force -Path $out | Out-Null
+        Clear-BuildOutput -OutDir $out
+        foreach ($d in 'source', 'installer', 'stage') { New-Item -ItemType Directory -Force -Path (Join-Path $out $d) | Out-Null }
+        foreach ($f in 'Source.zip', 'AddIn.zip', 'msbuild.log') { [System.IO.File]::WriteAllText((Join-Path $out $f), 'x') }
+        Clear-BuildOutput -OutDir $out
+        Assert-SelfTestEqual 'the last build of this script, a stopped one too, makes room for the next' 'msbuild.log,NoHostWrite.targets' ((Get-ChildItem -LiteralPath $out | ForEach-Object { $_.Name } | Sort-Object) -join ',')
     }
     finally { if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force } }
 
@@ -376,8 +419,11 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     $refusalCondition = ''
     if ($refusalIfs.Count -eq 1) { $refusalCondition = $refusalIfs[0].Clauses[0].Item1.Extent.Text }
     Assert-SelfTestEqual 'and its condition is the VSTO targets count, not the release switch' '$vstoTargets.Count -gt 0' $refusalCondition
+    # Whatever stops the build, guard 3's comparison after it still runs: the error is recorded and not thrown on.
+    $buildTries = @($ownAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.TryStatementAst] -and $n.Body.Extent.Text.Contains('Build, with guards 1 and 2') }, $true))
+    $catches = @($buildTries | ForEach-Object { $_.CatchClauses })
+    Assert-SelfTestEqual 'an error in the build is recorded, and the host is compared all the same' '1|1|True|0' ('{0}|{1}|{2}|{3}' -f $buildTries.Count, $catches.Count, (($catches | ForEach-Object { $_.Extent.Text }) -join '').Contains('$buildProblems +='), @($catches | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.ThrowStatementAst] }, $true) }).Count)
 
-    Write-Host ''
     Write-Host ''
     Write-Host 'NOT COVERED HERE. Only a real build, and then a guest, can settle these:'
     Write-Host '  * that MSBuild on this machine honours Override="true" and the stand-ins actually run'

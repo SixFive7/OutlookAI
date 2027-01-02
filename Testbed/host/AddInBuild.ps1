@@ -180,8 +180,6 @@ function Test-StandInSentinels {
     return [pscustomobject]@{ Ok = ($problems.Count -eq 0); Problems = $problems; Notes = $notes }
 }
 
-# With a form region in the add-in, RegisterFormRegions has an output and its stand-in would change
-# the add-in's manifest. This add-in has none, and a build with one is refused.
 function Find-FormRegionDeclarations {
     param([string[]] $SourceTexts)
     $hits = @()
@@ -192,6 +190,25 @@ function Find-FormRegionDeclarations {
         }
     }
     return @($hits | Sort-Object -Unique)
+}
+
+# With a form region in the add-in, RegisterFormRegions has an output and its stand-in would change
+# the add-in's manifest. This add-in has none, and a build with one is refused. Read are the files the
+# project compiles, wherever they lie.
+function Assert-NoFormRegion {
+    param([Parameter(Mandatory = $true)] [string] $ProjectPath)
+    $project = [xml][System.IO.File]::ReadAllText($ProjectPath)
+    $texts = @()
+    foreach ($item in $project.GetElementsByTagName('Compile')) {
+        $file = Join-Path (Split-Path -Parent $ProjectPath) $item.GetAttribute('Include')
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "REFUSING TO BUILD: $ProjectPath compiles '$($item.GetAttribute('Include'))', which is not a file this script can read for form regions." }
+        $texts += [System.IO.File]::ReadAllText($file)
+    }
+    if ($texts.Count -eq 0) { throw "REFUSING TO BUILD: $ProjectPath names no file to compile." }
+    $regions = @(Find-FormRegionDeclarations -SourceTexts $texts)
+    if ($regions.Count -gt 0) {
+        throw "REFUSING TO BUILD: this commit declares an Outlook form region ($($regions -join ', ')). The RegisterFormRegions stand-in would drop it from the add-in's manifest. Teach Testbed/host/AddInBuild.ps1 about form regions first."
+    }
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -222,7 +239,7 @@ function Get-MSBuildArgumentList {
         [Parameter(Mandatory = $true)] [string] $StandInTargets,
         [Parameter(Mandatory = $true)] [string] $ApplicationVersion,
         [Parameter(Mandatory = $true)] [string] $FileLog,
-        # The version of the assemblies MSBuild stamps from a property: Core's. The add-in's own
+        # The version of OutlookAI.Core.AddIn.dll, which MSBuild stamps from a property. The add-in's own
         # comes from Properties/AssemblyInfo.cs, which the release stamps itself.
         [string] $AssemblyVersion
     )
@@ -233,7 +250,7 @@ function Get-MSBuildArgumentList {
     $list = @(
         $projectArg,
         '/t:Publish',
-        # The packages of OutlookAI.Core, restored in an evaluation of its own before the build's.
+        # The packages of OutlookAI.Core.AddIn, restored in an evaluation of its own before the build's.
         '/restore',
         (Format-MSBuildProperty 'Configuration' 'Release'),
         (Format-MSBuildProperty 'ApplicationVersion' $ApplicationVersion),
@@ -401,6 +418,18 @@ function Get-HostSnapshot {
     return @((Get-RegistryLines -Keys $WatchedRegistry) + (Get-CertLines -Stores $WatchedCertStores))
 }
 
+# Two snapshots, compared as sets of lines in any case.
+function Compare-HostSnapshot {
+    param([string[]] $Before, [string[]] $After)
+    $b = @{}
+    foreach ($l in @($Before)) { if ($null -ne $l) { $b[$l] = $true } }
+    $a = @{}
+    foreach ($l in @($After)) { if ($null -ne $l) { $a[$l] = $true } }
+    $added = @($a.Keys | Where-Object { -not $b.ContainsKey($_) } | Sort-Object)
+    $removed = @($b.Keys | Where-Object { -not $a.ContainsKey($_) } | Sort-Object)
+    return [pscustomobject]@{ Added = $added; Removed = $removed; Same = ($added.Count -eq 0 -and $removed.Count -eq 0) }
+}
+
 # The lines that hold a trace of this build: its directory, with either slash and in any case, the
 # throwaway certificate's thumbprint, or its public modulus.
 function Find-BuildFootprint {
@@ -441,6 +470,45 @@ function Select-KeyLines {
         if ($low.StartsWith($prefix) -or $low.StartsWith($exact)) { $out += $l }
     }
     return @($out)
+}
+
+# Called when guard 3 found the add-in's registration changed. It is put back only when it names this
+# build's folder, because then this build changed it. Any other change is somebody's own - a release
+# that was installed, or Tools/Switch-AddInBuild.ps1 - and stays as it is. Only the values that differ
+# from the snapshot are written.
+function Restore-AddinRegistration {
+    param([string[]] $BeforeLines, [string] $KeyPath, [string] $BuildDirectory)
+    $own = 'HKCU\' + $KeyPath + '|'
+    $was = @($BeforeLines | Where-Object { $_ -and $_.StartsWith($own, [System.StringComparison]::OrdinalIgnoreCase) })
+    $now = @(Get-RegistryLines -Keys @($KeyPath) | Where-Object { $_.StartsWith($own, [System.StringComparison]::OrdinalIgnoreCase) })
+    if (@(Find-BuildFootprint -Lines $now -BuildDirectory $BuildDirectory).Count -eq 0) {
+        Say "  NOT PUT BACK: HKCU\$KeyPath does not name this build's folder, so this build did not change it. Look with Tools/Switch-AddInBuild.ps1 -Status what Outlook loads now."
+        return
+    }
+    if ($was.Count -eq 0) {
+        Say "  RESTORE: HKCU\$KeyPath did not exist before the build - deleting it"
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($KeyPath, $false)
+        return
+    }
+    $diff = Compare-HostSnapshot -Before $was -After $now
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($KeyPath)
+    try {
+        foreach ($line in $diff.Added) {
+            $name = $line.Substring($own.Length, $line.IndexOf('=') - $own.Length)
+            $key.DeleteValue($name, $false)
+            Say "  RESTORE: removed what the build wrote to $name"
+        }
+        foreach ($line in $diff.Removed) {
+            $value = [regex]::Match($line.Substring($own.Length), '^(.*?)=(\w+):(.*)$', 'Singleline')
+            $name = $value.Groups[1].Value
+            $data = $value.Groups[3].Value
+            if ($value.Groups[2].Value -eq 'DWord') { $key.SetValue($name, [int]$data, [Microsoft.Win32.RegistryValueKind]::DWord) }
+            elseif ($value.Groups[2].Value -eq 'String') { $key.SetValue($name, $data, [Microsoft.Win32.RegistryValueKind]::String) }
+            else { Say "  NOT PUT BACK: $name, a value of the kind $($value.Groups[2].Value), was $data"; continue }
+            Say "  RESTORE: $name = $data"
+        }
+    }
+    finally { $key.Close() }
 }
 
 # Removes the throwaway certificate, private key included, from every store guard 3 watches. Not from
