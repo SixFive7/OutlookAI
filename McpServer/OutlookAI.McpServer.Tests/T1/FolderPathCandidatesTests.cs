@@ -78,7 +78,7 @@ public sealed class FolderPathCandidatesTests
         Node root = new Node("Top", exact, spaced, new Node(null));
 
         Assert.Equal(new[] { exact }, Walk(root, "INBOX"));
-        Assert.True(FolderPathCandidates.NameMatches("Ünïcode", "ÜNÏCODE") || !FolderPathCandidates.NameMatches("x", "y"));
+        Assert.True(FolderPathCandidates.NameMatches("Ünïcode", "ÜNÏCODE"));
         Assert.False(FolderPathCandidates.NameMatches(null, "Inbox"));
         Assert.False(FolderPathCandidates.NameMatches("Inbox", null));
     }

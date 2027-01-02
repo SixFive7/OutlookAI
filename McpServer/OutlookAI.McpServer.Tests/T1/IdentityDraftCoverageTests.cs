@@ -211,7 +211,7 @@ public sealed class IdentityDraftCoverageTests
     }
 
     [Fact]
-    public void BothIdentityTestsAlsoDECLARETheAccountTheyNeed()
+    public void BothIdentityTestsAlsoDeclareTheAccountTheyNeed()
     {
         // The trait lets a machine without a second account leave these tests out of the run. The line above is for a machine that
         // runs them all the same. Both are needed.

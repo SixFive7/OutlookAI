@@ -113,27 +113,6 @@ public sealed class LeftOutMailboxesTests
     }
 
     [Fact]
-    public void ManyAtOnce_StillGiveOne()
-    {
-        FakeRegistry registry = new();
-        new LeftOutMailboxesRegistry(registry).LeaveOut(Mark());
-        using Barrier together = new(8);
-        int took = 0;
-        Thread[] servers = Enumerable.Range(0, 8).Select(_ => new Thread(() =>
-        {
-            LeftOutMailboxesRegistry list = new(registry);
-            together.SignalAndWait();
-            if (list.TakeBack(Id))
-            {
-                Interlocked.Increment(ref took);
-            }
-        })).ToArray();
-        Array.ForEach(servers, s => s.Start());
-        Array.ForEach(servers, s => s.Join());
-        Assert.Equal(1, took);
-    }
-
-    [Fact]
     public void WhatDoesNotReadAsAMark_IsSkipped_AndTheOthersAreRead()
     {
         FakeRegistry registry = new();

@@ -129,7 +129,7 @@ public sealed class InstallerCompromisedCertificateTests
         var certificateFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".cer", ".crt", ".der" };
         var bundleOrKeyFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".pfx", ".p12", ".p7b", ".p7c", ".sst", ".spc", ".pvk" };
         var problems = new List<string>();
-        int pemBlocks = 0;
+        int read = 0;
 
         foreach (string file in Files(root, excluded))
         {
@@ -146,6 +146,7 @@ public sealed class InstallerCompromisedCertificateTests
             if (info.Length > 4 * 1024 * 1024)
                 continue;
             byte[] bytes = File.ReadAllBytes(file);
+            read++;
             if (certificateFiles.Contains(extension) && !LooksLikePem(bytes))
             {
                 if (ThumbprintOf(bytes) is string thumbprint && string.Equals(thumbprint, Thumbprint, StringComparison.OrdinalIgnoreCase))
@@ -157,7 +158,6 @@ public sealed class InstallerCompromisedCertificateTests
             string text = System.Text.Encoding.ASCII.GetString(bytes);
             foreach (Match block in Regex.Matches(text, "-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", RegexOptions.Singleline))
             {
-                pemBlocks++;
                 byte[] der;
                 try
                 {
@@ -173,6 +173,7 @@ public sealed class InstallerCompromisedCertificateTests
         }
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+        Assert.True(read > 500, "only " + read + " files were read, so this test looked at next to nothing");
     }
 
     private static IEnumerable<string> Files(string directory, HashSet<string> excluded)

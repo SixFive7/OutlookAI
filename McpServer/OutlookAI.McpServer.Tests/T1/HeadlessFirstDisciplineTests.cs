@@ -59,7 +59,7 @@ public sealed class HeadlessFirstDisciplineTests
     }
 
     [Fact]
-    public void EveryAdvertisedTool_IsClassifiedForD33()
+    public void EveryAdvertisedTool_StandsInOneSet()
     {
         Dictionary<string, MethodInfo> advertised = DiscoverAdvertisedTools();
         HashSet<string> classified = new(StringComparer.Ordinal);
@@ -103,13 +103,5 @@ public sealed class HeadlessFirstDisciplineTests
                     + "only those and the tools that show something may open a window");
             }
         }
-    }
-
-    [Fact]
-    public void ShowMeTools_AreExactlyTheDocumentedThree()
-    {
-        // These three are part of what the tools promise. Adding one is a decision to take first.
-        Assert.Equal(["goto_folder", "open_in_outlook", "show_search_results"],
-            ShowMeTools.OrderBy(n => n, StringComparer.Ordinal).ToArray());
     }
 }

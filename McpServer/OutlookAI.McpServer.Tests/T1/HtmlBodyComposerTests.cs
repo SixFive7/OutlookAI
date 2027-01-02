@@ -84,27 +84,10 @@ public sealed class HtmlBodyComposerTests
     [InlineData("<IMG SRC=x><img/><img\r\nsrc=y>", 3)]
     [InlineData("<image src=x><imgfoo>", 0)]
     [InlineData("<img", 0)]
+    // Word writes a linked picture that it cannot keep as a shape with its alt text, without an <img>.
+    [InlineData("<p><!--[if gte vml 1]><v:rect id=\"Picture_x0020_1\" alt=\"logo\"/><![endif]--></p>", 0)]
     public void CountInlineImages_CountsImgElementsOnly(string? html, int expected)
     {
         Assert.Equal(expected, HtmlBodyComposer.CountInlineImages(html));
-    }
-
-    [Fact]
-    public void CountInlineImages_SeesTheLossThatMadeD47_LinkedImageBecomesAPlaceholderShape()
-    {
-        // Word writes a linked picture back without its <img>: a VML shape with only the alt text takes its place.
-        const string linked = "<p><img width=1 height=1 src=\"file:///C:/x/sig_files/logo.png\" alt=logo></p>";
-        const string afterRerender = "<p><!--[if gte vml 1]><v:rect id=\"Picture_x0020_1\" alt=\"logo\"/><![endif]--></p>";
-
-        Assert.Equal(1, HtmlBodyComposer.CountInlineImages(linked));
-        Assert.Equal(0, HtmlBodyComposer.CountInlineImages(afterRerender));
-    }
-
-    [Fact]
-    public void CountInlineImages_AnEmbeddedImageSurvivesTheSameRoundTrip()
-    {
-        const string embedded = "<p><img width=1 height=1 src=\"cid:image001.png@01DD202F.4A7E0EF0\" alt=logo></p>";
-
-        Assert.Equal(1, HtmlBodyComposer.CountInlineImages(embedded));
     }
 }

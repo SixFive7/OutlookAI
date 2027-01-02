@@ -100,7 +100,7 @@ public sealed class FrozenGuestClockTests
     }
 
     [Fact]
-    public void OnTheIndexedGuest_CorpusAIsFreshForEveryRun_WhereARealClockWouldHaveStoppedTheTier()
+    public void OnTheIndexedGuest_CorpusAIsFreshForEveryRun_AndWouldNotBeByARunningClock()
     {
         JsonObject r = Record("OutlookAI-Indexed");
         (DateTime frozen, DateTime last) = Span(r);

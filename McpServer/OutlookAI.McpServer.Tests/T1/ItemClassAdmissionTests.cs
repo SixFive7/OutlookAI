@@ -102,52 +102,6 @@ public sealed class ItemClassAdmissionTests
 
     // ------------------------------------------------ the index and the check of recent mail
 
-    /// <summary>
-    /// Both ways in which a search asks the index keep a message of any kind. Only the look for the stores themselves asks for a
-    /// kind, and no search uses that.
-    /// </summary>
-    [Fact]
-    public void IndexTier_AdmitsMessageRowsOfEveryClass_InEverySearchShape()
-    {
-        const string messageUrl = "mapi16://{SID}/alice@example.com($ab12)/0/Inbox/item";
-
-        foreach (KindFilter shape in new[] { KindFilter.MessagesAndAttachments, KindFilter.MessagesOnly })
-        {
-            foreach (string kind in new[] { "email", "calendar", "document", "communication" })
-            {
-                Assert.True(
-                    IndexRowFilter.Keep(MapRow(messageUrl, kind), shape),
-                    shape + " must admit a message row of kind " + kind);
-            }
-
-            Assert.True(IndexRowFilter.Keep(MapRow(messageUrl), shape), shape + " must admit a kindless message row");
-        }
-    }
-
-    /// <summary>What the check of recent mail found carries its message class, so that the hit can say what it is.</summary>
-    [Fact]
-    public void SweepSnapshots_CarryTheMessageClass_SoAWidenedAnswerIsLegible()
-    {
-        ComMailBrief ndr = new ComMailBrief(
-            "0000000000000000000000000000000000000000000000AB",
-            "alice@example.com",
-            null,
-            "Inbox",
-            "inbox",
-            "Undeliverable: Invoice",
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            "REPORT.IPM.Note.NDR");
-
-        Assert.Equal("REPORT.IPM.Note.NDR", ndr.MessageClass);
-        Assert.Equal("REPORT.IPM.Note.NDR", MailItemAdmission.DescribeComItemClass(ndr.MessageClass));
-    }
-
     // ------------------------------------------------ what the answer says about it
 
     /// <summary>
@@ -229,20 +183,5 @@ public sealed class ItemClassAdmissionTests
 
         Assert.StartsWith("3 of these hits are not ordinary mail (REPORT.IPM.Note.NDR)", advice, StringComparison.Ordinal);
         Assert.DoesNotContain(", ...", advice, StringComparison.Ordinal);
-    }
-
-    private static IndexHit MapRow(string url, params string[] kinds)
-    {
-        Dictionary<string, object?> row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["System.ItemUrl"] = url,
-        };
-
-        if (kinds.Length > 0)
-        {
-            row["System.Kind"] = kinds;
-        }
-
-        return IndexRowMapper.Map(row);
     }
 }

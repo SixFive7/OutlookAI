@@ -146,10 +146,9 @@ public sealed class LiveMailServiceTests
         // largest indexed store (see LiveLatencyTarget; T1/LatencyTargetTests holds that).
         (IReadOnlyList<LiveStoreSize> sizes, string largest) = LiveLatencyTarget.Measure(_fixture.Settings);
         _output.WriteLine(LiveLatencyTarget.Describe(sizes, largest));
-        HitSummary? timedHit = hits.FirstOrDefault(h => string.Equals(h.Store, largest, StringComparison.OrdinalIgnoreCase));
-        Assert.True(timedHit != null, $"none of the {hits.Count} hits read came from the largest indexed store '{largest}'");
+        HitSummary timedHit = LiveLatencyTarget.FirstOf(hits, largest);
         Stopwatch cached = Stopwatch.StartNew();
-        ReadOutcome again = Service.Read(timedHit!.Id, maxBodyChars: 500);
+        ReadOutcome again = Service.Read(timedHit.Id, maxBodyChars: 500);
         cached.Stop();
         Assert.Equal("cached", again.LocatedVia);
         _output.WriteLine($"cached re-read ms: {cached.ElapsedMilliseconds}");

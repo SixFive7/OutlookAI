@@ -119,6 +119,14 @@ public static class LiveLatencyTarget
         return largest.Store;
     }
 
+    /// <summary>The first hit that came from the store to measure, <paramref name="largest"/>.</summary>
+    public static HitSummary FirstOf(IReadOnlyList<HitSummary> hits, string largest)
+    {
+        ArgumentNullException.ThrowIfNull(hits);
+        return hits.FirstOrDefault(hit => string.Equals(hit.Store, largest, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"none of the {hits.Count} hits came from the largest indexed store '{largest}'");
+    }
+
     /// <summary>The line that says in a test's output which store was measured, and why.</summary>
     public static string Describe(IReadOnlyList<LiveStoreSize> sizes, string chosen)
     {

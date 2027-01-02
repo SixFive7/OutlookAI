@@ -124,11 +124,13 @@ public sealed class LatencyTargetTests
     [Fact]
     public void TheCachedReRead_IsTimedOnAHitFromTheLargestStore_NotOnTheFirstHit()
     {
+        HitSummary[] hits = { new() { Id = "h1", Store = "Small" }, new() { Id = "h2", Store = "LARGE" }, new() { Id = "h3", Store = "Large" } };
+        Assert.Equal("h2", LiveLatencyTarget.FirstOf(hits, "Large").Id);
+        Assert.Throws<InvalidOperationException>(() => LiveLatencyTarget.FirstOf(hits, "Other"));
+
         MethodInfo method = typeof(LiveMailServiceTests).GetMethod(nameof(LiveMailServiceTests.RoundTrip_SearchThenRead_TenHitsAcrossStores))!;
         Assert.True(IlReader.Calls(method, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
-        Assert.False(
-            IlReader.Calls(method, typeof(List<HitSummary>), "get_Item"),
-            "the read test takes a hit by its place in the list: the first one is of the first indexed store, not of the largest");
+        Assert.True(IlReader.Calls(method, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.FirstOf)));
     }
 
     [Fact]

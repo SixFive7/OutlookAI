@@ -595,7 +595,7 @@ public sealed class FolderIdToolTests
     [InlineData("goto_folder", "folder")]
     [InlineData("show_search_results", "store")]
     [InlineData("show_search_results", "folder")]
-    public void EveryRetiredArgument_IsRefused_NamingWhatReplacedIt(string tool, string argument)
+    public void AnArgumentTheToolDoesNotTake_IsRefused_NamingTheOneToUse(string tool, string argument)
     {
         string? refusal = RetiredArguments.Refusal(tool, Arguments(new Dictionary<string, object> { [argument] = "Projects/2026" }));
 
@@ -629,7 +629,7 @@ public sealed class FolderIdToolTests
     }
 
     [Fact]
-    public void AFolderPassedTheOldWay_IsToldWhichNameToAskFindFolderFor()
+    public void AFolderGivenByItsPath_IsToldWhichNameToAskFindFolderFor()
     {
         string refusal = RetiredArguments.Refusal("search", Arguments(new { query = "x", folder = "Clients/Acme" }))!;
         Assert.Contains("find_folder", refusal, StringComparison.Ordinal);
@@ -668,7 +668,7 @@ public sealed class FolderIdToolTests
     }
 
     [Fact]
-    public void TheNewArguments_AndOtherToolsAndNulls_PassUntouched()
+    public void TheToolsOwnArguments_AndNulls_PassUntouched()
     {
         Assert.Null(RetiredArguments.Refusal("search", Arguments(new { store_id = "S1", folder_id = "P1" })));
         Assert.Null(RetiredArguments.Refusal("read", Arguments(new { store = "x", folder = "y" })));

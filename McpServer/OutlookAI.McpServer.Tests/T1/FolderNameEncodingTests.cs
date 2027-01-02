@@ -30,7 +30,7 @@ public sealed class FolderNameEncodingTests
     [InlineData("Clients/O'Brien")]
     [InlineData("Projects [2026] {draft} #1 & co")]
     [InlineData("Postvak IN/Ελληνικά/가나다")]
-    public void AnOrdinaryFolder_IsScopedByteForByteAsItAlwaysWas(string folder)
+    public void AnOrdinaryFolder_KeepsItsNameInTheScope(string folder)
     {
         foreach (bool includeSubfolders in new[] { true, false })
         {
@@ -161,7 +161,7 @@ public sealed class FolderNameEncodingTests
     }
 
     [Fact]
-    public void AnOrdinaryUrl_ParsesExactlyAsBefore()
+    public void AnOrdinaryUrl_GivesItsNames()
     {
         string url = Prefix + "/0/Inbox/Sub Folder/" + EntryIdCodecTests.SyntheticEncodedTail();
         Assert.True(MapiItemUrl.TryParse(url, out MapiItemUrl? parsed));

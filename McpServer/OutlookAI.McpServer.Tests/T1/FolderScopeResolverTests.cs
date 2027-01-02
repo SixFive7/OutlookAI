@@ -69,7 +69,7 @@ public sealed class FolderScopeResolverTests
     }
 
     [Fact]
-    public void PrimaryStore_IncludeSubfolders_KeepsTodaysRecursiveScope_Unchanged()
+    public void PrimaryStore_IncludeSubfolders_IsTheRecursiveScope()
     {
         FolderScopeResolution r = FolderPathScopes.OfPrimary(PrimaryPrefix, "Inbox/Fun", includeSubfolders: true);
 
@@ -119,7 +119,7 @@ public sealed class FolderScopeResolverTests
     }
 
     [Fact]
-    public void DelegateStore_NeverBuildsANestedUrl_TheDefectThisFixExists_For()
+    public void DelegateStore_NeverBuildsANestedUrl()
     {
         FolderScopeResolution r = FolderPathScopes.OfDelegate(
             DelegatePrefix, "Inbox/20251015", includeSubfolders: false, comFolderPaths: new[] { "Inbox", "Inbox/20251015" });
@@ -307,7 +307,7 @@ public sealed class FolderScopeResolverTests
     }
 
     [Fact]
-    public void DelegateStore_ByNames_WithoutAFolderTree_StillWidensAndNarrowsAsBefore()
+    public void DelegateStore_ByNames_WithoutAFolderTree_WidensAndNarrows()
     {
         FolderScopeResolution widened = FolderScopeResolver.ForDelegateStoreSegments(
             DelegatePrefix, new[] { "Inbox", "a/b" }, includeSubfolders: true, comFolderSegments: null);

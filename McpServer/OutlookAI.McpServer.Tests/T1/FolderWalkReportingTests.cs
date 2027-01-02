@@ -105,7 +105,7 @@ public sealed class FolderWalkReportingTests
     // ====================================================== a walk that stopped early
 
     [Fact]
-    public void AWalkStoppedByItsCap_ReportsTruncated_WhereItUsedToReportComplete()
+    public void AWalkStoppedByItsCap_ReportsTruncated()
     {
         // The page holds everything the walk found, so by itself it looks complete. What the walk did not reach has to be said.
         using MailService service = Service(Tree(new[] { Folder(NamedStore, "Inbox") }, walkCapReached: true));

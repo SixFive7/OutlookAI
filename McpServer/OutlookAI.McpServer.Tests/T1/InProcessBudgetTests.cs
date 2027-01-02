@@ -79,16 +79,4 @@ public sealed class InProcessBudgetTests
         Assert.Contains(nameof(IOutlookSession.GetProfileName), expired.Message, StringComparison.Ordinal);
         Assert.Contains("0.001 s", expired.Message, StringComparison.Ordinal);
     }
-
-    [Fact]
-    public void TheRefusalMessage_IsBuiltFromItsInputs()
-    {
-        Assert.Equal(
-            BudgetedSessionProxy.BudgetExhaustedMessage("SweepFoldersNewerThan", 165_000),
-            BudgetedSessionProxy.BudgetExhaustedMessage("SweepFoldersNewerThan", 165_000));
-        Assert.Contains(
-            "SweepFoldersNewerThan",
-            BudgetedSessionProxy.BudgetExhaustedMessage("SweepFoldersNewerThan", 165_000),
-            StringComparison.Ordinal);
-    }
 }

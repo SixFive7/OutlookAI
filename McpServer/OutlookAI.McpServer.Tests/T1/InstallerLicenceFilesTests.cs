@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Text.RegularExpressions;
+
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -23,16 +25,33 @@ public sealed class InstallerLicenceFilesTests
         Assert.True(File.Exists(Path.Combine(RepoPaths.RepoRoot(), "THIRD-PARTY-NOTICES.txt")), "THIRD-PARTY-NOTICES.txt is not at the repository's root");
     }
 
+    /// <summary>
+    /// The list gives each file's licence in its last column. A licence whose text belongs in this file has words of it here,
+    /// with the copyright lines it names, and a new licence has to be added before a package under it can ship.
+    /// </summary>
     [Fact]
     public void TheNoticesReproduceEachLicenceTheirListNames()
     {
-        string notices = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "THIRD-PARTY-NOTICES.txt"));
+        var textsOf = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["MIT"] = ["Permission is hereby granted, free of charge, to any person obtaining a copy", "Copyright (c) .NET Foundation and Contributors", "Copyright (c) .NET Foundation. All rights reserved."],
+            ["Apache-2.0"] = ["TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION", "Copyright (c) 2024-2026 Model Context Protocol a Series of LF Projects, LLC."],
 
-        Assert.Contains("  McpServer\\ModelContextProtocol.dll ", notices, StringComparison.Ordinal);
-        Assert.Contains("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION", notices, StringComparison.Ordinal);
-        Assert.Contains("Copyright (c) 2024-2026 Model Context Protocol a Series of LF Projects, LLC.", notices, StringComparison.Ordinal);
-        Assert.Contains("Copyright (c) .NET Foundation and Contributors", notices, StringComparison.Ordinal);
-        Assert.Contains("Permission is hereby granted, free of charge, to any person obtaining a copy", notices, StringComparison.Ordinal);
+            // These say in words where their terms are.
+            ["Microsoft's, from Visual Studio"] = ["The files from Visual Studio are Microsoft's"],
+            ["RegisterAI License: FSL 1.1, MIT after five years"] = ["RegisterAI.exe license, in OutlookAI's folder under RegisterAI, to read it."],
+        };
+        string notices = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "THIRD-PARTY-NOTICES.txt"));
+        string[] named = SourceText.Lines(notices)
+            .Where(line => Regex.IsMatch(line, @"^  \S.*\.(dll|exe|deploy)  "))
+            .Select(line => Regex.Split(line.Trim(), "  +")[^1]).Distinct().ToArray();
+
+        Assert.Contains("MIT", named);
+        foreach (string licence in named)
+        {
+            Assert.True(textsOf.ContainsKey(licence), "the notices name the licence '" + licence + "', and this test knows no text of it");
+            Assert.All(textsOf[licence], text => Assert.Contains(text, notices, StringComparison.Ordinal));
+        }
     }
 
     /// <summary>

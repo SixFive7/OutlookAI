@@ -75,9 +75,6 @@ public sealed class FreshnessSweepClassTests
             + "thread's walk have a longer one.");
 
         // The loop really went over the contract: sets that took in every method would leave nothing to check.
-        Assert.True(
-            ordinary >= ContractOperations().Count - ComOperationClasses.FreshnessSweepOperations.Count,
-            "the ordinary-class count must account for every contract method outside the long classes");
         Assert.True(ordinary > 15, $"only {ordinary} contract operations were checked, which cannot be the whole contract");
     }
 

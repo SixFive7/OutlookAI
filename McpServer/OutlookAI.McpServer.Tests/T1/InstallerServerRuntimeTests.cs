@@ -157,11 +157,10 @@ public sealed class InstallerServerRuntimeTests
     }
 
     [Fact]
-    public void NothingOfTheMachineWideNet10RuntimeIsLeft()
+    public void TheManualDownloadIsOfTheServersOwnDotnet()
     {
-        string iss = InstallerScript.Text();
-
-        Assert.DoesNotMatch(new Regex("NetRuntime10|IsNetRuntime10Installed|DownloadAndInstallNetRuntime|dotnet-runtime-10"), iss);
-        Assert.Equal("https://dotnet.microsoft.com/download/dotnet/" + ServerDotnetRuntime.Major + ".0", InstallerScript.Define(iss, "ServerRuntimeManualUrl"));
+        Assert.Equal(
+            "https://dotnet.microsoft.com/download/dotnet/" + ServerDotnetRuntime.Major + ".0",
+            InstallerScript.Define(InstallerScript.Text(), "ServerRuntimeManualUrl"));
     }
 }

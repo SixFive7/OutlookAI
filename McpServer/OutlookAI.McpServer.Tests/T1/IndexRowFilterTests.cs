@@ -93,9 +93,11 @@ public sealed class IndexRowFilterTests
     [InlineData("calendar")]
     [InlineData("email")]
     [InlineData("document")]
-    public void MessagesOnly_KeepsEveryMessageRow_WhateverItsKind(string kind)
+    [InlineData("communication")]
+    public void EverySearch_KeepsEveryMessageRow_WhateverItsKind(string kind)
     {
         Assert.True(IndexRowFilter.Keep(Hit(MessageUrl, kind), KindFilter.MessagesOnly));
+        Assert.True(IndexRowFilter.Keep(Hit(MessageUrl, kind), KindFilter.MessagesAndAttachments));
     }
 
     [Fact]
