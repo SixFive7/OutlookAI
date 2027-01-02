@@ -593,7 +593,8 @@ told to users in the [README of the repository](../README.md#pictures-and-attach
   time, because it runs on Outlook's own thread. Left out are the pictures of the user's signature, and any at most
   two pixels wide or high: a line, or one that only tells its sender that the mail was opened.
 - **`DraftFileReader` says how each goes**: a picture drawn anew, a PDF as it is, of a text, Word, Excel or PowerPoint
-  file its text, and anything else by its name with the reason.
+  file its text, and anything else by its name with the reason. What an Office file shows without words the text says: a
+  negative number that is only red has its minus sign, and a hidden slide, sheet, row or column is marked as hidden.
 - **A picture on the web that Outlook did not fetch goes by name**, and nothing fetches it for Claude. Outlook puts
   the same white picture in the place of each, known by its hash (`DraftFileReader.IsNotFetched`). An Outlook that
   does fetch them leaves a link, and Word draws the picture. Of a picture it did not get, Word draws a frame with a

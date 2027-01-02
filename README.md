@@ -146,7 +146,7 @@ To turn this off, clear **Allow the AI to automatically choose the correct signa
 With **Edit current draft**, **Edit selection only** and the quick buttons, Claude also gets what your draft holds beside its text. So you can ask "describe the chart below the second paragraph" or "does the price in my text match the attached offer?". **Draft new email** sends none of it.
 
 - **Pictures, charts, drawings and Office objects**, in your draft and in the quoted mail, go as they look in the mail. Each is drawn anew on your PC first, at most 1,568 pixels wide or high, so the part you cropped away, the place where a photo was taken and the data of the camera stay behind.
-- **Attachments**, also those of a mail you forward: pictures, PDFs as they are, and the text of text files and of Word, Excel and PowerPoint files (the kinds of 2007 and later), without their layout and pictures. Of any other file, of an attached mail and of a file with a password Claude gets only the name and the size.
+- **Attachments**, also those of a mail you forward: pictures, PDFs as they are, and the text of text files and of Word, Excel and PowerPoint files (the kinds of 2007 and later), without their layout and pictures. A slide, sheet, row or column that such a file hides is marked as hidden, and hidden text in a Word file is left out. Of any other file, of an attached mail and of a file with a password Claude gets only the name and the size.
 
 Not sent are the pictures of your own signature and invisible tracking pictures. A picture on the web that Outlook did not download goes by its name, and OutlookAI does not download it either.
 
