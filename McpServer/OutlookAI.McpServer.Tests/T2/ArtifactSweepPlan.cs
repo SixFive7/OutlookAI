@@ -121,17 +121,6 @@ public static class ArtifactSweepPolicy
             : ArtifactSweepWithheld.NoGrant;
     }
 
-    /// <summary>Plans and runs the sweep for <paramref name="settings"/>.</summary>
-    public static ArtifactSweepPlan Run(
-        LiveTestSettings settings,
-        Func<string, int> countTagged,
-        Action<string> purgeUntilStableZero,
-        Action<string> report,
-        IReadOnlyDictionary<string, int>? preExisting = null)
-    {
-        return Run(Assess(settings), countTagged, purgeUntilStableZero, report, preExisting);
-    }
-
     /// <summary>
     /// Counts every store of <paramref name="plan"/>, purges and recounts the ones that may be purged, reports one line per
     /// store, and throws once at the end with every refusal: a live run takes minutes, so one run has to show every problem.
@@ -150,13 +139,18 @@ public static class ArtifactSweepPolicy
     /// and left alone. With more, something arrived; with fewer, something left a store that nothing may delete from.
     /// Without an entry the store must hold none. A store the plan may purge ignores it.
     /// </param>
+    /// <param name="countOfThisRun">
+    /// Counts the items with this run's marker in one store. Read-only. Asked of a store the plan may not purge, which fails
+    /// on any, because the number before the run does not tell one mail from another.
+    /// </param>
     /// <returns>The plan that was walked, so a caller may assert on its shape.</returns>
     public static ArtifactSweepPlan Run(
         ArtifactSweepPlan plan,
         Func<string, int> countTagged,
         Action<string> purgeUntilStableZero,
         Action<string> report,
-        IReadOnlyDictionary<string, int>? preExisting = null)
+        IReadOnlyDictionary<string, int>? preExisting = null,
+        Func<string, int>? countOfThisRun = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(countTagged);
@@ -189,8 +183,10 @@ public static class ArtifactSweepPolicy
                 before = known;
             }
 
-            report(step.Announce(count, before));
-            string? refusal = step.Refusal(count, before);
+            // With as many as before the run, one of this run can stand in the place of one that went.
+            int ofThisRun = !step.MayDelete && count > 0 ? countOfThisRun?.Invoke(step.Store) ?? 0 : 0;
+            report(step.Announce(count, before, ofThisRun));
+            string? refusal = step.Refusal(count, before, ofThisRun);
             if (refusal != null)
             {
                 refusals.Add(refusal);
@@ -316,7 +312,8 @@ public sealed class ArtifactSweepStep
     /// For a store that is only counted: the tagged items it held before the run. The line then gives what the run left, and
     /// names the earlier ones apart.
     /// </param>
-    public string Announce(int count, int preExisting = 0)
+    /// <param name="ofThisRun">For such a store: how many of them carry this run's marker.</param>
+    public string Announce(int count, int preExisting = 0, int ofThisRun = 0)
     {
         if (MayDelete || preExisting <= 0)
         {
@@ -324,7 +321,7 @@ public sealed class ArtifactSweepStep
             return MayDelete ? line : line + " - COUNTED, NOT SWEPT (" + Because() + ")";
         }
 
-        return "sweep[" + Store + "]: taggedArtifacts=" + Math.Max(0, count - preExisting) + " - COUNTED, NOT SWEPT ("
+        return "sweep[" + Store + "]: taggedArtifacts=" + Math.Max(ofThisRun, count - preExisting) + " - COUNTED, NOT SWEPT ("
             + Because() + "); preExisting=" + preExisting + " tagged item(s) this store held before the run, read "
             + count + " now - left alone, not this run's";
     }
@@ -336,10 +333,16 @@ public sealed class ArtifactSweepStep
     /// </summary>
     /// <param name="count">The final count for this store.</param>
     /// <param name="preExisting">For a store counted and not swept: the tagged items it held before the run.</param>
-    public string? Refusal(int count, int preExisting = 0)
+    /// <param name="ofThisRun">For such a store: how many of them carry this run's marker. Any is this run's, whatever the count was before.</param>
+    public string? Refusal(int count, int preExisting = 0, int ofThisRun = 0)
     {
         if (!MayDelete && preExisting > 0)
         {
+            if (ofThisRun > 0)
+            {
+                return Residue(Math.Max(ofThisRun, count - preExisting));
+            }
+
             if (count < preExisting)
             {
                 return "sweep[" + Store + "]: " + (preExisting - count) + " of the " + preExisting + " tagged item(s) this store held "

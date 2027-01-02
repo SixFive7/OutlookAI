@@ -45,10 +45,8 @@ internal static class ServerCopySweep
     /// <summary>What the server holds of our tests, by recorded marker: the reading before a run, and the count after the sweep.</summary>
     internal static HubLeftovers Leftovers(IReadOnlyList<ServerFolder> folders, string current, IReadOnlyList<string> prior)
     {
-        List<string> tagged = folders.SelectMany(f => f.Items).Select(i => i.Subject).Where(LiveOutlookTestMailer.CarriesSubjectTag).ToList()!;
-        Dictionary<string, int> byMarker = prior.Append(current).Distinct(StringComparer.Ordinal)
-            .ToDictionary(m => m, m => tagged.Count(s => s.Contains(m, StringComparison.Ordinal)), StringComparer.Ordinal);
-        return HubLeftovers.From(tagged.Count, byMarker, folders.Count(IsTestFolder), current);
+        List<string?> tagged = folders.SelectMany(f => f.Items).Select(i => i.Subject).Where(LiveOutlookTestMailer.CarriesSubjectTag).ToList();
+        return HubLeftovers.From(tagged, current, prior, folders.Count(IsTestFolder));
     }
 
     /// <summary>
@@ -71,8 +69,7 @@ internal static class ServerCopySweep
         int testFolders = 0;
         if (left.Any)
         {
-            bool OfARecordedRun(ServerItem item) => LiveOutlookTestMailer.CarriesSubjectTag(item.Subject)
-                && prior.Append(current).Any(m => item.Subject.Contains(m, StringComparison.Ordinal));
+            bool OfARecordedRun(ServerItem item) => LiveRunMarker.IsOfARecordedRun(item.Subject, current, prior);
 
             foreach (ServerFolder folder in folders)
             {

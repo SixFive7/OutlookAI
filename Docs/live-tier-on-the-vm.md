@@ -643,7 +643,7 @@ Outlook; attach each store there by its path; build; go back to the tier profile
 **What the build's output must say before it goes on:**
 
 * the store and profile lines accepted, `profile accounts: 0`;
-* `Cross-store residue sweep`, before and after the probes: no probe item in any other store;
+* `Cross-store residue sweep`, before and after the probes: no probe item in any other store, and no line with `NOT READ`;
 * `== placement probe ==`: `target store: NOT the profile's default store`, the target folder, and for `PostAsNote`
   `visible=True store=target ... usable=True`. In a store that is not the profile's default, only that way keeps an item's
   first save in the store: every other one saves it into the default store's Drafts first, says `store=OTHER` and is
@@ -817,7 +817,7 @@ section 1d builds it, and section 4e runs it. It is the one test VM with interne
 | Role | What it is | What may happen in it |
 | --- | --- | --- |
 | The hub: the test account, `hub@exchange-vm.invalid` in this repository | A Microsoft 365 account of its own, for tests | Everything a test does. Nothing is kept there between runs, except the eight mails between the first two runs of section 4.21 |
-| The bystander: `bystander@exchange-vm.invalid` | **A real mailbox with real mail** | **It is only read.** The count tripwire reads it item by item before and after every run |
+| The bystander: `bystander@exchange-vm.invalid` | **A real mailbox with real mail** | **It is only read.** Before and after every run the tripwire counts every folder of it, and compares the mail one by one in each folder it can list whole |
 
 **No address stands in this repository.** `Testbed/testbed.json` names each account by a placeholder, its role and its
 `credentialFile`. The address is that ignored file's `account` field: `New-LiveTestSettings.ps1` and
@@ -837,7 +837,9 @@ server. So the rules of writing there are in code (profile `ExchangeTestAccount`
    without one is refused.
 4. **A reply, forward, send, move, archive, discard or open touches only the run's own items in the hub.**
 5. **The sweep deletes by tag AND recorded marker**, never by a pattern in a subject: from Drafts, Inbox, Sent Items,
-   Outbox, Junk Email, the Sync Issues folders, Contacts and Calendar, then Deleted Items, and test folders deepest first.
+   Outbox, Junk Email, the Sync Issues folders, Contacts and Calendar, then Deleted Items. Test folders go first, the
+   deepest before the others, and only while all they hold is a recorded run's: with anything else in it a folder stays and
+   the run fails. What could not be read counts as still there.
    It then does the same in the mailbox as the server holds it (`T2/ServerCopySweep.cs`), because Outlook shows only the
    VM's copy. Exchange keeps what was purged in the hidden Recoverable Items folder for its retention period.
 6. **An aborted run's items go with the next run**, which finds its marker in the ledger. A tagged item of no recorded run
@@ -965,7 +967,8 @@ and the line says NOT READ.
   caller gets `0x800706BE`). A MAPI session of the process's own answers the same question in a tenth of a second. Nothing
   here uses `MAPIOBJECT`.
 * **Mail a test sends itself can take more than three minutes to arrive.** The wait (`T2/LiveInboxArrival.cs`) says after
-  180 seconds in which folder the mail is, asks Outlook to deliver again and goes on for ten minutes.
+  180 seconds in which folder the mail is, and goes on for ten minutes. It never asks Outlook to deliver: that request is
+  for every account of the profile, and would send what the real mailbox still has in its Outbox.
 
 ### 4.5 The frozen clocks of the Outlook guests
 

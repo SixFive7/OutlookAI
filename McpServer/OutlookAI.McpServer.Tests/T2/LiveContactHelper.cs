@@ -432,17 +432,24 @@ internal sealed class LiveContacts
     {
         LiveStoreWriteGuard.Assert(store, StoreWriteKind.Folder, "remove a contacts folder");
         using ComScope com = new();
-        dynamic folder = com.Keep(Folder(store, folderId));
-        string name = (string)folder.Name;
-        if (!name.StartsWith(LiveOutlookTestMailer.TestFolderNamePrefix + " " + Marker, StringComparison.Ordinal) || (int)com.Keep(folder.Items).Count != 0)
-        {
-            throw new InvalidOperationException("Refusing to remove the folder: it is not one of this run, or it is not empty.");
-        }
-
-        folder.Delete();
+        string name = DeleteEmpty(folderId);
         string deleted = LiveOutlookTestMailer.FindMovedFolder((object)Session, StoreId(store), DefaultFolderId(store, DeletedItemsFolder)!, name)
             ?? throw new InvalidOperationException("The folder that was deleted is not in Deleted Items, so it could not be removed for good.");
-        com.Keep(Folder(store, deleted)).Delete();
+        DeleteEmpty(deleted);
+
+        string DeleteEmpty(string id)
+        {
+            dynamic folder = com.Keep(Folder(store, id));
+            string called = (string)folder.Name;
+            if (!called.StartsWith(LiveOutlookTestMailer.TestFolderNamePrefix + " " + Marker, StringComparison.Ordinal)
+                || (int)com.Keep(folder.Items).Count != 0 || (int)com.Keep(folder.Folders).Count != 0)
+            {
+                throw new InvalidOperationException("Refusing to remove the folder: it is not one of this run, or it is not empty.");
+            }
+
+            folder.Delete();
+            return called;
+        }
     }
 
     /// <summary>

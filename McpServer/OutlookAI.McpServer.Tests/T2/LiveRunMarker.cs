@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -57,6 +58,16 @@ public static class LiveRunMarker
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
         return prefix + Current;
+    }
+
+    /// <summary>
+    /// Whether an item with this text was made by a recorded run: the text carries the tag and <paramref name="current"/>
+    /// or one of <paramref name="prior"/>, each letter for letter. Whatever a clean-up deletes goes by this. The tag alone
+    /// does not do: a mail about the tests carries it too.
+    /// </summary>
+    internal static bool IsOfARecordedRun([NotNullWhen(true)] string? text, string current, IReadOnlyList<string> prior)
+    {
+        return LiveOutlookTestMailer.CarriesSubjectTag(text) && prior.Append(current).Any(marker => text.Contains(marker, StringComparison.Ordinal));
     }
 
     public static bool IsWellFormed(string? marker)

@@ -233,19 +233,19 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// How many contacts, contact groups and appointments in one of a store's folders carry <paramref name="wanted"/>.
-    /// Of Contacts and the Calendar every folder beneath counts too; in Deleted Items only the contacts that a count by
-    /// subject misses. A folder that is there and does not read throws, and never counts as empty.
+    /// The contacts, contact groups and appointments in one of a store's folders that carry <paramref name="wanted"/>, each by
+    /// the text that carries it. Of Contacts and the Calendar every folder beneath counts too; in Deleted Items only the
+    /// contacts that a look by subject misses. A folder that is there and does not read throws, and never counts as empty.
     /// </summary>
-    internal static int CountTaggedContacts(object session, object store, int folderId, string wanted)
+    internal static IReadOnlyList<string> TaggedContacts(object session, object store, int folderId, string wanted)
     {
-        int tagged = 0;
-        OnTaggedContacts(session, store, folderId, wanted, (_, _, ids) => tagged += ids.Count);
-        return tagged;
+        List<string> texts = new();
+        OnTaggedContacts(session, store, folderId, wanted, (_, _, tagged) => texts.AddRange(tagged.Select(t => t.Text)));
+        return texts;
     }
 
     /// <summary>
-    /// Deletes what <see cref="CountTaggedContacts"/> finds. Each item is opened by its EntryID and looked at again:
+    /// Deletes what <see cref="TaggedContacts"/> finds. Each item is opened by its EntryID and looked at again:
     /// one of its texts must carry the tag and <paramref name="uniqueMarker"/>. An item in a folder beneath is moved to
     /// the main folder first and deleted there, so that a test folder can be removed afterwards (see
     /// <see cref="DeleteTestFolders"/>).
@@ -254,9 +254,9 @@ public static partial class LiveOutlookTestMailer
     {
         string storeId = (string)((dynamic)store).StoreID;
         int deleted = 0;
-        OnTaggedContacts(session, store, folderId, uniqueMarker, (main, isMain, ids) =>
+        OnTaggedContacts(session, store, folderId, uniqueMarker, (main, isMain, tagged) =>
         {
-            foreach (string id in ids)
+            foreach ((string id, _) in tagged)
             {
                 dynamic? item = null;
                 object? moved = null;
@@ -321,11 +321,11 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Gives <paramref name="found"/> the main folder, whether the folder looked in is that one, and the EntryIDs of
-    /// the tagged items in it. The folders beneath come before the main one.
+    /// Gives <paramref name="found"/> the main folder, whether the folder looked in is that one, and the tagged items in
+    /// it. The folders beneath come before the main one.
     /// </summary>
     private static void OnTaggedContacts(
-        object session, object store, int folderId, string wanted, Action<object, bool, IReadOnlyList<string>> found)
+        object session, object store, int folderId, string wanted, Action<object, bool, IReadOnlyList<(string Id, string Text)>> found)
     {
         object? main = null;
         try
@@ -360,25 +360,26 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    /// <summary>The EntryIDs of the items of one folder that carry <paramref name="wanted"/>, compared exactly on every
-    /// row.</summary>
-    internal static IReadOnlyList<string> FindTagged(object folder, string wanted, bool onlyWhereTheSubjectLacksIt = false)
+    /// <summary>The items of one folder that carry <paramref name="wanted"/>, compared exactly on every row: each one's
+    /// EntryID and the text that carries it.</summary>
+    private static IReadOnlyList<(string Id, string Text)> FindTagged(object folder, string wanted, bool onlyWhereTheSubjectLacksIt = false)
     {
-        List<string> ids = new();
+        List<(string Id, string Text)> found = new();
         foreach (object?[] row in ReadRows(folder, TagColumns))
         {
             string? subject = row[1] as string;
             IEnumerable<string?> texts = TagTexts(row[2] as string, subject, () => row[3] as string, () => row[4] as string, () => row[5] as string);
-            if (!texts.Any(t => t != null && t.Contains(wanted, StringComparison.Ordinal))
+            string? carrier = texts.FirstOrDefault(t => t != null && t.Contains(wanted, StringComparison.Ordinal));
+            if (carrier == null
                 || (onlyWhereTheSubjectLacksIt && subject != null && subject.Contains(wanted, StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
 
-            ids.Add(row[0] as string ?? throw new InvalidDataException("a tagged row of the table has no EntryID"));
+            found.Add((row[0] as string ?? throw new InvalidDataException("a tagged row of the table has no EntryID"), carrier));
         }
 
-        return ids;
+        return found;
     }
 
     /// <summary>Visits every folder beneath <paramref name="folder"/>, then the folder itself, with its depth.</summary>

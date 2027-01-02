@@ -315,10 +315,19 @@ public sealed class LiveArtifactLedgerTests
         (string Class, string Source)[] classes = Directory.GetFiles(Path.Combine(RepoPaths.TestProjectDir(), "T2"), "*.cs")
             .Select(SourceText.TypeIn).Distinct().Select(type => (type, SourceText.LiveSource(type))).ToArray();
 
-        // Handed an open mailbox, because T1 runs it on a made-up one. Its one live caller asks the guard first.
-        const string onAnOpenStore = "LiveOutlookTestMailer: DeleteTaggedContacts";
+        // Handed an open mailbox, because T1 runs them on a made-up one. Whoever calls them asks the guard first.
+        string[] onAnOpenStore = { "DeleteTaggedContacts", "RemoveEmptyTestFolder", "RemoveTestFoldersOnce > EvictItemsViaInbox", "SweepLedgerChunk > PurgeLedgerItem" };
+        Assert.Equal(
+            onAnOpenStore.Select(way => nameof(LiveOutlookTestMailer) + ": " + way),
+            ChangesWithoutTheGuard(classes, AsksTheGuard).Order(StringComparer.Ordinal));
 
-        Assert.Equal(new[] { onAnOpenStore }, ChangesWithoutTheGuard(classes, AsksTheGuard));
+        string[] handed = onAnOpenStore.Select(way => way.Split(' ')[0]).ToArray();
+        Regex call = new(@"\b(?:" + string.Join("|", handed) + @")\(");
+        (string Name, string Text)[] callers = classes.SelectMany(c => SourceText.Members(c.Source))
+            .Select(m => (m.Name, Text: SourceText.CodeOnly(m.Text))).Where(m => !handed.Contains(m.Name) && call.IsMatch(m.Text)).ToArray();
+        Assert.Equal(handed.Length, callers.Length);
+        Assert.All(callers, c => Assert.True(
+            AsksTheGuard.Match(c.Text) is { Success: true } asks && asks.Index < call.Match(c.Text).Index, c.Name + " does not ask the write guard first"));
 
         string mailer = classes.Single(c => c.Class == nameof(LiveOutlookTestMailer)).Source;
         Assert.Equal(2, classes.Sum(c => Regex.Matches(SourceText.CodeOnly(c.Source), @"\bDeleteTaggedContacts\(").Count));
@@ -400,10 +409,7 @@ public sealed class LiveArtifactLedgerTests
         TextOrder.Holds(sweep, "if (mayMove)", "LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(SweepLedgerEntries));");
 
         // Which items that covers is decided by what each one is, for a contact may be moved where a mail may not.
-        Assert.Contains(
-            "LedgerPurgePlan.MayMove(LiveStoreWriteGuard.Allowlist, storeDisplayName, messageClass)",
-            SourceText.CodeOnly(SourceText.MemberBody(lines, "private static void SweepLedgerChunk(", "    ", "LiveOutlookTestMailer")),
-            StringComparison.Ordinal);
+        Assert.Contains("LedgerPurgePlan.MayMove(LiveStoreWriteGuard.Allowlist, storeDisplayName, messageClass)", sweep, StringComparison.Ordinal);
 
         // A store with nothing recorded is left before the guard is asked for a write the sweep will not make.
         TextOrder.Holds(

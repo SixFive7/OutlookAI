@@ -519,8 +519,8 @@ public static partial class LiveOutlookTestMailer
     /// <summary>
     /// Deletes one test folder as the Delete key in Outlook does: <c>Folder.Delete</c> moves it to the store's Deleted
     /// Items. Returns the ID of the folder found there by its name. Refuses unless the folder carries
-    /// <see cref="TestFolderNamePrefix"/> and holds only tagged items. <see cref="DeleteTestFolders"/> removes it from
-    /// Deleted Items.
+    /// <see cref="TestFolderNamePrefix"/> and holds nothing but items of a recorded run. <see cref="DeleteTestFolders"/>
+    /// removes it from Deleted Items.
     /// </summary>
     public static TestFolderChange SoftDeleteTestFolder(string storeDisplayName, string folderEntryId)
     {
@@ -540,7 +540,12 @@ public static partial class LiveOutlookTestMailer
                     throw new InvalidOperationException(live);
                 }
 
-                EnsureFolderContainsOnlyTaggedItems(folder!);
+                string? others = HoldsOthers((object)folder, testFoldersToo: true);
+                if (others != null)
+                {
+                    throw new InvalidOperationException("Refusing to delete the test folder: it holds " + others + ".");
+                }
+
                 folder.Delete();
                 deletedItems = store.GetDefaultFolder(3); // olFolderDeletedItems
                 string deletedItemsEntryId = (string)deletedItems.EntryID;

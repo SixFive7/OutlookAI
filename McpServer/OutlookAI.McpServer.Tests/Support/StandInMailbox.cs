@@ -96,7 +96,7 @@ public sealed class StandInNameSpace
 
     public StandInFolder GetFolderFromID(string id, string storeId)
     {
-        return storeId == _store.StoreID && _store.Root.FindFolder(id) is { } folder ? folder : throw StandInStore.NotFound();
+        return Breaks ? throw StandInStore.Failed() : storeId == _store.StoreID && _store.Root.FindFolder(id) is { } folder ? folder : throw StandInStore.NotFound();
     }
 }
 
@@ -117,6 +117,9 @@ public sealed class StandInFolder
     }
 
     internal StandInStore Store { get; }
+
+    /// <summary>The folder it stands in; null for the root, and once it is gone for good.</summary>
+    public StandInFolder? Parent { get; internal set; }
 
     /// <summary>The items it holds, to change between two readings.</summary>
     internal List<StandInItem> Held { get; } = new();
@@ -145,7 +148,7 @@ public sealed class StandInFolder
     /// <summary>Whether it does not say where it stands.</summary>
     internal bool PathFails { get; set; }
 
-    public string Name { get; }
+    public string Name { get; internal set; }
 
     public string EntryID { get; }
 
@@ -158,6 +161,23 @@ public sealed class StandInFolder
     public StandInList<StandInItem> Items => new(Held);
 
     public StandInProperties PropertyAccessor { get; } = new();
+
+    /// <summary>To Deleted Items with all it holds, and from there for good. It keeps its id, as in a data file.</summary>
+    public void Delete()
+    {
+        Parent!.Folders.All.Remove(this);
+        Parent = Parent == Store.DeletedItems ? null : Store.DeletedItems;
+        Parent?.Folders.All.Add(this);
+    }
+
+    /// <summary>The rows whose subject has the text of a filter <c>LIKE '%text%'</c> in it.</summary>
+    public StandInTable GetTable(string filter)
+    {
+        string text = filter.Split("LIKE '%")[1].Split("%'")[0];
+        StandInTable table = GetTable();
+        table.Keep(item => item.Subject?.Contains(text, StringComparison.OrdinalIgnoreCase) == true);
+        return table;
+    }
 
     public StandInTable GetTable()
     {
@@ -176,7 +196,7 @@ public sealed class StandInFolder
 
     internal StandInFolder Add(string name, int itemType)
     {
-        StandInFolder child = new(Store, name, itemType, _path + "\\" + name);
+        StandInFolder child = new(Store, name, itemType, _path + "\\" + name) { Parent = this };
         Folders.All.Add(child);
         return child;
     }
@@ -199,12 +219,12 @@ public sealed class StandInFolder
     internal StandInItem? Find(string id)
     {
         return Held.FirstOrDefault(i => i.EntryID == id)
-            ?? Folders.All.Select(f => f.Find(id)).FirstOrDefault(i => i != null);
+            ?? _folders.All.Select(f => f.Find(id)).FirstOrDefault(i => i != null);
     }
 
     internal StandInFolder? FindFolder(string id)
     {
-        return EntryID == id ? this : Folders.All.Select(f => f.FindFolder(id)).FirstOrDefault(f => f != null);
+        return EntryID == id ? this : _folders.All.Select(f => f.FindFolder(id)).FirstOrDefault(f => f != null);
     }
 }
 
@@ -256,9 +276,17 @@ public sealed class StandInItem
     /// <summary>How many times it was moved, or should have been.</summary>
     internal int Moves { get; private set; }
 
+    /// <summary>Whether a delete of it fails.</summary>
+    internal bool DeleteFails { get; set; }
+
     /// <summary>To Deleted Items, and from there for good.</summary>
     public void Delete()
     {
+        if (DeleteFails)
+        {
+            throw StandInStore.Failed();
+        }
+
         StandInStore store = _folder!.Store;
         StandInFolder? target = _folder == store.DeletedItems ? null : store.DeletedItems;
         _folder.Held.Remove(this);
@@ -299,6 +327,9 @@ public sealed class StandInList<T>
     public int Count => All.Count;
 
     public T this[int position] => All[position - 1] ?? throw StandInStore.Failed();
+
+    /// <summary>Takes one out for good.</summary>
+    public void Remove(int position) => All.RemoveAt(position - 1);
 }
 
 /// <summary>MAPI properties by their names; one that is not there is not found.</summary>
@@ -326,6 +357,10 @@ public sealed class StandInTable
 
     public bool EndOfTable => _next >= _rows.Count;
 
+    internal void Keep(Predicate<StandInItem> wanted) => _rows.RemoveAll(item => !wanted(item));
+
+    public StandInRow GetNextRow() => new(this, _rows[_next++]);
+
     public object?[,] GetArray(int rows)
     {
         int count = Math.Min(rows, _rows.Count - _next);
@@ -342,7 +377,7 @@ public sealed class StandInTable
         return block;
     }
 
-    private static object? Value(StandInItem item, string column) => column switch
+    internal static object? Value(StandInItem item, string column) => column switch
     {
         "EntryID" => item.EntryID,
         "Subject" => item.Subject,
@@ -354,6 +389,19 @@ public sealed class StandInTable
         "Body" or Proptag + "0x1000001F" => item.Body,
         _ => null,
     };
+}
+
+/// <summary>One row of a <see cref="StandInTable"/>, with the columns the table has when it is read.</summary>
+public sealed class StandInRow
+{
+    private readonly StandInTable _table;
+    private readonly StandInItem _item;
+
+    internal StandInRow(StandInTable table, StandInItem item) => (_table, _item) = (table, item);
+
+    public object? this[string column] => StandInTable.Value(_item, column);
+
+    public object?[] GetValues() => Enumerable.Range(1, _table.Columns.Count).Select(c => this[_table.Columns[c].Name]).ToArray();
 }
 
 /// <summary>The columns of a <see cref="StandInTable"/>.</summary>

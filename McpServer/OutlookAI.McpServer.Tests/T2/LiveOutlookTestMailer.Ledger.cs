@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Globalization;
+using System.Runtime.InteropServices;
 using OutlookAI.Core.Com;
+using OutlookAI.RemediationTools;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
@@ -71,7 +74,9 @@ public static partial class LiveOutlookTestMailer
             List<LedgerEntry> chunk = entries.Skip(start).Take(LedgerChunk).ToList();
             _ = WithStore<object?>(storeDisplayName, "the ledger sweep", (ns, store) =>
             {
-                SweepLedgerChunk((object)ns, (object)store, storeDisplayName, chunk, mayDelete, tally);
+                SweepLedgerChunk(
+                    (object)ns, (object)store, chunk, mayDelete,
+                    messageClass => LedgerPurgePlan.MayMove(LiveStoreWriteGuard.Allowlist, storeDisplayName, messageClass), tally);
                 return null;
             });
         }
@@ -79,9 +84,12 @@ public static partial class LiveOutlookTestMailer
         return tally;
     }
 
-    /// <summary><see cref="SweepLedgerEntries"/> for one chunk, through one session.</summary>
-    private static void SweepLedgerChunk(
-        object ns, object store, string storeDisplayName, IReadOnlyList<LedgerEntry> chunk, bool mayDelete, LedgerSweepTally tally)
+    /// <summary>
+    /// <see cref="SweepLedgerEntries"/> for one chunk, through one session. An item that Outlook neither opens nor says it
+    /// does not have is counted apart, and the sweep then proves nothing.
+    /// </summary>
+    internal static void SweepLedgerChunk(
+        object ns, object store, IReadOnlyList<LedgerEntry> chunk, bool mayDelete, Func<string?, bool> mayMove, LedgerSweepTally tally)
     {
         object? deletedItems = null;
         try
@@ -98,15 +106,27 @@ public static partial class LiveOutlookTestMailer
             foreach (LedgerEntry entry in chunk)
             {
                 tally.LookedUp++;
+                try
+                {
+                    SweepLedgerEntry(entry);
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    tally.NotKnown++;
+                    tally.NotKnownWhy ??= "0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture);
+                }
+            }
+
+            void SweepLedgerEntry(LedgerEntry entry)
+            {
                 (LedgerItemReading reading, string? subject, string? messageClass) = ReadLedgerItem(ns, storeId, entry.EntryId, deletedItemsId);
                 if (reading == LedgerItemReading.NotFound)
                 {
-                    continue;
+                    return;
                 }
 
                 tally.Found++;
-                LedgerAction action = LedgerPurgePlan.Decide(
-                    reading, subject, entry.Markers, mayDelete, LedgerPurgePlan.MayMove(LiveStoreWriteGuard.Allowlist, storeDisplayName, messageClass));
+                LedgerAction action = LedgerPurgePlan.Decide(reading, subject, entry.Markers, mayDelete, mayMove(messageClass));
                 string? movedEntryId = null;
                 if (action == LedgerAction.Refuse)
                 {
@@ -136,11 +156,16 @@ public static partial class LiveOutlookTestMailer
                     }
                 }
 
-                bool still = OpensByEntryId(ns, storeId, entry.EntryId)
-                    || (!string.IsNullOrWhiteSpace(movedEntryId) && OpensByEntryId(ns, storeId, movedEntryId!));
-                if (still)
+                bool moved = !string.IsNullOrWhiteSpace(movedEntryId);
+                if (OpensByEntryId(ns, storeId, entry.EntryId) || (moved && OpensByEntryId(ns, storeId, movedEntryId!)))
                 {
                     tally.Still++;
+                }
+                else if (action == LedgerAction.MoveThenDelete && !moved)
+                {
+                    // It may have gone to Deleted Items under an EntryID that nobody has.
+                    tally.NotKnown++;
+                    tally.NotKnownWhy ??= "a move that gave no EntryID";
                 }
                 else
                 {
@@ -154,7 +179,10 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    /// <summary>Where one ledger item is: not found by its EntryID, in Deleted Items, or elsewhere; its subject and its message class. Read-only.</summary>
+    /// <summary>
+    /// Where one ledger item is: not found by its EntryID, in Deleted Items, or elsewhere; its subject and its message class.
+    /// Throws when Outlook does not say whether it is there. Read-only.
+    /// </summary>
     private static (LedgerItemReading Reading, string? Subject, string? MessageClass) ReadLedgerItem(object session, string storeId, string entryId, string? deletedItemsId)
     {
         dynamic ns = session;
@@ -166,7 +194,7 @@ public static partial class LiveOutlookTestMailer
             {
                 item = ns.GetItemFromID(entryId, storeId);
             }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            catch (COMException ex) when (ComCorpusMailbox.SaysItIsGone(ex))
             {
                 return (LedgerItemReading.NotFound, null, null);
             }
@@ -229,7 +257,7 @@ public static partial class LiveOutlookTestMailer
                 return;
             }
 
-            moved = item.Move(deletedItems);
+            moved = item.Move((dynamic)deletedItems);
             movedEntryId = TryRead<string>(() => (string?)moved.EntryID);
             Release(moved);
             moved = null;
@@ -257,7 +285,9 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    /// <summary>Whether an item opens by <paramref name="entryId"/> in the store. Read-only.</summary>
+    /// <summary>
+    /// Whether an item opens by <paramref name="entryId"/> in the store. Throws when Outlook does not say. Read-only.
+    /// </summary>
     private static bool OpensByEntryId(object session, string storeId, string entryId)
     {
         dynamic? item = null;
@@ -266,7 +296,7 @@ public static partial class LiveOutlookTestMailer
             item = ((dynamic)session).GetItemFromID(entryId, storeId);
             return true;
         }
-        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        catch (COMException ex) when (ComCorpusMailbox.SaysItIsGone(ex))
         {
             return false;
         }

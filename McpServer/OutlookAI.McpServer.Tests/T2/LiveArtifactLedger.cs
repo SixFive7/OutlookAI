@@ -74,8 +74,8 @@ public sealed class ArtifactLedger
 
     /// <summary>
     /// Records <paramref name="entryId"/> in <paramref name="store"/> with <paramref name="marker"/>. One that is recorded
-    /// already keeps its store and gets the marker added. Never throws, so that recording cannot fail the test it serves; a
-    /// record it cannot take is counted in <see cref="Skipped"/>.
+    /// already keeps its store and gets the marker added. Never throws, so that recording cannot fail the test it serves:
+    /// <see cref="Skipped"/> says what it could not take.
     /// </summary>
     public void Record(string? store, string? entryId, string? marker, string via)
     {
@@ -309,6 +309,15 @@ public sealed class LedgerSweepTally
     /// <summary>The items that still open after the purge: refused, only counted, or not removed.</summary>
     public int Still { get; set; }
 
+    /// <summary>
+    /// The items of which Outlook did not say whether they are still there. They count as neither found nor gone, and the
+    /// sweep refuses.
+    /// </summary>
+    public int NotKnown { get; set; }
+
+    /// <summary>What the first of those was: the number Outlook answered, or a move that gave no EntryID.</summary>
+    public string? NotKnownWhy { get; set; }
+
     /// <summary>The purges that failed with an error; the item stays where it was.</summary>
     public int Errors { get; set; }
 
@@ -325,6 +334,11 @@ public sealed class LedgerSweepTally
         string line = "ledger sweep[" + Store + "] " + Stage + ": "
             + Number(LookedUp) + " looked up by EntryID, " + Number(Found) + " found, " + Number(Removed) + " removed, "
             + Number(Refused) + " refused, " + Number(Still) + " " + (Still > 0 ? StillThere : "still in the store");
+        if (NotKnown > 0)
+        {
+            line += " (" + Number(NotKnown) + " NOT KNOWN: " + NotKnownWhy + ")";
+        }
+
         if (Errors > 0)
         {
             line += " (" + Number(Errors) + " purge(s) failed with an error)";
@@ -348,12 +362,15 @@ public sealed class LedgerSweepTally
         return line;
     }
 
-    /// <summary>The refusal when items still open after the purge, or null.</summary>
+    /// <summary>The refusal when items still open after the purge, or when it is not known of every item that it is gone; or null.</summary>
     public string? Refusal()
     {
         if (Still <= 0)
         {
-            return null;
+            return NotKnown <= 0
+                ? null
+                : "LEDGER SWEEP: of " + Number(NotKnown) + " item(s) this run recorded in '" + Store + "' Outlook did not say " + Stage
+                    + " whether they are still there (" + NotKnownWhy + ") - zero artifacts is not proven.";
         }
 
         return "LEDGER SWEEP: " + Number(Still) + " item(s) this run recorded still open by their EntryID in '" + Store + "' " + Stage

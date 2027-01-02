@@ -146,7 +146,7 @@ public static partial class LiveOutlookTestMailer
                 {
                     item = ns.GetItemFromID(entryIdHex, storeId);
                 }
-                catch (COMException)
+                catch (COMException ex) when (ComCorpusMailbox.SaysItIsGone(ex))
                 {
                     return false; // already gone
                 }
@@ -167,41 +167,51 @@ public static partial class LiveOutlookTestMailer
     /// <summary>
     /// Counts the items in the store's swept folders (<see cref="SweepFolderIds"/>, or <paramref name="folderIds"/>)
     /// whose subject contains <paramref name="subjectFragment"/>. This is the count that proves a run left nothing
-    /// behind. Read-only, and it gives a number only. It reads a table with a DASL LIKE filter, or
-    /// <c>Items.Restrict</c> where there is no table, and throws when a folder cannot be counted.
+    /// behind. Read-only, and it gives a number only. It throws when a folder cannot be counted.
     /// </summary>
     public static int CountTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
+    {
+        return TextsOfTaggedArtifacts(storeDisplayName, subjectFragment, folderIds).Count;
+    }
+
+    /// <summary>
+    /// The items of that count, each by its subject, or for a contact by the text that carries
+    /// <paramref name="subjectFragment"/>; null where the subject did not read. To be compared and never printed: one can be
+    /// a person's.
+    /// </summary>
+    internal static IReadOnlyList<string?> TextsOfTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
         RequireTagFragment(subjectFragment, "sweep");
         bool withContacts = LiveStoreWriteGuard.Allowlist.HoldsTestContacts(storeDisplayName);
         IReadOnlyList<int> folders = FoldersToSweep(folderIds, withContacts);
-        return WithStore(storeDisplayName, "the artifact sweep", (ns, store) =>
+        return WithStore<IReadOnlyList<string?>>(storeDisplayName, "the artifact sweep", (ns, store) =>
         {
-            int total = 0;
+            List<string?> texts = new();
             foreach (int folderId in folders)
             {
                 if (folderId != ContactsFolderId && folderId != CalendarFolderId)
                 {
-                    total += CountMatchingInFolder((object)ns, store, folderId, subjectFragment);
+                    texts.AddRange((IReadOnlyList<string?>)MatchingInFolder((object)ns, store, folderId, subjectFragment));
                 }
 
                 if (withContacts && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
                 {
-                    total += CountTaggedContacts((object)ns, (object)store, folderId, subjectFragment);
+                    texts.AddRange(TaggedContacts((object)ns, (object)store, folderId, subjectFragment));
                 }
             }
 
-            return total;
+            return texts;
         });
     }
 
     /// <summary>
-    /// One default folder's share of that count. The folder is looked up without making it
-    /// (<see cref="ResolveWithoutCreating"/>). A folder the store does not have counts 0. One that could not be looked
+    /// The subjects of the items in one default folder that carry <paramref name="subjectFragment"/>. It reads a table with a
+    /// DASL LIKE filter, or <c>Items.Restrict</c> where there is no table. The folder is looked up without making it
+    /// (<see cref="ResolveWithoutCreating"/>). A folder the store does not have holds none. One that could not be looked
     /// in throws: taken for empty, it would prove a clean mailbox that nobody saw. An Exchange store is asked once more
     /// for such a folder. Only "not found" says there that the mailbox has none; any other failure throws.
     /// </summary>
-    internal static int CountMatchingInFolder(object session, dynamic store, int folderId, string subjectFragment)
+    internal static IReadOnlyList<string?> MatchingInFolder(object session, dynamic store, int folderId, string subjectFragment)
     {
         dynamic? folder = null;
         dynamic? table = null;
@@ -214,7 +224,7 @@ public static partial class LiveOutlookTestMailer
                 ResolveWithoutCreating(session, (object)store, folderId, out object? resolved, out bool exchangeStore);
             if (resolution == OutlookComSession.DefaultFolderResolution.Absent)
             {
-                return 0; // store without that default folder
+                return []; // store without that default folder
             }
 
             if (resolution == OutlookComSession.DefaultFolderResolution.Unreadable)
@@ -230,7 +240,7 @@ public static partial class LiveOutlookTestMailer
                 }
                 catch (Exception ex) when (SpecialFolders.IsMapiNotFound(ex))
                 {
-                    return 0;
+                    return [];
                 }
                 catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                 {
@@ -241,7 +251,7 @@ public static partial class LiveOutlookTestMailer
 
                 if (resolved == null)
                 {
-                    return 0;
+                    return [];
                 }
             }
 
@@ -250,14 +260,14 @@ public static partial class LiveOutlookTestMailer
             try
             {
                 table = folder.GetTable(filter);
-                int count = 0;
+                List<string?> subjects = new();
                 while (!(bool)table.EndOfTable)
                 {
                     dynamic? row = null;
                     try
                     {
                         row = table.GetNextRow();
-                        count++;
+                        subjects.Add(TryRead<string>(() => (string?)row["Subject"]));
                     }
                     finally
                     {
@@ -265,16 +275,32 @@ public static partial class LiveOutlookTestMailer
                     }
                 }
 
-                return count;
+                return subjects;
             }
             catch (Exception ex) when (OutlookAI.Core.Com.OutlookComSession.IsComCallFailure(ex))
             {
-                // Counted with Items.Restrict below.
+                // Read with Items.Restrict below.
             }
 
             items = folder.Items;
             restricted = items.Restrict(filter);
-            return (int)restricted.Count;
+            List<string?> found = new();
+            int count = (int)restricted.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                dynamic? item = null;
+                try
+                {
+                    item = restricted[i];
+                    found.Add(TryRead<string>(() => (string?)item.Subject));
+                }
+                finally
+                {
+                    Release(item);
+                }
+            }
+
+            return found;
         }
         finally
         {
@@ -295,7 +321,7 @@ public static partial class LiveOutlookTestMailer
     /// <summary>
     /// For each swept folder of <paramref name="storeDisplayName"/>: how many items it holds, how many carry
     /// <paramref name="subjectFragment"/> when each subject is compared, how many the LIKE filter of
-    /// <see cref="CountMatchingInFolder"/> finds, and when the tagged ones were made and last changed, in UTC. A filter
+    /// <see cref="MatchingInFolder"/> finds, and when the tagged ones were made and last changed, in UTC. A filter
     /// that finds fewer than the comparison would be a cleanup that misses items. Read-only, one line for a folder with
     /// the larger of its two tagged counts. No subject is kept or written.
     /// </summary>
@@ -390,7 +416,7 @@ public static partial class LiveOutlookTestMailer
                 }
             }
 
-            int restricted = CountMatchingInFolder(session, store, folderId, subjectFragment);
+            int restricted = MatchingInFolder(session, store, folderId, subjectFragment).Count;
             string times = tagged == 0
                 ? string.Empty
                 : "; tagged made " + Utc(oldest) + " to " + Utc(newest) + ", the newest change " + Utc(lastChanged);
@@ -707,7 +733,7 @@ public static partial class LiveOutlookTestMailer
     /// <summary>
     /// One default folder's share of a cleanup. The folder is looked up without making it
     /// (<see cref="ResolveWithoutCreating"/>). One that the store does not have, or that could not be looked in, is
-    /// skipped here; the count after every cleanup (<see cref="CountMatchingInFolder"/>) refuses to call the second one
+    /// skipped here; the count after every cleanup (<see cref="MatchingInFolder"/>) refuses to call the second one
     /// empty.
     /// </summary>
     private static int DeleteMatchingInFolder(object session, dynamic store, int folderId, string uniqueMarker)
@@ -751,7 +777,7 @@ public static partial class LiveOutlookTestMailer
                     }
 
                     if (CarriesSubjectTag(subject)
-                        && subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
+                        && subject.Contains(uniqueMarker, StringComparison.Ordinal))
                     {
                         item.Delete();
                         deleted++;

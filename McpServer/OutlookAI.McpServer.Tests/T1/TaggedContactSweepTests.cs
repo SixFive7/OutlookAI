@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Reflection;
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 
@@ -21,7 +22,7 @@ public sealed class TaggedContactSweepTests
     private const int Calendar = LiveOutlookTestMailer.CalendarFolderId;
     private const int DeletedItems = 3;
 
-    private static int Count(StandInStore store, int folder, string wanted = Tag) => LiveOutlookTestMailer.CountTaggedContacts(store.Session, store, folder, wanted);
+    private static int Count(StandInStore store, int folder, string wanted = Tag) => LiveOutlookTestMailer.TaggedContacts(store.Session, store, folder, wanted).Count;
 
     private static int Delete(StandInStore store, int folder) => LiveOutlookTestMailer.DeleteTaggedContacts(store.Session, store, folder, Marker);
 
@@ -53,12 +54,12 @@ public sealed class TaggedContactSweepTests
 
     [Theory]
     [InlineData(nameof(LiveOutlookTestMailer.DeleteTaggedArtifacts))]
-    [InlineData(nameof(LiveOutlookTestMailer.CountTaggedArtifacts))]
+    [InlineData(nameof(LiveOutlookTestMailer.TextsOfTaggedArtifacts))]
     [InlineData(nameof(LiveOutlookTestMailer.CensusTaggedArtifacts))]
     public void WhetherASweepTakesContacts_IsAskedOfTheWriteGuard(string sweep)
     {
         Assert.Contains(
-            IlReader.CalleesOf(typeof(LiveOutlookTestMailer).GetMethod(sweep)!),
+            IlReader.CalleesOf(typeof(LiveOutlookTestMailer).GetMethod(sweep, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!),
             called => called.Name == nameof(StoreWriteAllowlist.HoldsTestContacts));
     }
 

@@ -9,19 +9,21 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <summary>
 /// The live half of the sweep of test items: what <see cref="ArtifactSweepPolicy"/> counts and purges with.
 /// <para>
-/// Test folders go first, deepest first, and only when every item in them carries the tag
+/// Test folders go first, deepest first, and only when everything in them is a recorded run's
 /// (<see cref="LiveOutlookTestMailer.DeleteTestFolders"/>): their items land in Deleted Items, which the sweep of the items
 /// empties of them.
 /// </para>
 /// <para>
-/// On the Exchange VM's test account, which is a real mailbox, three things are added:
+/// The purge takes only items of a recorded run: those with the tag and this run's marker, then those with the tag and the
+/// marker of an earlier run that the host recorded and handed in (<see cref="LiveRunMarker.Prior"/>). So the leftovers of a
+/// run that broke off are taken back by the next one, by marker and never by a pattern of subjects. An item is deleted only
+/// when one and the same text of it carries both. Deleted Items is swept last, so that a deleted test item goes from there
+/// too.
+/// </para>
+/// <para>
+/// On the Exchange VM's test account, which is a real mailbox, two things are added:
 /// </para>
 /// <list type="bullet">
-/// <item><b>The purge takes only items of a recorded run</b>: those with the tag and this run's marker, then those with the
-/// tag and the marker of an earlier run that the host recorded and handed in (<see cref="LiveRunMarker.Prior"/>). So the
-/// leftovers of a run that broke off are taken back by the next one, by marker and never by a pattern of subjects. An item
-/// is found by its subject, deleted by its EntryID, and only when its subject carries both texts. Deleted Items is swept
-/// last, so that a deleted test item goes from there too.</item>
 /// <item><b>Then the mailbox as the server holds it</b> (<see cref="SweepThroughMapi"/>), by the same rule: Outlook shows
 /// that machine's own copy, which can miss what the server holds.</item>
 /// <item><b>Before the run the hub is read</b>, the copy and the server's (<see cref="CheckHubBeforeTheRun"/>). Leftovers of
@@ -82,14 +84,16 @@ public static class LiveArtifactSweep
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(output);
         List<string> refusals = new();
+        ArtifactSweepPlan plan = ArtifactSweepPolicy.Assess(settings);
         Collect(refusals, () => refusals.AddRange(ArtifactSweepPolicy.SweepTestFolders(
-            ArtifactSweepPolicy.Assess(settings), LiveOutlookTestMailer.ReadTestFolders, store => LiveOutlookTestMailer.DeleteTestFolders(store), output)));
+            plan, LiveOutlookTestMailer.ReadTestFolders, store => LiveOutlookTestMailer.DeleteTestFolders(store), output)));
         Collect(refusals, () => ArtifactSweepPolicy.Run(
-            settings,
+            plan,
             store => CountTagged(settings, store),
             store => PurgeUntilStableZero(settings, store),
             output,
-            LiveArtifactBaseline.Current));
+            LiveArtifactBaseline.Current,
+            store => LiveOutlookTestMailer.CountTaggedArtifacts(store, LiveRunMarker.Current, FoldersFor(settings))));
         refusals.AddRange(SweepLedger(settings, stage, output));
         if (SweepsByRecordedMarkers(settings))
         {
@@ -181,7 +185,7 @@ public static class LiveArtifactSweep
                 if (entries.Count > 0)
                 {
                     output("ledger " + stage + ": " + entries.Count.ToString(CultureInfo.InvariantCulture)
-                        + " item(s) recorded in a store no test may delete from - not looked up, as no sweep opens such a store");
+                        + " item(s) recorded in a store no test may delete from - not looked up one by one; the sweep of its folders only counts there");
                 }
 
                 continue;
@@ -429,13 +433,7 @@ public static class LiveArtifactSweep
     /// <summary>Purges one store that the plan says may be purged, until its count stays at zero.</summary>
     public static void PurgeUntilStableZero(LiveTestSettings settings, string store)
     {
-        if (!SweepsByRecordedMarkers(settings))
-        {
-            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(store, TagText);
-            return;
-        }
-
-        int[] folders = LiveOutlookTestMailer.HubSweepFolderIdsWithArchive;
+        int[]? folders = FoldersFor(settings);
         LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(store, LiveRunMarker.Current, folderIds: folders);
         foreach (string prior in LiveRunMarker.Prior)
         {
@@ -461,16 +459,7 @@ public static class LiveArtifactSweep
         }
 
         string hub = settings.TestHubStoreDisplayName;
-        int[] folders = LiveOutlookTestMailer.HubSweepFolderIdsWithArchive;
-        int total = LiveOutlookTestMailer.CountTaggedArtifacts(hub, TagText, folders);
-        TestFolderReading testFolders = LiveOutlookTestMailer.ReadTestFolders(hub);
-        Dictionary<string, int> byMarker = new(StringComparer.Ordinal);
-        foreach (string marker in new[] { LiveRunMarker.Current }.Concat(LiveRunMarker.Prior))
-        {
-            byMarker[marker] = total == 0 ? 0 : LiveOutlookTestMailer.CountTaggedArtifacts(hub, marker, folders);
-        }
-
-        Judge(hub, HubLeftovers.From(total, byMarker, testFolders.Standing + testFolders.EmptyInDeletedItems, LiveRunMarker.Current));
+        Judge(hub, ReadHub(hub));
 
         (string profile, byte[] storeId) = LiveOutlookTestMailer.ReadStoreAddress(hub);
         Judge(hub + ", on the server", ServerCopySweep.Leftovers(
@@ -486,14 +475,23 @@ public static class LiveArtifactSweep
             }
         }
     }
+
+    /// <summary>The tagged items and test folders in this machine's copy of the Exchange test account. This only reads.</summary>
+    internal static HubLeftovers ReadHub(string hub)
+    {
+        TestFolderReading testFolders = LiveOutlookTestMailer.ReadTestFolders(hub);
+        return HubLeftovers.From(
+            LiveOutlookTestMailer.TextsOfTaggedArtifacts(hub, TagText, LiveOutlookTestMailer.HubSweepFolderIdsWithArchive),
+            LiveRunMarker.Current, LiveRunMarker.Prior, testFolders.Standing + testFolders.EmptyInDeletedItems);
+    }
 }
 
 /// <summary>What the hub held before a run, by recorded marker: what <see cref="LiveArtifactSweep.CheckHubBeforeTheRun"/> decides on.</summary>
 /// <param name="Total">Tagged items in the hub's sweep folders.</param>
-/// <param name="FromRecordedRuns">Of those, the ones with the marker of an earlier recorded run, by marker.</param>
-/// <param name="FromThisRun">Of those, the ones with this run's marker; none, before the run.</param>
+/// <param name="FromRecordedRuns">Of those, the ones with the marker of an earlier recorded run, by marker. One that carries two counts at both.</param>
+/// <param name="OfNoRecordedRun">Of those, the ones that carry no marker of this run or a recorded one.</param>
 /// <param name="TestFolders">Test folders in the hub.</param>
-public sealed record HubLeftovers(int Total, IReadOnlyDictionary<string, int> FromRecordedRuns, int FromThisRun, int TestFolders)
+public sealed record HubLeftovers(int Total, IReadOnlyDictionary<string, int> FromRecordedRuns, int OfNoRecordedRun, int TestFolders)
 {
     /// <summary>The phrase the refusal carries.</summary>
     public const string Unrecorded = "TAGGED ITEM OF NO RECORDED RUN IN THE HUB";
@@ -501,18 +499,20 @@ public sealed record HubLeftovers(int Total, IReadOnlyDictionary<string, int> Fr
     /// <summary>Whether any test item or test folder is there.</summary>
     public bool Any => Total > 0 || TestFolders > 0;
 
-    /// <summary>Tagged items whose marker is not recorded anywhere.</summary>
-    public int OfNoRecordedRun => Math.Max(0, Total - FromThisRun - FromRecordedRuns.Values.Sum());
-
-    /// <summary>Makes the reading from the counts per marker; <paramref name="current"/> is this run's marker.</summary>
-    public static HubLeftovers From(int total, IReadOnlyDictionary<string, int> byMarker, int testFolders, string current)
+    /// <summary>
+    /// Makes the reading from the text of every tagged item, which decides item by item whose it is; an item whose text did
+    /// not read is of no recorded run. <paramref name="current"/> is this run's marker, <paramref name="prior"/> are the
+    /// recorded earlier ones.
+    /// </summary>
+    public static HubLeftovers From(IReadOnlyList<string?> tagged, string current, IReadOnlyList<string> prior, int testFolders)
     {
-        ArgumentNullException.ThrowIfNull(byMarker);
-        Dictionary<string, int> prior = byMarker
-            .Where(kv => !string.Equals(kv.Key, current, StringComparison.Ordinal) && kv.Value > 0)
-            .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
-        int fromThisRun = byMarker.TryGetValue(current, out int mine) ? mine : 0;
-        return new HubLeftovers(total, prior, fromThisRun, testFolders);
+        ArgumentNullException.ThrowIfNull(tagged);
+        ArgumentNullException.ThrowIfNull(prior);
+        Dictionary<string, int> byMarker = prior.Distinct(StringComparer.Ordinal)
+            .Select(marker => (Marker: marker, Count: tagged.Count(text => LiveRunMarker.IsOfARecordedRun(text, marker, []))))
+            .Where(m => m.Count > 0)
+            .ToDictionary(m => m.Marker, m => m.Count, StringComparer.Ordinal);
+        return new HubLeftovers(tagged.Count, byMarker, tagged.Count(text => !LiveRunMarker.IsOfARecordedRun(text, current, prior)), testFolders);
     }
 
     /// <summary>One line for the run's log: counts and markers, never a subject.</summary>

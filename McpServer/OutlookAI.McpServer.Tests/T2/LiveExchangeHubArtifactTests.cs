@@ -46,15 +46,10 @@ public sealed class LiveExchangeHubArtifactTests
         // run's that this run's sweep takes back. What must be zero is the rest: tagged items of no recorded run.
         if (LiveArtifactSweep.SweepsByRecordedMarkers(_fixture.Settings))
         {
-            int ours = 0;
-            foreach (string marker in new[] { LiveRunMarker.Current }.Concat(LiveRunMarker.Prior))
-            {
-                ours += LiveOutlookTestMailer.CountTaggedArtifacts(hub, marker, LiveOutlookTestMailer.HubSweepFolderIdsWithArchive);
-            }
-
-            _output.WriteLine("hub (cached Exchange, the writable test account): " + liveTier.ToString(CultureInfo.InvariantCulture)
-                + " tagged item(s), " + ours.ToString(CultureInfo.InvariantCulture) + " of them this run's or a recorded earlier run's");
-            liveTier -= ours;
+            HubLeftovers held = LiveArtifactSweep.ReadHub(hub);
+            _output.WriteLine("hub (cached Exchange, the writable test account): " + held.Total.ToString(CultureInfo.InvariantCulture)
+                + " tagged item(s), " + held.OfNoRecordedRun.ToString(CultureInfo.InvariantCulture) + " of them neither this run's nor a recorded earlier run's");
+            liveTier = held.OfNoRecordedRun;
         }
 
         int corpus = LiveOutlookTestMailer.CountTaggedArtifacts(

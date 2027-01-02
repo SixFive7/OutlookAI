@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.CSharp.RuntimeBinder;
 using OutlookAI.Core.Com;
@@ -8,7 +9,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// The mailer's part for test folders: it makes one and files a mail of this run in it, lists them, and deletes them,
-/// each only once everything in it is a test's.
+/// each only when everything in it was made by a recorded run.
 /// </summary>
 public static partial class LiveOutlookTestMailer
 {
@@ -221,9 +222,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Deletes every folder of the store whose name carries <see cref="TestFolderNamePrefix"/>, compared exactly, and
-    /// refuses one that holds an item without the tag. It repeats until a fresh look finds none, and returns how many
-    /// deletes were made.
+    /// Deletes every folder of the store whose name carries <see cref="TestFolderNamePrefix"/>, compared exactly, in which
+    /// every item was made by a recorded run and every folder is a test folder too. It repeats until a fresh look finds
+    /// none, and returns how many deletes were made. A folder with anything else in it stays with all it holds, the others
+    /// go, and then this throws and says what stayed.
     /// <para>
     /// In a cached Exchange mailbox an item must not be deleted while it is in the test folder. Outlook then marks that
     /// folder as "synchronizing local changes", and until Outlook is started again <c>Folders.Remove</c> cannot take it
@@ -236,59 +238,12 @@ public static partial class LiveOutlookTestMailer
     {
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Folder, nameof(DeleteTestFolders));
         int total = 0;
+        List<string> stayed = new();
         for (int pass = 0; pass < 6; pass++)
         {
-            int actionsThisPass = WithStore(storeDisplayName, "the test-folder clean-up", (ns, store) =>
-            {
-                dynamic? root = null;
-                try
-                {
-                    string storeId = (string)store.StoreID;
-                    root = store.GetRootFolder();
-                    List<(string EntryId, string Name, int Depth)> matches = new();
-                    CollectTestFolders(root, matches, 0);
-
-                    int actions = 0;
-                    // The deepest first: a folder cannot be removed while a test folder in it still stands.
-                    foreach ((string entryId, string name, int _) in matches.OrderByDescending(m => m.Depth))
-                    {
-                        if (!name.Contains(TestFolderNamePrefix, StringComparison.Ordinal))
-                        {
-                            continue; // looked at again before any delete
-                        }
-
-                        dynamic? folder = null;
-                        dynamic? remaining = null;
-                        try
-                        {
-                            folder = ns.GetFolderFromID(entryId, storeId);
-                            EnsureFolderContainsOnlyTaggedItems(folder!);
-                            EvictTaggedItemsViaInbox(store, folder!); // nothing is deleted inside the test folder
-                            remaining = folder!.Items;
-                            if ((int)remaining.Count == 0)
-                            {
-                                actions += RemoveEmptyTestFolder(store, folder!, entryId);
-                            }
-                        }
-                        catch (Exception ex) when (OutlookAI.Core.Com.OutlookComSession.IsComCallFailure(ex))
-                        {
-                            // Gone already, or refused while the mailbox synchronizes. The next pass looks again.
-                        }
-                        finally
-                        {
-                            Release(remaining);
-                            Release(folder);
-                        }
-                    }
-
-                    return actions;
-                }
-                finally
-                {
-                    Release(root);
-                }
-            });
-
+            stayed.Clear();
+            int actionsThisPass = WithStore(
+                storeDisplayName, "the test-folder clean-up", (ns, store) => (int)RemoveTestFoldersOnce((object)ns, (object)store, stayed));
             total += actionsThisPass;
             if (actionsThisPass == 0 && !ReadTestFolders(storeDisplayName).Any)
             {
@@ -301,8 +256,10 @@ public static partial class LiveOutlookTestMailer
         TestFolderReading left = ReadTestFolders(storeDisplayName);
         if (left.Standing != 0)
         {
-            throw new InvalidOperationException(
-                "Test folders kept reappearing for the whole cleanup window - manual check required.");
+            throw new InvalidOperationException(stayed.Count == 0
+                ? "Test folders kept reappearing for the whole cleanup window - manual check required."
+                : stayed.Count.ToString(CultureInfo.InvariantCulture) + " test folder(s) stay as they are, because what they hold is not all a "
+                    + "recorded run's: " + string.Join("; ", stayed) + ". Look at them by hand before running again.");
         }
 
         if (left.EmptyInDeletedItems > 0)
@@ -313,25 +270,131 @@ public static partial class LiveOutlookTestMailer
             Console.WriteLine(
                 $"[cleanup] {left.EmptyInDeletedItems} empty test folder(s) wedged in Deleted Items until Outlook restarts "
                 + "(documented same-session limitation) - no items involved.");
-            return total;
         }
 
         return total;
     }
 
     /// <summary>
-    /// Moves every item of a test folder to the Inbox, a contact to Contacts and an appointment to the Calendar, and
-    /// deletes it there (<see cref="DeleteTestFolders"/> says why). Each item's tag is checked once more before it is
-    /// moved.
+    /// One pass of <see cref="DeleteTestFolders"/> over an open store. Returns how many deletes were made, and adds to
+    /// <paramref name="stayed"/> what each folder holds that it stays for, in counts. A folder that Outlook does not read
+    /// stays too, and the next pass looks at it again.
     /// </summary>
-    private static void EvictTaggedItemsViaInbox(dynamic store, dynamic folder)
+    internal static int RemoveTestFoldersOnce(object session, object store, List<string> stayed)
     {
-        dynamic? inbox = null;
+        dynamic ns = session;
+        dynamic? root = null;
+        int actions = 0;
+        try
+        {
+            string storeId = (string)((dynamic)store).StoreID;
+            root = ((dynamic)store).GetRootFolder();
+            List<(string EntryId, string Name, int Depth)> matches = new();
+            CollectTestFolders(root, matches, 0);
+
+            // The deepest first: a folder cannot be removed while a test folder in it still stands.
+            foreach ((string entryId, string _, int _) in matches.OrderByDescending(m => m.Depth))
+            {
+                dynamic? folder = null;
+                try
+                {
+                    folder = ns.GetFolderFromID(entryId, storeId);
+                    if (RefuseTestFolderChange((string?)folder.Name, null, null) != null)
+                    {
+                        continue; // another name since the walk
+                    }
+
+                    string? others = HoldsOthers((object)folder, testFoldersToo: false);
+                    if (others != null)
+                    {
+                        stayed.Add(others);
+                        continue;
+                    }
+
+                    EvictItemsViaInbox(store, (object)folder); // nothing is deleted inside the test folder
+                    actions += RemoveEmptyTestFolder(store, folder, entryId);
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    // Gone already, or refused while the mailbox synchronizes.
+                }
+                finally
+                {
+                    Release(folder);
+                }
+            }
+
+            return actions;
+        }
+        finally
+        {
+            Release(root);
+        }
+    }
+
+    /// <summary>
+    /// What a test folder holds that keeps it from being deleted, or null: an item that no recorded run made, and a folder
+    /// in it that is no test folder, or with <paramref name="testFoldersToo"/> any folder. Counts only, never a subject.
+    /// Throws when Outlook does not read it.
+    /// </summary>
+    private static string? HoldsOthers(object folder, bool testFoldersToo)
+    {
+        int items = CountIn((object)((dynamic)folder).Items, item => !IsOfARecordedRun(item));
+        int folders = CountIn(
+            (object)((dynamic)folder).Folders, child => testFoldersToo || RefuseTestFolderChange((string?)((dynamic)child).Name, null, null) != null);
+        return items + folders == 0
+            ? null
+            : items.ToString(CultureInfo.InvariantCulture) + " item(s) that no recorded run made and " + folders.ToString(CultureInfo.InvariantCulture)
+                + " folder(s) that " + (testFoldersToo ? "stand in it" : "are no test folder");
+    }
+
+    /// <summary>How many of a collection's members <paramref name="counts"/> says yes to. Releases each, and the collection.</summary>
+    private static int CountIn(object collection, Func<object, bool> counts)
+    {
+        try
+        {
+            dynamic all = collection;
+            int found = 0;
+            int count = (int)all.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                object? one = null;
+                try
+                {
+                    one = all[i];
+                    found += counts(one!) ? 1 : 0;
+                }
+                finally
+                {
+                    Release(one);
+                }
+            }
+
+            return found;
+        }
+        finally
+        {
+            Release(collection);
+        }
+    }
+
+    /// <summary>Whether one text of an opened item carries the tag and the marker of this run or of a recorded earlier one.</summary>
+    private static bool IsOfARecordedRun(object item) =>
+        TagTextsOf(item).Any(text => LiveRunMarker.IsOfARecordedRun(text, LiveRunMarker.Current, LiveRunMarker.Prior));
+
+    /// <summary>
+    /// Moves every item of a recorded run out of a test folder, to the Inbox, a contact to Contacts and an appointment to
+    /// the Calendar, and deletes it there (<see cref="DeleteTestFolders"/> says why). Each item is looked at again before
+    /// it is moved, and what the move gave back before it is deleted.
+    /// </summary>
+    private static void EvictItemsViaInbox(object store, object folder)
+    {
+        object? inbox = null;
         dynamic? items = null;
         try
         {
-            inbox = PermanentFolderFor((object)store, (object)folder);
-            items = folder.Items;
+            inbox = PermanentFolderFor(store, folder);
+            items = ((dynamic)folder).Items;
             int count = items.Count;
             for (int i = count; i >= 1; i--)
             {
@@ -340,9 +403,14 @@ public static partial class LiveOutlookTestMailer
                 try
                 {
                     item = items[i];
-                    if (CarriesSubjectTag(TagCarrier((object)item)))
+                    if (!IsOfARecordedRun((object)item))
                     {
-                        moved = item.Move(inbox);
+                        continue;
+                    }
+
+                    moved = item.Move((dynamic)inbox);
+                    if (IsOfARecordedRun((object)moved))
+                    {
                         moved.Delete(); // goes to Deleted Items, which is swept last
                     }
                 }
@@ -364,12 +432,17 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Removes one empty test folder: from Deleted Items for good, with <c>Folders.Remove</c>; from anywhere else to
-    /// Deleted Items, where the next pass finds it. Returns how many deletes were made.
+    /// Removes one empty folder that the tests made: from Deleted Items for good, with <c>Folders.Remove</c>; from
+    /// anywhere else to Deleted Items, where the next pass finds it. Returns how many deletes were made: none for a folder
+    /// that holds an item or a folder, because a delete takes those with it. The caller asks the write guard first.
     /// </summary>
     internal static int RemoveEmptyTestFolder(dynamic store, dynamic folder, string folderEntryId)
     {
-        LiveStoreWriteGuard.Assert((string)store.DisplayName, StoreWriteKind.Folder, nameof(RemoveEmptyTestFolder));
+        if (CountIn((object)folder.Items, _ => true) + CountIn((object)folder.Folders, _ => true) != 0)
+        {
+            return 0;
+        }
+
         bool underDeletedItems = false;
         dynamic? parent = null;
         dynamic? deletedItems = null;
@@ -482,41 +555,6 @@ public static partial class LiveOutlookTestMailer
         }
 
         return notOpened;
-    }
-
-    /// <summary>
-    /// Refuses a test folder that holds an item without the tag: a folder is deleted only with the tests' own items in
-    /// it.
-    /// </summary>
-    private static void EnsureFolderContainsOnlyTaggedItems(dynamic folder)
-    {
-        dynamic? items = null;
-        try
-        {
-            items = folder.Items;
-            int count = items.Count;
-            for (int i = 1; i <= count; i++)
-            {
-                dynamic? item = null;
-                try
-                {
-                    item = items[i];
-                    if (!CarriesSubjectTag(TagCarrier((object)item)))
-                    {
-                        throw new InvalidOperationException(
-                            "Refusing to delete test folder: it contains an item without the test tag.");
-                    }
-                }
-                finally
-                {
-                    Release(item);
-                }
-            }
-        }
-        finally
-        {
-            Release(items);
-        }
     }
 }
 

@@ -6,7 +6,10 @@ using static OutlookAI.McpServer.Tests.T1.TestAccountRun;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
-/// <summary>Tagged items a store held before the run: left alone in a read-only store, and known or refused in the hub.</summary>
+/// <summary>
+/// Tagged items a store held before the run: left alone in a read-only store, and known or refused in the hub, each by what its
+/// own text says.
+/// </summary>
 public sealed class ArtifactSweepPreExistingTests
 {
     private const string Bystander = "real-mailbox@example.invalid";
@@ -51,20 +54,52 @@ public sealed class ArtifactSweepPreExistingTests
     }
 
     [Fact]
+    public void AnItemOfThisRun_InThePlaceOfOneThatWent_FailsABystander()
+    {
+        // The store holds as many tagged items as before, and one of them is this run's.
+        InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => ArtifactSweepPolicy.Run(
+            Plan(), store => store == Bystander ? 1 : 0, _ => Assert.Fail("nothing may be purged there"), _ => { }, OneBefore, store => store == Bystander ? 1 : 0));
+
+        Assert.Contains(ArtifactSweepPolicy.Residue + ": store '" + Bystander + "' holds 1 ", refused.Message, StringComparison.Ordinal);
+    }
+
+    private const string Current = "oair20261008153000";
+    private const string Earlier = "oair20261007100000";
+
+    private static HubLeftovers Leftovers(int testFolders, params string?[] texts) =>
+        HubLeftovers.From(texts, Current, new[] { Earlier, "oair20261006100000" }, testFolders);
+
+    [Fact]
     public void TheHubsLeftovers_OfRecordedRunsAreLeftForTheSweep_AndAnUnrecordedOneRefuses()
     {
-        const string Current = "oair20261008153000";
-        Dictionary<string, int> byMarker = new(StringComparer.Ordinal) { [Current] = 0, ["oair20261007100000"] = 2 };
+        string left = LiveOutlookTestMailer.SubjectTag + " p4" + Earlier + " seed";
 
-        HubLeftovers recorded = HubLeftovers.From(2, byMarker, testFolders: 1, Current);
+        HubLeftovers recorded = Leftovers(1, left, left);
         Assert.Equal(0, recorded.OfNoRecordedRun);
         Assert.Null(recorded.Refusal(Hub));
-        Assert.Contains("2 of oair20261007100000", recorded.Describe(Hub), StringComparison.Ordinal);
+        Assert.Contains("2 of " + Earlier, recorded.Describe(Hub), StringComparison.Ordinal);
 
-        HubLeftovers unrecorded = HubLeftovers.From(3, byMarker, testFolders: 0, Current);
+        HubLeftovers unrecorded = Leftovers(0, left, left, LiveOutlookTestMailer.SubjectTag + " of a run nobody recorded");
         Assert.Equal(1, unrecorded.OfNoRecordedRun);
         Assert.Contains(HubLeftovers.Unrecorded, unrecorded.Refusal(Hub)!, StringComparison.Ordinal);
 
-        Assert.Contains("no tagged item, no test folder", HubLeftovers.From(0, byMarker, 0, Current).Describe(Hub), StringComparison.Ordinal);
+        Assert.Contains("no tagged item, no test folder", Leftovers(0).Describe(Hub), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(LiveOutlookTestMailer.SubjectTag + " " + Earlier + " oair20261006100000")]
+    [InlineData(LiveOutlookTestMailer.SubjectTag + " " + Current + " " + Earlier)]
+    public void AnItemWithTwoRecordedMarkers_DoesNotMakeUpForOneThatHasNone(string twoMarkers)
+    {
+        HubLeftovers both = Leftovers(0, twoMarkers, LiveOutlookTestMailer.SubjectTag + " a mail about the tests");
+
+        Assert.Equal(1, both.OfNoRecordedRun);
+        Assert.Contains(HubLeftovers.Unrecorded, both.Refusal(Hub)!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnItemWhoseSubjectDidNotRead_IsOfNoRecordedRun()
+    {
+        Assert.NotNull(Leftovers(0, (string?)null).Refusal(Hub));
     }
 }
