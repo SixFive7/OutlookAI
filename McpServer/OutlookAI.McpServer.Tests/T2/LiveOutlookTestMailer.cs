@@ -148,111 +148,67 @@ public static partial class LiveOutlookTestMailer
             dynamic app = CreateOutlookApplication();
             dynamic? mail = null;
             dynamic? session = null;
-            dynamic? accounts = null;
             try
             {
                 session = app.Session;
-                accounts = session.Accounts;
-                object? sendingAccount = FindAccountBySmtp(accounts, smtpAddress);
-                if (sendingAccount == null)
+                mail = app.CreateItem(0); // olMailItem
+                mail.Subject = subject;
+                if (html)
                 {
-                    throw new InvalidOperationException(
-                        "Test-hub account not found in the profile; refusing to send from any other account.");
+                    mail.HTMLBody = body;
                 }
 
-                try
+                if (bodyFormat != null)
                 {
-                    mail = app.CreateItem(0); // olMailItem
-                    mail.Subject = subject;
-                    if (html)
-                    {
-                        mail.HTMLBody = body;
-                    }
+                    mail.BodyFormat = bodyFormat.Value;
+                }
 
-                    if (bodyFormat != null)
-                    {
-                        mail.BodyFormat = bodyFormat.Value;
-                    }
+                if (!html)
+                {
+                    mail.Body = body;
+                }
 
-                    if (!html)
-                    {
-                        mail.Body = body;
-                    }
+                mail.To = smtpAddress;
+                if (heldFor != null)
+                {
+                    mail.DeferredDeliveryTime = DateTime.Now + heldFor.Value; // Outlook reads it as the machine's own time
+                }
 
-                    mail.To = smtpAddress;
-                    if (heldFor != null)
-                    {
-                        mail.DeferredDeliveryTime = DateTime.Now + heldFor.Value; // Outlook reads it as the machine's own time
-                    }
-
-                    if (attachmentPaths != null && attachmentPaths.Count > 0)
-                    {
-                        dynamic attachments = mail.Attachments;
-                        try
-                        {
-                            foreach (string attachmentPath in attachmentPaths)
-                            {
-                                // Attachments.Add gives back the attachment it made. Released here, and not by the
-                                // garbage collector after the mail was sent.
-                                object? added = attachments.Add(attachmentPath);
-                                Release(added);
-                            }
-                        }
-                        finally
-                        {
-                            Release(attachments);
-                        }
-                    }
-
-                    // Has to be set before Send. A plain assignment through dynamic does nothing and gives no error,
-                    // and the mail then goes out from the default account. So the property is set by its own accessor,
-                    // and the account is read back before the mail is sent: another one stops it.
-                    ((object)mail).GetType().InvokeMember(
-                        "SendUsingAccount",
-                        System.Reflection.BindingFlags.PutRefDispProperty
-                            | System.Reflection.BindingFlags.Public
-                            | System.Reflection.BindingFlags.Instance,
-                        null,
-                        (object)mail,
-                        new[] { sendingAccount });
-
-                    string? effectiveSender = null;
-                    dynamic? sendUsing = null;
+                if (attachmentPaths != null && attachmentPaths.Count > 0)
+                {
+                    dynamic attachments = mail.Attachments;
                     try
                     {
-                        sendUsing = mail.SendUsingAccount;
-                        effectiveSender = sendUsing != null ? (string?)sendUsing.SmtpAddress : null;
+                        foreach (string attachmentPath in attachmentPaths)
+                        {
+                            // Attachments.Add gives back the attachment it made. Released here, and not by the
+                            // garbage collector after the mail was sent.
+                            object? added = attachments.Add(attachmentPath);
+                            Release(added);
+                        }
                     }
                     finally
                     {
-                        Release(sendUsing);
-                    }
-
-                    if (!string.Equals(effectiveSender, smtpAddress, StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new InvalidOperationException(
-                            "SendUsingAccount did not stick (would send from the default account) - refusing to send.");
-                    }
-
-                    mail.Send();
-
-                    // Send() only puts the mail in the Outbox. An Outlook that the tests started themselves, without a
-                    // window, can leave it there, and the mail then never arrives. So ask for delivery. A profile can
-                    // refuse that; the wait for the mail decides.
-                    try
-                    {
-                        session!.SendAndReceive(false);
-                    }
-                    catch (COMException)
-                    {
-                    }
-                    catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-                    {
+                        Release(attachments);
                     }
                 }
-                finally
+
+                // Before Send, or the mail goes out from the default account.
+                SetSendingAccount(session, mail, smtpAddress);
+                mail.Send();
+
+                // Send() only puts the mail in the Outbox. An Outlook that the tests started themselves, without a
+                // window, can leave it there, and the mail then never arrives. So ask for delivery. A profile can
+                // refuse that; the wait for the mail decides.
+                try
                 {
-                    Release(sendingAccount);
+                    session!.SendAndReceive(false);
+                }
+                catch (COMException)
+                {
+                }
+                catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+                {
                 }
 
                 // The clock on the wall and not a stopwatch: a caller compares this with the time that Outlook puts on
@@ -262,7 +218,6 @@ public static partial class LiveOutlookTestMailer
             finally
             {
                 Release(mail);
-                Release(accounts);
                 Release(session);
                 Release(app);
             }
@@ -4033,6 +3988,37 @@ public static partial class LiveOutlookTestMailer
     /// The account of the profile whose SMTP address is <paramref name="smtpAddress"/>, for the caller to release, or
     /// null.
     /// </summary>
+    /// <summary>
+    /// Makes <paramref name="mail"/> go out from the account with this address, and reads back that it does. Throws when the
+    /// profile has no such account or Outlook kept another one: without that the mail stays with the account Outlook chose by
+    /// itself, and on the Exchange VM that is the one of a real mailbox. Call it before the mail is saved or sent.
+    /// </summary>
+    internal static void SetSendingAccount(dynamic session, dynamic mail, string smtpAddress)
+    {
+        object? accounts = null;
+        object? account = null;
+        dynamic? kept = null;
+        try
+        {
+            accounts = (object?)session.Accounts;
+            account = FindAccountBySmtp(accounts!, smtpAddress)
+                ?? throw new InvalidOperationException(
+                    "The profile has no account with the address of the test mailbox, and a test writes mail from no other account.");
+            OutlookComSession.SetSendUsingAccount((object)mail, account);
+            kept = mail.SendUsingAccount;
+            if (!string.Equals(kept == null ? null : (string?)kept.SmtpAddress, smtpAddress, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Outlook did not take the account of the test mailbox for this mail, so it is not saved or sent.");
+            }
+        }
+        finally
+        {
+            Release(kept);
+            Release(account);
+            Release(accounts);
+        }
+    }
+
     private static object? FindAccountBySmtp(dynamic accounts, string smtpAddress)
     {
         int count = accounts.Count;
@@ -4260,8 +4246,6 @@ public static partial class LiveOutlookTestMailer
         {
             dynamic? drafts = null;
             dynamic? items = null;
-            dynamic? accounts = null;
-            object? account = null;
             dynamic? source = null;
             dynamic? item = null;
             dynamic? sendUsing = null;
@@ -4278,10 +4262,7 @@ public static partial class LiveOutlookTestMailer
                     item = items.Add(0); // olMailItem
                     if (accountSmtpAddress != null)
                     {
-                        accounts = ns.Accounts;
-                        account = FindAccountBySmtp(accounts, accountSmtpAddress)
-                            ?? throw new InvalidOperationException("The account of the signature reading is not in the profile.");
-                        OutlookComSession.SetSendUsingAccount((object)item, account);
+                        SetSendingAccount(ns, item, accountSmtpAddress);
                     }
 
                     item.Subject = TaggedSubject(uniqueMarker, "outlook-own-new");
@@ -4370,8 +4351,6 @@ public static partial class LiveOutlookTestMailer
                 Release(source);
                 Release(items);
                 Release(drafts);
-                Release(account);
-                Release(accounts);
             }
         });
     }

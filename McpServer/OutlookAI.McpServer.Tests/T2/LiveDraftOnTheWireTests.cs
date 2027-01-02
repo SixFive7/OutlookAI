@@ -1317,7 +1317,7 @@ public sealed class LiveDraftOnTheWireTests
                 item = ns.GetItemFromID(source, _storeId);
                 derived = forward ? item.Forward() : item.Reply();
                 Q149Drafts.Refuse(Q149ProbeGuards.RefuseSubject((string?)derived.Subject, Run.Marker));
-                Q149Drafts.SetSendUsingHub(ns, derived, Run.HubAddress);
+                LiveOutlookTestMailer.SetSendingAccount(ns, derived, Run.HubAddress);
                 derived.Display(false);
                 inspector = derived.GetInspector;
                 Q149EditorRead read = Q149Editor.ReadEditor((object)inspector, 10_000, 250);

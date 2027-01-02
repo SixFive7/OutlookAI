@@ -107,7 +107,7 @@ internal static class Q149Drafts
                 items = drafts.Items;
                 mail = items.Add(0);
                 mail.Subject = subject;
-                SetSendUsingHub(ns, mail, run.HubAddress);
+                LiveOutlookTestMailer.SetSendingAccount(ns, mail, run.HubAddress);
                 if (addressToHub)
                 {
                     AddRecipient(mail, run.HubAddress);
@@ -193,7 +193,7 @@ internal static class Q149Drafts
                 items = drafts.Items;
                 mail = items.Add(0);
                 mail.Subject = subject;
-                SetSendUsingHub(ns, mail, run.HubAddress);
+                LiveOutlookTestMailer.SetSendingAccount(ns, mail, run.HubAddress);
                 AddRecipient(mail, run.HubAddress);
                 string? stubHtml = (string?)mail.HTMLBody;
                 AttachInline(mail, pictures);
@@ -236,7 +236,7 @@ internal static class Q149Drafts
                     derived.Subject = run.TaggedSubject(label);
                 }
 
-                SetSendUsingHub(ns, derived, run.HubAddress);
+                LiveOutlookTestMailer.SetSendingAccount(ns, derived, run.HubAddress);
                 if (forward)
                 {
                     AddRecipient(derived, run.HubAddress);
@@ -499,43 +499,6 @@ internal static class Q149Drafts
         finally
         {
             Q149Com.Release(recipients);
-        }
-    }
-
-    /// <summary>Sets the sending account by reference, as the product does: the account whose address is the hub's.</summary>
-    internal static void SetSendUsingHub(dynamic ns, dynamic mail, string hubAddress)
-    {
-        dynamic accounts = ns.Accounts;
-        try
-        {
-            int count = accounts.Count;
-            for (int i = 1; i <= count; i++)
-            {
-                dynamic account = accounts[i];
-                try
-                {
-                    if (string.Equals((string?)account.SmtpAddress, hubAddress, StringComparison.OrdinalIgnoreCase))
-                    {
-                        object target = mail;
-                        target.GetType().InvokeMember(
-                            "SendUsingAccount",
-                            System.Reflection.BindingFlags.PutRefDispProperty | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
-                            null,
-                            target,
-                            new object[] { account },
-                            CultureInfo.InvariantCulture);
-                        return;
-                    }
-                }
-                finally
-                {
-                    Q149Com.Release(account);
-                }
-            }
-        }
-        finally
-        {
-            Q149Com.Release(accounts);
         }
     }
 }
