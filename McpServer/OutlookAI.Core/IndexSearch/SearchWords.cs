@@ -444,6 +444,16 @@ namespace OutlookAI.Core.IndexSearch
         {
             return text[at] == '_' || IsInAWord(text, at);
         }
+
+        /// <summary>
+        /// A character of a script written without spaces (Chinese, Japanese, Thai, Burmese, Khmer): a word may start at
+        /// each. The last range is the first half of the Chinese characters that take two.
+        /// </summary>
+        internal static bool StandsAlone(char c)
+        {
+            return (c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0x0E00 && c <= 0x0EFF)
+                || (c >= 0x1000 && c <= 0x109F) || (c >= 0x1780 && c <= 0x17FF) || (c >= 0xD840 && c <= 0xD8BF);
+        }
     }
 
     /// <summary>One word, or one phrase in quotes, of a <see cref="SearchWords"/>.</summary>
@@ -469,6 +479,7 @@ namespace OutlookAI.Core.IndexSearch
             IsPhrase = isPhrase;
             IsOpen = isOpen;
             HoldsDigitOrMark = inOnePiece != null || pieces.Any(piece => piece.Any(IsDigitOrUnderscore));
+            HasNoSpaces = pieces.Any(piece => piece.Any(SearchWords.StandsAlone));
             _joined = joined;
             _withoutApostrophes = withoutApostrophes;
             _whole = new Run(pieces, isOpen);
@@ -495,9 +506,15 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// True when it holds a digit, an underscore or a mark between its pieces: where Windows cuts it depends on the
-        /// language it is asked in (<c>3.5</c>, <c>v1.2.3</c>, <c>O'Brien</c>), and a word of letters alone has nothing to cut.
+        /// language it is asked in (<c>3.5</c>, <c>v1.2.3</c>, <c>O'Brien</c>).
         /// </summary>
         public bool HoldsDigitOrMark { get; }
+
+        /// <summary>
+        /// True when it holds a letter of a script written without spaces. There Windows cuts a run of letters as well, and where
+        /// depends on the language. Any other word of letters has nothing to cut.
+        /// </summary>
+        public bool HasNoSpaces { get; }
 
         /// <summary>What the index is asked for, all of it: each a phrase for <c>CONTAINS</c> without its double quotes.</summary>
         public IReadOnlyList<string> AllOf { get; }
@@ -694,7 +711,7 @@ namespace OutlookAI.Core.IndexSearch
                 for (int at = field.IndexOf(first, StringComparison.Ordinal); at >= 0;
                     at = at + 1 < field.Length ? field.IndexOf(first, at + 1, StringComparison.Ordinal) : -1)
                 {
-                    bool aWordStarts = at == 0 || !IsInside(field, at - 1, apostropheCuts) || StandsAlone(field[at]);
+                    bool aWordStarts = at == 0 || !IsInside(field, at - 1, apostropheCuts) || SearchWords.StandsAlone(field[at]);
                     if (aWordStarts && GoesOnFrom(field, at, apostropheCuts))
                     {
                         return true;
@@ -715,13 +732,13 @@ namespace OutlookAI.Core.IndexSearch
                     }
 
                     at += word.Length;
-                    if (!_isOpen && at < field.Length && IsInside(field, at, apostropheCuts) && !StandsAlone(field[at]))
+                    if (!_isOpen && at < field.Length && IsInside(field, at, apostropheCuts) && !SearchWords.StandsAlone(field[at]))
                     {
                         return false; // A longer word than the one asked for.
                     }
 
                     bool last = i == _words.Count - 1;
-                    while (!last && _isOpen && at < field.Length && IsInside(field, at, apostropheCuts) && !StandsAlone(field[at]))
+                    while (!last && _isOpen && at < field.Length && IsInside(field, at, apostropheCuts) && !SearchWords.StandsAlone(field[at]))
                     {
                         at++; // The rest of the word that was asked for by its beginning.
                     }
@@ -742,16 +759,6 @@ namespace OutlookAI.Core.IndexSearch
             private static bool IsInside(string field, int at, bool apostropheCuts)
             {
                 return SearchWords.IsInAWord(field, at) || (!apostropheCuts && SearchWords.IsBetweenLetters(field, at, SearchWords.Apostrophes));
-            }
-
-            /// <summary>
-            /// A character of a script written without spaces (Chinese, Japanese, Thai, Burmese, Khmer): a word may start at
-            /// each. The last range is the first half of the Chinese characters that take two.
-            /// </summary>
-            private static bool StandsAlone(char c)
-            {
-                return (c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0x0E00 && c <= 0x0EFF)
-                    || (c >= 0x1000 && c <= 0x109F) || (c >= 0x1780 && c <= 0x17FF) || (c >= 0xD840 && c <= 0xD8BF);
             }
         }
     }

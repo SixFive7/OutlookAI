@@ -148,7 +148,9 @@ power cut, a stop of the service and an Outlook that is closed in the middle lef
 
 ## What was not measured
 
-- Languages other than English, Dutch, German, French and Italian, and a PC whose system language is not English.
+- Languages other than English, Dutch, German, French and Italian, and a PC whose system language is not English. A
+  Chinese, Japanese or Thai word is asked in the numbers of those languages too (2052, 1028, 1041, 1054), because
+  Windows cuts a run of such letters; which of them a mail needs is not known.
 - The words and the repairs with an Exchange or IMAP mailbox.
 - How long a mail takes that is asked for while the index has much other work.
 - A mail that Windows cannot read at all: none could be made.

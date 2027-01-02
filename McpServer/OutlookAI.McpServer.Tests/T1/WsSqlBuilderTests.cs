@@ -205,6 +205,23 @@ public sealed class WsSqlBuilderTests
         Assert.Contains("' AND " + asked + " ORDER BY", WsSqlBuilder.Build(query), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData("\u4F1A\u8BAE\u7EAA\u8981")] // Chinese: the minutes of a meeting.
+    [InlineData("\u8B70\u4E8B\u9332")] // Japanese, the same.
+    [InlineData("\u0E1B\u0E23\u0E30\u0E0A\u0E38\u0E21")] // Thai: a meeting.
+    public void Build_AWordOfAScriptWithoutSpaces_IsAskedInTheLanguagesThatCutIt(string typed)
+    {
+        var query = BaseQuery();
+        query.Words = Words(typed);
+        string sql = WsSqlBuilder.Build(query);
+        Assert.Equal(8, SourceText.Count(sql, "CONTAINS("));
+        Assert.All(new[] { 2052, 1028, 1041, 1054 }, language => Assert.Contains("', " + language + ")", sql, StringComparison.Ordinal));
+
+        query.WordLanguage = 1041;
+        Assert.Equal(1, SourceText.Count(WsSqlBuilder.Build(query), "', 1041)"));
+    }
+
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void Build_PeopleAreAskedInTheSameLanguages()

@@ -1155,8 +1155,9 @@ ORDER BY System.Message.DateReceived DESC
   and misses mail by it. A word of letters is asked in the system's language (`IndexSearch/SearchLanguage`). One with
   a digit or a mark is asked in up to four (`WsSqlBuilder.LanguagesOf`), because Windows cuts each mail in that mail's
   own language. Measured only on an English Windows with a Dutch regional format. **Chinese, Japanese and Thai have no
-  spaces between words**, so there Windows cuts a run of letters too, and a word in the middle of a sentence can be
-  missed where the system's language is another one, without a sign in the answer.
+  spaces between words**, so there Windows cuts a run of letters too, and such a word is asked in the numbers of those
+  languages as well. That was not measured: a word in the middle of a sentence may still be missed where the system's
+  language is another one, without a sign in the answer.
 - **Conditions lie at most 90 deep** (`WsSqlBuilder.MaxDepth`): near 100 Windows answers "Catastrophic failure". That
   leaves room for some 85 words. A list of folders gives way first (`IndexSearchService.MakeItFit`): then the whole
   mailbox is asked, and what stands elsewhere is dropped.

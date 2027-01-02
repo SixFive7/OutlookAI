@@ -25,7 +25,7 @@ namespace OutlookAI.Core.IndexSearch
     /// <item>Every CONTAINS names a language, its third argument (<see cref="IndexQuery.WordLanguage"/>), which decides
     /// where Windows cuts the words asked for. Outlook sends that of its window's keyboard and misses mail by it; without
     /// one Windows takes the user's regional format, which finds the mail with 3,5 for <c>3.5</c>. A word of letters is asked in
-    /// the system's language, and one with a digit or a mark in more than that (<see cref="LanguagesOf"/>).</item>
+    /// the system's language, and one that can be cut in more than that (<see cref="LanguagesOf"/>).</item>
     /// <item>Nothing asks for other forms of a word. Outlook's box does, with an English or a Dutch keyboard
     /// (<c>FORMSOF(INFLECTIONAL,"invoices")</c>), and finds nothing by it: in 24 of 24 cases the list was the same without it, and
     /// <c>invoices</c> did not find <c>invoice</c>.</item>
@@ -574,11 +574,15 @@ namespace OutlookAI.Core.IndexSearch
         /// English Windows and a Dutch regional format. Of a word with an apostrophe English finds <c>O'Brien</c> and <c>l'école</c> in
         /// English and Dutch mail, with the apostrophe the mail has, and 0 finds them in German, French and Italian mail, where both
         /// apostrophes are one.
+        /// <para>
+        /// A word of a script without spaces is asked besides in the languages Windows cuts such a script by, each in its own way: what one
+        /// keeps whole another cuts in two. Nobody measured which of them a mail needs.
+        /// </para>
         /// </summary>
         private static IEnumerable<int?> LanguagesOf(SearchWord word, int language)
         {
             yield return language;
-            if (!word.HoldsDigitOrMark)
+            if (!word.HoldsDigitOrMark && !word.HasNoSpaces)
             {
                 yield break;
             }
@@ -592,7 +596,17 @@ namespace OutlookAI.Core.IndexSearch
             // What the others miss: v1.2.3 in a German mail, and O'Brien whole in a German, French or Italian one. There its pieces find it
             // too, with any number, but of an address in from and to only the whole is asked for.
             yield return 0;
+            foreach (int own in word.HasNoSpaces ? LanguagesWithoutSpaces : Array.Empty<int>())
+            {
+                if (own != language)
+                {
+                    yield return own;
+                }
+            }
         }
+
+        /// <summary>Chinese in China and in Taiwan, Japanese and Thai.</summary>
+        private static readonly int[] LanguagesWithoutSpaces = { 2052, 1028, 1041, 1054 };
 
         /// <summary><paramref name="build"/>'s condition in any of these languages.</summary>
         private static Condition Ask(IEnumerable<int?> languages, Func<int?, Condition> build)
