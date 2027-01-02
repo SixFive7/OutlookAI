@@ -481,8 +481,8 @@ licence key, and anything a rebuilder would have to download and install beyond 
 `Testbed/MEDIA.md` already names as preconditions.
 
 **Do not re-litigate this per task.** If a route appears blocked without a paid component, the
-answer is to question the requirement, not the rule — see `Testbed/README.md` for how the POP3 account
-question was reframed rather than bought.
+answer is to question the requirement, not the rule — see `Testbed/README.md` section 4b-ii for the
+routes to a POP3 account without a bought component.
 
 **One exception, decided by the maintainer 2026-09-24 (Q71): a loopback mail sink for the test
 VMs.** A ready-made open-source mail server is permitted for this one job, so that the live tests
