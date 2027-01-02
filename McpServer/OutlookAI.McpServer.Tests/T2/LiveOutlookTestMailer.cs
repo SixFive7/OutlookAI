@@ -415,7 +415,7 @@ public static partial class LiveOutlookTestMailer
     /// </para>
     /// </summary>
     /// <returns>What it did.</returns>
-    private static DeletedItemsPurge PurgeFromDeletedItems(object session, string storeId, object deletedItems, ConfirmedLeftover pin)
+    private static DeletedItemsPurge PurgeFromDeletedItems(object session, string storeId, object deletedItems, PinnedItem pin)
     {
         dynamic? item = null;
         dynamic? parent = null;
@@ -423,14 +423,14 @@ public static partial class LiveOutlookTestMailer
         {
             string folderId = (string)((dynamic)deletedItems).EntryID;
             List<TaggedRow> rows = ReadTaggedRowsWithLongTermIds(session, storeId, deletedItems);
-            ConfirmedLeftoverSelection selection = pin.Select(rows.Select(r => (r.LongTermEntryId, r.Subject)));
-            if (selection.Outcome == ConfirmedLeftoverOutcome.Ambiguous)
+            PinnedItemSelection selection = pin.Select(rows.Select(r => (r.LongTermEntryId, r.Subject)));
+            if (selection.Outcome == PinnedItemOutcome.Ambiguous)
             {
                 throw new InvalidOperationException(
                     "More than one row of Deleted Items reads as the pinned item, which one EntryID cannot be; nothing was purged.");
             }
 
-            if (selection.Outcome == ConfirmedLeftoverOutcome.NotPresent)
+            if (selection.Outcome == PinnedItemOutcome.NotPresent)
             {
                 int rowsNow = rows.Count(r => string.Equals(r.Subject, pin.Subject, StringComparison.Ordinal));
                 bool goneAlready = DeletedItemsPurge.ReadsGone(false, selection.Outcome, rowsNow, -1, -1);
@@ -462,7 +462,7 @@ public static partial class LiveOutlookTestMailer
             item = null;
 
             List<TaggedRow> rowsAfter = ReadTaggedRowsWithLongTermIds(session, storeId, deletedItems);
-            ConfirmedLeftoverSelection after = pin.Select(rowsAfter.Select(r => (r.LongTermEntryId, r.Subject)));
+            PinnedItemSelection after = pin.Select(rowsAfter.Select(r => (r.LongTermEntryId, r.Subject)));
             int rowsWithSubject = rowsAfter.Count(r => string.Equals(r.Subject, pin.Subject, StringComparison.Ordinal));
             int itemsAfter = CountItems(deletedItems);
             bool gone = DeletedItemsPurge.ReadsGone(true, after.Outcome, rowsWithSubject, itemsBefore, itemsAfter);
@@ -476,13 +476,11 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// The trial of that delete, first half: moves one item of this run to its store's Deleted Items, and reads back
-    /// the copy's EntryID and the long EntryIDs of the rows there with its subject. With
-    /// <paramref name="deleteReturnedCopy"/> it first calls Delete() on the copy that the move gave back, so that the
-    /// trial shows whether that deletes it. Refuses unless the store may be moved and deleted in, and the item carries
-    /// the tag and <paramref name="uniqueMarker"/>.
+    /// The trial of that delete, first half: moves one item of this run to its store's Deleted Items, and gives the long
+    /// EntryIDs of the rows there with its subject. Refuses unless the store may be moved and deleted in, and the item
+    /// carries the tag and <paramref name="uniqueMarker"/>.
     /// </summary>
-    public static DeletedItemsMove MoveTaggedItemToDeletedItems(string storeDisplayName, string entryIdHex, string uniqueMarker, bool deleteReturnedCopy)
+    public static IReadOnlyList<string?> MoveTaggedItemToDeletedItems(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(MoveTaggedItemToDeletedItems));
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(MoveTaggedItemToDeletedItems));
@@ -505,7 +503,7 @@ public static partial class LiveOutlookTestMailer
             try
             {
                 string storeId = (string)store.StoreID;
-                if (ResolveWithoutCreating((object)ns, (object)store, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out _)
+                if (ResolveWithoutCreating((object)ns, (object)store, PinnedItem.DeletedItemsFolderId, out deletedItems, out _)
                     != OutlookComSession.DefaultFolderResolution.Resolved)
                 {
                     throw new InvalidOperationException("The store's Deleted Items could not be opened; nothing was moved.");
@@ -522,16 +520,10 @@ public static partial class LiveOutlookTestMailer
                 moved = item.Move((object)deletedItems!);
                 string? movedEntryId = TryRead<string>(() => (string?)moved.EntryID);
                 LiveArtifactLedger.Record(storeDisplayName, movedEntryId, uniqueMarker, nameof(MoveTaggedItemToDeletedItems));
-                if (deleteReturnedCopy)
-                {
-                    moved.Delete();
-                }
-
-                List<string?> idsThere = ReadTaggedRowsWithLongTermIds((object)ns, storeId, deletedItems!)
+                return ReadTaggedRowsWithLongTermIds((object)ns, storeId, deletedItems!)
                     .Where(r => string.Equals(r.Subject, subject, StringComparison.Ordinal))
                     .Select(r => r.LongTermEntryId)
                     .ToList();
-                return new DeletedItemsMove(movedEntryId, idsThere);
             }
             finally
             {
@@ -548,7 +540,7 @@ public static partial class LiveOutlookTestMailer
     /// the pin's subject carries the tag and <paramref name="uniqueMarker"/>. It records no removal, because the count
     /// of every store does not go by the test mailbox.
     /// </summary>
-    public static DeletedItemsPurge PurgeTaggedItemFromDeletedItems(string storeDisplayName, string uniqueMarker, ConfirmedLeftover pin)
+    public static DeletedItemsPurge PurgeTaggedItemFromDeletedItems(string storeDisplayName, string uniqueMarker, PinnedItem pin)
     {
         ArgumentNullException.ThrowIfNull(pin);
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(PurgeTaggedItemFromDeletedItems));
@@ -568,7 +560,7 @@ public static partial class LiveOutlookTestMailer
             try
             {
                 string storeId = (string)store.StoreID;
-                if (ResolveWithoutCreating((object)ns, (object)store, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out _)
+                if (ResolveWithoutCreating((object)ns, (object)store, PinnedItem.DeletedItemsFolderId, out deletedItems, out _)
                     != OutlookComSession.DefaultFolderResolution.Resolved)
                 {
                     throw new InvalidOperationException("The store's Deleted Items could not be opened; nothing was purged.");
@@ -1814,7 +1806,7 @@ public static partial class LiveOutlookTestMailer
         {
             string storeId = (string)((dynamic)store).StoreID;
             string? deletedItemsId = null;
-            if (ResolveWithoutCreating(ns, store, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out bool exchangeStore)
+            if (ResolveWithoutCreating(ns, store, PinnedItem.DeletedItemsFolderId, out deletedItems, out bool exchangeStore)
                 == OutlookComSession.DefaultFolderResolution.Resolved)
             {
                 deletedItemsId = TryRead<string>(() => (string?)((dynamic)deletedItems!).EntryID);

@@ -83,7 +83,7 @@ public sealed class LiveDisconnectRecoveryTests
         string lastHealth = "not probed yet";
         ScenarioClock clock = new ScenarioClock(
             _output,
-            () => "OUTLOOK.EXE processes=" + Process.GetProcessesByName("OUTLOOK").Length
+            () => "OUTLOOK.EXE processes=" + LiveOutlookRestart.OutlookProcessCount()
                 + ", visible Outlook windows=" + WindowProbe.VisibleOutlookWindows().Count
                 + ", on screen of any class: " + string.Join(" / ", Q149Native.DescribeVisibleOutlookWindows())
                 + ", independent gateway IsConnected=" + independentGateway.IsConnected
@@ -172,7 +172,7 @@ public sealed class LiveDisconnectRecoveryTests
             // first gets the time to end by itself.
             if (clock.TryWaitUntil(
                 "Outlook to end by itself, now that its last window has gone",
-                () => Process.GetProcessesByName("OUTLOOK").Length == 0,
+                () => LiveOutlookRestart.OutlookProcessCount() == 0,
                 TimeSpan.FromSeconds(20)))
             {
                 _output.WriteLine($"Outlook ended by itself (gone signal: {independentGateway.LastSessionGoneSignal ?? "none recorded"})");
@@ -189,7 +189,7 @@ public sealed class LiveDisconnectRecoveryTests
             clock.WaitUntil(
                 "the pre-existing Outlook has exited after its parked windows were closed gracefully "
                 + "(no Inspector was open and every Outbox was empty)",
-                () => Process.GetProcessesByName("OUTLOOK").Length == 0,
+                () => LiveOutlookRestart.OutlookProcessCount() == 0,
                 TimeSpan.FromSeconds(120));
             _output.WriteLine("windowed Outlook exited after graceful close; re-autostarting headless for the scenario");
 
@@ -291,7 +291,7 @@ public sealed class LiveDisconnectRecoveryTests
                 TimeSpan.FromSeconds(120));
         }
 
-        bool survived = Process.GetProcessesByName("OUTLOOK").Length > 0;
+        bool survived = LiveOutlookRestart.OutlookProcessCount() > 0;
         if (survived)
         {
             // Something keeps this Outlook up: the invisible Explorer of a draft, or that of another program. The hidden
@@ -333,7 +333,7 @@ public sealed class LiveDisconnectRecoveryTests
         // (2) Outlook ends completely; that takes 1 to 2 s, and the limit is wide.
         clock.WaitUntil(
             "OUTLOOK.EXE has exited after losing its last window and its pin",
-            () => Process.GetProcessesByName("OUTLOOK").Length == 0,
+            () => LiveOutlookRestart.OutlookProcessCount() == 0,
             TimeSpan.FromSeconds(120));
         _output.WriteLine("OUTLOOK.EXE exited cleanly");
 
@@ -377,7 +377,7 @@ public sealed class LiveDisconnectRecoveryTests
                     _output.WriteLine("search while the installer mutex is held: " + _fixture.IndexTimes.TakeReport());
                     Assert.Equal("outlookDoesNotAnswer", refused.Refusal.Reason);
                     Assert.Contains(OutlookComSession.BeingUpdatedMessage.TrimEnd('.'), refused.Message, StringComparison.Ordinal);
-                    Assert.Empty(Process.GetProcessesByName("OUTLOOK"));
+                    Assert.Equal(0, LiveOutlookRestart.OutlookProcessCount());
                     _output.WriteLine("proven: the search is refused with the reason, and Outlook is not started");
                 }
             }

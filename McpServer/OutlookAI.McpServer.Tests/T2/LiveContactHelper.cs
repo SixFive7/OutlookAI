@@ -448,8 +448,8 @@ internal sealed class LiveContacts
     }
 
     /// <summary>
-    /// Moves one of this run's contacts, or a birthday of one, to a folder of a store the test may write in, and gives the entry
-    /// id it has there. To Deleted Items it is deleted: of a contact that is moved there Outlook makes a mail besides.
+    /// Moves one of this run's contacts to a contacts folder of a store the test may write in, and gives the entry id it has
+    /// there. Not to Deleted Items: of a contact that is moved there Outlook makes a mail besides.
     /// </summary>
     internal string Move(string store, string entryId, string targetStore, string targetFolderId)
     {
@@ -457,13 +457,6 @@ internal sealed class LiveContacts
         LiveStoreWriteGuard.Assert(targetStore, StoreWriteKind.Contact, "move a contact");
         using ComScope com = new();
         dynamic item = com.Keep(OpenOwn(store, entryId));
-        if (string.Equals(targetFolderId, DefaultFolderId(store, DeletedItemsFolder), StringComparison.OrdinalIgnoreCase))
-        {
-            List<TestContactItem> before = OwnItems();
-            item.Delete();
-            return Remember(store, OwnItems().Except(before).Single().EntryId, "delete");
-        }
-
         dynamic target = com.Keep(Folder(targetStore, targetFolderId));
         return Remember(targetStore, (string)com.Keep(item.Move(target)).EntryID, "move");
     }

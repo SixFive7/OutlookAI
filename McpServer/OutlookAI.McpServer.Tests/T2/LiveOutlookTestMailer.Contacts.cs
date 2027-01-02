@@ -20,7 +20,7 @@ public static partial class LiveOutlookTestMailer
     /// <summary>olFolderContacts, swept where a test may write contacts.</summary>
     internal const int ContactsFolderId = CorpusItemKinds.ContactsFolderId;
 
-    private const int DeletedItemsFolderId = ConfirmedLeftover.DeletedItemsFolderId;
+    private const int DeletedItemsFolderId = PinnedItem.DeletedItemsFolderId;
 
     /// <summary>PR_STORE_RECORD_KEY: the mailbox or data file a store entry is.</summary>
     private const string StoreRecordKeyTag = "http://schemas.microsoft.com/mapi/proptag/0x0FFA0102";

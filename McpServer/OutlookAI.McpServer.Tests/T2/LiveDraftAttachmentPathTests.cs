@@ -67,7 +67,7 @@ public sealed class LiveDraftAttachmentPathTests
             File.WriteAllText(@"\\?\" + trail, "p2 file whose name ends in dots and spaces " + Marker);
 
             _ = Service.ListAccounts();
-            int[] outlookBefore = OutlookProcessIds();
+            IReadOnlyList<int> outlookBefore = LiveOutlookRestart.OutlookProcessIds();
             Assert.NotEmpty(outlookBefore);
 
             // Each beside an ordinary file: the whole set is refused, and nothing is made.
@@ -150,26 +150,10 @@ public sealed class LiveDraftAttachmentPathTests
     }
 
     /// <summary>Every OUTLOOK.EXE that ran before is running still: nothing handed to Outlook ended it.</summary>
-    private static void AssertStillRunning(int[] before)
+    private static void AssertStillRunning(IReadOnlyList<int> before)
     {
-        int[] now = OutlookProcessIds();
+        IReadOnlyList<int> now = LiveOutlookRestart.OutlookProcessIds();
         Assert.All(before, id => Assert.Contains(id, now));
-    }
-
-    private static int[] OutlookProcessIds()
-    {
-        Process[] processes = Process.GetProcessesByName("OUTLOOK");
-        try
-        {
-            return processes.Select(p => p.Id).OrderBy(id => id).ToArray();
-        }
-        finally
-        {
-            foreach (Process process in processes)
-            {
-                process.Dispose();
-            }
-        }
     }
 
     /// <summary>The path's shape for the log: the test folder written as such.</summary>

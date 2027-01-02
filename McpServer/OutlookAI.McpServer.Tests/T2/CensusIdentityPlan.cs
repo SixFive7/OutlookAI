@@ -152,17 +152,7 @@ public sealed class CensusIdentityPlan
         int perFolderLimit = DefaultPerFolderLimit,
         int identityTimeBudgetMs = DefaultIdentityTimeBudgetMs)
     {
-        ArgumentNullException.ThrowIfNull(baseline);
-        HashSet<string> folders = new(StringComparer.OrdinalIgnoreCase);
-        foreach (KeyValuePair<string, FolderCensus> entry in baseline)
-        {
-            if (entry.Value.HasIdentities)
-            {
-                folders.Add(entry.Key);
-            }
-        }
-
-        return new CensusIdentityPlan(folders, perFolderLimit, 0, identityTimeBudgetMs, null);
+        return RepeatingWithClock(baseline, null, perFolderLimit, identityTimeBudgetMs);
     }
 
     /// <summary>A plan with a clock handed in, so that a test can let the time run out without waiting.</summary>
@@ -176,15 +166,14 @@ public sealed class CensusIdentityPlan
         return new CensusIdentityPlan(null, perFolderLimit, perStoreItemBudget, identityTimeBudgetMs, elapsed);
     }
 
-    /// <summary>The plan for after the run, with a clock handed in.</summary>
+    /// <summary>The plan for after the run, with a clock handed in, or none for the real one.</summary>
     internal static CensusIdentityPlan RepeatingWithClock(
         IReadOnlyDictionary<string, FolderCensus> baseline,
-        Func<TimeSpan> elapsed,
+        Func<TimeSpan>? elapsed,
         int perFolderLimit = DefaultPerFolderLimit,
         int identityTimeBudgetMs = DefaultIdentityTimeBudgetMs)
     {
         ArgumentNullException.ThrowIfNull(baseline);
-        ArgumentNullException.ThrowIfNull(elapsed);
         HashSet<string> folders = new(StringComparer.OrdinalIgnoreCase);
         foreach (KeyValuePair<string, FolderCensus> entry in baseline)
         {

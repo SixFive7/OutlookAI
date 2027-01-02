@@ -558,10 +558,7 @@ public static class LiveArtifactBaseline
     private static readonly object Gate = new();
     private static IReadOnlyDictionary<string, int> _current = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// The counts by store, less the confirmed removals made after them (<see cref="ConfirmedRemovals"/>). Empty until
-    /// <see cref="Capture"/> ran.
-    /// </summary>
+    /// <summary>The counts by store. Empty until <see cref="Capture"/> ran.</summary>
     public static IReadOnlyDictionary<string, int> Current
     {
         get

@@ -7,18 +7,15 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// How an item is removed for good from Deleted Items in a cached Exchange mailbox, tried on two drafts of this run in the
-/// test account. Delete() on the object that the move to Deleted Items gives back can return without an error and leave the
-/// item there. So the purge takes it afresh from Deleted Items, by the EntryID it has there and its whole subject
-/// (<see cref="LiveOutlookTestMailer.PurgeTaggedItemFromDeletedItems"/>).
+/// How an item is removed for good from Deleted Items in a cached Exchange mailbox, tried on a draft of this run in the test
+/// account. Delete() on the object that the move to Deleted Items gives back can return without an error and leave the item
+/// there. So the purge takes it afresh from Deleted Items, by the EntryID it has there and its whole subject
+/// (<see cref="LiveOutlookTestMailer.PurgeTaggedItemFromDeletedItems"/>). Then no row with its subject may be left, and Deleted
+/// Items has to hold one item fewer.
 /// <para>
-/// For the first draft the test only writes down what Delete() on that object did. The second is purged, and then no row
-/// with its subject may be left, and Deleted Items has to hold one item fewer.
-/// </para>
-/// <para>
-/// Everything happens in the test account, the only store that the write guard allows, and only to items with the tag and
-/// this run's marker in their subject. At the end, pass or fail, the sweep removes every item of this test by its marker,
-/// and none may be left. The output has counts and whether two ids are the same, never an id.
+/// Everything happens in the test account, the only store that the write guard allows, and only to an item with the tag and
+/// this run's marker in its subject. At the end, pass or fail, the sweep removes every item of this test by its marker, and
+/// none may be left. The output has counts, never an id.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase2)]
@@ -68,30 +65,15 @@ public sealed class LiveDeletedItemsPurgeTests
 
     private void TryThePurge(string hub, string marker)
     {
-        // Delete() on the object that the move gave back: written down, never asserted.
-        string replaySubject = LiveOutlookTestMailer.TaggedSubject(marker, "purge trial, delete on the moved copy");
-        string replayId = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(hub, replaySubject, "purge trial " + marker, Array.Empty<string>());
-        DeletedItemsMove replay = LiveOutlookTestMailer.MoveTaggedItemToDeletedItems(hub, replayId, marker, deleteReturnedCopy: true);
-        int replayRows = replay.EntryIdsInDeletedItems.Count;
-        bool replaySameId = replayRows == 1 && SameId(replay.EntryIdsInDeletedItems[0], replay.MovedEntryId);
-        _output.WriteLine("after Delete() on the copy the move gave back, Deleted Items holds "
-            + replayRows.ToString(CultureInfo.InvariantCulture) + " row(s) with its subject"
-            + (replayRows == 0
-                ? " - it purged the item"
-                : " - it did not purge the item; the row's id is the moved copy's: " + replaySameId.ToString(CultureInfo.InvariantCulture)));
-
-        // The purge of an item taken afresh from Deleted Items.
         string subject = LiveOutlookTestMailer.TaggedSubject(marker, "purge trial");
         string id = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(hub, subject, "purge trial " + marker, Array.Empty<string>());
-        DeletedItemsMove moved = LiveOutlookTestMailer.MoveTaggedItemToDeletedItems(hub, id, marker, deleteReturnedCopy: false);
-        Assert.True(moved.EntryIdsInDeletedItems.Count == 1, "after the move, Deleted Items holds "
-            + moved.EntryIdsInDeletedItems.Count.ToString(CultureInfo.InvariantCulture) + " row(s) with the item's subject, where it must hold one");
-        string? idThere = moved.EntryIdsInDeletedItems[0];
+        IReadOnlyList<string?> idsThere = LiveOutlookTestMailer.MoveTaggedItemToDeletedItems(hub, id, marker);
+        Assert.True(idsThere.Count == 1, "after the move, Deleted Items holds "
+            + idsThere.Count.ToString(CultureInfo.InvariantCulture) + " row(s) with the item's subject, where it must hold one");
+        string? idThere = idsThere[0];
         Assert.False(string.IsNullOrWhiteSpace(idThere), "the moved item's long-term EntryID could not be read in Deleted Items");
-        _output.WriteLine("the moved item's id read afresh in Deleted Items is the moved copy's: "
-            + SameId(idThere, moved.MovedEntryId).ToString(CultureInfo.InvariantCulture));
 
-        ConfirmedLeftover pin = ConfirmedLeftover.Create("The purge trial", ConfirmedLeftover.DeletedItemsFolderId, subject, ConfirmedLeftover.HashEntryId(idThere!));
+        PinnedItem pin = PinnedItem.Create("The purge trial", PinnedItem.DeletedItemsFolderId, subject, PinnedItem.HashEntryId(idThere!));
         DeletedItemsPurge purge = LiveOutlookTestMailer.PurgeTaggedItemFromDeletedItems(hub, marker, pin);
         _output.WriteLine(purge.Describe(pin));
 
@@ -99,11 +81,5 @@ public sealed class LiveDeletedItemsPurgeTests
         Assert.True(purge.Purged, "the purge found the item and did not delete it: " + purge.Describe(pin));
         Assert.True(purge.Gone, "the purged item does not read back gone - a row with its subject is left, or Deleted Items did not lose exactly one item: "
             + purge.Describe(pin));
-    }
-
-    private static bool SameId(string? left, string? right)
-    {
-        return !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right)
-            && string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 }

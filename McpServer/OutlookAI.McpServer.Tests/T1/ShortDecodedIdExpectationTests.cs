@@ -51,7 +51,7 @@ public sealed class ShortDecodedIdExpectationTests
     public void TheCachedExchangeHalf_RunsOnlyWhereThereIsCachedExchange()
     {
         // Without these two the guests' filter would select the test, and it fails on every guest: they have data files only.
-        List<string> requires = Requires(nameof(LiveDecodeVerifyTests.ShortDecodedId_IsRejectedByGetItemFromID_DiscoveryRecorded));
+        List<string> requires = Requires(nameof(LiveDecodeVerifyTests.ShortDecodedId_DoesNotOpen_OnACachedExchangeStore));
 
         Assert.Contains(LiveRunFilters.CachedExchange, requires);
         Assert.Contains(LiveRunFilters.CachedExchange, LiveRunFilters.ExchangeOnlyCapabilities);

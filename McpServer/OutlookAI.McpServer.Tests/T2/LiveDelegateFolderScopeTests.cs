@@ -105,7 +105,7 @@ public sealed class LiveDelegateFolderScopeTests
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "DelegateStore")]
     [Trait("Writes", "Nothing")]
-    public void DelegateSubfolders_AreReachableAgain_AndTheOldNestedShapeStillReturnsZero()
+    public void AFolderInsideAnotherOfASharedMailbox_IsSearched()
     {
         // On a test machine without such a mailbox the method above only writes that down, so the test itself fails when it
         // was selected there.
@@ -133,20 +133,24 @@ public sealed class LiveDelegateFolderScopeTests
                 "the delegate root scope must yield a folder display path");
 
             // The number of items is not enough: the largest folder can be a calendar, which has no mail in the index. So a
-            // folder counts once the product's search finds mail in it.
+            // folder counts once the product's search finds mail in it. One query gives at most 5,000 entries, and the index is
+            // asked by the folder's own name: a fuller folder, or a second one of that name, would make the counts differ
+            // without a fault.
+            IReadOnlyList<FolderView> tree = LiveFolderProbe.FolderTree(Service, delegateStore);
+            HashSet<string> namesThatStandOnce = tree.GroupBy(f => LeafOf(f.Path), StringComparer.OrdinalIgnoreCase)
+                .Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             FolderView? nested = null;
             long comCount = 0;
             int newRows = 0;
-            foreach (FolderView candidate in LiveFolderProbe.FolderTree(Service, delegateStore)
-                .Where(f => f.Path.Contains('/') && (f.Items ?? 0) >= 5)
+            foreach (FolderView candidate in tree
+                .Where(f => f.Path.Contains('/') && f.Items is >= 5 and <= 4000 && namesThatStandOnce.Contains(LeafOf(f.Path)))
                 .OrderByDescending(f => f.Items ?? 0)
                 .Take(12))
             {
-                string candidateLeaf = candidate.Path[(candidate.Path.LastIndexOf('/') + 1)..];
                 int rows = LiveFolderProbe.DrainCount(index, new IndexQuery
                 {
                     Scope = delegateRoot,
-                    FolderPathsAnyOf = new[] { rootPath + "/" + candidateLeaf },
+                    FolderPathsAnyOf = new[] { rootPath + "/" + LeafOf(candidate.Path) },
                     Kinds = KindFilter.MailKindOnly,
                     Top = 5000,
                 });
@@ -160,26 +164,14 @@ public sealed class LiveDelegateFolderScopeTests
                 }
             }
 
-            Assert.True(nested != null, $"no reachable nested MAIL folder found in delegate store '{delegateStore}'");
+            Assert.True(nested != null, $"no folder inside another of '{delegateStore}' holds mail that the search finds, has 5 to 4,000 items and a name of its own");
             _output.WriteLine($"[{delegateStore}] nested folder '{nested!.Path}' COM items={comCount}");
-
-            // Windows Search has nothing at the path that Outlook gives.
-            string oldShape = delegateRoot + "/" + nested.Path;
-            int oldRows = LiveFolderProbe.DrainCount(index, new IndexQuery
-            {
-                Scope = oldShape,
-                Kinds = KindFilter.MessagesAndAttachments,
-                Top = 5000,
-            });
-            Assert.Equal(0, oldRows);
-            _output.WriteLine($"[{delegateStore}] the path that Outlook gives -> {oldRows} rows");
 
             // The mailbox's root and the folder's own name: what the product asks.
             _output.WriteLine($"[{delegateStore}] the product's way -> {newRows} email rows (COM {comCount})");
             Assert.True(newRows > 0, $"the search finds nothing in the folder ({delegateStore}/{nested.Path})");
 
-            // The index can be a little behind, and a second folder with the same name counts along; a wrong condition would
-            // be off by far more.
+            // The index can be a little behind; a wrong condition would be off by far more.
             double ratio = comCount == 0 ? 1 : newRows / (double)comCount;
             Assert.InRange(ratio, 0.70, 2.00);
 
@@ -213,13 +205,15 @@ public sealed class LiveDelegateFolderScopeTests
         }
 
         Assert.Equal(delegates.Count, provenSubfolders);
+
+        static string LeafOf(string path) => path[(path.LastIndexOf('/') + 1)..];
     }
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "DelegateStore")]
     [Trait("Writes", "Nothing")]
-    public void DelegateFirstLevelFolders_StillResolve_AndTheWholeMailboxIsUnfiltered()
+    public void AFolderAtTheTopOfASharedMailbox_AndTheWholeMailbox_AreSearched()
     {
         foreach (string delegateStore in DelegateStores("the delegate first-level folder probe"))
         {

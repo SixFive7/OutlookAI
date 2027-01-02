@@ -499,12 +499,6 @@ public static class StoreCountTripwire
     /// <param name="after">The count after the run.</param>
     /// <param name="hubStoreDisplayName">The hub, which is left out, or the empty string.</param>
     /// <param name="lazyHierarchyStores">Stores whose folder list Outlook fills in bit by bit (shared mailboxes).</param>
-    /// <param name="confirmedRemovals">
-    /// Test items of an earlier run that this run removed on purpose, by EntryID (<see cref="ConfirmedRemovals"/>). That one is
-    /// gone is noted and does not fail: once, from the store named with it, from a folder whose items were listed, and only
-    /// when the count found the test tag on it. Fewer items in a folder that was only counted fail all the same. Null or empty
-    /// for none.
-    /// </param>
     /// <param name="testContactStores">
     /// Stores besides the hub whose contacts and calendars are left out like the hub's, because a test may write contacts there
     /// and the clean-up removes them (<see cref="StoreWriteAllowlist.HoldsTestContacts"/>). Their mail is judged like any other

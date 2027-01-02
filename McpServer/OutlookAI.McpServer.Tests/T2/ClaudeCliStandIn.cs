@@ -85,9 +85,19 @@ internal sealed class ClaudeCliStandIn : IDisposable
 
             private static void Answer(string line)
             {
-                int number = Directory.GetFiles(Here, "%MESSAGE%*").Length + 1;
-                File.WriteAllText(In("%WRITING%"), Process.GetCurrentProcess().Id + "\n" + line, new UTF8Encoding(false));
-                File.Move(In("%WRITING%"), In("%MESSAGE%" + number.ToString("D4")));
+                // Two of these programs can get a message at the same moment, and no two messages may take one number.
+                int number;
+                using (Mutex oneAtATime = new Mutex(false, "OutlookAI-McpTest-stand-in-message"))
+                {
+                    try { oneAtATime.WaitOne(); } catch (AbandonedMutexException) { }
+                    try
+                    {
+                        number = Directory.GetFiles(Here, "%MESSAGE%*").Length + 1;
+                        File.WriteAllText(In("%WRITING%"), Process.GetCurrentProcess().Id + "\n" + line, new UTF8Encoding(false));
+                        File.Move(In("%WRITING%"), In("%MESSAGE%" + number.ToString("D4")));
+                    }
+                    finally { oneAtATime.ReleaseMutex(); }
+                }
 
                 bool signature = line.IndexOf("## Available Signatures", StringComparison.Ordinal) >= 0;
                 string behaviour = signature || !File.Exists(In("%BEHAVIOUR%")) ? "" : File.ReadAllText(In("%BEHAVIOUR%"));

@@ -22,11 +22,11 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// Then it has to read back gone, with one item fewer in Deleted Items (<see cref="DeletedItemsPurge.ReadsGone"/>).
 /// </para>
 /// </summary>
-public sealed class ConfirmedLeftover
+public sealed class PinnedItem
 {
-    private ConfirmedLeftover(string decision, int defaultFolderId, string subject, string entryIdSha256)
+    private PinnedItem(string name, int defaultFolderId, string subject, string entryIdSha256)
     {
-        Decision = decision;
+        Name = name;
         DefaultFolderId = defaultFolderId;
         Subject = subject;
         EntryIdSha256 = entryIdSha256;
@@ -36,7 +36,7 @@ public sealed class ConfirmedLeftover
     public const int DeletedItemsFolderId = 3;
 
     /// <summary>A name for it, for logs and messages.</summary>
-    public string Decision { get; }
+    public string Name { get; }
 
     /// <summary>The number of its folder in <c>OlDefaultFolders</c>: always Deleted Items, 3.</summary>
     public int DefaultFolderId { get; }
@@ -51,20 +51,20 @@ public sealed class ConfirmedLeftover
     /// Names an item. Refused unless the subject starts with the live-tier tag, because an item without it is not test data,
     /// the hash is a SHA-256 in lower-case hex, and the folder is Deleted Items.
     /// </summary>
-    public static ConfirmedLeftover Create(string decision, int defaultFolderId, string subject, string entryIdSha256)
+    public static PinnedItem Create(string name, int defaultFolderId, string subject, string entryIdSha256)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(decision);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(entryIdSha256);
         if (defaultFolderId != DeletedItemsFolderId)
         {
-            throw new ArgumentException("A confirmed leftover is pinned in Deleted Items (" + DeletedItemsFolderId.ToString(CultureInfo.InvariantCulture)
-                + "), the one folder it is purged from; folder " + defaultFolderId.ToString(CultureInfo.InvariantCulture) + " is refused.", nameof(defaultFolderId));
+            throw new ArgumentException("An item is pinned in Deleted Items (" + DeletedItemsFolderId.ToString(CultureInfo.InvariantCulture)
+                + "), the one folder an item is purged from; folder " + defaultFolderId.ToString(CultureInfo.InvariantCulture) + " is refused.", nameof(defaultFolderId));
         }
 
         if (!subject.StartsWith(LiveOutlookTestMailer.SubjectTag, StringComparison.Ordinal))
         {
-            throw new ArgumentException("A confirmed leftover's subject must start with " + LiveOutlookTestMailer.SubjectTag
+            throw new ArgumentException("The subject of a pinned item must start with " + LiveOutlookTestMailer.SubjectTag
                 + ": an item without the tag is not test data, and nothing but test data is ever removed.", nameof(subject));
         }
 
@@ -73,7 +73,7 @@ public sealed class ConfirmedLeftover
             throw new ArgumentException("The EntryID's pin must be a SHA-256 in lower-case hex.", nameof(entryIdSha256));
         }
 
-        return new ConfirmedLeftover(decision, defaultFolderId, subject, entryIdSha256);
+        return new PinnedItem(name, defaultFolderId, subject, entryIdSha256);
     }
 
     /// <summary>
@@ -98,12 +98,12 @@ public sealed class ConfirmedLeftover
     }
 
     /// <summary>
-    /// Looks for this item among a folder's tagged rows. One match is <see cref="ConfirmedLeftoverOutcome.Found"/>, none is
-    /// <see cref="ConfirmedLeftoverOutcome.NotPresent"/>. More than one cannot happen, because an EntryID names one item;
-    /// that is <see cref="ConfirmedLeftoverOutcome.Ambiguous"/>, and then nothing is removed. Every other row is only
+    /// Looks for this item among a folder's tagged rows. One match is <see cref="PinnedItemOutcome.Found"/>, none is
+    /// <see cref="PinnedItemOutcome.NotPresent"/>. More than one cannot happen, because an EntryID names one item;
+    /// that is <see cref="PinnedItemOutcome.Ambiguous"/>, and then nothing is removed. Every other row is only
     /// counted.
     /// </summary>
-    public ConfirmedLeftoverSelection Select(IEnumerable<(string? EntryId, string? Subject)> taggedRows)
+    public PinnedItemSelection Select(IEnumerable<(string? EntryId, string? Subject)> taggedRows)
     {
         ArgumentNullException.ThrowIfNull(taggedRows);
         List<string> matches = new();
@@ -120,25 +120,25 @@ public sealed class ConfirmedLeftover
             }
         }
 
-        ConfirmedLeftoverOutcome outcome = matches.Count switch
+        PinnedItemOutcome outcome = matches.Count switch
         {
-            0 => ConfirmedLeftoverOutcome.NotPresent,
-            1 => ConfirmedLeftoverOutcome.Found,
-            _ => ConfirmedLeftoverOutcome.Ambiguous,
+            0 => PinnedItemOutcome.NotPresent,
+            1 => PinnedItemOutcome.Found,
+            _ => PinnedItemOutcome.Ambiguous,
         };
-        return new ConfirmedLeftoverSelection(outcome, matches.Count == 1 ? matches[0] : null, others);
+        return new PinnedItemSelection(outcome, matches.Count == 1 ? matches[0] : null, others);
     }
 
     /// <summary>One line for a log: its name, the folder, the subject and the first twelve characters of the hash.</summary>
     public string Describe()
     {
-        return Decision + "'s confirmed leftover - default folder " + DefaultFolderId.ToString(CultureInfo.InvariantCulture)
+        return Name + " - default folder " + DefaultFolderId.ToString(CultureInfo.InvariantCulture)
             + ", subject '" + Subject + "', EntryID SHA-256 " + EntryIdSha256[..12] + "...";
     }
 }
 
-/// <summary>What <see cref="ConfirmedLeftover.Select"/> found in a folder.</summary>
-public enum ConfirmedLeftoverOutcome
+/// <summary>What <see cref="PinnedItem.Select"/> found in a folder.</summary>
+public enum PinnedItemOutcome
 {
     /// <summary>No row is the item.</summary>
     NotPresent = 0,
@@ -152,9 +152,9 @@ public enum ConfirmedLeftoverOutcome
 
 /// <summary>A folder's reading: the outcome, the item's EntryID when found, and how many other tagged rows there were.</summary>
 /// <param name="Outcome">Whether the item is there, once.</param>
-/// <param name="EntryId">Its EntryID when <see cref="ConfirmedLeftoverOutcome.Found"/>, otherwise null.</param>
+/// <param name="EntryId">Its EntryID when <see cref="PinnedItemOutcome.Found"/>, otherwise null.</param>
 /// <param name="OtherTagged">Tagged rows that are not the item: read, never touched.</param>
-public sealed record ConfirmedLeftoverSelection(ConfirmedLeftoverOutcome Outcome, string? EntryId, int OtherTagged);
+public sealed record PinnedItemSelection(PinnedItemOutcome Outcome, string? EntryId, int OtherTagged);
 
 /// <summary>
 /// What a purge from a store's Deleted Items did, without anything of an item's content
@@ -173,14 +173,14 @@ public sealed record DeletedItemsPurge(bool Present, bool Purged, bool Gone, int
     /// Whether the item reads back gone: no row of Deleted Items is the item or has its subject. After a purge the folder
     /// also has to hold exactly one item fewer, so that the delete took that item and nothing else.
     /// </summary>
-    public static bool ReadsGone(bool purged, ConfirmedLeftoverOutcome after, int rowsWithSubjectAfter, int itemsBefore, int itemsAfter)
+    public static bool ReadsGone(bool purged, PinnedItemOutcome after, int rowsWithSubjectAfter, int itemsBefore, int itemsAfter)
     {
-        bool noRow = after == ConfirmedLeftoverOutcome.NotPresent && rowsWithSubjectAfter == 0;
+        bool noRow = after == PinnedItemOutcome.NotPresent && rowsWithSubjectAfter == 0;
         return purged ? noRow && itemsBefore >= 1 && itemsAfter == itemsBefore - 1 : noRow;
     }
 
     /// <summary>One line for a test's output.</summary>
-    public string Describe(ConfirmedLeftover pin)
+    public string Describe(PinnedItem pin)
     {
         ArgumentNullException.ThrowIfNull(pin);
         string what = Purged ? "purged from Deleted Items" : Present ? "found in Deleted Items, not purged" : "not in Deleted Items - nothing purged";
@@ -192,14 +192,3 @@ public sealed record DeletedItemsPurge(bool Present, bool Purged, bool Gone, int
             + RowsWithSubjectAfter.ToString(CultureInfo.InvariantCulture) + counts + ".";
     }
 }
-
-/// <summary>
-/// What <see cref="LiveOutlookTestMailer.MoveTaggedItemToDeletedItems"/> did with an item of the run. The test compares the
-/// ids and never prints them.
-/// </summary>
-/// <param name="MovedEntryId">The EntryID of the copy that the move handed back.</param>
-/// <param name="EntryIdsInDeletedItems">
-/// The long-term EntryIDs of the rows of Deleted Items with the item's subject, read afresh after the move, and after the
-/// <c>Delete()</c> on the moved copy when that was asked for.
-/// </param>
-public sealed record DeletedItemsMove(string? MovedEntryId, IReadOnlyList<string?> EntryIdsInDeletedItems);

@@ -151,14 +151,11 @@ public sealed class LiveDecodeVerifyTests
     [Trait("Requires", "MultipleStores")]
     [Trait("Requires", "CachedExchange")]
     [Trait("Writes", "Nothing")]
-    public void ShortDecodedId_IsRejectedByGetItemFromID_DiscoveryRecorded()
+    public void ShortDecodedId_DoesNotOpen_OnACachedExchangeStore()
     {
         // The address of an index row gives an id of 24 bytes, and a cached Exchange mailbox does not open it, so the
         // product goes by the folders there. The next test has the data file, which does open it.
-        Assert.Equal(
-            DecodedIdOutcome.RejectedAsAnInvalidEntryId,
-            ShortDecodedIdExpectation.ExpectedOutcome(DecodedIdStoreFormat.CachedExchange));
-
+        //
         // On the Exchange machine the first of these stores is the test account, which is empty between runs. So this takes
         // the first one that holds mail; it only reads.
         _ = FirstIndexedStoreOf(DecodedIdStoreFormat.CachedExchange);
@@ -197,10 +194,6 @@ public sealed class LiveDecodeVerifyTests
         // In a data file the same 24 bytes, which are zero flags, the store's record key and the number of the item, are the
         // mail's own EntryID (<c>Mapi/EntryIdCodec.cs</c>), and open that mail.
         ComStoreDetail store = FirstIndexedStoreOf(DecodedIdStoreFormat.Pst);
-        Assert.Equal(
-            DecodedIdOutcome.OpensAsTheItemItself,
-            ShortDecodedIdExpectation.ExpectedOutcome(DecodedIdStoreFormat.Pst));
-
         IndexHit? hit = _fixture.Service.Search(new IndexQuery
         {
             Scope = _fixture.GetScope(store.DisplayName).StorePrefix,
@@ -244,19 +237,7 @@ public sealed class LiveDecodeVerifyTests
 
     private ComStoreDetail FirstIndexedStoreOf(DecodedIdStoreFormat format)
     {
-        IReadOnlyList<ComStoreDetail> details = _fixture.Session.GetStoreDetails();
-        foreach (string name in Indexed)
-        {
-            ComStoreDetail? detail = details.FirstOrDefault(d =>
-                string.Equals(d.DisplayName, name, StringComparison.OrdinalIgnoreCase));
-            if (detail != null
-                && ShortDecodedIdExpectation.FormatOf(detail.ExchangeStoreType, detail.IsCachedExchange) == format)
-            {
-                return detail;
-            }
-        }
-
-        throw new InvalidOperationException(
+        return IndexedStoresOf(format).FirstOrDefault() ?? throw new InvalidOperationException(
             "None of the " + Indexed.Count + " indexed store(s) is a " + format + " store, which this half of the "
             + "short-decoded-id check measures. The cached-Exchange half needs Requires=CachedExchange (the Exchange "
             + "machine); the PST half runs on a test guest, whose stores are PSTs.");
