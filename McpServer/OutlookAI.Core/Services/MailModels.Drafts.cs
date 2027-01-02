@@ -131,6 +131,12 @@ namespace OutlookAI.Core.Services
 
         /// <summary>Total size of the attachment set in bytes; null for none.</summary>
         public long? AttachmentsTotalBytes { get; set; }
+
+        /// <summary>
+        /// What to tell the user when a picture in the text is only a link to a file, which nobody else can see
+        /// (<see cref="MailService.DescribeLinkedPictures"/>); null otherwise.
+        /// </summary>
+        public string? LinkedPicturesAdvice { get; set; }
     }
 
     /// <summary>What the tools that make a draft answer. The draft is saved and not sent.</summary>

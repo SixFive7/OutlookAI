@@ -508,8 +508,10 @@ namespace OutlookAI.Core.Com
         /// seconds before it counts. Throws when the draft still does not open by then.
         /// </para>
         /// </summary>
-        private string? ReadBack(ref object? draft, string? entryId, string? storeId, DraftExpectation expected)
+        /// <param name="linkedPictures"><see cref="StoredBody.LinkedPictures"/> of the draft, when it is as asked.</param>
+        private string? ReadBack(ref object? draft, string? entryId, string? storeId, DraftExpectation expected, out int linkedPictures)
         {
+            linkedPictures = 0;
             for (int attempt = 0; ; attempt++)
             {
                 bool last = attempt == ReadBackPauses.Length;
@@ -522,9 +524,11 @@ namespace OutlookAI.Core.Com
                         draft = OpenItem(entryId, storeId);
                     }
 
-                    IReadOnlyList<string> parts = DraftReadBack.Differences(expected, DraftBefore.ReadStored(draft!));
+                    StoredDraft stored = DraftBefore.ReadStored(draft!);
+                    IReadOnlyList<string> parts = DraftReadBack.Differences(expected, stored);
                     if (parts.Count == 0)
                     {
+                        linkedPictures = stored.Body?.LinkedPictures ?? 0;
                         return null;
                     }
 

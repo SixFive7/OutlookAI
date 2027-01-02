@@ -213,6 +213,17 @@ public sealed class SendingSessionTests : IDisposable
         Assert.NotNull(Send(Code(), null, out _));
     }
 
+    /// <summary>The preview says it, because who gets the mail would see no picture there.</summary>
+    [Fact]
+    public void APictureThatOutlookDidNotStore_IsCountedForThePreview()
+    {
+        Assert.Equal(0, State().LinkedPictures);
+
+        _draft.HTMLBody = "<p>See <img src=\"file:///C:/Pictures/plan.png\"></p>";
+
+        Assert.Equal(1, State().LinkedPictures);
+    }
+
     // ------------------------------------------------------------------ a mail that left
 
     /// <summary>A program that touches a mail in the Outbox can keep it from being sent, so nothing of it is read.</summary>

@@ -26,6 +26,7 @@ public sealed class DraftRequestTests
     private ComRecipientInfo[] _recipients = [new ComRecipientInfo("to", "Bob", "bob@example.com")];
     private string? _refusal;
     private bool _windowsNotRead;
+    private int _linkedPictures;
 
     [Theory]
     [InlineData("new_draft", null)]
@@ -80,6 +81,21 @@ public sealed class DraftRequestTests
         _windowsNotRead = notRead;
 
         Assert.Equal(notRead ? MailService.WindowsNotReadAdvice : null, Assert.IsType<UpdateDraftOutcome>(Call("update_draft")).WindowAdvice);
+    }
+
+    [Theory]
+    [InlineData("new_draft", 0, null)]
+    [InlineData("new_draft", 1, "One picture in the text is only a link to a file,")]
+    [InlineData("reply_draft", 2, "2 pictures in the text are only links to files,")]
+    [InlineData("update_draft", 0, null)]
+    [InlineData("update_draft", 1, "One picture in the text is only a link to a file,")]
+    public void APictureThatOutlookDidNotStore_IsSaid(string tool, int linked, string? said)
+    {
+        _linkedPictures = linked;
+
+        string? advice = Call(tool).LinkedPicturesAdvice;
+
+        Assert.Equal(said, advice?[..said!.Length]);
     }
 
     [Theory]
@@ -158,8 +174,8 @@ public sealed class DraftRequestTests
                 return method.Name == nameof(IOutlookSession.TryUpdateDraft)
                     ? new ComDraftUpdateResult(
                         Draft(), ["body"], [], [], attachmentsAdded: [], attachmentsRemoved: [], attachmentsFailed: [], false, false, false, null, false,
-                        null, null, windowsNotRead: _windowsNotRead)
-                    : new ComDraftCreateResult(Draft(), true, false, false, null, false);
+                        null, null, windowsNotRead: _windowsNotRead, linkedPictures: _linkedPictures)
+                    : new ComDraftCreateResult(Draft(), true, false, false, null, false, linkedPictures: _linkedPictures);
             default:
                 return null;
         }

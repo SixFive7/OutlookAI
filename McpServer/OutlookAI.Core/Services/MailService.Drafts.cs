@@ -705,6 +705,7 @@ namespace OutlookAI.Core.Services
                 ComposeSurfaceError = created.BodyPlacedViaWordEditor ? null : created.ComposeSurfaceError,
                 ComposeSurfaceAdvice = created.BodyPlacedViaWordEditor ? null : ComposeSurfaceDegradedAdvice,
                 HtmlAdjustments = htmlAdjustments.Count > 0 ? htmlAdjustments : null,
+                LinkedPicturesAdvice = DescribeLinkedPictures(created.LinkedPictures),
             };
         }
 
@@ -1469,6 +1470,7 @@ namespace OutlookAI.Core.Services
                 AttachmentsKept = kept.Count > 0 ? kept : null,
                 InlineImagesDropped = updated.InlineImagesDropped > 0 ? updated.InlineImagesDropped : (int?)null,
                 InlineImagesAdvice = updated.InlineImagesDropped > 0 ? InlineImagesDroppedAdvice : null,
+                LinkedPicturesAdvice = DescribeLinkedPictures(updated.LinkedPictures),
             };
         }
 
@@ -1533,6 +1535,24 @@ namespace OutlookAI.Core.Services
             "The draft lost pictures in the text with this update. Mostly they belong to the signature: call update_draft again with "
             + "signature set, and it is put in anew with its pictures. A picture the user pasted does not come back that way: tell the "
             + "user, who has to paste it again.";
+
+        /// <summary>
+        /// What is told of a draft, and of a mail before it goes, that holds pictures which Outlook did not store: Word
+        /// refuses that for some, and they stay links to a file. Null when there are none.
+        /// </summary>
+        internal static string? DescribeLinkedPictures(int count)
+        {
+            if (count == 0)
+            {
+                return null;
+            }
+
+            string which = count == 1
+                ? "One picture in the text is only a link to a file"
+                : count.ToString(CultureInfo.InvariantCulture) + " pictures in the text are only links to files";
+            return which + ", because Outlook did not store the picture itself. Who gets the mail does not see it, and can read where the "
+                + "file lies. Tell the user, who can take it out of the open draft and put it in again with Insert, Pictures.";
+        }
 
         /// <summary>
         /// The addresses for an answer that Outlook could not find, at most <see cref="UnresolvedRecipientsCap"/>; null

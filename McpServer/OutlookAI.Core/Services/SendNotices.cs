@@ -32,6 +32,7 @@ namespace OutlookAI.Core.Services
             When(files == 1, () => "One file goes with it.");
             When(files > 1, () => Number(files) + " files go with it.");
             When(files > MailService.AttachmentsCap, () => "Only the first " + Number(MailService.AttachmentsCap) + " of them are in attachments.");
+            When(draft.LinkedPictures > 0, () => MailService.DescribeLinkedPictures(draft.LinkedPictures)!);
             When(
                 draft.Recipients.Count > MailService.RecipientsCap,
                 () => "It goes to " + Number(draft.Recipients.Count) + " recipients, and only the first " + Number(MailService.RecipientsCap)

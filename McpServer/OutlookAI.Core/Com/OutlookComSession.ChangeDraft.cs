@@ -307,7 +307,7 @@ namespace OutlookAI.Core.Com
                     expected.Recipients = before.CountsReplacing(toRecipients?.Count, ccRecipients?.Count, bccRecipients?.Count);
                     expected.RefusedFiles = failedToAttach;
                     expected.RefusedFilesAreAnError = false;
-                    capturedError = ReadBack(ref fresh, entryIdHex, storeId, expected);
+                    capturedError = ReadBack(ref fresh, entryIdHex, storeId, expected, out int linkedPictures);
                     if (capturedError != null)
                     {
                         return null;
@@ -376,7 +376,8 @@ namespace OutlookAI.Core.Com
                         imagesDropped,
                         signatureOutcome,
                         body == null ? null : objects,
-                        windowsNotRead != null);
+                        windowsNotRead != null,
+                        linkedPictures);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {

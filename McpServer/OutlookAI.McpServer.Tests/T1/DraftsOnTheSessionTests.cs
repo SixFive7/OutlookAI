@@ -71,6 +71,22 @@ public sealed class DraftsOnTheSessionTests : IDisposable
         Assert.Empty(mail.Done);
     }
 
+    // ------------------------------------------------------------------ what a draft holds after a change
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void AnUpdate_CountsThePicturesThatAreOnlyALinkToAFile()
+    {
+        StandInMailItem draft = _mailbox.Drafts.Put();
+        draft.HTMLBody = "<p>See <img src=\"file:///C:/Pictures/plan.png\"></p>";
+
+        ComDraftUpdateResult? updated = _session.TryUpdateDraft(
+            draft.EntryID, null, null, null, null, null, null, importance: 2, null, null, [], [], null, display: false, out string? error);
+
+        Assert.Null(error);
+        Assert.Equal((2, 1), (draft.Importance, updated!.LinkedPictures));
+    }
+
     // ------------------------------------------------------------------ throwing a draft away
 
     /// <summary>

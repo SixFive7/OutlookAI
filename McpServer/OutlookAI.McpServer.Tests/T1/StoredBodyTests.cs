@@ -48,6 +48,20 @@ public sealed class StoredBodyTests
         Assert.True(old.Signature && old.Quote);
     }
 
+    /// <summary>A picture that Word did not store stays a link to a file, which shows nothing to who gets the mail.</summary>
+    [Theory]
+    [InlineData("<p>See <img width=40 src=\"file:///C:/Pictures/plan.png\"></p>", 1)]
+    [InlineData("<p><IMG SRC = 'FILE://server/share/plan.png'><img\r\nsrc=file:///C:/Pictures/plan.png></p>", 2)]
+    [InlineData("<blockquote>Said</blockquote>" + SignatureAnchor + "<p><img src=\"file:///C:/Pictures/logo.png\"></p>" + QuoteAnchor, 1)]
+    [InlineData("<p><img src=\"cid:image001.png@01DA\" alt=\"file:plan.png\"><img src=\"https://www.example.com/a.png\"></p>", 0)]
+    [InlineData("<p><a href=\"file:///C:/Pictures/plan.png\">src=file:</a><!-- <img src=\"file:///C:/Pictures/plan.png\"> --></p>", 0)]
+    [InlineData(QuoteAnchor + "<p><img src=\"file:///C:/Theirs/plan.png\"></p>", 0)]
+    [InlineData("<div class=\"gmail_quote\"><img src=\"file:///C:/Theirs/plan.png\"></div>", 0)]
+    public void APictureThatIsOnlyALinkToAFile_IsCounted_AboveTheQuotedMail(string html, int linked)
+    {
+        Assert.Equal(linked, StoredBody.OfHtml(Head + "<body>" + html + "</body>").LinkedPictures);
+    }
+
     [Theory]
     [InlineData("a < b and c > d", "ABANDCD")] // bare signs are text
     [InlineData("<p title=\"x > y\">z</p>", "Z")] // a sign inside a value does not end the tag

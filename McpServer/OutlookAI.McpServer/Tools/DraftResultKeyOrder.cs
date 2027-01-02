@@ -60,6 +60,7 @@ internal static class DraftResultKeyOrder
         nameof(DraftOutcome.AttachmentsTotalBytes),
         nameof(DraftOutcome.AttachmentsRequested),
         nameof(DraftOutcome.ReplyToAdvice),
+        nameof(DraftOutcome.LinkedPicturesAdvice),
     };
 
     /// <summary>update_draft's keys, in the order they are written.</summary>
@@ -106,6 +107,10 @@ internal static class DraftResultKeyOrder
         nameof(UpdateDraftOutcome.AttachmentsKept),
         nameof(UpdateDraftOutcome.InlineImagesDropped),
         nameof(UpdateDraftOutcome.InlineImagesAdvice),
+        nameof(UpdateDraftOutcome.ObjectsKept),
+        nameof(UpdateDraftOutcome.ObjectsRemoved),
+        nameof(UpdateDraftOutcome.ObjectsAdvice),
+        nameof(UpdateDraftOutcome.LinkedPicturesAdvice),
     };
 
     /// <summary>

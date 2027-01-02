@@ -573,6 +573,9 @@ the pane does it for a signature it puts in. That goes for a picture that floats
 in `Document.Shapes` and not among the `InlineShapes` of the text. **Whether Word takes it from a floating picture in a
 draft that is opened unseen is not measured**; it refuses to say what kind of drawing one is there.
 
+Word refuses it for some pictures, and those stay links. The answer of the draft tools says so
+(`linkedPicturesAdvice`), and the preview of `send` too: who gets the mail can also read where the file lies.
+
 Where a stored draft holds such a link, `update_draft` loses the picture for good. `inlineImagesDropped` counts them,
 and `signature` in the update puts the signature back with its pictures.
 

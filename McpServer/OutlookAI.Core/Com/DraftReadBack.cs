@@ -148,8 +148,13 @@ namespace OutlookAI.Core.Com
     /// <summary>What a draft was found to hold, opened again from the mailbox after its last save.</summary>
     internal sealed class StoredDraft
     {
+        private StoredBody? _body;
+
         /// <summary>The item's HTML; null for a plain-text or rich-text draft, whose text is <see cref="PlainText"/>.</summary>
         internal string? Html { get; set; }
+
+        /// <summary>That HTML, read; null where there is none.</summary>
+        internal StoredBody? Body => _body ??= Html == null ? null : StoredBody.OfHtml(Html);
 
         /// <summary>The text of a draft in a format that stores none of Outlook's markers in HTML.</summary>
         internal string? PlainText { get; set; }
@@ -231,7 +236,7 @@ namespace OutlookAI.Core.Com
                 return;
             }
 
-            StoredBody? html = stored.Html == null ? null : StoredBody.OfHtml(stored.Html);
+            StoredBody? html = stored.Body;
             if (html == null || !html.Marked)
             {
                 CompareUnmarkedBody(asked, html, html == null ? OutlookText.Of(stored.PlainText) : OutlookText.Of(html.Before), different);

@@ -1184,8 +1184,10 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<ComAttachmentInfo>? attachments = null,
             bool composeSurfacePromoted = false,
             string? composeSurfaceError = null,
-            ComSignatureOutcome? signatureOutcome = null)
+            ComSignatureOutcome? signatureOutcome = null,
+            int linkedPictures = 0)
         {
+            LinkedPictures = linkedPictures;
             SignatureOutcome = signatureOutcome;
             ComposeSurfacePromoted = composeSurfacePromoted;
             ComposeSurfaceError = composeSurfaceError;
@@ -1206,6 +1208,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Read back from the saved draft, so they are what Outlook holds and not what was asked for.</summary>
         public IReadOnlyList<ComAttachmentInfo> Attachments { get; }
+
+        /// <summary>How many pictures above the quoted mail Outlook did not store: they are links to a file.</summary>
+        public int LinkedPictures { get; }
 
         /// <summary>Its entry id is the last one, from after the move when there was one.</summary>
         public ComDraftInfo Draft { get; }
@@ -1296,8 +1301,10 @@ namespace OutlookAI.Core.Com
             bool inDeletedItems = false,
             ComDraftDelivery? delivery = null,
             IReadOnlyList<string>? otherAccounts = null,
-            string? accountInFrom = null)
+            string? accountInFrom = null,
+            int linkedPictures = 0)
         {
+            LinkedPictures = linkedPictures;
             InDeletedItems = inDeletedItems;
             Delivery = delivery ?? ComDraftDelivery.Plain;
             OtherAccounts = otherAccounts ?? Array.Empty<string>();
@@ -1329,6 +1336,9 @@ namespace OutlookAI.Core.Com
         /// text the same. Null when the draft has no HTML that reads.
         /// </summary>
         public string? BodyHtmlDigest { get; }
+
+        /// <summary>How many pictures above the quoted mail are only a link to a file, so that nobody else sees them.</summary>
+        public int LinkedPictures { get; }
 
         public string EntryId { get; }
 
@@ -1683,8 +1693,10 @@ namespace OutlookAI.Core.Com
             int inlineImagesDropped = 0,
             ComSignatureOutcome? signatureOutcome = null,
             AddIn.DraftWriteReport? objects = null,
-            bool windowsNotRead = false)
+            bool windowsNotRead = false,
+            int linkedPictures = 0)
         {
+            LinkedPictures = linkedPictures;
             SignatureOutcome = signatureOutcome;
             Objects = objects;
             WindowsNotRead = windowsNotRead;
@@ -1711,6 +1723,9 @@ namespace OutlookAI.Core.Com
         /// empty shape in its place.
         /// </summary>
         public int InlineImagesDropped { get; }
+
+        /// <summary>How many pictures above the quoted mail the draft still has as a link to a file.</summary>
+        public int LinkedPictures { get; }
 
         /// <summary>
         /// True when a window of Outlook did not say which mail it holds: the person can have the draft open there, with the old

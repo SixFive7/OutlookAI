@@ -310,7 +310,8 @@ namespace OutlookAI.Core.Com
                 inDeletedItems,
                 delivery,
                 otherAccounts,
-                accountInFrom);
+                accountInFrom,
+                html == null ? 0 : StoredBody.OfHtml(html).LinkedPictures);
         }
 
         /// <summary>

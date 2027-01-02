@@ -519,7 +519,7 @@ namespace OutlookAI.Core.Com
                 Recipients = before.CountsWith(askedTo.Count, options?.CcRecipients?.Count ?? 0, options?.BccRecipients?.Count ?? 0),
                 Attachments = options?.AttachmentPaths?.Count ?? 0,
                 RefusedFiles = refusedFiles,
-            });
+            }, out int linkedPictures);
             if (error != null)
             {
                 return null;
@@ -546,7 +546,8 @@ namespace OutlookAI.Core.Com
                 SnapshotAttachments(mail!),
                 composeSurfacePromoted: composed.SurfacePromoted,
                 composeSurfaceError: composed.WordPlaced ? null : composed.OverrideError ?? ComErrorTokens.NoWordEditor,
-                signatureOutcome: composed.Signature);
+                signatureOutcome: composed.Signature,
+                linkedPictures: linkedPictures);
         }
 
         /// <summary>

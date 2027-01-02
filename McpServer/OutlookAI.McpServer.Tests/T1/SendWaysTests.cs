@@ -450,6 +450,7 @@ public sealed class SendWaysTests
         {
             Attachments = new[] { new ComAttachmentInfo(1, "order.pdf", 1234) },
             Recipients = new[] { new ComRecipientInfo("to", "Supplier", "supplier@example.com"), new ComRecipientInfo("cc", "The team", null) },
+            LinkedPictures = 1,
             Delivery = new ComDraftDelivery("The board", new[] { "Bob <bob@example.com>" }, later, true, true, 2, new[] { "its sensitivity" }),
         };
         using MailService service = draft.Service();
@@ -462,7 +463,7 @@ public sealed class SendWaysTests
         Assert.Equal(["The team"], preview.UnresolvedRecipients);
         string told = preview.Warning![(MailService.SendPreviewWarning + MailService.SendPreviewAlsoTell).Length..];
         Assert.Equal(
-            "One file goes with it. Outlook gives no address for The team: it looks that up while it sends, so who gets the mail is not certain. "
+            "One file goes with it. " + MailService.DescribeLinkedPictures(1) + " Outlook gives no address for The team: it looks that up while it sends, so who gets the mail is not certain. "
             + "Ask which address is meant, and put it in with update_draft. It goes out on behalf of The board. The answers go to "
             + "Bob <bob@example.com>, not to the sender. It is not delivered before " + later.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
             + " 09:00:00 UTC: until then Outlook keeps it in the Outbox. It asks the recipients for a read receipt. It asks for a delivery "
@@ -1174,6 +1175,8 @@ public sealed class SendWaysTests
         /// <summary>How it goes out, beside what it holds.</summary>
         internal ComDraftDelivery Delivery { get; set; } = ComDraftDelivery.Plain;
 
+        internal int LinkedPictures { get; set; }
+
         /// <summary>The other accounts that deliver into its mailbox, when it names none of them.</summary>
         internal IReadOnlyList<string> OtherAccounts { get; set; } = Array.Empty<string>();
 
@@ -1200,7 +1203,8 @@ public sealed class SendWaysTests
 
         private ComSendableDraftState State() => new ComSendableDraftState(
             EntryId, "store-work", "Work", ThrownAwayIn ?? "Drafts", Subject, ReadsSent, TypedInItsWindow ?? Body, Account, Recipients,
-            Attachments, null, inDeletedItems: ThrownAwayIn != null, delivery: Delivery, otherAccounts: OtherAccounts, accountInFrom: AccountInFrom);
+            Attachments, null, inDeletedItems: ThrownAwayIn != null, delivery: Delivery, otherAccounts: OtherAccounts, accountInFrom: AccountInFrom,
+            linkedPictures: LinkedPictures);
 
         private object? Handle(MethodInfo method, object?[]? args)
         {
