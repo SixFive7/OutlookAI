@@ -51,7 +51,7 @@ namespace OutlookAI.Core.Services
             {
                 new MoveUnreadableMail(this),
                 new RestartWindowsSearch(this, new WindowsSearchService()),
-                new KeepAllMail(this, profile => new LiveProfileSectionRegistry(profile)),
+                new KeepAllMail(this, WindowsRegistry.Live),
                 new LeaveMailboxOut(this),
             };
             set => _searchFixes = value;

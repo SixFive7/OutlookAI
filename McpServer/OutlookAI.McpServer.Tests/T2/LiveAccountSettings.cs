@@ -9,7 +9,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 internal static class LiveAccountSettings
 {
     /// <summary>The offline settings of every account but <paramref name="account"/>, by section: to compare, never to write out.</summary>
-    public static string OfTheOthers(IProfileSectionRegistry profile, string account) => string.Join("\n", profile.ReadSections()
+    public static string OfTheOthers(IReadOnlyList<ProfileRegistryEntry> sections, string account) => string.Join("\n", sections
         .Where(section => !section.Values.Values.Any(value => ProfileAccountEntries.AddressEquals(OutlookProfileRegistry.Text(value), account)))
         .OrderBy(section => section.Key, StringComparer.Ordinal)
         .SelectMany(section => new[] { AccountCachedMode.MonthsValueName, AccountCachedMode.DaysValueName, AccountCachedMode.FlagsValueName }

@@ -28,13 +28,12 @@ namespace OutlookAI.Core.Services.SearchFixes
             + "server cannot be asked, every answer says for three days after the restart that older mail can still be missing from it.";
 
         private readonly MailService _mail;
-        private readonly Func<string, IProfileSectionRegistry> _profileOf;
+        private readonly IWindowsRegistry _registry;
 
-        /// <summary><paramref name="profileOf"/> gives the sections of the profile with this name.</summary>
-        internal KeepAllMail(MailService mail, Func<string, IProfileSectionRegistry> profileOf)
+        internal KeepAllMail(MailService mail, IWindowsRegistry registry)
         {
             _mail = mail;
-            _profileOf = profileOf;
+            _registry = registry;
         }
 
         public string Name => SearchFixNames.KeepAllMail;
@@ -84,7 +83,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                     + "while the older mail is still missing. " + ByHand);
             }
 
-            AccountCachedModeResult written = AccountCachedMode.Write(_profileOf(running!), address, OfflinePeriods.All, sharedFolders: null);
+            AccountCachedModeResult written = AccountCachedMode.Write(_registry, running!, address, OfflinePeriods.All, sharedFolders: null);
             return written.Outcome switch
             {
                 AccountCachedModeOutcome.NotWritten => throw NotDone(store, "notWritten", written.Message + " " + ByHand),

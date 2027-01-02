@@ -206,6 +206,7 @@ namespace OutlookAI.Core.AddIn
         {
             return ReadProfiles().Names
                 .SelectMany(profile => OutlookProfileRegistry.ReadSubKeys(
+                    WindowsRegistry.Live,
                     OutlookProfileRegistry.ProfileKeyPath(profile) + "\\" + OutlookProfileRegistry.AccountsSubKeyName,
                     name => ProfileAccountEntries.ValueNamesRead.Contains(name, StringComparer.OrdinalIgnoreCase)))
                 .ToList();
@@ -214,7 +215,7 @@ namespace OutlookAI.Core.AddIn
         /// <inheritdoc />
         public void SetString(string key, string valueName, string value)
         {
-            OutlookProfileRegistry.SetValue(key, valueName, value, RegistryValueKind.String);
+            OutlookProfileRegistry.SetValue(WindowsRegistry.Live, key, valueName, value);
         }
 
         /// <inheritdoc />

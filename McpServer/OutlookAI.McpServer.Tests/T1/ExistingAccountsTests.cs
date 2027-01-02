@@ -18,28 +18,31 @@ public sealed class ExistingAccountsTests
     private static readonly OfflinePeriod Year = OfflinePeriods.At(OfflinePeriods.IndexOf(12, 0));
 
     private readonly FakeProfileAccountRegistry _accounts = new();
-    private readonly Dictionary<string, FakeProfile> _profiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly FakeRegistry _registry = new();
+    private readonly FakeProfile _work, _home;
     private readonly OfflinePeriodNotesInMemory _notes = new();
 
+    public ExistingAccountsTests()
+    {
+        _work = new FakeProfile("Work", _registry);
+        _home = new FakeProfile("Home", _registry);
+    }
+
     private ExistingAccounts Accounts(string? running = "Work") => new(
-        running, _accounts, name => _profiles[name], new OfflinePeriodHistory(_notes, () => new[] { new ProcessStamp(10, 77) }, Noon));
+        running, _accounts, _registry, new OfflinePeriodHistory(_notes, () => new[] { new ProcessStamp(10, 77) }, Noon));
 
     /// <summary>An Exchange account in a profile; returns its section.</summary>
-    private string Add(string address, int months, int days = 0, bool shared = true, string profile = "Work", int flags = 0x184)
+    private string Add(string address, int months, int days = 0, bool shared = true, FakeProfile? profile = null, int flags = 0x184)
     {
-        if (!_profiles.TryGetValue(profile, out FakeProfile? sections))
-        {
-            _profiles[profile] = sections = new FakeProfile();
-        }
-
-        _accounts.Add(profile, 1 + _accounts.ReadEntries().Count, FakeProfileAccountRegistry.Exchange(address));
-        return sections.AddAccount(address, months, days, shared ? flags | 0x800 : flags);
+        profile ??= _work;
+        _accounts.Add(profile.Name, 1 + _accounts.ReadEntries().Count, FakeProfileAccountRegistry.Exchange(address));
+        return profile.AddAccount(address, months, days, shared ? flags | 0x800 : flags);
     }
 
     [Fact]
     public void OnlyTheExchangeAccountsOfTheProfileOutlookRunsWith()
     {
-        string home = Add(Ann, 12, profile: "Home");
+        string home = Add(Ann, 12, profile: _home);
         string work = Add(Ann, 3);
         _accounts.Add("Work", 8, FakeProfileAccountRegistry.Pop3("pop@example.com"));
         _accounts.Add("Work", 9, FakeProfileAccountRegistry.DataFile(Bob));
@@ -48,23 +51,24 @@ public sealed class ExistingAccountsTests
         Assert.Equal((Ann, 3), (only.Name, only.Caching!.Months));
 
         Assert.True(Accounts().Set(OfflinePeriods.All, null).Changed);
-        Assert.Equal((0, 0), _profiles["Work"].PeriodOf(work));
-        Assert.Equal((12, 0), _profiles["Home"].PeriodOf(home));
+        Assert.Equal((0, 0), _work.PeriodOf(work));
+        Assert.Equal((12, 0), _home.PeriodOf(home));
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData(" ")]
-    [InlineData("Gone")]
-    public void WhenTheProfileIsNotKnown_OrDoesNotRead_NothingIsReadOrWritten(string? running)
+    [InlineData(null, false)]
+    [InlineData(" ", false)]
+    [InlineData("Work", true)]
+    public void WhenTheProfileIsNotKnown_OrDoesNotRead_NothingIsReadOrWritten(string? running, bool refused)
     {
         Add(Ann, 12);
+        _registry.RefusesRead = (_, _) => refused ? new UnauthorizedAccessException("denied") : null;
 
         Assert.Null(Accounts(running).Read());
         ExistingAccountsChange change = Accounts(running).Set(OfflinePeriods.All, true);
         Assert.False(change.Changed);
         Assert.Contains("could not be read", Assert.Single(change.NotDone), StringComparison.Ordinal);
-        Assert.Empty(_profiles["Work"].Writes);
+        Assert.Empty(_work.Writes);
         Assert.Empty(_notes.Notes);
     }
 
@@ -146,8 +150,8 @@ public sealed class ExistingAccountsTests
 
         Assert.True(change.Changed);
         Assert.Empty(change.NotDone);
-        Assert.Equal((12, 0), _profiles["Work"].PeriodOf(ann));
-        Assert.Equal((12, 0), _profiles["Work"].PeriodOf(bob));
+        Assert.Equal((12, 0), _work.PeriodOf(ann));
+        Assert.Equal((12, 0), _work.PeriodOf(bob));
         Assert.Equal(new[] { true, false }, Accounts().Read()!.Select(a => a.Caching!.SharedFolders!.Value));
         Assert.Empty(_notes.Notes);
     }
@@ -166,7 +170,7 @@ public sealed class ExistingAccountsTests
         ExistingAccountsChange change = Accounts().Set(OfflinePeriods.All, true);
         Assert.False(change.Changed);
         Assert.Empty(change.NotDone);
-        Assert.Empty(_profiles["Work"].Writes);
+        Assert.Empty(_work.Writes);
         Assert.Empty(_notes.Notes);
     }
 
@@ -176,14 +180,14 @@ public sealed class ExistingAccountsTests
     {
         Add(Ann, 12, shared: false);
         var writesSeen = new List<int>();
-        _notes.WhenWritten = () => writesSeen.Add(_profiles["Work"].Writes.Count);
+        _notes.WhenWritten = () => writesSeen.Add(_work.Writes.Count);
 
         Accounts().Set(OfflinePeriods.All, true);
 
         Assert.Equal("10@77", _notes.Notes[Ann]);
         Assert.Equal("10@77", _notes.Notes[OfflinePeriodHistory.SharedMailboxes]);
         Assert.Equal(new[] { 0, 0 }, writesSeen);
-        Assert.Equal(2, _profiles["Work"].Writes.Count);
+        Assert.Equal(2, _work.Writes.Count);
     }
 
     [Fact]
@@ -196,7 +200,7 @@ public sealed class ExistingAccountsTests
 
         Assert.False(change.Changed);
         Assert.Contains("ann@example.com was not changed", Assert.Single(change.NotDone), StringComparison.Ordinal);
-        Assert.Empty(_profiles["Work"].Writes);
+        Assert.Empty(_work.Writes);
     }
 
     [Fact]
@@ -209,6 +213,6 @@ public sealed class ExistingAccountsTests
 
         Assert.True(change.Changed);
         Assert.Contains("dan@example.com", Assert.Single(change.NotDone), StringComparison.Ordinal);
-        Assert.Equal((12, 0), _profiles["Work"].PeriodOf(ann));
+        Assert.Equal((12, 0), _work.PeriodOf(ann));
     }
 }

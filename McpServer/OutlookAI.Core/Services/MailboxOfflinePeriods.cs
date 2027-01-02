@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Microsoft.Win32;
 
 using OutlookAI.Core.AddIn;
 
@@ -50,7 +49,7 @@ namespace OutlookAI.Core.Services
                     return null;
                 }
 
-                return From(new LiveProfileSectionRegistry(profile!).ReadSections(), ReadDword);
+                return From(AccountCachedMode.ReadSections(WindowsRegistry.Live, profile!), (key, name) => WindowsRegistry.Live.Read(key, name) as int?);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -106,12 +105,6 @@ namespace OutlookAI.Core.Services
 
             List<bool?> periods = accountAddresses.Select(KeepsAllMail).ToList();
             return periods.Contains(false) ? false : periods.Count > 0 && periods.All(p => p == true) ? true : (bool?)null;
-        }
-
-        private static int? ReadDword(string keyPath, string valueName)
-        {
-            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(keyPath, writable: false);
-            return key?.GetValue(valueName) as int?;
         }
     }
 }

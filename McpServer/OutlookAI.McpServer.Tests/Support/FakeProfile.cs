@@ -6,16 +6,29 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// An Outlook profile in memory, as far as an account's own offline settings go: the sections with their values. No test writes
-/// the profile of the PC it runs on.
+/// An Outlook profile in a <see cref="FakeRegistry"/>, as far as an account's own offline settings go: the sections with their
+/// values. No test writes the profile of the PC it runs on.
 /// </summary>
-internal sealed class FakeProfile : IProfileSectionRegistry
+internal sealed class FakeProfile
 {
-    private const string ProfileRoot = @"Software\Microsoft\Office\16.0\Outlook\Profiles\Outlook\";
+    internal FakeProfile(string name = "Outlook", FakeRegistry? registry = null)
+    {
+        Name = name;
+        Registry = registry ?? new FakeRegistry();
+        Func<string, string, Exception?> others = Registry.RefusesWrite;
+        Registry.RefusesWrite = (key, value) => others(key, value) ?? (IsOfThis(key) && (Refused.Contains(value) || Writes.Count >= RefusedFromWrite)
+            ? new UnauthorizedAccessException("Access to the registry key is denied.")
+            : null);
+    }
 
-    private readonly Dictionary<string, Dictionary<string, object?>> _sections = new(StringComparer.OrdinalIgnoreCase);
+    public string Name { get; }
 
-    public List<string> Writes { get; } = new();
+    /// <summary>Where it stands. Several profiles can stand in one.</summary>
+    public FakeRegistry Registry { get; }
+
+    /// <summary>Every write in this profile that was tried, as "key\value=bytes".</summary>
+    public IReadOnlyList<string> Writes => Registry.Writes.Where(w => IsOfThis(w.Key))
+        .Select(w => w.Key + "\\" + w.Name + "=" + Convert.ToHexString((byte[])w.Value)).ToList();
 
     /// <summary>Value names a write of throws, as Windows would refuse it.</summary>
     public HashSet<string> Refused { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -23,16 +36,12 @@ internal sealed class FakeProfile : IProfileSectionRegistry
     /// <summary>Every write from this one on throws; null for none. The first is 1.</summary>
     public int? RefusedFromWrite { get; set; }
 
-    /// <summary>When set, writes are accepted and silently dropped.</summary>
-    public bool DropsWrites { get; set; }
-
-    public string Add(string section, params (string Name, object? Value)[] values)
+    public string Add(string section, params (string Name, object Value)[] values)
     {
-        string key = ProfileRoot + section;
-        var map = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        foreach ((string name, object? value) in values)
-            map[name] = value;
-        _sections[key] = map;
+        string key = OutlookProfileRegistry.ProfileKeyPath(Name) + "\\" + section;
+        Registry.MakeKey(key);
+        foreach ((string name, object value) in values)
+            Registry.Set(key, name, value);
         return key;
     }
 
@@ -45,7 +54,7 @@ internal sealed class FakeProfile : IProfileSectionRegistry
         return Add("account of " + address, ("00036649", Long(months)), ("0003665a", Long(days)), ("00036601", Long(flags)), ("001f3001", Unicode(address)));
     }
 
-    public byte[]? GetBytes(string key, string name) => _sections[key].TryGetValue(name, out object? v) ? v as byte[] : null;
+    public byte[]? GetBytes(string key, string name) => Registry.Get(key, name) as byte[];
 
     /// <summary>An account's period as it stands there: months and days.</summary>
     public (int? Months, int? Days) PeriodOf(string key)
@@ -53,23 +62,13 @@ internal sealed class FakeProfile : IProfileSectionRegistry
         return (AccountCachedMode.DecodeLong(GetBytes(key, "00036649")), AccountCachedMode.DecodeLong(GetBytes(key, "0003665a")));
     }
 
-    public IReadOnlyList<ProfileRegistryEntry> ReadSections() =>
-        _sections.Select(s => new ProfileRegistryEntry(s.Key, new Dictionary<string, object?>(s.Value, StringComparer.OrdinalIgnoreCase))).ToList();
-
-    public void SetBinary(string key, string valueName, byte[] value)
-    {
-        Writes.Add(key + "\\" + valueName + "=" + Convert.ToHexString(value));
-        if (Refused.Contains(valueName) || Writes.Count >= RefusedFromWrite)
-            throw new UnauthorizedAccessException("Access to the registry key is denied.");
-        if (!_sections.ContainsKey(key))
-            throw new InvalidOperationException("The profile section no longer exists: " + key);
-        if (!DropsWrites)
-            _sections[key][valueName] = value;
-    }
+    public IReadOnlyList<ProfileRegistryEntry> ReadSections() => AccountCachedMode.ReadSections(Registry, Name);
 
     /// <summary>A number as the profile stores it.</summary>
     internal static byte[] Long(int value) => BitConverter.GetBytes(value);
 
     /// <summary>A text as the profile stores it.</summary>
     internal static byte[] Unicode(string text) => Encoding.Unicode.GetBytes(text + "\0");
+
+    private bool IsOfThis(string key) => key.StartsWith(OutlookProfileRegistry.ProfileKeyPath(Name) + "\\", StringComparison.OrdinalIgnoreCase);
 }

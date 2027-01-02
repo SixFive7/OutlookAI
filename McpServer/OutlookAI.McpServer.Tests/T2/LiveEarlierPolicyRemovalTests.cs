@@ -64,7 +64,7 @@ public sealed class LiveEarlierPolicyRemovalTests
 
         foreach (string profile in Profiles)
         {
-            AccountCachedModeResult written = AccountCachedMode.Write(new LiveProfileSectionRegistry(profile), Hub, OfflinePeriods.At(0), sharedFolders: false);
+            AccountCachedModeResult written = AccountCachedMode.Write(WindowsRegistry.Live, profile, Hub, OfflinePeriods.At(0), sharedFolders: false);
             Assert.True(written.Succeeded, written.Message);
         }
 

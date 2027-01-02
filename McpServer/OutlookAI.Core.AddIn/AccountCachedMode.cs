@@ -4,46 +4,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>
-    /// The sections of one Outlook profile, where Outlook keeps what an existing account downloads. A test replaces it;
-    /// <see cref="LiveProfileSectionRegistry"/> is the real one.
-    /// </summary>
-    public interface IProfileSectionRegistry
-    {
-        /// <summary>Every section, read at this moment and never cached, so that a read-back sees what the registry holds.</summary>
-        IReadOnlyList<ProfileRegistryEntry> ReadSections();
-
-        /// <summary>Sets a REG_BINARY value in a section that exists; never creates a section.</summary>
-        void SetBinary(string key, string valueName, byte[] value);
-    }
-
-    /// <summary>
-    /// The live registry: every subkey of the profile it is given. That has to be the one Outlook runs with, which need not be
-    /// the default one. Loads only the values <see cref="AccountCachedMode"/> goes by.
-    /// </summary>
-    public sealed class LiveProfileSectionRegistry : IProfileSectionRegistry
-    {
-        private readonly string _profile;
-
-        /// <summary>The sections of the profile with this name.</summary>
-        public LiveProfileSectionRegistry(string profile)
-        {
-            _profile = string.IsNullOrWhiteSpace(profile) ? throw new ArgumentNullException(nameof(profile)) : profile;
-        }
-
-        /// <inheritdoc />
-        public IReadOnlyList<ProfileRegistryEntry> ReadSections() =>
-            OutlookProfileRegistry.ReadSubKeys(OutlookProfileRegistry.ProfileKeyPath(_profile), AccountCachedMode.IsValueRead);
-
-        /// <inheritdoc />
-        public void SetBinary(string key, string valueName, byte[] value) =>
-            OutlookProfileRegistry.SetValue(key, valueName, value, RegistryValueKind.Binary);
-    }
-
     /// <summary>What Outlook keeps of one Exchange account on this PC, as the account's own section of the profile says.</summary>
     public sealed class AccountCaching
     {
@@ -154,8 +117,17 @@ namespace OutlookAI.Core.AddIn
         /// <summary>CONFIG_OST_CACHE_DELEGATE_PIM.</summary>
         internal const int DownloadSharedFolders = 0x800;
 
-        /// <summary>The values the live reader loads.</summary>
-        public static bool IsValueRead(string valueName)
+        /// <summary>
+        /// Every section of the Outlook profile with this name, read at this moment, with the values that count here. It has to be
+        /// the profile Outlook runs with, which need not be the default one.
+        /// </summary>
+        public static IReadOnlyList<ProfileRegistryEntry> ReadSections(IWindowsRegistry registry, string profile)
+        {
+            string name = string.IsNullOrWhiteSpace(profile) ? throw new ArgumentNullException(nameof(profile)) : profile;
+            return OutlookProfileRegistry.ReadSubKeys(registry, OutlookProfileRegistry.ProfileKeyPath(name), IsValueRead);
+        }
+
+        private static bool IsValueRead(string valueName)
         {
             return new[] { MonthsValueName, DaysValueName, FlagsValueName }.Contains(valueName, StringComparer.OrdinalIgnoreCase)
                 || valueName.StartsWith(UnicodeValuePrefix, StringComparison.OrdinalIgnoreCase);
@@ -169,16 +141,16 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Writes the offline period, the box "Download shared folders", or both, for the Exchange account with this address; null
-        /// leaves one as it is. Never throws for a registry failure: the result tells it.
+        /// Writes the offline period, the box "Download shared folders", or both, for the Exchange account with this address in the
+        /// profile; null leaves one as it is. Never throws for a registry failure: the result tells it.
         /// </summary>
-        public static AccountCachedModeResult Write(IProfileSectionRegistry registry, string address, OfflinePeriod? period, bool? sharedFolders)
+        public static AccountCachedModeResult Write(IWindowsRegistry registry, string profile, string address, OfflinePeriod? period, bool? sharedFolders)
         {
             string account = address?.Trim() ?? string.Empty;
             IReadOnlyList<ProfileRegistryEntry> found;
             try
             {
-                found = SectionsOf(registry.ReadSections(), account);
+                found = SectionsOf(ReadSections(registry, profile), account);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -221,7 +193,7 @@ namespace OutlookAI.Core.AddIn
             {
                 try
                 {
-                    registry.SetBinary(section.Key, wanted[i].Name, EncodeLong(wanted[i].Value));
+                    OutlookProfileRegistry.SetValue(registry, section.Key, wanted[i].Name, EncodeLong(wanted[i].Value));
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -232,7 +204,7 @@ namespace OutlookAI.Core.AddIn
                 }
             }
 
-            return ReadsBack(registry, section.Key, wanted, out string? instead)
+            return ReadsBack(registry, profile, section.Key, wanted, out string? instead)
                 ? new AccountCachedModeResult(AccountCachedModeOutcome.Written, before: before)
                 : new AccountCachedModeResult(AccountCachedModeOutcome.PartlyWritten, "The offline settings of " + account + " were written, but " + instead + ".", before);
         }
@@ -270,7 +242,7 @@ namespace OutlookAI.Core.AddIn
                 DecodeLong(section.Value(MonthsValueName)), DecodeLong(section.Value(DaysValueName)), DecodeLong(section.Value(FlagsValueName)));
         }
 
-        private static bool PutBack(IProfileSectionRegistry registry, string key, IEnumerable<(string Name, int? Before, int Value)> written)
+        private static bool PutBack(IWindowsRegistry registry, string key, IEnumerable<(string Name, int? Before, int Value)> written)
         {
             bool all = true;
             foreach ((string name, int? before, _) in written)
@@ -281,7 +253,7 @@ namespace OutlookAI.Core.AddIn
                     all &= before.HasValue;
                     if (before.HasValue)
                     {
-                        registry.SetBinary(key, name, EncodeLong(before.Value));
+                        OutlookProfileRegistry.SetValue(registry, key, name, EncodeLong(before.Value));
                     }
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -294,11 +266,12 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>Whether the registry itself now holds what was written.</summary>
-        private static bool ReadsBack(IProfileSectionRegistry registry, string key, IEnumerable<(string Name, int? Before, int Value)> written, out string? instead)
+        private static bool ReadsBack(
+            IWindowsRegistry registry, string profile, string key, IEnumerable<(string Name, int? Before, int Value)> written, out string? instead)
         {
             try
             {
-                ProfileRegistryEntry? after = registry.ReadSections().FirstOrDefault(s => ProfileAccountEntries.KeyEquals(s.Key, key));
+                ProfileRegistryEntry? after = ReadSections(registry, profile).FirstOrDefault(s => ProfileAccountEntries.KeyEquals(s.Key, key));
                 IReadOnlyList<string> wrong = written
                     .Select(value => (value.Name, value.Value, Now: DecodeLong(after?.Value(value.Name))))
                     .Where(value => value.Now != value.Value)

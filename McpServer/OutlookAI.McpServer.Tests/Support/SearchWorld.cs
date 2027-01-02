@@ -274,10 +274,7 @@ internal sealed class SearchWorld
     internal List<int?> SecondsForAFolder { get; } = new();
 
     /// <summary>The Outlook profile, for the repair that sets an account's offline period.</summary>
-    internal FakeProfile Profile { get; } = new();
-
-    /// <summary>The names of the profiles that repair wrote to.</summary>
-    internal List<string> WrittenProfiles { get; } = new();
+    internal FakeProfile Profile { get; } = new("Work");
 
     /// <summary>The way to Outlook of the last <see cref="Service"/>, which tells how much time each call was given.</summary>
     internal DirectGateway? Gateway { get; private set; }
@@ -538,11 +535,7 @@ internal sealed class SearchWorld
         service.SearchFixes = service.SearchFixes.Select(fix => fix.Name switch
         {
             SearchFixNames.RestartWindowsSearch => new RestartWindowsSearch(service, WindowsSearchService),
-            SearchFixNames.KeepAllMail => new KeepAllMail(service, name =>
-            {
-                WrittenProfiles.Add(name);
-                return Profile;
-            }),
+            SearchFixNames.KeepAllMail => new KeepAllMail(service, Profile.Registry),
             _ => fix,
         }).ToList();
         return service;

@@ -74,11 +74,7 @@ public sealed class KeepAllMailTests
             Assert.Throws<SearchFixRefusedException>(() => Fix(words: words, of: of));
 
         /// <summary>The profile is as it was.</summary>
-        internal void NothingHappened()
-        {
-            Assert.Empty(World.Profile.Writes);
-            Assert.Empty(World.WrittenProfiles);
-        }
+        internal void NothingHappened() => Assert.Empty(World.Profile.Registry.Writes);
 
         internal void LeavingOutInstead(SearchFixRefusedException refused, Mailbox? of = null)
         {
@@ -536,11 +532,14 @@ public sealed class KeepAllMailTests
     {
         using Scene scene = new();
         scene.World.RunsWithProfile = "Second profile";
+        FakeProfile second = new("Second profile", scene.World.Profile.Registry);
+        string section = second.AddAccount(Alice, 12);
 
         Assert.Equal("done", scene.Fix(words: Words).Status);
 
         Assert.All(scene.ReadProfiles, name => Assert.Equal("Second profile", name));
-        Assert.Equal(new[] { "Second profile" }, scene.World.WrittenProfiles);
+        Assert.Equal((0, 0), second.PeriodOf(section));
+        Assert.Empty(scene.World.Profile.Writes);
     }
 
     /// <summary>The same account in two profiles, of which one keeps all its mail: the search goes by the one Outlook runs with.</summary>
@@ -598,7 +597,7 @@ public sealed class KeepAllMailTests
         Assert.Equal("done", scene.Service.FixSearch(request).Status);
         scene.SetByHand(3);
         HeldBack(scene.Service, request);
-        Assert.Single(scene.World.WrittenProfiles);
+        Assert.Single(scene.World.Profile.Writes);
     }
 
     [Fact]
@@ -752,7 +751,7 @@ public sealed class KeepAllMailTests
     {
         using Scene scene = new(months: 12, days: 7);
         scene.World.Profile.RefusedFromWrite = half ? 2 : null;
-        scene.World.Profile.DropsWrites = !half;
+        scene.World.Profile.Registry.DropsWrites = !half;
 
         SearchFixOutcome partly = scene.Fix(words: Words);
 

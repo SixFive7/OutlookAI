@@ -2,9 +2,8 @@
 
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
+using System.Linq;
 using System.Text;
-using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -30,43 +29,31 @@ namespace OutlookAI.Core.AddIn
         /// Every subkey of a profile's key, read now, with the values <paramref name="isRead"/> lets through: an account's key also
         /// holds its sealed password, which must not be loaded. Empty when the key is not there.
         /// </summary>
-        internal static IReadOnlyList<ProfileRegistryEntry> ReadSubKeys(string keyPath, Func<string, bool> isRead)
+        internal static IReadOnlyList<ProfileRegistryEntry> ReadSubKeys(IWindowsRegistry registry, string keyPath, Func<string, bool> isRead)
         {
             var entries = new List<ProfileRegistryEntry>();
-            using RegistryKey? parent = Registry.CurrentUser.OpenSubKey(keyPath);
-            foreach (string name in parent?.GetSubKeyNames() ?? Array.Empty<string>())
+            foreach (string name in registry.KeyNames(keyPath))
             {
-                using RegistryKey? entry = parent!.OpenSubKey(name);
-                if (entry == null)
-                {
-                    continue;
-                }
-
+                string key = keyPath + "\\" + name;
                 var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-                foreach (string valueName in entry.GetValueNames())
+                foreach (string valueName in registry.ValueNames(key).Where(isRead))
                 {
-                    if (isRead(valueName))
-                    {
-                        values[valueName] = entry.GetValue(valueName);
-                    }
+                    values[valueName] = registry.Read(key, valueName);
                 }
 
-                entries.Add(new ProfileRegistryEntry(keyPath + "\\" + name, values));
+                entries.Add(new ProfileRegistryEntry(key, values));
             }
 
             return entries;
         }
 
         /// <summary>Sets a value of a profile's key that exists; never makes a key.</summary>
-        internal static void SetValue(string keyPath, string valueName, object value, RegistryValueKind kind)
+        internal static void SetValue(IWindowsRegistry registry, string keyPath, string valueName, object value)
         {
-            using RegistryKey? entry = Registry.CurrentUser.OpenSubKey(keyPath, writable: true);
-            if (entry == null)
+            if (!registry.WriteInExistingKey(keyPath, valueName, value))
             {
                 throw new InvalidOperationException("The account's key in the Outlook profile no longer exists: " + keyPath);
             }
-
-            entry.SetValue(valueName, value, kind);
         }
 
         /// <summary>

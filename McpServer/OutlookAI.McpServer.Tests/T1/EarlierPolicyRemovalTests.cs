@@ -25,9 +25,11 @@ public sealed class EarlierPolicyRemovalTests
     /// <summary>Two profiles: at work an account that keeps a year and no shared folders, at home one that keeps everything.</summary>
     private sealed class Profiles
     {
-        public FakeProfile Work { get; } = new();
+        private readonly FakeRegistry _registry = new();
 
-        public FakeProfile Home { get; } = new();
+        public FakeProfile Work { get; }
+
+        public FakeProfile Home { get; }
 
         public OfflinePeriodNotesInMemory Notes { get; } = new();
 
@@ -37,6 +39,8 @@ public sealed class EarlierPolicyRemovalTests
 
         public Profiles()
         {
+            Work = new FakeProfile("Work", _registry);
+            Home = new FakeProfile("Home", _registry);
             Ann = Work.AddAccount("ann@example.com", 12, flags: 0x184);
             Bob = Home.AddAccount("bob@example.com", 3);
         }
@@ -47,7 +51,7 @@ public sealed class EarlierPolicyRemovalTests
                 .Add("Work", 1, FakeProfileAccountRegistry.Exchange("ann@example.com"))
                 .Add("Home", 1, FakeProfileAccountRegistry.Exchange("bob@example.com"));
             var history = new OfflinePeriodHistory(Notes, () => new[] { new ProcessStamp(10, 77) }, DateTime.UnixEpoch);
-            return new[] { "Work", "Home" }.Select(name => new ExistingAccounts(name, accounts, profile => profile == "Work" ? Work : Home, history)).ToList();
+            return new[] { "Work", "Home" }.Select(name => new ExistingAccounts(name, accounts, _registry, history)).ToList();
         }
 
         public (int? Months, int? Days, bool Shared) Of(FakeProfile profile, string section)

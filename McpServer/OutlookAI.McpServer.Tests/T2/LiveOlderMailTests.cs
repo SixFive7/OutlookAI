@@ -75,23 +75,22 @@ public sealed class LiveOlderMailTests
 
         Assert.True(_fixture.Settings.MachineProfile == LiveMachineProfile.ExchangeTestAccount, "this changes an account's period, and only the test account's may be changed");
         ServerMails server = new(LiveOutlookTestMailer.ReadStoreAddress(Hub), _fixture.RunMarker);
-        LiveProfileSectionRegistry profile = Profile();
-        AccountCaching found = AccountCachedMode.Read(profile.ReadSections(), Hub) ?? throw new InvalidOperationException("the profile holds no section of the test account's, or more than one");
+        AccountCaching found = AccountCachedMode.Read(Sections(), Hub) ?? throw new InvalidOperationException("the profile holds no section of the test account's, or more than one");
         OfflinePeriod before = found.Period ?? throw new InvalidOperationException("the test account's offline period is not one of Outlook's eleven");
         Assert.True(before == OfflinePeriods.All || before.Months >= 12, "the test account keeps '" + before.Label + "', and the mails of this test go back three hundred days" + NothingShown);
-        string others = LiveAccountSettings.OfTheOthers(profile, Hub);
+        string others = LiveAccountSettings.OfTheOthers(Sections(), Hub);
         Say("the test account keeps '" + before.Label + "' before anything is changed");
 
         void Set(OfflinePeriod period)
         {
             Write(period);
-            Assert.Equal(others, LiveAccountSettings.OfTheOthers(Profile(), Hub));
+            Assert.Equal(others, LiveAccountSettings.OfTheOthers(Sections(), Hub));
         }
 
         void Restart()
         {
             RestartOutlook();
-            Assert.Equal(others, LiveAccountSettings.OfTheOthers(Profile(), Hub));
+            Assert.Equal(others, LiveAccountSettings.OfTheOthers(Sections(), Hub));
         }
 
         try
@@ -180,7 +179,7 @@ public sealed class LiveOlderMailTests
         {
             Write(before);
             Restart();
-            AccountCaching? now = AccountCachedMode.Read(Profile().ReadSections(), Hub);
+            AccountCaching? now = AccountCachedMode.Read(Sections(), Hub);
             Say("at the end the test account keeps '" + now?.Period?.Label + "', and its box \"Download shared folders\" is " + (now?.SharedFolders == true ? "on" : "off"));
             Assert.Equal((found.Period, found.SharedFolders, found.IsCached), (now?.Period, now?.SharedFolders, now?.IsCached));
         }
@@ -223,12 +222,14 @@ public sealed class LiveOlderMailTests
     private void Write(OfflinePeriod period)
     {
         LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Folder, Scenario);
-        AccountCachedModeResult written = AccountCachedMode.Write(Profile(), Hub, period, sharedFolders: null);
+        AccountCachedModeResult written = AccountCachedMode.Write(WindowsRegistry.Live, Profile(), Hub, period, sharedFolders: null);
         Say("the test account keeps '" + period.Label + "': " + written.Outcome + ", it was (" + written.Before?.Months + ", " + written.Before?.Days + ")");
         Assert.True(written.Succeeded, "the period of the test account was not written (" + written.Outcome + ")" + NothingShown);
     }
 
-    private static LiveProfileSectionRegistry Profile() => new(LiveOutlookRestart.DefaultProfileName() ?? throw new InvalidOperationException("no default Outlook profile"));
+    private static string Profile() => LiveOutlookRestart.DefaultProfileName() ?? throw new InvalidOperationException("no default Outlook profile");
+
+    private static IReadOnlyList<ProfileRegistryEntry> Sections() => AccountCachedMode.ReadSections(WindowsRegistry.Live, Profile());
 
     private void RestartOutlook()
     {

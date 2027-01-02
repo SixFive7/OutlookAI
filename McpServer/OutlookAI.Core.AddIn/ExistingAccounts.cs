@@ -65,24 +65,24 @@ namespace OutlookAI.Core.AddIn
     {
         private readonly string? _profile;
         private readonly IProfileAccountRegistry _accounts;
-        private readonly Func<string, IProfileSectionRegistry> _sectionsOf;
+        private readonly IWindowsRegistry _registry;
         private readonly OfflinePeriodHistory _history;
 
         /// <summary>
         /// The accounts of <paramref name="profile"/>: the profile Outlook runs with, because a PC can have several. Null when
         /// Outlook did not say which that is; nothing is read or written then.
         /// </summary>
-        public ExistingAccounts(string? profile, IProfileAccountRegistry accounts, Func<string, IProfileSectionRegistry> sectionsOf, OfflinePeriodHistory history)
+        public ExistingAccounts(string? profile, IProfileAccountRegistry accounts, IWindowsRegistry registry, OfflinePeriodHistory history)
         {
             _profile = string.IsNullOrWhiteSpace(profile) ? null : profile;
             _accounts = accounts ?? throw new ArgumentNullException(nameof(accounts));
-            _sectionsOf = sectionsOf ?? throw new ArgumentNullException(nameof(sectionsOf));
+            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
             _history = history ?? throw new ArgumentNullException(nameof(history));
         }
 
         /// <summary>The accounts of this user's profile with this name, for code inside the Outlook that runs.</summary>
         public static ExistingAccounts Of(string? profile) => new ExistingAccounts(
-            profile, new LiveProfileAccountRegistry(), name => new LiveProfileSectionRegistry(name),
+            profile, new LiveProfileAccountRegistry(), WindowsRegistry.Live,
             new OfflinePeriodHistory(WindowsRegistry.Live, () => new[] { ProcessStamp.Current() }, DateTime.UtcNow));
 
         /// <summary>The accounts of every profile of this user: a policy holds them all, so taking one away concerns them all.</summary>
@@ -98,7 +98,7 @@ namespace OutlookAI.Core.AddIn
 
             try
             {
-                IReadOnlyList<ProfileRegistryEntry> sections = _sectionsOf(_profile).ReadSections();
+                IReadOnlyList<ProfileRegistryEntry> sections = AccountCachedMode.ReadSections(_registry, _profile);
                 return ProfileAccountEntries.ReadAll(_accounts)
                     .Where(entry => entry.AccountKind == MailAccountKind.Exchange && ProfileAccountEntries.ProfileEquals(entry.ProfileName, _profile))
                     .Select(entry => new ExistingAccount(entry.Address ?? entry.AccountName ?? "An Exchange account without an address", AccountCachedMode.Read(sections, entry.Address)))
@@ -180,7 +180,7 @@ namespace OutlookAI.Core.AddIn
                     continue;
                 }
 
-                AccountCachedModeResult written = AccountCachedMode.Write(_sectionsOf(_profile!), account.Name, period, sharedFolders);
+                AccountCachedModeResult written = AccountCachedMode.Write(_registry, _profile!, account.Name, period, sharedFolders);
                 changed |= written.Outcome == AccountCachedModeOutcome.Written || written.Outcome == AccountCachedModeOutcome.PartlyWritten;
                 if (!written.Succeeded)
                 {

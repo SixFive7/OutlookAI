@@ -58,7 +58,7 @@ public sealed class AccountCachedModeTests
         // A pair no slider writes, so that both halves have to change.
         (FakeProfile profile, string hub, _) = Profile(months: 9, days: 9);
 
-        AccountCachedModeResult result = AccountCachedMode.Write(profile, Hub, Period(label), sharedFolders: null);
+        AccountCachedModeResult result = AccountCachedMode.Write(profile.Registry, profile.Name, Hub, Period(label), sharedFolders: null);
 
         Assert.Equal(AccountCachedModeOutcome.Written, result.Outcome);
         Assert.Equal((months, days), profile.PeriodOf(hub));
@@ -73,7 +73,7 @@ public sealed class AccountCachedModeTests
     {
         (FakeProfile profile, _, _) = Profile(months: 0, days: 0);
 
-        AccountCachedModeResult result = AccountCachedMode.Write(profile, Hub, OfflinePeriods.All, sharedFolders: true);
+        AccountCachedModeResult result = AccountCachedMode.Write(profile.Registry, profile.Name, Hub, OfflinePeriods.All, sharedFolders: true);
 
         Assert.Equal(AccountCachedModeOutcome.AlreadySet, result.Outcome);
         Assert.True(result.Succeeded);
@@ -86,7 +86,7 @@ public sealed class AccountCachedModeTests
         var profile = new FakeProfile();
         string section = profile.Add("s", (Months, Long(12)), ("001f3001", Unicode(Hub)));
 
-        AccountCachedModeResult result = AccountCachedMode.Write(profile, Hub, Period("2 weeks"), sharedFolders: null);
+        AccountCachedModeResult result = AccountCachedMode.Write(profile.Registry, profile.Name, Hub, Period("2 weeks"), sharedFolders: null);
 
         Assert.Equal(AccountCachedModeOutcome.Written, result.Outcome);
         Assert.Null(result.Before!.Days);
@@ -104,7 +104,7 @@ public sealed class AccountCachedModeTests
     {
         (FakeProfile profile, string hub, string other) = Profile(flags: before);
 
-        AccountCachedModeResult result = AccountCachedMode.Write(profile, Hub, period: null, sharedFolders: on);
+        AccountCachedModeResult result = AccountCachedMode.Write(profile.Registry, profile.Name, Hub, period: null, sharedFolders: on);
 
         Assert.Equal(AccountCachedModeOutcome.Written, result.Outcome);
         Assert.Equal(!on, result.Before!.SharedFolders);
@@ -125,7 +125,7 @@ public sealed class AccountCachedModeTests
             profile.Add("s", (Months, Long(12)), (Days, Long(0)), (Flags, flags), ("001f3001", Unicode(Hub)));
         }
 
-        AccountCachedModeResult result = AccountCachedMode.Write(profile, Hub, OfflinePeriods.All, sharedFolders: true);
+        AccountCachedModeResult result = AccountCachedMode.Write(profile.Registry, profile.Name, Hub, OfflinePeriods.All, sharedFolders: true);
 
         Assert.Equal(AccountCachedModeOutcome.NotWritten, result.Outcome);
         Assert.Empty(profile.Writes);
@@ -150,12 +150,12 @@ public sealed class AccountCachedModeTests
     {
         (FakeProfile profile, string hub, _) = Profile();
 
-        Assert.Equal(AccountCachedModeOutcome.Written, AccountCachedMode.Write(profile, "  HUB-test@Example.INVALID ", OfflinePeriods.All, null).Outcome);
+        Assert.Equal(AccountCachedModeOutcome.Written, AccountCachedMode.Write(profile.Registry, profile.Name, "  HUB-test@Example.INVALID ", OfflinePeriods.All, null).Outcome);
         Assert.Equal((0, 0), profile.PeriodOf(hub));
 
         var substring = new FakeProfile();
         substring.Add("s1", (Months, Long(12)), (Days, Long(0)), ("001f3001", Unicode("x" + Hub)));
-        Assert.Equal(AccountCachedModeOutcome.NotWritten, AccountCachedMode.Write(substring, Hub, OfflinePeriods.All, null).Outcome);
+        Assert.Equal(AccountCachedModeOutcome.NotWritten, AccountCachedMode.Write(substring.Registry, substring.Name, Hub, OfflinePeriods.All, null).Outcome);
         Assert.Empty(substring.Writes);
     }
 
@@ -167,7 +167,7 @@ public sealed class AccountCachedModeTests
         profile.Add("periodOnly", (Months, Long(12)), (Days, Long(0)), ("001f3001", Unicode(Other)));
         profile.Add("notUnicode", (Months, Long(12)), ("001e3001", Encoding.ASCII.GetBytes(Hub + "\0")));
 
-        AccountCachedModeResult result = AccountCachedMode.Write(profile, Hub, OfflinePeriods.All, true);
+        AccountCachedModeResult result = AccountCachedMode.Write(profile.Registry, profile.Name, Hub, OfflinePeriods.All, true);
 
         Assert.Equal(AccountCachedModeOutcome.NotWritten, result.Outcome);
         Assert.Contains("not an Exchange account of this profile", result.Message, StringComparison.Ordinal);
@@ -181,7 +181,7 @@ public sealed class AccountCachedModeTests
         (FakeProfile profile, _, _) = Profile();
         profile.Add("second", (Months, Long(1)), (Days, Long(0)), ("001f6641", Unicode(Hub)));
 
-        AccountCachedModeResult result = AccountCachedMode.Write(profile, Hub, OfflinePeriods.All, null);
+        AccountCachedModeResult result = AccountCachedMode.Write(profile.Registry, profile.Name, Hub, OfflinePeriods.All, null);
 
         Assert.Equal(AccountCachedModeOutcome.NotWritten, result.Outcome);
         Assert.Contains("not guessed", result.Message, StringComparison.Ordinal);
@@ -197,7 +197,7 @@ public sealed class AccountCachedModeTests
         (FakeProfile profile, _, _) = Profile();
         profile.Add("nameless", (Months, Long(12)), ("001f3001", Unicode("")));
 
-        Assert.Equal(AccountCachedModeOutcome.NotWritten, AccountCachedMode.Write(profile, address!, OfflinePeriods.All, null).Outcome);
+        Assert.Equal(AccountCachedModeOutcome.NotWritten, AccountCachedMode.Write(profile.Registry, profile.Name, address!, OfflinePeriods.All, null).Outcome);
         Assert.Null(AccountCachedMode.Read(profile.ReadSections(), address));
         Assert.Empty(profile.Writes);
     }
@@ -213,7 +213,7 @@ public sealed class AccountCachedModeTests
         (FakeProfile profile, string hub, _) = Profile(months: 12, days: 7, flags: 0x184);
         profile.Refused.Add(refused);
 
-        AccountCachedModeResult result = AccountCachedMode.Write(profile, Hub, OfflinePeriods.All, sharedFolders: true);
+        AccountCachedModeResult result = AccountCachedMode.Write(profile.Registry, profile.Name, Hub, OfflinePeriods.All, sharedFolders: true);
 
         Assert.Equal(AccountCachedModeOutcome.NotWritten, result.Outcome);
         Assert.Contains("Nothing was changed", result.Message, StringComparison.Ordinal);
@@ -227,7 +227,7 @@ public sealed class AccountCachedModeTests
         (FakeProfile profile, string hub, _) = Profile(months: 0, days: 7);
         profile.RefusedFromWrite = 2;
 
-        AccountCachedModeResult result = AccountCachedMode.Write(profile, Hub, Period("1 year"), null);
+        AccountCachedModeResult result = AccountCachedMode.Write(profile.Registry, profile.Name, Hub, Period("1 year"), null);
 
         Assert.Equal(AccountCachedModeOutcome.PartlyWritten, result.Outcome);
         Assert.False(result.Succeeded);
@@ -240,9 +240,9 @@ public sealed class AccountCachedModeTests
     public void AWriteThatDoesNotReadBack_IsSaidSo()
     {
         (FakeProfile profile, _, _) = Profile();
-        profile.DropsWrites = true;
+        profile.Registry.DropsWrites = true;
 
-        AccountCachedModeResult result = AccountCachedMode.Write(profile, Hub, OfflinePeriods.All, null);
+        AccountCachedModeResult result = AccountCachedMode.Write(profile.Registry, profile.Name, Hub, OfflinePeriods.All, null);
 
         Assert.Equal(AccountCachedModeOutcome.PartlyWritten, result.Outcome);
         Assert.Contains("reads back as 12 instead of 0", result.Message, StringComparison.Ordinal);
@@ -264,10 +264,8 @@ public sealed class AccountCachedModeTests
     [Fact]
     public void TheLiveReaderLoadsOnlyWhatTheRuleNeeds()
     {
-        Assert.True(AccountCachedMode.IsValueRead(Months));
-        Assert.True(AccountCachedMode.IsValueRead("0003665A"));
-        Assert.True(AccountCachedMode.IsValueRead(Flags));
-        Assert.True(AccountCachedMode.IsValueRead("001f3001"));
-        Assert.False(AccountCachedMode.IsValueRead("01023d15"));
+        var profile = new FakeProfile();
+        profile.Add("s", (Months, Long(12)), ("0003665A", Long(0)), (Flags, Long(0x984)), ("001f3001", Unicode(Hub)), ("01023d15", new byte[] { 1 }));
+        Assert.Equal(new[] { Months, "0003665A", Flags, "001f3001" }, Assert.Single(profile.ReadSections()).Values.Keys);
     }
 }
