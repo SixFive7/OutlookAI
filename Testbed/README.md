@@ -1,29 +1,19 @@
-# Rebuilding the live-tier test VM
+# The test machines: how each is built, and how the tests run on them
 
-**Start here if the test machine is gone.**
+Everything a person needs to build the test machines from nothing is in this folder: the steps, the scripts, the settings and
+the templates. What a public repository cannot hold is listed in section 6, with where it comes from. Nothing that a machine
+needs may exist on that machine alone.
 
-This directory holds the runnable half of the testbed: parameter sets, scripts and templates
-that a person with this git repository, a Windows box and an Office licence needs in order to
-rebuild the machine the `Category=Live` tests run on. The reasoning half - why the machine is
-shaped this way, what each guard does, what to read in a run's output - is
-`Docs/live-tier-on-the-vm.md`. Read that alongside this; neither is complete on its own.
+| Machine | What it is | Built in | What runs on it |
+| --- | --- | --- | --- |
+| `OutlookAI-Build`, and its copies `-Build2` and `-Build3` | Windows and the .NET SDK, no Office, no network | section 1c | the tests that need no Outlook, and every script's self-test: `host/Invoke-TestsOnBuildVm.ps1` |
+| `OutlookAI-Indexed`, and its copy `-Indexed3` | Outlook with made-up mailboxes that Windows Search holds, no network | section 1 | the live tests: `host/Invoke-LiveTierOnGuest.ps1`, section 4c |
+| `OutlookAI-Unindexed`, and its copy `-Unindexed3` | the same, and Windows Search holds none of it | section 1 | the same |
+| `OutlookAI-Exchange` | Outlook with two real Microsoft 365 mailboxes, and the only one with internet | section 1d | the live tests that need Exchange: the same script, section 4e |
 
-**Why this exists.** Three times in one week, material this project depended on was kept only
-in a scratch directory on one machine, and that directory was cleared without warning. What was
-in it was not notes: it was the corpus manifest that makes a 20,000-item synthetic corpus
-verifiable and removable, the scripts that built the guest, and the parameters that every
-published measurement is a statement about. The manifest was recovered on 2026-08-24 from the
-guest itself, by luck rather than by design. **Nothing in here should exist only on a machine.**
-
-**A third machine is built from here too, and it is not a live-tier guest: `OutlookAI-Build`**
-(2026-10-03, Q94 and Q102). The non-live suite and every script `-SelfTest` run on it, through
-`host/Invoke-TestsOnBuildVm.ps1`, and on the maintainer's workstation not at all - section 1c.
-
-**And a fourth, `OutlookAI-Exchange`** (2026-10-03, Q108 to Q111): two real Microsoft 365 mailboxes,
-cached and indexed, where the live tests that need an Exchange profile run - the maintainer's
-workstation runs no live test any more (Q116 (a), section 4d). The tests write in one of the two, his
-test account, and only read in the other. It is the one testbed VM with internet. Section 1d builds
-it; section 4e runs it.
+**A live test** is one marked `Category=Live`: it drives a real Outlook. None runs on the PC that holds the machines
+(section 4d). `Docs/live-tier-on-the-vm.md`, called the runbook here, is the other half of this file: why a machine is as it
+is, what was measured on it, and what each guard of a run does.
 
 ---
 
@@ -32,24 +22,23 @@ it; section 4e runs it.
 Windows, Office and the few other files the machines are built from are not in this repository.
 `host/Get-TestbedMedia.ps1` says which are there and right, and with `-Execute` fetches the rest into
 `.work\media\`; Windows alone is got by hand. Run it before anything else, not halfway through:
-`.work\` is scratch, and the PC clears it by itself. Section 6 lists what a new PC needs beside them.
+`.work\` is scratch, and may be cleared. Section 6 lists what a new PC needs beside them.
 
 **No clock asks for a rebuild by the calendar.** Windows here never expires. Office is never activated, and
 once its 30 days are over Outlook still starts and reads, but creates no item any more. The two Outlook
-guests never get that far: their clock is frozen inside the 30 days (Q130), and the test data does not
-age with it either. The Exchange VM's do run out, and section 1d has what follows.
+guests never get that far: their clock stands still inside the 30 days, and the test data does not
+age either. The Exchange VM's days do run out, and section 1d has what follows.
 
 And before anything is taken away: **never destroy a working testbed before its replacement runs.**
 
 ## 1. The straight list: both Outlook guests, from an empty disk to what a run restores
 
 One list builds both guests. Do it whole for one guest, then for the other. It ends at the checkpoint
-`host/Invoke-LiveTierOnGuest.ps1` restores, and at the clone beside each guest. On 31 December 2026 it built both kinds from
-an empty disk to the frozen checkpoint, in 1 hour 40 minutes each: the unindexed one whole, the indexed one with 20,000
-items in `Corpus A`, to which the full 160,000 add one to two hours. The unindexed one took 66 GB of disk, and 12 GB more
-for a moment while a checkpoint was taken. What the PC needs before it is section 6; the install files are in `MEDIA.md`.
-What was measured on the way, and why a step is as it is, is in `Docs/live-tier-on-the-vm.md`, which section 2.11 there ties
-to today's checkpoints.
+`host/Invoke-LiveTierOnGuest.ps1` restores, and at the clone beside each guest. The unindexed guest takes about 1 hour 40
+minutes, and the indexed one one to two hours more, for a corpus eight times as large. The unindexed one takes 66 GB of disk,
+and 12 GB more for a moment while a checkpoint is taken. What the PC needs before it is section 6; the install files are in
+`MEDIA.md`. What was measured on the way, and why a step is as it is, is in the runbook, which section 2.11 there ties
+to the checkpoints in use.
 
 | | `OutlookAI-Indexed` | `OutlookAI-Unindexed` |
 | --- | --- | --- |
@@ -94,7 +83,7 @@ rule 7 forbids. `-Refreeze` puts the clock of step 3b back after the boot.
 
 ### The date the guests are built at: 3 October 2026
 
-The guests' clocks stand still just after their test data was built (Q130), and a rebuild stands at the same
+The guests' clocks stand still just after their test data was built, and a rebuild stands at the same
 date, whatever day it is done on. So step 3b sets the clock to 3 October 2026 before Office is there. Then:
 
 - Office's 30 days of grace, which begin at Outlook's first start, begin at that date, and the frozen instant stays
@@ -143,7 +132,7 @@ Testbed/host/Copy-ToGuest.ps1 -VMName <guest> -Path $files -Destination C:\Outlo
 All of them, because they need each other, with `McpServer/OutlookAI.Core/AddIn/NativeWindows.cs` beside them, which the
 scripts that look at windows compile; and from a prompt, because `pwsh -File` hands over a list of files as one name.
 
-**4b, 4b-ii and 4c. Office's first-run dialogs off, Outlook's own prompts answered (Q80), and the tier profile at
+**4b, 4b-ii and 4c. Office's first-run dialogs off, Outlook's own prompts answered, and the tier profile at
 Outlook's FIRST start** (guest):
 
 ```powershell
@@ -156,8 +145,8 @@ Outlook's FIRST start** (guest):
 ```
 
 That one start imports the profile, makes `C:\OutlookAI-Tier\Outlook.pst` and binds the account to it. It asks for
-the POP3 password on the screen; that stops nothing. Without the Q80 values a guest with no network, whose
-antivirus is out of date, stops every read of an address or a body on a prompt that nobody answers.
+the POP3 password on the screen; that stops nothing. Without what `Set-OutlookProgrammaticAccess.ps1` writes, a guest with
+no network, whose antivirus is out of date, stops every read of an address or a body on a prompt that nobody answers.
 
 **4d. Restart**, with `-CancelLogonPrompt`.
 
@@ -325,8 +314,8 @@ within 25 minutes of the hub's anchor, or the frontier tests have no 90 minutes 
 .\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 3600 -Script "& 'C:\OutlookAI-Q5\Reset-HubPopulation.ps1' -Execute"
 ```
 
-Restart with `-CancelLogonPrompt`, so that Outlook is closed. On the guest, switch off Windows' hourly clock check
-(question 240 (b)), and read what the record needs of the hub: the anchor and the shape key on the first line of its
+Restart with `-CancelLogonPrompt`, so that Outlook is closed. On the guest, switch off Windows' hourly clock check,
+and read what the record needs of the hub: the anchor and the shape key on the first line of its
 manifest, and the manifest's hash. `$g` is as in step 8a:
 
 ```powershell
@@ -360,12 +349,10 @@ needs them, but only its manifest can take a corpus out of a store again.
 
 ### Why the tier profile comes first
 
-Both orders were run, on `OAI-UNINDEXED`, 2026-09-24. With the tier profile imported at Outlook's first start,
-everything passed as written. With the corpus profile first, `/PIM` on a machine without a profile also made an empty
-profile called `Outlook` and made that the default, which no script can delete; the corpus store landed in
-`Documents\Outlook Files`; and the POP3 account came up without a store until the next start. If Outlook has
-already run on a guest, restart after the import, start Outlook once more, and run `New-TierProfile.ps1 -Verify`
-again: it fails, by name, until the account has its store.
+With the corpus profile first, `/PIM` on a machine without a profile also makes an empty profile called `Outlook` and makes
+that the default, and no script can delete it; the corpus store lands in `Documents\Outlook Files`; and the POP3 account
+comes up without a store until the next start. If Outlook has already run on a guest, restart after the import, start Outlook
+once more, and run `New-TierProfile.ps1 -Verify` again: it fails, by name, until the account has its store.
 
 ### Building a machine under a new name
 
@@ -397,220 +384,142 @@ says, commit, and run the runner from there with `-VMName <new name>`.
         -ProcessorCount 6 -MemoryStartupBytes 12GB -Execute -Start
     pwsh -File Testbed/host/New-TestbedVm.ps1  -Name OutlookAI-Indexed -CompleteInstall -Execute
 
-The first builds a small ISO carrying `autounattend.xml` and the first-logon script. The second
-creates a Generation 2 VM with Secure Boot and a vTPM, attaches the Windows ISO and the answer
-volume as two DVD drives, and boots it. The third waits for the first logon to finish - about
-seven minutes on the 2026-09-15 build - then ejects both discs, takes `CP-01-WIN-CLEAN` with no
-disc in it, and deletes the answer ISO (step 3a; the password paragraph below says why in that
-order). Without `-Execute` it reads and reports and changes nothing. Nothing else is typed. **From a
-worktree, give the first and the third `-RepoRoot <the main checkout>`**: the credential both need
-lives only there. The answer ISO then lands in that checkout's `.work\testbed-answer\`, and the
-Windows ISO is in its `.work\media\`, so give the second both paths in full. Do it twice, with the two names,
-and both guests come up identically - which is the point: a difference between the indexed and
-unindexed guests should come from the store layout, never from someone having answered an
-installer differently on a Tuesday.
+The first builds a small disc image with `autounattend.xml` and the first-logon script. The second creates a Generation 2
+VM with Secure Boot and a virtual TPM, attaches the Windows image and the answer disc as two DVD drives, and boots it. The
+third waits for the first logon to finish, seven to ten minutes, ejects both discs, takes `CP-01-WIN-CLEAN` with no disc in
+it, and deletes the answer disc. Without `-Execute` the second and the third only say what they would do.
 
-**What the answer file sets, and why those values.** The guests must match the maintainer's own
-machine, because that configuration is where most of the userbase sits and is therefore what the
-live tier should be testing against. The measured host survey is in `MEDIA.md`; the short version:
+**From a worktree, give the first and the third `-RepoRoot <the main checkout>`**: the credential both need is only there. The
+answer disc then lands in that checkout's `.work\testbed-answer\`, and the Windows image is in its `.work\media\`, so give the
+second both paths in full.
+
+**What the answer file sets.** The guests match a PC in daily use with Outlook, because that is the machine the live
+tests stand for; `MEDIA.md` has the survey of it, "The host configuration the guests match". Both guests get the same, so
+that they differ by their mailboxes and the search index alone.
 
 | Setting | Value | Set by |
 | --- | --- | --- |
 | Edition | Windows 11 Pro, from the multi-edition ISO, no product key | answer file, `/IMAGE/NAME` |
 | Disk | GPT: 260 MB EFI, 16 MB MSR, Windows fills the rest, disk 0 wiped | answer file |
 | Setup UI and display language | en-GB | answer file |
-| System locale (non-Unicode) | en-US | answer file, re-asserted at first logon |
-| User locale / formats | nl-NL - so `25-8-2026` and `4.000,50` | answer file, re-asserted at first logon |
-| Time zone | `W. Europe Standard Time` - the build VM is set to UTC afterwards (§1c, Q126 (a)) | answer file |
-| Keyboard | `00020409`, United States-International, on every language | answer file, forced at first logon |
+| System locale (non-Unicode) | en-US | answer file, and again at the first logon |
+| User locale / formats | nl-NL - so `25-8-2026` and `4.000,50` | answer file, and again at the first logon |
+| Time zone | `W. Europe Standard Time` - the build VM is set to UTC afterwards (section 1c) | answer file |
+| Keyboard | `00020409`, United States-International, on every language | answer file, forced at the first logon |
 | Preferred languages | **en-NL then nl-NL** | first-logon script only - see below |
 | Home location | Netherlands, GeoId 176 | first-logon script |
-| Account | one local administrator, from the gitignored credential | answer file |
+| Account | one local administrator, from the gitignored credential; its password never expires | answer file; the password's term in the first-logon script |
 | Autologon | on, 999 logons | answer file |
 | Sleep, hibernate, fast startup, screen saver | all off | first-logon script |
-| Windows' weekly defragmentation | off: the machine's file on the host grows by every block it moves, 10 GB in two and a half minutes on 2026-12-31 | first-logon script |
+| Windows' weekly defragmentation | off: the machine's file on the host grows by every block it moves, 10 GB in two and a half minutes | first-logon script |
 
-**The one thing an answer file cannot say.** `en-NL` (English, Netherlands) is a *transient*
-language: Windows allocates its LCID out of the `0x2000` block at runtime, so there is no
-constant to write down and no way to name it in XML. `guest/Complete-FirstLogon.ps1` therefore
-sets the final language list with `Set-WinUserLanguageList` after the account exists, and rewrites
-each entry's keyboard to `00020409` while keeping whatever LCID Windows assigned. It logs
-everything it did, and then reads every setting back, to `C:\Windows\Setup\first-logon.log` on the
-guest. **Read that file before trusting a guest** - diff it against the table in `MEDIA.md`.
-**Since 2026-09-24 it refuses to run anywhere but a guest** - logged on as `vmadmin` AND named
-`OAI-*`, the answer file's own account and naming convention - and it checks before it opens that
-log, so **a guest with no `first-logon.log` at all is one where it refused**, or - less likely - died
-before its first line (if the script is on no drive, the answer file's command writes a log saying
-so instead). Run it by hand there to read which.
-A guest built outside the convention - `New-AnswerFile.ps1 -ComputerName` without the `OAI-`
-prefix, or a VM name not starting `OutlookAI-` - refuses at first logon by design.
+**The one thing an answer file cannot say.** `en-NL` (English, Netherlands) is a *transient* language: Windows gives it a
+number out of the `0x2000` block while it runs, so there is none to write down and no way to name it in XML.
+`guest/Complete-FirstLogon.ps1` therefore sets the language list with `Set-WinUserLanguageList` once the account exists, and
+gives each entry the keyboard `00020409` under the number Windows chose.
 
-**No Windows 11 requirement is bypassed.** There is deliberately no `LabConfig`,
-`BypassTPMCheck`, `BypassSecureBootCheck` or `BypassRAMCheck` anywhere. A Generation 2 Hyper-V VM
-with a vTPM and Secure Boot on satisfies Windows 11 natively, and a guest built by switching those
-checks off is not the machine the userbase runs.
+**Read `C:\Windows\Setup\first-logon.log` on the guest before trusting it.** The script logs what it set and reads every
+setting back; compare it with the table in `MEDIA.md`. It runs only where the account is `vmadmin` and the computer name
+begins with `OAI-`, and looks at that before it opens its log: **a guest without that log is one where it refused**. Run it
+there by hand to read why. `New-AnswerFile.ps1` makes the computer name from the VM's, `OAI-INDEXED` from
+`OutlookAI-Indexed`, and refuses one without `OAI-` in front; `-ComputerName` gives another, of 15 characters at most.
 
-**What the generator needs.** A gitignored `vm-credentials.json` (§4 - the same file everything
-else uses, loaded through the same `host/Get-GuestCredential.ps1`), and something to build an ISO
-with. **The credential's `vmName` is now empty, and that is a setting rather than an omission** -
-see §4a. The loader refuses a credential whose `vmName` names a *different* VM, so a pinned file
-would refuse two of the three guests; the check only fires when the field has a value, and with
-one shared account there is no wrong machine for it to protect against. It prefers `oscdimg.exe` from the Windows ADK's Deployment Tools and falls back to the
-IMAPI2FS COM object that ships with Windows, so a machine with no ADK can still build the volume.
-If neither works it says which is missing and writes nothing; it never leaves half an ISO, because
-a broken answer volume looks exactly like an ordinary interactive Setup and tells you nothing.
+**No Windows 11 requirement is bypassed.** There is no `LabConfig`, `BypassTPMCheck`, `BypassSecureBootCheck` or
+`BypassRAMCheck` anywhere. A Generation 2 VM with a virtual TPM and Secure Boot meets the requirements, and a guest without
+those checks is not the machine people use.
 
-**Rebuilding after a change.** Edit `guest/autounattend.template.xml` or
-`guest/Complete-FirstLogon.ps1`, re-run `host/New-AnswerFile.ps1`, and create the VM again. The
-generated ISO is disposable; the template is the record. `New-AnswerFile.ps1` refuses to replace an
-ISO that is still there - on this route one survives only an unfinished build or a guest whose
-checkpoints reference it - so pass `-Replace` once nothing does, or build elsewhere with `-OutDir`.
+**What `New-AnswerFile.ps1` needs**: the credential file of section 4, and something to build a disc image with. It takes
+`oscdimg.exe` from the Windows ADK's Deployment Tools when that is there, and otherwise the IMAPI2FS COM object that comes with
+Windows. When neither works it says what is missing and writes nothing, because a broken answer disc looks exactly like an
+ordinary Windows setup that asks questions.
 
-**The credential never lands in this repository.** The committed template carries placeholder
-tokens where the password goes. The generator substitutes them and writes only into gitignored
-`.work/`; it refuses an output path under `Testbed/`, and refuses any path inside the repository
-that is not under `.work/`. `Tools/Checks/check-testbed-references.ps1` check 7 fails the build
-if the template ever stops holding placeholders, or if a filled `autounattend.xml` is ever
-tracked. **The generated ISO holds the password in clear text** - it is in scratch, keep it there,
-and let step 3a delete it: `New-TestbedVm.ps1 -CompleteInstall` removes it once Windows setup has
-consumed it, AFTER both discs are out and `CP-01-WIN-CLEAN` is taken without them. Not by hand, and
-not before: a checkpoint taken with the disc attached references the ISO, and a restore of that
-checkpoint needs the file back.
+**Rebuilding after a change.** Edit `guest/autounattend.template.xml` or `guest/Complete-FirstLogon.ps1`, run
+`host/New-AnswerFile.ps1` again and create the VM again. It refuses to replace a disc image that is still there, because one
+that survives belongs to an unfinished build, or to a guest with a checkpoint that was taken while the disc was in it; such a
+checkpoint cannot be restored without the file. Pass `-Replace` once nothing needs it, or build elsewhere with `-OutDir`.
 
-**DO NOT DELETE THE TWO ANSWER ISOs ALREADY IN `.work/testbed-answer/`** -
-`OutlookAI-Indexed-unattend.iso` and `OutlookAI-Unindexed-unattend.iso`, built 2026-09-15. Those two
-guests were built before step 3a existed: each one's `CP-01-WIN-CLEAN` was taken with its answer
-disc attached and references the file (read off both guests by the coordinator 2026-09-24; the
-change that wrote this paragraph did not touch a VM), so deleting either breaks a restore of that
-checkpoint, and of any later one taken with the disc still in. They stay, password and all, until
-the from-scratch rebuild replaces those two VMs. Until then `-CompleteInstall` is written to refuse
-on those guests without changing anything, its first check, and `New-AnswerFile.ps1` refuses to replace
-either ISO unless told `-Replace`. Once the guest an ISO belongs to has been deleted, with its checkpoints, nothing
-references the file and it can go: a successor built under the same name replaces it (`-Replace`)
-and its own step 3a deletes what replaced it, and one built under another name leaves it for you to
-delete then.
+**The password stays out of this repository.** The committed template has placeholders where it goes. The generator fills them
+in and writes only under `.work/`; it refuses any other path inside the repository.
+`Tools/Checks/check-testbed-references.ps1` check 7 fails when the template stops holding placeholders, or when a filled
+`autounattend.xml` is tracked. **The answer disc holds the password in clear text**, so let step 3a delete it: after both discs
+are out and `CP-01-WIN-CLEAN` is taken. Not by hand and not before.
 
-**One keystroke this cannot avoid, and what is done about it.** Microsoft's retail ISO boots
-through a loader that prints "Press any key to boot from CD or DVD" and gives up after a few
-seconds; that prompt is inside the ISO, so no VM setting removes it. `-Start` types at the guest's
-synthetic keyboard over WMI (`Msvm_Keyboard`) for the first few seconds - no window, no focus
-change. If that route is blocked on a host, press a key in the console once; everything after it
-is unattended either way.
+**One keystroke this cannot avoid.** Microsoft's image boots through a loader that asks "Press any key to boot from CD or DVD"
+and gives up after a few seconds, and no VM setting removes that. `-Start` types at the guest's own keyboard over WMI
+(`Msvm_Keyboard`) for the first 20 seconds, without a window. Where that does not work, press a key in the console once;
+everything after it needs nobody.
 
 ---
 
-## 1c. The third machine: `OutlookAI-Build`, where the non-live tests run
+## 1c. The build VM: `OutlookAI-Build`, where the tests without Outlook run
 
-**Not a live-tier guest.** Decided by the maintainer 2026-10-03: *"Move everything (except for the
-exchange tests because I do not have exchange in the vms) to the VMs"* (Q94), onto a small
-dedicated build-and-test VM rather than the two Outlook guests, which are often busy for hours,
-or GitHub CI alone (Q102 (b)). So the non-live suite and every script `-SelfTest` run on
-`OutlookAI-Build` (computer name `OAI-BUILD`), through `host/Invoke-TestsOnBuildVm.ps1`, and never on
-the maintainer's workstation - `AGENTS.md` has the rule and what stays on the workstation. The VM
-holds Windows, the .NET SDK and an offline NuGet feed: **no Office** (no non-live
-test needs it - decision D3 of `Docs/overnight-review-2026-10-03.md`), no
-mailbox, no mail sink, **no network**. It has no section under `testbed.json`'s `liveTestSettings`;
-its record is `testbed.json`'s `buildVm` block. How to build it from nothing is at the end of this section.
+The suite without the live tests, and every script's `-SelfTest`, run on this machine and nowhere else, through
+`host/Invoke-TestsOnBuildVm.ps1`. It holds Windows, the .NET SDK and the NuGet packages of a commit: no Office, no mailbox and
+no network. Its computer name is `OAI-BUILD`, and its record is `testbed.json`'s `buildVm`. How it is built from nothing is at
+the end of this section.
 
-**It runs in UTC** - decided by the maintainer 2026-10-03 (Q126 (a)), replacing D4's W. Europe
-Standard Time, which the workstation and the two Outlook guests keep. GitHub's UTC runner, which
-found Q95's zone bug, went with CI the same day, so this VM is now the one place the suite meets a
-zone other than the workstation's: **a failure here that W. Europe would not show is a time-zone
-bug until shown otherwise** - fix it with a T1 test that pins it in both zones, never by moving the
-VM back. The zone lives in the base checkpoint (B3 and B4 below), and the runner refuses a
-guest that reads any other zone than `testbed.json`'s `buildVm.timeZone`; its summary's `machine`
-line prints the zone every run had.
-
-**The tests that can read the machine's zone run a second time, in W. Europe Standard Time** - the
-zone pass, decided by the maintainer 2026-10-11 (Q144). In UTC the machine's zone and UTC are one
-zone, so a test that builds a local time and compares it with a UTC one proves only that they are
-equal. Such a test carries `[Trait("TimeZone", "Machine")]`. After the suite, the guest script
-switches the VM to W. Europe Standard Time, asks a new process which zone it sees, runs
-`Category!=Live&TimeZone=Machine` (ANDed with `-Filter`, like the suite) into `vm\trx\zone.trx`,
-and switches back in a `finally`, checked the same way, before the self-tests. Every run does it
-but a `-SkipSuite` one, on the base checkpoint - no second checkpoint. Its `zone pass` line in
-`summary.txt` gives its counts and the zone a new process read in it and after it, `summary.json`
-has a `zonePass` object, a test that fails only there is listed under `FAILED IN THE ZONE PASS`, and
-the exit code covers both passes. A pass that selects no test is no failure: a revision from before
-Q144 marks none, and a narrow `-Filter` may select none of the marked tests. What makes the marks
-complete is `T1/TimeZoneMarkerTests`, which fails a test that can read the machine's zone and
-carries none: it walks the compiled code of the whole solution from every non-live test, and
-`T1/MachineZoneReads.cs` says how and what it cannot see. On 2026-11-17 it found 323 of 2,676 test
-methods, in 39 classes - 145 of them only through a product conversion that reads the zone for a
-local time alone. AGENTS.md has the rule for them: rewrite a marked test to set its own zone when
-you next touch it, and drop its mark once the check no longer finds it.
-
-**Using it** - from any checkout or worktree, Windows PowerShell 5.1 or PowerShell 7:
+**Using it**, from any checkout or worktree, in Windows PowerShell 5.1 or PowerShell 7:
 
     pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1                  # this checkout's HEAD: the suite and every self-test
     pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 origin/master    # any commit, branch or tag
     pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -Filter 'FullyQualifiedName~T1.SweepSortWiringTests' -SkipSelfTests
     pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -SkipSuite -SelfTestInclude 'Testbed/host/*'
 
-It tests a COMMIT - a HEAD with uncommitted changes is tested as committed, and the run says how
-many it left out - so commit first; a work-in-progress commit is fine. The exit code is the
-verdict: 0 pass; 1 a test or self-test failed - in the suite or the zone pass - the suite or the
-zone pass hung, or the filter selected nothing;
-2 the revision does not restore or build; 3 no result came back (the VM, the lock, a time limit)
-and nothing was tested - a run whose `run.json` and TRX file came back is judged by them, whatever
-went wrong on this side; 4 refused. Everything lands in `.work\build-vm-runs\<run>\` of the
-checkout it ran from: `summary.txt`, `summary.json`, `vm\trx\suite.trx`, for the whole suite also
-`vm\trx\t3\suite-t3.trx` with its other half (2026-12-28), `vm\trx\zone.trx`,
-`vm\run.log` and every build, test and self-test log.
+It tests a COMMIT. What is not committed is left out, and the run says how many changes that were: commit first, a
+work-in-progress commit is fine. A full run takes about 16 minutes once it has a machine, and first it waits for one, so call
+it in the background.
 
-**What a run leaves on this host, on both runners** (2026-12-26; `host/RunCopies.ps1` has the rules and
-their reasons). A run that passed removes its copies of what the commit can make again - here `Source.zip`
-and, when packages were staged, the `feed\` zips - and its summary's `disk` line says how much that freed.
-A run that failed or was not tested keeps everything, and the next run of either runner, in any checkout of
-the repository (since 2026-12-28; until then only its own), clears its copies once it ended 60 minutes ago
-or more, together with what a passed run had to leave because it was in use. Each run holds `run.lock` in
-its folder open while it goes, so a run that was stopped, and wrote no summary, is told from one that still
-goes. A build tree goes only when it holds nothing but the commit and what a build made in it. The logs,
-results, summaries, screenshots and crash dumps are never cleared. `host/Clear-RunCopies.ps1` does the same
-by hand, for every checkout or for one.
+| Exit code | What it says |
+| --- | --- |
+| 0 | everything passed |
+| 1 | a test or a self-test failed, in the suite or in the second time zone; a suite hung; or the filter selected nothing |
+| 2 | the commit does not restore or does not build |
+| 3 | nothing was tested: the VM, the lock or a time limit. A run whose results came back is judged by them, whatever went wrong on this side |
+| 4 | refused |
 
-**A full run took 4 min 05 s** on 2026-10-03 (`35c152c`: 3,005 of
-3,005 passed, 18 of 18 self-tests): 9 s to restore and resume the VM, 2 s to stage, in the VM 2 s
-expanding, 2 s restoring, 29 s building, 2 min 18 s testing and 44 s of self-tests, then 1 s
-fetching and 8 s restoring it again. Master at `0a7fc7d` the same night: 3,346 of 3,346 in
-3 min 50 s. Callers queue - one run at a time - so call it in the background or with a timeout of
-20 minutes or more; it prints who holds the VM while it waits. Since 2026-11-18 a run that waits
-asks Hyper-V nothing (`host/TestbedPool.ps1`): it holds a ticket in `%SystemDrive%\OutlookAI-Testbed\queue\`,
-first come first served, tells a free VM from its lock and lease files, and sleeps until one of those
-or a ticket changes, or 30 s pass - on 2026-11-18 eighteen runners asked `Get-VM` every 5 s, 32 WMI
-operations a second served by vmms and the WMI service (runbook section 4.10). It also waits,
-holding nothing, while the testbed's pause switch is on or the host's processors are 70 % busy or
-more with work at normal priority or above (section 5b), and every run's first look at the load takes 30 s.
-The runbook's §4.3 says how each verdict was proved. Where
-the runner keeps its own state: `%SystemDrive%\OutlookAI-Testbed\build-vm\` - `runner.lock`,
-`runner.owner.json` while a run holds it - for `OutlookAI-Build`; each clone has its own pair,
-`runner.<vm>.lock` and `runner.<vm>.owner.json` - `runs.log` (a start and an end line per run, naming
-the VM since 2026-11-17) and `janitor.log`.
+**What comes back** is in `.work\build-vm-runs\<run>\` of the checkout it ran from: `summary.txt`, `summary.json`,
+`vm\trx\suite.trx`, for the whole suite also `vm\trx\t3\suite-t3.trx`, the other half of it, which runs beside the first,
+`vm\trx\zone.trx`, `vm\run.log`, and the log of every build, test and self-test.
 
-**The build pool (2026-11-17).** Eight agents were queueing on this one VM, and the maintainer asked
-for as much parallel work as the host allows, extra VMs included. So `OutlookAI-Build` has CLONES,
-`OutlookAI-Build2` and `OutlookAI-Build3`, made by `host/New-TestbedClone.ps1`: its base checkpoint
-exported once and imported as copies with new ids, each resting on a checkpoint of the same name, with
-the same computer name (`OAI-BUILD`), account, SDK and feed - so every member gives a commit the same
-run. `host/TestbedPool.ps1` lists them; the runner takes whichever is free, one run per VM, and prints
-which in its summary (`vm`), so three agents' runs go at once. Any member starts only within the gate's
-memory budget (section 5b), so the maintainer's own work keeps its memory; `-VMName OutlookAI-Build2` pins
-one member. Budget, measured: 27.5 GB of disk a clone, and memory only
-while it runs. **When the base is replaced**, the clones are made again:
-remove each (`Remove-VM`, then its own folder, which `host/New-TestbedClone.ps1` made beside its
-source's and which holds every file of it), run `host/New-TestbedClone.ps1 -Source OutlookAI-Build -Name
-OutlookAI-Build2,OutlookAI-Build3 -Execute`, prove each with `-VMName`, and record them in `testbed.json`'s
-`vmPools` - whose check in the runner's `-SelfTest` fails while a clone names a base its source no longer
-has. Runbook section 4.7 is the record.
+**The machine's time zone is UTC**, other than the PC's and the Outlook guests', so that the tests meet two zones. A failure
+here that W. Europe would not show is a time-zone bug until shown otherwise: fix it with a T1 test that holds it in both
+zones, and leave the VM's zone as it is. The zone is in the base checkpoint (B3 and B4 below), and the runner refuses a guest
+that reads another than `testbed.json`'s `buildVm.timeZone`.
 
-**Why every run starts from the same checkpoint.** The runner restores `CP-04-SDK11-TEST-READY-UTC`
-before every run and again after it, and saves the VM, so a run starts from a machine
-byte-identical to the last one's start, leaves nothing behind - not a NuGet cache, not an HKCU
-value, not a test host that failed to exit - and holds no RAM between runs. Its banner gives the
-alternatives and why they lost. Reverting discards the run's state the way Hyper-V's own Apply
-does; it is not a restart, and there is nothing on this VM a run must keep. Restarts, which only
-a rebuild needs, go through `host/Restart-Guest.ps1` like any guest's: run 2026-10-03 on this VM
-with no Office on it, it skipped the Outlook quit and restarted in 26 s.
+**The tests that can read the machine's zone run a second time, in W. Europe Standard Time.** In UTC the machine's zone and
+UTC are one, so a test that compares a local time with a UTC one proves nothing there. Such a test carries
+`[Trait("TimeZone", "Machine")]`. After the suite the guest script switches the VM's zone, asks a new process which zone it
+sees, runs `Category!=Live&TimeZone=Machine`, and switches back; every run does it except one with `-SkipSuite`. The `zone
+pass` line of `summary.txt` has its counts, and a test that fails only there stands under `FAILED IN THE ZONE PASS`.
+`T1/TimeZoneMarkerTests` walks the compiled code from every test and fails one that can read the machine's zone and carries
+no mark. `AGENTS.md` has the rule for writing such a test.
+
+**Every run starts from the same machine.** The runner restores `CP-04-SDK11-TEST-READY-UTC` before the run and again after
+it, and the VM rests saved. So no run finds anything of an earlier one, no NuGet cache, no registry value, no program that
+did not end, and a VM at rest takes no memory. Every run also starts a hidden helper that restores and saves the VM when the
+run itself is stopped half-way.
+
+**The build pool.** `OutlookAI-Build2` and `OutlookAI-Build3` are copies of the first machine, made by
+`host/New-TestbedClone.ps1` from that checkpoint: the same computer name, account, SDK and packages, so each gives a commit
+the same run. `host/TestbedPool.ps1` lists them, a run takes whichever is free, one run per VM, and `-VMName` holds it to one.
+A copy takes about 27.5 GB of disk, and 6 GB of memory while it runs. **After the base checkpoint is replaced the copies are
+made again**: remove each with `Remove-VM` and then its own folder, beside the source's, run `host/New-TestbedClone.ps1 -Source
+OutlookAI-Build -Name OutlookAI-Build2,OutlookAI-Build3 -Execute`, prove each with a run that names it, and record them in
+`testbed.json`'s `vmPools`. The runner's `-SelfTest` fails while that record and the list do not agree, or while a copy rests on
+a checkpoint its source no longer has.
+
+**Waiting.** Runs wait in a line of ticket files, `%SystemDrive%\OutlookAI-Testbed\queue\`, first come first served, and ask
+Hyper-V nothing while they wait: a free VM shows in its lock and its lease. A run also waits, and holds nothing, while the gate
+of section 5b is shut. The runner keeps its own state in `%SystemDrive%\OutlookAI-Testbed\build-vm\`: the lock and its owner,
+`runner.lock` and `runner.owner.json` for `OutlookAI-Build` and `runner.<vm>.lock` and `runner.<vm>.owner.json` for a copy;
+`runs.log`, with a start and an end line per run; and `janitor.log`.
+
+**What a run leaves on this PC, with either runner** (`host/RunCopies.ps1` has the rules). A run that passed removes its
+copies of what the commit can make again, and the `disk` line of its summary says how much that freed. A run that failed or
+was not tested keeps everything. The next run of either runner, in any checkout of the repository, clears the copies of every
+run that ended 60 minutes ago or more; a run that still goes is known by `run.lock`, which it holds open. A build tree goes
+only when it holds nothing but the commit and what a build made in it. Logs, results, summaries, screenshots and crash dumps are never
+cleared. `host/Clear-RunCopies.ps1` does the same by hand.
 
 ### The build VM from nothing
 
@@ -622,7 +531,7 @@ computer name stays `OAI-BUILD` whatever the VM is called: the scripts on the ma
 
 ```powershell
 $vm = 'OutlookAI-Build'
-$machines = 'E:\Hyper-V\OutlookAI'          # the folder that holds one folder per test machine
+$machines = '<the folder that holds one folder per test machine>'
 . Testbed/host/TestbedPool.ps1
 . Testbed/host/TestbedMedia.ps1
 function Invoke-OnGuest([string] $Text) {
@@ -650,7 +559,7 @@ Testbed/host/New-TestbedVm.ps1 -Name $vm -CompleteInstall -Execute
 ```
 
 **B3. The SDK, the packages and UTC.** The payload is this commit's source and every NuGet package it needs. The install
-builds that source without a network and runs one class of tests, and ends in `TEST-READY`.
+builds that source without a network and runs one class of tests, and ends in `TEST-READY`. About nine minutes.
 
 ```powershell
 Testbed/host/Publish-LiveTierPayload.ps1
@@ -676,7 +585,8 @@ Save-VM -Name $vm
 Testbed/host/Set-TestbedLease.ps1 -VMName $vm -Release -Reason 'building the build VM'
 ```
 
-**B5. The proof**: a commit whose result is known, the whole suite and every self-test.
+**B5. The proof**: a commit whose result is known, the whole suite and every self-test. The machine takes 44 GB on the disk
+after it.
 
 ```powershell
 pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -VMName $vm
@@ -684,21 +594,16 @@ pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -VMName $vm
 
 **The clones** come last: `host/New-TestbedClone.ps1 -Source OutlookAI-Build -Name OutlookAI-Build2,OutlookAI-Build3 -Execute`.
 
-**Built so on 2026-12-31**, with these lines from a fresh clone, as `OutlookAI-FreshBuild`: Windows in 10 minutes, B3 in 9, B4
-in 2 and a half. Then all 8,632 tests, the 876 of the second time zone and all 52 self-tests passed, in 16 minutes. The
-machine takes 44 GB on the disk.
-
 **When the packages move**, nothing has to be done: a run brings what the VM's packages lack
 (`host/PackageFeedStore.ps1`), which costs it a few seconds. To spare those, do B3 and B4 again from
-`CP-04-SDK11-TEST-READY-UTC` at a newer commit, replace that checkpoint under its own name, on every member of the pool or by
-making the clones again, and record the commit in `testbed.json`'s `buildVm.baseFeedStagedFrom`. **A next .NET SDK** goes in
-the same way, with its entry in `media/media.json` changed first; the runbook's section 4.12 has how .NET 11 came in beside
-.NET 10, whose SDK the three VMs of today still hold and a new one does not need.
+`CP-04-SDK11-TEST-READY-UTC` at a newer commit, and replace that checkpoint under its own name, on every member of the pool or
+by making the clones again. **A next .NET SDK** goes in the same way, with its entry in `media/media.json` changed first; the
+runbook's section 4.12 has how one goes in beside another.
 
-**Office, later, if a test ever needs it** (none does): from its disc image (`MEDIA.md`, "Installing Office on a guest") and
+**Office, if a test ever needs it** (none does): from its disc image (`MEDIA.md`, "Installing Office on a guest") and
 `guest/Set-OfficeFirstRunSuppressed.ps1 -Execute` on top of `CP-04-SDK11-TEST-READY-UTC`, then a checkpoint
 `CP-05-OFFICE-INSTALLED`, and in one commit the runner's `$BaseCheckpointName` and `testbed.json`'s
-`buildVm.runnerBaseCheckpoint` and `checkpoints`. Not run.
+`buildVm.runnerBaseCheckpoint` and `checkpoints`. Nobody has done it.
 
 ---
 
@@ -990,24 +895,20 @@ sign-in Outlook raises. Measured 2026-10-03: `CP-04`, restored ten minutes after
 
 ## 2. Two facts that govern everything else
 
-**A guest compiles one thing, the live suite, and has no network to fetch anything with.** The suite is
-built there, offline, with the .NET SDK `guest/Install-DotnetSdk.ps1` installs, from the source and the
-packages `host/Publish-LiveTierPayload.ps1` stages. The server and the tools the other scripts drive are
-published on the host by `host/Publish-GuestPayload.ps1` and copied in, which is why the guest's working
-directory holds `McpServer.zip` and `Tools.zip`.
+**A guest compiles one thing, the live suite, and has no network to fetch anything with.** The suite is built there,
+offline, with the .NET SDK that `guest/Install-DotnetSdk.ps1` installs, from the source and the packages that
+`host/Publish-LiveTierPayload.ps1` stages. The server and the tools the other scripts drive are published on the host by
+`host/Publish-GuestPayload.ps1` and copied in, which is why the guest's working directory holds `McpServer.zip` and
+`Tools.zip`.
 
-**PowerShell Direct lands in session 0, and Outlook can never finish starting there.** Anything
-that touches COM - every corpus verb, the MCP server, the live suite - has to run in the
-interactive console session. The route is a scheduled task registered with
-`LogonType=Interactive`, which lands in session 1; `guest/Register-InteractiveTask.ps1` is that
-recipe, and it is the single piece of knowledge that was hardest to reconstruct. Autologon is
-enabled on the guest (`AutoAdminLogon=1`, user `vmadmin`), which is what keeps a console session
-alive for the task to land in - and on a guest built from `guest/autounattend.template.xml` that
-comes out of the answer file rather than from someone remembering to switch it on.
+**PowerShell Direct lands in session 0, and Outlook can never finish starting there.** Everything that touches COM - the
+corpus tool, the MCP server, the live suite - has to run in the console session. The way there is a scheduled task
+registered with `LogonType=Interactive`, which `guest/Register-InteractiveTask.ps1` makes. Autologon is on
+(`AutoAdminLogon=1`, user `vmadmin`), and that is what keeps a console session alive for the task to land in; on a guest
+built from `guest/autounattend.template.xml` the answer file sets it.
 
-A corollary worth stating because it costs an afternoon otherwise: **an elevated or
-scheduled-task process's stdout cannot reach the caller.** Output goes to a file, and the caller
-polls the file. Every script here does that.
+**What a task or an elevated process prints does not reach the caller.** So the output goes to a file, and the caller reads
+the file. Every script here does that.
 
 ---
 
@@ -1107,664 +1008,290 @@ the dates change with the anchor. The seed gives the same subjects, bodies and s
 
 ## 3b. The settings file must declare a BYSTANDER, and the corpus store is one
 
-**The live tier refuses to start without one.** `bystanderStoreDisplayNames` in
-`live-test-settings.json` names the stores the count tripwire watches and **nothing** writes to.
-If that leaves no watched store which is both non-hub and denied every write, the tier refuses at
-the top of the run and names the two keys to edit. There is no flag that turns the refusal off.
+The live tests of a guest read which store is which from its `live-test-settings.json`, which
+`host/New-LiveTestSettings.ps1` renders from the guest's `liveTestSettings` in `testbed.json`. The renderer refuses what breaks
+a rule below. Runbook section 1.3 has the stores and the reasons, 2.10 every field.
 
-That is not bureaucracy. The tripwire exempts the hub, because the hub is where the suite writes.
-A configuration with nothing else to look at still censuses every folder, still identifies
-nothing, and still prints `0 failure(s)` - a line produced by arithmetic that could not have
-reached any other answer, and which then sits in a run report looking exactly like an earned one.
+- **Without a bystander the live tests refuse to start.** `bystanderStoreDisplayNames` names the stores that the count
+  tripwire watches and nothing writes to. The hub does not count, because the tests write there: with nothing else to watch,
+  the count would say `0 failure(s)` whatever happened. No switch turns the refusal off.
+- **The corpus store is declared a bystander too.** Every watched store that is neither the hub nor declared may get a draft
+  of the identity tests, and a corpus must not. Its items carry a tag of their own, `[OutlookAI-Corpus]`, which the sweep
+  after a run does not look for (`T1/CorpusTagSeparationTests` holds the two tags apart).
+- **Declare only stores that the tier profile mounts.** A declared bystander that is not there is looked for, not found, and
+  refuses the run. So the unindexed guest's corpus is in no settings file: only the corpus profile has it.
+- **The identity store is watched and NOT declared.** With the hub, the bystander and the corpus taken out, it is the one
+  store in which the identity tests may draft. Without it they write `PROVED NOTHING:` and go on. Build the identity account
+  (section 1, step 7) then, and do not add `&Requires!=IdentityAccount` to the filter: that only removes the line.
+- **Two lists say two things.** `expectedStoreDisplayNames` is every store that is watched. `indexedStoreDisplayNames` is
+  the stores the index tests measure, in this order: the hub, the bystander, the corpus. On the unindexed guest it is empty,
+  and every index test refuses there.
+- **Every store but the corpus is named as an address under `.invalid`.** The product finds a small store in the index only
+  through mail addressed to it, and only for a name that looks like an address.
 
-**The corpus store is declared a bystander too, and this one is load-bearing.** No live test
-writes to a corpus: the freshness check reads the manifest and never the store, and re-anchoring
-is an operator action run from the accountless profile. But a guest names its corpus store in
-`expectedStoreDisplayNames` - that is the list `outlook_health` and `list_accounts` read - and every
-non-hub entry of that list is inside the identity-draft grant unless something says otherwise. Left
-undeclared, two different code paths write into the measurement corpus:
-
-* **the identity tests** create one draft per granted store - so they would draft into the corpus
-  the moment this machine gains the dummy mail account it is getting;
-* **the post-run artifact sweep** counts subjects carrying `[OutlookAI-McpTest]` and deletes what
-  it finds - and the corpus generator *used to* put that exact tag at the front of every corpus
-  subject, so the sweep would have found the whole corpus and tried to remove it.
-
-Declaring the store turns both into a refusal at the write guard instead.
-
-**Since 2026-08-25 the sweep half is closed at source as well: corpus items carry their own tag,
-`[OutlookAI-Corpus]`.** The bystander declaration was a configuration fix for something that
-should never have been possible by construction, and it left the sweep *failing* on the corpus
-store rather than skipping it - a store deliberately full of tagged items can never satisfy "zero
-tagged artifacts", and a run whose normal outcome is a refusal gets muted. A corpus subject now
-contains the text `OutlookAI-McpTest` nowhere at all, so it cannot match the sweep's DASL
-prefilter or its `Contains`, whatever any settings file says. `T1/CorpusTagSeparationTests` fails
-the build if the two tags are ever made equal again, or if either starts containing the other's
-bracket-free fragment.
-
-**Keep declaring the corpus store a bystander anyway.** It is what stops the identity tests
-drafting into the corpus, which is a separate path that nothing else closes.
-
-**Declare only corpus stores this Outlook profile actually mounts.** A declared bystander is
-watched whether or not any other list names it, so a name the profile does not have gets
-censused, is not found, and refuses the tier. `Corpus B` lives on the *other* guest, in its corpus
-profile only (`Docs/live-tier-on-the-vm.md` §1.1), so it belongs in neither guest's settings file.
-
-**One consequence to know about before the first run.** With the hub, the corpus store and the
-plain bystander all accounted for, the **three-store floor** leaves the identity tests no store
-they may draft in, so they iterate an empty list. **They no longer pass silently when that
-happens** - as of 2026-09-15 they announce `PROVED NOTHING:` with the reason and refuse outright
-on a `Production` profile, and they carry `Requires=IdentityAccount` as well as
-`Requires=MailAccount`.
-
-**The fix is a build step, not a caveat to live with:** `Docs/live-tier-on-the-vm.md` §2.8b adds
-a second mail account, declared in `expectedStoreDisplayNames` and named nowhere in
-`bystanderStoreDisplayNames`. Build it and the tests prove something instead of announcing that
-they cannot. **Do not "fix" an announcing machine by adding `&Requires!=IdentityAccount` to the
-filter** - that deselects the tests and deletes the only record that the identity path is
-unverified, which is the vacuous green both mechanisms exist to prevent.
-
-**What the tier refuses, and what it does not - corrected 2026-09-24 (Q77).** An earlier version of
-this section and of the runbook said a store named in only one of `expectedStoreDisplayNames` and
-`bystanderStoreDisplayNames` refuses the tier. The code does not do that, and the maintainer chose to
-correct the documents rather than the loader. A store declared in `bystanderStoreDisplayNames` alone
-is still censused - the census adds every declared bystander back in, on purpose
-(`T1/TripwireBystanderStoreTests.TheCensusWatchesEveryDeclaredBystanderEvenOneNoOtherListNames`) - and
-a store named in `expectedStoreDisplayNames` alone is inside the identity-draft grant, which is
-exactly the identity account's shape. The tier refuses only when no watched store is left that is
-both non-hub and denied every write. `host/New-LiveTestSettings.ps1` still holds a guest to naming
-every declared bystander in `expectedStoreDisplayNames` as well, because that list is what
-`outlook_health`'s reachability check and `list_accounts` read.
-
-**Two lists since 2026-09-24 (Q70): WATCHED and INDEXED.** `expectedStoreDisplayNames` used to be
-both the stores the census watches and the stores every index test demands an index scope of, and
-the identity store - watched, written to, holding almost nothing - could not be described
-truthfully by one list. So `indexedStoreDisplayNames` now says which stores the index tier
-measures, in order: **the hub first, the bystander second, the corpus last**, because several index
-tests read entry 0 and the exclude-subfolders measurement reads the first non-hub entry. Absent, it
-means the watched list, which is what every older settings file meant. On the unindexed guest it is
-empty, and every index test there refuses rather than iterate nothing. The renderer holds the order,
-and requires every indexed store except the corpus to be named as an `.invalid` address: the product
-finds a small store in the index only through mail addressed to it, and only for a name shaped like
-an address. `Docs/live-tier-on-the-vm.md` §1.3 and §2.10 have the whole of it.
-
-**The bystander, the hub and the identity store are POPULATED BY THE GENERATOR** -
-`corpus-build --population bystander|hub|identity`, 300, 56 and 8 tagged items, deterministic from a
-seed recorded in `testbed.json` under `corpusIdConvention.populations`. The bystander is named as an
-address too (`bystander@vm.invalid` in the example). The old objection - that the generator tags
-everything and a bystander must be untouched - does not hold: the tag is `[OutlookAI-Corpus]`, which
-no artifact sweep can select, and no test writes to the store either way. `Docs/live-tier-on-the-vm.md`
-§3b is the procedure, and says what only a guest can answer.
+The hub, the bystander and the identity store are filled by the generator, `corpus-build --population`, in step 8a of
+section 1; their ids and seeds are in `testbed.json`, `corpusIdConvention.populations`, and what each holds is in runbook
+section 3b.
 
 ---
 
 ## 4. Credentials
 
-**Never in this repository. It is public, and a guest password has already been published from
-it once** - it survives in git history and had to be rotated.
+**Never in this repository: it is public, and what was in it once stays in its history.**
 
 | What | Where it lives | How to create it |
 | --- | --- | --- |
-| Guest account password (PowerShell Direct, autologon) | `McpServer/OutlookAI.McpServer.Tests/live-fixtures/vm-credentials.json`, gitignored | **By hand, once, before the first `host/New-AnswerFile.ps1`**, in the main checkout: `{ "vmName": "", "username": "vmadmin", "password": "<a password you make up>" }`. The answer file makes the account with it, so there is nothing to set on a guest. `vmName` stays empty, because one account serves every machine (section 4a), and the name is `vmadmin`, because every guest script that writes refuses another. `host/Get-GuestCredential.ps1` is the only reader and its banner has the fields that are notes. The password never expires: `guest/Complete-FirstLogon.ps1` sets that at the first logon, and `host/New-AnswerFile.ps1` refuses a volume whose first-logon script does not (runbook section 4.5a says what an expiry did) |
-| Live-test machine coordinates (store names, manifest path, sink ports) | `McpServer/OutlookAI.McpServer.Tests/live-fixtures/live-test-settings.json`, gitignored | **On a test guest:** rendered by `host/New-LiveTestSettings.ps1` from `Testbed/live-test-settings.template.json` and the guest's `liveTestSettings` section of `testbed.json` - committable only because a guest's stores are synthetic. **Anywhere else, the maintainer's machine above all:** copy `Testbed/live-test-settings.example.json` and fill it in by hand. The renderer never writes into any `live-fixtures` directory on the host. |
-| Dummy mail account password | wherever the sink is configured; the sink accepts anything | Anything. It is a loopback sink with no authentication. |
+| Guest account password (PowerShell Direct, autologon) | `McpServer/OutlookAI.McpServer.Tests/live-fixtures/vm-credentials.json`, gitignored | **By hand, once, before the first `host/New-AnswerFile.ps1`**, in the main checkout: `{ "vmName": "", "username": "vmadmin", "password": "<a password you make up>" }`. The answer file makes the account with it, so there is nothing to set on a guest. `vmName` stays empty, because one account serves every machine (section 4a), and the name is `vmadmin`, because every guest script that writes refuses another. `host/Get-GuestCredential.ps1` is the only reader and its banner has the fields that are notes. The password never expires: `guest/Complete-FirstLogon.ps1` sets that at the first logon, and `host/New-AnswerFile.ps1` refuses a volume whose first-logon script does not (runbook section 4.5a) |
+| Live-test machine coordinates (store names, manifest path, sink ports) | `McpServer/OutlookAI.McpServer.Tests/live-fixtures/live-test-settings.json`, gitignored | **On a test guest:** rendered by `host/New-LiveTestSettings.ps1` from `Testbed/live-test-settings.template.json` and the guest's `liveTestSettings` section of `testbed.json`, which can be public because a guest's stores are made up. **Anywhere else:** copy `Testbed/live-test-settings.example.json` and fill it in by hand. The renderer never writes into a `live-fixtures` directory on the host |
+| The made-up mail accounts' password | sealed in the guest's profile by `New-TierProfile.ps1 -StoreSinkPassword` | Anything: the mail server on the guest asks for none |
 | The Exchange VM's two Microsoft 365 sign-ins: address, password and authenticator secret of each | `McpServer/OutlookAI.McpServer.Tests/live-fixtures/exchange-credentials.json` (the real mailbox) and `exchange-credentials-ai-test.json` beside it (the test account), gitignored, the secrets readable by one Windows user on one PC | By the maintainer, with the lines in section 1d. Read only by `host/Get-ExchangeCredential.ps1`, in memory, at the moment of a sign-in; never printed, logged or written anywhere else |
 
-`McpServer/**/live-fixtures/` is gitignored, and
-`Tools/Checks/check-testbed-references.ps1` asserts that the rule still covers every path
-declared absent because it is machine-local - the credential file, the settings file and the
-corpus manifest among them. An ignore rule that is deleted is silent until the day something
-lands.
+`McpServer/**/live-fixtures/` is gitignored, and `Tools/Checks/check-testbed-references.ps1` fails when that rule stops
+covering a path that is declared absent because it is machine-local: the credential file, the settings file and the corpus
+manifest among them.
 
-**If you rotate the guest password after the dummy mail account exists, do not use an admin
-reset.** An admin reset destroys that account's DPAPI master key, which takes Outlook's saved
-account password with it. That was free in August 2026 only because the profile had no mail
-accounts yet.
+**Do not reset the guest password as an administrator once the mail accounts exist.** That destroys the account's DPAPI
+master key, and with it the passwords Outlook has stored. Change it as the user, or run
+`New-TierProfile.ps1 -StoreSinkPassword -Execute` again afterwards.
 
 ---
 
 ## 4a. Nothing guesses which guest you mean
 
-**FOUR MACHINES COEXIST**: the two Outlook guests, `OutlookAI-Indexed` and `OutlookAI-Unindexed`,
-the build VM, `OutlookAI-Build` (§1c), and the Exchange VM, `OutlookAI-Exchange` (§1d, 2026-10-03).
-**A default that silently picks one of four is the
-exact shape of mistake this testbed keeps making**, so as of 2026-09-15 there are no VM-name
-defaults left in `host/`. The rule dates from the changeover, when the third machine was
-`OutlookAI-TestVM` - the original guest, the one every published measurement was taken on - kept
-until its replacements were proved (`MEDIA.md`, "never destroy a working testbed before its
-replacement runs"). They were, and it was **retired and deleted on 2026-10-03** (Q105 (a)); the
-build VM had joined the set earlier the same day.
+Several machines stand side by side, and a script that picked one by itself would sooner or later act on the wrong one. So:
 
-**Two changes, decided together.**
-
-1. **The credential's `vmName` is empty.** `host/Get-GuestCredential.ps1` refuses a credential
-   pinned to a different VM, and that refusal fires *before anything else runs* - it stopped
-   `New-AnswerFile.ps1 -VMName OutlookAI-Indexed` at step one while the file still said
-   `OutlookAI-TestVM`. The loader only enforces the match when the field has a value, so an
-   empty string means "usable for any guest", which is what one shared account across three
-   machines actually needs. Pinning stays available for anyone who genuinely has one credential
-   per machine.
-2. **`-VMName` / `-Name` is `[Parameter(Mandatory)]`** in `Copy-FromGuest.ps1`,
-   `Copy-ToGuest.ps1`, `Get-GuestCredential.ps1`, `New-AnswerFile.ps1`, `New-TestbedVm.ps1` and
-   `Set-TestbedLease.ps1`. Omit it and the script asks, or fails; it never assumes.
-   `Publish-GuestPayload.ps1` takes no VM name at all and correctly does not need one - it only
-   builds on the host, and one payload serves both Outlook guests. The naming happens at the
-   copy-in.
-
-**One deliberate exception: `host/Invoke-TestbedIdleSave.ps1` keeps its default of all the
-testbed's names** - both Outlook guests' and, since 2026-10-03, `OutlookAI-Build`'s (§1c). Its
-`-VMName` is an **allowlist, not a target** - it bounds the set the saver may touch
-at all rather than picking one to act on, and naming every known guest *is* the intent. Its
-failure direction is the safe one too: a wrong or stale entry makes it do less (a VM is not
-saved, the host keeps its RAM, and `Get-VM` shows it), where a wrong default elsewhere acts on a
-machine nobody was looking at. Making it mandatory would also break the scheduled task outright -
-`host/Register-IdleSaveTask.ps1` invokes it with `-NonInteractive` and no arguments, so a
-mandatory parameter cannot prompt; it would throw every fifteen minutes for ever and the only
-symptom would be a host that never reclaims its RAM. **Keep that list in step with the VMs that
-exist:** add a new one the day it is built, because a testbed VM missing from the list is simply
-never saved, and drop one the day it is deleted - `OutlookAI-TestVM` left it on 2026-10-03, the
-day it was deleted.
-
-**A POOL IS ONE MACHINE, COPIED (2026-11-17).** `host/TestbedPool.ps1` lists each source VM with its
-clones - `OutlookAI-Build` with `OutlookAI-Build2` and `OutlookAI-Build3`, `OutlookAI-Indexed` with
-`OutlookAI-Indexed3`, `OutlookAI-Unindexed` with `OutlookAI-Unindexed3` - each clone a copy of its source at the checkpoint its runner restores (`host/New-TestbedClone.ps1`). Taking whichever member of a pool is
-free is therefore no guess between machines: they are the same machine. What stays forbidden is a
-default that picks between KINDS - a build VM, an indexed guest, an unindexed guest, the Exchange VM -
-and so `host/Invoke-LiveTierOnGuest.ps1` takes `-VMName` or `-Kind`, never neither, and the build runner
-takes only its own pool. `OutlookAI-Exchange` is in no pool and is never cloned.
-
-**`host/Invoke-TestsOnBuildVm.ps1` needs no VM name** (2026-10-03, §1c): it restores the build VMs'
-checkpoints and no other's, which on another VM would destroy the state the live tier is built on. It takes
-whichever build VM is free, or the one `-VMName` names, looks it up in one function that refuses any name
-outside that pool, hands every Hyper-V call that VM object, and proves the computer name inside reads
-`OAI-BUILD` before it copies anything in. Its
-`-SelfTest` fails if a Hyper-V call in the file names anything else, or if a command that stops,
-removes or checkpoints a VM appears in it at all.
+- **`-VMName`, or `-Name`, is mandatory** in every script under `host/` that acts on one machine. Leave it out and the script
+  asks or fails. The two publishing scripts for the guests, `Publish-GuestPayload.ps1` and `Publish-LiveTierPayload.ps1`, take
+  none: they only build here, and the copy-in names the machine.
+- **The credential's `vmName` is empty**, which means "for any guest". `host/Get-GuestCredential.ps1` refuses a credential whose
+  `vmName` names another machine, and with one account for all of them there is no wrong machine to protect.
+- **A pool is one machine, copied.** `host/TestbedPool.ps1` lists each source with its copies: `OutlookAI-Build` with
+  `OutlookAI-Build2` and `OutlookAI-Build3`, `OutlookAI-Indexed` with `OutlookAI-Indexed3`, `OutlookAI-Unindexed` with
+  `OutlookAI-Unindexed3`. To take whichever of a pool is free is no guess. So `host/Invoke-TestsOnBuildVm.ps1` needs no name:
+  it takes a build VM, refuses any name outside that pool, and looks at the computer name inside before it copies anything in.
+  `host/Invoke-LiveTierOnGuest.ps1` takes `-VMName` or `-Kind`, and refuses neither given. `OutlookAI-Exchange` is in no pool
+  and is never copied.
+- **One script has a default: `host/Invoke-TestbedIdleSave.ps1`**, every machine of every pool and the Exchange VM. Its
+  `-VMName` bounds what it may save and picks nothing, and the scheduled task calls it with no arguments. A machine missing
+  from that list is never saved, so a new one goes into its pool in `host/TestbedPool.ps1` the day it is built.
 
 ---
 
 ## 4b. Profiles, PSTs and accounts WITHOUT the GUI
 
-**Where this came from.** Everything after the Windows install was "by hand", and §2.5 of
-`Docs/live-tier-on-the-vm.md` said outright that profile creation is "not recorded" with the Mail
-control panel as the assumed route. That route had been driven once, through a vision model, and
-it was slow and expensive enough to be worth not repeating.
+Everything of Outlook on a guest is made by script:
 
-**THE FIRST VERSION OF THESE SCRIPTS WAS BUILT ON A CALL THAT DOES NOT WORK HERE, and finding
-that out cost one guest run.** All three profile scripts went through Extended MAPI's
-`IProfAdmin`. The first time any of that code executed anywhere - 2026-09-16, on `OAI-UNINDEXED`,
-Office LTSC 2024 16.0.17932.20884 - it threw `E_NOINTERFACE` on `IID_IProfAdmin`, with
-`MAPIInitialize` and `MAPIAdminProfiles` both succeeding and only the QueryInterface failing. The
-cause has **not** been established. All three have since been moved onto routes that do work; the
-shared MAPI interop they stood on is deleted, and there is **no MAPI call left anywhere in this
-repository**.
-**Corrected 2026-09-27: the cause was established on 2026-09-24, and it was ours, not Office's.** The interop
-declared `IID_IProfAdmin` as `{00020379-...}`; Microsoft's `MAPIGuid.h` has `{0002031C-...}`, and a
-`QueryInterface` for that returns `S_OK` on the very pointer that failed, on this build
-(`guest/OutlookMapiInterop.ps1`, REOPEN section; `IMsgServiceAdmin`'s IIDs were wrong too). So the
-call does work here. Nothing was rebuilt on it, by decision: the replacement routes are measured and
-simpler, and they stay. Every "measured broken" below means the declaration, not Office.
-
-**The lesson, because it is the expensive half:** those scripts carried "verified by PARSING"
-banners and they parsed perfectly. A script verified by parsing is a script whose syntax is
-verified. What replaced that is a `-SelfTest` switch on each one - pure decision functions driven
-against synthetic inputs, reading no registry and making no COM call, so they run on any machine.
-Since 2026-10-03 they run on one: the build VM, through `host/Invoke-TestsOnBuildVm.ps1`, which
-finds and runs every one of them (§1c) - not on the maintainer's workstation (`AGENTS.md`, Q94),
-where they used to be run by hand. That still does not prove a guest run: each self-test ends
-by printing the list of things only a guest can settle, and those lists are the honest statement
-of what is unproven.
-
-> **IF YOU EXTEND THOSE SELF-TESTS, DO NOT ASSERT WITH `-like`. USE `String.Contains`.**
-> PowerShell's `-like` treats `[...]` as a **character class**, not as literal brackets - so
-> `$prf -like '*[Account1]*'` asks "does this text contain any one of `A c o u n t 1`", which is
-> true of very nearly any text. **Every section header in a `.prf` is bracketed**, so this hits the
-> most interesting assertions and hits them silently: the test passes, and it passes for the wrong
-> reason. Four assertions in `New-OutlookProfile.ps1` were written with `-like` and did exactly
-> that before they were caught.
->
-> It is the same wildcard trap as `AGENTS.md` mailbox-safety rule 2, which exists because
-> `-like "*[tag]*"` once matched nearly every subject in a real mailbox and destroyed real mail.
-> Here it costs a false green rather than data - but it is the same operator, the same
-> misunderstanding, and worth recognising on sight. `Contains` is ordinal and case-sensitive, which
-> is what an exact-name assertion wants anyway.
-
-**Five things, all scripted, and all run on a guest** - the last time on 2026-12-30, on one built from
-nothing. What was reasoned and not run is marked.
-
-| What | How | Where |
+| What | How | Script |
 | --- | --- | --- |
-| Profile with **no mail accounts** - the corpus profile, which `corpus-build` requires | **`outlook.exe /PIM <name>`, then `guest/Add-OutlookPstStore.ps1` per named store** - the unattended route, [MEASURED] end to end on 2026-09-24 from `CP-02` (`accounts=0`, no dialog, every store under its exact name) and how both guests' corpus profiles were made. `/PIM` names its own store `Outlook Data File` and does **not** change the default profile; run it after the tier profile exists, or on a machine with no profile it also makes - and defaults to - an empty profile called `Outlook` (§1). The **`.prf` import** (`guest/New-OutlookProfile.ps1 -Execute`) is NOT the unattended route: [MEASURED] 2026-09-24 it imports within 5 s and makes the profile and its PSTs, and the account-less profile it makes then stops on "Email Account Setup" at every start, so `-Execute` refuses without `-AcceptAccountWizard`. ~~`IProfAdmin::CreateProfile`~~ failed here - on the interop's wrong IID, not on Office (corrected 2026-09-27, above) | `guest/Add-OutlookPstStore.ps1` |
-| **PST with an exact display name**, `@` included | Two routes, both off MAPI. **At profile creation:** the same `.prf`'s `[ServiceN] Name=`, which maps to `PT_UNICODE,0x3001` - `PR_DISPLAY_NAME_W`. [MEASURED]: `Store.DisplayName` read back over COM as exactly `tier@vm.invalid`. **Into a profile that already exists:** `NameSpace.AddStoreEx` [MS-DOC] then a **root-folder rename** [MEASURED, `guest/Rename-OutlookStore.ps1`]. [INFERRED] only for more than one PST in one `.prf` - `UniqueService=No` is the documented key that permits it, and it has not been run with two. ~~`IMsgServiceAdmin::ConfigureMsgService`~~ is behind the broken gateway | `guest/Add-OutlookPstStore.ps1` |
-| **Default-profile switch**, no prompt | **`HKCU\...\Outlook\DefaultProfile` (REG_SZ) + `PickLogonProfile`** - NOT `IProfAdmin::SetDefaultProfile`, which failed here (2026-09-16: `E_NOINTERFACE` on `IID_IProfAdmin`, Office LTSC 2024 16.0.17932.20884) - on the interop's wrong IID, not on Office (corrected 2026-09-27, above). The registry value is measured WORKING on the same guest the same day | `guest/Set-DefaultOutlookProfile.ps1` |
+| Profile with **no mail account**, which the corpus tool requires | `outlook.exe /PIM <name>`, and then each store by name. `/PIM` names its own store `Outlook Data File` and leaves the default profile as it is. On a machine with no profile at all it also makes an empty one called `Outlook`, and makes that the default, so the tier profile comes first (section 1) | `guest/Add-OutlookPstStore.ps1` |
+| **PST with an exact display name**, `@` included | `NameSpace.AddStoreEx`, which cannot name a store, and then a new name for the store's top folder, which `Store.DisplayName` follows | `guest/Add-OutlookPstStore.ps1`, `guest/Rename-OutlookStore.ps1` |
+| **Default-profile switch**, with no prompt | `DefaultProfile` and `PickLogonProfile` under `HKCU\...\Outlook` | `guest/Set-DefaultOutlookProfile.ps1` |
+| **A POP3 mail account, and its store** | A `.prf` that names no PST, with `ForcePSTPath` set: at the start that imports it, Outlook makes the store itself and binds the account to it (step 4c). It does that once per profile, so the second account's store is made apart and its account bound to it afterwards (step 7) | `guest/New-TierProfile.ps1`, `guest/Add-IdentityAccount.ps1` |
 | The identity account's **signature** | the shipped `manage_signature` tool | `guest/Set-AccountSignature.ps1` |
-| **A POP3 mail account, and its delivery store** | A `.prf` that names no PST, with `ForcePSTPath` set: at the start that imports it, Outlook mints the store itself and binds the account to it (step 4c). It does that once per profile, so the second account's store is minted apart and its account bound to it afterwards (step 7) | `guest/New-TierProfile.ps1`, `guest/Add-IdentityAccount.ps1`. What else was tried: `Docs/research/pop3-account-routes.md` |
 
-**Why Extended MAPI WAS chosen, and why the argument collapsed.** `IProfAdmin` and
-`IMsgServiceAdmin` are documented and supported, and the registry layout underneath them is
-reverse engineering with no published end-to-end recipe on 16.x - so the API was the contract and
-the registry was only the storage. The stronger reason was specific to this testbed: the PST
-provider's configure call applies `PR_DISPLAY_NAME` **when the store is created**, and that was
-believed to be the only route to a store named exactly what we asked for, because
-`Store.DisplayName` is read-only in the object model and **`Namespace.AddStoreEx` adds a PST
-perfectly well but cannot name it**.
+`guest/New-OutlookProfile.ps1 -Verify` checks a profile against what its name says it holds.
 
-That last sentence is still true and **no longer matters**, which is what unblocked all of this.
-`guest/Rename-OutlookStore.ps1` measured, on this build, that `Store.DisplayName` FOLLOWS a rename
-of the store's root folder - `@` included, and without breaking an account's delivery-store
-binding. Four research passes had failed to settle that either way in any source, Microsoft's or
-the community's. So the store can be added unnamed and named afterwards, and the one capability
-that justified reaching for MAPI is reachable without it.
+**Every one of them refuses on the wrong machine**: unless the session is `vmadmin`'s, the guests' autologon account
+(section 2), nothing is written. No switch turns that off; `-ExpectedUser <name>` is the one way past it, for a guest with a
+second Windows account. The scripts that change Windows itself ask for a computer name with `OAI-` in front as well.
+`Tools/Checks/check-testbed-references.ps1` check 9 fails when a guest script that writes does not call its guard, or calls it
+after its first write.
 
-**A preflight that passed, and proved less than it looked.** Measured on a guest running
-16.0.17932.20996: `DLLPathEx` resolves to a real `msmapi32.dll` under the Click-to-Run `root\VFS`
-tree, Office is x64 and PowerShell is a 64-bit process, so Extended MAPI loads and the bitness
-matches. `DLLPath` being an unresolvable bare filename beside it is the **healthy** shape on
-Click-to-Run, not a fault. All of that is still correct - and every bit of it was true on the
-machine where `MAPIAdminProfiles` then failed. **It proved the DLL resolves. It did not prove the
-interface is reachable**, and nothing short of calling it would have.
+**In a self-test, never compare text with `-like`; use `String.Contains`.** PowerShell reads `[...]` in a pattern as a set of
+characters: `$prf -like '*[Account1]*'` asks for any one of `A c o u n t 1`, and nearly every text has one. Every section
+header of a `.prf` is in brackets, so such a test passes for the wrong reason. It is the trap of mailbox-safety rule 2
+(`AGENTS.md`), where the same operator once matched nearly every subject of a real mailbox.
 
-**`New-OutlookProfile.ps1 -Preflight` still exists and now checks the route that shipped**: the
-Office hive, the `Setup` key, the profiles already present, the current `ImportPRF` value, whether
-`FirstRun`/`First-Run` are absent, and whether Outlook is running. It reads only - no COM call and
-no MAPI call, because a preflight that could itself start Outlook, or itself hang, would be the
-fault it is checking for. Run it first; it costs nothing and needs no checkpoint.
+### 4b-i. `ImportPRF` is taken away after the import
 
-**The guard that keeps these off the wrong machine.** Every one of them refuses unless the session
-is logged on as `vmadmin`, the guests' autologon account (§2). It is not silenceable by a flag:
-the only way past it is `-ExpectedUser <name>`, which is a thing nobody does by accident. The
-second Windows account of `Docs/live-tier-on-the-vm.md` §2.4 will need exactly that.
+`ImportPRF` under `HKCU\...\Outlook\Setup` names a `.prf`, and Outlook reads it at every start. Ours carry
+`OverwriteProfile=Yes`, so an import that ran again would make the profile anew, and every store attached since would be out
+of it, its file left on the disk. On a guest with a corpus that looks as if the corpus had vanished.
 
-**Until 2026-09-24, "every one of them" was not true.** `guest/Rename-OutlookStore.ps1` - whose
-banner claimed an identity check it did not have - `guest/Set-AccountWizardClassic.ps1` and
-`guest/Set-OfficeFirstRunSuppressed.ps1` wrote with no guard at all; run on the maintainer's
-workstation, the first renames a real mailbox's store. All three now call it before anything
-else, and on the workstation each refused with every registry key it names unchanged, last-write
-time included, and no Outlook COM object requested. **`Tools/Checks/check-testbed-references.ps1`
-check 9** now fails the build when a guest script that writes does not call the guard, or calls it
-after its first write. The four writers outside that change - `guest/Build-Corpus.ps1`,
-`guest/Complete-FirstLogon.ps1` and
-`guest/Register-InteractiveTask.ps1` - were declared in the check by name and guarded later the same
-day, each refusal proven on the workstation the same way, so the check's declared list is empty and
-it enforces every writer it recognises. `Complete-FirstLogon.ps1` carries a restated guard, because
-the answer volume carries it alone. The list stays a ratchet: adding an entry is a visible edit.
+**Outlook takes the value away itself, within about five seconds of the start that reads it.** Three things hold that,
+whatever Outlook does: `New-TierProfile.ps1 -Verify` and `New-OutlookProfile.ps1 -Verify` remove a value that is still there
+and names their own `.prf`, but only once the import has run, because taking it away earlier cancels the import;
+`guest/Build-Corpus.ps1` refuses to build while one is set; and `.\New-OutlookProfile.ps1 -ClearImportPrf -Execute` removes it
+by hand.
 
-### 4b-i. `ImportPRF` could rebuild the profile at every Outlook start - Outlook clears it, and it is cleared anyway
+### 4b-ii. Which routes to a profile, a store and an account fail, and how
 
-**Read this before building a corpus on a profile made by `New-OutlookProfile.ps1`.** It is a
-data-shaped hazard on a machine whose entire purpose is a 20,000-item corpus that takes about
-thirteen minutes to rebuild.
+Measured on Office LTSC 2024 (16.0.17932).
 
-`ImportPRF` is a registry value under `HKCU\...\Outlook\Setup`. Outlook reads it **at every
-start**, and the `.prf` this project writes carries `OverwriteProfile=Yes` - which is correct for
-a rebuild, because it is what makes a repeat import converge instead of producing a
-`Backup Of <name>` profile.
+**The object model cannot make an account.** There is no `Accounts.Add`, and `Account.DeliveryStore` is read-only. MAPI cannot
+either: an internet account is no message service, so `IMsgServiceAdmin` has nothing to make. What is left is a `.prf` file.
 
-**WHETHER OUTLOOK CLEARS THE VALUE AFTER PROCESSING IT: MEASURED - IT DOES, WITHIN ~5 s.** On
-`OAI-UNINDEXED`, 2026-09-24, Office 16.0.17932: sampled every 5 s through a plain first start and
-through a `/PIM` first start (`guest/New-OutlookProfile.ps1` imports), and again through the tier
-import of the §1 rehearsal (`guest/New-TierProfile.ps1`), the value was gone at the first sample
-each time, with the new profile already listed. The tier profile built on 2026-09-15 had already
-answered it after the fact: set at 19:54:37, imported at 19:54:43, absent ever since, while
-nothing in the repository or the scratch that drove that guest removes it. This used to read
-"unknown - nothing in this repository has ever checked".
+**What a `.prf` does and does not do:**
 
-**What it would have cost if it had not**, which is why it is still guarded: every later Outlook
-start would re-import the file and REBUILD the profile from it (`OverwriteProfile=Yes`). No
-`.pst` would be deleted - nothing here deletes a data file - but a store attached or filled after
-the import would **stop being part of the profile**; on the corpus guest, a corpus that has
-apparently vanished, and a rebuild.
+- It is ASCII without a byte order mark, with CRLF. It carries no password and no binary id. Passwords are kept with DPAPI,
+  so only the same Windows user can store one.
+- A property that the file's own mapping sections (6 and 7) do not name is written nowhere, without a word. The names in
+  section 5 are those of Microsoft's sample for Office 2007 (learn.microsoft.com, "cc764475(v=office.12)").
+- Every folder that it names has to be there. Outlook makes none.
+- `ImportPRF` is ignored without a word while `FirstRun` or `First-Run` stands in `Outlook\Setup`.
+- `OverwriteProfile=Yes` makes the profile anew, so every store that the file does not name is out of the profile, its file
+  left on the disk. `OverwriteProfile=Append` adds to it.
 
-**Cleared anyway, with nothing to remember** (the maintainer's call: do not make the protection
-depend on the answer, or on a flag). `New-OutlookProfile.ps1 -Verify` and `New-TierProfile.ps1
--Verify` each remove a lingering `ImportPRF` that names their own `.prf` - only once First-Run is
-back, because removing it before Outlook has read it cancels the import - and
-`guest/Build-Corpus.ps1` refuses to build while one is set, `-SkipPreflight` or not. The old
-manual step, `.\New-OutlookProfile.ps1 -ClearImportPrf -Execute`, still exists and is no longer
-part of the build (§1 step 5).
+**Where a POP3 account gets its store from** decides whether mail can come in:
 
-### 4b-ii. Where the evidence is
+| The `.prf` | What comes of it |
+| --- | --- |
+| names its data file as a service and as `DefaultStore` | the account is there and `Account.DeliveryStore` is empty: nothing can be delivered |
+| names no data file, and `ForcePSTPath` (REG_EXPAND_SZ) says where files go | Outlook makes one store, `Outlook Data File`, at the start that first reaches the account, and delivers there |
+| adds a second account with `Append` | the account is bound to the profile's default store and gets none of its own: Outlook makes a store only for a profile that has none |
+| names two accounts with `Yes` | one store for both, and the store that was there is out of the profile |
 
-The findings behind all of this, with every claim labelled Microsoft-documented,
-community-reported, guest-measured or inferred - and a list of what could **not** be established -
-are in `Docs/research/profile-automation-research.md`. Read its §1 table first: it summarises the
-answer per capability, and it now carries the measured-broken marker on the rows that named MAPI.
+So a second account gets a store of its own by hand (`guest/Add-IdentityAccount.ps1`): a store that Outlook made as the
+default of a profile of its own, because only such a one has a real Inbox, attached with `AddStoreEx`, and then, with Outlook
+closed, two REG_BINARY values in the account's own key below
+`...\Outlook\Profiles\<profile>\9375CFF0413111d3B88A00104B2A6676`: `Delivery Store EntryID` (the store's `StoreID`) and
+`Delivery Folder EntryID` (the `EntryID` of its Inbox). Microsoft documents neither. They work. A file that `AddStoreEx`
+itself makes has no Inbox, and `GetDefaultFolder(6)` then hands back the store's hidden root: an account bound to that
+delivers where nobody looks.
+
+**Find a store by `Store.FilePath`, never by its name.** `AddStoreEx` type 2 is a Unicode file, type 3 the old ANSI one,
+which loses characters. Once the call never returned and used a processor all the while; why is not known. Never end Outlook
+then: go back to the checkpoint.
+
+**`IProfAdmin` works and nothing uses it.** Its interface id is `{0002031C-0000-0000-C000-000000000046}`; with a wrong one
+`QueryInterface` answers `E_NOINTERFACE`, which looks like an Office that lacks it. No script deletes a profile.
+
+**A profile without an account that came from a `.prf` stops at "Email Account Setup" at every start.** One made with
+`outlook.exe /PIM <name>` opens.
+
+**`New-Item -Force` on a registry key that is there deletes every value in it.** Look whether it is there first.
+
+**Not tried:** driving Outlook's account wizard through UI Automation.
 
 ---
 
 ## 4c. Every live run opts in - for that run, on its own machine
 
-**No `Category=Live` test starts unless the run sets `OUTLOOKAI_LIVE_OPT_IN` to the computer name
-of the machine it runs on.** Decided 2026-09-24, after a targeted `dotnet test` whose name filter
-lacked `Category!=Live` selected three live tests: they failed only because that worktree had no
-settings file, and the same command in the main checkout would have run them - writes included -
-against the maintainer's real mailbox. A settings file is permanent, so it cannot be what says a
-run is MEANT to reach a mailbox; the opt-in says that, once per run. It is checked first thing in
-`LiveTestSettings.Load()`, which every live fixture starts with, and `T1/LiveRunOptInTests`
-proves from the compiled code that no live class - the stdio tier's included - can start without
-it.
-
-**On a test guest, a live run is ONE call** (2026-10-03), the guest counterpart of
-`host/Invoke-TestsOnBuildVm.ps1`:
+**On a test guest a live run is ONE call**, the counterpart of `host/Invoke-TestsOnBuildVm.ps1`. It tests a commit:
 
 ```powershell
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Indexed                # this checkout's HEAD, the guest's whole derived filter
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Unindexed <commit-or-branch>
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Indexed -FilterSuffix '&FullyQualifiedName~LiveShowMeTests' -SkipHubReset
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Indexed -GreenCheckpoint CP-19C-LIVE-GREEN
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Unindexed                       # whichever unindexed guest is free (2026-11-17)
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Unindexed3 <commit> -Checkpoint CP-18B-OFFICE2021   # on Office LTSC 2021 (runbook section 4.7a)
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Unindexed <commit> -WithAddIn -FilterSuffix '&FullyQualifiedName~LivePaneTests'   # the tested commit's add-in on the guest (2026-11-18)
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Unindexed -SignatureSettings GroupPolicy   # a signature policy set before Outlook starts (2026-11-18)
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -ReleasedServer v3.1.0.325 -FilterSuffix '&FullyQualifiedName~LiveWindowPlaceMeasurementTests.Released'   # a released server beside the tested commit's (2026-12-21)
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed                        # this checkout's HEAD, every live test of whichever indexed guest is free
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Unindexed <commit-or-branch>
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Indexed            # that guest and no other
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -FilterSuffix '&FullyQualifiedName~LiveShowMeTests'
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Unindexed -WithAddIn -FilterSuffix '&FullyQualifiedName~LivePaneTests'
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Unindexed3 -Checkpoint CP-18B-OFFICE2021      # on Office LTSC 2021
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Unindexed -SignatureSettings GroupPolicy
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -SearchRepairs -FilterSuffix '&FullyQualifiedName~LiveSearchRepairTests'
 ```
 
-**`-WithAddIn` puts the tested commit's add-in on the guest** before Outlook starts (Q168 (b), 2026-11-18): a
-guest's checkpoint holds the add-in of the day it was made, which is all the tests that read the add-in's
-registry state need, but not the ones that drive the add-in itself - `T2/LivePaneTests`. It builds the add-in
-on this host through `host/Publish-AddInPayload.ps1`, with its Q81 guards, installs it as the guest's default
-task, elevated, starts it once NOT elevated to `ADDIN-READY`, and writes `.tested-addin`, holding the commit,
-into the suite's source folder, which the next run's swap renames away; `LivePaneTests` runs only where that
-file is, and elsewhere prints a PROVED NOTHING line. A frozen-clock guest only; about three minutes more.
+Run it in the background: a full run of the indexed guest takes about 40 minutes, and first it waits at the gate (section 5b)
+and for a guest. The script's own help has every parameter, and every step it takes: gate, build, lease, stage, prepare, run,
+fetch, rest, report. On every path it puts the resting checkpoint back, saves the guest and gives the lease up.
 
-**`-SignatureSettings GroupPolicy`, `Preference` or `PreferenceNoOwnNew` makes a signature setting before
-Outlook starts, and `NoSetting` makes none, as the control** (2026-11-18, Q200 (a), Q201 and Q156 (d)):
-Outlook reads an administrator's policy, a default
-deployed in its general mail settings and an account's own defaults when it starts, and the suite runs NOT
-elevated, where `HKCU\Software\Policies` cannot be written. Between the frozen-clock guard and Outlook's
-start the runner runs `guest/Set-SignatureSettings.ps1 -Execute` elevated, in session 0: Group Policy's
-`NewSignature` and `ReplySignature` (or the same two in `Common\MailSettings`), the test signatures they
-name and the hub account's own defaults, made through the shipped `manage_signature`; the run stops unless
-it says `SET`. The run is then narrowed to `T2/LiveSignatureSettingsTests.SetBeforeOutlookStarted_WhatOutlookInserts...`,
-which reads what Outlook itself inserts in a new mail, a reply and a forward and holds OutlookAI to the
-same, told the scenario in `OUTLOOKAI_LIVE_SIGNATURE_SETTINGS`. With `-SignatureDialog` as well, the guest task
-reads Outlook's own Signatures dialog before the suite instead, with `guest/Measure-SignatureDialog.ps1` -
-whether its default boxes, its signature list and its buttons are open - closes it as Cancel does, and the run
-is narrowed to `..._TheSignaturesDialog...`, told the reading in `OUTLOOKAI_LIVE_SIGNATURE_DIALOG`, which is
-fetched with the results (Q156 (d), 2026-11-18). Never both in one run: opening the dialog under a setting
-rewrites the accounts' own defaults, which the insert test must not meet. The checkpoint restored at the end takes
-the setting away, so the step runs only from a frozen start, and is refused on the Exchange VM, with
-`-GreenCheckpoint` and with `-Filter`. Runbook section 4.14.
+| Exit code | What it says |
+| --- | --- |
+| 0 | every test passed, and every proof of the suite's own |
+| 1 | a test failed, a proof failed, Outlook crashed, or the filter selected nothing. The proofs are the sweep for items a test left and the count of every mailbox before and after |
+| 2 | the commit did not build, or was not ready on the guest |
+| 3 | nothing was tested: the gate, the lease, the VM or a time limit |
+| 4 | refused: the request itself, or no guest that could ever take it |
 
-**`-SearchServiceRequests` lets a live test put Windows Search into a state on purpose** (2026-12-26, question
-260): the suite runs NOT elevated and may not stop the service or throw the index away, so before the suite the
-runner starts `guest/Serve-SearchServiceRequests.ps1`, which does it when a test asks by file
-(`T2/LiveSearchTruthMeasurementTests`, `Docs/research/q260-search-truth/`). From a frozen checkpoint only, which the
-restore at the end brings back whole, and never on the Exchange VM. It can also freeze the processes that read mails for the
-index, as a reader that hangs would stand still, end them or the service in the middle of their work, as a crash, a power cut or a shutdown
-would, and fill the disk. The measurements take hours and run one part at a time, with `-FilterSuffix`: a run without the option
-writes a NOT RUN line for each and passes them by.
+`summary.txt` and `summary.json` in `.work\guest-live-runs\<run>\` say why, and how many of the passed tests did their work,
+wrote NOT RUN or PROVED NOTHING (runbook section 6). A crash of Outlook is there with its dump and the first reading of it
+(runbook section 4.6).
 
-**`-SearchRepairs` shows the repairs of a search at work** (2026-12-28, question 260): `T2/LiveSearchRepairTests` breaks
-the search on purpose, repairs it through `fix_search` and holds that it answers again. The option includes
-`-SearchServiceRequests` and then runs `guest/Set-SearchRepairTestState.ps1`, elevated: two services that depend on
-Windows Search, and administrator rights given to a program that asks for them without the question Windows shows,
-because nobody at a guest can answer it. One test has Windows ask and leaves the question unanswered, so a yes to it is the one
-step no run shows. The same guests only, and
-the same restore undoes it. Select those tests alone - they write NOT RUN beside others:
+**What the options are for:**
 
-    pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed -SearchRepairs -FilterSuffix '&FullyQualifiedName~LiveSearchRepairTests'
+- **`-Kind`** takes whichever guest of that kind is free, the source or its copy. `-VMName` names one. Without either it
+  refuses (section 4a).
+- **`-WithAddIn`** puts the tested commit's add-in on the guest before Outlook starts. The checkpoint holds an older build of
+  it, which is enough for the tests that only read its registry values, and not for `T2/LivePaneTests`, which drive it: without
+  this option they print PROVED NOTHING. About three minutes more. `-WithoutAddIn` turns the add-in off for the run.
+- **`-SignatureSettings`** `GroupPolicy`, `Preference` or `PreferenceNoOwnNew` makes a signature setting before Outlook
+  starts, as an administrator would, and `NoSetting` makes none, as the control. The run is then the one test that holds
+  OutlookAI to what Outlook itself inserts. With `-SignatureDialog` as well it is the test of Outlook's own Signatures dialog.
+  Runbook section 4.14.
+- **`-SearchServiceRequests`** lets a live test put Windows Search into a state on purpose: stop or end the service, throw the
+  index away, freeze or end the processes that read mail for it, fill the disk. The suite itself runs not elevated and may do
+  none of that, so `guest/Serve-SearchServiceRequests.ps1` does it on request.
+- **`-SearchRepairs`** is that and `guest/Set-SearchRepairTestState.ps1`, for `T2/LiveSearchRepairTests`, which break the
+  search, repair it through `fix_search` and hold that it answers again. Select those tests alone, because beside others they
+  write NOT RUN. Windows' question for administrator rights is answered with yes by a setting there, because nobody at a guest
+  can answer it; one test has Windows ask and leaves the question unanswered, so a person's yes is the one step no run shows.
+- **`-Checkpoint`** starts from another checkpoint. From one whose clock is not frozen the run restarts the guest and builds
+  the hub again first (step 9a).
 
-**`-ReleasedServer <tag>` puts a released version's MCP server beside the tested commit's** (2026-12-21), for a
-fault somebody reports in the release they run: the suite drives that server over stdio on the same Outlook and
-with the same readings as the commit's own, so the two can be compared, and a fix shown against the release it is
-for. The runner builds the tag in a tree of its own, for the target framework that tree's project names
-(`host/Publish-GuestPayload.ps1 -Only McpServer -Framework`), expands it into `C:\OutlookAI-Q5\released-server`,
-and names the exe and the tag to the suite in `OUTLOOKAI_LIVE_RELEASED_SERVER` and
-`OUTLOOKAI_LIVE_RELEASED_SERVER_REF`. A test that needs it writes a NOT RUN line in a run without the option. The
-tagged items such a server makes are the live tier's own - every tool call carries the tag and the run's marker -
-but the write guards are the release's, so the option is refused on the Exchange VM, whose mailboxes are real, and
-with `-HuntFirstChance`.
+Everything an option changes on a guest goes with the restore at the end. So all but `-Kind` and `-Checkpoint` run from a
+frozen checkpoint only, and never on the Exchange VM.
 
-**`-Kind Indexed` or `-Kind Unindexed` takes whichever guest of that kind is free** - the source or its
-clone (`OutlookAI-Indexed3`, `OutlookAI-Unindexed3`; `host/TestbedPool.ps1`), the clone only while the host
-has its 12 GB and 16 GB more available - chosen once the payloads are built, when the run needs it, and
-run from and rested on that guest's frozen checkpoint. A clone is its source copied at the source's
-frozen checkpoint, under the same name: the same stores, settings (rendered from the source's
-`liveTestSettings` section), opt-in (`OAI-INDEXED` or `OAI-UNINDEXED`) and frozen record
-(`host/Set-GuestClockFrozen.ps1 -Verify` checks a clone against its source's). The leases are taken in one
-step with reading them, so two runs never take one guest. `-VMName` names one guest, a clone included.
+**The guests' clocks stand still.** Every run restores the checkpoint that `testbed.json`'s `frozenClocks` names,
+`CP-24C-FROZEN-CLOCK` on `OutlookAI-Indexed` and `CP-18B-FROZEN-CLOCK` on `OutlookAI-Unindexed`: time synchronisation is off in
+it, and its clock stands just after the guest's test data was built. So the data is as old in every run as in the first. Never
+restart such a guest in a run, and never turn time synchronisation on: both bring the real date in. `host/Restart-Guest.ps1`
+refuses a frozen guest, and the run goes on only when `host/Set-GuestClockFrozen.ps1 -Verify` says `FROZEN`. Runbook section
+4.5.
 
-It waits at the gate first - the pause switch and the load limit, section 5b - and again on every
-turn of its wait for a guest; builds the commit's payloads and the guest's settings on this host
-- the NuGet packages from the store it shares with the build-VM runner, `host/PackageFeedStore.ps1` -
-before it touches the guest (uncommitted changes are not in the run, and it says how many it left
-out); waits for the guest's lease and never takes over one somebody else holds - in the testbed's
-queue, asking Hyper-V nothing while it waits (`host/TestbedPool.ps1`); restores the guest's
-checkpoint and stages the
-payloads, the settings and the commit's `guest/` scripts; builds the suite there and proves it TEST-READY,
-once a run since 2026-12-28 - the suite's own command then says `--no-build`, and a second look in a new
-session comes only when that proof installed the SDK or did not find it on PATH; from a
-FROZEN checkpoint, its default since Q130 (a), it runs `host/Set-GuestClockFrozen.ps1 -Verify` beside that build, stops
-unless it says `FROZEN`, and starts Outlook NOT elevated on the tier profile as step 9a would have
-left it - the build goes below normal priority there, and the suite waits for both - or from any other
-checkpoint, once the suite is built, restarts the guest gracefully and runs step 9a; runs the suite exactly as the paragraphs below
-describe - `-RunLevel Limited`, the opt-in inside the task's script, the guest's derived filter;
-fetches the TRX file, the console and VSTest's logs and counts OUTLOOK.EXE crashes - and, since 2026-10-04,
-fetches every full crash dump Windows Error Reporting wrote into `dumps\<guest>\` and puts
-`host/Read-CrashDump.ps1`'s first look at it in the summary (the dumps are armed after the restore at every run,
-by `guest/Set-OutlookCrashDumps.ps1`; `-ProveCrashDumps` proves them first; runbook section 4.6) - and, since
-2026-11-18, WER's own report of each OUTLOOK.EXE crash: its event 1001 in `guest\crash-events.log` and the
-files of its report folder in `wer\<guest>\` (runbook section 4.15); a fetch that fails is tried again over a
-new connection while the run's lease lasts, half an hour, and every session to a guest whose opening fails is
-opened again for up to three minutes (`Open-TestbedSession` in `host/TestbedPool.ps1`; 2026-12-28); ends a
-suite that is not done within `-RunTimeoutMinutes`, 120 unless given - a picture of the screen first, not on
-the Exchange VM, then the test host and the OutlookAI helpers, never Outlook - so that its results come back,
-and names the test that hung (2026-12-29); with `-HuntFirstChance`, and only then, a
-debugger on every OUTLOOK.EXE (`guest/Watch-OutlookFirstChance.ps1`) while the suite repeats the tests the
-crashes of 2026-11-18 struck in, up to `-HuntRounds` rounds in `-HuntMinutes` minutes (runbook section 4.15); and then, on
-every path, restores the resting checkpoint, stages the settings on it, SAVES the guest and releases
-the lease. The exit code is the verdict - 0 pass, 1 a test or a safety proof failed, 2 the commit
-did not build or stage, 3 not tested, 4 refused, which a run is too when Hyper-V has none of its guests or
-not their checkpoint; a question Hyper-V does not answer is no refusal, and is asked again on the next turn
-(2026-12-28) - and `summary.txt` and `summary.json` in
-`.work\guest-live-runs\<run>\` say why, and how many of the passed tests did their work, wrote NOT RUN or PROVED
-NOTHING, and which (2026-12-28). A run that passed drops its payloads, feed, add-in build and build
-trees, about 1.1 GB; one that did not keeps them, as section 1c says. When one crash left several dumps -
-the hunt's debugger writes one at the first chance and one at the second, and WER one of its own - the
-first is kept, with the reading of all three: it holds the process as it was at the fault, before any
-handler ran, and the later two hold the same process after Windows had unwound it. The suite's own safety proofs are verdicts there: an
-artifact sweep that reports a tagged item left, a census failure or an Outlook crash fails a run
-whatever its tests did, and on a full run - no `-Filter` or `-FilterSuffix` - a sweep or a census
-that never reported fails it too. It runs nothing on this workstation and refuses the build VM and
-every other machine. Run it in the background or with a timeout of an hour or more; a full run of
-the indexed guest takes about 40 minutes. What it does, step by step, is what follows.
+### The opt-in
 
-**Its default checkpoints are the FROZEN ones (Q130 (a), decided by the maintainer 2026-10-03):**
-`testbed.json`'s `frozenClocks` names them - `CP-24C-FROZEN-CLOCK` on `OutlookAI-Indexed`,
-`CP-18B-FROZEN-CLOCK` on `OutlookAI-Unindexed` (since 2026-11-18, the .NET 11 SDK beside .NET 10's
-10.0.401 - runbook section 4.12) - each with time synchronisation off and its clock
-standing just after the guest's test data was built, so every run starts at that same instant and
-the data is never older than it was on the first run. A run from one never restarts the guest and
-never runs step 9a: a restart brings the clock back at the real date - `host/Restart-Guest.ps1`
-refuses a frozen guest - and the restore has already put the hub back as it was built and wiped
-every artifact. Instead, between staging and the suite, `pwsh -File Testbed/host/Set-GuestClockFrozen.ps1
--VMName <guest> -Verify` must say `FROZEN`, exit 0: time sync off, the guest restored from the recorded
-checkpoint, its clock within the minutes the record allows - and then Outlook is started NOT elevated on
-the tier profile, `guest/Start-OutlookUnelevated.ps1 -Profile OutlookAI-Tier` over PowerShell Direct:
-the state step 9a used to hand the suite over in, without its rebuild (the frozen checkpoint holds
-Outlook closed, so that staging can swap the commit in). `-Checkpoint <an unfrozen one>` still runs
-the old way, restart and 9a included; `-RestOnGreen` from a frozen checkpoint is refused, because the
-green checkpoint would stand a run later than the recorded instant. By hand, the order is the same:
-restore the frozen checkpoint, stage, the guard, Outlook NOT elevated, the job below. `Docs/live-tier-on-the-vm.md` section
-4.5 is the record of both guests' first frozen runs.
+**No live test starts unless the run sets `OUTLOOKAI_LIVE_OPT_IN` to the computer name of the machine it runs on.** A settings
+file is there for good, so it cannot say that a run is MEANT to reach a mailbox; a name filter typed without `Category!=Live`
+selects live tests by accident. The opt-in says it, once per run, and the runner sets it inside the guest's task.
+`LiveTestSettings.Load()` looks at it before anything else, and `T1/LiveRunOptInTests` proves from the compiled code that no
+live class starts without it. Without it every live collection fails at its fixture with `LIVE TEST REFUSED`, and nothing
+touches Outlook. `--list-tests` needs none.
 
-On a guest, the tier runs through `guest/Register-InteractiveTask.ps1` (session 0 cannot finish
-starting Outlook), **at `-RunLevel Limited`**, and the opt-in goes INTO the script it is handed,
-right before `dotnet test`. On a frozen guest, run it straight after the guard above; otherwise
-straight after step 9a: `guest/Reset-HubPopulation.ps1` ends by
-leaving Outlook running on the tier profile NOT elevated - the level this run needs - and prints
-this guest's opt-in value and filter. If anything since may have started an ELEVATED Outlook,
-restart the guest (`host/Restart-Guest.ps1 -VMName <guest> -Execute -CancelLogonPrompt`) and run
-step 9a again. Then, on the guest:
+- **The value is the computer name, not "1" or "true"**, so an opt-in carried to another machine opens nothing there. Spell it
+  out, and do not paste `$env:COMPUTERNAME` into a script.
+- **Set it in the session, for the run.** A value saved with `setx` or in System Properties is refused even on its own machine.
+  Do not put it in a PowerShell profile either: nothing can detect that.
+- **It changes nothing else.** It makes no test read-only and chooses no tests.
+
+### The suite by hand, on a guest
+
+The runner does all of this. By hand, in this order: restore the frozen checkpoint, stage the commit, run
+`host/Set-GuestClockFrozen.ps1 -VMName <guest> -Verify`, start Outlook NOT elevated on the tier profile
+(`guest/Start-OutlookUnelevated.ps1 -Profile OutlookAI-Tier`, over PowerShell Direct), and then on the guest:
 
 ```powershell
 .\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 7200 -Script @'
 $env:OUTLOOKAI_LIVE_OPT_IN = 'OAI-INDEXED'   # THIS guest's computer name - $env:COMPUTERNAME prints it
 Set-Location C:\OutlookAI-Q5\src
-dotnet test McpServer\OutlookAI.McpServer.Tests\OutlookAI.McpServer.Tests.csproj -c Release --filter "Category=Live&Requires!=DelegateStore&Requires!=CachedExchange"
+dotnet test McpServer\OutlookAI.McpServer.Tests\OutlookAI.McpServer.Tests.csproj -c Release --logger "console;verbosity=normal" --filter "Category=Live&Requires!=DelegateStore&Requires!=CachedExchange"
 '@
 ```
 
-`C:\OutlookAI-Q5\src` is where step 8b expands the source, and `-c Release` is the tree its
-`-Verify` already built (without it `dotnet test` builds a second, Debug, tree beside it); the
-filter is the runbook's (`Docs/live-tier-on-the-vm.md` §4, which points here rather than keeping a
-copy of these lines) - on `OAI-UNINDEXED` it also carries `&Requires!=SearchIndex`, and step 9a
-prints the right one for the guest it runs on. Both are derived, not typed: `T2/LiveRunFilters.cs`
-computes them from the capability vocabulary, and `T1/LiveTierInventoryTests` fails the build if any
-copy here, in the runbook or in `guest/Reset-HubPopulation.ps1` stops short of them. Since Q74 (C1) they
-exclude `CachedExchange` as well as `DelegateStore`: both are things only an Exchange profile has.
+- **The filter** on `OAI-UNINDEXED` also carries `&Requires!=SearchIndex`. `T2/LiveRunFilters.cs` derives both, and
+  `T1/LiveTierInventoryTests` fails when a copy, this one included, says less. Runbook section 5 has what each word means.
+- **`-c Release`** is the build that step 8b made; without it `dotnet test` builds a second one beside it.
+- **`-RunLevel Limited`, always.** Without it the task is elevated, and so is the Outlook that the suite starts. An elevated
+  Outlook feeds Windows Search nothing, and every test that waits for the index to show a mail would wait for ever. The suite
+  and the Outlook it drives must run at one level: across two, COM does not attach and window messages are dropped.
+  `Register-InteractiveTask.ps1` warns when an Outlook of the other level runs, and a Limited job that comes up elevated all
+  the same ends with exit 4. Nothing in the live suite needs elevation.
+- **Keep `--logger "console;verbosity=normal"`.** Without it a run that works and one that hangs print the same.
+- **A stopped run sweeps nothing.** What its last test made stays in the mailbox, until the next restore on a guest, and until
+  the next run on the Exchange VM. So stopping a run is a decision about the mailbox as well.
 
-**Why `-RunLevel Limited` - decided 2026-09-24.** Without it the task runs ELEVATED (the default,
-kept for the installers that need it), and so does the Outlook the suite starts - and an elevated
-Outlook never feeds Windows Search: no crawl-scope rule, no item pushed,
-`Store.IsInstantSearchEnabled` False (`Docs/live-tier-on-the-vm.md` section 8 item 22). Every
-index test that creates an item and waits for the index to show it would wait forever, and read it
-as a slow indexer. The product itself runs non-elevated by design (`ComGateway.cs`, S8), and COM
-does not attach across integrity levels, so **the suite and the Outlook it drives must share one
-level**: the suite attaches to the Outlook it finds, or starts one at the task's own level when none
-is running. `Register-InteractiveTask.ps1` WARNS when an `OUTLOOK.EXE` at the other level is already
-running, and a Limited job whose token comes up elevated anyway (UAC off) REFUSES - none of it runs,
-exit 4. **A job at the default level that starts Outlook over COM leaves it ELEVATED.** Step 9a's
-script is one - its corpus tool runs in that task - which is why it quits the Outlook its build used
-and starts the tier's own through `guest/Start-OutlookUnelevated.ps1` before it hands over; anything
-else run between 9a and this run that starts Outlook needs `-RunLevel Limited` too, or a restart and
-9a again. **On `OAI-INDEXED` step 9a itself runs at `-RunLevel Limited`** (since 2026-10-03; it refuses
-to `-Execute` elevated where the hub is indexed): every Outlook start on that guest is NOT elevated,
-the rebuild's own included, and it starts both directly at its own level -
-`.\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 3600 -Script "& 'C:\OutlookAI-Q5\Reset-HubPopulation.ps1' -Execute"`.
+---
 
-**Nothing in the live tier needs elevation** - audited 2026-09-24, and again on the tree after
-populations v2, against every live fixture and test, the product code they drive and the add-in
-inside the Outlook they drive: no HKLM write (the three HKLM touches are reads - `HealthReporting.cs`
-reads WSearch's start type and Outlook's App Path, the add-in's `McpRegistrationService.cs` the .NET
-install location; `LiveRunOptIn.cs` reads the machine environment), every registry write is HKCU
-(`LiveUiSearchBackendTests.cs`, `ProfileAccountEntries.cs` behind `manage_signature`, and the
-add-in's own settings), every child process - the MCP server over stdio, the COM host, the
-tripwire's re-run - inherits the task's level, every file written sits under `%TEMP%`,
-`%APPDATA%`, `%LOCALAPPDATA%` or the source tree itself (the build, and the screenshots
-`LivePhase3Fixture.cs` and `LivePhase4Fixture.cs` put beside the test project), no service is
-started, stopped or reconfigured, no performance counter is read anywhere in the repository, and
-the count tripwire and the artifact sweep are COM reads and COM deletes. What
-the audit found instead is things that need the SAME level as Outlook: the COM attach by ProgID
-(`LiveOutlookTestMailer.cs`, `OutlookComSession.Connect`), a `WM_CLOSE` posted to Outlook's window
-(`LiveDisconnectRecoveryTests.cs`) and the compose-window moves (`ComposeSurface.cs`) - window
-messages across integrity levels are dropped by Windows (UIPI). Measured on `OAI-UNINDEXED` the same
-day: the default gave the job `High Mandatory Level`, `-RunLevel Limited` gave `Medium Mandatory
-Level`; at Limited the suite's source tree rebuilt from scratch (`--no-incremental`, 0 errors - the
-guest's `C:\OutlookAI-Q5` grants Authenticated Users Modify) and `--list-tests` discovered the live
-tests; and the same Limited job re-run from an elevated shell refused with exit 4.
+## 4d. The PC that holds the machines runs NO live test
 
-Three rules for the opt-in, each refused with a message that says why:
+**Not even a read-only one: its Outlook holds real mail.** The PC's own settings file declares no `machineProfile`, which reads
+as `Production`, and `LiveTestSettings.Load` refuses a Production profile before any fixture counts a mailbox, attaches to
+Outlook or starts an MCP server (`T1/LiveRunOptInTests`). **Never edit that settings file to get past it, never declare it
+`Portable` or `ExchangeGuest`, and never set the opt-in there.**
 
-* **The value is the computer name, not "1" or "true"**, so an opt-in carried to another machine -
-  a copied script, a roaming profile - opens nothing there. Spell it out rather than pasting
-  `$env:COMPUTERNAME` into a script you might run somewhere else.
-* **Set it in the session, for the run.** A value saved with `setx`, or in System Properties, is
-  refused even on its own machine: it would open every later run there, the accidental ones
-  included. Do not put it in a PowerShell profile either - nothing can detect that, and it defeats
-  the point the same way.
-* **It changes nothing else.** It says a live run was intended; it makes no test read-only and
-  chooses no tests. **No live test runs on the maintainer's workstation, not even a read-only one**
-  (Q116 (a), AGENTS.md, Mailbox Safety); that is enforced in code by the machine's declared profile,
-  not by this variable - section 4d.
+Beneath the refusal stand guards that a Production profile would still meet, should it ever get past: a write allowlist that
+refuses every store (`T2/LiveWriteAccess.cs`), and a client of the MCP server that refuses every tool not classified as
+read-only (`T3/McpToolWriteClassification.cs`).
 
-Without the opt-in, every live collection fails at its fixture with `LIVE TEST REFUSED` and nothing
-touches Outlook. `--list-tests` still discovers everything without it, because discovery never
-builds a fixture.
+**A release** is not held up by the live tests. What no automated test reaches is a short list done by hand:
+`Docs/release-manual-checks.md`.
 
-**Two lessons from the run of 2026-08-18 that was stopped as "hung":**
+## 4e. The Exchange VM: the live tests in the test account
 
-* **Never call a live run hung without `--logger "console;verbosity=normal"`.** At the default
-  verbosity a healthy run and a wedged one print byte-identical output: that night two "hangs" were
-  healthy runs killed early - the full tier takes about 27 minutes, and passed 107 of 107 under
-  `--blame-hang` once left alone.
-* **A stopped run has no teardown sweep.** Whatever its last test created stays in the mailbox, so
-  stopping a run is a mailbox decision as well as a time one. That run left seven tagged items in a
-  real hub (six drafts, one Outbox item). By 2026-10-03 both folders were empty, checked read-only;
-  what removed them is not recorded - most likely the sweep of the next full run, before Q72 made
-  that machine read-only.
+**The tests write in the test account, and nowhere else.** The other mailbox is real and holds real mail; it is only read.
+Nothing may be sent to anybody but the test account itself. A checkpoint takes nothing back on the server, so what keeps the
+real mailbox safe is code: who may be written to, whom a mail may go to, a marker on every item a run makes, and a sweep that
+deletes by tag AND marker, here and on the server. Runbook section 4.4 has each rule.
 
-## 4d. The maintainer's workstation runs NO live test (Q116 (a), since 2026-10-03)
-
-**No live test runs on the maintainer's workstation - read-only or not.** Decided by the maintainer
-2026-10-03 (Q116 (a)), once the Exchange VM had run the Exchange tests green (§4e). Enforced in code,
-by the machine's profile and nothing else: the workstation's settings declare no `machineProfile`,
-which reads as `Production`, and `LiveTestSettings.Load` refuses a Production profile outright -
-`LiveTestSettings.RefuseTheWorkstation`, called after the opt-in gate and the parse and before any
-fixture censuses a store, attaches to Outlook or starts an MCP server (`T1/LiveRunOptInTests` pins
-both the call and the refusal). The opt-in's own refusal says the same. **Never edit the
-workstation's settings file to get past it, and never declare it `Portable` or `ExchangeGuest`.**
-
-**What it replaced.** From Q72 (2026-09-24) to Q116 the workstation ran only the live tests that
-need an Exchange profile, read-only, under four guards that stay as the floor beneath the refusal -
-so a Production profile that ever got past `Load` would still write nothing: the `Writes=Nothing`
-trait, proven per method from the compiled code by `T1/ReadOnlyLiveTestTests` (layer 1); a write
-allowlist that refuses EVERY store on any profile but `Portable`, the test mailbox included, so an
-in-process write throws `READ-ONLY MACHINE` (`T2/LiveWriteAccess.cs`, layer 2); an MCP client that
-refuses, before sending, every tool not classified read-only in `T3/McpToolWriteClassification.cs`
-(layer 3); and no bounded re-run from the count tripwire (A1). Those tests run on the Exchange VM now.
-
-**Releases.** The live tier is not a release gate; a short manual check of the Exchange-only WRITE
-paths no automated test reaches is, by hand: `Docs/release-manual-checks.md`.
-
-## 4e. The Exchange VM: the write run in its test account (since 2026-10-08), and the read-only run
-
-**Since 2026-10-08 `OutlookAI-Exchange` writes - in its dedicated test account, and nowhere else.**
-The maintainer's test account, *"the account you can use extensively for tests"*, joined the VM's
-profile that day (runbook §4.4a). Its settings declare `machineProfile`
-`ExchangeTestAccount`, and the Phase 2 write-safety design of runbook §4.4 is built in code for it:
-
-- **The hub is the test account, and nothing else may be written.** The Exchange VM's mailbox, real
-  mail, is a declared bystander: the count tripwire censuses it item by item - an untagged item
-  leaving it fails
-  the run, new mail arriving is noted - and `StoreWriteAllowlist` grants the hub alone, no identity
-  draft anywhere (`LiveStoreWriteGuard.Build`; `LiveTestSettings.Validate` refuses a file that leaves a
-  store undeclared).
-- **Mail goes to the hub itself and nowhere else** (Q110; the VM has internet). `RecipientAllowlist` is
-  asked by the test helpers (`LiveOutlookTestMailer`'s self-send), by the in-process product - every
-  fixture's `MailService` runs over `LiveGuardedOutlookSession`, which checks every draft's To, Cc and
-  Bcc and, the moment before a send, the draft's own recipients - and by the test-side MCP client
-  (`StdioHubOnlyGate`, posture `WritableHubOnly`) before every write-capable tool call.
-- **Every item a run makes carries the tag and the run's marker**, and touches only its own: the host's
-  runner makes the marker (`oair` and the UTC start to the second), records it in
-  `C:\OutlookAI-Testbed\exchange-runs\ledger.jsonl` before the suite starts and hands it in;
-  `LiveRunMarker.RequireRecordedOnExchange` refuses a run without one. A reply, reply-all, forward,
-  update, discard, move, archive, open or send is refused unless its item is in the hub and carries the
-  tag and this run's marker - a reply, a reply-all and a send also only when its sender and every
-  recipient are the hub (`LiveRunItemCheck`).
-- **The sweep takes back only a recorded run's items.** It removes leftover test folders, deepest first
-  and only when every item in them is tagged, and purges the hub by the tag AND this run's marker, then by
-  each marker of an earlier run in the ledger - an aborted run's leftovers go with the next run, never by
-  a subject pattern. Every delete finds the item by its subject and deletes it
-  by its EntryID only when the subject carries both strings; Deleted Items is swept last, so a deleted
-  test item is purged from there too; self-sent copies are swept from Sent Items and the Inbox after the
-  existing stable-zero wait for late deliveries. Before the run, a tagged item in the hub of NO recorded
-  run refuses the run (`HubLeftovers`): nothing would delete it.
-- **Then the mailbox as the server holds it** (2026-12-28; `T2/ServerCopySweep.cs`). Outlook shows the
-  VM's own copy of the mailbox, and on 2026-12-28 the server held a mail in the Outbox and a test folder
-  that the copy did not show. So the reading before a run and the sweep after it also
-  open the hub on the server, through a MAPI session of the test process (`T2/MapiMailbox.cs`), and the
-  sweep deletes there by the same rule: the tag AND a recorded run's marker, and test folders once empty.
-- **The sweep judges the hub.** A store nothing may write to may keep the tagged items it held before
-  the run (`LiveArtifactBaseline`), reported as `preExisting` and left alone; one more, or one fewer,
-  fails the run - unless the one fewer is a removal the maintainer confirmed by its EntryID
-  (`ConfirmedRemovals`, below). The bystander's one leftover from the workstation years is reported so:
-  since 2026-11-18 it sits in the bystander's Deleted Items (Q138, TODO.md).
-- **Populations are built by the run and removed by it.** No generated or hand-curated population is
-  kept in the test account: every test that needs mail seeds its own tagged items and sweeps them, and
-  the tests that need the guests' curated probe population (`Requires=ProbePopulation`) are filtered
-  out. A permanent tagged population would read as a leftover to every zero-artifact proof, and its
-  corpus tag is one `T2/LiveExchangeHubArtifactTests` refuses in a real mailbox.
-
-**The run is one call** - the guests' runner, which on this VM restores NO checkpoint: it resumes the
-VM as its last run left it, because a restored .ost is older than the server (`-Checkpoint <name>`
-restores one, restarts Windows and sets the .ost files aside first). It pauses Windows' own updates, stages
-the commit, sets the test account to keep all its mail on the PC for as long as the run goes (both runbook
-§4.23), brings Defender's signatures up to date and starts Outlook NOT elevated, at least 240 s after the
-boot, closing Office's activation wizard (§1d, item 7), runs
-`host/Invoke-ExchangeSignIn.ps1 -Mode Preflight`, which looks at the network first (§1d, item 8), records the marker and runs the suite.
-Afterwards Outlook is closed, the test account's own period stands again, and the VM is saved:
+**A run is one call**, of the guests' runner:
 
 ```powershell
 pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange [<commit-or-branch>]
@@ -1783,23 +1310,16 @@ add-in's tests run: it is installed (§1d, E5). Before the baseline census the t
 and that the automapped online entry of the same mailbox is neither watched nor a bystander
 (`T2/LiveMailboxIdentity.cs`). The runbook's §4.4a records what it found.
 
-**`T2/LiveOlderMailTests` measures what the repair `keep_all_mail` leads to** (question 260; on 2026-12-29 all twelve
-mails were here 155 seconds after the restart in one run; in two more none came by itself in 45 and in 15 minutes, and in
-the second of these all twelve came 11 seconds after their folder was shown in Outlook): after an account is set to keep
-all its mail and Outlook was restarted, does the older mail come, how long does that take, and what do Outlook's folder
-counts show meanwhile. The test account keeps no mail, so the test sends itself twelve mails, dates them back ten to three hundred days, has Outlook drop them from the PC by the shortest period, and
-then writes "All", as the repair does and by the same writer. It asks the server itself what is there, because the
-automapped second entry showed none of the twelve under the shortest period while the server held them all (2026-12-29). It
-restarts Outlook three times, and at its end puts back the period it found. After each step
-every other account's offline settings are held to what they were before the first. It waits 15 minutes for them to come by
-themselves, and then shows their folder as `goto_folder` does, which is what a refused search says. That they do not come back
-even then is a result, "NOT SHOWN", and no failure. Mails that are on the server alone at the end go in the sweep that ends
-every run here, which deletes on the server too. A run that is cut off leaves them to the next run's, and can leave the shortest period: the next run then goes from `-Checkpoint`, which
-brings the VM's profile back. It writes NOT RUN beside other tests, so select it alone:
+**What it runs.** Its filter is
+`Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox`
+(`LiveRunFilters.ExchangeTestAccount`): every live test, read and write, except what the VM cannot do. It leaves out the tests
+that write a signature, because Office can copy one into the mailbox, where no sweep finds it; those of somebody else's
+mailbox, which have runs of their own below; and those that need the Outlook guests' made-up data, an identity account or a
+data file. Once Office's days are over, Outlook creates no item, and the runner keeps to the tests that write nothing:
+`Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox&Writes=Nothing`.
+Its first line then says NARROWED BY OFFICE'S LICENCE. How those days start again: runbook section 4.4a.
 
-```powershell
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -RunTimeoutMinutes 240 -FilterSuffix '&FullyQualifiedName~LiveOlderMailTests'
-```
+**The other runs there**, where `<name>` is the newest checkpoint, the last of `testbed.json`'s `exchangeVm.checkpoints`:
 
 **Office's licence, and the write tests.** Office on the VM is never activated, and past its 30 days Outlook
 there creates no item through its object model, so every test that seeds a mail or makes a draft fails at its
@@ -1814,61 +1334,18 @@ nothing - its filter with `&Writes=Nothing`, for the derived one
 LICENCE. A licence it could not read - no row, as while the licensing service starts - leaves the filter
 as it is, and the line says NOT READ.
 
-**A mailbox that is not one of the user's own accounts (since 2026-12-28, runbook §4.21).** The real
-mailbox has Full Access to the test account's, so in a second Outlook profile that holds only the real
-mailbox's account the test account's mailbox opens as somebody else's. Two runs: `-SharedMailboxSeeds`
-puts eight tagged mails in the test account and leaves them there, and `-SharedMailboxName '<its
-display name>'` makes the second profile, `OutlookAI-Shared`, signs the real mailbox in on it, turns on
-OutlookAI's "Keep shared mailboxes fully cached", as a refused search there advises, and runs
-every `Requires=DelegateStore` test and the measurement of what Outlook itself puts in a reply there
-(`Category=Live&(Requires=DelegateStore|Requires=SharedMailbox)&Requires!=Transport`), with every
-write refused in every mailbox. The VM then stands on the second profile, and the next ordinary run
-names `-Checkpoint` to bring the first one back; its sweep takes the eight mails.
+**`T2/LiveOlderMailTests`** sends the test account twelve mails, dates them back ten to three hundred days, has Outlook drop
+them from the PC with the shortest period, and then sets "All", as the repair `keep_all_mail` does and by the same writer. It
+waits 15 minutes for them to come by themselves, and then shows their folder in Outlook, which is what a refused search
+advises. In one run of three they came by themselves, within three minutes; in one only after their folder was shown, within
+11 seconds; in one not within 45 minutes. So "NOT SHOWN" is a result, and no failure. It restarts Outlook three times and puts back
+the period it found. A run that is cut off can leave the shortest period: the next one then names `-Checkpoint`. It writes NOT
+RUN beside other tests, so select it alone.
 
-**The settings an earlier OutlookAI locked, unlocked by the add-in in a real Outlook (question 293, runbook §4.24).**
-`-EarlierPolicy` with `-Checkpoint` installs the tested commit's add-in and leaves it off, makes an Outlook profile,
-`OutlookAI-Policy`, that holds the test account alone, takes the VM's own profile away, writes the policy of an earlier
-OutlookAI, and runs `T2/LiveEarlierPolicyRemovalTests`: a start with the add-in on, a restart, Outlook's own Account Settings and
-the folders' counts. The real mailbox is not open in Outlook, none of its settings are there to be changed, and every write in a
-mailbox is refused. The run stops before it changes anything when AutoArchive or emptying Deleted Items on exit
-is on. It ends on the checkpoint it started from, so the next run there names `-Checkpoint` too.
-
-**The one write the bystander ever gets: its confirmed leftover (Q138, Q219).** The maintainer
-confirmed the one tagged item the workstation years left in the bystander's Sent Items by its EntryID
-(Q138, 2026-11-18). A run that day moved it to the bystander's Deleted Items, where Delete() on the copy
-the move handed back did not purge it (runbook §4.4a); its new EntryID was read on 2026-12-15 and pinned
-on his go of that day (Q219 (a)). `T2/LiveConfirmedLeftoverTests` purges it through
-`LiveOutlookTestMailer.RemoveConfirmedLeftover`: the item selected by its long-term EntryID - pinned in
-`T2/ConfirmedLeftover.cs` by its SHA-256, so the repository holds no identifier of the real mailbox - AND
-its exact tagged subject; only on the `ExchangeTestAccount` profile, only in its one declared bystander and
-only from Deleted Items; opened afresh from the folder's own table, its parent proven, deleted, and read
-back: no row left with its subject, and Deleted Items one item lighter. The count tripwire censuses the
-bystander around it; Deleted Items is a folder it counts and never fails a departure from, so the
-read-back is the proof there, and the removal is recorded (`ConfirmedRemovals`) only once it reads back
-gone. The same purge runs on items of the run in the test account's Deleted Items in every write run
-(`T2/LiveDeletedItemsPurgeTests`), beside the sequence that did not purge. No derived filter selects the
-one-off (capability `ConfirmedLeftover`); it runs only when named:
-
-```powershell
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -Filter 'Category=Live&Requires=ConfirmedLeftover'
-```
-
-On 2026-12-15 it purged the item, after the trial had reproduced run 10's failure in the test account and
-cured it there: read back gone, Deleted Items one item lighter, the bystander with no tagged item left and
-every other folder of it unchanged (runbook §4.4a, runs 11 and 12). Run again, it finds nothing and writes
-nothing.
-
-**The read-only run (Q108 to Q111), for a settings file that declares `ExchangeGuest`.** Before
-2026-10-08 the VM's one mailbox was also its hub, and it ran only tests that write nothing. That
-profile is unchanged and stays read-only for good, so no settings file of that shape - whose hub is
-the real mailbox - can gain a write: it refuses every in-process write and every write-capable MCP tool
-exactly as the workstation's profile did (layers 2 and 3 above), its filter selects only
-`Writes=Nothing` carriers (layer 1), and because its one mailbox is also its hub, the tripwire censuses
-that hub item by item (`LiveStoreCountTripwire.ExemptHub`) - an arrival is noted, a departure fails.
-With a lease (§5b), once `host/Invoke-ExchangeSignIn.ps1 -VMName OutlookAI-Exchange -Mode Preflight
--RepoRoot <main checkout>` has exited 0: Defender's signatures current, so the Object
-Model Guard does not stall the run (§1d, item 4), and the account still `SIGNED-IN` (if not:
-`-Mode Reauth`). Then, on the guest:
+**The read-only run**, for a settings file that declares `machineProfile` `ExchangeGuest`. Every write is refused under it, in
+the process and over the MCP server alike. The runs in the second and the third Outlook profile above use it. By hand it
+takes only the tests that need a cached Exchange mailbox and write nothing, on the guest, with a lease, once
+`host/Invoke-ExchangeSignIn.ps1 -VMName OutlookAI-Exchange -Mode Preflight -RepoRoot <main checkout>` has ended with 0:
 
 ```powershell
 .\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 3600 -Script @'
@@ -1878,41 +1355,17 @@ dotnet test McpServer\OutlookAI.McpServer.Tests\OutlookAI.McpServer.Tests.csproj
 '@
 ```
 
-The filter is DERIVED, not typed - `LiveRunFilters.ExchangeGuest`, and `T1/LiveTierInventoryTests`
-fails the build if this copy or the runbook's stops matching it: the cached-Exchange tests that carry
-`Writes=Nothing`, and none that needs a delegate store, which run in the second profile (above).
-Every test needing Exchange must carry `Writes=Nothing` (`EveryExchangeOnlyTest_DeclaresWritesNothing`),
-so a test that needs Exchange and may write is a test nobody can run before Phase 2 - a decision to
-make out loud, not a test to keep. Settings: `host/New-LiveTestSettings.ps1 -VMName OutlookAI-Exchange`
-renders them under the Exchange VM's own rules (one store, the hub; no delegate, bystander,
-population, probe term, corpus or sink).
-
-**What it selects, and what it found on 2026-10-03** (runbook §4.4): four tests - the
-cached-Exchange half of the short-decoded-id check, `T2/LiveExchangeHubArtifactTests` (no tagged item
-in any folder the sweep covers), `T2/LiveExchangeStoreHashTests` (Q113 (b)) and, from the Q99
-follow-up branch, `T2/LiveExchangeFolderPathTests`. Three pass. **The fourth found one item tagged
-`[OutlookAI-McpTest]` in the mailbox's Sent Items** - a leftover from the workstation years, before
-this VM existed; nothing this VM ran created it (its census before and after every run is identical).
-It stayed until the maintainer decided how it goes (Q138): on 2026-11-18 a tested one-off moved it to
-the bystander's Deleted Items, below - never a hand. The count tripwire reported 0 failures and 0 notes
-on every run.
-
-**Q113 (b), answered**: Outlook ties a cached Exchange store to its index root by the store hash of
-the profile's `PR_MAPPING_SIGNATURE` - `outlook_health` reports `matchedBy` `storeHash`,
-`matchedInput` `profileMappingSignature` for the mailbox, `storesNotInProfile` 0 - so the name
-fallback is not what finds a cached Exchange store. Since 2026-12-28, with its name measured too, the product has no such
-fallback any more and `matchedBy` reads `nameAndHash` (`McpServer/README.md`, load-bearing fact 16).
-
-**A VSTest property this filter depends on, measured 2026-10-03.** To the filter, a test that does
-not carry a trait has the value `None` for it: `Requires=None` lists all 3,144 tests without a
-`Requires`, and `Bogus=None` lists every test. So a clause `Key=None` selects every test that never
-declared the key - the opposite of what it reads as - which is why the trait's value is `Nothing`,
-and why `T1/LiveTierInventoryTests` refuses `None` as a trait value and in any derived filter. A key
-or value spelt wrong otherwise selects nothing (`Category=Live&Bogus=Thing` lists none) - the safe
-direction: an empty run. List first (`--list-tests`) and read the list.
+All three filters here are derived by `T2/LiveRunFilters.cs`, and `T1/LiveTierInventoryTests` fails when a copy differs.
+**No filter compares a trait with `None`**: to the test runner every test that does not carry a trait has the value `None` for
+it, so `Key=None` selects every test that never named the key.
 
 ---
 ## 5. What is in here
+
+Every script's own help, at its top, says what it does, what it refuses and what it was measured on. `host/` runs on the PC,
+`guest/` on a machine. Many have a `-SelfTest`, which needs no Outlook and no VM of its own; it runs on the build VM (section 1c).
+
+**The data:**
 
 | Path | What it is |
 | --- | --- |
@@ -1994,195 +1447,173 @@ direction: an empty run. List first (`--list-tests`) and read the list.
 | `guest/Connect-ExchangeAccount.ps1` | The guest half of that sign-in, in session 1 at `-RunLevel Limited`: finds each page (Outlook's NetUI account setup through MSAA, the Microsoft sign-in's web page through UI Automation), focuses and HOLDS the one field the host types into, invokes a named control, and `-Step Verify` reads over COM whether the account is signed in and cached. Never receives, holds or writes a secret. `-Step Inspect` dumps the dialogs, never an Outlook window that can show mail. With `-Browser` (2026-11-17) every step reads the InPrivate Edge window instead of Outlook's, finds the web page's address box by its id `i0116`, and adds `-Step OpenBrowser` and `-Step SignOutBrowser`. |
 ---
 
-## 5b. Idle VMs are SAVED, so the host gets its resources back
-
-The testbed VMs are not left running. A scheduled task saves any testbed VM nobody is using,
-and this section is the contract for it.
-
-**On the maintainer's workstation this is in force since 2026-10-03, at his request** (`AGENTS.md`,
-"Test VMs stay saved unless in use"). `OutlookAI-TestbedIdleSave` is registered there, and every
-testbed VM is set to `AutomaticStartAction Nothing` and `AutomaticStopAction Save` -
-`host/New-TestbedVm.ps1` makes new ones that way - so a host restart leaves each VM saved rather
-than booting it. The task is the backstop: whatever starts a VM holds a lease while it uses it,
-saves the VM when a long gap without guest work comes, and saves it and releases the lease when
-it is done.
-
-**Saving a FROZEN guest is harmless to its clock** (Q130 (a), section 4c). A saved guest's clock
-stops while it is saved and runs on from there when it resumes (`Docs/live-tier-on-the-vm.md` section
-4.1f), so a run the saver interrupts carries on at the guest's own time, and the next run restores the
-frozen checkpoint anyway. What a frozen guest must never have done to it is a restart or a cold boot,
-and nothing in this section does either: the saver only ever saves, and a host restart leaves every
-testbed VM saved (`AutomaticStopAction Save`, `AutomaticStartAction Nothing`).
-
-**Saved, not paused, and the difference is the whole point.** `Suspend-VM` freezes a VM but
-keeps its memory resident: the host gets its CPU back and none of its RAM. `Save-VM` writes the
-guest's memory to disk and releases the RAM entirely, and resuming is still far faster than a
-boot because the guest never shut down - Outlook is still running, the profile is still open,
-the search service is still warm. Resources back plus a fast restart is the requirement, and
-saving is the only thing that gives both. The cost is disk: a saved VM's memory file is roughly
-its assigned RAM.
-
-**"In use" is DECLARED, never inferred, and this is the part worth understanding before
-changing anything.** The obvious signal - watch the guest's CPU - is wrong here in a way that
-would be found as a mystery rather than as a bug. A live tier run is ~27 minutes of driving
-Outlook through COM, and Outlook spends much of that waiting: on a store to open, a folder to
-enumerate, a save to commit. A guest that looks idle for two minutes mid-run is entirely
-ordinary. Saving it there suspends a COM call, and what the operator sees afterwards is a test
-that timed out for no reason on a machine that looks fine.
-
-So anything that intends to use a VM takes a lease and renews it while it works:
-
-    Testbed/host/Set-TestbedLease.ps1 -VMName OutlookAI-Indexed -Minutes 45 -Reason 'live tier'
-    # ... work, renewing before it expires ...
-    Testbed/host/Set-TestbedLease.ps1 -VMName OutlookAI-Indexed -Release -Reason 'live tier'
-
-`Set-TestbedLease.ps1` never takes or releases a live lease that its holder still has (2026-11-20):
-it refuses, and says whose lease it is, who took it and until when. A lease is its taker's own by its
-`-Reason`, as a run's is, so renew and release one with the `-Reason` it was taken with. A lease that
-has expired, or whose process has ended - a run that was stopped, a host that restarted - is taken
-over or released by anyone, and the runners take it over too, so a restart holds no run off until the
-dead run's lease expires; a lease taken by hand, from a prompt rather than by a script, ends only when
-it expires or is released with its `-Reason`. Until that day the script wrote over or deleted any
-lease, and a live-tier run whose lease a person had taken stopped at its next renewal.
-
-A VM is saved only when it is one of the named testbed VMs, is Running, holds no live lease,
-and has been up past a grace period - so a VM someone has just started for work that has not
-taken its lease yet is not immediately put back to sleep.
+**Building a machine, on the PC:**
 
 | Script | What it does |
 | --- | --- |
-| `host/Set-TestbedLease.ps1` | Take, renew or release a lease. `-VMName` is mandatory (§4a). Refuses to take or release a live lease whose holder still has it, and says whose it is and until when; `-SelfTest` holds that rule on a scratch directory, and checks every release a script makes gives its `-Reason`. |
-| `host/TestbedLeasePath.ps1` | Where leases live, and how one is read. Dot-sourced by both sides so they cannot disagree. |
-| `host/Invoke-TestbedIdleSave.ps1` | The saver. `-WhatIf` reports without changing anything. The one script here that keeps a VM-name default, because its `-VMName` is an allowlist rather than a target (§4a) - since 2026-11-17 every member of every pool in `host/TestbedPool.ps1` and `OutlookAI-Exchange`, so a clone is watched from the day it joins its pool. |
-| `host/Register-IdleSaveTask.ps1` | Registers it as the invoking user at ordinary privilege, every 15 minutes. Needs local `Hyper-V Administrators` membership, **not** elevation - `Save-VM` does not require it, and a standing elevated task would outlive the reason it was created. |
-| `host/TestbedLoad.ps1` | **The gate** (Q195 (e), 2026-11-18): the pause switch, the load limit - under 70 % busy over the last 30 s with work at normal priority or above, the VMs other runs took in the last 120 s counted at their size - and the files that hold them, `%SystemDrive%\OutlookAI-Testbed\gate\`. Dot-sourced by both runners, `host/New-TestbedClone.ps1` and `host/Set-TestbedPause.ps1`, so they cannot disagree. Reads Windows' processor counters `% Processor Time` and `% Priority Time` through `pdh.dll`, compiled by `Add-Type`, and sleeps between looks with `host/TestbedPool.ps1`'s wait on the testbed's files, 30 s at most. |
-| `host/Set-TestbedPause.ps1` | **The pause switch** (Q195 (e)): `-On [-Reason <text>]` holds every new run back, `-Off` lets them start, neither prints the switch, the load, the runs that wait and the testbed VMs that run. Runs already going finish. `-SelfTest` covers the gate's decisions and files on a scratch directory and reads this machine's processor times once. |
-| `host/Invoke-TestbedIdleSave.vbs` | The task's action: `wscript.exe` starts the saver with its window hidden from creation and waits for it. The task started `powershell.exe` directly until 2026-10-03, and every run opened a console window that took the maintainer's focus for 1-2 s. |
+| `host/Get-TestbedMedia.ps1` | Fetches the install files, checks each against its hash, and makes the disc images Office is installed from |
+| `host/New-AnswerFile.ps1` | Fills the answer file with the guest's password and packs it as a small disc image (section 1b) |
+| `host/New-TestbedVm.ps1` | Creates a VM and starts Windows' setup; `-CompleteInstall` waits for the end of it, takes the first checkpoint and deletes the answer disc (section 1b) |
+| `host/Publish-GuestPayload.ps1` | Builds the MCP server and the corpus tool, and zips them for a guest |
+| `host/Publish-LiveTierPayload.ps1` | Stages the suite's source and every NuGet package it uses, for a machine without a network |
+| `host/Publish-AddInPayload.ps1` | Builds the add-in from a commit, never from the working tree, with the product's own installer around it, and a list of hashes the guest checks. It registers nothing in the PC's own Outlook and proves that afterwards. `-WithServer` puts the MCP server in as well |
+| `host/Copy-ToGuest.ps1` | Copies files into a guest over PowerShell Direct |
+| `host/Copy-FromGuest.ps1` | Copies results, logs and the corpus manifest out. It refuses to replace a file that holds something else, unless `-Force` (section 3) |
+| `host/New-LiveTestSettings.ps1` | Renders a guest's `live-test-settings.json` and refuses one the live tests would refuse (section 3b) |
+| `host/Restart-Guest.ps1` | **The only way to restart a guest.** It quits Outlook first, attached at Outlook's own level, refuses when a dialog, an open mail or a full Outbox is in the way, and restarts without force. It refuses a frozen guest; `-Refreeze` is for building one (section 1) |
+| `host/Set-GuestClockFrozen.ps1` | `-Verify` looks whether a guest stands on its frozen clock, before every run; `-Execute` makes the frozen checkpoint (section 1, step 9a) |
+| `host/New-TestbedClone.ps1` | Copies a machine at the checkpoint its runner restores, into its pool. A copy keeps its source's computer name, account and stores. Never `OutlookAI-Exchange` |
+| `host/Get-GuestCredential.ps1` | The one reader of the guest account's password (section 4) |
+| `host/Get-ExchangeCredential.ps1` | The one reader of the Exchange VM's sign-ins, in memory; `-TotpCode` makes a code (section 1d) |
+| `host/Invoke-ExchangeSignIn.ps1` | Signs the Exchange VM's Outlook in by typing at the VM's keyboard, looks before every run whether both accounts are signed in (`-Mode Preflight`), and signs the test account in to Outlook on the web and out again (section 1d) |
 
-**The load limit and the pause switch (Q195 (e), decided by the maintainer 2026-11-18).** With every
-pool member busy the host's 32 logical processors read 82 to 100 % busy (runbook section 4.7): his own
-work slowed down, and every run took about twice as long. So a run starts only through a gate,
-`host/TestbedLoad.ps1`, that every runner reads:
+**Building a machine, on the guest:**
 
-- **The pause switch.** When the PC is needed - for gaming, say:
+| Script | What it does |
+| --- | --- |
+| `guest/autounattend.template.xml` | The answer file, with placeholders where the password goes |
+| `guest/Complete-FirstLogon.ps1` | At the first logon, what an answer file cannot say: the languages, the home location, the password's term, no sleep, no defragmentation |
+| `guest/Register-InteractiveTask.ps1` | Runs a script in the console session and brings its output and exit code back. Everything that touches Outlook goes this way. Elevated unless `-RunLevel Limited` (section 2) |
+| `guest/Set-OfficeFirstRunSuppressed.ps1` | Keeps Office's first-run dialogs, the new Outlook and AutoArchive away: on a machine nobody looks at, a dialog is a hang |
+| `guest/Set-OutlookProgrammaticAccess.ps1` | Answers Outlook's "A program is trying to access email address information" by policy, on the offline guests. `-Verify` reads an address in a time limit and fails on a prompt |
+| `guest/New-TierProfile.ps1` | Makes the profile the live tests use, with its POP3 account; `-StoreSinkPassword` stores the account's password, `-Verify` checks the account has its store |
+| `guest/tier-profile-forcepst.prf` | The `.prf` that imports |
+| `guest/Add-IdentityAccount.ps1` | Gives that profile its second account with a store of its own, in phases between which Outlook is closed or running (section 1, step 7) |
+| `guest/identity-account.prf` | The `.prf` that adds it |
+| `guest/Add-OutlookPstStore.ps1` | Attaches a PST to the profile Outlook runs, under an exact name |
+| `guest/Rename-OutlookStore.ps1` | Gives a store an exact name |
+| `guest/Set-DefaultOutlookProfile.ps1` | Makes a profile the default, with no prompt; `-CreateEmpty` makes an empty one first. The corpus tool logs on with the default profile, whatever Outlook runs |
+| `guest/New-OutlookProfile.ps1` | `-Verify` checks a profile without an account, `-ClearImportPrf` takes a waiting import away (section 4b-i) |
+| `guest/Set-AccountSignature.ps1` | Gives an account its signature through the shipped `manage_signature`. For one that exists give `-BodyHtml` and `-BodyRtf` beside `-BodyText`, or the tool refuses |
+| `guest/Install-MailSink.ps1` | Installs the mail server on the guest's own address from the staged file. `-Verify` proves the round trip over SMTP and POP3, in mailboxes of its own |
+| `guest/Install-DotnetSdk.ps1` | Installs the .NET SDK from the staged file, and ends in `TEST-READY` only when it has built the suite, listed its tests and run a class of them |
+| `guest/Install-OutlookAIAddIn.ps1` | Installs the add-in (`-Phase Install`, elevated) and starts Outlook once (`-Phase FirstRun`, not elevated); ends in `ADDIN-READY` when the add-in wrote its values after that start and answers a call |
+| `guest/Set-OutlookIndexingDisabled.ps1` | Takes Outlook out of the Windows Search index, or puts it in with `-Enable`, and asks Windows Search itself which of the two is true. The order it takes matters: rule, wait for the rows to go, policy, restart of the service |
+| `guest/SearchCrawlScope.cs` | Not a script: the COM interfaces of Windows Search that it compiles. Has to lie beside it |
+| `guest/Build-Corpus.ps1` | Builds the corpus: looks, plans, probes, builds and counts (section 3) |
+| `guest/Reset-HubPopulation.ps1` | Builds the hub's mails again against the present time, before a frozen checkpoint (section 1, step 9a; runbook section 3b) |
+| `guest/Start-OutlookUnelevated.ps1` | Starts Outlook on a profile, NOT elevated, and returns once its window is up. Only such an Outlook feeds the index |
+| `guest/Set-GuestClockHold.ps1` | Turns off Windows' hourly look at the hardware clock, which would bring the real time into a frozen guest |
+| `guest/Set-OutlookCrashDumps.ps1` | Has Windows keep a full dump when Outlook or Word crashes. The live runner arms it in every run |
+| `guest/Connect-ExchangeAccount.ps1` | The guest's half of a sign-in: finds the page and holds the focus on the one field while the host types. It never gets a secret |
+| `guest/Set-OutlookStoreOrder.ps1` | Puts the copy of the test mailbox that Exchange adds behind the account's own (section 1d, E4) |
+| `guest/Set-WindowsUpdates.ps1` | Pauses Windows' own updates on the Exchange VM, and installs them in the one planned moment (runbook section 4.23) |
+
+**Running tests:**
+
+| Script | What it does |
+| --- | --- |
+| `host/Invoke-TestsOnBuildVm.ps1` | The suite without the live tests, and every self-test, of a commit, on a build VM (section 1c) |
+| `guest/Invoke-BuildVmRun.ps1` | Its half on the VM, copied in for every run. It runs on a computer called `OAI-BUILD` and nowhere else |
+| `host/Invoke-LiveTierOnGuest.ps1` | The live tests of a commit, on a guest or the Exchange VM (sections 4c and 4e) |
+| `guest/Set-SignatureSettings.ps1` | For `-SignatureSettings`: the signature setting, made before Outlook starts (runbook section 4.14) |
+| `guest/Measure-SignatureDialog.ps1` | For `-SignatureDialog`: reads what Outlook's own Signatures dialog allows, and presses nothing but Cancel |
+| `guest/Serve-SearchServiceRequests.ps1` | For `-SearchServiceRequests`: does to Windows Search what a test asks for by file |
+| `guest/Set-SearchRepairTestState.ps1` | For `-SearchRepairs`: two small services that depend on Windows Search, and administrator rights without a question. It has no undo but the restore |
+| `guest/Watch-OutlookFirstChance.ps1` | For the live runner's `-HuntFirstChance`: notes the C++ exceptions Outlook throws and handles itself |
+| `guest/Measure-OfflineWindow.ps1` | On the Exchange VM: reads and sets how much mail the test account keeps on the PC, in the profile and through Outlook's own dialog. The runner uses it around every run (runbook section 4.23) |
+| `guest/Reset-OutlookOfflineStore.ps1` | On the Exchange VM: sets the `.ost` files aside after a checkpoint was restored, has the index built again and waits for it |
+| `host/Read-CrashDump.ps1` | Reads a crash dump with what Windows has: the exception, the module, the stack. The live runner runs it on every dump (runbook section 4.6) |
+| `host/Invoke-ReleaseRehearsal.ps1` | The release candidate as people get it: the released version on a guest updates itself to the candidate, and more cases by name (runbook section 4.19) |
+| `guest/Measure-ReleaseRehearsal.ps1` | Its half on the guest |
+| `guest/RehearsalPractice.ps1` | The phases of its practice cases, loaded by the one above |
+| `guest/OpenChat.cs` | Not a script: the stand-in for the AI services that those cases talk to |
+
+**Shared by the scripts, not run on their own:**
+
+| Script | What it holds |
+| --- | --- |
+| `guest/ScriptHelpers.ps1` | What the scripts of this repository share, one copy of each. A guest script that uses it needs it beside itself. A script that travels alone carries a copy marked `# travels-alone:`, and `Tools/Checks/check-powershell-51.ps1` check 4 holds every copy to this file |
+| `guest/OutlookMapiInterop.ps1` | The guard that keeps the profile scripts off any other machine, the form of a PST path, and a session with the running Outlook. There is no MAPI in it |
+| `guest/OutlookDialogUia.ps1` | Opens, reads and closes Outlook's own dialogs through UI Automation |
+| `guest/McpStdioClient.ps1` | Starts an MCP server and talks to it over its standard input and output |
+| `guest/StagedLiveTestSettings.ps1` | Reads a field of the settings a run staged on the guest |
+| `host/OwnEditionModules.ps1` | Loads the running PowerShell's own copies of two modules: Windows PowerShell 5.1 started from PowerShell 7 finds 7's, and cannot use them |
+| `host/AddInBuild.ps1` | The guards around a build of the add-in, for the two scripts that may build it |
+| `host/PackageFeedStore.ps1` | The NuGet packages of a commit, staged once for every checkout. A change to what `host/Publish-LiveTierPayload.ps1` puts in `NuGet.zip` needs a higher `$PackageFeedSchema` |
+| `host/RunCopies.ps1` | What a run leaves that its commit can make again, and how it goes (section 1c) |
+| `host/Clear-RunCopies.ps1` | The same by hand. This one is run: without `-Execute` it says what would go |
+| `host/TestbedMedia.ps1` | The list of install files, and the disc images |
+| `host/TestbedPool.ps1` | The pools, the line that runs wait in, and the few narrow questions asked of Hyper-V |
+
+Section 5b has the table of the lease, the idle saver and the gate.
+
+---
+## 5b. Idle VMs are SAVED, and a run starts only while the PC has room
+
+**A test machine that nothing uses is saved to disk: not left running, and not paused.** `Save-VM` writes its memory to disk
+and frees the PC's. `Suspend-VM` gives back the processors only, and keeps the memory. A saved machine is back sooner than one
+that starts, with Outlook still open. It costs about its memory in disk space. No test machine starts with the PC
+(`AutomaticStartAction Nothing`), and a restart of the PC saves each (`AutomaticStopAction Save`): `host/New-TestbedVm.ps1`
+makes them that way.
+
+**Whoever uses a machine declares it, with a lease**, and renews the lease while it works. Whether a machine is in use cannot
+be seen from its processor: a live run spends much of its time waiting for Outlook, and a guest saved in the middle of a call
+gives a test that timed out for no visible reason.
+
+    pwsh -File Testbed/host/Set-TestbedLease.ps1 -VMName OutlookAI-Indexed -Minutes 45 -Reason 'live tier'
+    # ... the work, with the same command again before the time is over ...
+    Save-VM -Name OutlookAI-Indexed
+    pwsh -File Testbed/host/Set-TestbedLease.ps1 -VMName OutlookAI-Indexed -Release -Reason 'live tier'
+
+`Set-TestbedLease.ps1` never takes or releases a live lease that its holder still has: it refuses, and says whose it is and
+until when. The `-Reason` tells a lease's owner, so renew and release with the one it was taken with. A lease that has expired,
+or whose process has ended, anyone may take over. Keep a lease short and renew it: when its holder dies, the machine stays
+awake until it expires.
+
+**The backstop is a scheduled task, `OutlookAI-TestbedIdleSave`.** Every 15 minutes it saves each test machine that runs, has no
+live lease and has been up for more than 10 minutes. It only ever saves: it starts, stops, restores and deletes nothing. Saving
+does not harm a frozen guest, whose clock stops with it and goes on from there; a restart does (section 4c).
+
+| Script | What it does |
+| --- | --- |
+| `host/Set-TestbedLease.ps1` | Takes, renews or releases a lease |
+| `host/TestbedLeasePath.ps1` | Where leases stand, `%SystemDrive%\OutlookAI-Testbed\leases\`, and how one is read. Loaded by every script that needs to know, so they cannot disagree |
+| `host/Invoke-TestbedIdleSave.ps1` | The saver, over every machine of every pool and the Exchange VM. `-WhatIf` says what it would save |
+| `host/Invoke-TestbedIdleSave.vbs` | The task's action: starts the saver hidden. A task that starts PowerShell itself opens a console window, which takes the keyboard from whoever works at the PC |
+| `host/Register-IdleSaveTask.ps1` | Registers the task, for the account that runs it, without administrator rights |
+| `host/TestbedLoad.ps1` | The gate below: its limits, its measurements and its files. Its help has the reasons and what was measured |
+| `host/Set-TestbedPause.ps1` | The pause switch |
+
+**The gate.** With every build VM and guest at work, a PC with 32 logical processors was 82 to 100 % busy: everything else on it
+slowed down, and every run took about twice as long. So both runners and `host/New-TestbedClone.ps1 -Execute` start only when
+all of this holds, and wait otherwise:
+
+* **The pause switch is off.** It is for when a person needs the PC. Runs that go on finish; nothing new starts:
 
       pwsh -File Testbed/host/Set-TestbedPause.ps1 -On -Reason 'gaming'
       pwsh -File Testbed/host/Set-TestbedPause.ps1 -Off
       pwsh -File Testbed/host/Set-TestbedPause.ps1          # is it on; the load; what waits and runs
 
-  Runs already going finish: nothing is stopped, saved or killed. No new run starts until `-Off`.
-  It is the maintainer's switch: an agent turns it on or off only when he asks for that in the
-  current message. A file, `%SystemDrive%\OutlookAI-Testbed\gate\paused.json`, holds it - when it was
-  turned on and the reason, not who - and one there that cannot be read counts as on.
-- **The load limit.** A run starts only while the host's processors were less than 70 % busy over the
-  last 30 seconds with work at normal priority or above. Work at low priority - a below-normal or idle
-  program, a background thread of any other - does not count (question 268, decided by the maintainer
-  2026-12-28): Windows takes a processor away from it as soon as anything else wants one. Every VM
-  another run took in the last 120 seconds counts on top, at its virtual processors' share of the host
-  (a build VM 12.5 %, an Outlook guest 18.75 %), because a new run's load takes that long to show:
-  without it, every run that waited would start in the second the load dipped, and the host would be
-  back at 100 %. The measurement is Windows' own `% Priority Time`, the
-  share of time the processors ran threads that are not low priority; every line about the load gives
-  `% Processor Time`, busy in all, beside it. Both include the VMs because this host runs the
-  hypervisor's root scheduler; of the work of a VM that works hard only a third to a half counts, since
-  for the rest Windows lets it give way to every other program (runbook section 4.13 has the
-  measurements). Task Manager shows a higher
-  figure, % Processor Utility, which weighs frequency boost in.
-- **The processor budget** (237 (a), decided on the maintainer's behalf 2026-11-30). The test VMs in use may
-  hold at most half of the host's logical processors together - 16 of the testbed host's 32, three eighths
-  or 12 until 2026-12-28 - so a run starts only when its VM's virtual processors fit beside theirs: two
-  Outlook guests and a build VM, or one guest and two build VMs, or three build VMs and the Exchange VM,
-  but not more. In use is a testbed VM with a live lease, taken by hand or by a process that
-  still runs: a run leases its VM before it starts it and until it has saved it again, so the leases
-  are read, from their files, and Hyper-V is asked only once a run for each VM's size. Under the root
-  scheduler Hyper-V's own processor caps and weights are not enforced, and a VM's virtual processors
-  run above every program of the maintainer's for about half the time they work: the budget bounds how many
-  run, and leaves him the other 16. Beside VMs at work on a full host four busy normal threads got 92 to 97 %
-  of a processor each (runbook section 4.13). A VM may always start while no test VM is in use.
-- **First come, first served, over all kinds of test VM** (2026-12-28). A run does not take processors of
-  the budget that a run queued before it waits for, whatever VMs the two want. Before, whichever run
-  looked first took what a build VM gave back, 4 processors, which is too few for an Outlook guest: a live
-  run could wait for as long as build runs kept coming. An earlier run whose guests are all busy is
-  passed over, and the later one goes on: the guest it waits for gives back what it needs.
-- **A run passes one that waits only where that costs it nothing** (2026-12-28, decided on the maintainer's
-  behalf). When a run queued before it cannot start yet, for the processors or the memory, a later run starts
-  if, with it at work too, the waiting one still fits as soon as the first of the test VMs now at work is
-  free: in use, less the smallest of them, plus the later run, plus the waiting one, is within the budget, and
-  so with the memory. It holds for every run it would pass. With two Outlook guests at work, 12 processors, and
-  a run waiting for a third, a build run goes: 12 - 6 + 4 + 6 is 16. With three build VMs at work it does not
-  pass that run, 12 - 4 + 4 + 6 is 18, and 4 processors stay unused until one of the three is given back.
-  Nothing starts above the budget by it. A run uses the code of its own checkout, so one from before this
-  rule waits as it did.
-- **Nothing holds the live runs' builds on this host apart**, and nothing needs to (measured 2026-12-28).
-  A live run publishes the server, the tools and the suite here before it takes a guest, below normal
-  priority like everything agents start here. On a full host six of those builds at once took 8 to 11
-  minutes each, and one or two at once 3 to 11: one after another, six would have taken longer (runbook
-  section 4.13).
-- **The testbed's own load on this host runs below normal priority** (question 268, 2026-12-28), so that it
-  gives way to the maintainer's programs. What an agent starts inherits that. Two things did not and now
-  do: a build of the server's projects outside Visual Studio compiles in processes of its own instead of in
-  the compiler server, which always runs at normal priority (`McpServer/Directory.Build.props`), and the
-  build runner's janitor, which WMI would start at normal. The two runners themselves go to normal priority
-  while they hold a machine, since 2026-12-29: they build nothing then, and below normal each of their small
-  steps waited 10 to 30 s for a processor on a full host, with the machine held. A VM cannot be given a lower priority: Windows
-  accepts one for its processes and goes on as before, and a busy VM took nothing measurable from a normal
-  program beside it (runbook section 4.13 has the measurements).
-- **The memory budget** (236 (d), decided on the maintainer's behalf 2026-11-30, and how it counts
-  2026-12-15). A VM starts only while the host's available memory covers its
-  realistic size and what the test VMs in use will still take as they grow to theirs, with 16 GB kept free
-  for the maintainer. Realistic is what a VM holds once a run has it going: a build VM its static 6 GB, the
-  Exchange VM its static 8 GB, an Outlook guest about 6 GB of its dynamic memory (it resumes at about 2.5 GB
-  and held 3.9 to 5.0 GB in the runs measured). What the VMs in use hold now comes from one narrow Hyper-V
-  query at the start, about 16 ms, which gives the processor budget its sizes too; a run that waits asks
-  nothing. Until 2026-12-15 only a pool's second and third members were checked, at their startup memory -
-  12 GB for an Outlook guest - against the memory free at that moment, so runs that looked at once all
-  saw the same free memory.
-- **Where a run starts.** `host/Invoke-TestsOnBuildVm.ps1` looks at the gate on every turn of its queue
-  before it touches a build VM - before its place in the queue, a lease or a lock;
-  `host/Invoke-LiveTierOnGuest.ps1` before its build and on every turn of its wait for a guest, the
-  same way; `host/New-TestbedClone.ps1 -Execute` before it takes the source. A turn the gate holds back
-  keeps the run's ticket in the testbed's queue (`host/TestbedPool.ps1`), so the runs start in the
-  order they came when it opens. A run that
-  takes a VM decides it under the gate's claim and writes its start there, so two runs never both
-  start on the same reading. The janitor and the idle-saver are not gated: they put VMs away.
-- **A waiting run holds nothing and says so**: what it waits for, and since when, once a minute in its
-  own output, and in `gate\waiting\<pid>.json`, which `Set-TestbedPause.ps1` lists. It waits up to
-  its own limit - `-QueueTimeoutMinutes`, `-LeaseWaitMinutes`, 480 minutes each unless a caller names another -
-  and then ends as INFRA, exit 3, with `NOT TESTED: gave up its place in the line after ... minutes` as its last
-  line, the first of its `summary.txt` and, for a live run, the first of its `run.log`: no test ran, nothing is red.
-  The first look at the load takes 30 s. Between looks a run sleeps until a file of the testbed's
-  state changes - the switch turned off wakes every waiting run at once - or 30 s pass, and then reads
-  the load from its own readings, without waiting a window out again.
-  `summary.txt`'s time line gives the build runner's wait at the gate as `gate`.
-- **Nothing runs in the background for it**: no task, no service, no sampling process, so no window
-  can open. A run measures in its own process while it waits.
+* **The PC was less than 70 % busy over the last 30 seconds**, with work at normal priority or above. Work below that does not
+  count, because Windows takes a processor away from it as soon as anything else wants one. A machine that another run took in
+  the last 120 seconds counts at its full size on top, because its load does not show yet.
+* **The test machines in use hold at most half of the PC's logical processors, with the new one.** With 32 that is 16: two
+  Outlook guests and a build VM, for example. In use is a machine with a live lease. One may always start while none is in use.
+* **The PC's free memory covers the new machine and what those in use will still take, and 16 GB more.** A build VM and an
+  Outlook guest count as 6 GB, the Exchange VM as 8.
+* **No run that came earlier has to wait longer for it.** All runs stand in one line, whatever kind of machine they want. A
+  later one passes one that waits only when that one would still fit as soon as the first of the machines at work is free.
 
-**Deliberate failure directions**, each chosen so the wrong answer is visible rather than silent:
+A run that waits holds no machine, says once a minute what it waits for and since when, and gives up after
+`-QueueTimeoutMinutes` or `-LeaseWaitMinutes`, 480 minutes each, with exit 3: not tested. Nothing of this runs in the
+background. What agents start on the PC, the builds of a run with it, runs below normal priority; the runners themselves go to
+normal while they hold a machine, or each small step waits for a processor with the machine held.
 
-- **An unreadable or expired lease does not protect the VM.** Treating a corrupt lease as live
-  would let one truncated write pin a VM awake for ever. Getting it wrong this way saves a VM
-  someone was using, which is immediately visible and fixed by resuming.
-- **A lease whose holder died stops protecting when it expires.** That is why leases are short
-  and renewed rather than long. Do not take an eight-hour lease to avoid renewing.
-- **The saver refuses loudly when it cannot see Hyper-V.** It checks before the loop, because
-  the per-VM "not on this host" skip swallows a permissions failure exactly as it swallows an
-  absent VM - and an unelevated run would then skip every VM, print nothing, exit 0, and look
-  like a machine where nothing was ever idle. That is not hypothetical; it is what the first
-  version of this did.
-- **The task only ever saves.** It never starts, stops, checkpoints or deletes a VM.
-- **The gate's pause file, when it cannot be read, holds runs back; the load, when it cannot be read,
-  does not.** A switch half-written must not let runs in, and it says which file to delete; a broken
-  measurement must not stop every agent's testing, and the run says it went without the limit.
+**When something cannot be read, the answer is the one whose mistake shows:**
 
-**One trap this cost, recorded so nobody repeats it.** The lease expiry is compared as a Unix
-second count, not as `expiresUtc`. PowerShell's `ConvertFrom-Json` silently coerces an ISO-8601
-string into a `DateTime` of Kind `Unspecified`; re-parsing that object's rendering drops the UTC
-marker, and `ToUniversalTime()` then treats a UTC instant as local and shifts it by the offset.
-Measured here: every lease read as having expired two hours before it was written, so the saver
-would have suspended VMs that were in active use. A number cannot be coerced into anything but
-a number.
+* a lease that cannot be read protects nothing. Its machine is saved, which is seen at once and undone by starting it, where the
+  other way round one broken file would keep a machine awake for ever;
+* the saver stops with an error when it cannot ask Hyper-V, and does not report that nothing was idle;
+* a pause file that cannot be read counts as on, and the run names the file to delete;
+* a load that cannot be measured lets the run start, and the run says that it went without the limit.
 
-## 6. What a rebuilder has to bring, and what nobody has tried
+**Compare a time from a JSON file by its Unix seconds, never by its ISO text.** `ConvertFrom-Json` makes a `DateTime` of an ISO
+text and loses its zone, and `ToUniversalTime()` then shifts a UTC time by the PC's offset: a lease that was just written reads
+as expired hours ago. A lease and a frozen clock in `testbed.json` carry both forms, and scripts read the number.
+
+---
+## 6. What a new PC has to bring, and what nobody has tried
 
 **This is the whole list of what a new PC needs and a clone of this repository does not give.** With it, every test machine is
 built from an empty disk by the lists in this file: the two Outlook guests in section 1, the build VM in 1c, the Exchange VM
@@ -2192,11 +1623,11 @@ in 1d.
 
 * Windows 11 Pro or better with Hyper-V on, and an account in the local group "Hyper-V Administrators" (log on again after
   joining it). Nothing in `host/` asks for administrator rights.
-* Memory: a build VM takes 6 GB, an Outlook guest 12 GB, the Exchange VM 8 GB. A run starts only while the test machines
-  together hold at most half of the PC's logical processors - a build VM and the Exchange VM have 4, an Outlook guest 6 - and
-  16 GB stays free (section 5b).
+* Memory: a build VM takes 6 GB, an Outlook guest up to 12 GB, the Exchange VM 8 GB. With 16 GB kept free and half of the
+  processors for the test machines (section 5b), a PC needs at least 12 logical processors to run one Outlook guest within the
+  limit: a build VM and the Exchange VM have 4, an Outlook guest 6. A machine may always start while no other is in use.
 * Disk: about 45 GB for a build VM and 25 GB for each clone of it. An Outlook guest and the Exchange VM grow with their
-  checkpoints: those of today hold 140 to 240 GB each (2026-12-31).
+  checkpoints, to 140 to 240 GB each.
 * The programs `MEDIA.md` lists under "The programs on the PC that builds": PowerShell 7, Git and the .NET SDK for a build VM,
   and Visual Studio with the Office workload and Inno Setup 6 for the add-in on the other machines.
 * `host/Register-IdleSaveTask.ps1` once, after the first machine is there: it saves a machine nobody uses (section 5b).
@@ -2213,12 +1644,11 @@ longer offered. No Office configuration needs a product key.
   "What this repository cannot hold".
 
 **What only the maintainer's PC has, and no test machine needs:** the certificate a release is signed with, and the list of
-personal data the fifth guard reads (`AGENTS.md`). Without the list, a run on the build VM says so on its first line and goes
-on; a release refuses.
+personal data that `Tools/Checks/check-personal-data.ps1` reads (`AGENTS.md`). Without the list, a run on the build VM says so
+on its first line and goes on; a release refuses.
 
-**Nobody has tried a 32-bit Office.** Every guest has the 64-bit one, by configuration. The test host
-has to be 64-bit, because the `Search.CollatorDSO` provider needs that; whether Office does as well is
-untested.
+**Nobody has tried a 32-bit Office.** Every guest has the 64-bit one, by configuration. The suite itself has to run as a 64-bit
+program, because Windows Search's provider `Search.CollatorDSO` needs that; whether Office does as well is untested.
 
 **Leave Microsoft Defender as Windows sets it up**: no exclusion, real-time scanning on, which is how the guests
 run (runbook section 8 item 6).
@@ -2226,42 +1656,26 @@ run (runbook section 8 item 6).
 What the live tier itself still has open is runbook section 8.
 
 ---
-
 ## 7. Keeping this honest
 
-`Tools/Checks/check-testbed-references.ps1` runs before every release (`Tools/Publish-Release.ps1`),
-beside the other three guards and under both shells, and by hand from any checkout. It fails
-when:
+`Tools/Checks/check-testbed-references.ps1` holds this folder and its documents together. It runs in every release, beside the
+other guards and under both PowerShells, and by hand from any checkout. It fails when:
 
-* a tracked document references a repository path that does not exist and is not on its declared
-  list of intentionally-absent paths;
-* an intentionally-absent path stops being gitignored (which would mean the next commit could
-  publish it);
-* a corpus in `testbed.json` and the command of section 1 that builds it stop agreeing, or
-  `guest/Build-Corpus.ps1` gets a default for what names a corpus;
-* a script in this directory is not named by the table in §5, or the table names one that does
-  not exist;
-* a script in this directory fails to parse;
-* something credential-shaped appears in a tracked file under `Testbed/`;
-* the answer-file template stops holding placeholders where the password belongs, or a filled
-  `autounattend.xml` becomes tracked;
-* the live-test settings template stops holding tokens only, or its fields stop matching
-  `live-test-settings.example.json`'s, or a guest section of `testbed.json` or the synthetic
-  guest's values in `live-test-settings.synthetic.json` name different ones, or the renderer's
-  guest destination stops agreeing with where `host/Publish-LiveTierPayload.ps1` builds the suite,
-  or any file called `live-test-settings.json` becomes tracked, or an address-shaped value in
-  `live-test-settings.example.json` or `live-test-settings.synthetic.json` stops ending in
-  `.invalid` (Q79, 2026-09-24: this repository is public, and an address that can resolve is one
-  somebody could own).
-
-The last two are not paranoia. The value they look for has been committed to this repository
-before, and an unattend password is `<Password><Value>...</Value></Password>` - which does not
-read as an assignment, so the credential-shaped check would walk straight past it.
-
-**And one about the scripts themselves (check 9, 2026-09-24).** It fails when a script under
-`guest/` that writes - the registry, the mailbox through any Outlook COM session, a scheduled task,
-a service, a locale or power setting, or a process launch - does not call the `vmadmin` guard, or
-calls it only after its first write. It was written the day three such scripts were found, one of
-them renaming stores behind a banner that claimed an identity check it did not have. The four
-writers it found unguarded outside that change are declared in the check by name, each with its
-reason, and that list can only shrink (§4b).
+1. a tracked document names a path of this repository that does not exist, and the path is not on the check's list of files
+   that are absent on purpose;
+2. a file that is absent on purpose is no longer ignored by git, so that the next commit could publish it;
+3. a corpus in `testbed.json` and the command of section 1 that builds it do not agree, or `guest/Build-Corpus.ps1` has a default
+   for what names a corpus;
+4. a script in this folder is in none of the tables of sections 5 and 5b, or they name one that does not exist;
+5. a script in this folder does not parse;
+6. something that looks like a password stands in a tracked file here;
+7. the answer file's template holds anything but placeholders where the password goes, or a filled `autounattend.xml` is
+   tracked. The check before this one does not see a password there: in an answer file it is `<Value>...</Value>`, which does
+   not read as an assignment;
+8. the live-test settings disagree: the template holds more than tokens; its fields are not those of
+   `live-test-settings.example.json`, of each guest's section in `testbed.json` and of `live-test-settings.synthetic.json`; the
+   folder `host/New-LiveTestSettings.ps1` copies to is not where `host/Publish-LiveTierPayload.ps1` builds the suite; a
+   `live-test-settings.json` is tracked; or an address in the example or the synthetic file does not end in `.invalid`, because
+   an address that can exist may be somebody's;
+9. a guest script that writes - the registry, a mailbox through Outlook, a task, a service, a setting of Windows, a program it
+   starts - does not check first that it is on a guest (section 4b).
