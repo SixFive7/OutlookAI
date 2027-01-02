@@ -30,36 +30,6 @@ public sealed class ComHostTurnTests
     private const string AnswersTheRest = ";" + ComHostFaultInjection.SessionAnswerKind + ":0:*";
     private const int Ample = 60_000;
 
-    /// <summary>An answer of the stand-in that comes when the test lets it, and not after a time that may be too short or too long.</summary>
-    private sealed class HeldAnswer : IDisposable
-    {
-        private readonly string _name = "OutlookAI-T3-" + Guid.NewGuid().ToString("N");
-        private readonly EventWaitHandle _asked;
-        private readonly EventWaitHandle _answer;
-
-        internal HeldAnswer()
-        {
-            _asked = new EventWaitHandle(false, EventResetMode.ManualReset, _name + ComHostFaultInjection.AskedSuffix);
-            _answer = new EventWaitHandle(false, EventResetMode.ManualReset, _name + ComHostFaultInjection.AnswerSuffix);
-        }
-
-        /// <summary>What to inject, so that the answer to <paramref name="operation"/> is held.</summary>
-        internal string To(string operation) => ComHostFaultInjection.SessionAnswerKind + ":" + _name + ":" + operation;
-
-        /// <summary>Comes back once the stand-in has the request.</summary>
-        internal void AwaitAsked() => Assert.True(_asked.WaitOne(Ample), "the stand-in was not asked");
-
-        internal void Answer() => _answer.Set();
-
-        /// <summary>Lets an answer go that a failed test still holds.</summary>
-        public void Dispose()
-        {
-            Answer();
-            _asked.Dispose();
-            _answer.Dispose();
-        }
-    }
-
     private static ComHostSupervisor Supervisor(string faults, OutlookLivenessState outlook = OutlookLivenessState.Responsive)
     {
         return new ComHostSupervisor(
@@ -162,7 +132,8 @@ public sealed class ComHostTurnTests
     [Trait("TimeZone", "Machine")]
     public async Task WhileATool_WaitsForTheMailboxes_OutlookHealthAnswersInItsOwnTime_AndNamesWhatItWaitedFor()
     {
-        ComHostSupervisor supervisor = Supervisor("hang:" + nameof(IOutlookSession.GetStoreDetails) + AnswersTheRest);
+        using HeldAnswer held = new();
+        ComHostSupervisor supervisor = Supervisor(held.To(nameof(IOutlookSession.GetStoreDetails)) + AnswersTheRest);
         using MailService service = new(
             new RemoteComGateway(supervisor), null, new StubIndexClient(Array.Empty<string>(), DateTime.UtcNow))
         {
@@ -173,7 +144,7 @@ public sealed class ComHostTurnTests
         };
         _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
         Task tool = Task.Run(() => service.MailboxToRepair(TestFolders.StoreId("Work")));
-        await Task.Delay(1_000);
+        held.AwaitAsked();
 
         Stopwatch took = Stopwatch.StartNew();
         HealthOutcome health = await Task.Run(service.Health).WaitAsync(TimeSpan.FromSeconds(30));
