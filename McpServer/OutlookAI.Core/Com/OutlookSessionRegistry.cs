@@ -129,7 +129,7 @@ namespace OutlookAI.Core.Com
     /// <summary>What a session leaving must do about its Outlook's lifetime pin.</summary>
     public sealed class LeaveVerdict
     {
-        internal LeaveVerdict(long closePinWindow, string reason, int othersAttached)
+        internal LeaveVerdict(long closePinWindow, string reason, int? othersAttached)
         {
             ClosePinWindow = closePinWindow;
             Reason = reason;
@@ -142,8 +142,8 @@ namespace OutlookAI.Core.Com
         /// <summary>Why, in a few words, for the diagnostics.</summary>
         public string Reason { get; }
 
-        /// <summary>How many other live sessions are still attached to the same Outlook.</summary>
-        public int OthersAttached { get; }
+        /// <summary>How many other live sessions are still attached to the same Outlook; null when they could not be read.</summary>
+        public int? OthersAttached { get; }
     }
 
     /// <summary>
@@ -242,7 +242,7 @@ namespace OutlookAI.Core.Com
             }
 
             state.Sessions.RemoveAll(s => string.Equals(s.Key, key, StringComparison.Ordinal));
-            int others = state.Sessions.Count(s => s.Outlook == outlook);
+            int? others = state.IsOwnCopy ? null : state.Sessions.Count(s => s.Outlook == outlook);
             RegisteredOutlook? record = state.Find(outlook);
             if (record == null || record.PinWindow == 0)
             {
@@ -254,7 +254,7 @@ namespace OutlookAI.Core.Com
                 return new LeaveVerdict(record.PinWindow, "Outlook was told to quit", others);
             }
 
-            if (state.IsOwnCopy)
+            if (others == null)
             {
                 return new LeaveVerdict(0, "the sessions could not be read", others);
             }

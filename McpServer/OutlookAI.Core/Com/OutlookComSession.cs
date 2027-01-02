@@ -604,7 +604,7 @@ namespace OutlookAI.Core.Com
                         }
                         else
                         {
-                            LeaveOutcome = leave.Reason + "; " + leave.OthersAttached.ToString(CultureInfo.InvariantCulture) + " other session(s) attached";
+                            LeaveOutcome = leave.Reason + "; " + (leave.OthersAttached?.ToString(CultureInfo.InvariantCulture) ?? "unknown how many") + " other session(s) attached";
                         }
 
                         return leave;
@@ -615,7 +615,7 @@ namespace OutlookAI.Core.Com
                 if (_composeSurfacePin != null && _ownPinWindow == 0 && StartedOutlook && verdict.OthersAttached == 0)
                 {
                     // This session's pin whose window did not read was never recorded, so no other session will close
-                    // it.
+                    // it. Where the sessions could not be read it stays: closing it could end Outlook under another.
                     try
                     {
                         ((dynamic)_composeSurfacePin).Close();

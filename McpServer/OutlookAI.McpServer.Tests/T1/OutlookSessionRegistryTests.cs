@@ -697,7 +697,10 @@ public sealed class OutlookSessionRegistryTests
 
         WhileTheLockIsHeld(temp, () =>
         {
-            Assert.Equal(0, mine.Update(state => SessionRegistryRules.Leave(state, me.Key, Outlook, heardQuit: false), out _).ClosePinWindow);
+            LeaveVerdict leaves = mine.Update(state => SessionRegistryRules.Leave(state, me.Key, Outlook, heardQuit: false), out _);
+
+            // "No others" would have it close a window of its own that is in no record, and with it Outlook under the other session.
+            Assert.Equal((0L, (int?)null), (leaves.ClosePinWindow, leaves.OthersAttached));
             Assert.Equal(77, mine.Update(state => SessionRegistryRules.Leave(state, me.Key, Outlook, heardQuit: true), out _).ClosePinWindow);
         });
     }
