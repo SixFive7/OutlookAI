@@ -163,16 +163,6 @@ public sealed class DraftFileReaderTests
         reader.Object("picture:1", "picture", picture, PictureView.Whole);
         Assert.Equal(3, drawn);
     }
-
-    [Fact]
-    public void AFileThatIsGone_GoesByName()
-    {
-        string path = Path.Combine(Path.GetTempPath(), "e-gone-" + Guid.NewGuid().ToString("N"));
-        File.WriteAllBytes(path, new byte[] { 65 });
-        ContentSource content = ContentSource.OfFile(path);
-        File.Delete(path);
-        Assert.Equal(DraftFileReader.Unreadable, new DraftFileReader((_, _) => null).Attachment("a.txt", content).OnlyName);
-    }
 }
 
 /// <summary>The text in Word, Excel and PowerPoint files, made here part by part.</summary>

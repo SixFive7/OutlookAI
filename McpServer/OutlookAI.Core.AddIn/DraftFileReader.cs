@@ -68,7 +68,7 @@ namespace OutlookAI.Core.AddIn
                 return NameOnly(name, true, 0, what, OnTheWeb);
 
             // The word for it is in what was made, and a drawing beside a picture can look the same as that picture.
-            return Made(name, what, true, "object " + what + " " + view.Key, picture, () =>
+            return Made(name, "object " + what + " " + view.Key, picture, () =>
                 Drawn(name, true, picture, view, what)
                 ?? DraftFile.ByName(name, true, picture.Length, picture.Hash(), what, OtherPicture));
         }
@@ -81,8 +81,8 @@ namespace OutlookAI.Core.AddIn
 
         public DraftFile Attachment(string name, ContentSource file)
         {
-            // The name decides on a mail and on what the kind is called.
-            return Made(name, Kind(name), false, "attachment " + Extension(name), file, () => Read(name, file));
+            // The name decides on a mail.
+            return Made(name, "attachment " + Extension(name), file, () => Read(name, file));
         }
 
         /// <summary>An attached mail, or something else of which Outlook gives no file: name and size.</summary>
@@ -91,20 +91,12 @@ namespace OutlookAI.Core.AddIn
             return DraftFile.ByName(name, inText, size, Hex.Sha256Lower(Encoding.UTF8.GetBytes(name + "\n" + size)), what, why);
         }
 
-        private DraftFile Made(string name, string what, bool inText, string how, ContentSource content, Func<DraftFile> make)
+        private DraftFile Made(string name, string how, ContentSource content, Func<DraftFile> make)
         {
-            string key;
-            try
-            {
-                key = how + " " + content.Hash();
-                if (!_used.TryGetValue(key, out DraftFile? file))
-                    _used[key] = file = _made.TryGetValue(key, out DraftFile? before) ? before : make();
-                return file.Name == name ? file : file.Named(name);
-            }
-            catch (ContentUnreadableException)
-            {
-                return NameOnly(name, inText, content.Length, what, Unreadable);
-            }
+            string key = how + " " + content.Hash();
+            if (!_used.TryGetValue(key, out DraftFile? file))
+                _used[key] = file = _made.TryGetValue(key, out DraftFile? before) ? before : make();
+            return file.Name == name ? file : file.Named(name);
         }
 
         private DraftFile Read(string name, ContentSource file)

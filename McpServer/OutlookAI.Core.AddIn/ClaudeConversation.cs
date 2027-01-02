@@ -225,10 +225,6 @@ namespace OutlookAI.Core.AddIn
                     EndNow(running);
                     return ClaudeRun.Failed(ClaudeProgressText.NoSignOfLife(silence), running.Error);
 
-                case TurnEnd.Unreadable:
-                    EndNow(running);
-                    return ClaudeRun.Failed(running.Unreadable);
-
                 default:
                     ClaudeRun run = turn.Run(running.Error, end == TurnEnd.Exited ? running.ExitCode : null);
                     if (end == TurnEnd.Result && run.Trouble == ClaudeTrouble.None && run.RemovedMedia == null)

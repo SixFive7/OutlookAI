@@ -107,16 +107,7 @@ namespace OutlookAI.Core.AddIn
         private string Identity()
         {
             string name = InText && Content != null ? "" : Name;
-            string content;
-            try
-            {
-                content = Content == null ? _size + " " + _why : Content.Hash();
-            }
-            catch (ContentUnreadableException)
-            {
-                content = "?";
-            }
-
+            string content = Content == null ? _size + " " + _why : Content.Hash();
             return name + "\n" + content + "\n" + _view.Key;
         }
     }

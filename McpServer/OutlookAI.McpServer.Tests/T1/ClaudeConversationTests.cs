@@ -60,18 +60,6 @@ public sealed class ClaudeBlockTests
     {
         Assert.Equal(sent, ClaudeBlock.Text(words).Words);
     }
-
-    [Fact]
-    public void AFileThatIsGone_IsSaidInWords()
-    {
-        string path = Path.Combine(Path.GetTempPath(), "e-gone-" + Guid.NewGuid().ToString("N"));
-        File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
-        ContentSource content = ContentSource.OfFile(path);
-        Assert.Equal(3, content.Length);
-        Assert.Equal(ContentSource.Of(new byte[] { 1, 2, 3 }).Hash(), content.Hash());
-        File.Delete(path);
-        Assert.Contains("could not be read", Assert.Throws<ContentUnreadableException>(() => Line(ClaudeBlock.Pdf(content))).Message, StringComparison.Ordinal);
-    }
 }
 
 /// <summary>
@@ -256,20 +244,6 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
         Assert.Equal("answer 1", (await asking.WaitAsync(TimeSpan.FromSeconds(30))).Answer.Text);
         Assert.False(conversation.IsOpen("opus"));
         ConversationStub.AssertGone(process);
-    }
-
-    [Fact]
-    public void AFileThatCannotBeReadWhileItIsSent_EndsTheConversation_BecauseHalfAMessageWentOut()
-    {
-        string path = Path.Combine(_stub.Folder, "gone.pdf");
-        File.WriteAllBytes(path, new byte[100]);
-        ContentSource content = ContentSource.OfFile(path);
-        File.Delete(path);
-        using ClaudeConversation conversation = New();
-        ClaudeRun run = conversation.Begin("opus", new[] { ClaudeBlock.Pdf(content), ClaudeBlock.Text("one") }, Long, CancellationToken.None, null);
-        Assert.Contains("could not be read", run.Answer.Error, StringComparison.Ordinal);
-        Assert.False(conversation.IsOpen("opus"));
-        ConversationStub.AssertGone(Assert.Single(_stub.Processes()));
     }
 
     [Fact]

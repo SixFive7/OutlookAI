@@ -69,7 +69,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Writes a message as Claude Code reads it with <c>--input-format stream-json</c>: a JSON document on one line.
         /// </summary>
-        /// <exception cref="ContentUnreadableException">A file could not be read, so what is written is half a message.</exception>
         internal static void WriteMessage(Stream output, IEnumerable<ClaudeBlock> blocks)
         {
             // Not disposed, because that would close stdin; what is left in it is flushed below.
@@ -117,7 +116,7 @@ namespace OutlookAI.Core.AddIn
                 {
                     have = 0;
                     int more;
-                    while (have < Piece && (more = ContentSource.Reading(() => stream.Read(bytes, have, Piece - have))) > 0)
+                    while (have < Piece && (more = stream.Read(bytes, have, Piece - have)) > 0)
                         have += more;
                     writer.Write(characters, 0, Convert.ToBase64CharArray(bytes, 0, have, characters, 0));
                 }

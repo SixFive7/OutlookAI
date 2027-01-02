@@ -26,9 +26,6 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>It gave no sign of life for the limit.</summary>
         Silent,
-
-        /// <summary>A file could not be read while it was sent, so what Claude Code got is half a message.</summary>
-        Unreadable,
     }
 
     /// <summary>
@@ -114,7 +111,6 @@ namespace OutlookAI.Core.AddIn
         private Task _sending = Task.FromResult(true);
         private ClaudeTurn _turn;
         private bool _heard;
-        private string? _unreadable;
 
         private ClaudeRunning(ProcessStartInfo start, ClaudeTurn turn)
         {
@@ -287,28 +283,9 @@ namespace OutlookAI.Core.AddIn
                 if (last)
                     _input.Dispose();
             }
-            catch (ContentUnreadableException ex)
-            {
-                lock (_gate)
-                {
-                    _unreadable = ex.Message;
-                }
-            }
             catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException || ex is InvalidOperationException)
             {
                 // It ended first; what it said is the answer.
-            }
-        }
-
-        /// <summary>Why the message could not be sent whole, when <see cref="TurnEnd.Unreadable"/> says so.</summary>
-        internal string Unreadable
-        {
-            get
-            {
-                lock (_gate)
-                {
-                    return _unreadable ?? "";
-                }
             }
         }
 
@@ -333,8 +310,6 @@ namespace OutlookAI.Core.AddIn
                 bool heard;
                 lock (_gate)
                 {
-                    if (_unreadable != null)
-                        return TurnEnd.Unreadable;
                     heard = _heard;
                     _heard = false;
                 }
