@@ -355,6 +355,12 @@ namespace OutlookAI.Core.Services
         public const int HealthIndexTimeoutSeconds = 4;
 
         /// <summary>
+        /// The same for the check of whether a search would answer, and for its questions to Windows Search. A test that is about a late
+        /// answer sets less, so that it does not wait that long.
+        /// </summary>
+        internal int CheckIndexSeconds { get; set; } = HealthIndexTimeoutSeconds;
+
+        /// <summary>
         /// How long outlook_health takes over the index in all: the newest mail, the list of mailboxes and a query for
         /// each mailbox. With many mailboxes even a short limit for each adds up, and rows that are missing are better
         /// than minutes of waiting.

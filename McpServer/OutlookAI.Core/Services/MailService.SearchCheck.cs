@@ -58,7 +58,7 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<LeftOutMailbox> leftOut = LeftOut.Read();
             SearchCheckView check = DescribeJudgement(JudgeSearch(
                 new SearchCheckScope { LeavingOut = leftOut.Select(m => m.StoreEntryId).ToList() },
-                HealthIndexTimeoutSeconds, HealthProbeBudgetMs, HealthPerStoreIndexBudgetMs));
+                CheckIndexSeconds, HealthProbeBudgetMs, HealthPerStoreIndexBudgetMs));
             NameLeftOut(check, leftOut);
             return check;
         }
@@ -230,7 +230,7 @@ namespace OutlookAI.Core.Services
 
         private SearchJudgement NotJudged(string step, Exception failure, long elapsedMs, WindowsSearchCalls? windowsSearch = null)
         {
-            return LookAtWindowsSearch(windowsSearch ?? new WindowsSearchCalls(WindowsSearch, _lateWindowsSearchQuestion, HealthIndexTimeoutSeconds), elapsedMs, step, failure);
+            return LookAtWindowsSearch(windowsSearch ?? new WindowsSearchCalls(WindowsSearch, _lateWindowsSearchQuestion, CheckIndexSeconds), elapsedMs, step, failure);
         }
 
         /// <summary>

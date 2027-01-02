@@ -313,13 +313,15 @@ public sealed class SearchCheckTests
         using ManualResetEventSlim end = new();
         FakeWindowsSearch windows = new(Idle()) { AnswersWhen = end };
         using MailService service = Service(TwoDataFiles(), TwoIndexedFiles(), windows);
+        Assert.Equal(MailService.HealthIndexTimeoutSeconds, service.CheckIndexSeconds);
+        service.CheckIndexSeconds = 1;
         SearchCheckView check = service.CheckSearch();
         end.Set();
 
         Assert.Equal("noAnswer", check.Verdict);
         Assert.All(check.Mailboxes!, m => Assert.Equal(("noAnswer", null), (m.Verdict, m.Obstacles)));
         Assert.Equal((1, 0), (windows.Asked.Count, windows.Reads));
-        Assert.Contains("no answer within " + MailService.HealthIndexTimeoutSeconds + " seconds", check.Message, StringComparison.Ordinal);
+        Assert.Contains("no answer within 1 seconds", check.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A question cannot be taken back, so a service that hangs holds one thread of this server and not one for every check.</summary>
@@ -330,6 +332,7 @@ public sealed class SearchCheckTests
         using ManualResetEventSlim end = new();
         FakeWindowsSearch windows = new(Idle()) { AnswersWhen = end };
         using MailService service = Service(TwoDataFiles(), TwoIndexedFiles(), windows);
+        service.CheckIndexSeconds = 1;
         for (int i = 0; i < 3; i++)
         {
             SearchCheckView check = service.CheckSearch();
