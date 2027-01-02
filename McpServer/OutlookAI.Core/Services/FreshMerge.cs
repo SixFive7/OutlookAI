@@ -139,7 +139,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Whether a mail read through Outlook is the same as an index hit: the same store, folder, subject and time of
-        /// arrival. The folder counts because a mail to oneself is in Sent Items and in the Inbox.
+        /// arrival. The folder counts because a mail to oneself is in Sent Items and in the Inbox, and it is the whole path that
+        /// counts, because two folders can have one name. Of a shared mailbox the index has the folder's own name alone.
         /// </summary>
         public static bool IsDuplicate(ComMailBrief item, IndexHit hit)
         {
@@ -163,9 +164,10 @@ namespace OutlookAI.Core.Services
                 return false;
             }
 
-            string? hitFolderLeaf = hit.FolderSegments.Count > 0 ? hit.FolderSegments[hit.FolderSegments.Count - 1] : null;
-            if (item.FolderName != null && hitFolderLeaf != null
-                && !string.Equals(item.FolderName, hitFolderLeaf, StringComparison.OrdinalIgnoreCase))
+            bool byPath = hit.StoreType != 1 && item.FolderPath != null;
+            string? folder = byPath ? item.FolderPath : item.FolderName;
+            string? hitFolder = byPath ? FolderScopeResolver.JoinNames(hit.FolderSegments) : hit.FolderSegments.LastOrDefault();
+            if (folder != null && !string.IsNullOrEmpty(hitFolder) && !string.Equals(folder, hitFolder, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -209,8 +211,9 @@ namespace OutlookAI.Core.Services
             List<ComMailBrief> others = (alsoRead ?? Array.Empty<ComMailBrief>()).Where(item => seenEntryIds.Add(item.EntryId)).ToList();
 
             // The rows of a mail's attachments are that mail's, and have sizes of their own. The order of equals stays.
+            ILookup<string, IndexHit> hits = indexHits.ToLookup(hit => hit.Subject ?? string.Empty, StringComparer.Ordinal);
             var pairs = others.Concat(items)
-                .SelectMany(item => indexHits
+                .SelectMany(item => hits[item.Subject ?? string.Empty]
                     .Where(hit => IsDuplicate(item, hit))
                     .Select(hit => (
                         Item: item,

@@ -32,10 +32,13 @@ namespace OutlookAI.Core.Com
                     : null;
         }
 
-        /// <summary>Keeps a new list. One without any folder says nothing and is not kept.</summary>
+        /// <summary>
+        /// Keeps a new list. One without any folder says nothing and is not kept. Nor is one that lacks a folder: a hit could be taken
+        /// for a mail that is just like it, in the one folder of that name the list has.
+        /// </summary>
         public void Keep(string storeDisplayName, string? storeEntryId, ComFolderPathList paths)
         {
-            if (paths.Segments.Count > 0)
+            if (paths.Segments.Count > 0 && !paths.Incomplete)
             {
                 _lists[KeyOf(storeDisplayName, storeEntryId)] = (paths, MonotonicClock.UtcNow);
             }

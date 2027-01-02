@@ -656,7 +656,7 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The folder as every tool shows one: its names from the store's top down, joined with <c>/</c>. Null when it is not
         /// known and for a mail in the store's top folder; the hit then shows <see cref="FolderName"/>. That one is needed beside
-        /// it, because a mail is compared with the index's hits by its folder's own name
+        /// it, because of a shared mailbox the index has the folder's own name alone
         /// (<see cref="OutlookAI.Core.Services.FreshMerge.IsDuplicate"/>).
         /// </summary>
         public string? FolderPath { get; }

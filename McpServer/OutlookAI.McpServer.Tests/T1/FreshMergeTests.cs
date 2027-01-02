@@ -21,6 +21,7 @@ public sealed class FreshMergeTests
         string store = "alice@example.com",
         string folder = "Inbox",
         DateTime? received = null,
+        string? path = null,
         string? body = null,
         string? senderName = null,
         string? senderAddress = null,
@@ -41,7 +42,8 @@ public sealed class FreshMergeTests
             hasAttachments: false,
             sizeBytes: sizeBytes,
             body: body,
-            searchFields: searchFields);
+            searchFields: searchFields,
+            folderPath: path);
     }
 
     private static IndexHit Hit(string subject = "Quarterly invoice", string store = "alice@example.com", string folder = "Inbox", DateTime? receivedUtc = null, long? sizeBytes = null)
@@ -229,6 +231,15 @@ public sealed class FreshMergeTests
         // A mail to oneself: the same subject at nearly the same time, in Sent Items and in the Inbox. Both are shown.
         ComMailBrief sentCopy = Brief(folder: "Sent Items");
         Assert.False(FreshMerge.IsDuplicate(sentCopy, Hit(folder: "Inbox")));
+    }
+
+    [Theory]
+    [InlineData("Inbox", false)]
+    [InlineData("Projects/Inbox", true)]
+    [InlineData(null, true)] // Outlook did not say where the folder stands.
+    public void IsDuplicate_GoesByTheWholePathOfAFolder(string? path, bool expected)
+    {
+        Assert.Equal(expected, FreshMerge.IsDuplicate(Brief(path: path), Hit(folder: "Projects/Inbox")));
     }
 
     [Fact]
