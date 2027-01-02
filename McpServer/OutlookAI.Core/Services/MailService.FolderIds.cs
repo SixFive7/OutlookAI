@@ -806,7 +806,7 @@ namespace OutlookAI.Core.Services
 
             if (tree.WalkCapReached)
             {
-                advice.Add("The folder walk was cut short (walk cap), so a matching folder beyond it is not listed - narrow with store_id.");
+                advice.Add("There are more folders than find_folder looks through, so a matching one can be missing here: narrow it with store_id.");
             }
 
             if (tree.NotRead.Count > 0)

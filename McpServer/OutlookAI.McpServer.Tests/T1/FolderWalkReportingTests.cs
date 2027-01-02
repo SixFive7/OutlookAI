@@ -208,6 +208,16 @@ public sealed class FolderWalkReportingTests
     }
 
     [Fact]
+    public void FindFolder_SaysInPlainWords_ThatThereAreMoreFoldersThanItLooksThrough()
+    {
+        using MailService service = Service(Tree(new[] { Folder(NamedStore, "Inbox") }, walkCapReached: true));
+
+        string said = Assert.Single(service.FindFolder("Inbox").Advice!);
+
+        Assert.Equal("There are more folders than find_folder looks through, so a matching one can be missing here: narrow it with store_id.", said);
+    }
+
+    [Fact]
     public void ThePagesAfterTheFirst_WalkNothing_UntilSomethingCanHaveChanged()
     {
         int walks = 0;
