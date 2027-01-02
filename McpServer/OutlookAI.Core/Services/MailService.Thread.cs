@@ -26,6 +26,10 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public const int ThreadWalkBudgetMs = SweepBudgetMs;
 
+        private const string WaitsToBeSentText =
+            "This mail waits in the Outbox, and a program that opens it there can stop it from being sent. Pass its conversation_id, or the id of "
+            + "another mail of the conversation.";
+
         /// <summary>The prefixes of a reply or a forward before a subject, in any language: what is left is the conversation's topic.</summary>
         private static readonly Regex ReplyPrefixes = new Regex(@"^\s*(\p{L}{1,5}(\[\d+\])?\s?:\s*)+", RegexOptions.CultureInvariant);
 
@@ -57,9 +61,7 @@ namespace OutlookAI.Core.Services
             conversationId ??= referenced?.ConversationId;
             if (waits && conversationId == null)
             {
-                throw new ArgumentException(
-                    "This mail waits in the Outbox, and Outlook's list of that folder gives no conversation ID for it. A program that opens it can stop it from "
-                    + "being sent. Pass the id of another mail of the conversation.", nameof(id));
+                throw new ArgumentException(WaitsToBeSentText, nameof(id));
             }
 
             SearchRequest request = new SearchRequest { StoreId = storeId, Top = top, Attempt = attempt };
@@ -79,7 +81,7 @@ namespace OutlookAI.Core.Services
                 catch (Exception ex) when (conversationId != null && ex is not OutOfMemoryException)
                 {
                     walkFailure = ex;
-                    live.Error = DescribeWalkFailure(ex);
+                    live.Error = ex.Message.StartsWith(WaitsToBeSentText, StringComparison.Ordinal) ? "WaitsInTheOutbox" : DescribeWalkFailure(ex);
                 }
             }
 
@@ -224,8 +226,10 @@ namespace OutlookAI.Core.Services
                 (string entryId, string? storeId, _, _, _) = ResolveToEntryId(id);
                 askedFor = entryId;
                 ComConversation walk = _gateway.Run(
-                    s => s.TryGetConversationItems(entryId, storeId, top, out string? error)
-                        ?? throw new InvalidOperationException("Outlook did not give the conversation of this mail (" + (error ?? "unknown") + ")."),
+                    s => s.TryGetConversationItems(entryId, storeId ?? StoreOfUid(entryId, GetStoreListing(s))?.StoreId, top, out string? error)
+                        ?? throw (error == ComErrorTokens.WaitsInOutbox
+                            ? new ArgumentException(WaitsToBeSentText, nameof(id))
+                            : new InvalidOperationException("Outlook did not give the conversation of this mail (" + (error ?? "unknown") + ").")),
                     ThreadWalkBudgetMs,
                     allowConnectFloor: true);
                 live.Performed = true;

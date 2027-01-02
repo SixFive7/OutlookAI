@@ -573,7 +573,7 @@ namespace OutlookAI.Core.Com
             /// that the store does not have or did not name is not in it. Empty when the default folders are checked,
             /// because those are known by kind.
             /// </summary>
-            internal Dictionary<string, string> FoldersToReadWhole { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            internal Dictionary<string, string> FoldersToReadWhole { get; } = new Dictionary<string, string>(OutlookIds.OneFolder);
 
             /// <summary>See <see cref="ComSweepResult.FoldersReadWhole"/>.</summary>
             internal List<string> ReadWhole { get; } = new List<string>();
@@ -682,15 +682,22 @@ namespace OutlookAI.Core.Com
                 ComSpecialFolderStore special = new ComSpecialFolderStore(storeObject, (object)ns, storeId);
                 foreach ((int folderId, string folderKind) in DefaultSweepFolders.Where(f => IsReadWhole(f.Kind)))
                 {
-                    if (SpecialFolderGuards.ResolveEntryId(special, folderId, out string? wholeEntryId) == DefaultFolderResolution.Resolved)
+                    DefaultFolderResolution found = SpecialFolderGuards.ResolveEntryId(special, folderId, out string? wholeEntryId);
+                    if (found == DefaultFolderResolution.Resolved)
                     {
                         tally.FoldersToReadWhole[wholeEntryId!] = folderKind;
 
                         // The walk starts at the top of the mailbox, so it has to come by Drafts.
-                        if (folderKind == DraftsFolderKind && includeSubfolders && complete && segments.Count == 0 && special.ExchangeStoreType is not (StoreTypes.DelegateMailbox or StoreTypes.PublicFolders))
+                        if (folderKind == DraftsFolderKind && includeSubfolders && complete && segments.Count == 0 && MayHoldWaitingMail(special))
                         {
                             tally.DraftsNotRead.Add(storeId);
                         }
+                    }
+                    else if (folderKind == WholeSweptFolderKind && found == DefaultFolderResolution.Unreadable && MayHoldWaitingMail(special))
+                    {
+                        // Any folder here can be the Outbox then, and no mail that waits to be sent may be opened.
+                        skipped++;
+                        return;
                     }
                 }
 
@@ -711,11 +718,17 @@ namespace OutlookAI.Core.Com
                             return false;
                         }
 
-                        if (folder.Facts.IsMailFolder)
+                        // Without its id nobody knows whether it is the Outbox.
+                        if (folder.Facts.IsMailFolder && folder.Facts.EntryId == null)
+                        {
+                            failed++;
+                        }
+                        else if (folder.Facts.IsMailFolder)
                         {
                             string label = storeName + "/" + path;
                             SweepOutcome outcome = SweepFolder(
-                                ns, folder.Folder, storeName, storeId, null, string.IsNullOrEmpty(hitFolderPath) ? null : hitFolderPath, null,
+                                ns, folder.Folder, storeName, storeId, null, string.IsNullOrEmpty(hitFolderPath) ? null : hitFolderPath,
+                                new DefaultFolder(folder.Facts.EntryId!, folder.Facts.Name, folder.Facts.Items),
                                 WindowFor(windows, storeId, sinceUtc), perFolderCap, includeBodies, items,
                                 tally,
                                 out int rowsUnreadable,
@@ -772,8 +785,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Reads the new mail of one folder, and returns whether that was all of it. <paramref name="own"/> is what the
-        /// mailbox itself said of the folder; null when it was not asked, and Outlook is asked then.
+        /// Reads the new mail of one folder, and returns whether that was all of it. <paramref name="own"/> is what was
+        /// read of the folder before; null when nothing was, and Outlook is asked then.
         /// <para>
         /// A table sorted from new to old matters only when the reading stops before its end (<see cref="StopEarly"/>).
         /// That <c>Sort</c> did not throw is the only sign that it was sorted.

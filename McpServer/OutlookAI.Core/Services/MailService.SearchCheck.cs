@@ -355,10 +355,15 @@ namespace OutlookAI.Core.Services
                 return folder!.StoreEntryId!;
             }
 
-            string? provider = OutlookIds.ProviderUidHexOf(folderEntryId);
-            return open.FirstOrDefault(s => provider != null
-                    && string.Equals(OutlookIds.ProviderUidHexOf(s.RootFolderEntryId), provider, StringComparison.OrdinalIgnoreCase))?.StoreId
-                ?? throw new InvalidOperationException("Outlook lists no mailbox for this folder.");
+            return StoreOfUid(folderEntryId, open)?.StoreId ?? throw new InvalidOperationException("Outlook lists no mailbox for this folder.");
+        }
+
+        /// <summary>The mailbox whose own id the id of a folder or a mail carries; null when Outlook lists none.</summary>
+        private static ComStoreDetail? StoreOfUid(string entryId, IReadOnlyList<ComStoreDetail> open)
+        {
+            string? provider = OutlookIds.ProviderUidHexOf(entryId);
+            return provider == null ? null : open.FirstOrDefault(
+                s => string.Equals(OutlookIds.ProviderUidHexOf(s.RootFolderEntryId), provider, StringComparison.OrdinalIgnoreCase));
         }
 
         private ComFolderDetail DescribeFolderToCheck(string folderEntryId, int? outlookMs)

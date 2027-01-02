@@ -17,6 +17,10 @@ namespace OutlookAI.Core.Com
         /// <summary>Whether the mailbox has one of <see cref="FoldersApart"/> could not be read.</summary>
         public const string FolderNotRead = "FolderNotRead";
 
+        /// <summary>Why no mail of a mailbox is opened when its Outbox did not read: that can be where it waits.</summary>
+        public const string OutboxNotRead =
+            "the Outbox did not read, and a mail that waits there may not be opened: pass its conversation_id, or the id of another mail of the conversation";
+
         public ComConversation(
             IReadOnlyList<ComMailBrief> members,
             bool more,

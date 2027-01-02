@@ -37,6 +37,13 @@ namespace OutlookAI.Core.Com
                 object? table = null;
                 try
                 {
+                    // Before anything is opened, the mail that was asked about included.
+                    IReadOnlyList<ComDefaultFolderInfo> apart = FoldersApartOf(storeId, out HashSet<string>? waiting, out string? notWhole);
+                    if (waiting == null || waiting.Contains(entryIdHex))
+                    {
+                        capturedError = waiting == null ? ComConversation.OutboxNotRead : ComErrorTokens.WaitsInOutbox;
+                        return null;
+                    }
                     itemObject = OpenItem(entryIdHex, storeId);
                     object asked = itemObject!;
                     ComMailBrief anchor = SnapshotBrief(_namespace!, asked, null, null, includeBody: false);
@@ -61,28 +68,26 @@ namespace OutlookAI.Core.Com
                     }
 
                     table = ((dynamic)conversation!).GetTable();
-                    List<(string EntryId, DateTime? Received)>? rows = ReadConversationRows(table!, out bool dated);
+                    List<(string EntryId, DateTime? Received)>? rows = ReadConversationRows(table!);
                     if (rows == null)
                     {
                         capturedError = "ConversationTableWithoutEntryId";
                         return null;
                     }
-
-                    string? notWhole = null;
-                    HashSet<string> waiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    IReadOnlyList<ComDefaultFolderInfo> apart = FoldersApartOf(anchor.StoreId, waiting, ref notWhole);
                     if (notWhole != null)
                     {
-                        // Which of them wait in the Outbox is then not known either, so none is opened.
+                        // Outlook's conversation does not answer for the mailbox then, so no other member is opened.
                         return new ComConversation(new[] { anchor }, false, anchor.ConversationId, anchor.StoreId, anchor.StoreDisplayName, notWhole, apart);
                     }
 
                     // The newest are wanted, and the table comes in the order of the replies. Without dates every
                     // member is opened to find them. One without a date is opened as well, because it may be the newest.
                     rows.RemoveAll(r => waiting.Contains(r.EntryId));
-                    bool all = !dated || rows.Count <= maxItems;
+                    List<(string EntryId, DateTime? Received)> wanted = rows.Where(r => r.Received == null)
+                        .Concat(rows.Where(r => r.Received != null).OrderByDescending(r => r.Received).Take(maxItems)).ToList();
+                    bool all = wanted.Count == rows.Count;
                     List<ComMailBrief> members = new List<ComMailBrief>();
-                    foreach ((string memberId, _) in rows.OrderByDescending(r => r.Received ?? DateTime.MaxValue).Take(all ? rows.Count : maxItems))
+                    foreach ((string memberId, _) in wanted)
                     {
                         ComMailBrief? member = TryOpenMember(memberId, anchor.StoreId);
                         if (member == null)
@@ -122,12 +127,11 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>STA-side: the id and the received date of every member; null when the table has no ids.</summary>
-        private List<(string EntryId, DateTime? Received)>? ReadConversationRows(object table, out bool dated)
+        private List<(string EntryId, DateTime? Received)>? ReadConversationRows(object table)
         {
             dynamic t = table;
             int dateIndex = TryAddDateColumn(t, out string? dateProperty);
             int entryIdIndex = FindTableColumn(t, "EntryID");
-            dated = dateIndex >= 0;
             if (entryIdIndex < 0)
             {
                 return null;
@@ -184,22 +188,27 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// STA-side: <see cref="FoldersOutsideAConversation"/> of one mailbox, looked up without making one, and the
-        /// ids of what waits in its Outbox. <paramref name="notWhole"/> is set when one of these could not be read.
+        /// ids of what waits in its Outbox, null when that is not known. <paramref name="notWhole"/> is set when one of
+        /// these could not be read. What is sent from somebody else's mailbox waits in the sender's own.
         /// </summary>
-        private IReadOnlyList<ComDefaultFolderInfo> FoldersApartOf(string? storeId, HashSet<string> waiting, ref string? notWhole)
+        private IReadOnlyList<ComDefaultFolderInfo> FoldersApartOf(string? storeId, out HashSet<string>? waiting, out string? notWhole)
         {
             List<ComDefaultFolderInfo> found = new List<ComDefaultFolderInfo>();
+            waiting = null;
+            notWhole = null;
             object? store = null;
             try
             {
                 store = storeId == null ? null : ((dynamic)_namespace!).GetStoreFromID(storeId);
                 if (store == null)
                 {
-                    notWhole = notWhole ?? ComConversation.FolderNotRead;
+                    notWhole = ComConversation.FolderNotRead;
                     return found;
                 }
 
                 ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, storeId);
+                HashSet<string> ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                waiting = MayHoldWaitingMail(special) ? null : ids;
                 foreach (int id in FoldersOutsideAConversation)
                 {
                     object? folder = null;
@@ -211,14 +220,18 @@ namespace OutlookAI.Core.Com
                         {
                             object read = folder!;
                             found.Add(new ComDefaultFolderInfo(entryId, TryGetString(() => (string?)((dynamic)read).Name) ?? string.Empty));
-                            if (id == SpecialFolders.OlFolderOutbox)
+                            if (id == SpecialFolders.OlFolderOutbox && ReadItemIds(read, ids))
                             {
-                                ReadItemIds(read, waiting);
+                                waiting = ids;
                             }
                         }
                         else if (resolution != DefaultFolderResolution.Absent)
                         {
-                            notWhole = notWhole ?? ComConversation.FolderNotRead;
+                            notWhole = ComConversation.FolderNotRead;
+                        }
+                        else if (id == SpecialFolders.OlFolderOutbox)
+                        {
+                            waiting = ids;
                         }
                     }
                     finally
@@ -229,7 +242,7 @@ namespace OutlookAI.Core.Com
             }
             catch (Exception ex) when (IsRefusal(ex) || ex is InvalidOperationException)
             {
-                notWhole = notWhole ?? ComConversation.FolderNotRead;
+                notWhole = ComConversation.FolderNotRead;
             }
             finally
             {
@@ -239,9 +252,13 @@ namespace OutlookAI.Core.Com
             return found;
         }
 
-        /// <summary>STA-side: the ids of a folder's items, or of those a filter lets through, from its table alone.</summary>
-        private static void ReadItemIds(object folder, HashSet<string> ids, string? filter = null)
+        /// <summary>
+        /// STA-side: the ids of a folder's items, or of those a filter lets through, from its table alone. False when a row
+        /// has none.
+        /// </summary>
+        private static bool ReadItemIds(object folder, HashSet<string> ids, string? filter = null)
         {
+            bool all = true;
             object? table = null;
             try
             {
@@ -254,12 +271,15 @@ namespace OutlookAI.Core.Com
                     for (int r = page.GetLowerBound(0); r <= page.GetUpperBound(0); r++)
                     {
                         string? id = IdText(page.GetValue(r, page.GetLowerBound(1)));
+                        all &= id != null;
                         if (id != null)
                         {
                             ids.Add(id);
                         }
                     }
                 }
+
+                return all;
             }
             finally
             {

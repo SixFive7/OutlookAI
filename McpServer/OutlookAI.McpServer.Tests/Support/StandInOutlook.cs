@@ -144,12 +144,20 @@ public sealed class StandInProfile
 
     public object GetItemFromID(string id) => GetItemFromID(id, null);
 
-    public object GetItemFromID(string id, string? storeId) =>
-        Find(storeId, mailbox => mailbox.Folders.SelectMany(f => f.Held).FirstOrDefault(m => m.EntryID == id));
+    public object GetItemFromID(string id, string? storeId)
+    {
+        Opened.Add(id);
+        return Find(storeId, mailbox => mailbox.Folders.SelectMany(f => f.Held).FirstOrDefault(m => m.EntryID == id));
+    }
+
+    /// <summary>The ids of the items it was asked to open.</summary>
+    internal List<string> Opened { get; } = new();
+
+    public object GetStoreFromID(string storeId) => Find(storeId, mailbox => mailbox);
 
     public object GetFolderFromID(string id) => GetFolderFromID(id, null);
 
-    public object GetFolderFromID(string id, string? storeId) => Find(storeId, mailbox => mailbox.Folders.FirstOrDefault(f => f.EntryID == id));
+    public object GetFolderFromID(string id, string? storeId) => Find(storeId, mailbox => mailbox.Folders.FirstOrDefault(f => f.Id == id));
 
     /// <summary>An id of 24 bytes, in hex.</summary>
     internal string NextId() => (++_next).ToString("X48", System.Globalization.CultureInfo.InvariantCulture);
@@ -208,7 +216,10 @@ public sealed class StandInMailbox
 
     public string StoreID { get; }
 
-    public int ExchangeStoreType => StoreTypes.OwnMailbox;
+    public int ExchangeStoreType { get; internal set; } = StoreTypes.OwnMailbox;
+
+    /// <summary>Default folders, by number, that are there and that it does not give.</summary>
+    internal HashSet<int> DoNotOpen { get; } = new();
 
     public StandInProperties PropertyAccessor { get; } = new();
 
@@ -225,7 +236,9 @@ public sealed class StandInMailbox
             throw FakeOutlookItem.Refusal();
         }
 
-        return _byNumber.TryGetValue(number, out StandInMailFolder? folder) ? folder : throw new COMException("not found", unchecked((int)0x8004010F));
+        return DoNotOpen.Contains(number)
+            ? throw StandInStore.Failed()
+            : _byNumber.TryGetValue(number, out StandInMailFolder? folder) ? folder : throw new COMException("not found", unchecked((int)0x8004010F));
     }
 
     internal StandInMailFolder Add(string name)
@@ -241,7 +254,8 @@ public sealed class StandInMailFolder
 {
     internal StandInMailFolder(StandInMailbox store, StandInMailFolder? parent, string name)
     {
-        (Store, Parent, Name, EntryID) = (store, parent, name, store.Profile.NextId());
+        (Store, Parent, Name, Id) = (store, parent, name, store.Profile.NextId());
+        PropertyAccessor = new StandInMailFolderProperties(this);
         FolderPath = parent == null ? @"\\" + name : parent.FolderPath + @"\" + name;
     }
 
@@ -256,7 +270,12 @@ public sealed class StandInMailFolder
 
     public string Name { get; }
 
-    public string EntryID { get; }
+    internal string Id { get; }
+
+    /// <summary>How many more times it says its id when that alone is asked for; null for always.</summary>
+    internal int? IdAnswers { get; set; }
+
+    public string EntryID => IdAnswers == null || IdAnswers-- > 0 ? Id : throw StandInStore.Failed();
 
     public string FolderPath { get; }
 
@@ -264,7 +283,15 @@ public sealed class StandInMailFolder
 
     public FakeOutlookList Items => FakeOutlookList.Of([.. Held]);
 
-    public StandInProperties PropertyAccessor { get; } = new();
+    public StandInMailFolderProperties PropertyAccessor { get; }
+
+    /// <summary>The mail of which its table has a row without an id.</summary>
+    internal StandInMailItem? RowWithoutId { get; set; }
+
+    public StandInMailTable GetTable() => GetTable(null);
+
+    public StandInMailTable GetTable(string? filter) => new(Held.Select(
+        m => new Dictionary<string, object?> { ["EntryID"] = m == RowWithoutId ? null : m.EntryID, ["Subject"] = m.Subject }));
 
     internal StandInMailItem Put(string subject = "Order 4711", params FakeOutlookRecipient[] to)
     {
@@ -311,6 +338,13 @@ public sealed class StandInMailItem
     public bool Saved { get; set; } = true;
 
     public string? Subject { get; set; }
+
+    public DateTime ReceivedTime { get; internal set; } = NoTime;
+
+    /// <summary>The conversation it is in; null where Outlook knows none.</summary>
+    internal StandInConversation? Conversation { get; set; }
+
+    public object? GetConversation() => Conversation;
 
     public string? Body { get; set; } = "Please confirm the order.";
 

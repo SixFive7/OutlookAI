@@ -178,6 +178,13 @@ public sealed class ThreadAnswerOrRefusalTests
         Assert.Equal(new[] { "mail 1", "another subject" }, byItself.Hits.Select(h => h.Subject));
         Assert.Equal((false, "WaitsInTheOutbox"), (byItself.Live!.Performed, byItself.Live.Error));
         Assert.Equal(1, world.Times("conversation"));
+
+        // Its own id says nothing of where it is, and Outlook does.
+        ThreadOutcome withTheConversation = service.Thread(Talk, Assert.Single(outbox.InOutlook, m => m.Conversation == Talk).EntryId, null);
+        Assert.Equal(new[] { "mail 1", "another subject" }, withTheConversation.Hits.Select(h => h.Subject));
+        Assert.Equal((false, "WaitsInTheOutbox"), (withTheConversation.Live!.Performed, withTheConversation.Live.Error));
+        string refused = Assert.Throws<ArgumentException>("id", () => service.Thread(null, outbox.InOutlook[0].EntryId, null)).Message;
+        Assert.Contains("Pass its conversation_id", refused, StringComparison.Ordinal);
         Assert.Empty(world.Opened);
     }
 

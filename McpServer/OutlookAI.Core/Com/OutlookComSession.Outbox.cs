@@ -46,6 +46,15 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// STA-side: whether mail of this mailbox waits in an Outbox of its own. In somebody else's mailbox and in public
+        /// folders none does.
+        /// </summary>
+        private static bool MayHoldWaitingMail(ISpecialFolderStore store)
+        {
+            return store.ExchangeStoreType is not (StoreTypes.DelegateMailbox or StoreTypes.PublicFolders);
+        }
+
+        /// <summary>
         /// The columns of such a folder; only the first is needed. Without one of the texts a mail counts as not wholly
         /// read, and without its conversation's ID nobody can say which conversation it belongs to. Internal for the
         /// live test of the Outbox, which asks Outlook for exactly these.

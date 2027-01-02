@@ -689,7 +689,7 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.CountFoldersOnServer), args => OnServers((IReadOnlyList<ComMailboxToCount>)args![0]!));
             s.Answering(nameof(IOutlookSession.ReadFolderRows), args => Rows((string)args![0]!, (string)args[1]!, (int)args[2]!));
             s.Answering(nameof(IOutlookSession.ReadDrafts), args => Open((string)args![0]!, (IReadOnlyList<string>)args[4]!));
-            s.Answering(nameof(IOutlookSession.TryGetConversationItems), args => ConversationOf((string)args![0]!, (int)args[2]!));
+            s.Answering(nameof(IOutlookSession.TryGetConversationItems), args => ConversationOf((string)args![0]!, (int)args[2]!, out args[3]));
             s.Answering(nameof(IOutlookSession.TryReadItem), args =>
             {
                 args![4] = null;
@@ -929,11 +929,20 @@ internal sealed class SearchWorld
         changedTime: fromTheList ? mail.LastChange : null,
         headerOnly: mail.HeaderOnly ? true : null);
 
-    /// <summary>Outlook's own conversation of a mail: those of its mailbox with the same ID; without an ID, that mail alone.</summary>
-    private ComConversation ConversationOf(string entryId, int most)
+    /// <summary>
+    /// Outlook's own conversation of a mail: those of its mailbox with the same ID; without an ID, that mail alone. Of one that waits
+    /// in the Outbox there is none.
+    /// </summary>
+    private ComConversation? ConversationOf(string entryId, int most, out object? error)
     {
         Step("conversation");
         Folder folder = _mailboxes.SelectMany(m => m.Folders).Single(f => f.InOutlook.Any(m => m.EntryId == entryId));
+        error = IsOutbox(folder) ? ComErrorTokens.WaitsInOutbox : null;
+        if (error != null)
+        {
+            return null;
+        }
+
         Mail asked = folder.InOutlook.Single(m => m.EntryId == entryId);
         Mailbox mailbox = folder.Mailbox;
         List<ComMailBrief> members = mailbox.Folders
