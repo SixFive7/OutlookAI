@@ -125,10 +125,12 @@ namespace OutlookAI
 
         private void ThisAddIn_Startup(object sender, EventArgs e)
         {
-            // OutlookAI Settings can open while setup is at work, so these two do not wait for the start-up.
+            // A person writes mail and opens OutlookAI Settings while setup is at work too, so what those need is there at once.
             MakeUiMarshalControl();
             // Outlook does not raise the add-in's Shutdown event when it closes, only this one.
             ((Outlook.ApplicationEvents_11_Event)Application).Quit += SettingsDialog.CloseIfOpen;
+            ThemeService.StartWatching();
+            ListenToWindows();
 
             if (InstallerRunning.Now())
                 StartUpOnceSetupIsDone();
@@ -137,10 +139,10 @@ namespace OutlookAI
         }
 
         /// <summary>
-        /// For an Outlook opened while setup, or the uninstaller, is at work, which can take minutes. Nothing starts under it: the
-        /// updater would fetch the version that is being installed, and the pass over the AI apps would run beside setup's own. The
-        /// start-up runs once it is done, unless no install folder is recorded then, as after the uninstaller. The ribbon's buttons
-        /// work meanwhile.
+        /// For an Outlook opened while setup, or the uninstaller, is at work, which can take minutes. The updater would fetch the
+        /// version that is being installed, the pass over the AI apps would run beside setup's own, and the tuning would write
+        /// settings while the uninstaller has them set aside. So these start once it is done, unless no install folder is recorded
+        /// then, as after the uninstaller. Each mail has its pane meanwhile.
         /// </summary>
         private void StartUpOnceSetupIsDone()
         {
@@ -183,7 +185,6 @@ namespace OutlookAI
         private void StartUp()
         {
             UpdateService.Start();
-            ThemeService.StartWatching();
 
             // Tuning must never break the add-in's start.
             try { OutlookTuningService.ReconcileOnStartup(); }
@@ -201,18 +202,26 @@ namespace OutlookAI
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP client reconcile start: " + ex.Message); }
 
-            // Windows can be open already: Outlook opened while setup was at work, or the add-in was switched on later. Each is
-            // listened to like one that opens from now on, so that its pane goes when it closes.
-            _inspectors = this.Application.Inspectors;
-            _inspectors.NewInspector += Inspectors_NewInspector;
+            // Last, because it says that the add-in has started.
+            WriteStartupStamp();
+        }
+
+        /// <summary>
+        /// Gives the mails their panes. Windows are open already when a person switches the add-in on in an Outlook that runs. Each is
+        /// listened to like one that opens from now on, so that its pane goes when it closes.
+        /// </summary>
+        private void ListenToWindows()
+        {
             try
             {
+                _inspectors = this.Application.Inspectors;
+                _inspectors.NewInspector += Inspectors_NewInspector;
                 for (int i = 1; i <= _inspectors.Count; i++)
                     Inspectors_NewInspector(_inspectors[i]);
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine("Mail windows open at the start: " + ex.Message);
+                System.Diagnostics.Debug.WriteLine("Mail windows: " + ex.Message);
             }
 
             try
@@ -224,11 +233,8 @@ namespace OutlookAI
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine("Explorer event hookup failed: " + ex.Message);
+                System.Diagnostics.Debug.WriteLine("Main windows: " + ex.Message);
             }
-
-            // Last, because it says that everything above has run.
-            WriteStartupStamp();
         }
 
         /// <summary>
@@ -427,7 +433,7 @@ namespace OutlookAI
             object item = null;
             try
             {
-                // The ribbon's button works before the add-in listens to the window. A pane it opened stays as it was left.
+                // The ribbon's button can have been first. A pane it opened stays as it was left.
                 if (FindPaneForWindow(inspector) != null)
                     return true;
 

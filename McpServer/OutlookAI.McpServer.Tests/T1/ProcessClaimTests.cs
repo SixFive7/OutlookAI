@@ -99,24 +99,25 @@ public sealed class ProcessClaimTests
     }
 
     /// <summary>
-    /// The add-in, which is not built where the tests run, so its source is read: a start that finds setup at work starts
-    /// nothing, looks again and runs the same start-up, and not after an uninstall. OutlookAI Settings, which opens meanwhile,
-    /// needs two things at once: the way to Outlook's own thread for a program that opens it, and Outlook's word that it closes.
+    /// The add-in, which is not built where the tests run, so its source is read: a start that finds setup at work leaves the
+    /// updater, the pass over the AI apps and the tuning alone, looks again and does them then, and not after an uninstall. Setup can
+    /// take minutes, and meanwhile a person writes mail and opens OutlookAI Settings. So each mail has its pane at once, and so are
+    /// there the way to Outlook's own thread for a program that opens Settings, and Outlook's word that it closes.
     /// </summary>
     [Fact]
-    public void AnOutlookOpenedDuringSetupStartsUpOnceSetupIsDone()
+    public void AnOutlookOpenedDuringSetupHasItsPanesAtOnce_AndDoesTheRestOnceSetupIsDone()
     {
         string[] addIn = SourceText.Lines(SourceText.OfType("ThisAddIn"));
         string Body(string member) => SourceText.CodeOnly(SourceText.MemberBody(addIn, member, "        ", "ThisAddIn"));
 
         Assert.Matches(
-            @"^\s*MakeUiMarshalControl\(\);\s+\(\(Outlook\.ApplicationEvents_11_Event\)Application\)\.Quit \+= SettingsDialog\.CloseIfOpen;\s+if \(InstallerRunning\.Now\(\)\)\s+StartUpOnceSetupIsDone\(\);\s+else\s+StartUp\(\);\s*$",
+            @"^\s*MakeUiMarshalControl\(\);\s+\(\(Outlook\.ApplicationEvents_11_Event\)Application\)\.Quit \+= SettingsDialog\.CloseIfOpen;\s+ThemeService\.StartWatching\(\);\s+ListenToWindows\(\);\s+if \(InstallerRunning\.Now\(\)\)\s+StartUpOnceSetupIsDone\(\);\s+else\s+StartUp\(\);\s*$",
             Body("private void ThisAddIn_Startup("));
         Assert.Matches(
             @"(?s)Tick \+= .*if \(InstallerRunning\.Now\(\)\)\s+return;\s+StopSetupWatch\(\);.*if \(McpClientRegistrar\.InstalledDirectory\(\) != null\)\s+StartUp\(\);",
             Body("private void StartUpOnceSetupIsDone("));
         Assert.Contains("StopSetupWatch();", Body("private void ThisAddIn_Shutdown("), StringComparison.Ordinal);
-        foreach (string work in new[] { "UpdateService.Start();", "McpRegistrationService.ReconcileClients(McpClientPass.Launch)", "WriteStartupStamp();", "_inspectors.NewInspector += Inspectors_NewInspector;" })
+        foreach (string work in new[] { "UpdateService.Start();", "OutlookTuningService.ReconcileOnStartup();", "McpRegistrationService.ReconcileClients(McpClientPass.Launch)", "WriteStartupStamp();" })
             Assert.Contains(work, Body("private void StartUp("), StringComparison.Ordinal);
     }
 }

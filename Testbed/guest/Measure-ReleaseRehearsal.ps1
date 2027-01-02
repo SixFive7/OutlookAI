@@ -34,7 +34,7 @@
       Update       Outlook's window closed with its X; the update installs itself. With withServer in rehearsal.json
                    an agent's mail server of the released version is connected to Outlook meanwhile.
       UpdateStalls the same, but Microsoft's runtime stops half-way and its connection stays open: Outlook is
-                   opened meanwhile, and setup has to end within its own limit.
+                   opened meanwhile, a new mail in it has its pane, and setup has to end within its own limit.
       SecondStart  the new version: nothing asked, the group on the Home tab, its Settings button, the poll
                    that finds nothing newer, what the update kept, a switch for each AI app, the mail server.
       Pane         a new mail, one instruction, the answer of a stand-in for Claude Code in the draft; how the
@@ -1558,19 +1558,28 @@ try {
         $stalled = Wait-Until 180 { @(Read-ServerLog | Where-Object { "$($_.status)" -eq 'STALLED' }).Count -gt 0 }
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
         Add-Check 'setup is at the runtime, and gets half of it' ([bool]$stalled) "$(@(Read-ServerLog | Where-Object { "$($_.status)" -eq 'STALLED' } | ForEach-Object { "$($_.bytes) bytes" }) -join ', ')"
-        Start-Sleep -Seconds 20
+        Start-Sleep -Seconds 5
         Save-Picture 'setup-waits-for-the-runtime'
         $o = Start-OutlookAsAPerson
         Save-Picture 'outlook-while-setup-waits'
         $still = @(Get-SetupProcesses).Count -gt 0
         Add-Check 'Outlook opens meanwhile, and asks nothing' ($null -ne $o.Window -and @($o.Asked).Count -eq 0) "$($o.Seconds) s, it asked: $($o.Asked -join ', '); setup still runs: $still"
+        # Setup can take minutes here, and a person who opened Outlook writes mail.
+        $mail = Open-NewMail
+        if ($mail) {
+            $line = [string](Get-VersionLine $mail)
+            $still = @(Get-SetupProcesses).Count -gt 0
+            Save-Picture 'mail-while-setup-waits'
+            Add-Check 'a new mail has its pane while setup still runs' ($still -and (Test-VersionLine $line $config.candidateVersion)) "'$line'; setup still runs: $still"
+            Close-WithoutSaving $mail
+        }
         $ended = Wait-Until ($config.runtimeLimitSeconds + 90 - [int]$clock.Elapsed.TotalSeconds) { @(Get-SetupProcesses).Count -eq 0 }
         $script:facts.setupEndedAfterSeconds = [int]$clock.Elapsed.TotalSeconds
         if (-not $ended) { Save-Picture 'setup-still-waits' }
         Add-Check "setup ends by itself, within its $($config.runtimeLimitSeconds) s" ([bool]$ended) "$($script:facts.setupEndedAfterSeconds) s after the runtime stopped coming$(if (-not $ended) { "; still running: $(@(Get-SetupProcesses | ForEach-Object { $_.ProcessName }) -join ', '), the runtime's helper $(@(Get-Process -Name 'OutlookAI.RuntimeSetup' -ErrorAction SilentlyContinue).Count)" })"
-        # The Outlook opened meanwhile saw setup at work. Now it starts OutlookAI up: it asks for the runtime itself, and gives up as setup did.
+        # The Outlook opened meanwhile saw setup at work. Now it does what it left: it asks for the runtime itself, and gives up as setup did.
         $own = Wait-Until 60 { @(Get-Process -Name 'OutlookAI.RuntimeSetup' -ErrorAction SilentlyContinue).Count -gt 0 }
-        Add-Check 'the Outlook opened meanwhile starts OutlookAI once setup is done' ([bool]$own) "it asked for the runtime: $([bool]$own)"
+        Add-Check 'the Outlook opened meanwhile does the rest of OutlookAI''s start once setup is done' ([bool]$own) "it asked for the runtime: $([bool]$own)"
         [void](Wait-Until ($config.runtimeLimitSeconds + 90) { @(Get-Process -Name 'OutlookAI.RuntimeSetup' -ErrorAction SilentlyContinue).Count -eq 0 })
         Test-AfterUpdate
     }

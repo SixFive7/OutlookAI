@@ -211,15 +211,14 @@ public sealed class ClaudeServiceProcessTests
     }
 
     /// <summary>
-    /// A window that was open before the add-in started, because setup was at work or a person switched the add-in on later,
-    /// is listened to like one that opens after. Otherwise its pane would stay behind when it closes, and a reply in it would
-    /// get none.
+    /// A window that was open before the add-in started, because a person switched the add-in on later, is listened to like one
+    /// that opens after. Otherwise its pane would stay behind when it closes, and a reply in it would get none.
     /// </summary>
     [Fact]
     public void AWindowThatIsOpenWhenTheAddInStarts_IsListenedToAsOneThatOpensLater()
     {
         string[] addIn = SourceText.Lines(SourceText.OfType("ThisAddIn"));
-        string start = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private void StartUp()", "        ", "ThisAddIn"));
+        string start = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private void ListenToWindows()", "        ", "ThisAddIn"));
 
         Assert.Matches(@"_inspectors\.NewInspector \+= Inspectors_NewInspector;[^}]*for \(int i = 1; i <= _inspectors\.Count; i\+\+\)\s*Inspectors_NewInspector\(_inspectors\[i\]\);", start);
         Assert.Matches(@"_explorers\.NewExplorer \+= Explorers_NewExplorer;\s*for \(int i = 1; i <= _explorers\.Count; i\+\+\)\s*Explorers_NewExplorer\(_explorers\[i\]\);", start);
