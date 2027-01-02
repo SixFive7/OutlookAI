@@ -64,8 +64,7 @@ public sealed class CorpusProbeResidueCensusTests
             + "placement and date probes create and delete, whose SOFT delete leaves them sitting in Deleted "
             + "Items under an EntryID no manifest records. They are not part of the corpus and every count in "
             + "this line excludes them. The probes purge what they leave, at the start of each pass and after "
-            + "each item, so a count here means a probe killed mid-run; re-running corpus-probe --execute clears "
-            + "it.",
+            + "each item, so a count here means a probe killed mid-run; re-running corpus-probe clears it.",
             message);
 
         // No number of the corpus counts one of the thirteen.
