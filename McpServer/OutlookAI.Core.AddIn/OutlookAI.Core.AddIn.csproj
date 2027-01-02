@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!--
+      What the add-in may use, and what it shares with the mail server and with setup's helper. net48 is the add-in's and
+      the helper's .NET, net11.0-windows the mail server's. This project refers to no other, so nothing here can name the
+      rest of Core. That matters because this code also runs inside Outlook's own process, where a hang or a crash in the
+      COM session, in MAPI or in the search index would take Outlook down. That it makes no such call of its own either is
+      held by T1/AddInCoreReferenceTests.
+    -->
+    <TargetFrameworks>net48;net11.0-windows</TargetFrameworks>
+    <RootNamespace>OutlookAI.Core.AddIn</RootNamespace>
+    <!-- Off: the default set holds System.Net.Http, which is not among net48's default references. -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Description>The part of OutlookAI's library that also runs inside Outlook, in the add-in, and before any .NET 11 is there, in setup's helper.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Lets `dotnet build` compile the net48 target without a Visual Studio install. -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <!-- dynamic, which late-bound calls to Outlook and Word use, needs the C# runtime binder on .NET Framework. -->
+    <Reference Include="Microsoft.CSharp" />
+    <!-- What a draft's Word, Excel and PowerPoint attachments are read with (OfficePackage): in the framework, not referenced by itself. -->
+    <Reference Include="System.IO.Compression" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Core and the tests use some of its internals. The add-in does not: what it needs is public. -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>OutlookAI.Core</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>OutlookAI.McpServer.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

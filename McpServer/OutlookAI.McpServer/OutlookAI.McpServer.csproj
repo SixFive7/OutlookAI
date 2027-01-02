@@ -38,9 +38,8 @@
     <!--
       The gate tests drive WritingRulesGate against an injected rules source, which is internal -
       the same reason the COM host opens its internals to this test assembly. The prompt store and
-      the shipped prompt text the gate delivers are OutlookAI.Core's since stage S3 (Q163 (a),
-      namespace OutlookAI.Core.AddIn): the add-in, this server and the T1 suite use that one
-      compiled copy, which is what keeps the rules agents get the same text the sidebar shows.
+      the shipped prompt text the gate delivers are in OutlookAI.Core.AddIn: the add-in, this server
+      and the T1 suite use that one source, so the rules agents get are the text the pane shows.
     -->
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>OutlookAI.McpServer.Tests</_Parameter1>

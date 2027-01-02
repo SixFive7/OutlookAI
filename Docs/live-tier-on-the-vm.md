@@ -353,9 +353,9 @@ The guests have no git, no clone and no network: everything below arrives staged
   `global.json` in this repository. 11.0.100 is what the host runs, and the host publishes the
   payload the guest measures with: one toolchain across both is one fewer difference to suspect.
   **x64 is not optional** (`PlatformTarget x64`, and `Search.CollatorDSO` has no 32-bit story here).
-* **`net48` needs no separate install.** `OutlookAI.Core` carries `Microsoft.NETFramework.ReferenceAssemblies`,
-  so the reference assemblies travel in the offline package feed. The tests project targets
-  `net11.0-windows` only, so a `dotnet test` run never builds the `net48` target at all.
+* **`net48` needs no separate install.** The three projects that are built for it carry
+  `Microsoft.NETFramework.ReferenceAssemblies`, so the reference assemblies travel in the offline package
+  feed. Building the tests builds those targets too: some tests run them on the .NET Framework.
 * **No git and no clone.** The source arrives as a `git archive` of a NAMED COMMIT, and every
   NuGet package in the restore closure arrives as an offline folder feed - both staged by
   `Testbed/host/Publish-LiveTierPayload.ps1`, which re-restores the whole suite against that feed
@@ -376,7 +376,7 @@ The guests have no git, no clone and no network: everything below arrives staged
 
 **Which tests need it, and exactly what they read.** Two, both through
 `McpServer/OutlookAI.Core/Services/HealthReporting.cs` (`ReadTuningState`), over
-`HKCU\Software\OutlookAI\Tuning`, with the value names of `McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs`:
+`HKCU\Software\OutlookAI\Tuning`, with the value names of `McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs`:
 
 | Test | Declares | Asserts | Reads |
 | --- | --- | --- | --- |
@@ -632,7 +632,7 @@ by `Tuning\Applied` (Q151 (a)) - and leaves such a value alone (since 2026-12-31
 OutlookAI's away again once Outlook has started, question 293 (b), section 4.24). So the reconcile above lists nothing in
 `Tuning\NeedsAdministrator`, and the walk is 11 values, not 13. An existing account's own offline period
 lives in its Outlook profile, which OutlookAI did not write then; since 2026-12-28 the settings dialog does
-(`McpServer/OutlookAI.Core/AddIn/ExistingAccounts.cs`). Run on a
+(`McpServer/OutlookAI.Core.AddIn/ExistingAccounts.cs`). Run on a
 guest on 2026-11-18 (the next record). The record above stays as what was measured then.
 
 **The add-in with OutlookAI.Core beside it (Q167 (a), the code-sharing refactor's first stage), against
@@ -8021,7 +8021,7 @@ before it makes a new one.
 
 **Why this section exists.** OutlookAI 3.0.0.319 to 3.1.0.325 wrote its Cached Mode settings as a policy, which holds every
 account at all mail whatever the account's own settings say. The add-in takes that policy away once Outlook has started
-(`McpServer/OutlookAI.Core/AddIn/EarlierPolicyRemoval.cs`), after it has given every account the policy's values as its own. If
+(`McpServer/OutlookAI.Core.AddIn/EarlierPolicyRemoval.cs`), after it has given every account the policy's values as its own. If
 it left out an account whose own setting is shorter, Outlook would take that account's older mail off the PC, where OutlookAI
 searches it. So the whole way is run once in a real Outlook with the add-in on.
 
@@ -8093,7 +8093,7 @@ So it takes a draft that closes while the person works in another program, becau
 a next one that opens while he still does. In the run that failed nobody was at the machine, and the desktop had been in
 front since an Outlook without a window ran there.
 
-Since then `PaneForNewWindow` (`Core/AddIn`) decides when a new window gets its pane: at Outlook's word, or when a look
+Since then `PaneForNewWindow` (`OutlookAI.Core.AddIn`) decides when a new window gets its pane: at Outlook's word, or when a look
 twice a second finds the window on the screen. `LivePaneTests.DraftsThatOpenBehindAnotherProgram_HaveTheirPane` holds a
 window of its own in front and has the mail server open the drafts; it fails when a draft takes the front, because it
 would prove nothing then. The first one did after the tests that click in Outlook (`20261231-012831-indexed-1fd0f06ec0aa`):

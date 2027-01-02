@@ -7,11 +7,17 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// OutlookAI 3.0.0.319 to 3.1.0.325 wrote Cached Mode values as Group Policy, which locks those settings in Outlook. They go by
-/// themselves when Outlook starts (<see cref="EarlierPolicyRemoval"/>, here on a made-up registry), and only those: a value an
-/// organization set stays. Every account is first set to keep all mail and the shared folders it opens, so that no mail drops
-/// out of the offline copy, and while one account in any profile cannot be set, no value goes. The next start tries again.
-/// The add-in's own step and the real window are <see cref="SettingsWindowOpensTests"/>'s.
+/// The removal of the Cached Mode policy values an earlier OutlookAI wrote,
+/// <c>OutlookAI.Core.AddIn\EarlierPolicyRemoval.cs</c>, the copy the add-in loads, against a fabricated registry.
+///
+/// <para>
+/// The values OutlookAI 3.0.0.319 to 3.1.0.325 wrote as Group Policy go by themselves when Outlook starts (question 293 (b)). Every
+/// account's own offline period is set to All first and its box for shared folders goes on, so no mail drops out of the offline copy.
+/// So this pins what counts as the earlier OutlookAI's (and nothing else is ever removed), that the removal REFUSES, whole, when one
+/// account in any profile cannot be set first, that the next start does what one could not and nothing once it is done, that only the
+/// add-in's start calls it, and what the settings window says while something is still locked. The add-in's own step and the real
+/// window are <see cref="SettingsWindowOpensTests"/>'s.
+/// </para>
 /// </summary>
 public sealed class EarlierPolicyRemovalTests
 {
@@ -82,9 +88,9 @@ public sealed class EarlierPolicyRemovalTests
     public void ThePlan_LeavesOutAnythingTheOrganizationSetOrChanged()
     {
         FakeTuningStore store = WithEarlierValues();
-        store.Set(GroupPolicyKey, "SyncWindowSetting", 12);       // changed since: the organization's now
+        store.Set(GroupPolicyKey, "SyncWindowSetting", 12); // changed since: the organization's now
         store.Unset(TuningReconciler.AppliedKeyPath, "caching.policy.CacheOthersMail"); // never recorded: not ours
-        store.Set(CloudPolicyKey, "DownloadSharedFolders", 1);     // a Cloud Policy is never ours - but the GP value beneath it still is
+        store.Set(CloudPolicyKey, "DownloadSharedFolders", 1); // a Cloud Policy is never ours - but the GP value beneath it still is
 
         Assert.Equal(new[] { "SyncWindowSettingDays", "DownloadSharedFolders", "DisableSyncSliderForSharedMailbox" },
                      EarlierPolicyRemoval.Plan(store));
@@ -212,7 +218,7 @@ public sealed class EarlierPolicyRemovalTests
     public void WithoutThePeriodAmongThem_ThePeriodsAreNotTouched_AndTheRestGoes()
     {
         FakeTuningStore store = WithEarlierValues();
-        store.Set(GroupPolicyKey, "SyncWindowSetting", 12);     // the organization's
+        store.Set(GroupPolicyKey, "SyncWindowSetting", 12); // the organization's
         store.Set(GroupPolicyKey, "SyncWindowSettingDays", 0);
         store.Set(TuningReconciler.AppliedKeyPath, "caching.policy.SyncWindowSettingDays", 7);
 

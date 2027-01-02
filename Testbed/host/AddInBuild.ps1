@@ -221,8 +221,8 @@ function Get-MSBuildArgumentList {
         [Parameter(Mandatory = $true)] [string] $StandInTargets,
         [Parameter(Mandatory = $true)] [string] $ApplicationVersion,
         [Parameter(Mandatory = $true)] [string] $FileLog,
-        # The version of the assemblies MSBuild stamps from a property: Core's. The add-in's own
-        # comes from Properties/AssemblyInfo.cs, which the release stamps itself.
+        # The release build's -Version, for the assembly MSBuild stamps from a property: OutlookAI.Core.AddIn's.
+        # The add-in's own comes from Properties/AssemblyInfo.cs, which the release stamps itself.
         [string] $AssemblyVersion
     )
 
@@ -232,7 +232,8 @@ function Get-MSBuildArgumentList {
     $list = @(
         $projectArg,
         '/t:Publish',
-        # The packages of OutlookAI.Core, restored in an evaluation of its own before the build's.
+        # OutlookAI.Core.AddIn builds only after a restore: in an evaluation of its own before the
+        # build's - MSBuild's documented switch, not a Restore target in the same evaluation.
         '/restore',
         (Format-MSBuildProperty 'Configuration' 'Release'),
         (Format-MSBuildProperty 'ApplicationVersion' $ApplicationVersion),

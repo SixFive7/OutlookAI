@@ -257,7 +257,7 @@ function Invoke-SelfTest {
     $practice = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\guest\RehearsalPractice.ps1'))
     foreach ($p in @($AllCases.Values | ForEach-Object { $_.Phases } | Select-Object -Unique)) { Assert-SelfTestTrue "the guest script has the phase $p" ($guest.Contains("`$Phase -eq '$p'") -or $practice.Contains("function Invoke-$p {")) }
     foreach ($c in $AllCases.Keys) { Assert-SelfTestTrue "the case $c prepares the guest first, and names an answer the stand-in knows" ($AllCases[$c].Phases[0] -eq 'Prepare' -and @('served', 'refused', 'stalls') -contains $AllCases[$c].Runtime) }
-    $pin = Get-RuntimePin (Get-TypeSource (Join-Path $repoRoot 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs')) (Get-TypeSource (Join-Path $repoRoot 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs'))
+    $pin = Get-RuntimePin (Get-TypeSource (Join-Path $repoRoot 'McpServer\OutlookAI.Core.AddIn\ServerDotnetRuntime.cs')) (Get-TypeSource (Join-Path $repoRoot 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs'))
     Assert-SelfTestTrue 'the runtime package''s pins are read from the product' ($pin.Version -match '^\d+\.\d+\.\d+$' -and $pin.Length -gt 1MB -and $pin.LimitSeconds -ge 60 -and $pin.Path.EndsWith($pin.File))
 
     $own = [System.IO.File]::ReadAllText($PSCommandPath)
@@ -329,7 +329,7 @@ function Get-Media([string] $File, [string] $Url, [string] $Hash) {
 $asset = @($latest.assets | Where-Object { $_.name -eq $releasedFile })[0]
 if (-not $asset -or -not ([string]$asset.digest).StartsWith('sha256:')) { Stop-Refused "the release v$released has no $releasedFile with a sha256 digest." }
 $releasedPath = Get-Media $releasedFile ([string]$asset.browser_download_url) ([string]$asset.digest).Substring(7)
-$pin = Get-RuntimePin (Get-TypeSource (Join-Path $tree 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs')) (Get-TypeSource (Join-Path $tree 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs'))
+$pin = Get-RuntimePin (Get-TypeSource (Join-Path $tree 'McpServer\OutlookAI.Core.AddIn\ServerDotnetRuntime.cs')) (Get-TypeSource (Join-Path $tree 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs'))
 $runtimePath = Get-Media $pin.File "https://builds.dotnet.microsoft.com$($pin.Path)" $pin.Sha512
 if (-not $AiApps -and (Test-Path -LiteralPath (Join-Path $media 'ai-apps'))) { $AiApps = Join-Path $media 'ai-apps' }
 $apps = @()
@@ -386,7 +386,7 @@ $settings = [ordered]@{
 }
 $files = @($runtimePath, (Join-Path $stage 'claude-stand-in.cs'), (Join-Path $tree 'Testbed\guest\McpStdioClient.ps1'))
 # Copied now, so that every case of a run has the same files, whatever is edited meanwhile.
-foreach ($f in @('Testbed\guest\Measure-ReleaseRehearsal.ps1', 'Testbed\guest\RehearsalPractice.ps1', 'Testbed\guest\OpenChat.cs', 'Testbed\guest\Set-OfficeFirstRunSuppressed.ps1', 'Testbed\guest\ScriptHelpers.ps1', 'Testbed\guest\OutlookMapiInterop.ps1', 'Testbed\guest\OutlookDialogUia.ps1', 'Testbed\guest\Register-InteractiveTask.ps1', 'Testbed\guest\Set-GuestClockHold.ps1', 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs')) {
+foreach ($f in @('Testbed\guest\Measure-ReleaseRehearsal.ps1', 'Testbed\guest\RehearsalPractice.ps1', 'Testbed\guest\OpenChat.cs', 'Testbed\guest\Set-OfficeFirstRunSuppressed.ps1', 'Testbed\guest\ScriptHelpers.ps1', 'Testbed\guest\OutlookMapiInterop.ps1', 'Testbed\guest\OutlookDialogUia.ps1', 'Testbed\guest\Register-InteractiveTask.ps1', 'Testbed\guest\Set-GuestClockHold.ps1', 'McpServer\OutlookAI.Core.AddIn\NativeWindows.cs')) {
     Copy-Item -LiteralPath (Join-Path $repo $f) -Destination $stage
     $files += Join-Path $stage (Split-Path -Leaf $f)
 }

@@ -30,8 +30,8 @@ LTSC 2024. The numbers by which the test machines are shared are in `Testbed/REA
 ## Add-in and build
 
 Scope: root `*.cs`, `Services/`, `TaskPane/`, `Properties/`, `OutlookAI.csproj`, `Installer.iss`,
-setup's helper `McpServer/OutlookAI.RuntimeSetup/`, the add-in's part of Core
-(`McpServer/OutlookAI.Core/AddIn/`) and `Tools/Publish-Release.ps1`.
+setup's helper `McpServer/OutlookAI.RuntimeSetup/`, what both use of the server's library
+(`McpServer/OutlookAI.Core.AddIn/`) and `Tools/Publish-Release.ps1`.
 
 ### Cross-file invariants, and what enforces them
 
@@ -45,7 +45,7 @@ setup's helper `McpServer/OutlookAI.RuntimeSetup/`, the add-in's part of Core
 | `DisableServerAssistedSearch` is typed once, in `AddInServerContract`, and stands in `McpServer/README.md`; both sides take the key from `OfficeSettingKeys.OutlookSearch()` | #12; T1 `TuningCatalogTests` for the keys | The add-in writes a value Outlook never reads, or `outlook_health` and `show_search_results` report the wrong search for ever. Everything still compiles |
 | the registry keys and value names the add-in writes and `outlook_health` reads have one definition, `AddInServerContract` | the compiler | The health report describes another machine than the one the add-in tunes |
 | outside Visual Studio a build of `OutlookAI.csproj` registers nothing: two stand-in `UsingTask`s before the VSTO targets are imported, not marked `Override`, and the registering steps taken out of `PrepareForRun` and `VSTOClean` after it | #14, on the parsed project | Nothing fails: a build points the Outlook of its machine at the build folder. The project file says why each part is as it is |
-| the add-in uses of Core only the namespace `OutlookAI.Core.AddIn`, and nothing in it names the rest of Core, attaches to Outlook, starts a COM apartment thread, registers a message filter, opens a MAPI session or opens the search index | #15, on what `OutlookAI.csproj` compiles and on every file of Core | The code runs inside Outlook's own process, where a hang takes Outlook down |
+| the add-in refers to `OutlookAI.Core.AddIn` and to nothing else of the server's library, and nothing in that project attaches to Outlook, starts a COM apartment thread, registers a message filter, opens a MAPI session or opens the search index | the compiler, because that project refers to no other; T1 `AddInCoreReferenceTests` for calls of its own | The code runs inside Outlook's own process, where a hang takes Outlook down |
 | the testbed scripts that look at windows compile Core's `NativeWindows.cs`, and none declares `EnumWindows` itself; that file keeps its usings inside its namespace and holds no `$` and no backtick; every route to a guest stages it with them | #16 | A script does not compile on the guest, or two declarations of one window call drift apart |
 | the developer version `99.99.99.0` is one value in `Properties/AssemblyInfo.cs`, `McpServer/Directory.Build.props`, `Tools/Switch-AddInBuild.ps1` and `Testbed/host/Publish-AddInPayload.ps1`, and its major is the one `UpdateService` takes for a developer build | #17 | A developer build updates itself to the latest release |
 | the words `PromptLint` looks for == words the shipped `PromptDefaults` hold | T1 `PromptLintTests` | OutlookAI Settings warns about the texts OutlookAI ships |
@@ -365,4 +365,4 @@ An agent acts on a sentence like "nothing was changed", so such a sentence is he
 | `Provider=Search.CollatorDSO;...`, the SystemIndex column names, `mapi16://`, the `System.Kind` values | `IndexClients`, `WsSqlBuilder`, `IndexRowFilter` | Each class says beside the value why it is used, and which neighbours do not work. Read that before you add a column or a kind: with `document` alone, some 710 of 3,100 attachments (22.6 %) could never be found |
 | `OlFolderArchive = 39`, `olMail = 43`, `rctrl_renwnd32`, the MAPI property tags, `EncodingOffset = 0xAC00` | `ArchiveFolderResolution`, `OutlookComSession`, `OutlookLiveness`, `EntryIdCodec` | The same |
 | `9375CFF0413111d3B88A00104B2A6676` | `OutlookProfileRegistry.AccountsSubKeyName` | The key under which a profile keeps its accounts. A typo in a second copy gives "no accounts" and no error, so never type it again |
-| `net48;net11.0-windows` | `OutlookAI.Core.csproj` | The add-in needs net48. It is why Core uses `Stopwatch` and not `Environment.TickCount64`, and why `ComOperationBudgets` holds only constants |
+| `net48;net11.0-windows` | `OutlookAI.Core.AddIn.csproj` | The add-in and setup's helper need net48, the server .NET 11. So what stands there uses only what both have |

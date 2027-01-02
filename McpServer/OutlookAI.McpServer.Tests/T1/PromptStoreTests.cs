@@ -6,17 +6,22 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The prompts a person can edit (<c>AddIn/PromptStore.cs</c> and <c>PromptDefaults.cs</c>), on a made-up store, so that
-/// nothing here writes the real HKCU.
-/// <para>
-/// A default is never written: a value that is not there means the text in PromptDefaults. Otherwise a better prompt would
-/// never reach anybody who once saved settings, and nobody would notice. So a text equal to the default is deleted and not
-/// stored, a renamed button takes its own text with it, and a set with a name that is refused writes nothing at all.
-/// </para>
-/// <para>
-/// Reading cannot fail, because the pane reads the prompts while it is being built: a damaged value, one of another type or a
-/// key that cannot be read gives the shipped text.
-/// </para>
+/// The user-editable prompt store (<c>OutlookAI.Core.AddIn/PromptStore.cs</c> + <c>PromptDefaults.cs</c>,
+/// the copy the add-in and the server load), exercised against a fabricated
+/// backing store so the rules are pinned without touching the developer's own HKCU.
+///
+/// One rule is worth more than the rest: <b>a default is never written to disk</b>. Absent has
+/// to keep meaning "use the text in PromptDefaults", or improving a prompt stops reaching
+/// anybody whose machine has once saved settings - the failure would be invisible, permanent,
+/// and identical on every installation. Most of what follows is that rule seen from a
+/// different angle: text equal to the default is deleted rather than stored, a renamed button
+/// takes its override with it, and nothing at all is written when a name is rejected.
+///
+/// The second rule is that reading settings cannot fail. Prompts are read while a task pane is
+/// being built, so a corrupt value, a wrong value type or an unreadable key has to degrade to
+/// the shipped text instead of throwing - which is why the last group here feeds the store a
+/// backing store that throws on every read, and one test talks to the real registry and asserts
+/// only what is true whatever this machine happens to have stored.
 /// </summary>
 public sealed class PromptStoreTests
 {

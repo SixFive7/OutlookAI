@@ -22,7 +22,7 @@ public sealed class MapiReadsOnlyTests
         "IMapiStore.GetReceiveFolder", "IMapiStore.OpenEntry", "IMapiTable.QueryRows", "IMapiTable.SetColumns",
     };
 
-    private static readonly Type[] Product = typeof(MapiQuestions).Assembly.GetTypes();
+    private static readonly Type[] Product = typeof(MapiQuestions).Assembly.GetTypes().Concat(typeof(OutlookAI.Core.AddIn.ComObjects).Assembly.GetTypes()).ToArray();
 
     [Fact]
     public void NoMethodThatWrites_IsDeclaredSoThatItCanBeCalled()

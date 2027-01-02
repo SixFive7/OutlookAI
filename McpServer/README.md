@@ -36,7 +36,8 @@ meant silence in every tool that needs it, up to the 1800 s after which an app g
 
 | Project | Target | What it is |
 |---|---|---|
-| `OutlookAI.Core` | net48 and net11.0-windows | All the work: index, COM, mail service, audit, health. It knows no MCP and no console. The add-in uses the net48 build, and of it only the namespace `OutlookAI.Core.AddIn` |
+| `OutlookAI.Core` | net11.0-windows | All the work: index, COM, mail service, audit, health. It knows no MCP and no console |
+| `OutlookAI.Core.AddIn` | net48 and net11.0-windows | The part of the library that the add-in and setup's helper use too. They take the net48 build, the server the other |
 | `OutlookAI.McpServer` | net11.0-windows x64 | The host: the [`ModelContextProtocol`](https://www.nuget.org/packages/ModelContextProtocol) SDK over stdio, and the tools with their descriptions. stdout is JSON-RPC, so everything that is logged goes to stderr |
 | `OutlookAI.ComHost` | net11.0-windows x64 | Both ends of the COM pipe: the child, and the supervisor and proxy in the server. Published into the server's folder |
 | `OutlookAI.RuntimeSetup` | net48 and net11.0-windows | Setup's helper: fetches the server's .NET runtime and runs the registration. The net48 build ships, the other is for the tests |
@@ -44,9 +45,9 @@ meant silence in every tool that needs it, up to the 1800 s after which an app g
 | `OutlookAI.RemediationTools` | net11.0-windows x64 | Console that builds, checks and removes the generated mail of the test machines. Never ships |
 | `OutlookAI.AuditLogStress` | net48 and net11.0-windows | What needs a process of its own, for the T1 tests: some that write one audit log together, one that makes a signature as its first act, and one that opens OutlookAI Settings from the add-in's own files. Never ships |
 
-What stands in `OutlookAI.Core.AddIn` also runs inside Outlook's own process. So it attaches to no Outlook, starts no
-COM thread, opens no MAPI session and no index, and names no other part of Core:
-`Tools/Checks/check-pinned-constants.ps1`, check 15.
+What stands in `OutlookAI.Core.AddIn` also runs inside Outlook's own process, where a hang takes Outlook down.
+It refers to no other project, so it cannot name what attaches to Outlook, starts a COM thread, or opens a MAPI
+session or the index; that it does none of this itself is held by `T1/AddInCoreReferenceTests`.
 
 Design rules, binding:
 
@@ -566,8 +567,8 @@ that is not what was asked, which names the file (`DraftNotAsAsked`). `update_dr
 
 ### What the pane gives Claude of a draft
 
-The add-in's pane writes in a draft with the code above. What it sends of one is decided in `Core/AddIn`, and told to
-users in the [README of the repository](../README.md#pictures-and-attachments).
+The add-in's pane writes in a draft with the code above. What it sends of one is decided in `OutlookAI.Core.AddIn`, and
+told to users in the [README of the repository](../README.md#pictures-and-attachments).
 
 - **`DraftFileScan` reads the pictures, other objects and attachments out of Outlook**, in memory and a step at a
   time, because it runs on Outlook's own thread. Left out are the pictures of the user's signature, and any at most
@@ -636,7 +637,7 @@ For whoever changes this code:
 
 - `PromptStore` and `PromptDefaults` hold the rules and the text OutlookAI ships with, and `AddInServerContract` every
   registry key, value name and config property that the add-in and the server exchange. All three stand once, in
-  `OutlookAI.Core/AddIn/`.
+  `OutlookAI.Core.AddIn/`.
 - A T3 test that calls a draft tool with a text calls `client.PrimeWritingRulesGateAsync()` first, or it meets the
   gate's refusal and not what it means to test.
 
@@ -836,7 +837,7 @@ after a restart, and not always then. In one run of `T2/LiveOlderMailTests` all 
 after the restart; in two others none was after 15 and after 45 minutes, with Outlook connected, and the server's
 number said so all the time. Once their folder was shown in Outlook all twelve came within 11 seconds, so the refusal
 says that. That mail comes in while both sides agree on what is here, so no number shows that it is missing.
-`AddIn/OfflinePeriodHistory` keeps notes in the registry for that: which Outlook ran while the period was shorter.
+`OutlookAI.Core.AddIn/OfflinePeriodHistory` keeps notes in the registry for that: which Outlook ran while the period was shorter.
 While that Outlook runs, searches refuse (`outlookNotRestarted`). For three days after a check first sees another
 Outlook, and for the first three days of a data file, every answer says that older mail may still be missing. So
 **note first, then write the period**, as `keep_all_mail` and OutlookAI Settings do.
@@ -947,8 +948,8 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
 
 - **A mailbox the user left out** (`Services/MailService.LeftOut.cs`): `notSearched` names it. Every search that would
   cover it looks whether it can be searched again, and then it takes part at once. All servers and OutlookAI Settings
-  share one list in the registry (`AddIn/LeftOutMailboxesRegistry`). A mailbox Outlook does not open has no id, and
-  goes by its place and its error (`AddIn/UnopenedMailbox`).
+  share one list in the registry (`OutlookAI.Core.AddIn/LeftOutMailboxesRegistry`). A mailbox Outlook does not open has no id, and
+  goes by its place and its error (`OutlookAI.Core.AddIn/UnopenedMailbox`).
 - **The folder "Not searchable"** is searched like any other, because a move can make Windows Search read a mail after
   all (4 of 4). What the index lacks there refuses no search; `advice` says how many.
 - **"Sync Issues" and the folders below it** are searched only with their own `folder_id`, as in Outlook's own box.
@@ -1125,7 +1126,7 @@ You need the .NET 11 SDK. Name the `.csproj`, never `OutlookAI.slnx`: that also 
 Studio's MSBuild builds.
 
 ```
-dotnet build McpServer/OutlookAI.Core/OutlookAI.Core.csproj -c Release
+dotnet build McpServer/OutlookAI.Core.AddIn/OutlookAI.Core.AddIn.csproj -c Release   # for the add-in's .NET Framework too
 dotnet build McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj -c Release
 pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1                  # the non-live suite and every -SelfTest, on a build VM
 pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 <commit-or-branch> -Filter 'FullyQualifiedName~T1.SomeTests' -SkipSelfTests
@@ -1142,8 +1143,6 @@ Besides the compiler, with warnings as errors, a build fails on:
 - **a risky call outside a vetted class**: a file or folder written, moved or deleted, a Windows Search query, a
   program started. `Tools/Build/RiskyCalls.targets` lists the classes and says how to add one. The three projects that
   never ship are not checked.
-
-Building Core builds both of its targets, so a break on net48 shows there.
 
 **A new NuGet package** needs a line in `THIRD-PARTY-NOTICES.txt` for each program file it brings into the installer,
 with the version. Without it `Testbed/host/Publish-AddInPayload.ps1` makes no installer.
@@ -1248,7 +1247,7 @@ Setup writes `{app}` to `InstallDir` under `HKCU\Software\OutlookAI`, and the re
 value alone.
 
 **One version for everything.** A release build stamps the same version into `Properties/AssemblyInfo.cs`, the server,
-its COM host and setup's helper. It fails when the `FileVersion` of one of them, or of `OutlookAI.Core.dll`, is
+its COM host and setup's helper. It fails when the `FileVersion` of one of them, or of `OutlookAI.Core.AddIn.dll` beside the add-in, is
 another. A local build keeps `99.99.99.0`: major 99 is what `UpdateService` knows a developer build by, and it does
 not update one.
 
@@ -1600,7 +1599,7 @@ Code comments, the runbook and `QUESTIONS.md` name these by number, so a number 
    `System.Message.FromAddress` or `ToAddress` read every row: 1 to 10 s against some 60 ms (`WsSqlBuilder`). A
    `SCOPE` needs the exact `name($hash)` of the store, which the store map finds (fact 16).
 5. **A failed late-bound call is often no `COMException`.** E_INVALIDARG arrives as an `ArgumentException`, and a
-   failure of the binder as a `RuntimeBinderException`. Use the tests in `AddIn/ComObjects`: `IsRefusal` for a call
+   failure of the binder as a `RuntimeBinderException`. Use the tests in `OutlookAI.Core.AddIn/ComObjects`: `IsRefusal` for a call
    that Outlook refused and that is passed over, `IsCallFailure` where an Outlook that went away has to be caught too,
    as after a change.
 6. **A busy Outlook rejects calls** (`RPC_E_CALL_REJECTED`), for example right after `Explorer.Search`. The STA thread

@@ -8,10 +8,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Core's <c>Hex</c>, the one writer and reader of hexadecimal that the server and the add-in share. Each writer is compared
-/// with .NET's own or with a value known outside OutlookAI. Where a reader depends on the case, the tests of that output
-/// hold it: <c>SendConfirmationTests</c>, <c>DraftUpdateReentrancyTests</c>, <c>PagingTests</c>, <c>AuditLogTests</c> and
-/// <c>SignatureListingTests</c>.
+/// T1 for <c>Hex</c> (<c>McpServer/OutlookAI.Core.AddIn/Hex.cs</c>), the one writer and reader of
+/// hexadecimal the server and the add-in share. Every
+/// writer is held to .NET's own writer or to a value known outside OutlookAI, never to Hex itself, so the
+/// case each one names is the case it writes. The outputs whose case a reader depends on are pinned where
+/// they are made: <c>SendConfirmationTests</c>, <c>DraftUpdateReentrancyTests</c>, <c>PagingTests</c>,
+/// <c>AuditLogTests</c> and <c>SignatureListingTests</c>.
 /// </summary>
 public sealed class HexTests
 {

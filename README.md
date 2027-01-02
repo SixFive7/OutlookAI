@@ -453,7 +453,7 @@ Click the version at the bottom of the pane 7 times within 3 seconds. From then 
 
 ## Building from Source
 
-You need Visual Studio 2026 with the workloads for Office/SharePoint development and .NET desktop development, and the .NET 11 SDK. Clone this repository, open `OutlookAI.slnx`, restore the NuGet packages and rebuild the solution. That is the add-in and `OutlookAI.Core`, which the add-in and the mail server share. [McpServer/README.md](McpServer/README.md) says how to build, test and register the mail server.
+You need Visual Studio 2026 with the workloads for Office/SharePoint development and .NET desktop development, and the .NET 11 SDK. Clone this repository, open `OutlookAI.slnx`, restore the NuGet packages and rebuild the solution. That is the add-in and `OutlookAI.Core.AddIn`, which the add-in and the mail server share. [McpServer/README.md](McpServer/README.md) says how to build, test and register the mail server.
 
 **Which build your Outlook loads.** A build in Visual Studio registers itself with your Outlook, which debugging needs, and stays registered afterwards. A build outside Visual Studio registers nothing. To try a commit in your own Outlook and to go back:
 
@@ -465,7 +465,7 @@ powershell -File Tools\Switch-AddInBuild.ps1 -Status
 
 The first builds that commit, copies it to `%LOCALAPPDATA%\OutlookAI\DevBuilds` and registers the copy, the second puts the installed release back, and the third says what Outlook loads. Without `-Execute` the first two only say what they would change. It counts from the next start of Outlook.
 
-**How the pane uses Claude Code.** It starts `claude -p` for each mail at its first request and keeps it for the conversation. Claude Code runs without tools, without MCP servers and without a saved transcript, in an empty folder of its own, `%LOCALAPPDATA%\OutlookAI\claude-work`. `McpServer/OutlookAI.Core/AddIn/ClaudeCommand.cs` has the exact arguments.
+**How the pane uses Claude Code.** It starts `claude -p` for each mail at its first request and keeps it for the conversation. Claude Code runs without tools, without MCP servers and without a saved transcript, in an empty folder of its own, `%LOCALAPPDATA%\OutlookAI\claude-work`. `McpServer/OutlookAI.Core.AddIn/ClaudeCommand.cs` has the exact arguments.
 
 **Releases** are built, tested, signed and published from the maintainer's PC by `Tools/Publish-Release.ps1`. There is no CI.
 

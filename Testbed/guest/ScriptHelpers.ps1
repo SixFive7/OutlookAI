@@ -460,10 +460,10 @@ function Get-RunningOutlookAttachText {
 # Add-Type of another source that carries it fails with TYPE_ALREADY_EXISTS. So each script compiles it only when its own
 # type is not there yet, and no two of them run in one process.
 function Get-NativeWindowsSource {
-    foreach ($candidate in @((Join-Path $PSScriptRoot 'NativeWindows.cs'), (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'))) {
+    foreach ($candidate in @((Join-Path $PSScriptRoot 'NativeWindows.cs'), (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core.AddIn\NativeWindows.cs'))) {
         if (Test-Path -LiteralPath $candidate) { return [System.IO.File]::ReadAllText($candidate) }
     }
-    throw "NativeWindows.cs is neither beside $PSScriptRoot nor in this checkout's McpServer\OutlookAI.Core\AddIn: stage it with the guest scripts, as Invoke-LiveTierOnGuest.ps1 does."
+    throw "NativeWindows.cs is neither beside $PSScriptRoot nor in this checkout's McpServer\OutlookAI.Core.AddIn: stage it with the guest scripts, as Invoke-LiveTierOnGuest.ps1 does."
 }
 
 # The source of one C# type as one text: <Type>.cs and every <Type>.*.cs beside it. A script that looks for

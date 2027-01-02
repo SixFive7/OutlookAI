@@ -109,7 +109,7 @@ public sealed class PaneTextTests : IDisposable
     {
         string core = Path.Combine(
             typeof(PaneTextTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "AuditLogStressBinDir").Value!,
-            "net48", "OutlookAI.Core.dll");
+            "net48", "OutlookAI.Core.AddIn.dll");
         Assert.True(File.Exists(core), core + " is not there");
         string script = Path.Combine(_folder, "paint.ps1");
         File.WriteAllText(script, """

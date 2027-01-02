@@ -43,7 +43,7 @@ SolidCompression=yes
 PrivilegesRequired=lowest
 ; While anybody holds this name, setup or the uninstaller is at work. Setup takes it here and the uninstaller in
 ; InitializeUninstall, and neither starts while the other has it. Three others look for it, through
-; McpServer/OutlookAI.Core/AddIn/InstallerRunning.cs: the add-in at an Outlook start, which waits until it is gone; the updater's
+; McpServer/OutlookAI.Core.AddIn/InstallerRunning.cs: the add-in at an Outlook start, which waits until it is gone; the updater's
 ; hidden launcher, which then starts no setup; and the mail server, which then starts no Outlook.
 ; Tools/Checks/check-pinned-constants.ps1 holds the name there to the one here.
 SetupMutex=OutlookAISetup
@@ -136,7 +136,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueT
 ; Keeps Outlook from switching the add-in off after a slow start or a crash. What counts is that the value's name, the add-in's
 ; id, is in this list; its number is only a flag.
 ;
-; 16.0 is OfficeSettingKeys.OfficeVersion (McpServer\OutlookAI.Core\AddIn\OfficeSettingKeys.cs): every Outlook that OutlookAI
+; 16.0 is OfficeSettingKeys.OfficeVersion (McpServer\OutlookAI.Core.AddIn\OfficeSettingKeys.cs): every Outlook that OutlookAI
 ; supports, 2016 and later, keeps its settings there. Tools/Checks/check-pinned-constants.ps1 compares the two. v3.1.0.325 and
 ; earlier wrote the value under 15.0 and 17.0 as well, and an uninstall takes those away too: they stand in the uninstall list,
 ; to which every update adds.
@@ -535,7 +535,7 @@ end;
 // {localappdata}\OutlookAI\dotnet (McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs). Its exit code says how it went, and its
 // log, {localappdata}\OutlookAI\dotnet-setup.log, why. The add-in works without the mail server, so a failure stops nothing: an
 // install by hand says it, a silent one logs it, OutlookAI Settings says what is missing, and the add-in runs the helper again at
-// every Outlook start until the runtime is there (McpServer\OutlookAI.Core\AddIn\RuntimeSetupTool.cs).
+// every Outlook start until the runtime is there (McpServer\OutlookAI.Core.AddIn\RuntimeSetupTool.cs).
 // The folder goes in as '<src>\.' so that no backslash stands before the closing quote, where the command line would read it as an
 // escaped quote.
 procedure SetUpServerRuntime;
@@ -810,7 +810,7 @@ end;
 // version and keep it until it is closed again.
 //
 // A silent update that is refused leaves a copy of itself at {app}.update.exe, for the updater, which then downloads nothing
-// (McpServer/OutlookAI.Core/AddIn/UpdateInstaller.cs). The copy also tells the next one that this is not the first time: that
+// (McpServer/OutlookAI.Core.AddIn/UpdateInstaller.cs). The copy also tells the next one that this is not the first time: that
 // one says what is in its way.
 const
   AtNextSignIn = 'Software\Microsoft\Windows\CurrentVersion\RunOnce';

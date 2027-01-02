@@ -357,9 +357,8 @@ public sealed class UnmarkedQuoteTests
     [Fact]
     public void WhoseSignatureItIs_IsAskedInOnePlace()
     {
-        string addIn = Path.Combine(RepoPaths.RepoRoot(), "McpServer", "OutlookAI.Core");
-        string[] asking = Directory.EnumerateFiles(addIn, "*.cs", SearchOption.AllDirectories)
-            .Concat(Directory.EnumerateFiles(Path.Combine(RepoPaths.RepoRoot(), "TaskPane"), "*.cs", SearchOption.AllDirectories))
+        string[] asking = new[] { Path.Combine("McpServer", "OutlookAI.Core"), Path.Combine("McpServer", "OutlookAI.Core.AddIn"), "TaskPane" }
+            .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(RepoPaths.RepoRoot(), folder), "*.cs", SearchOption.AllDirectories))
             .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(
                 SourceText.CodeOnly(File.ReadAllText(f)), @"Exists\((ComposeDocument\.)?SignatureBookmark\)").Select(_ => SourceText.TypeIn(f)))

@@ -162,27 +162,27 @@ $ErrorActionPreference = 'Stop'
 
 # ---- What this script reads and writes. Only -Phase Install writes, and only what is marked so. ----
 $AddinName               = 'OutlookAI'
-$AddinRegistrationKey    = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI'   # the installer writes
-$AppKey                  = 'Software\OutlookAI'                                   # InstallDir: the installer
+$AddinRegistrationKey    = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI' # the installer writes
+$AppKey                  = 'Software\OutlookAI' # InstallDir: the installer
 $InstallDirValue         = 'InstallDir'
-$InclusionKey            = 'Software\Microsoft\VSTO\Security\Inclusion'           # written: one entry, for this add-in's address
-$EnvironmentKey          = 'Environment'                                          # written: VSTO_LOGALERTS=1
+$InclusionKey            = 'Software\Microsoft\VSTO\Security\Inclusion' # written: one entry, for this add-in's address
+$EnvironmentKey          = 'Environment' # written: VSTO_LOGALERTS=1
 # $InstallRecordPath, a parameter                                                 # written: what was installed, and when
 $LogAlertsName           = 'VSTO_LOGALERTS'
-$PhaseInstall            = 'Install'                                              # elevated; never starts Outlook
-$PhaseFirstRun           = 'FirstRun'                                             # not elevated; starts Outlook once
-$TuningKey               = 'Software\OutlookAI\Tuning'                            # the add-in writes it
-$TuningDesiredKey        = 'Software\OutlookAI\Tuning\Desired'                    # the add-in writes it
-$TuningAppliedKey        = 'Software\OutlookAI\Tuning\Applied'                    # the add-in writes it
-$McpKey                  = 'Software\OutlookAI\Mcp'                               # the add-in writes it
-$McpReconcileValue       = 'LastReconcileUtc'                                     # under $McpKey: written at every start
-$VstoRuntimeKey          = 'SOFTWARE\Microsoft\VSTO Runtime Setup\v4R'            # HKLM, 32-bit view, as Installer.iss reads it
+$PhaseInstall            = 'Install' # elevated; never starts Outlook
+$PhaseFirstRun           = 'FirstRun' # not elevated; starts Outlook once
+$TuningKey               = 'Software\OutlookAI\Tuning' # the add-in writes it
+$TuningDesiredKey        = 'Software\OutlookAI\Tuning\Desired' # the add-in writes it
+$TuningAppliedKey        = 'Software\OutlookAI\Tuning\Applied' # the add-in writes it
+$McpKey                  = 'Software\OutlookAI\Mcp' # the add-in writes it
+$McpReconcileValue       = 'LastReconcileUtc' # under $McpKey: written at every start
+$VstoRuntimeKey          = 'SOFTWARE\Microsoft\VSTO Runtime Setup\v4R' # HKLM, 32-bit view, as Installer.iss reads it
 $VstoRuntimeKeyV4        = 'SOFTWARE\Microsoft\VSTO Runtime Setup\v4'
 $VstoRuntimeBytes        = 41828424
-$VstoRuntimeVersion      = '10.0.60917'                                           # what that file installs
-$SearchPolicyKey         = 'SOFTWARE\Policies\Microsoft\Windows\Windows Search'  # HKLM; Set-OutlookIndexingDisabled.ps1 writes it
+$VstoRuntimeVersion      = '10.0.60917' # what that file installs
+$SearchPolicyKey         = 'SOFTWARE\Policies\Microsoft\Windows\Windows Search' # HKLM; Set-OutlookIndexingDisabled.ps1 writes it
 $CrawlRulesKey           = 'SOFTWARE\Microsoft\Windows Search\CrawlScopeManager\Windows\SystemIndex\WorkingSetRules'
-$OutlookSubKey           = 'Microsoft\Office\16.0\Outlook'
+$OutlookSubKey           = 'Microsoft\Office\16.0\Outlook' # OutlookAI.Core.AddIn/OfficeSettingKeys.cs
 $ManifestFileName        = 'addin-payload.json'
 
 # What the live tests read, and which test fails when it is wrong.
@@ -488,9 +488,14 @@ function ConvertFrom-InstallRecord {
     return [pscustomobject]@{ Problem = $null; Record = [pscustomobject]@{ Commit = [string]$o.commit; Version = [string]$o.version; InstalledUtc = $when; InstallDir = [string]$o.installDir } }
 }
 
-# The add-in writes every value it wants under Tuning\Desired and every one it has set under Tuning\Applied, in the
-# order of its catalog, and LastReconcileUtc last. So the Desired values that are not in Applied are those Windows
-# refused, or those after the point where it stopped.
+# The add-in's tuning reconcile walks its catalog in order, records each value it applies under
+# Tuning\Applied, and writes LastReconcileUtc LAST. Until Q128 (2026-10-03) a write that threw ENDED
+# the walk: the reconcile caught the exception, logged it to the debugger and wrote nothing more, so
+# the Desired values with no Applied record said where a walk stopped - in Desired's own order, which
+# is the catalog's (the first run writes every Desired value, in catalog order). Since Q128
+# (OutlookAI.Core.AddIn\TuningReconciler.cs) a value Windows refuses for lack of rights is SKIPPED and listed in
+# Tuning\NeedsAdministrator, and the walk goes on: Desired minus Applied is then those values, not a
+# stopping point.
 function Get-UnappliedTuning {
     param([string[]] $Desired, [string[]] $Applied)
     return @($Desired | Where-Object { $_ -and ($Applied -notcontains $_) })
@@ -548,29 +553,29 @@ function Get-FirstRunPreflight {
 # ---- The source lines this script relies on. -SelfTest fails when one of them is not there any more. ----
 function Get-ContractChecks {
     return @(
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string AppKeyPath = @"Software\OutlookAI";'; Why = "the add-in's own key, which the two below are under" }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string TuningKeyPath = AppKeyPath + @"\Tuning";'; Why = "the tests read HKCU\$TuningKey" }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string TuningInitializedValueName = "Initialized";'; Why = 'Initialized -> tuning.managed' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string TuningEnabledValueName = "Enabled";'; Why = 'Enabled -> tuning.enabled' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string TuningLastReconcileUtcValueName = "LastReconcileUtc";'; Why = 'LastReconcileUtc -> tuning.lastReconcileUtc' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string TuningPolicyConflictsValueName = "PolicyConflicts";'; Why = 'PolicyConflicts is reported' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string TuningNeedsAdministratorValueName = "NeedsAdministrator";'; Why = 'NeedsAdministrator is reported' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\AddInServerContract.cs'; Needle = 'public const string AppKeyPath = @"Software\OutlookAI";'; Why = "the add-in's own key, which the two below are under" }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\AddInServerContract.cs'; Needle = 'public const string TuningKeyPath = AppKeyPath + @"\Tuning";'; Why = "the tests read HKCU\$TuningKey" }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\AddInServerContract.cs'; Needle = 'public const string TuningInitializedValueName = "Initialized";'; Why = 'Initialized -> tuning.managed' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\AddInServerContract.cs'; Needle = 'public const string TuningEnabledValueName = "Enabled";'; Why = 'Enabled -> tuning.enabled' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\AddInServerContract.cs'; Needle = 'public const string TuningLastReconcileUtcValueName = "LastReconcileUtc";'; Why = 'LastReconcileUtc -> tuning.lastReconcileUtc' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\AddInServerContract.cs'; Needle = 'public const string TuningPolicyConflictsValueName = "PolicyConflicts";'; Why = 'PolicyConflicts is reported' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\AddInServerContract.cs'; Needle = 'public const string TuningNeedsAdministratorValueName = "NeedsAdministrator";'; Why = 'NeedsAdministrator is reported' }
         @{ File = 'McpServer\OutlookAI.Core\Services\HealthReporting.cs'; Needle = 'string? needsAdministrator = readValue(Contract.TuningNeedsAdministratorValueName) as string;'; Why = 'and read as a string, as here' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string McpKeyPath = AppKeyPath + @"\Mcp";'; Why = 'the registration status is read here' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string McpLastReconcileUtcValueName = "LastReconcileUtc";'; Why = 'the add-in''s second startup marker, Mcp\LastReconcileUtc' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\AddInServerContract.cs'; Needle = 'public const string McpKeyPath = AppKeyPath + @"\Mcp";'; Why = 'the registration status is read here' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\AddInServerContract.cs'; Needle = 'public const string McpLastReconcileUtcValueName = "LastReconcileUtc";'; Why = 'the add-in''s second startup marker, Mcp\LastReconcileUtc' }
         @{ File = 'Services\McpRegistrationService.cs'; Needle = 'key.SetValue(AddInServerContract.McpLastReconcileUtcValueName, utc.ToString("o", CultureInfo.InvariantCulture), RegistryValueKind.String);'; Why = 'written at every start, once the reconcile of the apps is done, failed or not, as a round-trip UTC time' }
         @{ File = 'ThisAddIn.cs'; Needle = 'Task.Run(() => McpRegistrationService.ReconcileClients(McpClientPass.Launch));'; Why = 'and that reconcile runs at every startup' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'public const string DesiredKeyPath = TuningKeyPath + @"\Desired";'; Why = 'the tuning walk is read from Tuning\Desired' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'public const string AppliedKeyPath = TuningKeyPath + @"\Applied";'; Why = 'and Tuning\Applied' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'result.NeedsAdministrator.Add(entry.Id);'; Why = 'a value Windows refuses for lack of rights is skipped and listed, and the walk goes on' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'WriteBookkeeping(store, result, isStartup, utcNow);'; Why = 'and the bookkeeping, LastReconcileUtc last, is written whatever the walk met' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\TuningReconciler.cs'; Needle = 'public const string DesiredKeyPath = TuningKeyPath + @"\Desired";'; Why = 'the tuning walk is read from Tuning\Desired' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\TuningReconciler.cs'; Needle = 'public const string AppliedKeyPath = TuningKeyPath + @"\Applied";'; Why = 'and Tuning\Applied' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\TuningReconciler.cs'; Needle = 'result.NeedsAdministrator.Add(entry.Id);'; Why = 'a value Windows refuses for lack of rights is skipped and listed, and the walk goes on' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\TuningReconciler.cs'; Needle = 'WriteBookkeeping(store, result, isStartup, utcNow);'; Why = 'and the bookkeeping, LastReconcileUtc last, is written whatever the walk met' }
         @{ File = 'McpServer\OutlookAI.Core\Services\HealthReporting.cs'; Needle = 'if (value is int number)'; Why = 'only a REG_DWORD counts as a bool' }
         @{ File = 'McpServer\OutlookAI.Core\Services\HealthReporting.cs'; Needle = 'if (AsBool(readValue(Contract.TuningInitializedValueName)) != true)'; Why = 'managed rests on Initialized alone' }
         @{ File = 'McpServer\OutlookAI.Core\Services\HealthReporting.cs'; Needle = 'LastReconcileUtc = readValue(Contract.TuningLastReconcileUtcValueName) as string,'; Why = 'LastReconcileUtc must be a string' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'WriteDword(TuningKeyPath, AddInServerContract.TuningInitializedValueName, 1);'; Why = 'the add-in writes Initialized as a DWORD' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'string stamp = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);'; Why = 'freshness parses a round-trip UTC timestamp' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\TuningReconciler.cs'; Needle = 'WriteDword(TuningKeyPath, AddInServerContract.TuningInitializedValueName, 1);'; Why = 'the add-in writes Initialized as a DWORD' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\TuningReconciler.cs'; Needle = 'string stamp = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);'; Why = 'freshness parses a round-trip UTC timestamp' }
         @{ File = 'Services\OutlookTuningService.cs'; Needle = 'TuningReconciler.Reconcile(Store, Catalog, isStartup, DateTime.UtcNow);'; Why = 'stamped with the time of THIS reconcile' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\OfficeSettingKeys.cs'; Needle = 'public const string OfficeVersion = "16.0";'; Why = 'the version Outlook keeps its settings under' }
+        @{ File = 'McpServer\OutlookAI.Core.AddIn\OfficeSettingKeys.cs'; Needle = 'public const string OfficeVersion = "16.0";'; Why = 'the version Outlook keeps its settings under' }
         @{ File = 'Installer.iss'; Needle = 'Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: string; ValueName: "Manifest"; ValueData: "file:///{app}\OutlookAI.vsto|vstolocal"'; Why = 'the registration this verifies' }
         @{ File = 'Installer.iss'; Needle = 'ValueName: "LoadBehavior"; ValueData: "3"'; Why = 'LoadBehavior 3' }
         @{ File = 'Installer.iss'; Needle = 'Root: HKCU; Subkey: "Software\OutlookAI"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"'; Why = 'InstallDir locates {app}' }
@@ -591,7 +596,7 @@ function Get-ContractChecks {
 
 # The payload's manifest holds the hashes of these files, so the guest can see whether the add-in it installed and
 # the suite it will run agree on them.
-$ContractFiles = @('McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs', 'McpServer/OutlookAI.Core/AddIn/OfficeSettingKeys.cs')
+$ContractFiles = @('McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs', 'McpServer/OutlookAI.Core.AddIn/OfficeSettingKeys.cs')
 
 # ---- Reading the machine ----
 
@@ -1178,7 +1183,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     # The repository is two levels above Testbed\guest. On a guest, where this script stands in C:\OutlookAI-Q5, two
     # levels up is an empty string, which Join-Path refuses.
     $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    if ($repo -and (Test-Path -LiteralPath (Join-Path $repo 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'))) {
+    if ($repo -and (Test-Path -LiteralPath (Join-Path $repo 'McpServer\OutlookAI.Core.AddIn\AddInServerContract.cs'))) {
         foreach ($c in (Get-ContractChecks)) {
             $path = Join-Path $repo $c.File
             $text = if ($path.EndsWith('.cs')) { Get-TypeSource $path } else { [System.IO.File]::ReadAllText($path) }

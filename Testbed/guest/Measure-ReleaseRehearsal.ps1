@@ -150,7 +150,7 @@ $OtherRule = 'Bash(git status)'
 $PromptText = 'You write plain mail for the release rehearsal. Answer with the mail alone.'
 # What v3.1.0.325 noted about its registration in Claude Code, which an update takes away.
 $OldNotes = '\\OutlookAI\\Mcp\\(Status|Detail|Command|ResolvedServerPath|Healed) '
-# How the pane's two errors of a rehearsal begin: no Claude Code there, and one that is not signed in (AddIn/ClaudeStream.cs).
+# How the pane's two errors of a rehearsal begin: no Claude Code there, and one that is not signed in (OutlookAI.Core.AddIn/ClaudeStream.cs).
 $PaneErrors = '^(Claude Code was not found at |You are not signed in to Claude Code\.)'
 # The person's choices, which an update and an uninstall keep. RehearsalMark is a value no version of OutlookAI knows.
 $Choices = 'RehearsalMark|GlobalRegistrationEnabled|\\Tuning\\(Desired\\|OstEnabled )|\\Prompts\\|\\Registered '
@@ -267,7 +267,7 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'a changed value and one that is gone are both lost' (@($d.Lost).Count -eq 2)
     Assert-SelfTestTrue 'the version line is known by its version' ((Test-VersionLine 'v3.2.0.7 - checked 1m ago' '3.2.0.7') -and (Test-VersionLine 'v3.2.0.7' '3.2.0.7'))
     Assert-SelfTestTrue 'and another version''s is not' (-not (Test-VersionLine 'v3.2.0.71 - checked' '3.2.0.7') -and -not (Test-VersionLine 'v3.1.0.325' '3.2.0.7'))
-    $texts = Get-TypeSource (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core\AddIn\ClaudeStream.cs')
+    $texts = Get-TypeSource (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core.AddIn\ClaudeStream.cs')
     $begins = @(@('NotInstalled\(string path\)\s*\{\s*return "([^"\\]+)', 'NotSignedIn =\s*"([^"\\]+)') | ForEach-Object { [regex]::Match($texts, $_).Groups[1].Value })
     Assert-SelfTestEqual 'the pane''s two errors of a rehearsal are known by the words the product has for them' 2 @($begins | Where-Object { $_ -match $PaneErrors }).Count
     $error5 = "Claude Code is not authenticated.`n`nThen sign in with your Claude subscription in the browser and try again."

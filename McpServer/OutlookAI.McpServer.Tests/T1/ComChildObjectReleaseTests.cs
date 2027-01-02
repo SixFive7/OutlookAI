@@ -32,7 +32,7 @@ public sealed class ComChildObjectReleaseTests
     public static TheoryData<string> ScannedTypes => new TheoryData<string>
     {
         "McpServer/OutlookAI.Core/Com/OutlookComSession",
-        "McpServer/OutlookAI.Core/AddIn/ComposeDocument",
+        "McpServer/OutlookAI.Core.AddIn/ComposeDocument",
         "McpServer/OutlookAI.Core/Com/ComposeSurface",
         "McpServer/OutlookAI.Core/Com/SpecialFolders",
         "McpServer/OutlookAI.McpServer.Tests/T2/LiveOutlookTestMailer",

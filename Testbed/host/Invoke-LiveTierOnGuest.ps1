@@ -1938,7 +1938,7 @@ function Invoke-SelfTest {
     $sharedPlan = @(Get-ExchangeStartPlan $false $SharedProfileName)
     Assert-SelfTestEqual 'the second profile is made before Outlook starts on it, and the signatures after the sign-in' $true ([array]::IndexOf($sharedPlan, "make the empty profile $SharedProfileName") -lt [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -and [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -lt [array]::IndexOf($sharedPlan, 'its two default signatures') -and [array]::IndexOf($sharedPlan, 'its two default signatures') -lt [array]::IndexOf($sharedPlan, 'Outlook NOT elevated'))
     Assert-SelfTestEqual 'and shared mailboxes are set to be kept whole before that start, in that profile alone' @('its two default signatures|shared mailboxes kept whole|Outlook NOT elevated', 'False', 'False') @((@($sharedPlan | Select-Object -Skip 9 -First 3) -join '|'), (@(Get-ExchangeStartPlan $true) -contains 'shared mailboxes kept whole'), (@(Get-ExchangeStartPlan $false) -contains 'shared mailboxes kept whole'))
-    $cachedMode = Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.Core\AddIn\CachedModeSettings.cs')
+    $cachedMode = Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.Core.AddIn\CachedModeSettings.cs')
     Assert-SelfTestEqual 'that is the value OutlookAI Settings writes, under its key' $true ($cachedMode.Contains("public const string DisableSyncSliderForSharedMailbox = `"$SharedCacheValue`";") -and $cachedMode.Contains("public const string SubKeyName = `"$(Split-Path -Leaf $SharedCacheKey)`";"))
     foreach ($write in $true, $false) {
         $parseErrors = $null
@@ -3240,7 +3240,7 @@ try {
         $guestScripts += @($OwnGuestScripts | ForEach-Object { [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$_")) })
         # And the commit's Core window calls, NativeWindows.cs, which the guest scripts that look at windows compile
         # beside themselves (ScriptHelpers.ps1's Get-NativeWindowsSource).
-        $nativeWindows = Join-Path $tree 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'
+        $nativeWindows = Join-Path $tree 'McpServer\OutlookAI.Core.AddIn\NativeWindows.cs'
         if (Test-Path -LiteralPath $nativeWindows) { $guestScripts += $nativeWindows }
         New-FlatArchive $guestScripts (Join-Path $runDir "payload\$GuestScriptsArchive")
         # A clone's settings are its source's (Get-GuestFacts): its stores, corpus and sink are copies.

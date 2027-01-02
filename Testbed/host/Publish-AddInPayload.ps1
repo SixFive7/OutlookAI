@@ -248,7 +248,7 @@ $AddinRegistrationKey = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI'
 # The files through which the add-in and the mail server agree: OutlookAI.Core's, which both use, the
 # add-in from the Core.dll beside it. The manifest carries their hashes;
 # Testbed/guest/Install-OutlookAIAddIn.ps1 holds the same list.
-$ContractFiles = @('McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs', 'McpServer/OutlookAI.Core/AddIn/OfficeSettingKeys.cs')
+$ContractFiles = @('McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs', 'McpServer/OutlookAI.Core.AddIn/OfficeSettingKeys.cs')
 
 # Where the guest script expects the files; the instructions this prints name them.
 $GuestAddInRoot = 'C:\OutlookAI-Q5\addin'
@@ -484,7 +484,7 @@ function Get-WrongNotices {
 
 # The name a package's notice file gets under package-notices\: after the repository and commit its
 # .nuspec names, which the packages built from one tree share - dotnet-dotnet-297acf9.txt - or, for a
-# package that names neither, after the package - System.Reflection.DispatchProxy-4.7.1.txt.
+# package that names neither, after the package - Lib-1.0.0.txt.
 function Get-NoticeCopyName {
     param([string] $PackageId, [string] $Version, [string] $RepositoryUrl, [string] $Commit)
     $repository = [regex]::Match([string]$RepositoryUrl, '^https?://github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$', 'IgnoreCase')
@@ -659,8 +659,8 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'no compiler server' $true ($args1 -contains '/p:UseSharedCompilation=false')
     Assert-SelfTestEqual 'no reused nodes' $true ($args1 -contains '/nodeReuse:false')
     Assert-SelfTestEqual 'nothing registers by name' $false ($joined.Contains('RegisterOfficeAddin'))
-    Assert-SelfTestEqual 'the build restores OutlookAI.Core''s packages first' $true ($args1 -contains '/restore')
-    Assert-SelfTestEqual 'a testbed build sets no Version property - Core keeps the developer version' 0 @($args1 | Where-Object { $_.StartsWith('/p:Version=') }).Count
+    Assert-SelfTestEqual 'the build restores OutlookAI.Core.AddIn first' $true ($args1 -contains '/restore')
+    Assert-SelfTestEqual 'a testbed build sets no Version property - OutlookAI.Core.AddIn keeps the developer version' 0 @($args1 | Where-Object { $_.StartsWith('/p:Version=') }).Count
     $argsRelease = Get-MSBuildArgumentList -ProjectPath 'C:\b\source\OutlookAI.csproj' -Thumbprint 'ABCDEF' -StandInTargets 'C:\b\NoHostWrite.targets' -ApplicationVersion '3.1.1.900' -FileLog 'C:\b\msbuild.log' -AssemblyVersion '3.1.1.900'
     Assert-SelfTestEqual 'a release build carries its version into Core''s build' $true ($argsRelease -contains '/p:Version=3.1.1.900')
     $evalArgs1 = @(Get-MSBuildEvaluationArgumentList -BuildArguments $args1)
@@ -746,15 +746,15 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
         addin       = [pscustomobject]@{ 'OutlookAI.dll' = ('B' * 64); 'OutlookAI.vsto' = ('C' * 64); 'OutlookAI.dll.manifest' = ('D' * 64) }
         signing     = [pscustomobject]@{ publicKeyXml = '<RSAKeyValue><Modulus>AA==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>' }
         vstoRuntime = [pscustomobject]@{ sha256 = $VstoRuntimeSha256 }
-        contract    = [pscustomobject]@{ 'McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs' = ('E' * 64); 'McpServer/OutlookAI.Core/AddIn/OfficeSettingKeys.cs' = ('F' * 64) }
+        contract    = [pscustomobject]@{ 'McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs' = ('E' * 64); 'McpServer/OutlookAI.Core.AddIn/OfficeSettingKeys.cs' = ('F' * 64) }
     }
     Assert-SelfTestEqual 'a complete manifest has no problems' 0 (Test-PayloadManifestShape $okManifest $VstoRuntimeSha256 $ContractFiles).Count
     $bad = $okManifest.PSObject.Copy()
     $bad.commit = 'HEAD'
     Assert-SelfTestEqual 'a symbolic ref is not a commit' $true ((Test-PayloadManifestShape $bad $VstoRuntimeSha256 $ContractFiles) -join ' ').Contains('commit:')
     $bad = $okManifest.PSObject.Copy()
-    $bad.contract = [pscustomobject]@{ 'McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs' = ('E' * 64) }
-    Assert-SelfTestEqual 'a manifest without every contract hash is refused' $true ((Test-PayloadManifestShape $bad $VstoRuntimeSha256 $ContractFiles) -join ' ').Contains('contract.McpServer/OutlookAI.Core/AddIn/OfficeSettingKeys.cs')
+    $bad.contract = [pscustomobject]@{ 'McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs' = ('E' * 64) }
+    Assert-SelfTestEqual 'a manifest without every contract hash is refused' $true ((Test-PayloadManifestShape $bad $VstoRuntimeSha256 $ContractFiles) -join ' ').Contains('contract.McpServer/OutlookAI.Core.AddIn/OfficeSettingKeys.cs')
 
     Write-Host ''
     Write-Host '== the release build (-ReleaseSigningThumbprint) =='
@@ -810,9 +810,9 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'a deployment copy is named in the folder the list calls OutlookAI_<version>' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('Application Files\OutlookAI_3_1_1_900\Lib.dll.deploy') -NoticesText $deployNotices).Count
     Assert-SelfTestEqual 'one the list does not name is reported in the form the list would give it' 'Application Files\OutlookAI_<version>\Other.dll.deploy' (@(Get-UnnoticedPayloadFiles -RelativePaths @('Application Files\OutlookAI_3_1_1_900\Other.dll.deploy') -NoticesText $deployNotices) -join ',')
     Assert-SelfTestEqual 'the file itself does not cover its deployment copy' 'Application Files\OutlookAI_<version>\Lib.dll.deploy' (@(Get-UnnoticedPayloadFiles -RelativePaths @('Application Files\OutlookAI_3_1_1_900\Lib.dll.deploy') -NoticesText "notices`n  Lib.dll     Lib 1.0     MIT`n") -join ',')
-    Assert-SelfTestEqual 'OutlookAI''s own deployment copies need no notice' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('Application Files\OutlookAI_3_1_1_900\OutlookAI.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\OutlookAI.Core.dll.deploy') -NoticesText '').Count
+    Assert-SelfTestEqual 'OutlookAI''s own deployment copies need no notice' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('Application Files\OutlookAI_3_1_1_900\OutlookAI.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\OutlookAI.Core.AddIn.dll.deploy') -NoticesText '').Count
     $realNotices = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'THIRD-PARTY-NOTICES.txt'))
-    Assert-SelfTestEqual 'the repository''s notices name the files every add-in payload carries' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('setup.exe', 'System.Reflection.DispatchProxy.dll', 'Microsoft.Office.Tools.Common.v4.0.Utilities.dll', 'Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll', 'Application Files\OutlookAI_3_1_1_900\System.Reflection.DispatchProxy.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\Microsoft.Office.Tools.Common.v4.0.Utilities.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll.deploy') -NoticesText $realNotices).Count
+    Assert-SelfTestEqual 'the repository''s notices name the files every add-in payload carries' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('setup.exe', 'Microsoft.Office.Tools.Common.v4.0.Utilities.dll', 'Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll', 'Application Files\OutlookAI_3_1_1_900\Microsoft.Office.Tools.Common.v4.0.Utilities.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll.deploy') -NoticesText $realNotices).Count
     Assert-SelfTestEqual 'and RegisterAI at the release this script pins, in the list and in the text under it' 'True|True' ('{0}|{1}' -f [regex]::IsMatch($realNotices, ('(?m)^  RegisterAI\\RegisterAI\.exe +RegisterAI ' + [regex]::Escape($RegisterAiVersion) + ' ')), $realNotices.Contains("release $RegisterAiVersion of"))
     Assert-SelfTestEqual 'an installer that puts the notices in OutlookAI''s folder is held to them' $true (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"THIRD-PARTY-NOTICES.txt`"; DestDir: `"{app}`"; Flags: ignoreversion`n")
     Assert-SelfTestEqual 'one that does not put them there is not' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"publish\*`"; DestDir: `"{app}`"`n")
@@ -825,7 +825,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'its licence is not, nor a name that only starts so' 'False|False' ('{0}|{1}' -f (Test-PackageNoticeFileName 'LICENSE.TXT'), (Test-PackageNoticeFileName 'THIRD-PARTY-NOTICES.TXT.bak'))
     Assert-SelfTestEqual 'a package built from a GitHub tree is named after the tree and its commit' 'dotnet-dotnet-297acf9.txt' (Get-NoticeCopyName -PackageId 'Microsoft.Extensions.Hosting' -Version '11.0.0' -RepositoryUrl 'https://github.com/dotnet/dotnet' -Commit '297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f')
     Assert-SelfTestEqual 'a .git ending and a capital commit change nothing' 'dotnet-runtime-abcdef1.txt' (Get-NoticeCopyName -PackageId 'X' -Version '1.0.0' -RepositoryUrl 'https://github.com/dotnet/runtime.git' -Commit 'ABCDEF1234567')
-    Assert-SelfTestEqual 'one that names no tree is named after itself' 'System.Reflection.DispatchProxy-4.7.1.txt' (Get-NoticeCopyName -PackageId 'System.Reflection.DispatchProxy' -Version '4.7.1' -RepositoryUrl '' -Commit '')
+    Assert-SelfTestEqual 'one that names no tree is named after itself' 'Lib.Two-4.7.1.txt' (Get-NoticeCopyName -PackageId 'Lib.Two' -Version '4.7.1' -RepositoryUrl '' -Commit '')
     Assert-SelfTestEqual 'and so is one that names a tree but no commit' 'Lib-1.0.0.txt' (Get-NoticeCopyName -PackageId 'Lib' -Version '1.0.0' -RepositoryUrl 'https://github.com/o/lib' -Commit '')
     $recordJson = '{"targets":{"net11.0-windows/win-x64":{"Lib/1.0.0":{"type":"package","runtime":{"lib/net11.0/Lib.dll":{}}},"Native/2.0.0":{"type":"package","runtimeTargets":{"runtimes/win/lib/net11.0/Native.dll":{"assetType":"runtime"}}},"Unused/3.0.0":{"type":"package","runtime":{"lib/net11.0/Unused.dll":{}}},"OutlookAI.Core/1.0.0":{"type":"project","runtime":{"bin/placeholder/OutlookAI.Core.dll":{}}}}},"libraries":{},"packageFolders":{}}'
     $record = $recordJson | ConvertFrom-Json
@@ -1215,11 +1215,11 @@ try {
         Say "  Cert:\CurrentUser\My\$thumb"
     }
 
-    # A release stamps its version into OutlookAI.Core.dll as well.
-    $coreVersion = $null
-    if ($Release) { $coreVersion = $Version }
+    # A release stamps its version into OutlookAI.Core.AddIn.dll as well (THE RELEASE BUILD, above).
+    $libraryVersion = $null
+    if ($Release) { $libraryVersion = $Version }
     $msbuildArgs = Get-MSBuildArgumentList -ProjectPath $project -Thumbprint $thumb -StandInTargets $standInPath `
-        -ApplicationVersion $Version -FileLog $msbuildLog -AssemblyVersion $coreVersion
+        -ApplicationVersion $Version -FileLog $msbuildLog -AssemblyVersion $libraryVersion
 
     Say ''
     Say '== Guard 1, proven before anything runs: MSBuild evaluates the chain =='
@@ -1263,21 +1263,16 @@ try {
             Get-ChildItem -LiteralPath $verDirs[0].FullName -File | Where-Object { $_.Name -ne 'OutlookAI.vsto' } | ForEach-Object {
                 Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $publish ($_.Name -replace '\.deploy$', '')) -Force
             }
-            foreach ($required in @('OutlookAI.vsto', 'OutlookAI.dll.manifest', 'OutlookAI.dll')) {
+            foreach ($required in @('OutlookAI.vsto', 'OutlookAI.dll.manifest', 'OutlookAI.dll', 'OutlookAI.Core.AddIn.dll')) {
                 if (-not (Test-Path -LiteralPath (Join-Path $publish $required))) { $buildProblems += "Missing after flatten: publish\$required" }
             }
-            # The assembly beside the manifest is the one the registration loads, so with any version but
-            # the release's the add-in does not load.
-            if ($Release -and (Test-Path -LiteralPath (Join-Path $publish 'OutlookAI.dll'))) {
-                $dllVersion = (Get-Item -LiteralPath (Join-Path $publish 'OutlookAI.dll')).VersionInfo.FileVersion
-                if ($dllVersion -ne $Version) { $buildProblems += "The flattened OutlookAI.dll is $dllVersion, not $Version." }
-                else { Say "  publish\OutlookAI.dll carries $dllVersion" }
-            }
-            # And the Core beside it, where the commit has one.
-            if ($Release -and (Test-Path -LiteralPath (Join-Path $publish 'OutlookAI.Core.dll'))) {
-                $coreDllVersion = (Get-Item -LiteralPath (Join-Path $publish 'OutlookAI.Core.dll')).VersionInfo.FileVersion
-                if ($coreDllVersion -ne $Version) { $buildProblems += "The flattened OutlookAI.Core.dll is $coreDllVersion, not $Version - the release's Version did not reach Core's build." }
-                else { Say "  publish\OutlookAI.Core.dll carries $coreDllVersion" }
+            # The assembly next to the manifest is the one the registration loads, so any version but the
+            # release's is a dead add-in; its library gets the version from a property of the build.
+            foreach ($own in @('OutlookAI.dll', 'OutlookAI.Core.AddIn.dll')) {
+                if (-not $Release -or -not (Test-Path -LiteralPath (Join-Path $publish $own))) { continue }
+                $dllVersion = (Get-Item -LiteralPath (Join-Path $publish $own)).VersionInfo.FileVersion
+                if ($dllVersion -ne $Version) { $buildProblems += "The flattened $own is $dllVersion, not $Version." }
+                else { Say "  publish\$own carries $dllVersion" }
             }
             # The public half only, DER. The installer imports it into the user's TrustedPublisher store.
             [System.IO.File]::WriteAllBytes((Join-Path $publish 'OutlookAI.cer'),

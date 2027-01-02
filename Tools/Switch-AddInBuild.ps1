@@ -1175,7 +1175,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the IDE''s registering behaviour is pinned off' $true ($a1 -contains '/p:BuildingInsideVisualStudio=false')
     Assert-SelfTestEqual 'the dev version is stamped' $true ($a1 -contains "/p:ApplicationVersion=$DevVersion")
     Assert-SelfTestEqual 'nothing names the registration target' $false (($a1 -join ' ').Contains('RegisterOfficeAddin'))
-    Assert-SelfTestEqual 'the build restores OutlookAI.Core''s packages first' $true ($a1 -contains '/restore')
+    Assert-SelfTestEqual 'the build restores OutlookAI.Core.AddIn first' $true ($a1 -contains '/restore')
     $e1 = @(Get-MSBuildEvaluationArgumentList -BuildArguments $a1)
     Assert-SelfTestEqual 'guard 1''s evaluation runs no target, restores nothing and writes no file log' 0 @($e1 | Where-Object { $_.StartsWith('/t:') -or $_ -eq '/restore' -or $_.StartsWith('/flp:') }).Count
     Assert-SelfTestEqual 'it asks for the chain, with the build''s own global properties' $true (($e1[$e1.Count - 1] -eq '-getProperty:PrepareForRunDependsOn') -and ($e1 -contains '/p:PrepareForRunDependsOn="CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild"') -and ($e1 -contains '/p:BuildingInsideVisualStudio=false'))

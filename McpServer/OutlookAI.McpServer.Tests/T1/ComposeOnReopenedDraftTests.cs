@@ -82,7 +82,8 @@ public sealed class ComposeOnReopenedDraftTests
         int renewed = body.IndexOf("KeptComposeWindow.Renew(_application!);", StringComparison.Ordinal);
         Assert.True(renewed >= 0, "a reply or a forward must have Outlook's kept window made anew");
 
-        string all = string.Concat(Directory.GetFiles(Path.Combine(RepoPaths.TestProjectDir(), "..", "OutlookAI.Core"), "*.cs", SearchOption.AllDirectories)
+        string all = string.Concat(new[] { "OutlookAI.Core", "OutlookAI.Core.AddIn" }
+            .SelectMany(project => Directory.GetFiles(Path.Combine(RepoPaths.TestProjectDir(), "..", project), "*.cs", SearchOption.AllDirectories))
             .Select(path => CodeOnly(File.ReadAllText(path))));
         foreach (string made in new[] { ".Reply()", ".ReplyAll()", ".Forward()" })
         {

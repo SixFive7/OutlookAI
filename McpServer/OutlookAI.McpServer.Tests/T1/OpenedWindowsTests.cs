@@ -270,11 +270,11 @@ public sealed class OpenedWindowsTests
     /// <summary>Every line of Core's sources that is code, with its type (from Core's folder, forward slashes), and its file and number.</summary>
     private static List<(string Type, string Place, string Code)> CoreCode()
     {
-        string core = CoreDir();
         List<(string Type, string Place, string Code)> code = new();
-        foreach (string path in Directory.EnumerateFiles(core, "*.cs", SearchOption.AllDirectories))
+        foreach ((string folder, string path) in new[] { CoreDir(), CoreDir() + ".AddIn" }
+            .SelectMany(folder => Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories), (folder, path) => (folder, path)))
         {
-            string file = Path.GetRelativePath(core, path).Replace('\\', '/');
+            string file = Path.GetRelativePath(folder, path).Replace('\\', '/');
             if (file.StartsWith("obj/", StringComparison.Ordinal) || file.StartsWith("bin/", StringComparison.Ordinal))
             {
                 continue;

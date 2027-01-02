@@ -23,7 +23,7 @@
     nobody until the pinned version moves and OutlookAI is released. Microsoft's release metadata for
     the channel names every release, its runtime and whether it is a security release; one newer than
     the pinned one is a finding. To move the pin, change the version in
-    McpServer/OutlookAI.Core/AddIn/ServerDotnetRuntime.cs and the package's length and SHA-512 in
+    McpServer/OutlookAI.Core.AddIn/ServerDotnetRuntime.cs and the package's length and SHA-512 in
     McpServer/OutlookAI.RuntimeSetup/PrivateRuntime.cs.
 
     A run that could not ask is not a pass. `dotnet list package` exits 0 when it finds a vulnerable
@@ -70,8 +70,8 @@ $AdvisorySource = 'https://api.nuget.org/v3/index.json'
 $ProjectRoot = 'McpServer'
 $ListTimeoutMinutes = 10
 
-# The .NET runtime setup installs for the mail server, and Microsoft's list of the releases of its channel.
-$RuntimePinFile = 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs'
+# The .NET runtime setup fetches for the mail server, and Microsoft's list of the releases of its channel.
+$RuntimePinFile = 'McpServer\OutlookAI.Core.AddIn\ServerDotnetRuntime.cs'
 $RuntimeReleases = 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/{0}/releases.json'
 
 # Invoke-Logged runs a program with its output going straight to files, and a deadline.

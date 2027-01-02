@@ -76,7 +76,7 @@ internal static class WritePathAnalyzer
 
     private static readonly HashSet<string> ProductAssemblies = new(StringComparer.Ordinal)
     {
-        "OutlookAI.Core", "OutlookAI.McpServer", "OutlookAI.ComHost", "OutlookAI.RemediationTools",
+        "OutlookAI.Core", "OutlookAI.Core.AddIn", "OutlookAI.McpServer", "OutlookAI.ComHost", "OutlookAI.RemediationTools",
     };
 
     /// <summary>Walks one test and everything xunit runs around it.</summary>
@@ -425,8 +425,7 @@ internal static class WritePathAnalyzer
         }
     }
 
-    private static readonly Lazy<Type[]> ProductTypes = new(() => AppDomain.CurrentDomain.GetAssemblies()
-        .Where(a => ProductAssemblies.Contains(a.GetName().Name ?? string.Empty))
+    private static readonly Lazy<Type[]> ProductTypes = new(() => ProductAssemblies.Select(Assembly.Load)
         .SelectMany(a =>
         {
             try

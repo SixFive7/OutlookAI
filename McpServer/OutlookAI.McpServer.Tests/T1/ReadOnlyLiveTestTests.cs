@@ -308,6 +308,7 @@ public sealed class ReadOnlyLiveTestTests
         return new[]
             {
                 typeof(MailService).Assembly,
+                typeof(OutlookAI.Core.AddIn.ComObjects).Assembly,
                 typeof(OutlookAI.McpServer.Tools.OutlookTools).Assembly,
                 typeof(OutlookAI.ComHost.Client.RemoteComGateway).Assembly,
                 typeof(OutlookAI.RemediationTools.CorpusPlan).Assembly,

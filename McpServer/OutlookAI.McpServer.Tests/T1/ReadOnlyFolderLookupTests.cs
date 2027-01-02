@@ -1662,7 +1662,7 @@ public sealed class ReadOnlyFolderLookupTests
     {
         string root = RepoPaths.RepoRoot();
         List<string> files = new List<string>();
-        foreach (string project in new[] { "OutlookAI.Core", "OutlookAI.McpServer", "OutlookAI.ComHost" })
+        foreach (string project in new[] { "OutlookAI.Core", "OutlookAI.Core.AddIn", "OutlookAI.McpServer", "OutlookAI.ComHost" })
         {
             string dir = Path.Combine(root, "McpServer", project);
             Assert.True(Directory.Exists(dir), "product project is missing: " + dir);

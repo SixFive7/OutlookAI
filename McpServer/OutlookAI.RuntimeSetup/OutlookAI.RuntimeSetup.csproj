@@ -23,7 +23,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Lets `dotnet build` compile the net48 target without a Visual Studio install, as for Core. -->
+    <!-- Lets `dotnet build` compile the net48 target without a Visual Studio install, as for OutlookAI.Core.AddIn. -->
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
 
@@ -37,9 +37,9 @@
   <ItemGroup>
     <!--
       Where the runtime goes, which version it is and when it is complete: OutlookAI.Core.AddIn's
-      ServerDotnetRuntime, the one copy the add-in asks too (Q154).
+      ServerDotnetRuntime, the one copy the add-in asks too. So is what registers the server in the AI apps.
     -->
-    <ProjectReference Include="..\OutlookAI.Core\OutlookAI.Core.csproj" />
+    <ProjectReference Include="..\OutlookAI.Core.AddIn\OutlookAI.Core.AddIn.csproj" />
   </ItemGroup>
 
 </Project>

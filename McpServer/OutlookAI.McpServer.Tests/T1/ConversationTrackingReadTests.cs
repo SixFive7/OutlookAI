@@ -17,10 +17,10 @@ public sealed class ConversationTrackingReadTests
     [Fact]
     public void NoProductSource_ReadsConversationIndexTracking()
     {
-        string coreDir = Path.GetFullPath(Path.Combine(RepoPaths.TestProjectDir(), "..", "OutlookAI.Core"));
         List<string> offenders = new List<string>();
         int scanned = 0;
-        foreach (string file in Directory.EnumerateFiles(coreDir, "*.cs", SearchOption.AllDirectories))
+        foreach (string file in new[] { "OutlookAI.Core", "OutlookAI.Core.AddIn" }
+            .SelectMany(project => Directory.EnumerateFiles(Path.Combine(RepoPaths.RepoRoot(), "McpServer", project), "*.cs", SearchOption.AllDirectories)))
         {
             if (file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 || file.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))

@@ -506,7 +506,7 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
     {
         string core = Path.Combine(
             typeof(ClaudeQuestionTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "AuditLogStressBinDir").Value!,
-            "net48", "OutlookAI.Core.dll");
+            "net48", "OutlookAI.Core.AddIn.dll");
         Assert.True(File.Exists(core), core + " is not there");
         string promptFile = Path.Combine(_stub.Folder, "host-prompt.txt");
         File.WriteAllText(promptFile, prompt, new UTF8Encoding(false));

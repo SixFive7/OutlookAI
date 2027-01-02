@@ -143,10 +143,10 @@ public static class OaiUnelevatedWin {
 # travels-alone: it needs Core's NativeWindows.cs beside it, where Invoke-LiveTierOnGuest.ps1 puts it, wherever a run starts it from.
 # So the functions below that ScriptHelpers.ps1 also has are copies; Tools/Checks/check-powershell-51.ps1 holds them identical.
 function Get-NativeWindowsSource {
-    foreach ($candidate in @((Join-Path $PSScriptRoot 'NativeWindows.cs'), (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'))) {
+    foreach ($candidate in @((Join-Path $PSScriptRoot 'NativeWindows.cs'), (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core.AddIn\NativeWindows.cs'))) {
         if (Test-Path -LiteralPath $candidate) { return [System.IO.File]::ReadAllText($candidate) }
     }
-    throw "NativeWindows.cs is neither beside $PSScriptRoot nor in this checkout's McpServer\OutlookAI.Core\AddIn: stage it with the guest scripts, as Invoke-LiveTierOnGuest.ps1 does."
+    throw "NativeWindows.cs is neither beside $PSScriptRoot nor in this checkout's McpServer\OutlookAI.Core.AddIn: stage it with the guest scripts, as Invoke-LiveTierOnGuest.ps1 does."
 }
 
 # The script the task runs, in session 1, not elevated: it starts Outlook on the profile and waits until Outlook's main

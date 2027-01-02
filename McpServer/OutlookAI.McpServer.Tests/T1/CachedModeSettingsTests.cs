@@ -8,13 +8,23 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The Cached Mode settings that the add-in keeps applied. The offline period has exactly the eleven choices that Microsoft
-/// documents, each a pair of months and days. Who sets a value is read in the order in which Outlook does it: Microsoft 365
-/// Cloud Policy, Group Policy, the person's own setting. A policy's value is shown and never changed. A Group Policy value
-/// that an earlier OutlookAI wrote is told from one of an organization by <c>Tuning\Applied</c>.
+/// The Cached Mode settings the add-in keeps applied - <c>OutlookAI.Core.AddIn\CachedModeSettings.cs</c>, the
+/// copy the add-in loads - and the guarantee that nothing in the add-in needs an administrator any more.
+///
 /// <para>
-/// Nothing in the add-in needs an administrator: the last tests read the project files and sources for that, because only
-/// Visual Studio's MSBuild can build the add-in.
+/// WHAT IT PINS. Q143: the offline period offers exactly the eleven windows Microsoft documents, each
+/// as its (months, days) pair, and nothing else. Q145 (a): who sets a value is read from Microsoft 365
+/// Cloud Policy, then Group Policy, then the user's own setting - in that order, because that is the
+/// order Outlook reads them - and a policy value is shown, never changed. Q151 (a): a Group Policy
+/// value an earlier OutlookAI wrote is told from an organization's by Tuning\Applied. And the defects
+/// the Q145 research found in the Q128 code: Cloud Policy ignored; an organization's existing Group
+/// Policy value not recognised as theirs; 36 and 60 months shown as "not a value OutlookAI offers";
+/// an undocumented "days overrides months" label.
+/// </para>
+///
+/// <para>
+/// The packaging half reads the repository's own files, because the add-in is MSBuild-only and
+/// nothing in this suite can build it: no second program ships, none asks for elevation.
 /// </para>
 /// </summary>
 public sealed class CachedModeSettingsTests

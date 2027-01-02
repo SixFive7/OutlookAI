@@ -14,7 +14,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class DraftTextNormalStyleTests
 {
-    private const string Where = "McpServer/OutlookAI.Core/AddIn/ComposeDocument";
+    private const string Where = "McpServer/OutlookAI.Core.AddIn/ComposeDocument";
 
     [Fact]
     public void TextWrittenAboveASignature_TakesTheNormalStyle_OnceTheSignaturesMarkerIsBack()

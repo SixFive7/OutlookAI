@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
 using OutlookAI.McpServer.Tools;
 using Xunit;
 
@@ -55,7 +56,7 @@ public sealed class SignatureCodePageTests
 
         HashSet<Type> theOneWayIn = IlReader.WithNestedTypes(typeof(SignatureText)).ToHashSet();
         List<string> elsewhere = DirectRequests(
-            new[] { typeof(SignatureText).Assembly, typeof(OutlookTools).Assembly }
+            new[] { typeof(SignatureText).Assembly, typeof(OutlookComSession).Assembly, typeof(OutlookTools).Assembly }
                 .SelectMany(a => a.GetTypes())
                 .Where(t => !theOneWayIn.Contains(t)));
 

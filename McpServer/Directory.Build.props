@@ -2,12 +2,12 @@
   <!--
     Shared build settings for all McpServer projects.
     Scoped to McpServer/ only - the VSTO add-in at the repo root is old-style MSBuild
-    and is not affected by this file. OutlookAI.Core keeps these settings when the add-in's
-    build builds it, through the add-in's reference to it (Q167 (a)).
+    and is not affected by this file. OutlookAI.Core.AddIn keeps these settings when the add-in's
+    build builds it, through the add-in's reference to it.
 
     Build these projects by explicit csproj path (dotnet build McpServer/...), never
     via OutlookAI.slnx: the solution holds the VSTO project, which cannot be built with
-    `dotnet build`, and OutlookAI.Core, which the add-in references.
+    `dotnet build`, and OutlookAI.Core.AddIn, which the add-in references.
   -->
   <PropertyGroup>
     <!--
@@ -29,7 +29,7 @@
       build error. The level and the reasons for it are written once, in the add-in's
       NetSecurityAnalyzers.targets at the repository root, which runs the same rules at the same
       level in the old-style add-in project; keep the two numbers equal. EnableNETAnalyzers because a
-      net48 target (OutlookAI.Core, OutlookAI.AuditLogStress) does not run the analysers otherwise.
+      net48 target does not run the analysers otherwise.
       A false positive is suppressed at its site with a written Justification, never here.
     -->
     <EnableNETAnalyzers>true</EnableNETAnalyzers>

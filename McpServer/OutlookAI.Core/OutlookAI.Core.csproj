@@ -1,55 +1,35 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!--
-      Multi-target: net11.0-windows is the MCP server's; net48 is the
-      VSTO add-in's (.NET Framework 4.8), which references Core since Q167 (a) - the reason
-      the net48 target was built from day one. The add-in may use only the namespace
-      OutlookAI.Core.AddIn (Q164 (a); Tools/Checks/check-pinned-constants.ps1, check 15).
-    -->
-    <TargetFrameworks>net48;net11.0-windows</TargetFrameworks>
+    <!-- The mail server's .NET alone. What the add-in and setup's helper run too, on .NET Framework, is OutlookAI.Core.AddIn. -->
+    <TargetFramework>net11.0-windows</TargetFramework>
     <RootNamespace>OutlookAI.Core</RootNamespace>
-    <!--
-      Implicit usings are disabled: the default set includes System.Net.Http, which is
-      not referenced by default on net48 and would break that target.
-    -->
     <ImplicitUsings>disable</ImplicitUsings>
     <Description>Host-neutral domain logic for OutlookAI v3 (index search, EntryID codec, COM gateway, models, audit). No MCP types, no console assumptions, no per-session state.</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Lets `dotnet build` compile the net48 target without a Visual Studio install (CI + local). -->
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
-    <!--
-      SystemIndex access: OLE DB over Search.CollatorDSO. Windows-only
-      at runtime; the package carries a net462 asset for the net48 target. Pinned in the
-      11.0.x family alongside Microsoft.Extensions.Hosting (companion pins; 10.0.x until
-      the move to .NET 11, Q172 - 11.0.0 still carries the net462 asset).
-    -->
+    <ProjectReference Include="..\OutlookAI.Core.AddIn\OutlookAI.Core.AddIn.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The search index: OLE DB over Search.CollatorDSO. The same 11.0.x family as Microsoft.Extensions.Hosting. -->
     <PackageReference Include="System.Data.OleDb" Version="11.0.0" />
   </ItemGroup>
 
   <ItemGroup>
     <!--
-      The test assembly sees Core's internals (Q86, 2026-10-03). It needs exactly one thing
-      through it today: AuditLog.RedirectThisProcess, which the test assembly's module initializer
-      calls so that no test process ever appends to the real %LOCALAPPDATA%\OutlookAI\audit.log.
-      That hook must not be public - a public redirect is a setting anything could reach - and a
-      private one reached by reflection would fail only at run time if it were renamed.
-
-      Core links no file of the add-in's any more (the one file it does link is the testbed's, below): what the add-in and this server share, and
-      what the add-in runs alone, is Core's own source in AddIn/ (namespace OutlookAI.Core.AddIn,
-      Q163 (a)), public because the add-in references Core (Q167 (a)). The one rule that came with
-      opening Core up - a file linked into Core must not also be linked into the test project, or
-      its internal type exists twice in one compilation (CS0436) - has nothing left to apply to.
+      The test assembly sees Core's internals. One of them is why it must: AuditLog.RedirectThisProcess, which the test
+      assembly's module initializer calls so that no test process ever appends to the real %LOCALAPPDATA%\OutlookAI\audit.log.
+      That hook must not be public - a public redirect is a setting anything could reach - and a private one reached by
+      reflection would fail only at run time if it were renamed.
     -->
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>OutlookAI.McpServer.Tests</_Parameter1>
     </AssemblyAttribute>
     <!--
-      And to the audit log's stress writer (Q117), test tooling that is never shipped: its
-      lock-disabled run and its writer that dies mid-append reach AuditLog's internal overload
-      and writer lock, which no shipped caller may. It links no file of Core's.
+      And the audit log's stress writer, a test tool that is never shipped: its run without the lock and its writer that
+      dies in the middle of an append reach AuditLog's internal overload and writer lock, which no shipped caller may.
     -->
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>OutlookAI.AuditLogStress</_Parameter1>
@@ -58,27 +38,11 @@
 
   <ItemGroup>
     <!--
-      Windows Search's own state (question 260): the hand-declared interop the testbed's guest scripts compile
-      from source under Windows PowerShell 5.1. One file for both (Q154), so an IID or a vtable slot is right or
-      wrong in one place; T1/SearchCrawlScopeInteropTests pins every one against the Windows SDK's SearchAPI.h.
-      Core calls its readers only.
+      Windows Search's own state: the hand-declared interop the testbed's guest scripts compile from source under Windows
+      PowerShell 5.1. One file for both, so an IID or a vtable slot is right or wrong in one place;
+      T1/SearchCrawlScopeInteropTests pins every one against the Windows SDK's SearchAPI.h. Core calls its readers only.
     -->
     <Compile Include="..\..\Testbed\guest\SearchCrawlScope.cs" Link="Interop\SearchCrawlScope.cs" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
-    <!-- dynamic (late-bound Outlook/ADODB COM) needs the C# runtime binder on .NET Framework. -->
-    <Reference Include="Microsoft.CSharp" />
-    <!-- What a draft's Word, Excel and PowerPoint attachments are read with (OfficePackage): in the framework, not referenced by itself. -->
-    <Reference Include="System.IO.Compression" />
-    <!--
-      System.Reflection.DispatchProxy is in the box on net11.0 and NOT in net48's default
-      reference set, so BudgetedSessionProxy (added 2026-08-19 with the in-process budget)
-      compiled on one target and broke the other. The net48 gate exists precisely so Core
-      cannot acquire a dependency the add-in could not take, and this is what it
-      caught; the package is Microsoft's own out-of-band build of the same type.
-    -->
-    <PackageReference Include="System.Reflection.DispatchProxy" Version="4.7.1" />
   </ItemGroup>
 
 </Project>

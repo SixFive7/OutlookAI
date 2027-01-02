@@ -121,7 +121,7 @@ $intentionallyAbsent = @(
     @{
         Path       = 'Services/CachedModePolicy.cs'
         MustIgnore = $false
-        Why        = 'DELETED 2026-11-17 by Q145 (a), with the elevated helper it served: OutlookAI writes the Cached Mode values as the user''s own settings now (McpServer/OutlookAI.Core/AddIn/CachedModeSettings.cs) and needs no administrator. Docs/live-tier-on-the-vm.md still names it because its Q128 record says what was built and measured then, and is deliberately not rewritten.'
+        Why        = 'DELETED 2026-11-17 by Q145 (a), with the elevated helper it served: OutlookAI writes the Cached Mode values as the user''s own settings now (McpServer/OutlookAI.Core.AddIn/CachedModeSettings.cs) and needs no administrator. Docs/live-tier-on-the-vm.md still names it because its Q128 record says what was built and measured then, and is deliberately not rewritten.'
     }
     @{
         Path       = 'Services/PolicyWriterRequest.cs'
@@ -141,17 +141,22 @@ $intentionallyAbsent = @(
     @{
         Path       = 'Services/AddInServerContract.cs'
         MustIgnore = $false
-        Why        = 'MOVED 2026-11-18 by the code-sharing refactor''s stage S3 (Q163 (a)) to McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs, which the add-in and the server both use. Docs/live-tier-on-the-vm.md still names the old path in its Q128 record, which says what was built and measured then, deliberately not rewritten.'
+        Why        = 'MOVED 2026-11-18 by the code-sharing refactor''s stage S3 (Q163 (a)) to McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs, which the add-in and the server both use. Docs/live-tier-on-the-vm.md still names the old path in its Q128 record, which says what was built and measured then, deliberately not rewritten.'
     }
     @{
         Path       = 'Services/TuningReconciler.cs'
         MustIgnore = $false
-        Why        = 'MOVED 2026-11-18 by the code-sharing refactor''s stage S3 (Q163 (a)) to McpServer/OutlookAI.Core/AddIn/TuningReconciler.cs. Docs/live-tier-on-the-vm.md still names the old path in its Q128 record, which says what was built and measured then, deliberately not rewritten.'
+        Why        = 'MOVED 2026-11-18 by the code-sharing refactor''s stage S3 (Q163 (a)) to McpServer/OutlookAI.Core.AddIn/TuningReconciler.cs. Docs/live-tier-on-the-vm.md still names the old path in its Q128 record, which says what was built and measured then, deliberately not rewritten.'
     }
     @{
         Path       = 'Services/SignatureFolderLocation.cs'
         MustIgnore = $false
-        Why        = 'Moved to McpServer/OutlookAI.Core/AddIn/SignatureFolderLocation.cs. QUESTIONS.md names the old path in the record of a decision, which is left as it was written.'
+        Why        = 'Moved to McpServer/OutlookAI.Core.AddIn/SignatureFolderLocation.cs. QUESTIONS.md names the old path in the record of a decision, which is left as it was written.'
+    }
+    @{
+        Path       = 'McpServer/OutlookAI.Core/AddIn/NativeWindows.cs'
+        MustIgnore = $false
+        Why        = 'It stands in McpServer/OutlookAI.Core.AddIn/. An entry of CHANGELOG.md names the folder the file was in when the entry was written.'
     }
     @{
         Path       = 'McpServer/OutlookAI.McpServer.Tests/live-fixtures/live-test-settings.json'
@@ -966,7 +971,7 @@ foreach ($file in $guestScripts) {
     $rel = 'Testbed/guest/' + $file.Name
     $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$parseErrors)
-    if ($parseErrors -and $parseErrors.Count -gt 0) { continue }   # check 5 reports it
+    if ($parseErrors -and $parseErrors.Count -gt 0) { continue } # check 5 reports it
 
     $functions = @{}
     foreach ($fd in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {

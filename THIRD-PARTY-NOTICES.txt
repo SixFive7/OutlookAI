@@ -28,10 +28,8 @@ written as underscores; the add-in's libraries are there a second time, with
   Microsoft.Office.Tools.Common.v4.0.Utilities.dll                                                Visual Studio                                                   Microsoft's, from Visual Studio
   Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll                                               Visual Studio                                                   Microsoft's, from Visual Studio
   setup.exe                                                                                       Visual Studio                                                   Microsoft's, from Visual Studio
-  System.Reflection.DispatchProxy.dll                                                             System.Reflection.DispatchProxy 4.7.1                           MIT
   Application Files\OutlookAI_<version>\Microsoft.Office.Tools.Common.v4.0.Utilities.dll.deploy   Visual Studio                                                   Microsoft's, from Visual Studio
   Application Files\OutlookAI_<version>\Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll.deploy  Visual Studio                                                   Microsoft's, from Visual Studio
-  Application Files\OutlookAI_<version>\System.Reflection.DispatchProxy.dll.deploy                System.Reflection.DispatchProxy 4.7.1                           MIT
   McpServer\Microsoft.Extensions.AI.Abstractions.dll                                              Microsoft.Extensions.AI.Abstractions 10.8.3                     MIT
   McpServer\Microsoft.Extensions.Configuration.Binder.dll                                         Microsoft.Extensions.Configuration.Binder 11.0.0                MIT
   McpServer\Microsoft.Extensions.Configuration.CommandLine.dll                                    Microsoft.Extensions.Configuration.CommandLine 11.0.0           MIT
@@ -61,8 +59,6 @@ written as underscores; the add-in's libraries are there a second time, with
   McpServer\System.Diagnostics.PerformanceCounter.dll                                             System.Diagnostics.PerformanceCounter 11.0.0                    MIT
   McpServer\System.Security.Cryptography.ProtectedData.dll                                        System.Security.Cryptography.ProtectedData 11.0.0               MIT
   RegisterAI\RegisterAI.exe                                                                       RegisterAI 1.0.1                                                RegisterAI License: FSL 1.1, MIT after five years
-  RuntimeSetup\System.Data.OleDb.dll                                                              System.Data.OleDb 11.0.0                                        MIT
-  RuntimeSetup\System.Reflection.DispatchProxy.dll                                                System.Reflection.DispatchProxy 4.7.1                           MIT
 
 Two of the files named OutlookAI start from Microsoft's code.
 OutlookAI.McpServer.exe and OutlookAI.ComHost.exe are the .NET SDK's starter
@@ -87,7 +83,7 @@ release. They have no notice of their own that this file could reproduce.
 The packages' own notices
 -------------------------
 
-25 of the listed packages also carry a THIRD-PARTY-NOTICES.TXT: Microsoft's
+24 of the listed packages also carry a THIRD-PARTY-NOTICES.TXT: Microsoft's
 notice of the code in .NET that comes from others, under their own licences.
 Every build of the installer copies those files, as the packages ship them, from
 the package cache it built with into OutlookAI's folder, under package-notices:
@@ -95,7 +91,6 @@ one copy for all the packages that carry the same file. It refuses a file there
 that this list does not name. This file does not repeat them.
 
   package-notices\dotnet-dotnet-297acf9.txt                  the 24 packages above at 11.0.0, built from github.com/dotnet/dotnet at 297acf9
-  package-notices\System.Reflection.DispatchProxy-4.7.1.txt  System.Reflection.DispatchProxy 4.7.1
 
 What setup brings beside that list
 ----------------------------------
@@ -360,17 +355,15 @@ Microsoft's .NET libraries - MIT
 Every NuGet package in the list above but the MCP SDK's: the Microsoft.Extensions
 libraries the mail server hosts itself with, and
 System.Configuration.ConfigurationManager, System.Data.OleDb,
-System.Diagnostics.EventLog, System.Diagnostics.PerformanceCounter,
-System.Reflection.DispatchProxy and System.Security.Cryptography.ProtectedData.
+System.Diagnostics.EventLog, System.Diagnostics.PerformanceCounter and
+System.Security.Cryptography.ProtectedData.
 Each carries the copyright "(c) Microsoft Corporation. All rights reserved." and
 the MIT License, as the repository it was built from publishes it.
 
 The 11.0.0 packages are built from https://github.com/dotnet/dotnet, and their
 .nuspec records commit 297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f. Its LICENSE.TXT,
 retrieved there 2026-12-15 (1,115 bytes, SHA-256
-ae48df11a335dc1a615f4f938b69cba73bcf4485c4f97af49b38efb0f216353b), is word for word
-the LICENSE.TXT that System.Reflection.DispatchProxy 4.7.1 carries in its own
-package:
+ae48df11a335dc1a615f4f938b69cba73bcf4485c4f97af49b38efb0f216353b), reads:
 
 The MIT License (MIT)
 
