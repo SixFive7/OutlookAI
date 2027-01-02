@@ -152,19 +152,21 @@ namespace OutlookAI.Core.Services
         /// Whether the running Outlook has no main window and is in the tray only, as when OutlookAI started it. Null
         /// when Outlook does not run or Windows did not say.
         /// </summary>
-        public static bool? TryGetOutlookHeadless()
+        public static bool? TryGetOutlookHeadless() => OfTheRunningOutlook<bool>(outlook => outlook.MainWindowHandle == IntPtr.Zero);
+
+        /// <summary>The running Outlook; null when none runs or its start time cannot be read.</summary>
+        public static ProcessStamp? TryGetRunningOutlook() => OfTheRunningOutlook(ProcessStamp.Of);
+
+        /// <summary>What is read of the process of the running Outlook; null when none runs or Windows did not say.</summary>
+        private static T? OfTheRunningOutlook<T>(Func<Process, T?> read)
+            where T : struct
         {
             try
             {
                 Process[] processes = OutlookProcesses.InThisSession();
                 try
                 {
-                    if (processes.Length == 0)
-                    {
-                        return null;
-                    }
-
-                    return processes[0].MainWindowHandle == IntPtr.Zero;
+                    return processes.Length == 0 ? null : read(processes[0]);
                 }
                 finally
                 {
@@ -265,30 +267,6 @@ namespace OutlookAI.Core.Services
             }
 
             return view;
-        }
-
-        /// <summary>The running Outlook; null when none runs or its start time cannot be read.</summary>
-        public static ProcessStamp? TryGetRunningOutlook()
-        {
-            try
-            {
-                Process[] processes = OutlookProcesses.InThisSession();
-                try
-                {
-                    return processes.Length == 0 ? null : ProcessStamp.Of(processes[0]);
-                }
-                finally
-                {
-                    foreach (Process process in processes)
-                    {
-                        process.Dispose();
-                    }
-                }
-            }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
-            {
-                return null;
-            }
         }
 
         /// <summary>True for a DWORD other than zero, false for zero, null for anything else.</summary>
