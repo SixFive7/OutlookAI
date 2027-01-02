@@ -678,9 +678,9 @@ sent itself and a draft.
 
 `send` asks the user first (the remark on `MailService.Send`). The first call sends nothing: it shows the mail, with a
 confirm code made from its content, and the call with that code sends. The code has no time limit. It covers the
-attachments by name, size and content, and the HTML, because a link can be pointed elsewhere without a change in the plain text
-(`SendContentHash`). It also covers how the mail goes: the account, who stands in From, where the answers go, its
-delivery time, the two receipts and the importance (`ComDraftDelivery`).
+attachments by name, size and content, and the HTML, because a link can be pointed elsewhere without a change in the
+plain text (`SendContentHash`). It also covers how the mail goes: the account, who stands in From, where the answers
+go, its delivery time, the two receipts and the importance (`ComDraftDelivery`).
 
 The code also covers two things the preview warns of that are not in the draft: that it lies in Deleted Items, and that a
 window of Outlook did not say which mail it shows. A code from before such a warning does not fit any more, so the user

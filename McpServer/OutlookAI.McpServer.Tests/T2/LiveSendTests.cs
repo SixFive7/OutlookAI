@@ -3,6 +3,7 @@
 using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tests.T1;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -12,15 +13,16 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// The two ways in which send sends, and what keeps a draft from going out twice.
 /// <list type="bullet">
 /// <item>A call with neither a confirm code nor the user's words sends nothing and shows the mail, with its recipients,
-/// subject and text, and a code. The code fits only its own draft as it is: a changed draft refuses it.</item>
+/// subject and text, and a code. The code fits only its own draft as it is: a changed draft refuses it, and so does one
+/// with another file of the same name and size.</item>
 /// <item>The code has no time limit, and a call repeated after the send sends nothing.</item>
 /// <item>One call with the user's words sends. The same call repeated sends nothing, and one copy arrives.</item>
 /// <item>A draft open on screen keeps its code when Outlook saves it by itself, and no compose window stays open after
 /// the send.</item>
 /// <item>What stands unsaved in a draft's open window is saved first, is shown in the preview, which says so, and is
 /// what goes out. What changed after the preview needs another one.</item>
-/// <item>A draft that discard_draft put in Deleted Items is shown as thrown away. A call with the user's words is held
-/// back once, and the same call with the code of that answer sends it.</item>
+/// <item>A draft that discard_draft put in Deleted Items is shown as thrown away, and a code from before that does not send
+/// it. A call with the user's words is held back once, and the same call with the code of that answer sends it.</item>
 /// </list>
 /// Every mail goes from the test hub to the test hub, through the guest's loopback mail sink. Everything a test makes
 /// carries the tag and the run's marker and is deleted after the asserts.
@@ -122,6 +124,46 @@ public sealed class LiveSendTests
             foreach (string entryId in draftIds)
             {
                 CleanupDraft(entryId);
+            }
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    /// <summary>A file can be replaced by another of its name and size, and then only what stands in it tells the two apart.</summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "MultipleStores")]
+    public void ACode_CoversWhatStandsInAnAttachedFile()
+    {
+        string file = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + Marker + ".txt");
+        string? draft = null;
+        try
+        {
+            File.WriteAllText(file, "We pay 120.");
+            draft = Service.NewDraft(
+                LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("file"),
+                "See the file " + Marker, display: false, attachments: new[] { file }).EntryId;
+            SendOutcome shown = Service.Send(draft);
+            Assert.Equal(shown.ConfirmToken, Service.Send(draft).ConfirmToken);
+
+            _ = Service.UpdateDraft(draft, removeAttachments: new[] { Path.GetFileName(file) }, display: false);
+            File.WriteAllText(file, "We pay 210.");
+            _ = Service.UpdateDraft(draft, attachments: new[] { file }, display: false);
+
+            Assert.Equal("draft_changed", Assert.Throws<SendRefusedException>(() => Service.Send(draft, shown.ConfirmToken)).Reason);
+            SendOutcome now = Service.Send(draft);
+            _output.WriteLine("the size Outlook gives: " + Assert.Single(shown.Attachments!).SizeBytes + " and then " + Assert.Single(now.Attachments!).SizeBytes);
+            ComSendableDraftState? read = _fixture.VerifySession.TryGetSendableDraftState(draft, _fixture.GetStoreId(Hub), out string? error);
+            Assert.True(read != null, error);
+            Assert.NotNull(Assert.Single(read!.Attachments).ContentDigest);
+        }
+        finally
+        {
+            ScratchFiles.TryDeleteFile(file);
+            if (draft != null)
+            {
+                CleanupDraft(draft);
             }
         }
 
@@ -359,9 +401,16 @@ public sealed class LiveSendTests
         try
         {
             DraftOutcome draft = NewDraft(subject, "Thrown-away body " + Marker, display: false);
+            string? beforeThat = Service.Send(draft.EntryId).ConfirmToken;
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Delete, "discard_draft");
             DiscardDraftOutcome discarded = Service.DiscardDraft(draft.EntryId);
             string entryId = discarded.NewEntryId ?? discarded.EntryId;
+
+            // In a data file the draft keeps its id, so only what the preview has to say of it is new.
+            bool sameId = string.Equals(entryId, draft.EntryId, StringComparison.OrdinalIgnoreCase);
+            SendRefusedException refused = Assert.Throws<SendRefusedException>(() => Service.Send(entryId, beforeThat));
+            _output.WriteLine("the code from before, with " + (sameId ? "the same" : "another") + " id: " + refused.Reason);
+            Assert.Equal(sameId ? "draft_changed" : "wrong_confirm_token", refused.Reason);
 
             SendOutcome preview = Service.Send(entryId);
             _output.WriteLine("preview: " + preview.Warning);
