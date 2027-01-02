@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace OutlookAI.Core.SearchCheck
 {
@@ -45,6 +46,19 @@ namespace OutlookAI.Core.SearchCheck
 
         private readonly object _lock = new object();
         private readonly Dictionary<string, Standing> _standing = new Dictionary<string, Standing>(StringComparer.OrdinalIgnoreCase);
+        private DateTime _clearedUtc;
+
+        /// <summary>How many differences are remembered.</summary>
+        internal int Remembered
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _standing.Count;
+                }
+            }
+        }
 
         /// <summary>
         /// How long this folder's numbers have been what they are now, over the looks this server took. Zero at the first look, after a change
@@ -61,6 +75,13 @@ namespace OutlookAI.Core.SearchCheck
 
             lock (_lock)
             {
+                // One that nobody followed up counts as new when it comes back, so nothing is lost with it.
+                if (nowUtc - _clearedUtc > NobodyLooked)
+                {
+                    _clearedUtc = nowUtc;
+                    _standing.Where(s => nowUtc - s.Value.LookedAtUtc > NobodyLooked).Select(s => s.Key).ToList().ForEach(key => _standing.Remove(key));
+                }
+
                 if (inOutlook == inIndex || !windowsIdle)
                 {
                     _standing.Remove(folder);

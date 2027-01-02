@@ -253,6 +253,27 @@ public sealed class SearchedPlacesTests
         Assert.Equal((false, false, true), (looks.Find("a", Noon) != null, looks.Find("c", Noon) != null, looks.Find("d", Noon) != null));
     }
 
+    /// <summary>What a look remembers is what is counted: none of the other lists of its report, and no leftover that the index has dropped.</summary>
+    [Fact]
+    public void OfALook_NothingIsRememberedThatIsNotCounted_AndItsOwnReportStaysWhole()
+    {
+        MissingMailsView report = new()
+        {
+            Missing = new[] { new MissingMailView { EntryId = "m0" } },
+            IndexedAsTheyWere = Enumerable.Range(0, 5).Select(i => new MissingMailView { EntryId = "changed" + i }).ToList(),
+            LeftoverEntries = Enumerable.Range(0, 4).Select(i => new IndexFolderRow("gone", 1, Noon, null, "url" + i)).ToList(),
+            InOutlook = 10,
+            InIndex = 13,
+        };
+
+        FolderLook kept = new FolderLook(report, Noon, 42, null, TimeSpan.FromSeconds(40)).KeepOnly(new[] { "url1" });
+
+        Assert.Equal(("m0", "url1"), (Assert.Single(kept.Found.Missing).EntryId, Assert.Single(kept.Leftovers).ItemUrl));
+        Assert.Empty(kept.Found.IndexedAsTheyWere);
+        Assert.Empty(kept.Found.LeftoverEntries);
+        Assert.Equal((5, 4), (report.IndexedAsTheyWere.Count, report.LeftoverEntries.Count));
+    }
+
     [Fact]
     public void KnownLeftovers_AreCountedByTheirAge_AndForgottenWhenTheIndexDropsThem()
     {

@@ -142,6 +142,15 @@ namespace OutlookAI.Core.SearchCheck
             copy.Missing = missing;
             return copy;
         }
+
+        /// <summary>What later searches need of it, without the two lists that nothing reads from an earlier look.</summary>
+        internal MissingMailsView ToKeep()
+        {
+            MissingMailsView copy = (MissingMailsView)MemberwiseClone();
+            copy.IndexedAsTheyWere = Array.Empty<MissingMailView>();
+            copy.LeftoverEntries = Array.Empty<IndexFolderRow>();
+            return copy;
+        }
     }
 
     /// <summary>One mail the index misses.</summary>

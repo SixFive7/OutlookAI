@@ -18,7 +18,7 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         internal FolderLook(MissingMailsView found, DateTime takenUtc, int? indexer, FolderLook? before, TimeSpan stood)
         {
-            Found = found;
+            Found = found.ToKeep();
             Leftovers = found.LeftoverEntries;
             TakenUtc = takenUtc;
             Indexer = indexer;
@@ -110,8 +110,9 @@ namespace OutlookAI.Core.SearchCheck
     internal sealed class FolderLooks
     {
         /// <summary>
-        /// The most leftovers and missing mails that are kept together. One is an address of some 200 characters, so this is
-        /// about 20 MB at the very most.
+        /// The most leftovers and missing mails that are kept together, which is all that is kept of a look. One is an address of some 200
+        /// characters, so this is about 20 MB. The look at one folder with more of them than this is kept all the same, because every search of
+        /// that folder would take it anew.
         /// </summary>
         internal const int MostEntries = 50_000;
 

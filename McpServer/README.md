@@ -988,7 +988,8 @@ Not tested or not known:
 
 **The index can hold more than Outlook**, for weeks: entries of mail that is gone. A mail can be missing behind them.
 So that folder is read mail by mail from both sides (`MailService.FindMissingMails`), and the entries too many are
-remembered by address (`SearchCheck/FolderLooks`, 50,000 at most) and subtracted from every later count.
+remembered by address and subtracted from every later count. `SearchCheck/FolderLooks` keeps 50,000 of them over all
+folders, and those of one folder however many they are.
 
 **Such a look is no snapshot**, because mail comes and goes while it is made. The index's list is read first, then
 Outlook's. What the two leave open is asked of the index once more, by the times those mails came in

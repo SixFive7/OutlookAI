@@ -103,6 +103,21 @@ public sealed class SearchCompletenessTests
         Assert.Equal(TimeSpan.Zero, watch.StoodFor("Sent Items", 6, 4, true, Start.AddSeconds(992)));
     }
 
+    /// <summary>A server runs for weeks, and every new process of the indexer and every new mail has keys of its own.</summary>
+    [Fact]
+    public void ADifferenceNobodyFollowsUp_IsForgotten()
+    {
+        DifferenceWatch watch = new();
+        for (int i = 0; i < 100; i++)
+        {
+            watch.StoodFor("folder " + i, 5, 3, true, Start.AddMinutes(i));
+        }
+
+        // Cleared once in five minutes, of what nobody looked at for as long.
+        Assert.InRange(watch.Remembered, 1, 11);
+        Assert.Equal(TimeSpan.FromMinutes(1), watch.StoodFor("folder 99", 5, 3, true, Start.AddMinutes(100)));
+    }
+
     [Fact]
     public void AFolderLookedAtByItself_AndTogetherWithItsNamesake_HaveAClockEach()
     {
