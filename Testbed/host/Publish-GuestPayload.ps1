@@ -91,12 +91,11 @@ foreach ($p in $payloads) {
         # To a file and not through a pipe: a publish that starts children of its own can hold the pipe
         # open long after it has finished.
         $log = Join-Path $OutDir ("publish-" + [IO.Path]::GetFileNameWithoutExtension($p.Zip) + ".log")
-        # No -p:AppHostDotNetSearch or -p:AppHostRelativeDotNet on this line (2026-11-20).
-        # McpServer/Directory.Build.props sets the installed server's runtime search only when the
-        # server is not published self-contained, so this copy's apphost keeps the default search,
-        # which looks beside itself first. Either property on this command line reaches the COM host's
-        # project too, and the publish then leaves OutlookAI.ComHost.exe out (measured 2026-11-20);
-        # Tools/Checks/check-pinned-constants.ps1 (8) refuses both.
+        # No -p:AppHostDotNetSearch or -p:AppHostRelativeDotNet on this line: a property on the command
+        # line reaches the COM host's project too, and the publish then leaves OutlookAI.ComHost.exe out.
+        # Neither is needed: McpServer/Directory.Build.props sets the installed server's runtime search
+        # only for a server that is not self-contained, so this copy looks beside itself first.
+        # Tools/Checks/check-pinned-constants.ps1 refuses both.
         Invoke-NativeCommand { & dotnet publish $proj -c $Configuration -f net11.0-windows -r win-x64 --self-contained true -o $dest 2>&1 } |
             Out-File -LiteralPath $log
         if ($LASTEXITCODE -ne 0) {

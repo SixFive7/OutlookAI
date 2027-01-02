@@ -488,14 +488,9 @@ function ConvertFrom-InstallRecord {
     return [pscustomobject]@{ Problem = $null; Record = [pscustomobject]@{ Commit = [string]$o.commit; Version = [string]$o.version; InstalledUtc = $when; InstallDir = [string]$o.installDir } }
 }
 
-# The add-in's tuning reconcile walks its catalog in order, records each value it applies under
-# Tuning\Applied, and writes LastReconcileUtc LAST. Until Q128 (2026-10-03) a write that threw ENDED
-# the walk: the reconcile caught the exception, logged it to the debugger and wrote nothing more, so
-# the Desired values with no Applied record said where a walk stopped - in Desired's own order, which
-# is the catalog's (the first run writes every Desired value, in catalog order). Since Q128
-# (OutlookAI.Core.AddIn\TuningReconciler.cs) a value Windows refuses for lack of rights is SKIPPED and listed in
-# Tuning\NeedsAdministrator, and the walk goes on: Desired minus Applied is then those values, not a
-# stopping point.
+# The add-in writes every value it wants under Tuning\Desired and every one it has set under Tuning\Applied, in the
+# order of its catalog, and LastReconcileUtc last. So the Desired values that are not in Applied are those Windows
+# refused, or those after the point where it stopped.
 function Get-UnappliedTuning {
     param([string[]] $Desired, [string[]] $Applied)
     return @($Desired | Where-Object { $_ -and ($Applied -notcontains $_) })

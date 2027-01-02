@@ -561,8 +561,8 @@ if ($null -ne $projText) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 16. The scripts that look at windows compile Core's window calls, and every route to a guest
-#     carries them (Q171 (c), the survey's P10).
+# 16. The scripts that look at windows compile Core's window calls, and every route to a guest carries
+#     them.
 #     McpServer/OutlookAI.Core.AddIn/NativeWindows.cs declares EnumWindows, GetWindowThreadProcessId,
 #     IsWindowVisible, GetClassNameW and the rest once; a script compiles it after its own C# in one
 #     Add-Type, reading it with ScriptHelpers.ps1's Get-NativeWindowsSource - beside the script on a
@@ -571,10 +571,9 @@ if ($null -ne $projText) {
 #           first in a script's one compilation, and no $ or backtick, which a script that sends it
 #           as text would have to escape;
 #       (b) no script under Testbed/ declares EnumWindows itself in its C#;
-#       (c) every route that stages the guest scripts stages NativeWindows.cs with them: the live
-#           runner and the release rehearsal's, and Testbed/README.md step 4a by hand; and a
-#           guest script that compiles it and travels alone says on its travels-alone line that
-#           NativeWindows.cs is staged beside it.
+#       (c) every route that brings the guest scripts to a guest brings NativeWindows.cs with them: the
+#           scripts and the document $routes lists. A guest script that compiles it and travels alone
+#           says on its travels-alone line that NativeWindows.cs is staged beside it.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $q171p10 = 'the scripts that look at windows compile Core''s NativeWindows.cs, and every route to a guest stages it'
