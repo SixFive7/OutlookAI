@@ -28,8 +28,9 @@ reflection (`ComHostServer`, then `GatewayRoutingProxy`). So a method added to t
 once. It still needs its place in `ComSessionOperations` - does it only read, or does it change something - which T1
 demands, and one in `ComOperationClasses` when its deadline is not the ordinary one.
 
-**The pipe** is a named pipe that the parent makes for one child. A frame is a 4-byte length and then UTF-8 JSON
-(`ComHostProtocol`): a request, its response, or one of two events, `ready` and `outlookGone`.
+**The pipe** is a named pipe that the parent makes for one child, and both ends refuse anyone but the same user. A
+frame is a 4-byte length and then UTF-8 JSON (`ComHostProtocol`): a request, its response, or one of two events,
+`ready` and `outlookGone`.
 
 **The start.** The child is started by the first request that gets past the gate, or by the gate's own warm-up
 (**Asking Windows first**). It finds the pipe's name and the parent's process id in its environment. Connecting to the
@@ -53,9 +54,11 @@ measurements behind them stand in `ComOperationBudgets`:
 | Class | Deadline | What runs under it |
 | --- | --- | --- |
 | `Operation` | 300 s | every operation not named below |
-| `Connect` | 180 s | the supervisor's own warm-up, which may start Outlook |
+| `Connect` | 180 s | the supervisor's own question, `GetProfileName`: the warm-up, which may start Outlook, and the breaker's |
 | `FreshnessSweep` | 675 s | the check of recent mail and `thread`'s walk; both hand in a budget of 600 s, and that one ends them |
-| `HealthProbe` | 5 s | `GetProfileName`, the cheapest question. Short on purpose: health is asked when Outlook hangs. Running out degrades its report and never fails it |
+
+`outlook_health` hands in 5 s for the same question (`HealthProbeDeadlineMs`). Short on purpose: it is asked when
+Outlook hangs. Running out degrades its report and never fails it.
 
 The check of recent mail has a class of its own so that its ten minutes are not every other tool's. It stops itself 15
 s before its budget is up (`MailService.SweepWorkBudgetMs`), at a store or folder boundary, and returns what it
@@ -83,6 +86,9 @@ app had given up would stand in Drafts with no owner, and a repeat would make a 
 
 **None of these deadlines is how long an agent waits.** A tool answers within 45 s, with its result or with a value
 that `wait_for_result` gives the result for (`Tools/RunningCalls.cs`). A Timeout is then the result under that value.
+
+**A request ends once**: by its answer, at its deadline or with its child (`PendingRequest.TryEnd`). So an answer that
+came in time is never followed by the end of the child that gave it.
 
 **A request that fails does not fail the server.** At a deadline the child is killed, the caller gets a structured
 `Timeout` error, and the next call starts a new child. After three starts in a row that failed, no child is started
@@ -125,14 +131,17 @@ against an Outlook that really hung, with a deadline of 120 s: `list_accounts` t
 breaker it took 0.0 s.
 
 So the supervisor remembers. After two timeouts in a row it refuses every COM request at once for 30 s, as
-`OutlookUnresponsive`, and then lets one cheap question through: `GetProfileName`, on health's 5 s. The caller's own
-request would cost a whole deadline at the end of every pause. Any call that succeeds closes the breaker, so a user
-who restarts Outlook is noticed without more.
+`OutlookUnresponsive`, and then asks one cheap question itself, `GetProfileName`. The caller's own request would cost a
+whole deadline at the end of every pause. The deadlines ended the child, so the question goes to a new one, which has
+to connect first: it gets the 180 s of a connection. A caller waits for it at most 5 s and is refused then, while the
+question goes on, and every caller that comes meanwhile waits for that same one. Any call that succeeds closes the
+breaker, so a user who restarts Outlook is noticed without more.
 
 **Not every expiry counts** (`ComHostPolicy.TimeoutIndicatesUnresponsiveness`). A caller that hands in a budget below
 its class's deadline - the check of recent mail, the thread walk, the reads of a batch of moves - says how much of ITS
 work it will pay for. Running out of that says that the work was big, not that Outlook is deaf. A class deadline does
-count, the health probe always does, and so does a change that was sent. The kill and the new child come either way.
+count, and so does a change that was sent. The 5 s of `outlook_health` do not: a child that has just started can need
+longer to connect. The kill and the new child come either way.
 
 ## Asking Windows first
 
@@ -185,13 +194,14 @@ race and cannot close it: another add-in's own calls are outside OutlookAI's rea
 
 **One connection at a time.** Every chat runs its own server. A connection holds `OutlookStartLock`, a mutex of the
 Windows session, from before it looks whether Outlook runs until it is connected. So of several servers asking a
-closed Outlook at once, one starts it and the others wait, then attach.
+closed Outlook at once, one starts it and the others wait, then attach. The mutex is no queue: a connection that has
+waited 150 s without its turn says that other sessions were connecting, because that says nothing about Outlook.
 
 **A limit on "starting".** After 120 s (`OutlookStartPolicy.StartingLimitMilliseconds`) an Outlook that never had a
-window is reported as not responding, and so is a connection that has stood that long in one start-up step. An Outlook
-that responds but has not met every settle condition by then is used anyway: there is no start-up left to race. An
-Outlook that had windows and has none is closing; it has the same 120 s to end, because no new Outlook opens before it
-has.
+window is reported as not responding, and so is a connection that has stood that long in one start-up step while its
+process runs. An Outlook that responds but has not met every settle condition by then is used anyway: there is no
+start-up left to race. An Outlook that had windows and has none is closing; it has the same 120 s to end, because no
+new Outlook opens before it has.
 
 **The record** (`OutlookStartRecord`, `HKCU\Software\OutlookAI\OutlookStart`) holds the connection's step and since
 when, which server started the running Outlook, and when it was first seen not responding or with a window. Every
@@ -218,8 +228,8 @@ each attached to Outlook.
 
 1. A Windows **job object** with `KILL_ON_JOB_CLOSE` (`ChildJobObject`). The kernel ends the child when the parent's
    handle closes, also after a hard kill, where no clean-up code runs.
-2. The child watches the parent's process ID and exits when that is gone, for the case where the job could not be
-   made. It looks between two calls, so a child that hangs is ended by the job alone.
+2. A thread of the child waits for the parent to end, for the case where the job could not be made. The child then has
+   the 2000 ms of a shutdown to let go of Outlook, and that thread ends it when a call that hangs keeps it longer.
 
 ### Orderly shutdown
 
@@ -355,10 +365,11 @@ succeeded, and the service layer decides by that token.
 `ComHost/Host`. A type the switch does not name arrives as `ComHostRemoteException`, whose `RemoteType` still gives
 the agent the child's own word for it.
 
-**A response too large to frame is refused, not fatal.** `EncodeFrame` refuses a payload over `MaxFrameBytes` (64 MB).
+**A message too large to frame is refused, not fatal.** `EncodeFrame` refuses a payload over `MaxFrameBytes` (64 MB).
 The child answers that with a `ComHostResponseTooLargeException` that names the operation, the size and the limit, and
 goes on serving. `OutlookTools.GuardAsync` turns it into a `ResponseTooLarge` error: ask a read for less, and after a
-change, which did run, look before repeating it.
+change, which did run, look before repeating it. A request that large is refused in the server, and says that nothing
+was sent and nothing changed.
 
 `ComHostFrameMeter` keeps the largest payload seen in both directions, per SERVER process, so it survives a new child;
 `outlook_health` reports it beside the limit. The largest measured is 10,734,599 bytes, from one store of 20,000 mails

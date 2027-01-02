@@ -1818,7 +1818,7 @@ Outlook is reported as stuck, `OutlookUnresponsive`, in four cases (`OutlookStar
   its windows;
 - 120 s after its start it has no windows and never had any. The user cannot see or close it, and every new start of
   Outlook is handed to it, so the answer never says that it clears by itself;
-- a connection of OutlookAI has stood in one step of its start-up for 120 s;
+- a connection of OutlookAI has stood in one step of its start-up for 120 s, and its process still runs;
 - it had windows, has had none for 120 s, and its process still runs. Until then it is closing, and a tool's call
   waits for that.
 
@@ -1905,7 +1905,7 @@ All are for tests, and none is set in production.
 |---|---|---|
 | `OUTLOOKAI_ANSWER_WITHIN_MS` | the server | Takes the place of the 45 s within which a tool answers |
 | `OUTLOOKAI_COMHOST_DEADLINE_MS` | the server | Takes the place of the deadline of every class of COM call, the connect included |
-| `OUTLOOKAI_COMHOST_LIVENESS` | the server | `NotRunning`, `Starting`, `Responsive` or `Hung`, in place of what Windows says of Outlook before a call; the start checks are then skipped. `outlook_health` goes on looking for itself |
+| `OUTLOOKAI_COMHOST_LIVENESS` | the server | `NotRunning`, `Starting`, `Responsive` or `Hung`, in place of what Windows says of Outlook before a call; nothing is then known of its start. `outlook_health` goes on looking for itself |
 | `OUTLOOKAI_COMHOST_FAULT` | the COM host | A hang, crash, delay or error per operation; the grammar is at `ComHostFaultInjection` |
 | `OUTLOOKAI_COMHOST_EXIT_DELAY_MS` | the COM host | Makes it slow to end, by at most 30,000 ms |
 
