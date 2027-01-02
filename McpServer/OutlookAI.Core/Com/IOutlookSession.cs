@@ -7,90 +7,68 @@ using OutlookAI.Core.IndexSearch;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Everything the service layer needs from a live Outlook session.
+    /// Everything the service layer needs from a live Outlook session. Each method is one call across the pipe to the COM
+    /// host (McpServer/Docs/com-host.md), and <see cref="OutlookAI.Core.Services.MailService"/> can be tested without an
+    /// Outlook through it.
     /// <para>
-    /// This interface is simultaneously two things, and it is worth knowing both. It is
-    /// the TEST SEAM - <see cref="OutlookAI.Core.Services.MailService"/> depends on this
-    /// rather than on a sealed COM class, so its logic is exercisable without a real
-    /// Outlook. And it is the IPC CONTRACT - each method is one call across the pipe to
-    /// the killable COM host (see McpServer/Docs/com-host.md). Those turned out to be the
-    /// same artifact, which is why they are one interface rather than two.
-    /// </para>
-    /// <para>
-    /// Deliberately free of any JSON attribute or serializer dependency: Core also
-    /// targets net48, where System.Text.Json is not available. The wire encoding lives
-    /// entirely in the OutlookAI.ComHost assembly.
-    /// </para>
-    /// <para>
-    /// No member of this contract exposes a live COM object. Every implementation
-    /// returns plain data snapshots, which is what makes the process split possible at
-    /// all - an RCW cannot cross a process boundary, and cannot even be released from
-    /// the wrong side of one.
+    /// No method gives out a COM object, because one cannot cross to another process: every answer is plain data. There is
+    /// no JSON attribute here, because Core is also built for net48; the encoding is in OutlookAI.ComHost.
     /// </para>
     /// </summary>
     public interface IOutlookSession
     {
-        /// <summary>Current MAPI profile name. The cheap liveness ping - if this answers, the session is alive.</summary>
+        /// <summary>
+        /// The name of the MAPI profile. The cheapest question, so it also tells whether Outlook answers.
+        /// </summary>
         string GetProfileName();
 
-        /// <summary>Accounts configured in the profile.</summary>
+        /// <summary>The accounts of the profile.</summary>
         IReadOnlyList<ComAccountInfo> GetAccounts();
 
-        /// <summary>Every store in the profile, with item counts where available.</summary>
+        /// <summary>Every store of the profile, with item counts where there are any.</summary>
         IReadOnlyList<ComStoreDetail> GetStoreDetails();
 
         /// <summary>
-        /// Folder tree for one store - named by its own entry id, <c>Store.StoreID</c> - or all
-        /// stores when null, bounded by <paramref name="absoluteWalkCap"/> - which the result REPORTS
-        /// rather than merely obeying, because a list alone cannot say whether the tree or the cap
-        /// ended it. Every folder carries its entry id, every store its root folder's (Q131, Q133).
+        /// The folder tree of one store, named by its <c>Store.StoreID</c>, or of all when null. The walk ends at
+        /// <paramref name="absoluteWalkCap"/> folders, and the result says when it did. Every folder carries its entry id,
+        /// every store its root folder's.
         /// </summary>
         ComFolderTree ListFolders(string? storeEntryId, int absoluteWalkCap);
 
         /// <summary>
-        /// Opens one folder by its entry id and describes it: its name, its names up to the store's
-        /// root, its store, and whether mail may be moved into it (Q131-Q136). Read-only - it opens
-        /// the folder with <c>GetFolderFromID</c>, which creates nothing. Null with
-        /// <paramref name="error"/> <c>FolderNotFound</c> when no store of the profile has it.
+        /// Opens one folder by its entry id and describes it: its name, its names up to the store's root, its store, and
+        /// whether mail may be moved into it. Changes nothing. Null with <paramref name="error"/> <c>FolderNotFound</c>
+        /// when no store of the profile has it.
         /// </summary>
         ComFolderDetail? TryDescribeFolder(string folderEntryId, out string? error);
 
         /// <summary>
-        /// Creates one mail folder named <paramref name="name"/> - verbatim, a <c>/</c> included - directly
-        /// under the folder <paramref name="parentFolderEntryId"/> (create_folder, Q134 (i)). Refused,
-        /// with nothing created, when the parent cannot be opened, is not a mail folder, is Deleted
-        /// Items or under it, or is the Outbox, when the parent already has a folder of that name
-        /// (<c>FolderExists</c>, the existing folder's entry id after the colon), and when the parent's
-        /// folders could not all be read (<c>SiblingsUnreadable</c>, what would not after the colon).
+        /// Creates one mail folder with exactly this name, a <c>/</c> included, under the folder
+        /// <paramref name="parentFolderEntryId"/>. Refused, with nothing created, when the parent cannot be opened, is no
+        /// mail folder, is Deleted Items or under it, or is the Outbox; when it already has a folder of that name
+        /// (<c>FolderExists</c>, with that folder's entry id after the colon); and when its folders could not all be read
+        /// (<c>SiblingsUnreadable</c>, with what would not after the colon).
         /// </summary>
         ComFolderDetail? TryCreateFolder(string parentFolderEntryId, string name, out string? error);
 
         /// <summary>
-        /// Store-relative folder paths for one store, bounded by
-        /// <paramref name="absoluteWalkCap"/>, and whether that is all of them.
+        /// The folder paths of one store, at most <paramref name="absoluteWalkCap"/>, and whether that is all of them.
         /// </summary>
-        /// <param name="storeEntryId">The store's own id; null where only its name is known, which finds nothing when two stores have it.</param>
+        /// <param name="storeEntryId">
+        /// The store's own id; null where only its name is known, which finds nothing when two stores have it.
+        /// </param>
         ComFolderPathList ListFolderPaths(string storeDisplayName, string? storeEntryId, int absoluteWalkCap);
 
         /// <summary>
-        /// The freshness sweep: mail newer than <paramref name="sinceUtc"/> that the index
-        /// has not caught up with. <paramref name="perStoreSinceUtc"/> overrides that start
-        /// per store, by its entry id (each store's own index frontier); <paramref name="sinceUtc"/>
-        /// is what a store not named in it gets.
+        /// The check of recent mail: mail newer than <paramref name="sinceUtc"/> that the index may not have yet.
+        /// <paramref name="perStoreSinceUtc"/> gives a store its own start, by its entry id.
         /// </summary>
-        /// <param name="onlyStore">The one store to sweep, or null for all.</param>
-        /// <param name="leaveOut">The stores of a sweep of all that are not to be opened, by entry id; null for none.</param>
+        /// <param name="onlyStore">The one store to read, or null for all.</param>
+        /// <param name="leaveOut">Of all stores, those not to open, by entry id; null for none.</param>
         /// <param name="timeBudgetMs">
-        /// Wall clock the walk may spend before it stops at the next store or folder
-        /// boundary and returns what it covered: a folder it did not reach is in none of its lists.
-        /// Zero or less means unbounded, which is what an in-process caller with its own bound asks for.
-        /// <para>
-        /// This is the SWEEP's own soft budget, not the gateway deadline above it. Without
-        /// it, a sweep that ran long produced a timeout, the supervisor concluded the host
-        /// was wedged, the child was killed, and every folder already swept was discarded -
-        /// so a large mailbox lost its freshness tier entirely instead of getting a partial
-        /// one.
-        /// </para>
+        /// How long the walk may take before it stops at the next store or folder and returns what it covered; a folder it
+        /// did not reach is in none of its lists. Zero or less is no limit. It has to be shorter than the deadline of the
+        /// call: past that the COM host is ended and everything read is lost.
         /// </param>
         ComSweepResult SweepFoldersNewerThan(
             DateTime sinceUtc,
@@ -103,7 +81,7 @@ namespace OutlookAI.Core.Com
             string? folderEntryId = null,
             IReadOnlyCollection<string>? leaveOut = null);
 
-        /// <summary>Opens one item and snapshots it. Null with <paramref name="error"/> set when it cannot be opened.</summary>
+        /// <summary>Opens one item and reads it. Null with <paramref name="error"/> set when it cannot be opened.</summary>
         ComItemDetail? TryReadItem(
             string entryIdHex,
             string? storeId,
@@ -118,7 +96,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         ComConversation? TryGetConversationItems(string entryIdHex, string? storeId, int maxItems, out string? error);
 
-        /// <summary>Attachment metadata for one item.</summary>
+        /// <summary>What one item's attachments are.</summary>
         IReadOnlyList<ComAttachmentInfo> SnapshotAttachmentsById(string entryId, string? storeId);
 
         /// <summary>Saves one attachment to disk; reports the written path and its size.</summary>
@@ -135,28 +113,32 @@ namespace OutlookAI.Core.Com
             out string? leftPath,
             out string? error);
 
-        /// <summary>Opens an item by its entry id and reads what it is, without showing it; null with the reason when it does not open.</summary>
+        /// <summary>
+        /// Opens an item by its entry id and reads what it is, without showing it. Null with the reason when it does not
+        /// open.
+        /// </summary>
         ComOpenResult? TryOpenItem(string entryIdHex, string? storeId, out string? error);
 
         /// <summary>
-        /// The mails of one folder that can be the one asked for: those with its subject and its time (<see cref="SameMail.CanBe"/>). None gives the
-        /// reason in <paramref name="error"/>. <paramref name="storeEntryId"/> goes before the store's name, which two stores can have.
+        /// The mails of one folder that can be the one asked for: those with its subject and its time
+        /// (<see cref="SameMail.CanBe"/>). None gives the reason in <paramref name="error"/>.
+        /// <paramref name="storeEntryId"/> goes before the store's name, which two stores can have.
         /// </summary>
         IReadOnlyList<ComMailCandidate> FindMails(
             string storeDisplayName, string? storeEntryId, IReadOnlyList<string> folderPath, ComMailMarks asked, out string? error);
 
-        /// <summary>Opens an item in Outlook's own UI.</summary>
+        /// <summary>Shows an item in Outlook.</summary>
         ComOpenResult? TryDisplayItem(string entryIdHex, string? storeId, out string? error);
 
         /// <summary>
-        /// Navigates the active Explorer to the folder <paramref name="folderEntryId"/>, or - when that is
-        /// null - to the Inbox of the store <paramref name="storeEntryId"/>.
+        /// Takes Outlook's window to the folder <paramref name="folderEntryId"/>, or, when that is null, to the Inbox of
+        /// the store <paramref name="storeEntryId"/>.
         /// </summary>
         ComExplorerState? TryGotoFolder(string? folderEntryId, string? storeEntryId, out string? error);
 
         /// <summary>
-        /// Drives Outlook's own search UI, after navigating to the folder <paramref name="folderEntryId"/>
-        /// or the Inbox of the store <paramref name="storeEntryId"/> when either is given.
+        /// Has Outlook search in its own window, in the folder <paramref name="folderEntryId"/> or the Inbox of the store
+        /// <paramref name="storeEntryId"/> when either is given.
         /// </summary>
         ComExplorerState? TryShowSearchResults(
             string query,
@@ -165,26 +147,25 @@ namespace OutlookAI.Core.Com
             string? storeEntryId,
             out string? error);
 
-        /// <summary>Basic mail properties, used to resolve a hit before acting on it.</summary>
+        /// <summary>The basic properties of a mail, to check it before something is done with it.</summary>
         ComDraftInfo? TryGetMailInfo(string entryIdHex, string? storeId, out string? error);
 
         /// <summary>
-        /// Resolves a store's designated Archive folder READ-ONLY: never creates anything. A
-        /// store without one answers <c>NoDesignatedArchiveFolder</c>; a non-Exchange store
-        /// whose designation could not be read answers <c>ArchiveDesignationUnreadable</c>.
+        /// The Archive folder of a store. Never creates one. A store without one answers <c>NoDesignatedArchiveFolder</c>;
+        /// a store outside Exchange whose setting could not be read answers <c>ArchiveDesignationUnreadable</c>.
         /// </summary>
         ComArchiveFolderInfo? TryResolveArchiveFolder(string storeDisplayName, out string? error);
 
         /// <summary>
-        /// Resolves a store's designated Archive folder for archive_mail - the ONE lookup that
-        /// may CREATE it (on a store that has none, Outlook makes it), because the caller asked
-        /// for mail to be moved into it.
+        /// The Archive folder of a store, for archive_mail. Outlook creates it on a store that has none: the only lookup
+        /// that may create something, because the caller asked for mail to be moved into it.
         /// </summary>
-        /// <param name="storeEntryId">The store's own id; null where only its name is known, which is refused when two stores have it.</param>
+        /// <param name="storeEntryId">
+        /// The store's own id; null where only its name is known, which is refused when two stores have it.
+        /// </param>
         /// <param name="createdFolderPath">
-        /// Store-relative path of the Archive folder this call CREATED, reported whether the
-        /// resolution then succeeded or was refused by verification; null when it created
-        /// nothing. This server cannot delete folders, so the caller has to be told.
+        /// The path of the folder that this call created, also when the lookup then fails; null when it created none. The
+        /// caller has to be told, because no tool deletes folders.
         /// </param>
         ComArchiveFolderInfo? TryResolveOrCreateArchiveFolder(
             string storeDisplayName,
@@ -193,14 +174,13 @@ namespace OutlookAI.Core.Com
             out string? error);
 
         /// <summary>
-        /// move_mail's move: one item into the folder <paramref name="targetFolderEntryId"/>, which must be
-        /// in the item's own store (<c>CrossStoreTarget:</c> otherwise) and pass the move guard - a mail
-        /// folder, not Deleted Items or anything under it, not the Outbox. Creates nothing: since Q134 (i)
-        /// a folder is made only by <see cref="TryCreateFolder"/>.
+        /// Moves one item to the folder <paramref name="targetFolderEntryId"/>, which has to be in the item's own store
+        /// (<c>CrossStoreTarget:</c> otherwise), a mail folder, and neither the Outbox nor Deleted Items or anything under
+        /// it. Creates nothing.
         /// </summary>
         /// <param name="anyClass">
-        /// Whether an item that is no mail is moved too, such as a bounce, a receipt or a meeting request: for the repair that
-        /// moves what Windows Search cannot read. move_mail moves mail only.
+        /// Whether an item that is no mail is moved too, such as a bounce, a receipt or a meeting request: for the repair
+        /// that moves what Windows Search cannot read. move_mail moves mail only.
         /// </param>
         ComMoveItemResult? TryMoveItemToFolder(
             string entryIdHex,
@@ -209,7 +189,7 @@ namespace OutlookAI.Core.Com
             out string? error,
             bool anyClass = false);
 
-        /// <summary>Moves an item to a folder identified by EntryID.</summary>
+        /// <summary>Moves an item to the folder with this entry id.</summary>
         ComMoveItemResult? TryMoveItemToFolderId(
             string entryIdHex,
             string? storeId,
@@ -219,13 +199,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Creates a new draft.</summary>
         /// <param name="savedDraftEntryId">
-        /// The EntryID of the draft as soon as <c>Save()</c> committed it, reported EVEN WHEN
-        /// the call then fails. Four things happen after that save inside the same try - the
-        /// hidden inspector close, the relocate to Drafts, the optional Display and the
-        /// snapshot reads - and a COM failure in any of them used to lose the id, leaving a
-        /// real draft in the mailbox that <c>discard_draft</c> was structurally unable to
-        /// reach, because its registry gate only knows ids the caller was told. It is
-        /// re-read after the relocate, since a move mints a new one.
+        /// The draft's entry id as soon as it was saved, also when the call then fails: its window still has to be closed,
+        /// the draft may have to move to Drafts, and it is read back. Without the id a draft would stay that
+        /// <c>discard_draft</c> refuses. It is read again after the move, which gives a new one.
         /// </param>
         ComDraftCreateResult? TryCreateNewDraft(
             string accountSmtpAddress,
@@ -238,11 +214,9 @@ namespace OutlookAI.Core.Com
             out string? savedDraftEntryId,
             out string? error);
 
-        /// <summary>Creates a reply, reply-all or forward draft via Outlook's own derivation.</summary>
+        /// <summary>Creates a reply, a reply to all or a forward, made by Outlook itself.</summary>
         /// <param name="savedDraftEntryId">
-        /// Same contract as <see cref="TryCreateNewDraft"/>'s: the id of the saved draft,
-        /// reported even when a later step fails, so a failed derivation cannot leave an
-        /// orphan out of the cleanup tool's reach.
+        /// As <see cref="TryCreateNewDraft"/>'s: the saved draft's id, also when a later step fails.
         /// </param>
         ComDraftCreateResult? TryCreateDerivedDraft(
             string sourceEntryIdHex,
@@ -257,13 +231,12 @@ namespace OutlookAI.Core.Com
             out string? error);
 
         /// <summary>
-        /// Edits an existing draft in place. <paramref name="resume"/> is null for an
-        /// ordinary call and carries the pre-image recorded before an earlier attempt when
-        /// this call is a REPEAT of one the COM host was killed part-way through.
+        /// Changes an existing draft. <paramref name="resume"/> is null for an ordinary call. When this call repeats one
+        /// during which the COM host was ended, it holds what the draft was before that one.
         /// </summary>
         /// <param name="error">
-        /// Null on success. <see cref="ComErrorTokens.RevisionNotSaved"/> when the edit ended before anything was saved -
-        /// this call changed nothing - and the bare COM description from the save on, when that is unknown.
+        /// Null on success. <see cref="ComErrorTokens.RevisionNotSaved"/> when the change ended before anything was saved,
+        /// so that nothing was changed; the bare COM description from the save on, when that is unknown.
         /// </param>
         ComDraftUpdateResult? TryUpdateDraft(
             string entryIdHex,
@@ -282,12 +255,10 @@ namespace OutlookAI.Core.Com
             bool display,
             out string? error);
 
-        /// <summary>Deletes a draft this server created.</summary>
+        /// <summary>Deletes a draft that this server created.</summary>
         /// <param name="error">
-        /// Null on success. A failure before the delete was issued is
-        /// <see cref="ComErrorTokens.NotStarted"/> - the draft was NOT deleted (Q96 question
-        /// 4 (b)); a failure from the delete on is the bare COM description, and then whether the
-        /// draft was deleted is unknown.
+        /// Null on success. <see cref="ComErrorTokens.NotStarted"/> for a failure before the delete: the draft is still
+        /// there. The bare COM description from the delete on, when that is unknown.
         /// </param>
         ComDraftDiscardResult? TryDiscardDraft(
             string entryIdHex,
@@ -303,12 +274,11 @@ namespace OutlookAI.Core.Com
         /// </param>
         bool TrySaveOpenDraft(string entryIdHex, string? storeId, out string? error);
 
-        /// <summary>Reads the state a draft must be in before it may be sent, including its content hash.</summary>
+        /// <summary>What has to be known of a draft before it may be sent, with the hash of its content.</summary>
         ComSendableDraftState? TryGetSendableDraftState(string entryIdHex, string? storeId, out string? error);
 
         /// <summary>
-        /// Sends a draft, but only when its content still hashes to
-        /// <paramref name="expectedContentHash"/>.
+        /// Sends a draft, but only when the hash of its content is still <paramref name="expectedContentHash"/>.
         /// </summary>
         ComSendResult? TrySendDraft(
             string entryIdHex,
@@ -318,69 +288,71 @@ namespace OutlookAI.Core.Com
             out string? error);
 
         /// <summary>
-        /// How Outlook is connected to Exchange - the profile's primary account and every account - for the search
-        /// check (question 260), and what kind of account each is. Reads four properties per account; opens no store's folders.
+        /// How Outlook is connected to Exchange, for the profile's primary account and for every account, and what kind of
+        /// account each is. For the search check. Opens no folder.
         /// </summary>
         ComConnectionModes ReadConnectionModes();
 
         /// <summary>
-        /// How many stores the profile has now, those that do not open included: what tells the search check that its list of
-        /// them is no longer the profile's.
+        /// How many stores the profile has now, those that do not open included. The search check sees by it that its list
+        /// of them is old.
         /// </summary>
         int CountStores();
 
         /// <summary>
-        /// Counts the items of the folders a search covers (question 260): one folder, with or without the folders below
-        /// it, or a whole store when <paramref name="folderEntryId"/> is null. It opens no item, and it asks for each
-        /// folder's name, count and id in one call where the folder list (<see cref="ListFolders"/>) takes ten. With
-        /// <paramref name="untilMail"/> it stops at the first mail (<see cref="ComFolderCounts.MailFound"/>): for a mailbox
-        /// the index does not hold, of which only that is asked. Of a whole store it says which folders are "Sync Issues" and the
-        /// ones below it (<see cref="ComFolderCount.IsSyncIssues"/>), and what stands there is no such first mail. Throws when the
-        /// store or the folder does not open.
+        /// Counts the items of the folders a search covers: one folder, with or without the folders below it, or a whole
+        /// store when <paramref name="folderEntryId"/> is null. It opens no item, and it is quicker than
+        /// <see cref="ListFolders"/> because it asks for each folder's name, count and id in one call. With
+        /// <paramref name="untilMail"/> it stops at the first mail (<see cref="ComFolderCounts.MailFound"/>), for a mailbox
+        /// the index does not hold. Of a whole store it says which folders are "Sync Issues" and the ones below it
+        /// (<see cref="ComFolderCount.IsSyncIssues"/>), and what stands there is no such first mail. Throws when the store
+        /// or the folder does not open.
         /// <para>
-        /// <paramref name="storePosition"/> is the store's place in the profile's list (<see cref="ComStoreDetail.ProfilePosition"/>).
-        /// It decides between two entries with one ID, a mailbox and its second view (<see cref="StoreTwins"/>), when a whole
-        /// store is counted. After <paramref name="timeBudgetMs"/> the count ends between two folders and says so
-        /// (<see cref="ComFolderCounts.TimeUsedUp"/>), as the sweep does; 0 is no limit. It has to be below the limit of the
-        /// call itself: past that one the Outlook helper is ended.
+        /// <paramref name="storePosition"/> is the store's place in the profile's list
+        /// (<see cref="ComStoreDetail.ProfilePosition"/>). It decides between two entries with one ID, a mailbox and its
+        /// second view (<see cref="StoreTwins"/>), when a whole store is counted. After <paramref name="timeBudgetMs"/> the
+        /// count ends between two folders and says so (<see cref="ComFolderCounts.TimeUsedUp"/>); 0 is no limit. It has to
+        /// be shorter than the deadline of the call: past that the COM host is ended.
         /// </para>
         /// </summary>
         ComFolderCounts CountFolders(
             string storeEntryId, int? storePosition, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs);
 
         /// <summary>
-        /// What <see cref="CountFolders"/> says of a whole mailbox, for these mailboxes together and from one table each: Outlook is not
-        /// asked folder by folder, which takes many times as long. It opens a mailbox by its id alone, so of one that the profile lists
-        /// twice only the copy on this PC can be asked for (<see cref="ComMailboxToCount.OnlyTheCopyHere"/>). The answers stand in the order of the mailboxes, and one is null where no table came within
-        /// <paramref name="timeLimitMs"/>, or one that has more than <paramref name="maxFolders"/> folders: <see cref="CountFolders"/>
-        /// says of it what there is to say.
+        /// What <see cref="CountFolders"/> says of a whole mailbox, for these mailboxes together and from one table each.
+        /// Outlook is not asked folder by folder, which takes many times as long. It opens a mailbox by its id alone, so of
+        /// one that the profile lists twice only the copy on this PC can be asked for
+        /// (<see cref="ComMailboxToCount.OnlyTheCopyHere"/>). The answers stand in the order of the mailboxes. One is null
+        /// where no table came within <paramref name="timeLimitMs"/> or it has more than <paramref name="maxFolders"/>
+        /// folders; <see cref="CountFolders"/> says what there is to say of it.
         /// </summary>
         IReadOnlyList<ComFolderCounts?> CountMailboxes(IReadOnlyList<ComMailboxToCount> mailboxes, int maxFolders, int timeLimitMs);
 
         /// <summary>
-        /// How many items the server holds in each folder of these mailboxes, which Outlook keeps a copy of on this PC: what the copy
-        /// lacks is on the server alone. Outlook itself has no word for that, so this is a session with the server of its own on the
-        /// profile that runs, for which Outlook is not used and no window is shown. The answers stand in the order of the mailboxes, and one that
-        /// was not read says why (<see cref="ComServerFolders.NotReadBecause"/>). After <paramref name="timeLimitMs"/> the question is
-        /// given up, with the answers there are.
+        /// How many items the server holds in each folder of these mailboxes, of which Outlook keeps a copy on this PC:
+        /// what the copy lacks is on the server alone. Outlook itself cannot say that, so this is a session of its own with
+        /// the server, on the profile that runs; it shows no window. The answers stand in the order of the mailboxes, and
+        /// one that was not read says why (<see cref="ComServerFolders.NotReadBecause"/>). After
+        /// <paramref name="timeLimitMs"/> it is given up, with the answers there are.
         /// </summary>
         IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComMailboxToCount> mailboxes, int timeLimitMs);
 
         /// <summary>
-        /// One page of a folder's own table, for the lookup that names a folder's missing mails (question 260):
-        /// <paramref name="skipRows"/> rows are passed over, and the page ends with the folder, after about a second
-        /// (<see cref="FolderReading.StepMilliseconds"/>), or where the answer would come near the largest one the Outlook helper
-        /// may send. A page can hold no row and say that there are more: its second went to the rows it passed over. No item is
-        /// opened. The next call goes on in the same table when it asks for what comes after, or for the last row once more;
-        /// where another folder was read in between, the table is read anew, and a mail that came in or went shifts the rows.
-        /// It never starts Outlook (<see cref="ComSessionOperations.NeverStartsOutlook"/>). Throws when no folder has the id.
+        /// One page of a folder's own table, for the lookup that names a folder's missing mails.
+        /// <paramref name="skipRows"/> rows are passed over. The page ends with the folder, after about a second
+        /// (<see cref="FolderReading.StepMilliseconds"/>), or where the answer would come near the largest one the COM host
+        /// may send. It can hold no row and say that there are more: its second went to the rows it passed over. No item is
+        /// opened. The next call goes on in the same table when it asks for what comes after, or for the last row once
+        /// more. When another folder was read in between, the table is read anew, and a mail that came or went shifts the
+        /// rows. Never starts Outlook (<see cref="ComSessionOperations.NeverStartsOutlook"/>). Throws when no folder has
+        /// the id.
         /// </summary>
         ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows);
 
         /// <summary>
-        /// Opens these drafts and reads each whole, for a search that could not tell from the beginning of a text whether it is
-        /// after the draft (question 260). Only those that stand in this Drafts folder at that moment are opened, so that a
-        /// draft sent meanwhile is left alone in the Outbox; one that is not there or does not open is not in the answer.
+        /// Opens these drafts and reads each whole, for a search that could not tell from the beginning of a text whether
+        /// it is after the draft. Only those that stand in this Drafts folder at that moment are opened, so that a draft
+        /// sent meanwhile is left alone in the Outbox; one that is not there or does not open is not in the answer.
         /// <paramref name="storeName"/> and <paramref name="folderPath"/> are given back with each. Throws when the folder
         /// does not open.
         /// </summary>
@@ -388,28 +360,28 @@ namespace OutlookAI.Core.Com
             string folderEntryId, string storeEntryId, string storeName, string? folderPath, IReadOnlyList<string> entryIds);
 
         /// <summary>
-        /// The contacts folders of one mailbox - named by <c>Store.StoreID</c> - or of every mailbox when null: the folders whose
-        /// container class is <c>IPF.Contact</c>, without those Outlook hides for itself, without search folders and without
-        /// what lies under Deleted Items. Public folders are named in <see cref="ComContactFolders.NotRead"/> and not walked.
-        /// Read-only.
+        /// The contacts folders of one mailbox, named by <c>Store.StoreID</c>, or of every mailbox when null: the folders
+        /// whose container class is <c>IPF.Contact</c>, without those Outlook hides for itself, without search folders and
+        /// without what lies under Deleted Items. Public folders are named in <see cref="ComContactFolders.NotRead"/> and
+        /// not walked.
         /// </summary>
         ComContactFolders ListContactFolders(string? storeEntryId);
 
         /// <summary>
-        /// Opens one contacts folder by its entry id. Read-only. Null with <paramref name="error"/> <c>FolderNotFound</c>, or
+        /// Opens one contacts folder by its entry id. Null with <paramref name="error"/> <c>FolderNotFound</c>, or
         /// <c>NotAContactsFolder</c> for a folder of another kind.
         /// </summary>
         ComContactFolder? TryDescribeContactFolder(string folderEntryId, out string? error);
 
         /// <summary>
-        /// One page of a contacts folder's own table, from row <paramref name="skipRows"/> on: the fields a list shows, and no
-        /// contact is opened. The page ends with the folder, or where the answer would come near the largest one the Outlook
-        /// helper may send. Throws when no folder has the id.
+        /// One page of a contacts folder's own table, from row <paramref name="skipRows"/> on, with the fields a list
+        /// shows. No contact is opened. The page ends with the folder, or where the answer would come near the largest one
+        /// the COM host may send. Throws when no folder has the id.
         /// </summary>
         ComContactRows ReadContactRows(string folderEntryId, string? storeEntryId, int skipRows);
 
         /// <summary>
-        /// Opens one contact or contact group and reads every filled field. Read-only. Null with <paramref name="error"/>
+        /// Opens one contact or contact group and reads every filled field. Null with <paramref name="error"/>
         /// <c>ItemNotFound</c> or <c>NotAContact</c>.
         /// </summary>
         ComContact? TryReadContact(string entryIdHex, string? storeId, out string? error);
@@ -422,11 +394,13 @@ namespace OutlookAI.Core.Com
         ComContactCopy? TryCopyContact(string entryIdHex, string? storeId, string directory, string name, out string? error);
 
         /// <summary>
-        /// Creates one contact - or a contact group, when <paramref name="values"/> has <c>DLName</c> - in the folder
-        /// <paramref name="folderEntryId"/>, and reads it back. <paramref name="values"/> are by the names and in the text
-        /// form of <c>ContactFields</c>.
+        /// Creates one contact in the folder <paramref name="folderEntryId"/>, or a contact group when
+        /// <paramref name="values"/> has <c>DLName</c>, and reads it back. <paramref name="values"/> are by the names and
+        /// in the text form of <c>ContactFields</c>.
         /// </summary>
-        /// <param name="savedEntryId">The new contact's entry id as soon as it was saved, reported also when a later step fails.</param>
+        /// <param name="savedEntryId">
+        /// The new contact's entry id as soon as it was saved, also when a later step fails.
+        /// </param>
         ComContact? TryCreateContact(string folderEntryId, IReadOnlyDictionary<string, string> values, out string? savedEntryId, out string? error);
 
         /// <summary>
@@ -450,10 +424,12 @@ namespace OutlookAI.Core.Com
             bool withDays = false);
 
         /// <summary>
-        /// Makes a contact again in the folder <paramref name="folderEntryId"/> from <see cref="ComContactCopy.MessageFile"/>, for
-        /// the undo of a delete whose contact is no longer there.
+        /// Makes a contact again in the folder <paramref name="folderEntryId"/> from
+        /// <see cref="ComContactCopy.MessageFile"/>, for the undo of a delete whose contact is gone.
         /// </summary>
-        /// <param name="savedEntryId">The new contact's entry id as soon as it was saved, reported also when a later step fails.</param>
+        /// <param name="savedEntryId">
+        /// The new contact's entry id as soon as it was saved, also when a later step fails.
+        /// </param>
         ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? savedEntryId, out string? error);
     }
 }

@@ -3,217 +3,73 @@
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// The wall-clock budgets that BOTH sides of the COM-host split have to agree on, in
-    /// one place.
+    /// The time limits that the service layer and the COM host's supervisor both go by. They stand in Core because
+    /// <c>OutlookAI.ComHost</c> references it and not the other way round.
     /// <para>
-    /// They live in Core rather than beside the supervisor because the dependency only
-    /// runs one way: <c>OutlookAI.ComHost</c> references <c>OutlookAI.Core</c>, never the
-    /// reverse. So the service layer (which owns the INNER budget, the freshness
-    /// sweep's) cannot see <c>ComHostPolicy</c>, and before this type existed
-    /// the two tiers each wrote their own literal and happened to agree. That is exactly
-    /// how the composition defects below were introduced:
+    /// They bound the work and are large, because a slow answer is a result and one that is given up is a hole in it: a
+    /// mailbox can hold 50 GB. The answer to the app comes within <see cref="AnswerWithinMs"/>, as the result or as a value
+    /// to ask for it by.
     /// </para>
     /// <para>
-    /// 1. A folder walk's soft budget was written as its own <c>120_000</c> and so
-    /// EQUALLED the outer hard deadline. An inner budget that equals its outer one can
-    /// never degrade gracefully: the walk stops once elapsed has PASSED the budget and
-    /// then still has to serialize its result set back across the pipe, while the
-    /// watchdog fires at <c>&gt;=</c>. The documented "results are partial" outcome was
-    /// therefore unreachable whenever the walk actually ran long - the caller got a
-    /// Timeout, the host was killed, and two of those open the breaker. The inner budget
-    /// is now DERIVED as the outer one minus <see cref="ResultReturnHeadroomMs"/>.
-    /// </para>
-    /// <para>
-    /// 2. The 5 s health budget and the 30 s pipe handshake were each declared
-    /// independently at both ends. Nothing related them, so either half could be raised
-    /// alone.
-    /// </para>
-    /// <para>
-    /// WHY THESE NUMBERS ARE LARGE (2026-08-19). The maintainer's instruction is the
-    /// premise: "Outlook can sometimes be very slow. Also, I have +/- 50 GB of data, so
-    /// searches can be slow. It doesn't matter all that much if operations are slow. If
-    /// you use AI and thus our MCP server you have delegated this work and can perfectly
-    /// wait 15 min." A tool call that FINISHES slowly is a result; a tool call that gives
-    /// up is a coverage hole the caller has to work around. Every value here was re-sized
-    /// against that, with one deliberate exception - <see cref="HealthProbeDeadlineMs"/>,
-    /// which is the diagnostic run precisely when Outlook is wedged and therefore must
-    /// stay short.
-    /// </para>
-    /// <para>
-    /// AND NO CALL ANSWERS THAT LATE (question 265 (a), decided by the maintainer 2026-12-28: "make everything
-    /// either fast or async for slow calls so they become fast as well"). These budgets bound the WORK. The answer
-    /// comes within <see cref="AnswerWithinMs"/>: the result, or a value to ask for it by while the work goes on.
-    /// </para>
-    /// <para>
-    /// Nothing here is a tuning knob to be edited casually: every value is either measured
-    /// (see <c>ComHostPolicy</c> for the measurements) or derived from one that is.
+    /// A limit inside another has to be smaller by <see cref="ResultReturnHeadroomMs"/>. An equal one never ends in
+    /// "results are partial": the outer one ends the child while the inner one still hands its result back.
     /// </para>
     /// </summary>
     public static class ComOperationBudgets
     {
         /// <summary>
-        /// Hard deadline for one ordinary COM contract call, after which the host is
-        /// killed. Generous but finite; <c>ComHostPolicy.DefaultOperationDeadlineMilliseconds</c>
-        /// is this value and carries the full rationale.
-        /// <para>
-        /// Raised from 120 000 to 300 000 on 2026-08-19. It is the HANG DETECTOR for every
-        /// tool other than the freshness class, so its job is to be
-        /// unreachable by slow but working work and reachable by a wedge. Measured on the
-        /// maintainer's real profile
-        /// (5 stores, one of them about 110 000 items): a whole-store 7-day sweep is 36.6 s and a
-        /// walk of an Inbox with its subfolders 66.5 s - so 120 s was under 2x the
-        /// slowest healthy operation observed, which is not a hang detector, it is a second
-        /// work limit wearing one's clothes. 300 s is roughly 4.5x that.
-        /// </para>
-        /// <para>
-        /// DELIBERATELY UNCHANGED by the 2026-08-24 sweep widening, and that is the point of
-        /// that change. It used to have to cover the composed search shape
-        /// (<c>MailService.SearchBudgetMs</c>) as well, which is what tied every quick tool's
-        /// hang detection to how long a sweep of a 50 GB profile is allowed to take. The
-        /// sweep now answers to <see cref="FreshnessSweepDeadlineMs"/> instead, so
-        /// <c>read</c>, <c>move_mail</c>, <c>new_draft</c> and <c>list_folders</c> still
-        /// reclaim a wedged Outlook in five minutes.
-        /// </para>
-        /// <para>
-        /// The cost of raising it is real and is the reason it is not higher: a genuinely
-        /// wedged Outlook now takes 5 min to be recognised, and
-        /// <c>ComHostPolicy.UnresponsiveTimeoutThreshold</c> consecutive timeouts to open
-        /// the breaker, so up to 10 min to fail fast. That cost is paid only by a wedge -
-        /// and since 2026-08-19 an expiring caller-declared WORK budget no longer counts
-        /// toward the breaker at all (<c>ComHostPolicy.TimeoutIndicatesUnresponsiveness</c>),
-        /// so ordinary slow work cannot open it.
-        /// </para>
+        /// The deadline of one ordinary COM call, after which the host is ended. It is there to find a hang and not to
+        /// limit work: about 4.5 times the slowest healthy operation measured, 66.5 s for an Inbox with its subfolders in a
+        /// profile of five mailboxes. Higher would cost too, because an Outlook that hangs is known only after this long.
         /// </summary>
         public const int OperationDeadlineMs = 300_000;
 
         /// <summary>
-        /// Deadline for establishing the COM session, which may cold-start OUTLOOK.EXE.
-        /// Measured 2026-08-15: attach + health 1.0 s, cold search 6.2 s; a large OST on a
-        /// slow disk is far slower, hence the margin.
-        /// <para>
-        /// Raised from 90 000 to 180 000 on 2026-08-19, keeping it at 60% of
-        /// <see cref="OperationDeadlineMs"/> as before. The measurement did not change; the
-        /// margin over it did, for the same reason the operation deadline moved - a cold
-        /// start on a 50 GB profile is the case nobody has timed, and paying two extra
-        /// minutes once beats reporting a start failure that was really a slow disk.
-        /// </para>
+        /// The deadline for connecting to Outlook, which may have to start it. Attaching and a first answer took 1.0 s on a
+        /// healthy PC and a first search 6.2 s; the rest is for a large mailbox on a slow disk, which nobody has timed.
         /// </summary>
         public const int ConnectDeadlineMs = 180_000;
 
         /// <summary>
-        /// Deadline for a health probe. Short on purpose: outlook_health must answer even
-        /// when Outlook is wedged, because that is precisely when it is asked.
-        /// <para>
-        /// DELIBERATELY UNCHANGED while everything around it was raised (2026-08-19). It is
-        /// the one budget whose expiry is the answer rather than a failure: a health check
-        /// that also takes minutes turns every generous budget elsewhere into an unbounded
-        /// wait with no way to find out why. It is the instrument, not the work.
-        /// </para>
+        /// The deadline of a health probe. Short, because outlook_health is asked when Outlook does not respond, and its
+        /// running out is the answer.
         /// </summary>
         public const int HealthProbeDeadlineMs = 5_000;
 
         /// <summary>
-        /// The COM host pipe handshake, as seen from BOTH ends: the parent waits this long
-        /// for the child to connect and report ready, and the child waits this long for
-        /// the parent's pipe. One constant because it is one handshake - two independent
-        /// declarations of "30 s" is how the two ends of a protocol drift apart.
-        /// <para>
-        /// Unchanged by the 2026-08-19 widening: this bounds starting a .NET child process
-        /// and exchanging two frames, which has nothing to do with the size of a mailbox.
-        /// </para>
+        /// How long the COM host's start may take at either end of the pipe: the parent waits this long for the child to
+        /// connect and report ready, and the child for the parent's pipe. It is the start of a .NET process, whatever the
+        /// size of the mailbox.
         /// </summary>
         public const int HandshakeBudgetMs = 30_000;
 
         /// <summary>
-        /// How much of an operation's deadline is reserved for handing the result BACK -
-        /// serializing the result set, writing the frame, and the overshoot of an inner
-        /// loop that can only check its budget between units of work.
-        /// <para>
-        /// Sized against the largest thing that crosses the pipe on this path: a list of
-        /// up to <c>MailService.SearchTopCap</c> briefs, plus one
-        /// more folder's <c>Restrict</c> after the last budget check. It is deliberately
-        /// far larger than the measured serialize cost - the point is that the caller sees
-        /// the tool's own documented partial-results answer instead of a host kill, and
-        /// buying that certainty with a few seconds of sweep time is the right trade.
-        /// </para>
-        /// <para>
-        /// It did NOT scale with the 2026-08-19 widening, and that is deliberate. What it
-        /// covers is the size of one answer and the cost of one more unit of work, neither
-        /// of which is a function of how long the work was allowed to run: the result set is
-        /// still capped at <c>SearchTopCap</c>, and the sweep is still capped per folder and
-        /// by <c>OutlookComSession.SweepBodyBytesBudget</c>. Scaling it "proportionally"
-        /// would have reserved 77 s for a frame measured at 432 KB.
-        /// </para>
+        /// What is kept back of a deadline for handing the result over: writing the answer, which is at most
+        /// <c>MailService.SearchTopCap</c> mails or <c>OutlookComSession.SweepBodyBytesBudget</c>, and the step that a loop
+        /// is in when its budget ends, since it looks only between steps. Neither grows with the time the work had.
         /// </summary>
         public const int ResultReturnHeadroomMs = 15_000;
 
         /// <summary>
-        /// The gateway budget the freshness sweep declares - the number the supervisor
-        /// actually stops it at, because <c>ComHostPolicy.DeadlineFor</c> honours a
-        /// caller-declared budget verbatim and unclamped.
-        /// <para>
-        /// TEN MINUTES, ON THE MAINTAINER'S DECISION OF 2026-08-23, and it is a CEILING to
-        /// be narrowed from measurement later rather than a measured value now. The premise
-        /// is the standing rule of this project - completeness outranks performance, whatever
-        /// the cost - applied to a ~50 GB profile on an Outlook that can be very slow, by a
-        /// caller who has delegated the work and can wait. The previous 180 000 is not a
-        /// smaller version of this number, it is an untrustworthy one: the ~12 s-per-store
-        /// figure it was 3x of was taken while the sweep's sort was silently failing (fixed
-        /// in <c>234ccff</c>), so it describes broken behaviour doing different work.
-        /// </para>
-        /// <para>
-        /// WHAT MAKES IT AFFORDABLE IS THE CLASS, NOT THE NUMBER. At 600 s the sweep no
-        /// longer fits under the ordinary hang detector
-        /// (<see cref="OperationDeadlineMs"/>, 300 s), and a caller budget at or above its
-        /// class deadline is what <c>ComHostPolicy.TimeoutIndicatesUnresponsiveness</c>
-        /// reads as evidence of a wedged Outlook - so on the ordinary class an ordinary slow
-        /// sweep would have started counting toward the circuit breaker, which is the
-        /// self-inflicted outage that rule was written to end. The sweep therefore has a
-        /// class of its own (<see cref="FreshnessSweepDeadlineMs"/>) and every quick tool
-        /// keeps the 300 s detector unchanged.
-        /// </para>
-        /// <para>
-        /// WHAT WOULD CHANGE IT: a sweep cost measured on the test VM's corpus with the sort
-        /// working, per store and whole-profile. That is what narrows a ceiling into a
-        /// budget. Until then this is deliberately far larger than any observation.
-        /// </para>
+        /// The budget of the check of recent mail. A ceiling and no measured need: completeness comes before speed. It is
+        /// longer than <see cref="OperationDeadlineMs"/>, so the check has a class of its own, and the other tools still
+        /// find a hang after 300 s.
         /// </summary>
         public const int FreshnessSweepBudgetMs = 600_000;
 
         /// <summary>
-        /// The most wall clock the freshness sweep INSIDE the child may spend before it must
-        /// stop at a store or folder boundary and hand back what it covered. Derived, never
-        /// written as a literal: an inner budget equal to its outer one can never degrade,
-        /// because the outer watchdog fires while the walk is still serializing its answer.
+        /// How long the check of recent mail may work inside the child before it stops at a mailbox or folder and hands
+        /// back what it covered.
         /// </summary>
         public const int FreshnessSweepWorkBudgetMs = FreshnessSweepBudgetMs - ResultReturnHeadroomMs;
 
         /// <summary>
-        /// Hard deadline for the freshness class (<c>ComHostOperationClass.FreshnessSweep</c>):
-        /// the search path's folder sweep and <c>thread</c>'s conversation walk.
+        /// The deadline of the class <c>ComHostOperationClass.FreshnessSweep</c>: the check of recent mail and
+        /// <c>thread</c>'s walk. Each ends at its own budget, <see cref="FreshnessSweepBudgetMs"/>; this one says from
+        /// where on a budget that ran out means that Outlook hangs (<c>ComHostPolicy.TimeoutIndicatesUnresponsiveness</c>).
         /// <para>
-        /// WHAT THIS IS FOR, PRECISELY. It is not a ceiling on the sweep - the sweep declares
-        /// <see cref="FreshnessSweepBudgetMs"/> and that is honoured verbatim. It is the
-        /// threshold a caller-declared budget is compared against to decide whether an expiry
-        /// is evidence of a WEDGE or merely of big work, and the value it must therefore be
-        /// is "comfortably above the largest legitimate wall clock on this path".
-        /// </para>
-        /// <para>
-        /// DERIVED, NOT PICKED: it is one whole composed search - the index statement plus
-        /// the sweep, which is <c>MailService.SearchBudgetMs</c> at 660 s - plus
-        /// <see cref="ResultReturnHeadroomMs"/> for the return trip. The two halves of that sum live in the service layer, which this type may
-        /// not reference (the dependency runs Services -> Com, never back), so the
-        /// relationship is pinned from outside by T1 <c>FreshnessSweepClassTests</c> - the
-        /// same idiom <c>SweepBodyCapTests</c> uses for <c>SweepBodyBytesBudget</c>.
-        /// </para>
-        /// <para>
-        /// The cost is real and is why it is not larger: a genuinely wedged Outlook takes
-        /// this long to be recognised ON A SEARCH OR A THREAD, and
-        /// <c>ComHostPolicy.UnresponsiveTimeoutThreshold</c> consecutive timeouts to open
-        /// the breaker. That cost is paid by those two paths alone - <c>read</c>,
-        /// <c>move_mail</c>, <c>new_draft</c> and every other tool still reclaim a wedged
-        /// host in 300 s, which is the entire reason this is a class rather than a bigger
-        /// shared number.
+        /// It is <c>MailService.SearchBudgetMs</c>, 660 s, and <see cref="ResultReturnHeadroomMs"/>; T1
+        /// <c>FreshnessSweepClassTests</c> holds the two together.
         /// </para>
         /// </summary>
         public const int FreshnessSweepDeadlineMs = 675_000;

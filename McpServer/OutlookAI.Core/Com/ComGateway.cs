@@ -7,25 +7,22 @@ using System.Runtime.InteropServices;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Thrown when a COM-requiring operation cannot proceed because Outlook is
-    /// unavailable and may not be started right now (D17: the OutlookAISetup installer
-    /// mutex is held, or autostart was disabled), or could not be. The message says which.
+    /// Thrown when Outlook is needed and cannot be had: setup runs and keeps it closed, this process may not start it, or
+    /// it could not be started. The message says which.
     /// </summary>
     public sealed class OutlookUnavailableException : Exception, IOutlookAway
     {
         /// <summary>
-        /// After how long a call is worth repeating while setup runs. Nobody measured how long setup takes, and an earlier
-        /// call costs nothing: it is refused before Outlook is asked.
+        /// After how long a call is worth repeating while setup runs. A guess; an earlier call costs nothing, because it is
+        /// refused before Outlook is asked.
         /// </summary>
         private const int SetupRetryAfterSeconds = 30;
 
-        /// <summary>Creates the exception.</summary>
         public OutlookUnavailableException(string message)
             : base(message)
         {
         }
 
-        /// <summary>Creates the exception with an inner cause.</summary>
         public OutlookUnavailableException(string message, Exception inner)
             : base(message, inner)
         {
@@ -53,33 +50,21 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// The single owner of Outlook COM access for a host process:
-    /// ONE dedicated pumped STA thread (inside <see cref="OutlookComSession"/>) with a
-    /// serialized request queue, connected lazily on the first COM-requiring call and
-    /// HELD OPEN for the gateway's lifetime - the standing session keeps a headless
-    /// COM-started Outlook (and with it, index updating) alive between tool calls;
-    /// measured 2026-07-23: after the LAST client releases, a headless Outlook keeps
-    /// running for ~11.5 minutes and then exits on its own.
-    ///
-    /// SF-1/SF-2 lifecycle handling (soak fix): the session watches its OUTLOOK.EXE and
-    /// releases every held ref the moment the process exits (user close, crash,
-    /// logoff), <see cref="ProbeConnected"/> reports pinged - never stale - liveness,
-    /// and the disconnect family of failures triggers a one-shot rebuild inside
-    /// <see cref="Run{T}(Func{IOutlookSession, T}, ComSessionRecovery)"/> - for the
-    /// operations that may be re-run, which is reads only
-    /// (<see cref="ComSessionOperations"/>).
-    ///
-    /// NOT coverable from this side (probe-measured): an external
-    /// client driving Application.Quit while sessions are attached parks Outlook
-    /// indefinitely (no Quit event reaches out-of-process sinks, the process stays
-    /// alive, COM keeps answering); the park self-heals ~6 s after our refs release
-    /// (e.g. the server process ends). Protocol: release/stop server sessions BEFORE
-    /// quitting Outlook programmatically.
-    ///
-    /// D17 rules enforced here: Outlook is started when needed unless the
-    /// OutlookAISetup installer mutex is held (clear retry-later error instead); Outlook
-    /// is NEVER killed, stopped or restarted by this process; everything runs
-    /// non-elevated (S8 - an elevation mismatch breaks the COM attach).
+    /// Owns this process's connection to Outlook: one <see cref="OutlookComSession"/>, made at the first call that needs it
+    /// and kept. The open session keeps an Outlook without a window alive between calls; one without clients ends by itself
+    /// after about 11.5 minutes.
+    /// <para>
+    /// The session watches Outlook's process and lets go of everything when that ends. A call that fails because Outlook
+    /// went away is run once more on a new session where that is allowed (<see cref="ComSessionRecovery"/>).
+    /// </para>
+    /// <para>
+    /// When another program calls Application.Quit while a session is attached, Outlook stays up and answering, and no
+    /// event comes. It ends about 6 s after the session lets go. So end the sessions before a program quits Outlook.
+    /// </para>
+    /// <para>
+    /// Outlook is started when it is needed, except while setup runs, and never ended or restarted. Nothing here runs
+    /// elevated: a process at another level than Outlook cannot connect to it.
+    /// </para>
     /// </summary>
     public sealed class ComGateway : IComGateway, IDisposable
     {
@@ -90,13 +75,12 @@ namespace OutlookAI.Core.Com
         private bool _disposed;
 
         /// <summary>
-        /// Raised (on a worker thread) when Outlook signalled Quit or its process exited.
-        /// The COM host forwards this to the MCP server so the server can drop cached
-        /// store details instead of discovering the loss on the next call.
+        /// Raised on a worker thread when Outlook quits or its process ends. The COM host passes it on, so that the server
+        /// drops what it remembers of this Outlook.
         /// </summary>
         public event Action? OutlookGone;
 
-        /// <summary>Creates the gateway; connection happens lazily on first use.</summary>
+        /// <summary>Creates the gateway, which connects at its first use.</summary>
         public ComGateway(bool allowStartingOutlook = true)
             : this(allowStartingOutlook, (mayStart, onGone) => OutlookComSession.Connect(mayStart, onGone))
         {
@@ -109,23 +93,19 @@ namespace OutlookAI.Core.Com
             _connect = connect;
         }
 
-        /// <summary>True when an OUTLOOK.EXE process exists for this user.</summary>
         public static bool IsOutlookRunning()
         {
             return OutlookComSession.IsOutlookProcessRunning();
         }
 
-        /// <summary>True while the add-in installer's SetupMutex is held (D17 window).</summary>
+        /// <summary>Whether OutlookAI's setup runs.</summary>
         public static bool IsInstallerMutexHeld()
         {
             return OutlookComSession.IsInstallerMutexHeld();
         }
 
         /// <summary>
-        /// True when a COM session is currently held. NOTE: a held session can be stale
-        /// (Outlook exited since) - use <see cref="ProbeConnected"/> for a liveness-true
-        /// answer (SF-1). The SF-2 watchers release dead sessions within moments, so the
-        /// two rarely disagree for long.
+        /// Whether a session is held. Outlook may have ended a moment ago; <see cref="ProbeConnected"/> asks it.
         /// </summary>
         public bool IsConnected
         {
@@ -138,10 +118,7 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>
-        /// Whether the held session's Application Quit sink is advised (SF-2 proactive
-        /// release); null when no session is held. Diagnostic surface for tests.
-        /// </summary>
+        /// <summary>Whether the session hears Outlook's Quit event; null without a session. For tests.</summary>
         public bool? QuitSinkActive
         {
             get
@@ -154,10 +131,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// PROBED liveness (SF-1 fix): false when no session is held; otherwise pings
-        /// the held session and returns true only when Outlook actually answers. A dead
-        /// session is released immediately (never reconnects - probing must not start
-        /// Outlook).
+        /// Asks the held session for an answer. False without one, and it makes none, because a probe may not start
+        /// Outlook. A session that does not answer is let go of.
         /// </summary>
         public bool? ProbeConnected()
         {
@@ -190,10 +165,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Runs <paramref name="operation"/> against a live session, connecting (and
-        /// starting Outlook per D17) when necessary. A dead HELD session is still replaced
-        /// before the operation starts (<see cref="GetOrConnect"/> pings first), but the
-        /// operation itself is never re-run - for that, name the recovery.
+        /// Runs <paramref name="operation"/> on a live session, and connects first when there is none. It is never run
+        /// twice.
         /// </summary>
         public T Run<T>(Func<IOutlookSession, T> operation)
         {
@@ -201,40 +174,16 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Runs <paramref name="operation"/> against a live session, connecting (and
-        /// starting Outlook per D17) when necessary. If the session dies UNDER the call and
-        /// <paramref name="recovery"/> allows it, the session is rebuilt and the operation
-        /// runs exactly once more.
+        /// Runs <paramref name="operation"/> on a live session, and connects first when there is none. When Outlook goes
+        /// away under it and <paramref name="recovery"/> allows it, it runs once more on a new session.
         /// <para>
-        /// The re-run is a possible SECOND EXECUTION, not a first one:
-        /// <see cref="AddIn.ComObjects.IsDisconnectHResult"/> includes <c>RPC_S_CALL_FAILED</c> (0x800706BE),
-        /// which means precisely that the call may or may not have reached Outlook. That is
-        /// harmless for a read and unrecoverable for a send, so the caller has to say which
-        /// it has, and the default is <see cref="ComSessionRecovery.None"/>.
+        /// The second run can be a second execution: RPC_S_CALL_FAILED (0x800706BE) is among the disconnects
+        /// (<see cref="AddIn.ComObjects.IsDisconnectHResult"/>) and leaves open whether Outlook did it. That is harmless
+        /// for a read and not for a send, and this method cannot see what the lambda does, so the caller says which it is.
         /// </para>
         /// <para>
-        /// Why the default is no: this method cannot see what the lambda does. Before the
-        /// COM host existed this recovery was reached only through whole SERVICE operations,
-        /// several contract calls long, and replaying one replays the steps that already
-        /// succeeded. The remote gateway refused to do that for exactly this reason
-        /// (<c>RemoteComGateway</c>, "a coarse retry here would quietly undo that"); this
-        /// side now refuses on the same grounds. The routing proxy inside the COM host is
-        /// the one caller whose lambda is a single classified contract call, so it is the
-        /// one caller that can safely opt in - which keeps every production READ covered,
-        /// per call, and no write covered at all.
-        /// </para>
-        /// <para>
-        /// A dead session is dropped either way. The difference is only whether the work is
-        /// attempted again here or reported to the caller.
-        /// </para>
-        /// <para>
-        /// <b>The rebuild only attaches; it never starts Outlook</b> (Q179 (c), decided by the
-        /// maintainer 2026-11-18). On 2026-11-15 a hung Outlook was ended by hand, the read stuck
-        /// inside it failed with a disconnect, and this rebuild started Outlook again 67 ms later -
-        /// for a request whose client had given up twelve minutes before. Outlook going away under
-        /// a call is the user closing it or it dying; bringing it back is for the next request that
-        /// needs it, through its own gate (Q150 (a): "on the next call"). With no Outlook to attach
-        /// to, the call fails with the disconnect that ended it.
+        /// The new session only attaches. Outlook went away because the user closed it or it died; starting it again is for
+        /// the next request that needs it. Without an Outlook the call fails with the disconnect that ended it.
         /// </para>
         /// </summary>
         public T Run<T>(Func<IOutlookSession, T> operation, ComSessionRecovery recovery)
@@ -269,8 +218,7 @@ namespace OutlookAI.Core.Com
                 }
                 catch (OutlookUnavailableException)
                 {
-                    // No Outlook to attach to, and this rebuild may not start one: the caller is told
-                    // what ended its call, exactly as if no rebuild had been allowed.
+                    // There is no Outlook, and this may not start one: the caller is told what ended its call.
                     ExceptionDispatchInfo.Capture(ex).Throw();
                     throw;
                 }
@@ -280,31 +228,10 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Runs with an explicit budget, enforced BETWEEN contract calls.
+        /// Runs with a time budget, which is looked at between calls only: this process cannot end a COM call that hangs in
+        /// it (<see cref="BudgetedSessionProxy"/>). Only the server can, by ending the COM host.
         /// <para>
-        /// This implementation owns the COM session in its own process, so it cannot bound
-        /// ONE call: a blocked outbound COM call is not cancellable, and killing the caller
-        /// is not an option when the caller is us. Only the out-of-process gateway can do
-        /// that, by ending the child. What this one can do - and now does - is bound the
-        /// SEQUENCE: <see cref="BudgetedSessionProxy"/> checks the clock before each call
-        /// and refuses to start another once the budget is spent.
-        /// </para>
-        /// <para>
-        /// It used to be <c>{ return Run(operation); }</c>, accepting the budget and
-        /// discarding it. That reads as harmless - inside the COM host child the parent's
-        /// watchdog is the real bound - but <c>MailService.CreateDefault()</c> uses this
-        /// gateway too, and every live (T2) fixture is built on <c>CreateDefault()</c>. So
-        /// the entire live tier exercised a path with no budget, no aggregate, no breaker
-        /// and no hang detector, which is both a coverage hole (anything sized against
-        /// those budgets was unverified there by construction) and a hang the tier had
-        /// nothing to stop.
-        /// </para>
-        /// <para>
-        /// <paramref name="allowConnectFloor"/> is accepted and has no effect here, for a
-        /// reason rather than by omission: the clock starts after the session is connected,
-        /// so a cold start is never inside the caller's work budget in this implementation.
-        /// The flag exists for the remote gateway, where the connect IS chargeable and the
-        /// caller has to say whether to charge it.
+        /// <paramref name="allowConnectFloor"/> does nothing here: the clock starts after the connection is made.
         /// </para>
         /// </summary>
         public T Run<T>(Func<IOutlookSession, T> operation, int budgetMilliseconds, bool allowConnectFloor = false)
@@ -327,9 +254,7 @@ namespace OutlookAI.Core.Com
             }
             catch (Exception ex) when (IsDisconnectException(ex))
             {
-                // Same rule as the no-recovery overload: the dead session is dropped, the
-                // work is never re-run. A budgeted operation is a multi-call lambda by
-                // assumption, and replaying one replays the steps that already succeeded.
+                // Not run again: it can be several calls, and some of them succeeded.
                 Invalidate(session);
                 throw;
             }
@@ -345,15 +270,13 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Whether the one-shot rebuild after a disconnect may start Outlook: never (Q179 (c)). A
-        /// constant rather than a literal at the call so T1 names the rule it pins.
+        /// Whether the new session after a disconnect may start Outlook. A constant, so that T1 can name the rule.
         /// </summary>
         internal const bool RebuildMayStartOutlook = false;
 
         /// <summary>
-        /// Returns the live session, pinging a held one first and reconnecting when the
-        /// ping fails. Serialized: concurrent callers queue here while a cold Outlook
-        /// start is in progress.
+        /// The live session: a held one that answers, or else a new one. Callers wait here for each other while Outlook
+        /// starts.
         /// </summary>
         public OutlookComSession GetOrConnect()
         {
@@ -361,9 +284,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// <see cref="GetOrConnect()"/>, attaching only when <paramref name="mayStartOutlook"/> is
-        /// false: with no Outlook running it then refuses (<see cref="OutlookUnavailableException"/>)
-        /// before any COM call. The disconnect rebuild asks this way (Q179 (c)).
+        /// The same, and with <paramref name="mayStartOutlook"/> false it only attaches: without an Outlook it is refused
+        /// (<see cref="OutlookUnavailableException"/>) before any COM call.
         /// </summary>
         internal OutlookComSession GetOrConnect(bool mayStartOutlook)
         {
@@ -383,15 +305,14 @@ namespace OutlookAI.Core.Com
                     }
                     catch (Exception ex) when (IsSessionUnusable(ex))
                     {
-                        // Outlook went away (it is never stopped by us - user action or
-                        // crash). Drop the dead session and reconnect below.
+                        // Outlook went away. Let go of the dead session and connect below.
                         try
                         {
                             _session.Dispose();
                         }
                         catch (Exception)
                         {
-                            // Best-effort teardown of a dead session.
+                            // A dead session may fail to let go.
                         }
 
                         _session = null;
@@ -408,8 +329,7 @@ namespace OutlookAI.Core.Com
                 }
                 catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                 {
-                    // Nothing was asked of Outlook yet, so whatever the caller wanted to change is as it was. This used to come
-                    // out as a failure of the change itself, with "it may have been done".
+                    // Nothing was asked of Outlook yet, so whatever the caller wanted to change is as it was.
                     throw OutlookUnavailableException.NotConnected(ex);
                 }
 
@@ -418,10 +338,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// SF-2 fix: invoked (on a worker thread) when the session's Outlook signals
-        /// Quit or its process exits - releases ALL held COM refs immediately so (a) a
-        /// dying Outlook is never kept alive by our references and (b) the next
-        /// COM-needing call reconnects (and autostarts, D17) cleanly.
+        /// Called on a worker thread when the session's Outlook quits or its process ends. Lets go at once, because an
+        /// Outlook that ends waits for its clients.
         /// </summary>
         private void HandleSessionGone(OutlookComSession session)
         {
@@ -431,12 +349,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// What ended this gateway's last session on its own - <see cref="OutlookComSession.GoneByQuitEvent"/>
-        /// or <see cref="OutlookComSession.GoneByProcessExit"/> - or null while none has. Diagnostic
-        /// surface for tests, like <see cref="QuitSinkActive"/>: on Office LTSC 2024 the user closing the
-        /// last visible window raises Quit (measured 2026-10-03), and a session that started Outlook then
-        /// closes its lifetime pin as it leaves, so Outlook ends as the user asked - which the D49 live
-        /// test tells apart from a crash by this.
+        /// What ended this gateway's last session by itself, <see cref="OutlookComSession.GoneByQuitEvent"/> or
+        /// <see cref="OutlookComSession.GoneByProcessExit"/>, or null. For tests, which tell a close from a crash by it:
+        /// Office LTSC 2024 raises Quit when the user closes its last visible window.
         /// </summary>
         public string? LastSessionGoneSignal { get; private set; }
 
@@ -455,7 +370,7 @@ namespace OutlookAI.Core.Com
                 }
                 catch (Exception)
                 {
-                    // Best-effort teardown of a dead session.
+                    // A dead session may fail to let go.
                 }
 
                 _session = null;
@@ -463,19 +378,15 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The RPC_E_DISCONNECTED family: Outlook exited (or is exiting) under a live
-        /// proxy. Includes the RCW-separated and disposed shapes those calls take after
-        /// the SF-2 watcher released the refs mid-flight. Public because the server's tool
-        /// layer tells a draft that failed this way that Outlook went away, in the draft
-        /// tools' own sentence (Q234 (b), <see cref="Services.MailService.DescribeOutlookWentAway"/>);
-        /// and nothing that reads on past a refusal reads on past this (<see cref="AddIn.ComObjects.IsRefusal"/>).
+        /// Whether Outlook ended, or is ending, under the call: the RPC_E_DISCONNECTED family, and what a call gives whose
+        /// objects were let go of meanwhile. Public, because the tool layer tells a draft that failed this way so in the
+        /// draft tools' own sentence (<see cref="Services.MailService.DescribeOutlookWentAway"/>).
         /// </summary>
         public static bool IsDisconnectException(Exception ex) => AddIn.ComObjects.IsDisconnect(ex);
 
         /// <summary>
-        /// Anything that makes a HELD session worthless for the liveness ping: the
-        /// disconnect family plus the late-bound failure shapes (Phase-2 fact 2 - the
-        /// dynamic binder maps dead-proxy failures to plain .NET exception types).
+        /// Whether the session is of no more use after its probe failed this way. The dynamic binder turns some failures of
+        /// a dead object into plain .NET exceptions.
         /// </summary>
         private static bool IsSessionUnusable(Exception ex)
         {
@@ -485,13 +396,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Whether a COM failure, as <see cref="AddIn.ComObjects.DescribeFailure"/> describes one, says Outlook went away
-        /// under the call: an HRESULT of the disconnect family (<see cref="AddIn.ComObjects.IsDisconnectHResult"/>), or the detached
-        /// reference the process-exit watcher leaves behind (<see cref="InvalidComObjectException"/>). The draft tools
-        /// tell an agent plainly that Outlook went away under it (Q234 (b), decided on the maintainer's behalf 2026-11-30;
-        /// <see cref="Services.MailService.DescribeOutlookWentAway"/>): a call that failed this way failed because Outlook's
-        /// process ended while the call ran, whether it crashed or was closed. Pure, and public so T1 holds it to what
-        /// <c>DescribeFailure</c> writes.
+        /// The same as <see cref="IsDisconnectException"/>, of a failure that
+        /// <see cref="AddIn.ComObjects.DescribeFailure"/> put in words. Public so that T1 holds it to what that method
+        /// writes.
         /// </summary>
         public static bool DescribesOutlookEnded(string? failure)
         {
@@ -510,9 +417,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Releases the COM session. Outlook keeps running (S7/D17: never stopped by
-        /// this process) - but note a HEADLESS Outlook that this gateway itself started
-        /// may then exit on its own once its last COM client disconnects.
+        /// Lets go of the session. Outlook goes on, but one without a window ends by itself some time after its last client
+        /// has left.
         /// </summary>
         public void Dispose()
         {

@@ -6,10 +6,8 @@ using System.Runtime.InteropServices;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Outlook's automation object and a store of it found by name, in one place for everything that drives Outlook
-    /// through COM - the product's session, the live tests' helpers and the corpus tool, which each wrote both out
-    /// (the code-sharing refactor's S5b, the survey's T14). Not part of the add-in's share of Core: the add-in runs
-    /// inside Outlook and never starts one.
+    /// Outlook's automation object, and a store found by its name, for everything that drives Outlook from outside. Not for
+    /// the add-in, which runs inside Outlook.
     /// </summary>
     public static class OutlookAutomation
     {
@@ -23,11 +21,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The store of <paramref name="stores"/> whose display name is <paramref name="storeDisplayName"/>, compared
-        /// ignoring case, or null. A store that will not open, or whose name will not read - a COM failure, or a value
-        /// that is not a string - is passed over: the stores are walked with <see cref="StoreWalker"/> (question 243),
-        /// so one store Outlook cannot open no longer fails the search for another. Every store it read and did not
-        /// return is released; the one returned is the caller's.
+        /// The store with this display name, compared without regard to case, or null. A store that will not open or whose
+        /// name will not read is passed over (<see cref="StoreWalker"/>), so that one broken store does not fail the search
+        /// for another. The caller releases the store that is returned; the others are released here.
         /// </summary>
         public static object? FindStore(object stores, string storeDisplayName)
         {

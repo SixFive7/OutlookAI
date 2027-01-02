@@ -12,13 +12,17 @@ namespace OutlookAI.ComHost.Host
     /// hangs cannot be had on demand, and not safely on a machine with real mail.
     /// <para>
     /// Syntax of <c>OUTLOOKAI_COMHOST_FAULT</c>, several separated by <c>;</c>, of which the first that names an operation
-    /// decides it: <list type="bullet"> <item><c>hang:*</c> or <c>hang:OperationName</c> - never answer</item>
-    /// <item><c>crash:*</c> or <c>crash:OperationName</c> - end the process at once</item> <item><c>delay:2500:*</c> -
-    /// answer, but only after the given milliseconds</item> <item><c>throw:*</c> - fail with a COMException</item>
+    /// decides it:
+    /// <list type="bullet">
+    /// <item><c>hang:*</c> or <c>hang:OperationName</c> - never answer</item>
+    /// <item><c>crash:*</c> or <c>crash:OperationName</c> - end the process at once</item>
+    /// <item><c>delay:2500:*</c> - answer, but only after the given milliseconds</item>
+    /// <item><c>throw:*</c> - fail with a COMException</item>
     /// <item><c>sessionthrow:folder:*</c>, <c>sessionthrow:com:*</c> or <c>sessionthrow:stuck:*</c> - fail inside the
-    /// Outlook session; the last as a connection does that gave up on Outlook</item> <item><c>sessionanswer:2500:*</c> -
-    /// answer after the given milliseconds, from a stand-in for the session: nothing reaches Outlook, and a created draft
-    /// exists only in the answer</item> </list>
+    /// Outlook session; the last as a connection does that gave up on Outlook</item>
+    /// <item><c>sessionanswer:2500:*</c> - answer after the given milliseconds, from a stand-in for the session: nothing
+    /// reaches Outlook, and a created draft exists only in the answer</item>
+    /// </list>
     /// </para>
     /// <para>
     /// The first four act in <see cref="ComHostServer"/>, before the routing proxy. The <c>session</c> kinds take the

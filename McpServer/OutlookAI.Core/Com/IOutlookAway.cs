@@ -24,8 +24,8 @@ namespace OutlookAI.Core.Com
             + "that one and starts it the normal way.";
 
         /// <summary>
-        /// Windows did not connect OutlookAI to Outlook, whether that runs or was to be started. It says so too while an Outlook that starts
-        /// waits for an answer to a window of its own (seen in the practice of an update, 2026-12-29).
+        /// Windows did not connect OutlookAI to Outlook, whether that runs or was to be started. It also says so while an
+        /// Outlook that starts waits for an answer to a window of its own.
         /// </summary>
         public const string LetItConnect = LookAtIt + " If Outlook is closed: " + StartIt;
 

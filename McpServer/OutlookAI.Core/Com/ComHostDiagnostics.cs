@@ -3,16 +3,11 @@
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// What the service layer can say about how Outlook is being reached, without knowing
-    /// whether that is in-process or through the killable COM host.
-    /// <para>
-    /// Lives in Core, and carries only primitives, so <c>outlook_health</c> can report the
-    /// supervision state without Core taking a dependency on the host assembly.
-    /// </para>
+    /// What outlook_health says of the way Outlook is reached. Only plain values, so that Core needs no reference to the
+    /// COM host's assembly.
     /// </summary>
     public sealed class ComHostDiagnostics
     {
-        /// <summary>Creates the report.</summary>
         public ComHostDiagnostics(
             string mode,
             string state,
@@ -39,73 +34,51 @@ namespace OutlookAI.Core.Com
             FramesRefusedTooLarge = framesRefusedTooLarge;
         }
 
-        /// <summary>"child-process" when COM runs in the supervised host, "in-process" otherwise.</summary>
+        /// <summary>"child-process" when Outlook is reached through the COM host, else "in-process".</summary>
         public string Mode { get; }
 
-        /// <summary>Lifecycle state: none, starting, ready or faulted.</summary>
+        /// <summary>none, starting, ready or faulted.</summary>
         public string State { get; }
 
-        /// <summary>PID of the COM host, when one is running.</summary>
+        /// <summary>The COM host's process id, when one runs.</summary>
         public int? ProcessId { get; }
 
         /// <summary>
-        /// How many times the COM host has been replaced this session. A climbing count is
-        /// the signal that Outlook keeps wedging - each restart is one reclaimed hang.
+        /// How many times the COM host was replaced since this server started. A count that climbs means that Outlook keeps
+        /// hanging.
         /// </summary>
         public int RestartCount { get; }
 
         /// <summary>
-        /// The last supervision failure this session, or null when nothing has gone wrong.
-        /// Deliberately NOT cleared by a successful restart: a recovered wedge must still
-        /// be explainable afterwards, or the recovery hides the fault.
+        /// What went wrong last since this server started, or null. A restart that works does not clear it, so that the
+        /// count beside it can be explained.
         /// </summary>
         public string? LastFailure { get; }
 
         /// <summary>
-        /// True while requests needing Outlook are being refused immediately because it
-        /// has repeatedly failed to answer. Self-clearing: Outlook is re-probed after a
-        /// cooldown and any success closes it.
+        /// Whether requests are refused at once because Outlook did not answer several times in a row. Outlook is asked
+        /// again after a pause, and one answer ends it.
         /// </summary>
         public bool Unresponsive { get; }
 
-        /// <summary>Consecutive operation timeouts; 0 once Outlook answers again.</summary>
+        /// <summary>Calls in a row without an answer in time; 0 once Outlook answers again.</summary>
         public int ConsecutiveTimeouts { get; }
 
-        /// <summary>
-        /// Set only when a test fault is configured. Reported so an injected failure can
-        /// never be mistaken for a real one while reading a health report.
-        /// </summary>
+        /// <summary>The fault a test has set, so that it is never taken for a real one.</summary>
         public string? InjectedFault { get; }
 
         /// <summary>
-        /// The largest single message that has crossed the pipe to the COM host, in bytes,
-        /// SINCE THIS SERVER PROCESS STARTED. Null when Outlook is reached in-process,
-        /// where there is no pipe and so no such thing.
-        /// <para>
-        /// This is a measurement, not a problem. It exists because the frame limit beside
-        /// it was chosen as "far above any real payload" without anyone measuring what a
-        /// real payload weighs. Read the two together: the ratio is the headroom, and it is
-        /// the only evidence that says whether the limit is set sensibly.
-        /// </para>
-        /// <para>
-        /// Deliberately NOT reset when the COM host restarts. The child is restartable and
-        /// its own counters die with it; the question this answers is about the product,
-        /// and the profiles that produce the biggest answers are exactly the ones whose
-        /// hosts restart most.
-        /// </para>
+        /// The largest message that crossed the pipe to the COM host since this server started, in bytes; null without a
+        /// pipe. A measurement and no problem: beside <see cref="FrameLimitBytes"/> it shows how much room is left. It
+        /// survives a restart of the COM host.
         /// </summary>
         public long? LargestFrameBytes { get; }
 
-        /// <summary>
-        /// The ceiling a single message must fit under. Reported alongside the high-water
-        /// mark so the headroom can be read without knowing the constant.
-        /// </summary>
+        /// <summary>The size that a message may not pass.</summary>
         public long? FrameLimitBytes { get; }
 
         /// <summary>
-        /// How many answers were refused this session for exceeding that ceiling. Zero
-        /// normally; anything else means a caller was told "too large" instead of getting
-        /// its answer, and the request that caused it needs narrowing rather than retrying.
+        /// How many answers were refused for their size. The caller of each got no answer and has to ask for less.
         /// </summary>
         public int? FramesRefusedTooLarge { get; }
     }

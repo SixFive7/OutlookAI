@@ -5,91 +5,43 @@ using System.Collections.Generic;
 
 namespace OutlookAI.Core.Com
 {
-    /// <summary>Deadline class of an operation.</summary>
-    /// <remarks>
-    /// It lives in Core, beside <see cref="ComOperationBudgets"/>, for the reason that type
-    /// records: the dependency only runs one way (<c>OutlookAI.ComHost</c> references
-    /// <c>OutlookAI.Core</c>, never the reverse), so a class that is only nameable in the
-    /// supervisor's assembly cannot be decided anywhere the service layer - or a test - can
-    /// see. It used to be declared beside <c>ComHostPolicy</c> and assigned by a private
-    /// method on a <c>DispatchProxy</c>, which meant the single decision "which tool gets
-    /// which hang detector" sat on a line no test could execute.
-    /// </remarks>
+    /// <summary>
+    /// Which deadline an operation gets. In Core beside <see cref="ComOperationBudgets"/>, where the service layer and the
+    /// tests can see it.
+    /// </summary>
     public enum ComHostOperationClass
     {
-        /// <summary>An ordinary mailbox operation.</summary>
         Operation = 0,
 
-        /// <summary>Establishing the session, possibly cold-starting Outlook.</summary>
+        /// <summary>Connecting to Outlook, which may have to start.</summary>
         Connect = 1,
 
-        /// <summary>A health probe, which must degrade rather than block.</summary>
+        /// <summary>A question whether Outlook answers, which has to be over quickly.</summary>
         HealthProbe = 2,
 
         /// <summary>
-        /// A freshness check layered over an answer the index has already produced - the
-        /// search path's folder sweep and <c>thread</c>'s conversation walk.
-        /// <para>
-        /// The sweep runs on
-        /// every search over a profile that may hold tens of gigabytes, its expiry ends one
-        /// call with a refusal rather than an incident, and the maintainer's standing
-        /// rule is that completeness outranks speed. Giving it ten minutes must not give
-        /// <c>read</c> and <c>move_mail</c> ten minutes before a wedged Outlook is
-        /// reclaimed - which is exactly what happened when the sweep shared
-        /// <see cref="Operation"/> and its budget was pushed past that class's deadline.
-        /// </para>
+        /// The check of recent mail and <c>thread</c>'s walk. They may take ten minutes on a large mailbox, and <c>read</c>
+        /// and <c>move_mail</c> keep the short deadline that finds an Outlook that hangs.
         /// </summary>
         FreshnessSweep = 3,
     }
 
     /// <summary>
-    /// Which deadline class each <see cref="IOutlookSession"/> operation is dispatched
-    /// under - i.e. which hang detector stands over it.
-    /// <para>
-    /// <b>Why this is a table in Core rather than a branch in the transport.</b> The
-    /// classification used to be a private <c>ClassifyOperation</c> on
-    /// <c>RemoteSessionProxy</c>, a <c>DispatchProxy</c> that cannot be constructed without
-    /// a live supervisor and a child process. So the one decision that says "the sweep may
-    /// take ten minutes, <c>read</c> may not" was unreachable from any test: stretching a
-    /// quick tool's detector, or dropping the sweep back onto the ordinary class, changed
-    /// behaviour that nothing in CI could observe. Moving the decision here does not make it
-    /// cleverer, it makes it drivable - <c>T1 FreshnessSweepClassTests</c> now walks the
-    /// whole contract and asserts the class of every method on it.
-    /// </para>
-    /// <para>
-    /// <b>The rule.</b> A long class is for work a caller chose knowing it would be slow and
-    /// whose expiry is a documented partial answer. Everything else - every tool a user
-    /// waits on, every mutation - keeps the ordinary hang detector, because that is the only
-    /// thing that reclaims a wedged Outlook for them. Fail-closed: a name this table does
-    /// not know answers <see cref="ComHostOperationClass.Operation"/>, so a contract method
-    /// added without a decision gets the SHORT detector rather than silently inheriting a
-    /// long one.
-    /// </para>
+    /// Which class each <see cref="IOutlookSession"/> operation has. A long class is only for work that its caller knows to
+    /// be slow. A name that is not in the table gets <see cref="ComHostOperationClass.Operation"/>, the short one. T1
+    /// <c>FreshnessSweepClassTests</c> asserts the class of every method of the contract.
     /// </summary>
     public static class ComOperationClasses
     {
-        /// <summary>
-        /// The cheapest call on the contract, which is what makes it the liveness probe: a
-        /// slow one is itself the signal, so it must not wait an ordinary budget to say so.
-        /// </summary>
+        /// <summary>The cheapest call there is, so a slow answer to it says something by itself.</summary>
         private static readonly HashSet<string> HealthProbeNames = new HashSet<string>(StringComparer.Ordinal)
         {
             nameof(IOutlookSession.GetProfileName),
         };
 
         /// <summary>
-        /// The two live freshness checks, and the reason they are one class:
-        /// <list type="bullet">
-        /// <item><description><see cref="IOutlookSession.SweepFoldersNewerThan"/> - the
-        /// search path's sweep of the window the index has not caught up with.</description></item>
-        /// <item><description><see cref="IOutlookSession.TryGetConversationItems"/> -
-        /// <c>thread</c>'s live conversation walk, which <c>MailService.ThreadWalkBudgetMs</c>
-        /// already declared to be "the same budget the freshness sweep runs under ... because
-        /// it is the same kind of work: a bounded live COM check layered over an answer the
-        /// index already produced". It shares the budget, so it has to share the threshold
-        /// that budget is judged against - otherwise the walk's ordinary expiry starts
-        /// counting toward the circuit breaker while the sweep's does not.</description></item>
-        /// </list>
+        /// Both bring the same budget and are judged by the same deadline. In the ordinary class a walk that ran out of it
+        /// would count as an Outlook that hangs (<c>ComHostPolicy.TimeoutIndicatesUnresponsiveness</c>).
         /// </summary>
         private static readonly HashSet<string> FreshnessSweepNames = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -97,17 +49,15 @@ namespace OutlookAI.Core.Com
             nameof(IOutlookSession.TryGetConversationItems),
         };
 
-        /// <summary>The health-probe class's operations, for the T1 guard.</summary>
+        /// <summary>For T1.</summary>
         public static IReadOnlyCollection<string> HealthProbeOperations => HealthProbeNames;
 
-        /// <summary>The freshness class's operations, for the T1 guard.</summary>
+        /// <summary>For T1.</summary>
         public static IReadOnlyCollection<string> FreshnessSweepOperations => FreshnessSweepNames;
 
         /// <summary>
-        /// The deadline class <paramref name="operationName"/> is dispatched under.
-        /// Fail-closed to <see cref="ComHostOperationClass.Operation"/>, which is the SHORT
-        /// hang detector: forgetting to classify a new contract method costs it a longer
-        /// budget it might have wanted, never costs every other tool their hang detection.
+        /// The class of <paramref name="operationName"/>; <see cref="ComHostOperationClass.Operation"/> for a name that is
+        /// not in the table.
         /// </summary>
         public static ComHostOperationClass ClassOf(string? operationName)
         {

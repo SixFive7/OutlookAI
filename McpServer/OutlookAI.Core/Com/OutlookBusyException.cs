@@ -6,19 +6,13 @@ using System.Globalization;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Raised when a request gave up on its own wait because an earlier request still had Outlook. The COM
-    /// host serves one request at a time, so a request waits for its turn, and its deadline starts when it is
-    /// sent: until 2026-12-28 it started while the request still waited, and at its end the host was ended
-    /// under the request that was running.
-    /// <para>
-    /// A request that changes something raises this only before it was sent, and one that only reads changes
-    /// nothing, so nothing was changed by the request that raises it.
-    /// </para>
+    /// Raised when a request gave up its wait because an earlier request still had Outlook: the COM host serves one at a
+    /// time. One that changes something raises it only before it was sent, so nothing was changed.
     /// </summary>
     public sealed class OutlookBusyException : OutlookNotReadyException
     {
         /// <summary>
-        /// What the agent is told to do with it. A tool's call waits for its turn, as long as the longest call may take, so
+        /// What the agent is told to do with it. A tool's call waits for its turn as long as the longest call may take, so
         /// this reaches an agent only when even that was not enough.
         /// </summary>
         public const string AgentAdvice =
