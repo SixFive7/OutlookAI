@@ -281,16 +281,19 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Writes the default, or clears it when <paramref name="name"/> is null, and reads it back. What fails says how far it
-        /// came, in which <paramref name="filesWritten"/> says whether the signature's files were written before it.
+        /// Writes the default, or clears it when <paramref name="name"/> is null, and reads it back. Each change goes into
+        /// <paramref name="outcome"/> as it is made. What fails says how far it came, in which <paramref name="filesWritten"/>
+        /// says whether the signature's files were written before it.
         /// </summary>
-        internal IReadOnlyList<SignatureDefaultChange> Apply(SignatureDefaultTarget target, string? name, bool filesWritten)
+        internal void Apply(SignatureDefaultTarget target, string? name, bool filesWritten, ManageSignatureOutcome outcome)
         {
             List<SignatureDefaultChange> changes = new List<SignatureDefaultChange>();
+            string going = string.Empty;
             try
             {
                 foreach (bool reply in ScopesOf(target.Scope))
                 {
+                    going = MailOf(reply);
                     string valueName = reply ? ReplyForwardSignatureValueName : NewSignatureValueName;
                     string? previous = reply ? target.Row.ReplyForwardSignature : target.Row.NewSignature;
                     if (name == null)
@@ -304,6 +307,7 @@ namespace OutlookAI.Core.Services
 
                     changes.Add(new SignatureDefaultChange(
                         target.Row.ProfileName ?? string.Empty, target.Row.Address!, reply ? "reply" : "new", previous, name));
+                    outcome.DefaultsChanged = changes;
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException
@@ -314,11 +318,18 @@ namespace OutlookAI.Core.Services
                     filesWritten || changes.Count > 0 ? Com.MutationOutcome.Applied : Com.MutationOutcome.Unknown,
                     (filesWritten ? "The signature files were written, but " : string.Empty)
                     + (name == null ? "clearing" : "recording") + " the default of '" + target.Row.Address + "' in profile '"
-                    + target.Row.ProfileName + "' failed: " + ex.Message, ex);
+                    + target.Row.ProfileName + "' for " + going + " failed: " + ex.Message.TrimEnd('.', ' ') + "."
+                    + (changes.Count > 0
+                        ? " The default for " + MailOf(reply: false) + " was " + (name == null ? "cleared" : "recorded") + " before that."
+                        : string.Empty), ex);
             }
 
             Verify(target, name, filesWritten);
-            return changes;
+        }
+
+        private static string MailOf(bool reply)
+        {
+            return reply ? "replies and forwards" : "new messages";
         }
 
         /// <summary>

@@ -259,7 +259,7 @@ namespace OutlookAI.Core.Services
 
                 if (target != null)
                 {
-                    outcome.DefaultsChanged = defaults.Apply(target, action == "clear_default" ? null : name, plan != null);
+                    defaults.Apply(target, action == "clear_default" ? null : name, plan != null, outcome);
                     outcome.Profile = target.Row.ProfileName;
                     outcome.DefaultSetForAccount = action == "clear_default" ? null : target.Row.Address;
                     outcome.DefaultSetScope = action == "clear_default" ? null : target.Scope;
