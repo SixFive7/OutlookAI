@@ -39,8 +39,8 @@ public sealed class UnseenCharactersTests
     /// <summary>HTML can spell each character as a number.</summary>
     [Theory]
     [InlineData("<p>On Mon&#xE0041;&#917570;day.</p>", "<p>On Monday.</p>")]
-    [InlineData("<p>On Mon&#xFE01;&#xFE02;&#65027;day.</p>", "<p>On Mon\uFE01day.</p>")]
-    [InlineData("<p>\u2764&#xFE0F; &amp; &#8364;5</p>", "<p>\u2764\uFE0F &amp; &#8364;5</p>")]
+    [InlineData("<p>On Mon&#xFE01;&#xFE02;&#65027;day.</p>", "<p>On Mon&#xFE01;day.</p>")]
+    [InlineData("<p>\u2764&#xFE0F; &amp; &#8364;5</p>", "<p>\u2764&#xFE0F; &amp; &#8364;5</p>")]
     public void OneThatHtmlSpellsAsANumber_IsSeenToo(string written, string shown) =>
         Assert.Equal(shown, HtmlFragmentNormalizer.Normalize(written).Html);
 

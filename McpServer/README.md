@@ -392,11 +392,12 @@ no word of it may hide, and nothing may load:
 
 - **An inline style keeps the properties that are on a list**, those that only change how a text looks. The list is of
   what stays, not of what goes: Word reads styles of its own, such as `mso-field-code`, `mso-themecolor` and
-  `mso-list:Ignore`, and nobody can name them all. What hides text goes too, such as `display:none` or an indent of
-  -9999 pixels, and the text then shows.
-- **Text in the colour of its background, or smaller than 5 points, gets a colour or a size that can be read**
-  (`TextLook`). That is decided where the text stands, from all elements around it: white on a dark cell stays, and so
-  does a cell of 1 pixel with only a space in it. A cell gets the colour of its row as its own, because white text on
+  `mso-list:Ignore`, and nobody can name them all. What hides text goes too, such as `display:none`, margins and an
+  indent that together put it beside the window, or an exact line height, which cuts taller letters off, and the text
+  then shows.
+- **Text in the colour of its background, smaller than 5 points, or more than three letters in a font of signs such as
+  Wingdings, gets a colour, a size or a font that can be read** (`TextLook`). That is decided where the text stands, from
+  all elements around it: white on a dark cell stays, and so does a cell of 1 pixel with only a space in it. A cell gets the colour of its row as its own, because white text on
   it is gone where Word paints the cell and not the row.
 - **Text never goes without a word about it.** `htmlAdjustments` names each kind of change. A tag, a comment or a quote
   that is not closed goes alone, without the text behind it.
@@ -531,8 +532,8 @@ answers `resumed: true`.
 
 Everything that writes in a draft, the pane too, stays above two hidden bookmarks of Outlook's: `_MailAutoSig` over
 the signature and `_MailOriginal` over the quoted mail. **A draft in plain text has neither**, nor has a reply to a
-plain-text mail, and the new text took the place of the quoted mail there, 23 times of 23. So the missing ones are put
-into the open document before the first write:
+plain-text mail, and without them a new text takes the place of the quoted mail. So the missing ones are put into the
+open document before the first write:
 
 - in a reply or forward that Outlook has just made, everything there is the quoted mail
   (`UnmarkedQuote.MarkWhatIsThere`);

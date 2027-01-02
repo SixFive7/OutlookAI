@@ -32,6 +32,9 @@ namespace OutlookAI.Core.Text
             /// <summary>Lengths that leave the text where a person sees it.</summary>
             Distance,
 
+            /// <summary>The same, and one of them moves it to the left or the right, on top of what the elements around it do.</summary>
+            Left,
+
             /// <summary>Room between letters or words that does not press them onto each other.</summary>
             Spacing,
 
@@ -40,6 +43,7 @@ namespace OutlookAI.Core.Text
 
             FontSize,
             Font,
+            Family,
             Ink,
             Paper,
             Display,
@@ -65,26 +69,37 @@ namespace OutlookAI.Core.Text
                 ["visibility"] = Value.Visibility,
                 ["mso-hide"] = Value.Hide,
             };
-            foreach (string name in new[] { "text-indent", "vertical-align", "mso-margin-top-alt", "mso-margin-bottom-alt" })
+            foreach (string name in new[] { "vertical-align", "mso-margin-top-alt", "mso-margin-bottom-alt" })
             {
                 known[name] = Value.Distance;
             }
 
+            known["text-indent"] = Value.Left;
             foreach (string name in new[] { "margin", "padding" })
             {
-                known[name] = known[name + "-top"] = known[name + "-right"] = known[name + "-bottom"] = known[name + "-left"] = Value.Distance;
+                known[name] = known[name + "-left"] = Value.Left;
+                known[name + "-top"] = known[name + "-right"] = known[name + "-bottom"] = Value.Distance;
             }
 
+            foreach (string name in new[]
+            {
+                "font-family", "mso-ascii-font-family", "mso-hansi-font-family", "mso-fareast-font-family", "mso-bidi-font-family",
+            })
+            {
+                known[name] = Value.Family;
+            }
+
+            // Not among them: mso-line-height-rule. With "exactly" Word shows of taller letters only what fits in the line, in the
+            // elements inside too; without it the line grows with its letters.
             const string plain =
-                "font-family font-weight font-style font-variant font-stretch text-align text-align-last text-justify text-decoration "
+                "font-weight font-style font-variant font-stretch text-align text-align-last text-justify text-decoration "
                 + "text-decoration-line text-decoration-style text-decoration-color text-decoration-thickness text-underline text-underline-offset "
                 + "text-transform text-autospace white-space word-break word-wrap overflow-wrap hyphens direction width height min-width "
                 + "max-width min-height box-sizing float clear list-style list-style-type list-style-position table-layout caption-side empty-cells "
                 + "border-collapse border-spacing border-radius page-break-before page-break-after page-break-inside break-before break-after "
                 + "break-inside layout-grid-mode tab-stops -ms-text-size-adjust -webkit-text-size-adjust "
-                + "mso-line-height-rule mso-pagination mso-outline-level mso-cellspacing mso-table-lspace mso-table-rspace mso-padding-alt "
-                + "mso-ascii-font-family mso-hansi-font-family mso-fareast-font-family mso-bidi-font-family mso-bidi-font-weight "
-                + "mso-bidi-font-style mso-ansi-language mso-fareast-language mso-bidi-language mso-border-alt";
+                + "mso-pagination mso-outline-level mso-cellspacing mso-table-lspace mso-table-rspace mso-padding-alt "
+                + "mso-bidi-font-weight mso-bidi-font-style mso-ansi-language mso-fareast-language mso-bidi-language mso-border-alt";
             foreach (string name in plain.Split(' '))
             {
                 known[name] = Value.Plain;
@@ -119,7 +134,8 @@ namespace OutlookAI.Core.Text
                 string name = declaration.Substring(0, colon).Trim().ToLowerInvariant();
                 string value = Important.Replace(declaration.Substring(colon + 1), string.Empty).Trim().ToLowerInvariant();
                 string asRead = value;
-                string? why = WhyNot(name, ref value, around, ref look);
+                TextLook changed = look;
+                string? why = WhyNot(name, ref value, around, ref changed);
                 if (why != null)
                 {
                     note(why);
@@ -133,6 +149,7 @@ namespace OutlookAI.Core.Text
                     break;
                 }
 
+                look = changed;
                 kept.Append(kept.Length > 0 ? "; " : string.Empty).Append(declaration);
             }
 
@@ -190,16 +207,29 @@ namespace OutlookAI.Core.Text
                     return ReadSize(name, value, around, ref look);
                 case Value.Font:
                     return ReadFont(name, value, around, ref look);
+                case Value.Family:
+                    look = value == "inherit" ? look : look with { IsInSigns = NamesAFontOfSigns(value) };
+                    return null;
                 case Value.LineHeight:
                     return ReadLineHeight(name, value, look.Points);
                 case Value.Spacing:
                     return value is "normal" or "inherit" ? null : ReadLengths(name, value, look.Points, -1.5, 50);
                 case Value.Distance:
-                    return ReadLengths(name, value, look.Points, -100, 400);
+                    return ReadLengths(name, value, look.Points, FarthestLeft, FarthestRight);
+                case Value.Left:
+                    return ReadLengths(name, value, look.Points, FarthestLeft, FarthestRight) ?? ReadLeft(name, value, ref look);
                 default:
                     return null;
             }
         }
+
+        /// <summary>Where text can begin and still be seen, in points from where the mail begins.</summary>
+        private const double FarthestLeft = -100;
+
+        private const double FarthestRight = 400;
+
+        /// <summary>A percentage of a length is one of the window, about 600 points.</summary>
+        private const double Window = 600;
 
         private static readonly char[] Spaces = { ' ', '\t', '\r', '\n', '\f' };
 
@@ -273,10 +303,11 @@ namespace OutlookAI.Core.Text
         /// <summary><c>font: bold 11pt/1.4 Calibri</c>: the size counts here, and the height of the lines behind it.</summary>
         private static string? ReadFont(string name, string value, TextLook around, ref TextLook look)
         {
-            foreach (string word in Regex.Replace(value, @"\s*/\s*", "/").Split(Spaces, StringSplitOptions.RemoveEmptyEntries))
+            string[] words = Regex.Replace(value, @"\s*/\s*", "/").Split(Spaces, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < words.Length; i++)
             {
                 // A number alone is how bold it is.
-                string[] sizes = word.Split('/');
+                string[] sizes = words[i].Split('/');
                 if (sizes[0].All(char.IsAsciiDigit) && sizes[0] != "0")
                 {
                     continue;
@@ -285,13 +316,23 @@ namespace OutlookAI.Core.Text
                 if (SizeOf(sizes[0], around.Points) is double size)
                 {
                     string? why = sizes.Length > 1 ? ReadLineHeight(name, sizes[1], size) : null;
-                    look = why == null ? look.OfSize(size) : look;
+                    look = why == null ? look.OfSize(size) with { IsInSigns = NamesAFontOfSigns(string.Join(" ", words.Skip(i + 1))) } : look;
                     return why;
                 }
             }
 
             return value is "inherit" or "initial" ? null : Unreadable(name);
         }
+
+        private static readonly string[] FontsOfSigns =
+        {
+            "symbol", "wingdings", "wingdings 2", "wingdings 3", "webdings", "marlett", "mt extra", "zapfdingbats", "ms outlook",
+            "ms reference specialty", "bookshelf symbol 7",
+        };
+
+        /// <summary>Whether a list of fonts has one that draws a sign for each letter.</summary>
+        private static bool NamesAFontOfSigns(string families) =>
+            families.Split(',').Any(family => FontsOfSigns.Contains(family.Trim(' ', '\t', '\r', '\n', '\f', '"', '\''), StringComparer.Ordinal));
 
         /// <summary>A size of letters in points, or null when it is none. The words are HTML's own, in the sizes Word gives them.</summary>
         private static double? SizeOf(string value, double around)
@@ -332,8 +373,6 @@ namespace OutlookAI.Core.Text
         /// <summary>One length or more, each between two bounds in points; a word such as "auto" or "middle" moves nothing out of sight.</summary>
         private static string? ReadLengths(string name, string value, double size, double least, double most)
         {
-            // A percentage is one of the window, about 600 points.
-            const double window = 600;
             foreach (string part in value.Split(Spaces, StringSplitOptions.RemoveEmptyEntries))
             {
                 if (part.All(c => char.IsAsciiLetterLower(c) || c == '-'))
@@ -341,7 +380,7 @@ namespace OutlookAI.Core.Text
                     continue;
                 }
 
-                if (!TryPoints(part, size, window, out double points))
+                if (!TryPoints(part, size, Window, out double points))
                 {
                     return Unreadable(name);
                 }
@@ -352,6 +391,25 @@ namespace OutlookAI.Core.Text
                 }
             }
 
+            return null;
+        }
+
+        /// <summary>
+        /// How far a margin, a padding or an indent moves the text, on top of what the elements around it do: each of them may be fine and
+        /// all together put it where nobody looks.
+        /// </summary>
+        private static string? ReadLeft(string name, string value, ref TextLook look)
+        {
+            // Of a margin's four lengths the last is the left one's; of fewer the second, or the only one.
+            string[] sides = value.Split(Spaces, StringSplitOptions.RemoveEmptyEntries);
+            string own = sides.Length == 4 ? sides[3] : sides.Take(2).LastOrDefault() ?? string.Empty;
+            double left = TryPoints(own, look.Points, Window, out double points) ? look.Left + points : look.Left;
+            if (left < FarthestLeft || left > FarthestRight)
+            {
+                return Hides(name);
+            }
+
+            look = look with { Left = left };
             return null;
         }
 

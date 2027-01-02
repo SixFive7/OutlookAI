@@ -9,13 +9,13 @@ using System.Text.RegularExpressions;
 namespace OutlookAI.Core.Text
 {
     /// <summary>
-    /// How the text in an element looks, as far as it says whether a person can see it: its colour, the colour behind it and its size.
-    /// What an element does not say itself it has from the one around it.
+    /// How the text in an element looks, as far as it says whether a person can read it: its colour, the colour behind it, its size, its
+    /// place and its font. What an element does not say itself it has from the one around it.
     /// </summary>
     internal readonly struct TextLook
     {
         /// <summary>A mail as Word starts it: text in the colour that always shows, on white, 11 points.</summary>
-        internal static readonly TextLook OfAMail = new TextLook(null, Color.White, 11);
+        internal static readonly TextLook OfAMail = new TextLook { Paper = Color.White, Points = 11 };
 
         /// <summary>Text of 8 pixels is 6 points and can be read; below this nobody reads it, or even sees that it is text.</summary>
         private const double SmallestPoints = 5;
@@ -23,31 +23,30 @@ namespace OutlookAI.Core.Text
         /// <summary>How much lighter one of two colours has to be than the other. Light grey on white has 1.6, white on white 1.</summary>
         private const double LeastContrast = 1.25;
 
-        private TextLook(Color? ink, Color paper, double points)
-        {
-            Ink = ink;
-            Paper = paper;
-            Points = points;
-        }
-
         /// <summary>Null for the automatic colour, which Word makes light on a dark background.</summary>
-        private Color? Ink { get; }
+        private Color? Ink { get; init; }
 
-        private Color Paper { get; }
+        private Color Paper { get; init; }
 
-        internal double Points { get; }
+        internal double Points { get; init; }
 
-        internal TextLook WithAutomaticInk() => new TextLook(null, Paper, Points);
+        /// <summary>How far to the right its first line begins, in points: what the elements around each other give together.</summary>
+        internal double Left { get; init; }
+
+        /// <summary>Whether its font draws a sign for each letter, as Wingdings does.</summary>
+        internal bool IsInSigns { get; init; }
+
+        internal TextLook WithAutomaticInk() => this with { Ink = null };
 
         /// <param name="ink">One that is see-through counts as what it makes with the background.</param>
-        internal TextLook WithInk(Color ink) => new TextLook(Over(ink, Paper), Paper, Points);
+        internal TextLook WithInk(Color ink) => this with { Ink = Over(ink, Paper) };
 
         /// <param name="paper">One that is see-through counts as what it makes with the background there was.</param>
-        internal TextLook On(Color paper) => new TextLook(Ink, Over(paper, Paper), Points);
+        internal TextLook On(Color paper) => this with { Paper = Over(paper, Paper) };
 
-        internal TextLook OnThatOf(TextLook other) => new TextLook(Ink, other.Paper, Points);
+        internal TextLook OnThatOf(TextLook other) => this with { Paper = other.Paper };
 
-        internal TextLook OfSize(double points) => new TextLook(Ink, Paper, points);
+        internal TextLook OfSize(double points) => this with { Points = points };
 
         /// <summary>Whether its text has the colour of what is behind it, or nearly.</summary>
         internal bool IsInvisible => Ink is Color ink && Contrast(ink, Paper) < LeastContrast;

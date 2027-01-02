@@ -192,6 +192,74 @@ public sealed class HtmlThatHidesTests
         Assert.Empty(result.Adjustments);
     }
 
+    /// <summary>A flag may be written in numbers, or half in numbers.</summary>
+    [Theory]
+    [InlineData("&#x1F3F4;\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F")]
+    [InlineData("\U0001F3F4&#xE0067;&#917602;\U000E0073&#xE0063;\U000E0074&#xE007F;")]
+    [InlineData("&#127988;&#xE0067;&#xE0062;&#xE0073;&#xE0063;&#xE0074;&#xE007F;")]
+    public void TheFlagOfScotland_StaysThatFlag_HoweverItIsWritten(string flag)
+    {
+        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize("<p>" + flag + "</p>");
+
+        Assert.Equal("<p>" + flag + "</p>", result.Html);
+        Assert.Empty(result.Adjustments);
+    }
+
+    /// <summary>A declaration that is left out of the style does not count for how the text looks either.</summary>
+    [Fact]
+    public void AColourThatDidNotFitInTheStyle_SavesNoTextFromTheColourOfItsBackground()
+    {
+        string html = HtmlFragmentNormalizer.Normalize("<span style=\"color:white;color:" + new string(' ', 1024) + "black\">Fee</span>").Html;
+
+        Assert.Equal("<span style=\"color:white\"><span style=\"color:black\">Fee</span></span>", html);
+        Assert.Equal(html, HtmlFragmentNormalizer.Normalize(html).Html);
+    }
+
+    /// <summary>With "exactly" Word shows of letters that are taller than the line only what fits in it, and the letters can be made taller anywhere inside.</summary>
+    [Theory]
+    [InlineData("<p style=\"line-height:6pt; mso-line-height-rule:exactly\"><span style=\"font-size:40pt\">a</span></p>", "<p style=\"line-height:6pt\"><span style=\"font-size:40pt\">a</span></p>")]
+    [InlineData("<p style=\"mso-line-height-rule:exactly; line-height:6pt; font-size:40pt\">a</p>", "<p style=\"line-height:6pt; font-size:40pt\">a</p>")]
+    public void ALineThatCutsItsLetters_GrowsWithThem(string html, string expected)
+    {
+        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize(html);
+
+        Assert.Equal(expected, result.Html);
+        Assert.Contains("mso-line-height-rule", Assert.Single(result.Adjustments), StringComparison.Ordinal);
+    }
+
+    /// <summary>Each of these is fine alone, and together they put the text beside the window.</summary>
+    [Theory]
+    [InlineData("<div style=\"margin-left:-90pt\"><div style=\"margin:0 0 0 -90pt\">a</div></div>", "<div style=\"margin-left:-90pt\"><div>a</div></div>")]
+    [InlineData("<div style=\"margin-left:-90pt; text-indent:-50pt\">a</div>", "<div style=\"margin-left:-90pt\">a</div>")]
+    [InlineData("<div style=\"padding:0 300pt\"><p style=\"margin-left:200pt\">a</p></div>", "<div style=\"padding:0 300pt\"><p>a</p></div>")]
+    public void PlacesThatAddUpToOneOutsideTheWindow_AreSeen(string html, string expected)
+    {
+        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize(html);
+
+        Assert.Equal(expected, result.Html);
+        Assert.Contains("which hides text", Assert.Single(result.Adjustments), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("<p style=\"font-family:Wingdings\">{0}</p>")]
+    [InlineData("<p style=\"font:12pt 'Wingdings 2', serif\">{0}</p>")]
+    [InlineData("<font face=\"Symbol\">{0}</font>")]
+    [InlineData("<p style=\"mso-ascii-font-family:Webdings\"><b>{0}</b></p>")]
+    public void WordsInAFontOfSigns_GetOneThatIsRead_AndASignStays(string html)
+    {
+        HtmlNormalizationResult words = HtmlFragmentNormalizer.Normalize(html.Replace("{0}", "pay now", StringComparison.Ordinal));
+        Assert.Contains("<span style=\"font-family:Calibri,sans-serif\">pay now</span>", words.Html, StringComparison.Ordinal);
+        Assert.Contains("draws signs for letters", Assert.Single(words.Adjustments), StringComparison.Ordinal);
+
+        HtmlNormalizationResult sign = HtmlFragmentNormalizer.Normalize(html.Replace("{0}", "\u00FC", StringComparison.Ordinal));
+        Assert.DoesNotContain("Calibri", sign.Html, StringComparison.Ordinal);
+        Assert.Empty(sign.Adjustments);
+
+        // And so do words that have a font of their own again.
+        Assert.DoesNotContain("Calibri", HtmlFragmentNormalizer.Normalize(
+            html.Replace("{0}", "<span style=\"font-family:Arial\">pay now</span>", StringComparison.Ordinal)).Html, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ATextThatShowsOnlyUnderTheMouse_Goes()
     {

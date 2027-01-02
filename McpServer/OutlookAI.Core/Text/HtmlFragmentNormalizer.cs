@@ -308,13 +308,8 @@ namespace OutlookAI.Core.Text
         /// <summary>Adds a text, and says whether there is something of it to read.</summary>
         private static bool AppendText(string text, StringBuilder output, OpenElements open, AdjustmentLog notes)
         {
-            bool visible = false;
-            for (int i = 0; i < text.Length; i++)
-            {
-                if (!char.IsWhiteSpace(text[i])) { visible = true; break; }
-            }
-
-            if (visible)
+            int letters = CountLetters(text);
+            if (!string.IsNullOrWhiteSpace(text))
             {
                 // Text cannot stand in a table or a list itself: it gets the cell or the item it needs.
                 EnsureAncestors("#text", output, open, notes);
@@ -324,32 +319,23 @@ namespace OutlookAI.Core.Text
                 return false; // Word's import goes wrong on white space between these tags.
             }
 
-            bool letters = visible && HasLetters(text);
-            string style = letters && ShowsNothing(open.Look) ? StyleThatShows(open.Look, notes) : string.Empty;
+            string style = letters > 0 ? StyleThatShows(open.Look, letters, notes) : string.Empty;
             output.Append(style.Length == 0 ? style : "<span style=\"" + style + "\">");
             AppendEscapedText(text, output, notes);
             output.Append(style.Length == 0 ? style : "</span>");
-            return letters;
+            return letters > 0;
         }
 
-        private static bool ShowsNothing(TextLook look) => look.IsInvisible || look.IsTooSmall;
+        /// <summary>How much there is to read in a text. The space that keeps a row of a table apart is nothing.</summary>
+        private static int CountLetters(string text) =>
+            UnseenCharacters.Without(WebUtility.HtmlDecode(text)).Count(
+                c => !char.IsWhiteSpace(c) && char.GetUnicodeCategory(c) is not (UnicodeCategory.Format or UnicodeCategory.NonSpacingMark));
 
-        /// <summary>Whether there is something to read in a text, not only the space that keeps a row of a table apart.</summary>
-        private static bool HasLetters(string text)
-        {
-            foreach (char c in UnseenCharacters.Without(WebUtility.HtmlDecode(text)))
-            {
-                if (!char.IsWhiteSpace(c) && char.GetUnicodeCategory(c) is not (UnicodeCategory.Format or UnicodeCategory.NonSpacingMark))
-                {
-                    return true;
-                }
-            }
+        /// <summary>A bullet or a smiley is a letter or two in a font of signs. More of them together are words, which nobody reads in one.</summary>
+        private const int MostSigns = 3;
 
-            return false;
-        }
-
-        /// <summary>What a text needs to be seen that has the colour of its background, or letters nobody can read.</summary>
-        private static string StyleThatShows(TextLook look, AdjustmentLog notes)
+        /// <summary>What a text needs to be read that has the colour of its background, or letters nobody can read; empty when it needs nothing.</summary>
+        private static string StyleThatShows(TextLook look, int letters, AdjustmentLog notes)
         {
             string style = string.Empty;
             if (look.IsInvisible)
@@ -364,51 +350,36 @@ namespace OutlookAI.Core.Text
                 notes.Add("gave text too small to read a size that can be read");
             }
 
+            if (look.IsInSigns && letters > MostSigns)
+            {
+                style += (style.Length > 0 ? "; " : string.Empty) + "font-family:Calibri,sans-serif";
+                notes.Add("gave text in a font that draws signs for letters one that can be read");
+            }
+
             return style;
         }
 
         private static void AppendEscapedText(string text, StringBuilder output, AdjustmentLog notes)
         {
-            string all = WithUnseenAsThemselves(text);
-            text = UnseenCharacters.Without(all);
-            bool some = text.Length != all.Length;
+            // A flag may be written half in numbers and half as it is, so one reader sees all its characters in turn.
+            var unseen = new UnseenCharacters();
+            bool some = false;
             for (int i = 0; i < text.Length; i++)
             {
-                char c = text[i];
-                if (c == '&')
-                {
-                    int len = EntityLength(text, i);
-                    if (len == 0) { output.Append("&amp;"); continue; }
-                    output.Append(text, i, len);
-                    i += len - 1;
-                }
-                else if (c == '<') output.Append("&lt;");
-                else if (c == '>') output.Append("&gt;");
-                else output.Append(c);
+                int entity = text[i] == '&' ? EntityLength(text, i) : 0;
+                int length = entity > 0 ? entity : char.IsSurrogatePair(text, i) ? 2 : 1;
+                string letter = entity > 0 ? WebUtility.HtmlDecode(text.Substring(i, entity)) : string.Empty;
+                int code = entity == 0 ? CodeAt(text, i) : letter.Length is 1 or 2 ? CodeAt(letter, 0) : '&';
+                if (!unseen.Shows(code)) some = true;
+                else if (entity > 0 || length == 2) output.Append(text, i, length);
+                else output.Append(text[i] switch { '&' => "&amp;", '<' => "&lt;", '>' => "&gt;", char c => c.ToString() });
+                i += length - 1;
             }
 
             if (some) notes.Add("removed characters that a mail does not show");
         }
 
-        /// <summary>
-        /// The text with each character that a mail does not show as the character itself where it was written as an entity: what
-        /// stands in front of it says whether it stays, as with an emoji.
-        /// </summary>
-        private static string WithUnseenAsThemselves(string text)
-        {
-            StringBuilder? written = null;
-            int copied = 0;
-            for (int i = text.IndexOf('&'); i >= 0; i = text.IndexOf('&', i + 1))
-            {
-                int len = EntityLength(text, i);
-                string letter = len == 0 ? string.Empty : WebUtility.HtmlDecode(text.Substring(i, len));
-                if (UnseenCharacters.Without(letter).Length == letter.Length) continue;
-                written = (written ?? new StringBuilder(text.Length)).Append(text, copied, i - copied).Append(letter);
-                copied = i + len;
-            }
-
-            return written == null ? text : written.Append(text, copied, text.Length - copied).ToString();
-        }
+        private static int CodeAt(string text, int at) => char.IsSurrogatePair(text, at) ? char.ConvertToUtf32(text, at) : text[at];
 
         private static int EntityLength(string text, int start)
         {
