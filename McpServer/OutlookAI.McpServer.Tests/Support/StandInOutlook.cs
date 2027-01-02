@@ -196,8 +196,19 @@ public sealed class StandInMailbox
 
     public object GetRootFolder() => _root;
 
-    public object GetDefaultFolder(int number) =>
-        _byNumber.TryGetValue(number, out StandInMailFolder? folder) ? folder : throw new COMException("not found", unchecked((int)0x8004010F));
+    /// <summary>How many times it does not say which folder its Outbox is, before it does.</summary>
+    internal int OutboxDoesNotRead { get; set; }
+
+    public object GetDefaultFolder(int number)
+    {
+        if (number == SpecialFolders.OlFolderOutbox && OutboxDoesNotRead > 0)
+        {
+            OutboxDoesNotRead--;
+            throw FakeOutlookItem.Refusal();
+        }
+
+        return _byNumber.TryGetValue(number, out StandInMailFolder? folder) ? folder : throw new COMException("not found", unchecked((int)0x8004010F));
+    }
 
     internal StandInMailFolder Add(string name)
     {
@@ -257,6 +268,8 @@ public sealed class StandInMailItem
 
     private StandInMailFolder _folder;
     private object? _account;
+    private bool _sent;
+    private string _onBehalfOf = string.Empty;
 
     internal StandInMailItem(StandInMailFolder folder, string entryId) => (_folder, EntryID) = (folder, entryId);
 
@@ -266,7 +279,14 @@ public sealed class StandInMailItem
 
     public object Parent => _folder;
 
-    public bool Sent { get; set; }
+    public bool Sent
+    {
+        get => SentDoesNotRead-- > 0 ? throw FakeOutlookItem.Refusal() : _sent;
+        set => _sent = value;
+    }
+
+    /// <summary>How many times it does not say whether it was sent, before it does.</summary>
+    internal int SentDoesNotRead { get; set; }
 
     public bool Submitted { get; set; }
 
@@ -284,7 +304,14 @@ public sealed class StandInMailItem
 
     public FakeOutlookList ReplyRecipients { get; set; } = FakeOutlookList.Of();
 
-    public string SentOnBehalfOfName { get; set; } = string.Empty;
+    public string SentOnBehalfOfName
+    {
+        get => NameInFromDoesNotRead ? throw FakeOutlookItem.Refusal() : _onBehalfOf;
+        set => _onBehalfOf = value;
+    }
+
+    /// <summary>Whether it does not give the name in its From.</summary>
+    internal bool NameInFromDoesNotRead { get; set; }
 
     public DateTime DeferredDeliveryTime { get; set; } = NoTime;
 
@@ -301,9 +328,12 @@ public sealed class StandInMailItem
 
     public object? SendUsingAccount
     {
-        get => _account;
+        get => AccountDoesNotRead-- > 0 ? throw FakeOutlookItem.Refusal() : _account;
         set => _account = KeepsItsAccount ? _account : value;
     }
+
+    /// <summary>How many times it does not give its account, before it does.</summary>
+    internal int AccountDoesNotRead { get; set; }
 
     /// <summary>What was done with it, in order.</summary>
     internal List<string> Done { get; private init; } = new();
@@ -317,7 +347,7 @@ public sealed class StandInMailItem
     public void Send()
     {
         Done.Add(nameof(Send));
-        SentAs = ((_account as StandInAccount)?.SmtpAddress, SentOnBehalfOfName);
+        SentAs = ((_account as StandInAccount)?.SmtpAddress, _onBehalfOf);
         OnSend?.Invoke();
         Submitted = true;
     }
@@ -345,6 +375,14 @@ public sealed class StandInMailItem
     {
         Done.Add(nameof(Move));
         return To(target);
+    }
+
+    /// <summary>Into another folder with the id it had, as a mail keeps it in a data file.</summary>
+    internal void PutInto(StandInMailFolder folder)
+    {
+        _folder.Held.Remove(this);
+        folder.Held.Add(this);
+        _folder = folder;
     }
 
     /// <summary>Another object of the same mail.</summary>

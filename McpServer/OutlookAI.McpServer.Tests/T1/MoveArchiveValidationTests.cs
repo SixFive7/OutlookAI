@@ -136,6 +136,10 @@ public sealed class MoveArchiveValidationTests
         Assert.Contains("fromFolder", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
         Assert.Contains("not the old one", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
         Assert.Contains("move_mail", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
+
+        // move_mail takes nothing to Deleted Items, so what came from there cannot go back with it.
+        Assert.Contains("came from Deleted Items", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
+        Assert.Contains("the user moves it back in Outlook", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------ store-relative paths

@@ -63,6 +63,22 @@ public sealed class ComDraftDeliveryTests
         Assert.Null(Read(() => ["me@example.com", "Me"]).OnBehalfOf);
     }
 
+    /// <summary>
+    /// Two mailboxes can have one name, and the sender's own can be that name too. The address tells them apart, so it stands beside
+    /// the name.
+    /// </summary>
+    [Theory]
+    [InlineData("Support", "Support <desk@example.com>")]
+    [InlineData("Me", "Me <desk@example.com>")]
+    [InlineData("desk@example.com", "desk@example.com")]
+    public void ANameInFromWithAnotherAddress_IsSomebodyElse_AndIsNamedWithIt(string inFrom, string read)
+    {
+        _draft.SentOnBehalfOfName = inFrom;
+        _draft.PropertyAccessor.All[FromAddress] = "desk@example.com";
+
+        Assert.Equal(read, Read(() => ["me@example.com", "Me"]).OnBehalfOf);
+    }
+
     [Fact]
     public void WhatOutlookDoesNotGive_IsNamed_AndTheRestIsRead()
     {

@@ -81,6 +81,24 @@ public sealed class MoveBatchFailureTests
         }
     }
 
+    /// <summary>It is not asked for again: under its old id it opens no more, or opens as it was before the move.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMovedMailWithoutItsNewId_IsSaidToHaveMoved_AndHowToFindIt(bool archive)
+    {
+        using MailService service = new MailService(Gateway(_ => true, secondWithoutItsId: true));
+
+        IReadOnlyList<MoveItemView> items = Move(service, archive);
+
+        Assert.Equal(new[] { true, false, true }, items.Select(i => i.Ok));
+        Assert.Equal((MutationOutcome.Applied, null), (items[1].Outcome, items[1].NewEntryId));
+        Assert.Contains("WAS moved", items[1].Error!, StringComparison.Ordinal);
+        Assert.Contains("search for it", items[1].Error!, StringComparison.Ordinal);
+        Assert.Contains("toFolder=\"Projects\"", Assert.Single(AuditLines.Of(Mails[1]), l => l.Contains("fromFolder=\"Inbox\"", StringComparison.Ordinal)
+            && l.Contains(archive ? " op=archive_mail " : " op=move_mail ", StringComparison.Ordinal) && !l.Contains("newEntryId=", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
+
     [Theory]
     [Trait("TimeZone", "Machine")]
     [InlineData(false)]
@@ -294,7 +312,8 @@ public sealed class MoveBatchFailureTests
     private static MailService Service(Func<int, bool> onMove) => new MailService(Gateway(onMove));
 
     private static DirectGateway Gateway(
-        Func<int, bool> onMove, int readsTakeMs = 0, (string In, Exception With)? fails = null, string? refusedSecond = null)
+        Func<int, bool> onMove, int readsTakeMs = 0, (string In, Exception With)? fails = null, string? refusedSecond = null,
+        bool secondWithoutItsId = false)
     {
         int moves = 0;
         return new DirectGateway(ForwardingSession.Create(Answer, defaultsForTheRest: true));
@@ -329,7 +348,8 @@ public sealed class MoveBatchFailureTests
                     }
 
                     string id = (string)args![0]!;
-                    return new ComMoveItemResult(id, id + "11", "Work", "Inbox", "Projects", Array.Empty<string>());
+                    return new ComMoveItemResult(
+                        id, moves == 2 && secondWithoutItsId ? null! : id + "11", "Work", "Inbox", "Projects", Array.Empty<string>());
                 default:
                     return null;
             }

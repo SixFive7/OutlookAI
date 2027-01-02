@@ -91,6 +91,31 @@ public sealed class FailedMoveTests
         Assert.Contains("WHETHER THE MOVE TOOK EFFECT IS UNKNOWN", MailService.DescribeMoveFailure(error, "Projects"), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Outlook moved the mail and gave it back, so what became of it is known, whatever the old id still opens: a cached Exchange
+    /// mailbox goes on showing the mail in its old folder for a moment.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(int.MaxValue)]
+    public void AMovedMailThatDoesNotGiveItsNewId_WasMovedAllTheSame(int timesUnread)
+    {
+        StandInItem? there = null;
+        _mail.MovedAs = target =>
+        {
+            there = target.Put("A subject", "IPM.Note");
+            there.IdDoesNotRead = timesUnread;
+            return there;
+        };
+
+        ComMoveItemResult? moved = Move(out string? error);
+
+        Assert.Null(error);
+        Assert.Equal(("Inbox", "Projects"), (moved?.FromFolderPath, moved?.ToFolderPath));
+        there!.IdDoesNotRead = 0;
+        Assert.Equal(timesUnread == 1 ? there.EntryID : null, moved!.NewEntryId);
+    }
+
     [Fact]
     public void AMoveWithoutAnError_IsNotLookedAfter()
     {

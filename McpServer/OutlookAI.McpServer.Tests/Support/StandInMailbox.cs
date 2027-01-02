@@ -212,15 +212,23 @@ public sealed class StandInFolder
 public sealed class StandInItem
 {
     private StandInFolder? _folder;
+    private string _entryId;
 
     internal StandInItem(StandInFolder folder, string entryId)
     {
         _folder = folder;
-        EntryID = entryId;
+        _entryId = entryId;
     }
 
     /// <summary>Another one after every move, and after a delete to Deleted Items, as in an Exchange mailbox.</summary>
-    public string EntryID { get; private set; }
+    public string EntryID
+    {
+        get => IdDoesNotRead-- > 0 ? throw StandInStore.Failed() : _entryId;
+        private set => _entryId = value;
+    }
+
+    /// <summary>How many times it does not give its id, before it does.</summary>
+    internal int IdDoesNotRead { get; set; }
 
     public string? Subject { get; set; }
 

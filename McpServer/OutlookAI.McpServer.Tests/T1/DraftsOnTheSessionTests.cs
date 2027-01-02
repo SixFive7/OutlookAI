@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -185,6 +186,40 @@ public sealed class DraftsOnTheSessionTests : IDisposable
         Assert.Equal(refusal, error);
         Assert.Equal(refusal == null, moved != null);
         Assert.Equal(refusal == null ? [mail] : [], target.Held);
+    }
+
+    /// <summary>What is not known of it can be the reason why it has to stay: the next call may know it.</summary>
+    [Theory]
+    [InlineData("a window gives no answer", ComErrorTokens.WindowsNotRead + ":COMException 0x80004005", "Nothing was moved")]
+    [InlineData("the Outbox does not read", SpecialFolderGuards.TargetGuardUnreadable, "Nothing was moved")]
+    public void AMailThatMayHaveToStay_IsNotMovedUntilThatIsKnown(string what, string refusal, string said)
+    {
+        StandInMailFolder target = _mailbox.Add("Projects");
+        StandInMailItem mail = (what == "the Outbox does not read" ? _mailbox.Outbox : _mailbox.Drafts).Put();
+        if (what == "the Outbox does not read")
+        {
+            mail.Submitted = true;
+            _mailbox.OutboxDoesNotRead = 1;
+        }
+        else
+        {
+            _outlook.Inspectors.All.Add(new StandInWindow(StandInOutlook.OnTheScreen) { GivesNoAnswer = true });
+        }
+
+        Assert.Null(_session.TryMoveItemToFolder(mail.EntryID, _mailbox.StoreID, target.EntryID, out string? error));
+
+        Assert.Equal(refusal, error);
+        Assert.Empty(mail.Done);
+        Assert.Equal(MutationOutcome.Unchanged, MailService.MoveFailureOutcome(error));
+        Assert.Contains(said, MailService.DescribeMoveFailure(error, "Projects"), StringComparison.Ordinal);
+
+        // A mail that came in, or a draft that was not handed on, is none that the Outbox sends.
+        if (what == "the Outbox does not read")
+        {
+            StandInMailItem draft = _mailbox.Drafts.Put();
+            _mailbox.OutboxDoesNotRead = 0;
+            Assert.NotNull(_session.TryMoveItemToFolder(draft.EntryID, _mailbox.StoreID, target.EntryID, out _));
+        }
     }
 
     // ------------------------------------------------------------------ showing

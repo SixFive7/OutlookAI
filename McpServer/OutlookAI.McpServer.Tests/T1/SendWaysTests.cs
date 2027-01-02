@@ -201,6 +201,42 @@ public sealed class SendWaysTests
         Assert.Equal(0, draft.SendCalls);
     }
 
+    /// <summary>The user says yes to the start and the rest together, so both are of the mail the code is for.</summary>
+    [Fact]
+    public void TheRestOfALongMail_IsOfTheMailThePreviewShows_AndNotOfAnEarlierRead()
+    {
+        Draft draft = new Draft { Body = new string('x', 4_500) + " We pay 120." };
+        using MailService service = draft.Service();
+        _ = service.Read(draft.EntryId, maxBodyChars: 100);
+
+        // Another program changed the end, and this server does not hear of it.
+        draft.Body = new string('x', 4_500) + " We pay 210.";
+        SendOutcome preview = service.Send(draft.EntryId);
+        ReadOutcome rest = service.Read(draft.EntryId, bodyOffset: preview.Body!.Length);
+
+        Assert.Equal(draft.Body, preview.Body + rest.Body);
+    }
+
+    /// <summary>read stops at the same number, so the rest of them stand nowhere but in the draft itself.</summary>
+    [Theory]
+    [InlineData("recipients")]
+    [InlineData("files")]
+    public void MoreThanAPreviewShows_IsForTheUserToLookAtInTheDraft(string what)
+    {
+        Draft draft = new Draft
+        {
+            Recipients = Enumerable.Range(1, what == "recipients" ? 101 : 1).Select(i => new ComRecipientInfo("bcc", "R" + i, "r" + i + "@example.com")).ToList(),
+            Attachments = Enumerable.Range(1, what == "files" ? 101 : 0).Select(i => new ComAttachmentInfo(i, "f" + i + ".pdf", 1)).ToList(),
+        };
+        using MailService service = draft.Service();
+
+        Assert.Contains("open_in_outlook", service.Send(draft.EntryId).Warning, StringComparison.Ordinal);
+
+        draft.Recipients = draft.Recipients.Take(100).ToList();
+        draft.Attachments = draft.Attachments!.Take(100).ToList();
+        Assert.DoesNotContain("open_in_outlook", service.Send(draft.EntryId).Warning, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TheCode_Sends_AfterTheUserSaidYes_AndTheAuditLogSaysHowItWasApproved()
     {
@@ -255,7 +291,7 @@ public sealed class SendWaysTests
 
         Assert.Equal("draft_changed", refusal.Reason);
         Assert.Contains("Nothing was sent", refusal.Message, StringComparison.Ordinal);
-        Assert.Contains("Call send with only the id", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("Call send again without confirm_token, and with sent_on_behalf_of", refusal.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("user_direction", refusal.Message, StringComparison.Ordinal);
         Assert.Equal(0, draft.SendCalls);
 
@@ -285,7 +321,12 @@ public sealed class SendWaysTests
 
         // A correction after the preview is the same as any other change: a new preview.
         draft.TypedInItsWindow = "Dear supplier,\r\nplease confirm the order by Monday.";
-        Assert.Equal("draft_changed", Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, preview.ConfirmToken)).Reason);
+        SendRefusedException refusal = Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, preview.ConfirmToken));
+        Assert.Equal("draft_changed", refusal.Reason);
+
+        // Nothing was sent, and yet something changed: what stood unsaved in the window is saved.
+        Assert.StartsWith(MailService.WindowHeldChanges, refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("Nothing was sent", refusal.Message, StringComparison.Ordinal);
         Assert.Equal(0, draft.SendCalls);
 
         preview = service.Send(draft.EntryId);
@@ -309,6 +350,18 @@ public sealed class SendWaysTests
         Assert.EndsWith("by Friday.", draft.Body, StringComparison.Ordinal);
         Assert.Equal(new[] { draft.Hash() }, draft.SentWithHash);
         Assert.StartsWith(MailService.WindowHeldChanges, sent.Warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhatWasSavedInTheWindow_IsSaidToo_WhenTheSendIsHeldBack()
+    {
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items", TypedInItsWindow = "Dear supplier,\r\nplease confirm the order by Friday." };
+        using MailService service = draft.Service();
+
+        HeldBackException held = Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+
+        Assert.Contains(MailService.WindowHeldChanges, held.Message, StringComparison.Ordinal);
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords, heldBackCode: HeldBackAnswer.CodeIn(held.Message)).Status);
     }
 
     /// <summary>
@@ -359,6 +412,76 @@ public sealed class SendWaysTests
         }
 
         Assert.Equal(0, draft.SendCalls);
+    }
+
+    // ---------------------------------------------------------------- a code stands for what its preview said
+
+    /// <summary>
+    /// A draft keeps its id in the Deleted Items of a data file, so the code of a preview from before would still fit it. That
+    /// preview said nothing of it.
+    /// </summary>
+    [Fact]
+    public void ADraftThrownAwayAfterItsPreview_NeedsAPreviewThatSaysSo()
+    {
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+        string code = service.Send(draft.EntryId).ConfirmToken!;
+        draft.ThrownAwayIn = "Deleted Items";
+
+        Assert.Equal("draft_changed", Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, code)).Reason);
+        Assert.Equal(0, draft.SendCalls);
+
+        SendOutcome again = service.Send(draft.EntryId);
+        Assert.Contains("lies in Deleted Items", again.Warning, StringComparison.Ordinal);
+        Assert.Equal("sent", service.Send(draft.EntryId, again.ConfirmToken).Status);
+    }
+
+    [Fact]
+    public void AWindowThatStoppedAnsweringAfterThePreview_NeedsAPreviewThatSaysSo()
+    {
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+        string code = service.Send(draft.EntryId).ConfirmToken!;
+        draft.OfItsWindow = ComErrorTokens.With(ComErrorTokens.WindowsNotRead, "COMException 0x80004005");
+
+        SendRefusedException refusal = Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, code));
+
+        Assert.Equal("windows_not_read", refusal.Reason);
+        Assert.Contains("did not say which mail it shows (COMException 0x80004005)", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("Nothing was sent", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("the same call again", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("without confirm_token", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(0, draft.SendCalls);
+
+        // It answers again, so nothing stands between the yes and the mail any more.
+        draft.OfItsWindow = null;
+        Assert.Equal("sent", service.Send(draft.EntryId, code).Status);
+    }
+
+    /// <summary>
+    /// Who said yes in spite of a warning said yes to the mail without it too. The user takes the draft out of Deleted Items or
+    /// closes the window, as the preview suggests, and is not asked a second time for it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWarningThatIsOverAfterTheYes_AsksForNothingNew(bool byWords)
+    {
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items", OfItsWindow = ComErrorTokens.With(ComErrorTokens.WindowsNotRead, "COMException 0x80004005") };
+        using MailService service = draft.Service();
+        string code = byWords ? HeldBack(service, draft) : service.Send(draft.EntryId).ConfirmToken!;
+
+        // One of the two is over.
+        draft.OfItsWindow = null;
+        draft.SendThrows = () => NotReadyFailures.Create(nameof(OutlookBusyException));
+        Assert.Throws<OutlookBusyException>(() => Send());
+
+        // And the other.
+        draft.ThrownAwayIn = null;
+        draft.SendThrows = null;
+        Assert.Equal("sent", Send().Status);
+
+        SendOutcome Send() => byWords ? service.Send(draft.EntryId, userDirection: UserWords, heldBackCode: code) : service.Send(draft.EntryId, code);
     }
 
     [Fact]
@@ -675,6 +798,75 @@ public sealed class SendWaysTests
         Assert.Equal("already_sent", second.Send(byCode.EntryId, code).Status);
         Assert.Equal("already_sent", second.Send(byCode.EntryId).Status);
         Assert.Equal(1, byCode.SendCalls);
+    }
+
+    /// <summary>Two AI apps, each with a server of its own, can have the same draft and the same yes.</summary>
+    [Fact]
+    public void TwoCallsAtOnce_SendTheMailOnce()
+    {
+        Draft draft = new Draft();
+        using MailService first = draft.Service();
+        using MailService second = draft.Service();
+        string code = first.Send(draft.EntryId).ConfirmToken!;
+        Exception? beside = null;
+        draft.WhileSending = () =>
+        {
+            draft.WhileSending = null;
+            beside = Threads.Another(() => Record.Exception(() => second.Send(draft.EntryId, code)));
+        };
+
+        Assert.Equal("sent", first.Send(draft.EntryId, code).Status);
+
+        SendRefusedException refusal = Assert.IsType<SendRefusedException>(beside);
+        Assert.Equal("being_sent", refusal.Reason);
+        Assert.Contains("sent nothing", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("the SAME id", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(1, draft.SendCalls);
+        Assert.Equal(("already_sent", 1), (second.Send(draft.EntryId, code).Status, draft.SendCalls));
+    }
+
+    /// <summary>The draft goes on reading as unsent for a moment, so the record is looked at once more when the other call is over.</summary>
+    [Fact]
+    public void ACallThatLookedBeforeAnotherOneSent_SendsNothing()
+    {
+        Draft draft = new Draft();
+        using MailService first = draft.Service();
+        using MailService second = draft.Service();
+        draft.WhileRead = () =>
+        {
+            draft.WhileRead = null;
+            Assert.Equal("sent", Threads.Another(() => first.Send(draft.EntryId, userDirection: UserWords)).Status);
+        };
+
+        SendOutcome late = second.Send(draft.EntryId, userDirection: UserWords);
+
+        Assert.Equal(("already_sent", 1), (late.Status, draft.SendCalls));
+    }
+
+    /// <summary>This server knows what it sent itself, also where the line of it is not in the log.</summary>
+    [Fact]
+    public void ARepeat_AfterASendWhoseLineCouldNotBeWritten_SendsNothing()
+    {
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+        FileStream? held = null;
+        draft.WhileSending = () => held = AuditIsolation.HoldTheLog();
+        try
+        {
+            Assert.Equal(
+                MutationOutcome.Applied,
+                Assert.Throws<OperationOutcomeException>(() => service.Send(draft.EntryId, userDirection: UserWords)).Outcome);
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+
+        SendOutcome repeat = service.Send(draft.EntryId, userDirection: UserWords);
+
+        Assert.Equal(("already_sent", 1, 1), (repeat.Status, draft.SendCalls, draft.Reads));
+        Assert.NotNull(repeat.SentAtUtc);
+        Assert.Equal("supplier@example.com", Assert.Single(repeat.Recipients!).Address);
     }
 
     /// <summary>The log knows the mailbox and the account, and the answer names no recipients it does not have.</summary>
@@ -1191,6 +1383,12 @@ public sealed class SendWaysTests
 
         internal Func<Exception>? SendThrows { get; set; }
 
+        /// <summary>Runs while Outlook is asked for the draft.</summary>
+        internal Action? WhileRead { get; set; }
+
+        /// <summary>Runs while Outlook sends it.</summary>
+        internal Action? WhileSending { get; set; }
+
         internal string? SendRefusal { get; set; }
 
         internal int SendCalls { get; private set; }
@@ -1210,8 +1408,15 @@ public sealed class SendWaysTests
         {
             switch (method.Name)
             {
+                case nameof(IOutlookSession.TryReadItem):
+                    ProxyArgs.SetOut(method, args, "error", null);
+                    return new ComItemDetail(
+                        EntryId, "Work", @"\\Work\Drafts", 43, Subject, null, null, null, null, Recipients, (bool)args![3]! ? Body : string.Empty, Body.Length,
+                        "plain", Attachments ?? [], null, null, null, null, null);
+
                 case nameof(IOutlookSession.TryGetSendableDraftState):
                     Reads++;
+                    WhileRead?.Invoke();
                     if (Gone)
                     {
                         ProxyArgs.SetOut(method, args, "error", ComErrorTokens.ItemNotFound);
@@ -1241,6 +1446,7 @@ public sealed class SendWaysTests
 
                 case nameof(IOutlookSession.TrySendDraft):
                     SendCalls++;
+                    WhileSending?.Invoke();
                     if (SendThrows != null)
                     {
                         throw SendThrows();

@@ -142,6 +142,31 @@ public sealed class ArchivingFolderTests
         Assert.Equal((null, archive.EntryId, false), (answer.Error, answer.EntryId, answer.Created));
     }
 
+    /// <summary>
+    /// Without the second list nobody can tell an Archive folder that was made now from one that stands in another folder. The
+    /// person would be told to delete a folder that was theirs.
+    /// </summary>
+    [Theory]
+    [InlineData("in another folder")]
+    [InlineData("in Deleted Items")]
+    [InlineData("nowhere")]
+    public void WhenTheTopFoldersListOnlyBefore_NoFolderIsCalledMade(string was)
+    {
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
+        if (was != "nowhere")
+        {
+            pst.AddSpecial(
+                ArchiveFolderResolution.OlFolderArchive, "Archive",
+                under: was == "in Deleted Items" ? pst.Special(SpecialFolders.OlFolderDeletedItems) : pst.AddPlain("Old mail"));
+        }
+
+        pst.LaterRootListingsFail = true;
+
+        ArchiveFolderAnswer answer = ArchiveFolderResolution.ResolveForMove(pst, FakeStore.StoreId);
+
+        Assert.Equal((ArchiveFolderResolution.ArchiveFolderCreationUnverified, false), (answer.Error, answer.Created));
+    }
+
     // ------------------------------------------------------------------ the contract and the tool
 
     [Fact]

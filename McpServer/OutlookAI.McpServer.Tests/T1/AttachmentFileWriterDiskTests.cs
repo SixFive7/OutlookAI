@@ -423,7 +423,11 @@ public sealed class FakeOutlookAttachment
     {
         FileName = fileName;
         Content = content;
+        PropertyAccessor.All["http://schemas.microsoft.com/mapi/proptag/0x37010102"] = content;
     }
+
+    /// <summary>Its MAPI properties: what it holds (PR_ATTACH_DATA_BIN), which a mail attached to a mail does not have.</summary>
+    public StandInProperties PropertyAccessor { get; } = new();
 
     /// <summary>The name the sender gave the attachment.</summary>
     public string? FileName { get; }

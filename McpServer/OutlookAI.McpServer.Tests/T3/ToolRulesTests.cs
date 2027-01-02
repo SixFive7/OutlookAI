@@ -33,8 +33,12 @@ public sealed class ToolRulesTests
     [InlineData("move_mail", "SAME-STORE ONLY")]
     [InlineData("move_mail", "this server cannot delete mail")]
     [InlineData("move_mail", "to undo, move newEntryId to fromFolderId")]
+    [InlineData("move_mail", "REVERSIBLE, except out of Deleted Items, where only the user can put it back")]
     [InlineData("archive_mail", "never guessed by name")]
+    [InlineData("archive_mail", "REVERSIBLE like move_mail, except out of Deleted Items")]
     [InlineData("archive_mail", "to undo, move newEntryId to fromFolderId with move_mail")]
+    // A preview without the name the mail is to go out with shows another mail than the one that is sent.
+    [InlineData("send", "Call send without confirm_token")]
     // What a change of a draft takes the place of: an AI that expects it to add drops recipients without knowing it.
     [InlineData("update_draft", "YOUR TEXT IS REPLACED, NOT APPENDED")]
     [InlineData("update_draft", "RECIPIENTS ARE REPLACED")]
@@ -51,6 +55,15 @@ public sealed class ToolRulesTests
     public void TheDescription_SaysTheRule(string tool, string rule)
     {
         Assert.Contains(rule, _server.Tool(tool).GetProperty("description").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheNameToSendFor_GoesWithThePreviewToo()
+    {
+        Assert.Contains(
+            "Pass it in both calls",
+            _server.Tool("send").GetProperty("inputSchema").GetProperty("properties").GetProperty("sent_on_behalf_of").GetProperty("description").GetString(),
+            StringComparison.Ordinal);
     }
 
     /// <summary>In the tools that make a draft cc and bcc come beside the recipients there are, unlike in update_draft.</summary>

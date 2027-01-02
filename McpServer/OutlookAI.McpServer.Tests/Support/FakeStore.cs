@@ -44,6 +44,9 @@ internal sealed class FakeStore : ISpecialFolderStore
 
     internal bool RootListingFails { get; set; }
 
+    /// <summary>Whether its top folders list the first time and not after it.</summary>
+    internal bool LaterRootListingsFail { get; set; }
+
     internal bool ArchiveCallAnswersNull { get; set; }
 
     /// <summary>
@@ -411,7 +414,7 @@ internal sealed class FakeStore : ISpecialFolderStore
     public IReadOnlyList<string>? ListRootChildEntryIds()
     {
         RootListings++;
-        return RootListingFails ? null : _rootChildren.ToList();
+        return RootListingFails || (LaterRootListingsFail && RootListings > 1) ? null : _rootChildren.ToList();
     }
 
     private static string NameOfSpecial(int olDefaultFolderId)

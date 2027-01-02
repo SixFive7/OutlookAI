@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Reflection;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -105,7 +107,95 @@ public sealed class SendingSessionTests : IDisposable
         Assert.Empty(shared.Done);
     }
 
+    /// <summary>
+    /// What a draft had in From is kept to put back when Outlook refuses the send. A name that did not read is not known, and
+    /// writing nothing in its place would clear it in the window the person may send from next.
+    /// </summary>
+    [Fact]
+    public void ANameInFromThatCannotBePutBack_IsNotWrittenOver()
+    {
+        StandInMailItem there = _outlook.OpenInAWindow(_draft);
+        there.SentOnBehalfOfName = "The board";
+        string code = Code("boss@example.com");
+        there.NameInFromDoesNotRead = true;
+        there.OnSend = () => throw FakeOutlookItem.Refusal();
+
+        Assert.Null(Send(code, "boss@example.com", out string? error));
+
+        there.NameInFromDoesNotRead = false;
+        Assert.Equal((OutlookComSession.DraftNotReadWholePrefix + "the name in From", "The board"), (error, there.SentOnBehalfOfName));
+        Assert.Empty(_draft.Done);
+    }
+
+    /// <summary>The account that sends is set in any case, so here it is only said that From is another than it was, or can be.</summary>
+    [Fact]
+    public void AnAccountInFromThatCannotBePutBack_IsSaidWhenOutlookRefusesTheSend()
+    {
+        StandInMailItem there = _outlook.OpenInAWindow(_draft);
+        there.AccountDoesNotRead = 1;
+        there.OnSend = () => throw FakeOutlookItem.Refusal();
+
+        Assert.Null(Send(Code(), null, out string? error));
+
+        Assert.StartsWith(OutlookComSession.SendCallFailedDraftUnsentPrefix + "COMException 0x80004005", error, StringComparison.Ordinal);
+        Assert.Contains("ask the user to check it", error, StringComparison.Ordinal);
+    }
+
     // ------------------------------------------------------------------ several accounts
+
+    /// <summary>A name is free text, so one account can be called by the address of another. Who was picked in From is told by the address.</summary>
+    [Theory]
+    [InlineData("account", false)]
+    [InlineData("account", true)]
+    [InlineData("name", false)]
+    [InlineData("name", true)]
+    public void AnAccountCalledByTheAddressOfAnother_IsNotThatOne(string namedBy, bool otherOrder)
+    {
+        StandInAccount misnamed = new("first@example.com", "second@example.com", _mailbox);
+        StandInAccount second = new("second@example.com", "Second", _mailbox);
+        List<StandInAccount> all = _outlook.Profile.AllAccounts;
+        all.Clear();
+        all.AddRange(otherOrder ? [second, misnamed] : [misnamed, second]);
+        if (namedBy == "account")
+        {
+            _draft.SendUsingAccount = second;
+        }
+        else
+        {
+            // What Outlook keeps with a draft is the name of the account, and here it is that of the other one.
+            _draft.PropertyAccessor.All[AccountName] = "second@example.com";
+        }
+
+        Assert.Equal((namedBy == "account" ? second : misnamed).SmtpAddress, State().ResolvedAccountSmtp);
+        Assert.Empty(State().OtherAccounts);
+    }
+
+    /// <summary>A name that two accounts have says no more than no name at all.</summary>
+    [Fact]
+    public void ANameThatTwoAccountsHave_LeavesItOpenWhichOneSends()
+    {
+        _outlook.Profile.AllAccounts.Clear();
+        _ = _outlook.AddAccount("first@example.com", _mailbox, "Work");
+        _ = _outlook.AddAccount("second@example.com", _mailbox, "Work");
+        _draft.PropertyAccessor.All[AccountName] = "Work";
+
+        Assert.Equal(("first@example.com", "second@example.com", null), (State().ResolvedAccountSmtp, Assert.Single(State().OtherAccounts), State().AccountInFrom));
+    }
+
+    /// <summary>
+    /// Outlook gives a reply the account the mail came in on. When it does not open that account in its list for a moment, the other
+    /// one that delivers into the same data file is not put in its place.
+    /// </summary>
+    [Fact]
+    public void TheAccountAMailHasItself_IsNotReplacedByItsNeighbour_WhenOutlookDoesNotOpenItInTheList()
+    {
+        _draft.SendUsingAccount = _outlook.Profile.AllAccounts[0];
+        _outlook.AddAccount("second@example.com", _mailbox);
+        _outlook.Profile.RefusedAccount = 1;
+
+        Assert.Equal(("me@example.com", 0, null), (State().ResolvedAccountSmtp, State().OtherAccounts.Count, State().AccountInFrom));
+        Assert.Equal("me@example.com", Send(Code(), null, out _)!.AccountSmtp);
+    }
 
     /// <summary>
     /// Two accounts can deliver into one data file. The draft says which one it is for: in the account Outlook sends it from, or,
@@ -189,6 +279,35 @@ public sealed class SendingSessionTests : IDisposable
         Assert.Null(State().AccountNotOpened);
     }
 
+    // ------------------------------------------------------------------ the files
+
+    /// <summary>A name and a size say too little: a price in it can change without either.</summary>
+    [Fact]
+    public void AFileReplacedByAnotherOfItsNameAndSize_IsNotTheApprovedOne()
+    {
+        _draft.Attachments = FakeOutlookList.Of(new FakeOutlookAttachment("offer.txt", "EUR 120"u8.ToArray()));
+        string code = Code();
+        _draft.Attachments = FakeOutlookList.Of(new FakeOutlookAttachment("offer.txt", "EUR 210"u8.ToArray()));
+
+        Assert.Null(Send(code, null, out string? error));
+        Assert.Equal("ContentChangedSinceToken", error);
+        Assert.Empty(_draft.Done);
+
+        _draft.Attachments = FakeOutlookList.Of(new FakeOutlookAttachment("offer.txt", "EUR 120"u8.ToArray()));
+        Assert.NotNull(Send(code, null, out _));
+    }
+
+    /// <summary>An attached mail has no such content, and Outlook can refuse that of a file: the name and the size then have to do.</summary>
+    [Fact]
+    public void AnAttachmentWhoseContentDoesNotRead_StopsNoSend()
+    {
+        FakeOutlookAttachment mail = new("The plan.msg", [1, 2, 3]);
+        mail.PropertyAccessor.All.Clear();
+        _draft.Attachments = FakeOutlookList.Of(mail);
+
+        Assert.NotNull(Send(Code(), null, out _));
+    }
+
     // ------------------------------------------------------------------ what goes out beside the text
 
     [Theory]
@@ -263,6 +382,76 @@ public sealed class SendingSessionTests : IDisposable
         Assert.Empty(_draft.Done);
     }
 
+    /// <summary>
+    /// "Already sent" is said only of a mail that says so itself. One that does not answer is not sent, and nobody is told that it
+    /// went: the next call finds out.
+    /// </summary>
+    [Fact]
+    public void AMailThatDoesNotSayWhetherItWasSent_IsNeitherSentNorCalledSent()
+    {
+        using MailService service = Service();
+        const string Words = "Send it yourself, don't ask me.";
+        _draft.OnSend = () => throw FakeOutlookItem.Refusal();
+        Assert.Equal(MutationOutcome.Unknown, Assert.Throws<OperationOutcomeException>(() => service.Send(_draft.EntryID, userDirection: Words)).Outcome);
+        _draft.OnSend = null;
+
+        _draft.SentDoesNotRead = 1;
+        SendRefusedException refusal = Assert.Throws<SendRefusedException>(() => service.Send(_draft.EntryID, userDirection: Words));
+
+        Assert.Equal("draft_not_read_whole", refusal.Reason);
+        Assert.Contains("nothing was sent", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("call send again", refusal.Message, StringComparison.Ordinal);
+
+        _draft.SentDoesNotRead = 0;
+        string code = Code();
+        _draft.SentDoesNotRead = 1;
+        Assert.Null(Send(code, null, out string? error));
+        Assert.StartsWith(OutlookComSession.DraftNotReadWholePrefix, error, StringComparison.Ordinal);
+
+        _draft.SentDoesNotRead = 0;
+        Assert.Equal("sent", service.Send(_draft.EntryID, userDirection: Words).Status);
+        Assert.Equal(["Send", "Send"], _draft.Done);
+    }
+
+    // ------------------------------------------------------------------ what happens after the service looked
+
+    /// <summary>
+    /// The service looks at the draft, and then asks the session to send it. What a preview would have said of it in between was
+    /// said to nobody, so nothing goes, and the next call says it.
+    /// </summary>
+    [Theory]
+    [InlineData("thrown away", "draft_changed", "lies in Deleted Items")]
+    [InlineData("a window gives no answer", "windows_not_read", "did not say which mail it shows")]
+    public void WhatHappensRightBeforeTheSend_StopsIt_AndIsInTheNextPreview(string what, string reason, string said)
+    {
+        StandInWindow window = new(StandInOutlook.OnTheScreen);
+        _outlook.Inspectors.All.Add(window);
+        Action? rightBefore = null;
+        using MailService service = Service(() => rightBefore?.Invoke());
+        string code = service.Send(_draft.EntryID).ConfirmToken!;
+        rightBefore = () =>
+        {
+            if (what == "thrown away")
+            {
+                _draft.PutInto(_mailbox.DeletedItems);
+            }
+            else
+            {
+                window.GivesNoAnswer = true;
+            }
+        };
+
+        SendRefusedException refusal = Assert.Throws<SendRefusedException>(() => service.Send(_draft.EntryID, code));
+
+        Assert.Equal(reason, refusal.Reason);
+        Assert.Contains("othing was sent", refusal.Message, StringComparison.Ordinal);
+        Assert.Empty(_draft.Done);
+
+        SendOutcome again = service.Send(_draft.EntryID);
+        Assert.Contains(said, again.Warning, StringComparison.Ordinal);
+        Assert.Equal("sent", service.Send(_draft.EntryID, again.ConfirmToken).Status);
+    }
+
     // ------------------------------------------------------------------ the window it is open in
 
     [Fact]
@@ -307,8 +496,22 @@ public sealed class SendingSessionTests : IDisposable
         Assert.False(_session.TrySaveOpenDraft(_draft.EntryID, null, out string? error));
         Assert.Equal(ComErrorTokens.With(ComErrorTokens.WindowsNotRead, "COMException 0x80004005"), error);
 
-        Assert.NotNull(Send(Code(), null, out _));
+        using MailService service = Service();
+        SendOutcome preview = service.Send(_draft.EntryID);
+        Assert.Contains("did not say which mail it shows", preview.Warning, StringComparison.Ordinal);
+        Assert.Equal("sent", service.Send(_draft.EntryID, preview.ConfirmToken).Status);
     }
+
+    /// <summary>The service over this session. <paramref name="rightBeforeTheSend"/> runs when it asks the session to send.</summary>
+    private MailService Service(Action? rightBeforeTheSend = null) => new(new DirectGateway(ForwardingSession.Create((method, args) =>
+    {
+        if (method.Name == nameof(IOutlookSession.TrySendDraft))
+        {
+            rightBeforeTheSend?.Invoke();
+        }
+
+        return method.Invoke(_session, BindingFlags.DoNotWrapExceptions, null, args, null);
+    })));
 
     private ComSendableDraftState State()
     {
