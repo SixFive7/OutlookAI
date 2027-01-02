@@ -22,7 +22,7 @@ namespace OutlookAI.Core.Services.SearchFixes
         private const string Aside = "'" + NotSearchableFolder.Name + "'";
 
         /// <summary>move_mail moves mails and nothing else.</summary>
-        private const string NotAMail = " A bounce, a receipt or a meeting request goes back by hand: the user drags it in Outlook.";
+        private const string ByHand = " A bounce, a receipt, a meeting request and what came from Deleted Items go back by hand: the user drags them in Outlook.";
 
         private readonly MailService _mail;
 
@@ -57,7 +57,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                     SearchRefusalTexts.Count(mails.Count, "mail") + " in " + where + " that Windows Search cannot read would be moved to the folder " + Aside
                         + " at the top of the same mailbox, which is made when it is not there: " + SearchRefusalTexts.Named(mails) + ".",
                     "What Windows Search does not read there makes no search refuse, and an answer says how many mails that are. Nothing is deleted, and move_mail puts "
-                        + (mails.Count == 1 ? "it" : "each of them") + " back." + NotAMail,
+                        + (mails.Count == 1 ? "it" : "each of them") + " back." + ByHand,
                     warning),
             };
         }
@@ -104,7 +104,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                 Moved = results,
                 Advice = moved == 0 ? null : new[]
                 {
-                    "To put a mail back: move_mail with ids = its id in 'moved' and folder_id = its fromFolderId. The id it had before the move is no longer valid." + NotAMail,
+                    "To put a mail back: move_mail with ids = its id in 'moved' and folder_id = its fromFolderId. The id it had before the move is no longer valid." + ByHand,
                 },
             };
         }

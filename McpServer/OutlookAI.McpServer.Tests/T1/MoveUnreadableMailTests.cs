@@ -186,14 +186,14 @@ public sealed class MoveUnreadableMailTests
         world.Put(inbox, "Undeliverable: offer", Noon.AddDays(-8), noMail: true);
         using MailService service = Refusing(world);
         SearchFixRequest request = Move(inbox);
-        Assert.Contains("A bounce, a receipt or a meeting request goes back by hand: the user drags it in Outlook.", HeldBack(service, request), StringComparison.Ordinal);
+        Assert.Contains("A bounce, a receipt, a meeting request and what came from Deleted Items go back by hand: the user drags them in Outlook.", HeldBack(service, request), StringComparison.Ordinal);
 
         SearchFixOutcome done = service.FixSearch(request);
 
         Assert.Equal(("done", 2), (done.Status, done.Moved!.Count));
         Assert.All(done.Moved, m => Assert.Null(m.Error));
         Assert.Equal(new[] { "Damaged offer", "Undeliverable: offer" }, InOutlook(Aside(inbox)).Order());
-        Assert.Contains("A bounce, a receipt or a meeting request goes back by hand", Assert.Single(done.Advice!), StringComparison.Ordinal);
+        Assert.Contains("what came from Deleted Items go back by hand", Assert.Single(done.Advice!), StringComparison.Ordinal);
         Assert.Empty(service.Search(Request()).Hits);
 
         SearchFixMovedMail bounce = done.Moved.Single(m => m.Subject == "Undeliverable: offer");

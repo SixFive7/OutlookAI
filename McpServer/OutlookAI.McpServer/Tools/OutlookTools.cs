@@ -311,8 +311,9 @@ public static partial class OutlookTools
         + "target's folderId; make a missing folder with create_folder first. SAME-STORE ONLY: a mail in another store than "
         + "the folder gets an error of its own. Moving to Deleted Items or the Outbox is refused: this server cannot delete "
         + "mail.\n\n"
-        + "REVERSIBLE: each result has oldEntryId, newEntryId and fromFolderId; to undo, move newEntryId to fromFolderId. A "
-        + "move CHANGES an item's EntryID: use newEntryId from then on, or re-run search. Audit-logged; never opens windows."
+        + "REVERSIBLE, except out of Deleted Items, where only the user can put it back, in Outlook: each result has oldEntryId, "
+        + "newEntryId and fromFolderId; to undo, move newEntryId to fromFolderId. A move CHANGES an item's EntryID: use newEntryId "
+        + "from then on, or re-run search. Audit-logged; never opens windows."
         + OutcomeHint)]
     public static Task<CallToolResult> MoveMail(
         [Description("1-50 hit ids (e.g. h12) or EntryIDs.")] string[] ids,
@@ -329,9 +330,9 @@ public static partial class OutlookTools
         + "DESIGNATED Archive folder, whatever that is called there (localization-proof, never guessed by name). Takes 1-50 "
         + "ids, also of several accounts. A mailbox without an Archive folder gets one from Outlook, and createdFolders "
         + "names it.\n\n"
-        + "REVERSIBLE like move_mail: each result has oldEntryId, newEntryId and fromFolderId; to undo, move newEntryId to "
-        + "fromFolderId with move_mail. The EntryID changes: use newEntryId from then on, or re-run search. Audit-logged; "
-        + "never opens windows."
+        + "REVERSIBLE like move_mail, except out of Deleted Items: each result has oldEntryId, newEntryId and fromFolderId; to "
+        + "undo, move newEntryId to fromFolderId with move_mail. The EntryID changes: use newEntryId from then on, or re-run "
+        + "search. Audit-logged; never opens windows."
         + OutcomeHint)]
     public static Task<CallToolResult> ArchiveMail(
         [Description("1-50 hit ids (e.g. h12) or EntryIDs.")] string[] ids,

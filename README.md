@@ -180,7 +180,7 @@ The mail server is a program on your PC that gives AI apps tools for your mail, 
 | **Read mail** | Reads a mail in full and follows a conversation. It saves an attachment only into `%LOCALAPPDATA%\OutlookAI\scratch\attachments`, and never over another file |
 | **Write a draft** | A new mail, a reply or a forward, from the right account and with a signature, with formatting, attachments and pictures when needed. It opens on your screen for you to check and send. It can also change a draft that is not sent yet, one of yours included, and throw away a draft that it made or changed itself in the same chat; that goes to Deleted Items |
 | **Send** | See [What AI Apps May Do](#what-ai-apps-may-do) |
-| **File mail** | Makes a folder, moves mail to another folder of the same account, or archives it as Outlook's own Archive button does. Each move can be undone |
+| **File mail** | Makes a folder, moves mail to another folder of the same account, or archives it as Outlook's own Archive button does. Each move can be undone; what came out of Deleted Items you move back yourself, in Outlook |
 | **Keep contacts** | Lists and reads the contacts of every mailbox, and creates, changes, moves, merges and deletes them, groups too. A deleted contact goes to Deleted Items |
 | **Manage signatures** | Reads, makes, changes and deletes your Outlook signatures, and sets which one an account uses. Signatures that Outlook keeps in an Exchange mailbox stay Outlook's |
 | **See something in Outlook** | Opens a mail, goes to a folder, or shows a search in Outlook's own search box |

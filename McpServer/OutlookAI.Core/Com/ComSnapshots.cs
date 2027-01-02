@@ -1565,7 +1565,7 @@ namespace OutlookAI.Core.Com
 
     /// <summary>
     /// One mail that was moved. Every move gives it another entry id; to move <see cref="NewEntryId"/> to
-    /// <see cref="FromFolderPath"/> undoes this one.
+    /// <see cref="FromFolderPath"/> undoes this one, but where that is Deleted Items.
     /// </summary>
     public sealed class ComMoveItemResult
     {

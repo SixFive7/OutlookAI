@@ -23,7 +23,8 @@ namespace OutlookAI.Core.Services
         /// <summary>What an answer says when a mail was moved.</summary>
         public const string MoveEntryIdAdvice =
             "Each mail has a new EntryID now: use newEntryId from now on, not the old one. To undo a move, call move_mail with "
-            + "newEntryId and folder_id = its fromFolderId.";
+            + "newEntryId and folder_id = its fromFolderId. Only of a mail that came from Deleted Items is that refused: the user moves it "
+            + "back in Outlook.";
 
         /// <summary>
         /// Archives 1 to 50 mails, each to the Archive folder of its own mailbox: the one that Outlook's own Archive

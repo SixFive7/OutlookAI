@@ -80,8 +80,8 @@ Design rules, binding:
 - **Of mail, the server changes only unsent drafts, and deletes only those of its own session.** `update_draft` takes
   any draft in a Drafts folder, the user's own too. `discard_draft` takes only one that this server process made or
   revised, and moves it to Deleted Items. Nothing is deleted for good and Deleted Items is never emptied. Other mail
-  can only be moved, within its mailbox, and every move can be undone. Of a signature or a contact a copy is kept
-  before it changes.
+  can only be moved, within its mailbox, and every move can be undone, by the user in Outlook where it was out of Deleted
+  Items. Of a signature or a contact a copy is kept before it changes.
 
 ### Before you change the code
 
@@ -750,9 +750,9 @@ For whoever changes this code:
 
 `move_mail` moves 1 to 50 items into the folder that `folder_id` names, and `archive_mail` each into the Archive
 folder of its own mailbox. An item moves only within its mailbox, and its content stays as it is. Each has its own
-line in the audit log and its own result: `move_mail` with `newEntryId` and `fromFolderId` undoes the move. The
-EntryID changes (fact 14), and a hit id of this session goes along with it. A hit that may stand for another mail is
-not moved (fact 1).
+line in the audit log and its own result: `move_mail` with `newEntryId` and `fromFolderId` undoes the move, except out
+of Deleted Items: no tool moves anything there, so the user moves it back in Outlook. The EntryID changes (fact 14),
+and a hit id of this session goes along with it. A hit that may stand for another mail is not moved (fact 1).
 
 **What goes wrong with one mail is that mail's own result**, finding it in Outlook included, and `unchanged` until
 Outlook was asked to move it. The other mails go on. Only a move whose line in the audit log cannot be written stops
