@@ -209,7 +209,7 @@ namespace OutlookAI.TaskPane
             UpdateService.StateChanged += OnUpdateStateChanged;
 
             _versionTimer = new Timer { Interval = UpdateService.VersionLineTickMs };
-            _versionTimer.Tick += (s, e) => RefreshVersionLineAndRelayout();
+            _versionTimer.Tick += (s, e) => RefreshVersionLine();
             _versionTimer.Start();
 
             RefreshFromState();
@@ -384,7 +384,6 @@ namespace OutlookAI.TaskPane
             // From RegisterAI's last reading while that is fresh, else from a new one, taken off the UI thread.
             RefreshApps();
             ShowLeftOut();
-            // What it returns does not matter: the window is laid out at the end.
             RefreshVersionLine();
 
             TuningSnapshot snap;
