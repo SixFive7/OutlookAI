@@ -92,6 +92,19 @@ function Invoke-SelfTest {
     Add-Type -TypeDefinition (@($serve.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value.Contains('class Freezer') }, $true))[0].Value)
     Assert-SelfTestEqual 'what freezes and ends processes compiles, and has done nothing yet' 'nothing was frozen or ended' ([OutlookAI.Testbed.Freezer]::Stop())
 
+    Write-Host ''
+    Write-Host '== OutlookDialogUia.ps1: a dialog is closed when its window is gone =='
+    . (Join-Path $PSScriptRoot 'OutlookDialogUia.ps1')
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Add-Type -Namespace OaiSelfTest -Name Desktop -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();'
+    # A dialog with a Cancel button, whose press does nothing here. The desktop stands for a window that stays.
+    function Find-Named { return 'the Cancel button' }
+    function Invoke-Button { }
+    $ReportLines = New-Object System.Collections.Generic.List[string]
+    Assert-SelfTestEqual 'one that stays after its Cancel was pressed is not closed' $false (Close-WithCancel ([pscustomobject]@{ Current = [pscustomobject]@{ NativeWindowHandle = [OaiSelfTest.Desktop]::GetDesktopWindow() } }) 'a dialog')
+    Assert-SelfTestEqual 'and one that is gone is' $true (Close-WithCancel ([pscustomobject]@{ Current = [pscustomobject]@{ NativeWindowHandle = [IntPtr]1 } }) 'a dialog')
+    Remove-Item -LiteralPath 'function:Find-Named', 'function:Invoke-Button'
+
     return (Complete-SelfTest)
 }
 
