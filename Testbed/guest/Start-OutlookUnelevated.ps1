@@ -257,9 +257,12 @@ function Get-ActivationWizardTally([string[]] $Lines) {
     }
 }
 
-function Get-TaskDefinitionText {
-    # What Register-ScheduledTask is given, as text, for the self-test.
-    return "LogonType=Interactive RunLevel=Limited Hidden=True Action=powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File <job>\start.ps1"
+# Why no main window came: the starter's own error when it stopped with one, which it can do within seconds, and else that
+# the time ran out.
+function Get-NoWindowReason([string[]] $Lines, [int] $Minutes) {
+    $failed = @($Lines | Where-Object { $_ -match '^STARTER FAILED: ' })
+    if ($failed.Count -gt 0) { return 'has no main window, because the script that starts it stopped with an error: ' + ($failed[0] -replace '^STARTER FAILED: ', '') }
+    return "showed no main window in $Minutes min"
 }
 
 # Whether a process's token is elevated. Stands above the self-test, which reads a real token with it.
@@ -327,7 +330,8 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'a guest up 79 s waits 161 s more for a 240 s minimum' ((Get-UptimeWait 79 240) -eq 161)
     Assert-SelfTestTrue 'a guest up longer than the minimum does not wait' ((Get-UptimeWait 480 240) -eq 0)
     Assert-SelfTestTrue 'no minimum, no wait - the default, for every guest but the Exchange VM' ((Get-UptimeWait 5 0) -eq 0)
-    Assert-SelfTestTrue 'the task definition is Interactive and LIMITED' ((Get-TaskDefinitionText) -match 'LogonType=Interactive RunLevel=Limited')
+    Assert-SelfTestTrue 'a start that ran out of time says so' ((Get-NoWindowReason @('started OUTLOOK.EXE', 'NO-EXPLORER within 20 min') 20) -eq 'showed no main window in 20 min')
+    Assert-SelfTestTrue 'and one whose starter stopped with an error says that error, and no time' ((Get-NoWindowReason @('started OUTLOOK.EXE', 'STARTER FAILED: no such file') 20) -match 'stopped with an error: no such file$')
     Assert-SelfTestTrue 'the starter carries Core''s window calls after its own' ($text.Contains('public static partial class NativeWindows') -and $text.IndexOf('public static class OaiUnelevatedWin') -lt $text.IndexOf('public static partial class NativeWindows'))
     $compiled = $true
     try { if (-not ('OaiUnelevatedWin' -as [type])) { Add-Type -TypeDefinition ($script:UnelevatedWinSource + "`n" + (Get-NativeWindowsSource)) } } catch { $compiled = $false; Write-Host "  compile error: $($_.Exception.Message)" }
@@ -440,7 +444,7 @@ if ($elevation -ne 0) {
 }
 $wizard = Get-ActivationWizardTally $lines
 if ($wizard.Stuck -gt 0) { Write-Host "FAILED: Office's activation wizard ('$ActivationWizardTitle') stayed up - see the ACTIVATION-WIZARD-STUCK line above. Outlook (pid $($outlook[0].Id)) is left running."; exit 1 }
-if (-not ($lines -match '^EXPLORER-UP')) { Write-Host "FAILED: Outlook (pid $($outlook[0].Id), not elevated) showed no main window in $MaxMinutes min."; exit 1 }
+if (-not ($lines -match '^EXPLORER-UP')) { Write-Host "FAILED: Outlook (pid $($outlook[0].Id), not elevated) $(Get-NoWindowReason $lines $MaxMinutes)."; exit 1 }
 Write-Host "OK: OUTLOOK.EXE pid $($outlook[0].Id) in session $($outlook[0].SessionId), NOT elevated, profile '$Profile'. Left running - close it with Testbed/host/Restart-Guest.ps1."
 # Testbed/host/Invoke-LiveTierOnGuest.ps1 reads this line into its summary.
 Write-Host "ACTIVATION-WIZARD-DISMISSALS $($wizard.Dismissed)"
