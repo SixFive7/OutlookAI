@@ -305,6 +305,8 @@ namespace OutlookAI.Core.Com
 
                     expected.Subject = subject ?? before.Subject;
                     expected.Recipients = before.CountsReplacing(toRecipients?.Count, ccRecipients?.Count, bccRecipients?.Count);
+                    expected.RefusedFiles = failedToAttach;
+                    expected.RefusedFilesAreAnError = false;
                     capturedError = ReadBack(ref fresh, entryIdHex, storeId, expected);
                     if (capturedError != null)
                     {

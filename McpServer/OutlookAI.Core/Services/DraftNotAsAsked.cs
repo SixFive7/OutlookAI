@@ -12,8 +12,8 @@ namespace OutlookAI.Core.Services
     /// What a draft tool answers when the draft it saved is not what was asked: reading it back out of the mailbox
     /// found another text, no signature, no quoted mail, another subject, other recipients or fewer attachments
     /// (<see cref="DraftReadBack"/>). It is an error, and a new draft is not opened, so that a draft reported as made
-    /// is always one that is right. The answer and the log name the parts that differ, never what is in them. For a new
-    /// draft the answer also names the files Outlook refused to attach.
+    /// is always one that is right. The answer and the log name the parts that differ, never what is in them. The answer
+    /// also names the files Outlook refused to attach.
     /// </summary>
     public static class DraftNotAsAsked
     {
@@ -44,16 +44,16 @@ namespace OutlookAI.Core.Services
                 return null;
             }
 
-            (string different, bool onScreen, _) = DraftReadBack.NamesOf(parts);
-            Log("update_draft", different, refusedFiles: 0, entryId);
-            return new DraftRefusedException(Reason, DescribeUpdated(different, onScreen));
+            (string different, bool onScreen, IReadOnlyList<string> refusedFiles) = DraftReadBack.NamesOf(parts);
+            Log("update_draft", different, refusedFiles.Count, entryId);
+            return new DraftRefusedException(Reason, DescribeUpdated(different, onScreen, refusedFiles));
         }
 
         /// <summary>What new_draft, reply_draft, replyall_draft and forward_draft say.</summary>
         internal static string DescribeCreated(string parts, IReadOnlyList<string> refusedFiles, string? entryId)
         {
             return "The draft was saved, but reading it back showed that it is NOT WHAT WAS ASKED. What differs: " + parts + "."
-                + (refusedFiles.Count == 0 ? string.Empty : " Outlook refused to attach: " + string.Join(", ", refusedFiles) + ".")
+                + Refused(refusedFiles)
                 + " It is in Drafts" + (entryId == null ? string.Empty : ", with entryId " + entryId)
                 + ", and it was not opened for the user. Read it, then put it right with update_draft or remove it with "
                 + "discard_draft. Making a new one without that leaves two." + NotAThirdTime;
@@ -64,7 +64,7 @@ namespace OutlookAI.Core.Services
         /// typed after the new text was written and before the save. Writing the same body again would throw that away,
         /// so the person is asked first. That it may have been typed is not in the log.
         /// </summary>
-        internal static string DescribeUpdated(string parts, bool onScreen)
+        internal static string DescribeUpdated(string parts, bool onScreen, IReadOnlyList<string> refusedFiles)
         {
             bool maybeTyped = onScreen && parts.Split(',').Any(part => part.Trim() == DraftPart.Text);
             return "The draft was changed and saved, but reading it back showed that it is NOT WHAT WAS ASKED. What differs: "
@@ -74,8 +74,11 @@ namespace OutlookAI.Core.Services
                         + "without those for what else is missing or wrong; the lists of "
                     : ". Read it, then repeat update_draft with what is missing or wrong; the body and the lists of ")
                 + "recipients are replaced whole, so giving those again doubles nothing. Attachments are not: the files this call "
-                + "attached are on the draft already, so give only those it does not have." + NotAThirdTime;
+                + "attached are on the draft already, so give only those it does not have." + Refused(refusedFiles) + NotAThirdTime;
         }
+
+        private static string Refused(IReadOnlyList<string> files) =>
+            files.Count == 0 ? string.Empty : " Outlook refused to attach: " + string.Join(", ", files) + ".";
 
         private const string NotAThirdTime = " Ask the user before trying a third time.";
 

@@ -55,6 +55,12 @@ namespace OutlookAI.Core.Com
         /// <summary>The names of the files that were asked for and Outlook refused, which the number may not show.</summary>
         internal IReadOnlyList<string> RefusedFiles { get; set; } = Array.Empty<string>();
 
+        /// <summary>
+        /// Whether such a file alone makes the draft another than was asked. It does for a new draft. An update that went
+        /// well names it in its answer.
+        /// </summary>
+        internal bool RefusedFilesAreAnError { get; set; } = true;
+
         /// <summary>Whether the person has the draft open on the screen, where they can type while it is changed.</summary>
         internal bool OnScreen { get; set; }
 
@@ -208,7 +214,7 @@ namespace OutlookAI.Core.Com
                 different.Add(DraftPart.Recipients);
             }
 
-            if (asked.RefusedFiles.Count > 0 || (stored.Attachments != null && stored.Attachments < asked.Attachments))
+            if ((asked.RefusedFilesAreAnError && asked.RefusedFiles.Count > 0) || (stored.Attachments != null && stored.Attachments < asked.Attachments))
             {
                 different.Add(DraftPart.Attachments);
             }

@@ -88,6 +88,27 @@ public sealed class RefusedAttachmentTests : IDisposable
         Assert.DoesNotContain(line.Fields, f => f.Value?.Contains(Refused, StringComparison.Ordinal) == true);
     }
 
+    /// <summary>
+    /// An update that went well but for the file says so in its answer. One that is not what was asked for another reason is
+    /// an error, and names the file there.
+    /// </summary>
+    [Fact]
+    public void AnUpdate_IsNotAnErrorForARefusedFileAlone_AndNamesItWhenItIsOne()
+    {
+        DraftExpectation asked = new() { Subject = "The plan", RefusedFiles = new[] { Refused }, RefusedFilesAreAnError = false };
+
+        Assert.Empty(DraftReadBack.Differences(asked, new StoredDraft { Subject = "The plan", Attachments = 0 }));
+        IReadOnlyList<string> parts = DraftReadBack.Differences(asked, new StoredDraft { Subject = "Another", Attachments = 0 });
+        Assert.Equal(new[] { DraftPart.Subject }, parts);
+
+        string id = Guid.NewGuid().ToString("N");
+        DraftRefusedException? error = DraftNotAsAsked.OfAnUpdatedDraft(
+            ComErrorTokens.With(ComErrorTokens.DraftNotAsAsked, DraftReadBack.Write(parts, asked)), id);
+        Assert.Contains("What differs: subject.", error!.Message, StringComparison.Ordinal);
+        Assert.Contains("Outlook refused to attach: " + Refused + ".", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Refused, Assert.Single(AuditLines.Of(id)), StringComparison.Ordinal);
+    }
+
     /// <summary>A service over an Outlook that makes and revises the draft, and refuses <see cref="Refused"/>.</summary>
     private static MailService Service()
     {
