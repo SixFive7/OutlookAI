@@ -192,13 +192,12 @@ public sealed partial class LivePaneTests
         TestWin32.TakeForeground(window);
         Thread.Sleep(500);
         Assert.True(NativeWindows.GetWindowRect(box, out NativeWindows.RECT area), "the title's box must be on the screen");
-        Assert.True(TestInput.Click(area.Right - 12, (area.Top + area.Bottom) / 2) && TestInput.Press(ControlKey, EndKey), "Windows must take the click");
+        Assert.True(TestInput.Click(window, area.Right - 12, (area.Top + area.Bottom) / 2) && TestInput.Press(window, ControlKey, EndKey), "the mail's window must get the click");
         Thread.Sleep(500);
-        Assert.Equal(window, TestWin32.GetForegroundWindow());
         Assert.All(words, c =>
         {
             Thread.Sleep(40);
-            Assert.True(TestInput.Type(c), "Windows must take the keys");
+            Assert.True(TestInput.Type(window, c), "the mail's window must get the keys");
         });
         Thread.Sleep(500);
         PaneControls.ParkPointer();

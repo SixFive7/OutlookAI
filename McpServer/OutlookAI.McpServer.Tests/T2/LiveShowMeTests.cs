@@ -12,9 +12,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// open_in_outlook must open a window for the mail with the EntryID asked for, and show_search_results must drive
 /// Outlook's own search.
 /// <para>
-/// Everything is shown in the test hub. A picture of the screen may show only test data, so the navigation pane and the
-/// to-do bar are hidden while one is taken, and it covers Outlook's window alone. The tests close only the windows they
-/// opened.
+/// Everything is shown in the test hub. The tests close only the windows they opened.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.ShowInOutlook)]
@@ -23,9 +21,6 @@ public sealed class LiveShowMeTests
 {
     /// <summary>How long a second COM client may take to see the window the first one just moved.</summary>
     private const int ExplorerSettleSeconds = 10;
-
-    private const int OlNavigationPane = 4;
-    private const int OlToDoBar = 5;
 
     private readonly LiveShowInOutlookFixture _fixture;
     private readonly ITestOutputHelper _output;
@@ -136,7 +131,7 @@ public sealed class LiveShowMeTests
     [Trait("Requires", "GeneratedPopulation")]
     public void ShowSearchResults_SearchesInEveryScope_AndShowsTheHubAlone()
     {
-        // The window goes to the hub first: the narrower scopes then search the hub alone, and the picture shows nothing else.
+        // The window goes to the hub first: the narrower scopes then search the hub alone.
         Service.GotoFolder(storeId: LiveIds.StoreId(Service, Hub));
 
         // All four scopes, with a word that no mail holds, so that nothing of another mailbox comes on the screen.
@@ -152,25 +147,11 @@ public sealed class LiveShowMeTests
             Thread.Sleep(200);
         }
 
-        // For the picture a word of the hub's own mails, so that the list is not empty. The navigation pane and the
-        // to-do bar are hidden first, so that nothing outside the hub is in it, and shown again afterwards.
+        // And once with a word of the hub's own mails.
         IReadOnlyList<string> ranked = HubCorpus.RankedCleanTerms(_fixture.TestHubCorpus);
         Assert.True(ranked.Count > 0, "no corpus term derivable from the hub store");
         string term = ranked[0];
-        _output.WriteLine($"screenshot query term='{term}' (hub corpus, matches>=1)");
-
-        bool? navWasVisible = _fixture.VerifySession.TryGetExplorerPaneVisible(OlNavigationPane, out _);
-        bool? todoWasVisible = _fixture.VerifySession.TryGetExplorerPaneVisible(OlToDoBar, out _);
-        if (navWasVisible == true)
-        {
-            _fixture.VerifySession.TrySetExplorerPaneVisible(OlNavigationPane, false, out _);
-        }
-
-        if (todoWasVisible == true)
-        {
-            _fixture.VerifySession.TrySetExplorerPaneVisible(OlToDoBar, false, out _);
-        }
-
+        _output.WriteLine($"query term='{term}' (hub corpus, matches>=1)");
         try
         {
             ShowSearchResultsOutcome shown = Service.ShowSearchResults(term, "current_folder", storeId: LiveIds.StoreId(Service, Hub));
@@ -182,37 +163,10 @@ public sealed class LiveShowMeTests
             Thread.Sleep(4000);
             ComExplorerState? searchState = _fixture.VerifySession.TryGetActiveExplorerState(out _);
             _output.WriteLine($"post-search explorer: folderName='{searchState?.CurrentFolderName}' (search-results view swap observable={searchState?.CurrentFolderName != null})");
-
-            // The test does not need the picture: none is written when it cannot be proven to be of Outlook's own window.
-            try
-            {
-                string path = ScreenCapture.CaptureOutlookWindow(
-                    searchState?.Caption,
-                    ScreenCapture.Folder,
-                    $"show-search-results-{DateTime.Now:yyyyMMdd-HHmmss}.png");
-
-                var file = new FileInfo(path);
-                Assert.True(file.Exists, "screenshot file must exist");
-                Assert.True(file.Length > 0, "screenshot file must be non-empty");
-                _output.WriteLine($"screenshot saved: {path} bytes={file.Length}");
-            }
-            catch (ScreenCaptureSkippedException ex)
-            {
-                _output.WriteLine($"no screenshot written: {ex.Message}");
-            }
         }
         finally
         {
             _fixture.VerifySession.TryClearSearch(out _);
-            if (navWasVisible == true)
-            {
-                _fixture.VerifySession.TrySetExplorerPaneVisible(OlNavigationPane, true, out _);
-            }
-
-            if (todoWasVisible == true)
-            {
-                _fixture.VerifySession.TrySetExplorerPaneVisible(OlToDoBar, true, out _);
-            }
         }
     }
 

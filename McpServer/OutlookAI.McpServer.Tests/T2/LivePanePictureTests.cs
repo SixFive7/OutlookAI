@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Drawing;
+using System.Drawing.Imaging;
 using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
@@ -16,8 +17,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// is in them, with made-up text.
 /// <para>
 /// Each picture is a line of the output, in base64, because that is what a run brings back:
-/// <c>Invoke-LiveTierOnGuest.ps1 -WithAddIn -FilterSuffix '&amp;FullyQualifiedName~LivePanePictureTests'</c>. It runs
-/// only when it is selected alone (<see cref="Q149RunGate"/>), because Outlook is started again for each theme.
+/// <c>Invoke-LiveTierOnGuest.ps1 -WithAddIn -FilterSuffix '&amp;FullyQualifiedName~LivePanePictureTests'</c>. Select
+/// it alone: it starts Outlook again for each theme and leaves the last one on. <see cref="Q149RunGate"/> keeps every other
+/// collection out of such a run.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.ComposeSurface)]
@@ -52,7 +54,7 @@ public sealed class LivePanePictureTests
             return;
         }
 
-        // Nothing is put back: the machine goes back to its checkpoint after the run, and only this test runs in it.
+        // Nothing is put back: the machine goes back to its checkpoint after the run.
         using RegistryKey office = Registry.CurrentUser.CreateSubKey(OfficeSettings);
         using RegistryKey identities = office.CreateSubKey(@"Roaming\Identities");
         // 0 is Colorful, Office's own default, and 4 the dark theme.
@@ -157,19 +159,26 @@ public sealed class LivePanePictureTests
 
         Assert.True(Q149ForegroundHolder.BringForward(window), "the draft's window did not come to the front: a "
             + NativeWindows.ClassNameOf(TestWin32.GetForegroundWindow()) + " has the foreground");
+        Thread.Sleep(500); // it draws itself
         for (int y = pane.Top + 5; y < pane.Bottom; y += 20)
         {
             for (int x = pane.Left + 5; x < pane.Right; x += 20)
             {
-                IntPtr top = LivePaneTests.PaneControls.TopLevelAt(x, y);
+                IntPtr top = TestInput.TopLevelAt(x, y);
                 Assert.True(top == window, "a " + NativeWindows.ClassNameOf(top) + " lies over the pane");
             }
         }
 
-        string folder = Path.Combine(Path.GetTempPath(), Run.Marker);
-        string path = ScreenCapture.CapturePart(window, pane, folder, name + ".png");
-        _output.WriteLine("PNG " + name + " " + pane.Width + "x" + pane.Height + " " + Convert.ToBase64String(File.ReadAllBytes(path)));
-        Directory.Delete(folder, recursive: true);
+        using Bitmap picture = new(pane.Width, pane.Height);
+        using (Graphics copy = Graphics.FromImage(picture))
+        {
+            copy.CopyFromScreen(pane.Location, Point.Empty, pane.Size);
+        }
+
+        Assert.True(TestWin32.GetForegroundWindow() == window, "another window came to the front while the picture was taken");
+        using MemoryStream png = new();
+        picture.Save(png, ImageFormat.Png);
+        _output.WriteLine("PNG " + name + " " + pane.Width + "x" + pane.Height + " " + Convert.ToBase64String(png.ToArray()));
     }
 
     private static Rectangle RectOf(IntPtr window)

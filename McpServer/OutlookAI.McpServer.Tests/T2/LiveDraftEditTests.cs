@@ -122,8 +122,7 @@ public sealed partial class LiveDraftEditTests
         {
             OpenDraftDocument.Insert(document, 2, "inline", (shapes, at) => shapes.AddPicture(picture, false, true, at));
             (int start, int end) = OpenDraftDocument.Find(document, "Line one");
-            string locked = OpenDraftDocument.Try(() => Lock(document, start, end));
-            Say("a part of the first line locked against changes: " + locked);
+            Lock(document, start, end);
             string before = OpenDraftDocument.Whole(document);
             Say("before: " + before);
 
@@ -133,12 +132,7 @@ public sealed partial class LiveDraftEditTests
                 DraftWriteOptions.KeepEverything, out DraftWriteReport report);
             Say($"the write: inserted {inserted}, partly changed {report.PartlyChanged}, error {error ?? "none"}");
             Say("after:  " + OpenDraftDocument.Whole(document));
-            if (inserted)
-            {
-                Say("PROVED NOTHING about a write that fails: Word wrote over the locked part.");
-                return;
-            }
-
+            Check(!inserted, "the write fails at the locked line");
             Check(!report.PartlyChanged, "the failed write says it is taken back");
             Same(before, document, "the failed write left the draft as it was");
         }));
@@ -622,7 +616,7 @@ public sealed partial class LiveDraftEditTests
 
                 TestWin32.TakeForeground(open!.Window);
                 Thread.Sleep(500);
-                if (TestWin32.GetForegroundWindow() != open.Window || !TestInput.Press(ControlKey, ZKey))
+                if (!TestInput.Press(open.Window, ControlKey, ZKey))
                 {
                     _drafts.Wrong("the draft's window did not get the keyboard, so Ctrl+Z was not pressed after " + after);
                     return;
@@ -798,7 +792,7 @@ public sealed partial class LiveDraftEditTests
     }
 
     /// <summary>Locks <c>[start, end)</c> in a content control, which Word then refuses to change.</summary>
-    private static string Lock(object document, int start, int end)
+    private static void Lock(object document, int start, int end)
     {
         object? controls = null;
         object? range = null;
@@ -810,7 +804,6 @@ public sealed partial class LiveDraftEditTests
             control = ((dynamic)controls!).Add(0, range); // wdContentControlRichText
             ((dynamic)control!).LockContents = true;
             ((dynamic)control).LockContentControl = true;
-            return "yes";
         }
         finally
         {

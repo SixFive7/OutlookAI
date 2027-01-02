@@ -38,7 +38,7 @@ public sealed partial class LiveDraftEditTests
                 string what = (failure == null ? "a change that is made" : "a change that fails") + (typedHalfway ? ", with somebody typing in the other mail" : string.Empty);
                 TestWin32.TakeForeground(front);
                 Thread.Sleep(500);
-                Check(TestWin32.GetForegroundWindow() == front, "the other mail is in front for " + what);
+                Assert.True(TestWin32.GetForegroundWindow() == front, "the other mail is not in front for " + what);
                 In(draft, document =>
                 {
                     string before = OpenDraftDocument.Whole(document);
@@ -47,7 +47,7 @@ public sealed partial class LiveDraftEditTests
                         _ = Write(document, "New one\nNew two");
                         if (typedHalfway)
                         {
-                            TypeInTheOther(other, ++rounds);
+                            TypeInTheOther(other, front, ++rounds);
                         }
 
                         TypeAt(document, 0, "Added. ");
@@ -127,11 +127,11 @@ public sealed partial class LiveDraftEditTests
     }
 
     /// <summary>Types in the other mail as a person does, and waits until it stands there.</summary>
-    private void TypeInTheOther(DraftOutcome other, int times)
+    private void TypeInTheOther(DraftOutcome other, IntPtr window, int times)
     {
         foreach (char key in TypedInTheOther)
         {
-            Check(TestInput.Type(key), "Windows took the key");
+            Assert.True(TestInput.Type(window, key), "the other mail's window did not get the key");
             Thread.Sleep(50);
         }
 

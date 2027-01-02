@@ -60,7 +60,7 @@ public sealed partial class LivePaneTests
                 int before = PaneControls.RectOf(last).Top;
                 int line = PaneControls.FirstLineOf(box);
                 bool meant = PaneControls.At(x, y) == control;
-                Assert.True(TestInput.TurnTheWheel(x, y, NotchesDown), "Windows did not take the wheel");
+                Assert.True(TestInput.TurnTheWheel(window, x, y, NotchesDown), "the draft's window did not get the wheel");
                 Thread.Sleep(700);
                 int moved = before - PaneControls.RectOf(last).Top;
                 int lines = PaneControls.FirstLineOf(box) - line;
@@ -90,7 +90,7 @@ public sealed partial class LivePaneTests
             bool reached = false;
             for (int press = 1; press <= 4 && !reached; press++)
             {
-                Assert.True(TestInput.Press(TestInput.TabKey), "Windows did not take the key");
+                Assert.True(TestInput.Press(window, TestInput.TabKey), "the draft's window did not get the key");
                 Thread.Sleep(500);
                 IntPtr now = Q149ForegroundHolder.KeyboardIsAt();
                 reached = now == last;

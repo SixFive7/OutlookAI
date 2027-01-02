@@ -41,14 +41,14 @@ public sealed partial class LivePaneTests
             PaneControls.ClickWithTheMouse(PaneButton(window, "Stop"));
             PaneControls.ClickWithTheMouse(text);
             WaitForTheKeyboardOn(text);
-            Type(whileItEnds);
+            Type(window, whileItEnds);
             Assert.False(HasStopped(window), "the request had ended before anybody typed, so nothing here says where the keyboard goes then");
 
             _ = WaitForThePaneToSay(window, ClaudeProgressText.Stopped);
             _ = WaitFor<bool?>("the pane to be on again", () => PaneControls.IsEnabled(edit) ? true : null, on => on == true);
             Thread.Sleep(1000);
             _output.WriteLine("once the request had ended the keyboard was on " + PaneControls.Describe(Q149ForegroundHolder.KeyboardIsAt()));
-            Type(afterwards);
+            Type(window, afterwards);
             OpenDraftReading typed = WaitFor(
                 "what was typed after the end, in the mail", () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
                 r => r.DraftText.Contains(whileItEnds + afterwards, StringComparison.Ordinal));
@@ -66,11 +66,11 @@ public sealed partial class LivePaneTests
 
     private static bool HasStopped(IntPtr window) => PaneControls.ReadStatus(window).Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal);
 
-    private static void Type(string keys)
+    private static void Type(IntPtr window, string keys)
     {
         foreach (char key in keys)
         {
-            Assert.True(TestInput.Type(key), "Windows did not take the key");
+            Assert.True(TestInput.Type(window, key), "the draft's window did not get the key");
             Thread.Sleep(50);
         }
     }

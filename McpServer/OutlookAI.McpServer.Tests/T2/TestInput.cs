@@ -5,8 +5,9 @@ using System.Runtime.InteropServices;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Keys and clicks sent to the desktop as a person sends them, through SendInput. On a test machine only: whoever sends
-/// one first makes sure of the window that will get it. What is sent here counts as nobody's: the stops that spare the
+/// Keys and clicks sent to the desktop as a person sends them, through SendInput. On a test machine only, and only into the
+/// window the caller names: with another one in front, or over the point, nothing is sent and the answer is false. What is
+/// sent here counts as nobody's: the stops that spare the
 /// Outlook of a person at the keyboard ask <see cref="WindowProbe.PersonIdleSeconds"/>, which leaves it out.
 /// </summary>
 internal static class TestInput
@@ -33,46 +34,50 @@ internal static class TestInput
     private const uint MouseWheel = 0x0800;
     private const int WheelNotch = 120;
 
-    /// <summary>Types one character into whatever has the keyboard focus; false when Windows took fewer events than were sent.</summary>
-    internal static bool Type(char character)
+    /// <summary>Types one character into the window; false when Windows took fewer events than were sent.</summary>
+    internal static bool Type(IntPtr window, char character)
     {
-        return Send(
+        return IsInFront(window) && Send(
             Key(new KEYBDINPUT { Scan = character, Flags = Unicode }),
             Key(new KEYBDINPUT { Scan = character, Flags = Unicode | KeyUp }));
     }
 
     /// <summary>Presses the keys in the order given, holds them together, and lets go of them in the reverse order.</summary>
-    internal static bool Press(params ushort[] keys)
+    internal static bool Press(IntPtr window, params ushort[] keys)
     {
         ArgumentNullException.ThrowIfNull(keys);
-        return Send(keys.Select(k => Key(new KEYBDINPUT { Vk = k, Flags = FlagsOf(k) }))
+        return IsInFront(window) && Send(keys.Select(k => Key(new KEYBDINPUT { Vk = k, Flags = FlagsOf(k) }))
             .Concat(keys.Reverse().Select(k => Key(new KEYBDINPUT { Vk = k, Flags = FlagsOf(k) | KeyUp })))
             .ToArray());
     }
 
-    /// <summary>Moves the pointer to a point of the screen and clicks the left button there, held as long as a person holds it.</summary>
-    internal static bool Click(int x, int y)
+    /// <summary>The top-level window, a mail's or a hint's, that is on the screen at a point.</summary>
+    internal static IntPtr TopLevelAt(int x, int y) => Q149Native.GetAncestor(TestWin32.WindowFromPoint(new() { X = x, Y = y }), Q149Native.GaRoot);
+
+    /// <summary>
+    /// Moves the pointer to a point of the window, which need not be in front, and clicks the left button there, held as long
+    /// as a person holds it.
+    /// </summary>
+    internal static bool Click(IntPtr window, int x, int y)
     {
-        if (!TestWin32.SetCursorPos(x, y))
+        if (!PointsAt(window, x, y))
         {
             return false;
         }
 
-        Thread.Sleep(150);
         bool down = Send(new INPUT { Type = Mouse, Data = new InputUnion { Mouse = new MOUSEINPUT { Flags = MouseLeftDown } } });
         Thread.Sleep(100);
         return Send(new INPUT { Type = Mouse, Data = new InputUnion { Mouse = new MOUSEINPUT { Flags = MouseLeftUp } } }) && down;
     }
 
-    /// <summary>Moves the pointer to a point of the screen and turns the wheel there, a notch at a time; down for a number below zero.</summary>
-    internal static bool TurnTheWheel(int x, int y, int notches)
+    /// <summary>Moves the pointer to a point of the window and turns the wheel there, a notch at a time; down for a number below zero.</summary>
+    internal static bool TurnTheWheel(IntPtr window, int x, int y, int notches)
     {
-        if (!TestWin32.SetCursorPos(x, y))
+        if (!PointsAt(window, x, y))
         {
             return false;
         }
 
-        Thread.Sleep(150);
         bool all = true;
         for (int i = 0; i < Math.Abs(notches); i++)
         {
@@ -82,6 +87,20 @@ internal static class TestInput
         }
 
         return all;
+    }
+
+    private static bool IsInFront(IntPtr window) => window != IntPtr.Zero && TestWin32.GetForegroundWindow() == window;
+
+    /// <summary>Moves the pointer there, lets what comes up under it come up, and says whether the window is still what shows.</summary>
+    private static bool PointsAt(IntPtr window, int x, int y)
+    {
+        if (window == IntPtr.Zero || !TestWin32.SetCursorPos(x, y))
+        {
+            return false;
+        }
+
+        Thread.Sleep(150);
+        return TopLevelAt(x, y) == window;
     }
 
     private static uint FlagsOf(ushort key)

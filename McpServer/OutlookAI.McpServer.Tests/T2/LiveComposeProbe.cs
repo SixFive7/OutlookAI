@@ -879,7 +879,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
                 _skipped++;
                 _skippedTo ??= foreground == IntPtr.Zero ? "none" : Q149Native.Describe(foreground);
             }
-            else if (TestInput.Type(TypedKey))
+            else if (TestInput.Type(foreground, TypedKey))
             {
                 _sent++;
                 _sentWhileOutlookForeground += foreground != _hwnd ? 1 : 0;

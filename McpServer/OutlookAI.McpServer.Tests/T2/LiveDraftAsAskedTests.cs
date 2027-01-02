@@ -443,10 +443,10 @@ public sealed class LiveDraftAsAskedTests
             Windowed();
             open = Make("new", source: null, "typed", signature: "none").EntryId;
             _ = Service.UpdateDraft(open, importance: "high", display: true);
-            ClickInTheText(open);
+            IntPtr window = ClickInTheText(open);
             foreach (char key in typed)
             {
-                Assert.True(TestInput.Type(key), "Windows did not take the key");
+                Assert.True(TestInput.Type(window, key), "the draft's window did not get the key");
                 Thread.Sleep(TypingIntervalMs);
             }
 
@@ -894,11 +894,11 @@ public sealed class LiveDraftAsAskedTests
     /// <summary>Clicks behind what stands in the To line of the draft's open window and types a name there, as a person does.</summary>
     private void TypeInTheToLine(string draft)
     {
-        _ = ClickIn(draft, "To line", box => GetDlgCtrlID(box) == ToLine, place => (place.Right - 6, (place.Top + place.Bottom) / 2));
+        IntPtr window = ClickIn(draft, "To line", box => GetDlgCtrlID(box) == ToLine, place => (place.Right - 6, (place.Top + place.Bottom) / 2));
         for (int i = 0; i < 3; i++)
         {
             Thread.Sleep(5 * TypingIntervalMs);
-            Assert.True(TestInput.Type(Q149ForegroundHolder.TypedKey), "Windows did not take the key");
+            Assert.True(TestInput.Type(window, Q149ForegroundHolder.TypedKey), "the draft's window did not get the key");
         }
 
         Thread.Sleep(5 * TypingIntervalMs);
@@ -912,7 +912,7 @@ public sealed class LiveDraftAsAskedTests
         IntPtr window = ClickIn(
             draft, "text", box => NativeWindows.ClassNameOf(box) == "_WwG", place => ((place.Left + place.Right) / 2, (place.Top + place.Bottom) / 2));
         Thread.Sleep(5 * TypingIntervalMs);
-        Assert.True(TestInput.Press(control, home), "Windows did not take the keys");
+        Assert.True(TestInput.Press(window, control, home), "the draft's window did not get the keys");
         Thread.Sleep(5 * TypingIntervalMs);
         return window;
     }
@@ -940,7 +940,7 @@ public sealed class LiveDraftAsAskedTests
         Assert.True(NativeWindows.GetWindowRect(box, out NativeWindows.RECT place), "Windows does not say where the " + what + " is");
         Assert.True(Q149ForegroundHolder.BringForward(window), "the draft's window did not come to the foreground, so nobody could type in it");
         (int x, int y) = where(place);
-        Assert.True(TestInput.Click(x, y), "Windows did not take the click");
+        Assert.True(TestInput.Click(window, x, y), "the draft's window did not get the click");
         return window;
     }
 
@@ -956,7 +956,7 @@ public sealed class LiveDraftAsAskedTests
         {
             while (!stop.Wait(intervalMs))
             {
-                if (TestWin32.GetForegroundWindow() == window && TestInput.Type(key))
+                if (TestInput.Type(window, key))
                 {
                     typed++;
                 }

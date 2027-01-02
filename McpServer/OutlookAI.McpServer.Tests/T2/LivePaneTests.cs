@@ -1566,7 +1566,7 @@ public sealed partial class LivePaneTests
         public static int FirstLineOf(IntPtr textBox) => (int)SendMessageW(textBox, EmGetFirstVisibleLine, IntPtr.Zero, IntPtr.Zero);
 
         /// <summary>The control that shows at a point of the screen.</summary>
-        public static IntPtr At(int x, int y) => WindowFromPoint(new() { X = x, Y = y });
+        public static IntPtr At(int x, int y) => TestWin32.WindowFromPoint(new() { X = x, Y = y });
 
         /// <summary>Whether the pane shows the button's middle, and does not have to be scrolled to it.</summary>
         public static bool IsInItsPane(IntPtr button)
@@ -1586,7 +1586,7 @@ public sealed partial class LivePaneTests
         public static string WhatLiesOver(IntPtr button)
         {
             NativeWindows.POINT middle = MiddleOf(button);
-            IntPtr there = WindowFromPoint(middle);
+            IntPtr there = TestWin32.WindowFromPoint(middle);
             IntPtr itsWindow = Q149Native.GetAncestor(there, TopLevel);
             IntPtr window = Q149Native.GetAncestor(button, TopLevel);
             return NativeWindows.ClassNameOf(there) + " " + PlaceOf(there) + " in " + (itsWindow == window ? "the same window" : NativeWindows.ClassNameOf(itsWindow) + " " + PlaceOf(itsWindow))
@@ -1596,26 +1596,24 @@ public sealed partial class LivePaneTests
         private static string PlaceOf(IntPtr window) =>
             NativeWindows.GetWindowRect(window, out NativeWindows.RECT place) ? $"({place.Left},{place.Top})-({place.Right},{place.Bottom})" : "(gone)";
 
-        /// <summary>Two such clicks on one place, whatever is there at the second.</summary>
+        /// <summary>Two such clicks on one place of the button's window, whatever it shows there at the second.</summary>
         public static void DoubleClickWithTheMouse(IntPtr button)
         {
             NativeWindows.POINT middle = MiddleOf(button);
+            IntPtr window = Q149Native.GetAncestor(button, TopLevel);
             ClickWithTheMouse(button);
-            Assert.True(TestInput.Click(middle.X, middle.Y), "Windows did not take the second click");
+            Assert.True(TestInput.Click(window, middle.X, middle.Y), "the button's window did not get the second click");
         }
 
         /// <summary>The click alone, wherever the button's window is.</summary>
         public static void PressTheMouse(IntPtr button)
         {
             NativeWindows.POINT middle = MiddleOf(button);
-            Assert.True(TestInput.Click(middle.X, middle.Y), "Windows did not take the click");
+            Assert.True(TestInput.Click(Q149Native.GetAncestor(button, TopLevel), middle.X, middle.Y), "the button's window did not get the click: " + WhatLiesOver(button));
         }
 
         /// <summary>Whether a click on the button's middle goes to the button.</summary>
-        public static bool IsOnTop(IntPtr button) => WindowFromPoint(MiddleOf(button)) == button;
-
-        /// <summary>The top-level window, a mail's or a hint's, that is on the screen at a point.</summary>
-        public static IntPtr TopLevelAt(int x, int y) => Q149Native.GetAncestor(WindowFromPoint(new() { X = x, Y = y }), TopLevel);
+        public static bool IsOnTop(IntPtr button) => TestWin32.WindowFromPoint(MiddleOf(button)) == button;
 
         /// <summary>The pane a control is in: the outermost window of Windows Forms around it.</summary>
         public static IntPtr PaneOf(IntPtr control)
@@ -1650,9 +1648,6 @@ public sealed partial class LivePaneTests
             _ = TestWin32.GetWindowTextW(window, text, text.Capacity);
             return text.ToString();
         }
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr WindowFromPoint(NativeWindows.POINT point);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, string lParam);
