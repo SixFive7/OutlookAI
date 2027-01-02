@@ -59,8 +59,8 @@ Design rules, binding:
   others wait in the server for their turn. After two such ends in a row every COM request is refused for 30 s. The
   child itself puts no limit on a call: it need not survive an Outlook that hangs. All of this is in [The COM
   host](Docs/com-host.md).
-- **`outlook_health` never joins the failure it reports.** It is asked when Outlook hangs, so its question to Outlook
-  has 5 s, and what does not answer costs its own block and not the report. The lists it shares with the other tools
+- **`outlook_health` never joins the failure it reports.** It is asked when Outlook hangs, so each of its questions to
+  Outlook has 5 s, and what does not answer costs its own block and not the report. The lists it shares with the other tools
   are locked only while one is stored, never while Outlook or the index is asked for one ([Health &
   diagnostics](#health--diagnostics)).
 - **Nothing outlives its parent.** The COM host is in a Windows job object with `KILL_ON_JOB_CLOSE` and also watches
@@ -1945,13 +1945,14 @@ Code comments, the runbook and `QUESTIONS.md` name these by number, so a number 
 
 One call that says what works and what does not (`MailService.Health`). It never starts Outlook, and it asks Outlook
 something only when it runs and has settled (next section). Every question has a limit: 5 s for Outlook, 4 s for a
-statement to the index, 8 s for all rows per store and 8 s for the search check. One that fails costs its own block,
-not the answer. The classes behind `HealthOutcome` (`Services/MailModels.Health.cs`) explain each field; a field without a
-value is left out, as in the answer of every tool.
+statement to the index, 8 s for all rows per store and 8 s for the search check. That last one counts the mail per
+folder and stops between two folders, so its counts may take 5 s longer before the COM host is ended. One that fails
+costs its own block, not the answer. The classes behind `HealthOutcome` (`Services/MailModels.Health.cs`) explain each
+field; a field without a value is left out, as in the answer of every tool.
 
 | Block | What it says, and what is easily misread |
 |---|---|
-| `status`, `problems`, `advice` | `ok` without a line in `problems`, else `degraded`; `advice` does not count. The COM host's restarts, its last failure and an answer that was too large stand in `advice` once it works again, and in `problems` while it has failed or does not answer |
+| `status`, `problems`, `advice` | `ok` without a line in `problems`, else `degraded`; `advice` does not count. The COM host's restarts, its last failure and a request or an answer that was too large to pass on stand in `advice` once it works again, and in `problems` while it has failed or does not answer |
 | `version` | The version of OutlookAI that answers. A server that ran on through an update still has the version before |
 | `outlook` | Its process, version and stores. When an earlier call still has Outlook, `busy` names that call and `comConnected` is absent; that is no problem. A store that would not open is one (`storesNotOpened`) |
 | `outlook.comHost` | The COM host's state, its restarts, also after it ended by itself, and its last failure |
@@ -1973,9 +1974,10 @@ fields are about the hidden window that keeps Outlook up ([The COM host](Docs/co
 
 A tool that needs Outlook starts it when it is closed, and opens no mailbox until Outlook has settled. Its call waits
 for that by itself, and for its turn behind an earlier call too. A start that fails ends the wait with its reason,
-`OutlookUnavailable`. `outlook_health` does not wait: it says that Outlook is starting. [The COM
-host](Docs/com-host.md), "Starting Outlook without racing its add-ins", has when Outlook counts as settled, and the
-Outlook that locked up for good before that rule.
+`OutlookUnavailable`. So does an Outlook that ends during the wait, also when another has started since. `outlook_health`
+does not wait: it says that Outlook is starting, and a closed one it leaves closed. [The COM host](Docs/com-host.md),
+"Starting Outlook without racing its add-ins", has when Outlook counts as settled, and the Outlook that locked up for
+good before that rule.
 
 Outlook is reported as stuck, `OutlookUnresponsive`, in four cases (`OutlookStartPolicy.Decide`):
 

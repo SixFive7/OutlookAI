@@ -3,10 +3,9 @@
 ## What goes wrong without it
 
 Outlook can stop serving COM with no dialog on screen. Any program that then asks for `Outlook.Application` waits
-without an answer: a plain PowerShell `New-Object -ComObject` blocked for over 60 s. With the COM calls inside the
-server itself, two `search` calls hung for the app's whole idle timeout of 1800 s, with no error and no partial
-result, and `outlook_health`, the tool that should have said why, hung with them. Only `list_signatures`, which needs
-no Outlook, still answered, in 0.1 s.
+without an answer: a plain PowerShell `New-Object -ComObject` blocked for over 60 s. When the server itself makes such
+a call, its tools hang until the app gives up on them, with no error and no partial result, and `outlook_health`, the
+tool that should say why, can hang behind the same call.
 
 ## The load-bearing constraint
 
@@ -23,10 +22,10 @@ A timeout inside the process only makes the *caller* give up, while the STA thre
 | `OutlookAI.McpServer.exe` (parent) | stdio and JSON-RPC, the Windows Search queries, the merging of results, supervision, the signature tools | **Never** |
 | `OutlookAI.ComHost.exe` (child) | the pumped STA thread, `Outlook.Application`, the hidden Explorer that keeps Outlook up, every late-bound call | Yes, and here that is safe |
 
-**The contract is `IOutlookSession`.** The parent holds it as `RemoteSessionProxy`; the child dispatches to it by
-reflection (`ComHostServer`, then `GatewayRoutingProxy`). So a method added to the interface works on both sides at
-once. It still needs its place in `ComSessionOperations` - does it only read, or does it change something - which T1
-demands, and one in `ComOperationClasses` when its deadline is not the ordinary one.
+**The contract is `IOutlookSession`.** The parent holds it as `RemoteSessionProxy`; the child calls it by reflection,
+through its `ComGateway` (`ComHostServer.Run`). So a method added to the interface works on both sides at once. It
+still needs its place in `ComSessionOperations` - does it only read, or does it change something - which T1 demands,
+and one in `ComOperationClasses` when its deadline is not the ordinary one.
 
 **The pipe** is a named pipe that the parent makes for one child, and both ends refuse anyone but the same user. A
 frame is a 4-byte length and then UTF-8 JSON (`ComHostProtocol`): a request, its response, or one of two events,
@@ -57,10 +56,12 @@ measurements behind them stand in `ComOperationBudgets`:
 | `Connect` | 180 s | the supervisor's own question, `GetProfileName`: the warm-up, which may start Outlook, and the breaker's |
 | `FreshnessSweep` | 675 s | the check of recent mail and `thread`'s walk; both hand in a budget of 600 s, and that one ends them |
 
-`outlook_health` has 5 s (`HealthProbeDeadlineMs`). Short on purpose: it is asked when Outlook hangs. Running out
-degrades its report and never fails it. A child that has not answered anything yet may still be connecting, and a
-request of 5 s would end it. So a caller with a limit that only reads waits for the supervisor's own question first
-(`InvokeAsync`, `connectsFirst`), which goes on when the caller leaves; the next one waits for that same question.
+Each question of `outlook_health` has 5 s (`HealthProbeDeadlineMs`). Short on purpose: it is asked when Outlook hangs.
+Running out degrades its report and never fails it. Only its counts of the mail per folder have more, up to 13 s: they
+stop by themselves after 8 s, and the 5 s of any other question come on top of that. A child that has not answered
+anything yet may still be connecting, and a request of 5 s would end it. So such a question waits for the supervisor's
+own first (`InvokeAsync`, `asksHowThingsAre`), which goes on when the caller leaves; the next one waits for that same
+question. All of it is on the caller's one limit.
 
 The check of recent mail has a class of its own so that its ten minutes are not every other tool's. It stops itself 15
 s before its budget is up (`MailService.SweepWorkBudgetMs`), at a store or folder boundary, and returns what it
@@ -72,8 +73,9 @@ not counted (`ComHostRequestContext`).
 `outlook_health`'s 5 s, asked during a longer call, could end a move or a draft in the middle, because at a deadline
 the child is ended whatever it is doing. So the others wait in the server for their turn, a tool's call as long as the
 longest request there is may take (`ComHostPolicy.LongestWaitFor`), and that wait is not taken off its own time. A
-request whose wait is up before its turn was never sent (`OutlookBusyException`, `OutlookBusy` to the agent). Two
-kinds of request differ:
+request whose wait is up before its turn was never sent (`OutlookBusyException`, `OutlookBusy` to the agent). The same
+answer goes to one that had its turn so late that its own limit passed first: an earlier request took all or part of
+that time. Two kinds of request differ:
 
 - **One that only reads, for a caller with a limit,** counts its wait as part of that limit, so health's 5 s stay 5 s.
   Its caller leaves when they are up; what it asked ends by itself or at its deadline.
@@ -136,8 +138,9 @@ So the supervisor remembers. After two timeouts in a row it refuses every COM re
 `OutlookUnresponsive`, and then asks one cheap question itself, `GetProfileName`. The caller's own request would cost a
 whole deadline at the end of every pause. The deadlines ended the child, so the question goes to a new one, which has
 to connect first: it gets the 180 s of a connection. A caller waits for it at most 5 s and is refused then, while the
-question goes on, and every caller that comes meanwhile waits for that same one. Any call that succeeds closes the
-breaker, so a user who restarts Outlook is noticed without more.
+question goes on, and every caller that comes meanwhile waits for that same one. It is about an Outlook that runs, so
+it starts none. Any call that succeeds closes the breaker, also one whose caller has left, so a user who restarts
+Outlook is noticed without more.
 
 **Not every expiry counts** (`ComHostPolicy.TimeoutIndicatesUnresponsiveness`). A caller that hands in a budget below
 its class's deadline - the check of recent mail, the thread walk, the reads of a batch of moves - says how much of ITS
@@ -159,9 +162,17 @@ Outlook has settled since it started (next section). What the gate finds:
   nothing connects, and what is connected lets go of it (**Lifetime**).
 - **Not running** - that warm-up starts Outlook, at most once per 20 s (`AutostartCooldownMilliseconds`), and the call
   waits for it in the same way. While OutlookAI's setup runs nothing is started, and the answer is
-  `OutlookUnavailable`. Reading a folder mail by mail (`ReadFolderRows`) starts nothing and waits for no start
-  (`ComSessionOperations.NeverStartsOutlook`): it can run beside the searches with nobody waiting for it.
+  `OutlookUnavailable`.
 - **Ready** - the request goes on, to the breaker and then to the child.
+
+**Asking how things are never starts Outlook.** A person who closed it does not want it back because an AI asked for
+its health. So two kinds of request are refused when Outlook does not run, and wait for no start: every question with a
+limit of its own that is no work (`asksHowThingsAre`: all of `outlook_health`, the profile's name for
+`list_signatures`), and the reading of a folder mail by mail (`ReadFolderRows`,
+`ComSessionOperations.NeverStartsOutlook`), which can run beside the searches with nobody waiting for it. Outlook can
+close between this look and the connection, so the request carries the rule along (`OnlyWhileOutlookRuns`) and the child
+attaches only. The same holds for every question of the supervisor's own but the one that the gate sends to start
+Outlook.
 
 Against the same hung Outlook the first call then took 0.6 s for `outlook_health` and 0.04 s for `list_accounts`, and
 70 calls in a row and 12 at once started no COM host.
@@ -192,7 +203,9 @@ not see or close it, and every start of Outlook was handed to it.
 The wait keeps the messages of the connection's STA thread flowing (`PumpedStaRunner.PumpedWait`). An Outlook that was
 not running is waited for AFTER `Outlook.Application` is created, which starts it and opens nothing. One that was
 running is waited for BEFORE, because that same call blocks with no limit against a hung Outlook. The wait narrows the
-race and cannot close it: another add-in's own calls are outside OutlookAI's reach.
+race and cannot close it: another add-in's own calls are outside OutlookAI's reach. An Outlook that ends during the
+wait ends the wait, also when the next one is there at the following look: the time the first one had says nothing
+about how far the second is.
 
 **One connection at a time.** Every chat runs its own server. A connection holds `OutlookStartLock`, a mutex of the
 Windows session, from before it looks whether Outlook runs until it is connected. So of several servers asking a
@@ -263,8 +276,9 @@ shutdown to release Outlook, and the next request that needs Outlook starts anot
 
 - **Another program told Outlook to quit** (`Application.Quit()`) while the child was connected. Outlook then does not
   end before the last program that uses it has let go, and its Quit event does not come. The gate sees it closing and
-  does it, at the first request that finds no other at work in the child. **A server whose chat is idle lets go only
-  at its next call, or when its app ends it**, and that Outlook stays until then. A person's close is not this case:
+  does it, at the first request that finds no other at work in the child, also when it has been closing for longer than
+  the 120 s and is reported as stuck. **A server whose chat is idle lets go only at its next call, or when its app ends
+  it**, and that Outlook stays until then. A person's close is not this case:
   the child hears the Quit event, lets go by itself, and Outlook is gone in a second or two
   (`T2/LiveDisconnectRecoveryTests`, 11 of 11 runs).
 - **A connection gave up on Outlook** (`OutlookNotRespondingException`). It holds objects that it cannot release,
@@ -277,14 +291,19 @@ line in the start log (`host.ended`). The request that was with it gets that cau
 that Outlook is, the server also drops its lists of mailboxes and folders (`IComGateway.OutlookGone`): the next
 Outlook can run with another profile.
 
+**Which process is the Outlook of a session** is settled once, when it connects: the one whose start was waited for. Its
+end is what the session watches, and `outlook_health` looks at the same one. While one Outlook ends and the next one
+starts there are two, and without an id `OutlookProcesses.TheOne` names neither.
+
 ### One pin, shared, closed by the last session out
 
 An Outlook without a window ends when its only compose window closes, a draft's hidden one included. A hidden
 Explorer, the pin, keeps it up, and has to be closed again at the end. That is the job of a **per-user session
 registry**, `%LOCALAPPDATA%\OutlookAI\outlook-sessions.txt`, changed only under a mutex for that file
-(`OutlookSessionRegistry`; its rules are `SessionRegistryRules`, pinned by `T1/OutlookSessionRegistryTests`). A change
-that could not be written, because the lock or the file was not had, stays in the process that made it and is written
-with its next one.
+(`OutlookSessionRegistry`; its rules are `SessionRegistryRules`, pinned by `T1/OutlookSessionRegistryTests`). The file
+is tried three times, 20 ms apart, because a scanner can hold it for a moment. A change that could not be written even
+so, or for want of the lock, stays in the process that made it and is written with its next one. Until then the other
+sessions do not know of it, and one that leaves can close the pin under this one.
 
 - **Every COM session joins it** when it connects and leaves it in `Dispose`. One whose process is gone is removed by
   the next change anyone makes. Who started Outlook is not in it but in the start record
@@ -357,13 +376,12 @@ of a refusal - and the parent rebuilds the closest type from the switch in `ComH
 The rebuilt exception says itself what the agent is told (`IKnownFailure`), and the reason is there for one whose answer
 goes by it, such as an Outlook that setup keeps closed (`OutlookUnavailableException`).
 
-A call passes two hops by reflection (`ComHostServer.Invoke`, then `GatewayRoutingProxy.Invoke`), and .NET can wrap what
-the target throws in a `TargetInvocationException`. A wrapper that gets through is silent: every deliberate message
-becomes "Exception has been thrown by the target of an invocation.", and the rebuild after a disconnect, which looks
-at the type, never runs. So each of them calls with `BindingFlags.DoNotWrapExceptions`, and T1
-`ComHostErrorFidelityTests` checks the outcome for every operation of `IOutlookSession`. It checks both ways a failure
-travels, because most of the contract does not throw: it returns null and sets `out string? error`, inside a frame that
-succeeded, and the service layer decides by that token.
+The child calls the session by reflection (`ComHostServer.Run`), and .NET can wrap what the target throws in a
+`TargetInvocationException`. A wrapper that gets through is silent: every deliberate message becomes "Exception has been
+thrown by the target of an invocation.", and the rebuild after a disconnect, which looks at the type, never runs. So it
+calls with `BindingFlags.DoNotWrapExceptions`, and T1 `ComHostErrorFidelityTests` checks the outcome for every operation
+of `IOutlookSession`. It checks both ways a failure travels, because most of the contract does not throw: it returns
+null and sets `out string? error`, inside a frame that succeeded, and the service layer decides by that token.
 
 **A new exception type in the COM layer needs its `case` in `ComHostErrorMapper`.** No compiler relates the two, so
 `check-pinned-constants.ps1`, check 10, compares the switch with every exception that `ComHost/Host`, `Core/Com` and the
