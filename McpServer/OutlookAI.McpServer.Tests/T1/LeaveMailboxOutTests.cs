@@ -122,6 +122,21 @@ public sealed class LeaveMailboxOutTests
                     }
                 };
                 break;
+            case "a folder that does not open":
+                mailbox = Holding(world, world.DataFile(Name));
+                mailbox.Holding(world, "Damaged", 3).DoesNotOpen = true;
+                break;
+            case "Outlook does not answer for it":
+                mailbox = Holding(world, world.DataFile(Name));
+                SearchWorld silent = world;
+                world.Before = (step, _) =>
+                {
+                    if (step == "folders" && silent.Counted[^1] == Name)
+                    {
+                        throw new OutlookBusyException("CountFolders", "GetAccounts", 5_000);
+                    }
+                };
+                break;
             case "an unreadable mail":
             case "a mail of this minute":
             case "a mail Windows Search is still to take in":
@@ -234,6 +249,8 @@ public sealed class LeaveMailboxOutTests
     [InlineData("two places in the index", "sharesItsIndexStore", false)]
     [InlineData("an account that was just added", "noMailHereYet", false)]
     [InlineData("kept only partly, by a policy", "keptOnlyPartly", false)]
+    [InlineData("folders that would not read", "foldersNotAllRead", false)]
+    [InlineData("a folder that does not open", "foldersNotAllRead", false)]
     [InlineData("kept only partly", "keptOnlyPartly", true)]
     [InlineData("an unreadable mail", "unreadableMails", true)]
     public void OneThatNothingElseHelps_IsLeftOutAfterTheYes_AndTheNextSearchAnswersAndNamesIt(string wrong, string reason, bool otherFixRefused)
@@ -246,7 +263,8 @@ public sealed class LeaveMailboxOutTests
         Assert.Equal((mailbox.Id, reason + "|" + (wrong == "an unreadable mail" ? "1" : string.Empty), true), (plan.Target, plan.State, plan.NeedsYes));
         Assert.StartsWith("'" + mailbox.Name + "' would be left out of searches, because " + LeftOutTexts.Why(reason) + ". ", plan.WhatHappens, StringComparison.Ordinal);
         string mails = wrong switch { "an unreadable mail" => "6", "an account that was just added" => "0", _ => "5" };
-        Assert.Contains("Outlook counts " + mails + " mails in it.", plan.WhatHappens, StringComparison.Ordinal);
+        Assert.Contains(
+            reason == "foldersNotAllRead" ? "How many mails it holds could not be read." : "Outlook counts " + mails + " mails in it.", plan.WhatHappens, StringComparison.Ordinal);
         Assert.Contains("Every answer would then name '" + mailbox.Name + "' as not searched.", plan.WhatHappens, StringComparison.Ordinal);
         Reads(plan.WhatHappens);
 
@@ -291,7 +309,7 @@ public sealed class LeaveMailboxOutTests
     [InlineData("a mail Windows Search is still to take in", "behind", null)]
     [InlineData("no connection", "canBeSearched", null)]
     [InlineData("an IMAP account", "canBeSearched", null)]
-    [InlineData("folders that would not read", "foldersNotAllRead", null)]
+    [InlineData("Outlook does not answer for it", "foldersNotAllRead", null)]
     [InlineData("nothing says how much is kept", "notChecked", null)]
     [InlineData("nothing says whether Windows Search is to take it in", "notChecked", null)]
     [InlineData("not in the index, Windows Search is paused", "windowsSearchPaused", null)]

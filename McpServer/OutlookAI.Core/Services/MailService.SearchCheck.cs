@@ -1043,6 +1043,7 @@ namespace OutlookAI.Core.Services
                 mailbox.FoldersNotReadBecause = NotReadBecause(
                     read, read.NotRead.Select(n => new ComNotRead(null, PathOf(n.FolderPath, readWhole), n.Reason)).ToList(), mailbox, counts);
                 facts.FoldersAllRead = mailbox.FoldersNotReadBecause == null;
+                facts.FoldersStayUnread = !facts.FoldersAllRead && !read.TimeUsedUp;
                 if (facts.IsExchange != false && facts.FoldersAllRead && !facts.HoldsMail)
                 {
                     // An empty folder says nothing about its mailbox, and an empty mailbox can be one whose mail is still to come.
@@ -1053,6 +1054,7 @@ namespace OutlookAI.Core.Services
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 facts.FoldersAllRead = false;
+                facts.FoldersStayUnread = !SearchRefusalTexts.IsOutlookAway(ex);
                 mailbox.FoldersNotReadBecause = ComObjects.DescribeFailure(ex) + ": " + ex.Message;
             }
         }

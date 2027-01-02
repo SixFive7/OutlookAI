@@ -31,7 +31,7 @@ public sealed class SearchRefusalTextsTests
     {
         Name = name, StoreId = name == Mailbox ? StoreId : "store of " + name,
         Obstacles = obstacle == null ? Array.Empty<MailboxObstacle>() : new[] { obstacle.Value },
-        FoldersNotReadBecause = obstacle is MailboxObstacle.FoldersNotAllRead or MailboxObstacle.NotOpened ? "Outlook did not open every folder" : null,
+        FoldersNotReadBecause = obstacle is MailboxObstacle.FoldersNotAllRead or MailboxObstacle.FoldersStayUnread or MailboxObstacle.NotOpened ? "Outlook did not open every folder" : null,
         OnServerOnly = obstacle == MailboxObstacle.NotAllHereYet ? new[] { new ServerShortFolder("Inbox", 3, 1_237) } : Array.Empty<ServerShortFolder>(),
     };
 

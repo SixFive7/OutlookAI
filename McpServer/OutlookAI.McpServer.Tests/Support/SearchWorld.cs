@@ -106,6 +106,9 @@ internal sealed class SearchWorld
         /// <summary>Outlook counts it and does not give its mails to the check of new mail.</summary>
         internal bool NotGiven { get; set; }
 
+        /// <summary>Outlook lists it and does not open it.</summary>
+        internal bool DoesNotOpen { get; set; }
+
         /// <summary>Outlook does not say how many items it holds.</summary>
         internal bool CountNotGiven { get; set; }
 
@@ -734,8 +737,9 @@ internal sealed class SearchWorld
         Counted.Add(mailbox.Name + (top == null ? string.Empty : ":" + top));
         Step("folders");
         List<Folder> asked = mailbox.Folders
-            .Where(f => f.OutlookHasIt && (top == null || f.Path == top || (below && f.Path.StartsWith(top + "/", StringComparison.Ordinal))))
+            .Where(f => f.OutlookHasIt && !f.DoesNotOpen && (top == null || f.Path == top || (below && f.Path.StartsWith(top + "/", StringComparison.Ordinal))))
             .ToList();
+        List<Folder> closed = mailbox.Folders.Where(f => f.DoesNotOpen && top == null).ToList();
         bool SyncIssues(Folder folder) => top == null && folder.IsSyncIssues;
         int first = untilMail ? asked.FindIndex(f => f.ForMail && !SyncIssues(f) && !IsOutbox(f) && f.InOutlook.Count > 0) : -1;
         return new ComFolderCounts(
@@ -744,7 +748,7 @@ internal sealed class SearchWorld
                     top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, table ? f.EntryId : f.FromOutlook,
                     f.CountNotGiven ? null : f.InOutlook.Count + f.CountedAndNotListed, f.ForMail, SyncIssues(f), top == null && IsOutbox(f)))
                 .ToList(),
-            allRead: true, mailFound: first >= 0);
+            allRead: closed.Count == 0, mailFound: first >= 0, notRead: closed.Select(f => new ComNotRead(null, f.Path, "COMException 0x80004005")).ToList());
     }
 
     private ComFolderRows Rows(string folderEntryId, string storeEntryId, int skip)

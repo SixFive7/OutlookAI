@@ -300,6 +300,7 @@ public sealed class SearchCompletenessTests
         { "moved", MailboxObstacle.IndexedAtAnotherPlace },
         { "ambiguous", MailboxObstacle.SharesItsIndexStore },
         { "walkCut", MailboxObstacle.FoldersNotAllRead },
+        { "folderDoesNotOpen", MailboxObstacle.FoldersStayUnread },
         { "notOpened", MailboxObstacle.NotOpened },
         { "imap", MailboxObstacle.SyncedWithItsServer },
         { "accountsUnread", MailboxObstacle.OfflinePeriodUnknown },
@@ -334,6 +335,7 @@ public sealed class SearchCompletenessTests
             case "moved": facts.InTheIndex = false; facts.IndexedAtAnotherPlace = true; break;
             case "ambiguous": facts.SharesItsIndexStore = true; facts.InTheIndex = false; break;
             case "walkCut": facts.FoldersAllRead = false; break;
+            case "folderDoesNotOpen": (facts.FoldersAllRead, facts.FoldersStayUnread) = (false, true); break;
             case "notOpened": facts.Opened = false; break;
             case "imap": (facts.IsExchange, facts.IsServerCopy) = (false, true); break;
             case "moreOnTheServer": (facts.OnServerOnly, facts.KeepsAllMail) = (3, null); break;

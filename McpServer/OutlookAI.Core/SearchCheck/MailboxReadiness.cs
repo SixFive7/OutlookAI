@@ -83,6 +83,12 @@ namespace OutlookAI.Core.SearchCheck
         /// time. So a search over everything leaves them out and says so, and one in them alone refuses.
         /// </summary>
         PublicFolders = 18,
+
+        /// <summary>
+        /// Not all of its folders can be read, however often that is tried: Outlook does not open one or gives no number for it,
+        /// one is nested too deep, or there are more than are counted.
+        /// </summary>
+        FoldersStayUnread = 19,
     }
 
     /// <summary>What is known of one mailbox before its mails are compared. Null is "would not read", never a guess.</summary>
@@ -153,6 +159,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Whether all its folders were read, and counted.</summary>
         public bool FoldersAllRead { get; set; } = true;
+
+        /// <summary>With <see cref="FoldersAllRead"/> false: whether waiting does not change that.</summary>
+        public bool FoldersStayUnread { get; set; }
     }
 
     /// <summary>Whether a mailbox can be judged at all.</summary>
@@ -285,7 +294,7 @@ namespace OutlookAI.Core.SearchCheck
 
             if (!facts.FoldersAllRead)
             {
-                found.Add(MailboxObstacle.FoldersNotAllRead);
+                found.Add(facts.FoldersStayUnread ? MailboxObstacle.FoldersStayUnread : MailboxObstacle.FoldersNotAllRead);
             }
 
             return found;
@@ -373,6 +382,7 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.SharesItsIndexStore:
                     return "The index cannot tell the mail of " + name + " from another mailbox's.";
                 case MailboxObstacle.FoldersNotAllRead:
+                case MailboxObstacle.FoldersStayUnread:
                     return "Not all folders of " + name + " could be read" + reason;
                 case MailboxObstacle.PublicFolders:
                     return name + " holds public folders. Outlook reads them from their server, so the index does not hold their mail.";

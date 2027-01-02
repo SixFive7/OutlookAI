@@ -202,7 +202,7 @@ namespace OutlookAI.Core.SearchCheck
         internal IReadOnlyList<MailboxObstacle> Gaps { get; set; } = Array.Empty<MailboxObstacle>();
 
         /// <summary>
-        /// Why not all of its folders were read (<see cref="MailboxObstacle.FoldersNotAllRead"/>), or what a mailbox Outlook does not
+        /// Why not all of its folders were read (<see cref="MailboxObstacle.FoldersNotAllRead"/>, <see cref="MailboxObstacle.FoldersStayUnread"/>), or what a mailbox Outlook does not
         /// open answered (<see cref="MailboxObstacle.NotOpened"/>); null when they were.
         /// </summary>
         public string? FoldersNotReadBecause { get; set; }

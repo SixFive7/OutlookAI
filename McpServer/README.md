@@ -849,7 +849,8 @@ has the words.
 | `publicFolders` | the search is only about public folders | searching one of them in Outlook |
 | `notInTheIndex`, `indexedAtAnotherPlace` | the index holds nothing of the mailbox, or only a place of its name with another hash: a data file that was moved, an .ost made anew | time; once Windows Search is done, a restart of Outlook, or else a rebuild and a restart, in `byHand`; or leave out |
 | `notConnected`, `syncedWithItsServer`, `notAllHereYet` | mail can be on the server alone | held back once: the same call with the code of that answer is answered (below) |
-| `foldersNotAllRead`, `notChecked` | something the verdict needs could not be asked or read | time, or what `outlook_health` says. Time does not help with a folder that never opens or gives no number, with more than 10,000 folders in one mailbox, or with folders more than 64 levels deep: such a mailbox keeps refusing, and it cannot be left out |
+| `foldersNotAllRead` | a folder does not open or gives no number, there are more than 10,000 in one mailbox, or one is more than 64 levels deep | one more search, for an Outlook that was busy; then leave out. Only where Outlook itself did not answer does it need time |
+| `notChecked` | something the verdict needs could not be asked or read | time, or what `outlook_health` says |
 | `outlookDoesNotAnswer` | Outlook is closed and did not start, is starting, is busy, or hangs | the message tells these apart |
 | `indexChanging`, `newMailNotRead` | the index changed in all three rounds; new mail was not read, or only the index can say whether it matches | waited for, then time |
 | `beingLookedAt` | a large folder is compared mail by mail beside the search | waited for |

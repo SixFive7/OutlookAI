@@ -67,7 +67,10 @@ namespace OutlookAI.Core.Services.SearchFixes
 
             // The mailbox's own number of mails is no part of the state: a mail that comes in would undo the user's yes.
             string missing = standing.Verdict == SearchVerdict.UnreadableMails ? standing.MailsMissing.ToString(CultureInfo.InvariantCulture) : string.Empty;
-            long? mails = standing.Compared.Folders.Count > 0 ? standing.Compared.InOutlook : _service.CountMails(store);
+
+            // What was compared is all of it only where every folder was read.
+            MailboxVerdict compared = standing.Compared;
+            long? mails = compared.Folders.Count > 0 && compared.Mailbox.FoldersNotReadBecause == null ? compared.InOutlook : _service.CountMails(store);
             return new SearchFixPlan
             {
                 Target = MailService.StoreIdOf(store)!,

@@ -145,6 +145,8 @@ namespace OutlookAI.Core.SearchCheck
                     return new SearchRemedy("notConnected", null, LeavingOut.Never);
                 case MailboxObstacle.FoldersNotAllRead:
                     return new SearchRemedy("foldersNotAllRead", null, LeavingOut.Never);
+                case MailboxObstacle.FoldersStayUnread:
+                    return new SearchRemedy("foldersNotAllRead", null, LeavingOut.AtOnce);
                 case MailboxObstacle.PublicFolders:
                     // Nothing to leave out: a search over everything does not cover them.
                     return new SearchRemedy("publicFolders", null, LeavingOut.Never);

@@ -446,6 +446,9 @@ namespace OutlookAI.Core.SearchCheck
             };
         }
 
+        /// <summary>Whether it was Outlook itself that did not answer, whatever it was asked.</summary>
+        internal static bool IsOutlookAway(Exception failure) => failure is IOutlookAway || failure is OutlookBusyException || failure is TimeoutException;
+
         /// <summary>Whether it is over by itself: an Outlook that is starting or busy, or that setup keeps closed.</summary>
         private static bool PassesByItself(Exception failure) => failure is OutlookBusyException || failure is IOutlookAway { NextStep: null };
 
@@ -463,7 +466,7 @@ namespace OutlookAI.Core.SearchCheck
         private static SearchRefusedException OfFailure(SearchJudgement judged)
         {
             Exception failure = judged.Failure!;
-            if (judged.FailedStep!.IndexOf("Outlook", StringComparison.Ordinal) >= 0 || failure is IOutlookAway || failure is TimeoutException)
+            if (judged.FailedStep!.IndexOf("Outlook", StringComparison.Ordinal) >= 0 || IsOutlookAway(failure))
             {
                 string? byHand = NextStepWithOutlook(failure);
                 return Refuse(
@@ -716,6 +719,8 @@ namespace OutlookAI.Core.SearchCheck
                     return working ? "The first hours after an account or a data file was added, or after the index was built anew, are like that." : RestartFirst;
                 case MailboxObstacle.PublicFolders:
                     return SearchPublicFolders;
+                case MailboxObstacle.FoldersStayUnread:
+                    return "Search once more first: a busy Outlook can refuse a folder for a moment. If it stays like this, outlook_health says more.";
                 case MailboxObstacle.NotConnected:
                     return "That does not change by waiting: the PC needs a connection, and \"Work Offline\" in Outlook's Send/Receive tab has to be off.";
                 default:
