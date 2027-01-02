@@ -37,8 +37,9 @@ namespace OutlookAI.Core.Com
     /// <summary>One attachment of a mail.</summary>
     public sealed class ComAttachmentInfo
     {
-        public ComAttachmentInfo(int index, string? fileName, long? sizeBytes, string? displayName = null)
+        public ComAttachmentInfo(int index, string? fileName, long? sizeBytes, string? displayName = null, string? contentDigest = null)
         {
+            ContentDigest = contentDigest;
             DisplayName = displayName;
             Index = index;
             FileName = fileName;
@@ -58,6 +59,12 @@ namespace OutlookAI.Core.Com
         /// has no such name either, null when it was not asked for or did not read.
         /// </summary>
         public string? DisplayName { get; }
+
+        /// <summary>
+        /// SHA-256 of the file in it, read only for <c>send</c>. Null too when it has none, as an attached mail, or Outlook did not
+        /// give it.
+        /// </summary>
+        public string? ContentDigest { get; }
     }
 
     /// <summary>

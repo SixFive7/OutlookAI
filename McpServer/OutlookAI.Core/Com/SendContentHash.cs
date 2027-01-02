@@ -14,7 +14,8 @@ namespace OutlookAI.Core.Com
     /// between the preview and the send gets another hash, and the code does not fit. It is computed again right before
     /// <c>Send()</c>, in the same step.
     /// <para>
-    /// The attachments are in it by name and size, so that no file is added, taken off or replaced after the user agreed.
+    /// The attachments are in it by name, size and content, so that no file is added, taken off or replaced after the user
+    /// agreed. Of one whose content did not read the name and the size count, and nothing more is asked of anybody.
     /// </para>
     /// <para>
     /// The HTML is in it because Outlook makes <c>MailItem.Body</c> from it and leaves things out: a link that leads somewhere
@@ -116,7 +117,8 @@ namespace OutlookAI.Core.Com
             // Sorted too: Outlook can list the same files in another order once the draft is opened again.
             IEnumerable<string> attachmentLines = (attachments ?? Array.Empty<ComAttachmentInfo>())
                 .Select(a => (a.FileName ?? string.Empty).Trim().ToLowerInvariant()
-                    + "|" + (a.SizeBytes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"))
+                    + "|" + (a.SizeBytes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?")
+                    + (a.ContentDigest == null ? string.Empty : "|" + a.ContentDigest))
                 .OrderBy(line => line, StringComparer.Ordinal);
             foreach (string line in attachmentLines)
             {

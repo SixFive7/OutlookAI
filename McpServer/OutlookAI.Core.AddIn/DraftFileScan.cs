@@ -809,7 +809,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         private const string Tag = "http://schemas.microsoft.com/mapi/proptag/0x";
-        private const string Data = Tag + "37010102"; // PR_ATTACH_DATA_BIN
+        internal const string Data = Tag + "37010102"; // PR_ATTACH_DATA_BIN
         private const string Hidden = Tag + "7FFE000B"; // PR_ATTACHMENT_HIDDEN
         private const string Flags = Tag + "37140003"; // PR_ATTACH_FLAGS
         private const string Mark = Tag + "3712001F"; // PR_ATTACH_CONTENT_ID

@@ -678,7 +678,7 @@ sent itself and a draft.
 
 `send` asks the user first (the remark on `MailService.Send`). The first call sends nothing: it shows the mail, with a
 confirm code made from its content, and the call with that code sends. The code has no time limit. It covers the
-attachments by name and size, and the HTML, because a link can be pointed elsewhere without a change in the plain text
+attachments by name, size and content, and the HTML, because a link can be pointed elsewhere without a change in the plain text
 (`SendContentHash`). It also covers how the mail goes: the account, the name in From, where the answers go, its
 delivery time, the two receipts and the importance (`ComDraftDelivery`).
 

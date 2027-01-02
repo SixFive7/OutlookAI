@@ -412,13 +412,15 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The same, and in <paramref name="complete"/> whether these are all of them: Outlook gave the number, and of
         /// each at least a name or a size. Some attachments have no file name. One that does not read is left out, and
-        /// the others keep their position. No more than <c>most</c> are read, and an item with more is not complete.
+        /// the others keep their position. With <paramref name="digests"/> the content of each is read too, for its digest.
         /// </summary>
-        internal static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject, out bool complete) =>
-            SnapshotAttachments(itemObject, out complete, out _, int.MaxValue);
+        internal static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject, out bool complete, bool digests = false) =>
+            SnapshotAttachments(itemObject, out complete, out _, int.MaxValue, digests);
 
+        /// <summary>The same, but no more than <paramref name="most"/> are read, and an item with more is not complete.</summary>
         /// <param name="total">How many Outlook counted, when that is more than <paramref name="most"/>; else null.</param>
-        private static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject, out bool complete, out int? total, int most)
+        private static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(
+            object itemObject, out bool complete, out int? total, int most, bool digests = false)
         {
             List<ComAttachmentInfo> infos = new List<ComAttachmentInfo>();
             int unread = 0;
@@ -443,7 +445,7 @@ namespace OutlookAI.Core.Com
                         string? shownAs = string.IsNullOrEmpty(fileName) && ComObjects.TryRead(() => (string?)a.DisplayName, out string? shown)
                             ? shown ?? string.Empty
                             : null;
-                        infos.Add(new ComAttachmentInfo(i, fileName, size, shownAs));
+                        infos.Add(new ComAttachmentInfo(i, fileName, size, shownAs, digests ? DigestOfContent(attachment!) : null));
                         if (fileName == null && size == null)
                         {
                             unread++;
@@ -471,6 +473,24 @@ namespace OutlookAI.Core.Com
             }
 
             return infos;
+        }
+
+        /// <summary>
+        /// The digest of the file in an attachment, straight from the mail, which takes about 0.2 seconds for 10 MB. Null when it
+        /// has none, as an attached mail, or Outlook or the memory of this process does not give it.
+        /// </summary>
+        private static string? DigestOfContent(object attachment)
+        {
+            try
+            {
+                return ComObjects.TryRead(() => ComObjects.GetProperty(attachment, DraftFileScan.Data), out object? read) && read is byte[] file
+                    ? Hex.Sha256Lower(file)
+                    : null;
+            }
+            catch (OutOfMemoryException)
+            {
+                return null;
+            }
         }
 
         /// <summary>The pause before an attachment that shows size 0 is read again.</summary>

@@ -301,7 +301,7 @@ namespace OutlookAI.Core.Com
             bool subjectRead = ComObjects.TryRead(() => (string?)((dynamic)item).Subject, out string? subject);
             bool textRead = ComObjects.TryRead(() => (string?)((dynamic)item).Body, out string? body)
                 & ComObjects.TryRead(() => (string?)((dynamic)item).HTMLBody, out string? html);
-            IReadOnlyList<ComAttachmentInfo> attachments = SnapshotAttachments(item, out bool attachmentsComplete);
+            IReadOnlyList<ComAttachmentInfo> attachments = SnapshotAttachments(item, out bool attachmentsComplete, digests: true);
             return new ComSendableDraftState(
                 info.EntryId,
                 info.StoreId,
