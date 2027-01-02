@@ -29,33 +29,25 @@ public sealed class ComChildObjectReleaseTests
         @"^\s*(\(\(dynamic\)\s*)?(columns|cols|bm|bookmarks|attachments)!?\)?\.Add\((?!new )",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    public static TheoryData<string> ScannedFiles => new TheoryData<string>
+    public static TheoryData<string> ScannedTypes => new TheoryData<string>
     {
-        Path.Combine("OutlookAI.Core", "Com", "OutlookComSession.cs"),
-        Path.Combine("OutlookAI.Core", "AddIn", "ComposeDocument.cs"),
-        Path.Combine("OutlookAI.Core", "Com", "ComposeSurface.cs"),
-        Path.Combine("OutlookAI.Core", "Com", "SpecialFolders.cs"),
-        Path.Combine("OutlookAI.McpServer.Tests", "T2", "LiveOutlookTestMailer.cs"),
-        Path.Combine("OutlookAI.McpServer.Tests", "T2", "LiveOutlookTestMailer.Contacts.cs"),
+        "McpServer/OutlookAI.Core/Com/OutlookComSession",
+        "McpServer/OutlookAI.Core/AddIn/ComposeDocument",
+        "McpServer/OutlookAI.Core/Com/ComposeSurface",
+        "McpServer/OutlookAI.Core/Com/SpecialFolders",
+        "McpServer/OutlookAI.McpServer.Tests/T2/LiveOutlookTestMailer",
     };
 
     [Theory]
-    [MemberData(nameof(ScannedFiles))]
-    public void NoCollectionAdd_DiscardsTheComObjectItReturns(string relativePath)
+    [MemberData(nameof(ScannedTypes))]
+    public void NoCollectionAdd_DiscardsTheComObjectItReturns(string type)
     {
-        string[] lines = File.ReadAllLines(Path.GetFullPath(Path.Combine(RepoPaths.TestProjectDir(), "..", relativePath)));
-        Assert.True(lines.Length > 100, relativePath + " is too short to be the file this test reads");
+        string source = SourceText.OfType(type);
+        Assert.True(source.Length > 5_000, type + " is too short to be the type this test reads");
 
-        List<string> offenders = new List<string>();
-        for (int i = 0; i < lines.Length; i++)
-        {
-            if (DiscardedComAdd.IsMatch(lines[i]))
-            {
-                offenders.Add((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + ": " + lines[i].Trim());
-            }
-        }
-
-        Assert.True(offenders.Count == 0, relativePath + " discards what a COM Add returns:\n" + string.Join("\n", offenders));
+        string[] offenders = SourceText.Members(source)
+            .SelectMany(m => SourceText.Lines(m.Text).Where(line => DiscardedComAdd.IsMatch(line)).Select(line => m.Name + ": " + line.Trim())).ToArray();
+        Assert.True(offenders.Length == 0, type + " discards what a COM Add returns:\n" + string.Join("\n", offenders));
     }
 
     [Fact]
@@ -76,9 +68,8 @@ public sealed class ComChildObjectReleaseTests
     [Fact]
     public void TheMailerHoldsEveryCollectionItCounts()
     {
-        // A chain such as folder.Items.Count leaves the Items collection to the garbage collector.
-        string mailer = File.ReadAllText(Path.GetFullPath(Path.Combine(
-            RepoPaths.TestProjectDir(), "..", "OutlookAI.McpServer.Tests", "T2", "LiveOutlookTestMailer.cs")));
-        Assert.DoesNotMatch(new Regex(@"\b\w+\.(Items|Folders|Attachments|Recipients|Columns)\.(Count|Add|Item)\b"), mailer);
+        // The inline chain the same fix took out: folder.Items.Count left the Items collection for
+        // the garbage collector. Collections are held and released one by one there.
+        Assert.DoesNotMatch(new Regex(@"\b\w+\.(Items|Folders|Attachments|Recipients|Columns)\.(Count|Add|Item)\b"), SourceText.LiveSource("LiveOutlookTestMailer"));
     }
 }

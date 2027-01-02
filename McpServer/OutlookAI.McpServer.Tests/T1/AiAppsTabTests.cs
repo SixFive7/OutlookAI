@@ -10,10 +10,10 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class AiAppsTabTests
 {
-    private const string TabPath = "TaskPane/SettingsDialog.AiApps.cs";
+    private const string Dialog = "TaskPane/SettingsDialog";
 
     private static string Member(string declarationStart) => SourceText.CodeOnly(SourceText.MemberBody(
-        SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "SettingsDialog.AiApps.cs"))), declarationStart, "        ", TabPath));
+        SourceText.Lines(SourceText.OfType(Dialog)), declarationStart, "        ", Dialog));
 
     /// <summary>
     /// Windows gives the focus of a control that is switched off to the next one. After Check again that is the box that lets
@@ -22,8 +22,7 @@ public sealed class AiAppsTabTests
     [Fact]
     public void CheckAgainIsNeverSwitchedOff_SoTheFocusStaysOnIt()
     {
-        foreach (string file in Directory.GetFiles(Path.Combine(RepoPaths.RepoRoot(), "TaskPane"), "SettingsDialog*.cs"))
-            Assert.DoesNotContain("btnCheckApps.Enabled", File.ReadAllText(file), StringComparison.Ordinal);
+        Assert.DoesNotContain("btnCheckApps.Enabled", SourceText.OfType(Dialog), StringComparison.Ordinal);
 
         // Pressed while a check runs, it asks for one more after it.
         Assert.Matches(@"if \(_clientsBusy\)\s*\{\s*_clientsAgain = true;\s*return;", Member("private void ReconcileClientsNow("));
@@ -69,8 +68,7 @@ public sealed class AiAppsTabTests
     {
         Assert.Matches(@"row\.Line\.Text = InWords\(lines\[i\]\.Text, lines\[i\]\.Problem\);\s*row\.Switch\.AccessibleDescription = row\.Line\.Text;", Member("private void ShowApps("));
 
-        string[] window = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "SettingsDialog.cs")));
         foreach (string factory in new[] { "private Label NewLabel(string text, LabelRole role", "private static CheckBox NewCheck(" })
-            Assert.Contains("UseMnemonic = false", SourceText.CodeOnly(SourceText.MemberBody(window, factory, "        ", "TaskPane/SettingsDialog.cs")), StringComparison.Ordinal);
+            Assert.Contains("UseMnemonic = false", Member(factory), StringComparison.Ordinal);
     }
 }

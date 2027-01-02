@@ -36,7 +36,7 @@ public sealed class CorpusProbeSweepFinallyTests
             Assert.True(
                 OpensAFinally(source, site),
                 "a sweep 'after the probes' is not the first statement of a finally block, so a probe that "
-                + "throws skips it (line " + LineOf(source, site) + " of CorpusCommands.cs)");
+                + "throws skips it (line " + LineOf(source, site) + " of CorpusCommands)");
         }
     }
 
@@ -86,5 +86,5 @@ public sealed class CorpusProbeSweepFinallyTests
     private static int LineOf(string source, int index) => source.AsSpan(0, index).Count('\n') + 1;
 
     private static string Source()
-        => File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "McpServer", "OutlookAI.RemediationTools", "CorpusCommands.cs"));
+        => SourceText.OfType("McpServer/OutlookAI.RemediationTools/CorpusCommands");
 }

@@ -166,8 +166,8 @@ public sealed class ReadOnlyLiveTestTests
 
         // The one gate: the collection's end returns on a machine that refuses every write before it takes the ends of
         // Outlook, sweeps or restarts anything - only its argument checks come before it.
-        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveArtifactSweep.cs"));
-        string end = SourceText.CodeOnly(SourceText.MemberBody(lines, "public static void AtCollectionEnd(", "    ", "LiveArtifactSweep.cs"));
+        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveArtifactSweep"));
+        string end = SourceText.CodeOnly(SourceText.MemberBody(lines, "public static void AtCollectionEnd(", "    ", "LiveArtifactSweep"));
         int gate = end.IndexOf("if (LiveWriteAccess.RefusesEveryWrite(settings.MachineProfile))", StringComparison.Ordinal);
         int gateReturn = end.IndexOf("return;", gate < 0 ? 0 : gate, StringComparison.Ordinal);
         Assert.True(gate >= 0, "the collection's end no longer returns on a machine that refuses every write, which its exemption from the walk rests on");

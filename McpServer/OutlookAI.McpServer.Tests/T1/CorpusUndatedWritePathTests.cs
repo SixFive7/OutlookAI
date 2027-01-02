@@ -139,18 +139,12 @@ public sealed class CorpusUndatedWritePathTests
         }
     }
 
-    private static string Source()
-        => File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "McpServer", "OutlookAI.RemediationTools", "ComCorpusMailbox.cs"));
+    private const string Mailbox = "McpServer/OutlookAI.RemediationTools/ComCorpusMailbox";
 
-    /// <summary>The text between a method's opening and closing brace at the class member indentation.</summary>
+    private static string Source() => SourceText.OfType(Mailbox);
+
     private static string MethodBody(string source, string signatureStart)
     {
-        int start = source.IndexOf(signatureStart, StringComparison.Ordinal);
-        Assert.True(start >= 0, "not found in ComCorpusMailbox.cs: " + signatureStart);
-        string newline = source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        int open = source.IndexOf(newline + "    {", start, StringComparison.Ordinal);
-        int close = source.IndexOf(newline + "    }", open + 1, StringComparison.Ordinal);
-        Assert.True(open > start && close > open, "could not find the body of " + signatureStart);
-        return source.Substring(open, close - open);
+        return SourceText.MemberBody(SourceText.Lines(source), signatureStart, "    ", Mailbox);
     }
 }

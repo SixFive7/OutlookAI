@@ -57,9 +57,9 @@ public sealed class SignatureCatalogTests : IDisposable
         Assert.True(SignatureCatalog.AnySignature(_dir));
         Assert.Single(SignatureCatalog.ListSignatures(_dir));
 
-        const string file = "TaskPane/AITaskPane.cs";
-        string[] pane = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), file)));
-        string opening = SourceText.CodeOnly(SourceText.MemberBody(pane, "private void RefreshSignatureAvailability(", "        ", file));
+        const string paneType = "TaskPane/AITaskPane";
+        string[] pane = SourceText.Lines(SourceText.OfType(paneType));
+        string opening = SourceText.CodeOnly(SourceText.MemberBody(pane, "private void RefreshSignatureAvailability(", "        ", paneType));
         Assert.Contains("SignatureCatalog.AnySignature()", opening, StringComparison.Ordinal);
         Assert.DoesNotContain("ListSignatures", opening, StringComparison.Ordinal);
     }

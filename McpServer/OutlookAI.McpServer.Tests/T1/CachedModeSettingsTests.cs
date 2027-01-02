@@ -93,12 +93,12 @@ public sealed class CachedModeSettingsTests
     }
 
     [Theory]
-    [InlineData(12, 7)]   // a months value with a days value: no source documents one
-    [InlineData(18, 0)]   // KB 3115009: Outlook would silently make it 12
+    [InlineData(12, 7)] // a months value with a days value: no source documents one
+    [InlineData(18, 0)] // KB 3115009: Outlook would silently make it 12
     [InlineData(0, 1)]
     [InlineData(0, 30)]
     [InlineData(48, 0)]
-    [InlineData(120, 0)]  // no source has a 10-year option
+    [InlineData(120, 0)] // no source has a 10-year option
     [InlineData(-1, 0)]
     [InlineData(int.MaxValue, 0)]
     public void AnyOtherPair_IsRefused(int months, int days)
@@ -147,7 +147,7 @@ public sealed class CachedModeSettingsTests
     }
 
     [Theory]
-    [InlineData("SyncWindowSetting")]       // a half of the period is not a setting of its own
+    [InlineData("SyncWindowSetting")] // a half of the period is not a setting of its own
     [InlineData("syncwindowsetting")]
     [InlineData("offlineperiod")]
     [InlineData("")]
@@ -225,9 +225,9 @@ public sealed class CachedModeSettingsTests
     [InlineData(3, 12, 0, null, 3, "CloudPolicy")]
     [InlineData(3, null, null, null, 3, "CloudPolicy")]
     [InlineData(null, 0, 12, 0, 0, "EarlierOutlookAI")]
-    [InlineData(null, 12, 0, 0, 12, "GroupPolicy")]      // OutlookAI applied 0; the organization changed it to 12
-    [InlineData(6, 0, null, 0, 6, "CloudPolicy")]        // an earlier OutlookAI's value under a Cloud Policy
-    [InlineData(null, null, 0, 0, 0, "UserSetting")]     // an Applied record with no policy value is no policy
+    [InlineData(null, 12, 0, 0, 12, "GroupPolicy")] // OutlookAI applied 0; the organization changed it to 12
+    [InlineData(6, 0, null, 0, 6, "CloudPolicy")] // an earlier OutlookAI's value under a Cloud Policy
+    [InlineData(null, null, 0, 0, 0, "UserSetting")] // an Applied record with no policy value is no policy
     public void CloudPolicyOutranksGroupPolicy_WhichOutranksTheUsersOwn(int? cloud, int? groupPolicy, int? user, int? applied, int? effective, string source)
     {
         var store = new FakeTuningStore();
@@ -397,7 +397,7 @@ public sealed class CachedModeSettingsTests
     [InlineData(0, 0, "All")]
     [InlineData(36, 0, "3 years")]
     [InlineData(60, 0, "5 years")]
-    [InlineData(12, null, "1 year")]   // a months value alone, as Outlook 2013's template writes it
+    [InlineData(12, null, "1 year")] // a months value alone, as Outlook 2013's template writes it
     [InlineData(0, null, "All")]
     [InlineData(null, 3, "months not set, days 3 (not one of Outlook's periods)")]
     [InlineData(18, 0, "months 18, days 0 (not one of Outlook's periods)")]
@@ -487,7 +487,7 @@ public sealed class CachedModeSettingsTests
             .Concat(Directory.GetFiles(Path.Combine(root, "TaskPane"), "*.cs", SearchOption.AllDirectories))
             .Concat(Directory.GetFiles(Path.Combine(root, "Properties"), "*", SearchOption.AllDirectories))
             .ToList();
-        Assert.Contains(sources, s => s.EndsWith("OutlookTuningService.cs", StringComparison.Ordinal));
+        Assert.Contains(sources, s => SourceText.TypeIn(s) == "OutlookTuningService");
 
         foreach (string file in sources)
         {
@@ -501,10 +501,9 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void NothingWritesUnderThePoliciesHive_OnlyReadsIt()
     {
-        // The policy keys come from OfficeSettingKeys, and the catalog writes the person's own key alone
-        // (TuningCatalogTests). EarlierPolicyRemoval in Core is the one that takes away a policy value, one of an earlier
-        // OutlookAI.
-        string source = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Services", "OutlookTuningService.cs"));
+        // The policy keys come from OfficeSettingKeys, and the catalog writes only its user key (TuningCatalogTests). The one
+        // delete there is the removal nothing calls (EarlierPolicyRemoval).
+        string source = SourceText.OfType("Services/OutlookTuningService");
 
         Assert.DoesNotContain("OfficeSettingKeys", source, StringComparison.Ordinal);
         Assert.DoesNotContain(@"Software\Policies", source, StringComparison.Ordinal);

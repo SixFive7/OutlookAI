@@ -235,8 +235,8 @@ public sealed class UpdateInstallerTests : IDisposable
     [Fact]
     public void TheUpdaterDownloadsUnderThatName_RunsThatScript_AndShowsTheReleasesOwnNumber()
     {
-        string[] lines = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Services", "UpdateService.cs")));
-        string Body(string member) => SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", "Services/UpdateService.cs"));
+        string[] lines = SourceText.Lines(SourceText.OfType("Services/UpdateService"));
+        string Body(string member) => SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", "Services/UpdateService"));
         string check = Body("private static async Task CheckForUpdateAsync(");
         string remove = Body("private static void RemoveEarlierDownloads(");
         string refused = Body("private static bool CopyRefusedInstaller(");

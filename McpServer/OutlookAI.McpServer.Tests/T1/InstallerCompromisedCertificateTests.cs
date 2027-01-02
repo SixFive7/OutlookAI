@@ -125,7 +125,7 @@ public sealed class InstallerCompromisedCertificateTests
         string root = RepoPaths.RepoRoot();
 
         Assert.DoesNotContain(Thumbprint, File.ReadAllText(Path.Combine(root, "OutlookAI.csproj")), StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(Thumbprint, File.ReadAllText(Path.Combine(root, "Services", "UpdateService.cs")), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Thumbprint, SourceText.OfType("Services/UpdateService"), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

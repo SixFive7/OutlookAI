@@ -36,7 +36,7 @@ public sealed class LiveDeliveryGuardTests
     [Fact]
     public void TheMachineGuards_AreArmedInTheFunnelEveryGuardedCollectionPasses()
     {
-        string body = SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveStoreCountTripwire.cs")), "public static void EnsureBaseline(", "    ", "LiveStoreCountTripwire.cs");
+        string body = SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveStoreCountTripwire")), "public static void EnsureBaseline(", "    ", "LiveStoreCountTripwire");
 
         int freshness = body.IndexOf("LiveCorpusFreshness.EnsureFresh(settings);", StringComparison.Ordinal);
         int sink = body.IndexOf("LiveMailSink.EnsureReachable(settings);", StringComparison.Ordinal);
@@ -62,19 +62,19 @@ public sealed class LiveDeliveryGuardTests
     {
         // The funnel is the ONE place. A fixture arming them itself is how one collection came to
         // be the only one that did, and how a filter that skipped it skipped them too.
-        foreach (string file in LiveSourceFiles("T2"))
+        foreach (string type in LiveTypes("T2"))
         {
-            if (Path.GetFileName(file) is "LiveStoreCountTripwire.cs" or "LiveMailSink.cs" or "LiveCorpusFreshness.cs")
+            if (type is "T2/LiveStoreCountTripwire" or "T2/LiveMailSink" or "T2/LiveCorpusFreshness")
             {
                 continue;
             }
 
-            string text = File.ReadAllText(file);
+            string text = SourceText.LiveSource(type);
             Assert.False(
                 text.Contains("LiveMailSink.EnsureReachable(", StringComparison.Ordinal)
                     || text.Contains("LiveMailSink.EnsureOutboxDrained(", StringComparison.Ordinal)
                     || text.Contains("LiveCorpusFreshness.EnsureFresh(", StringComparison.Ordinal),
-                Path.GetFileName(file) + " arms a machine guard itself - arm it in LiveStoreCountTripwire.EnsureBaseline");
+                type + " arms a machine guard itself - arm it in LiveStoreCountTripwire.EnsureBaseline");
         }
     }
 
@@ -83,15 +83,14 @@ public sealed class LiveDeliveryGuardTests
     {
         List<string> offenders = new List<string>();
         int senders = 0;
-        foreach (string file in LiveSourceFiles("T2").Concat(LiveSourceFiles("T3")))
+        foreach (string type in LiveTypes("T2").Concat(LiveTypes("T3")))
         {
-            string name = Path.GetFileName(file);
-            if (name == "LiveOutlookTestMailer.cs")
+            if (type == "T2/LiveOutlookTestMailer")
             {
                 continue;
             }
 
-            string text = File.ReadAllText(file);
+            string text = SourceText.LiveSource(type);
             if (!text.Contains("[Trait(\"Category\", \"Live\")]", StringComparison.Ordinal))
             {
                 continue;
@@ -107,17 +106,17 @@ public sealed class LiveDeliveryGuardTests
             senders++;
             if (!text.Contains("LiveInboxArrival.", StringComparison.Ordinal))
             {
-                offenders.Add(name + " (sends, and never waits through LiveInboxArrival)");
+                offenders.Add(type + " (sends, and never waits through LiveInboxArrival)");
             }
 
             if (text.Contains("did not arrive in the hub Inbox", StringComparison.Ordinal))
             {
-                offenders.Add(name + " (keeps a private copy of the arrival wait)");
+                offenders.Add(type + " (keeps a private copy of the arrival wait)");
             }
         }
 
         // A scan that found no sender at all has stopped proving anything.
-        Assert.True(senders >= 10, "only " + senders + " live test file(s) send mail - the scan has stopped finding them");
+        Assert.True(senders >= 10, "only " + senders + " live test class(es) send mail - the scan has stopped finding them");
         Assert.Empty(offenders);
     }
 
@@ -127,7 +126,7 @@ public sealed class LiveDeliveryGuardTests
         // NudgeIfDue is a no-op unless the machine declares a sink, so what can be pinned without
         // one is the cadence it gates on: the first poll and every NudgeEveryPolls-th after it.
         Assert.Equal(5, LiveInboxArrival.NudgeEveryPolls);
-        string body = SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveInboxArrival.cs")), "internal static void NudgeIfDue(", "    ", "LiveInboxArrival.cs");
+        string body = SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveInboxArrival")), "internal static void NudgeIfDue(", "    ", "LiveInboxArrival");
         Assert.Contains("pollsSoFar % NudgeEveryPolls == 0", body, StringComparison.Ordinal);
         Assert.Contains("LiveMailSink.NudgeDelivery();", body, StringComparison.Ordinal);
     }
@@ -139,13 +138,14 @@ public sealed class LiveDeliveryGuardTests
         // a mail Outlook never sent from one the mail server kept. So the wait itself says where the mail is: at the
         // time Outlook is asked to deliver again, and in the message of the timeout.
         Assert.True(LiveInboxArrival.RealServerDeadlineSeconds > LiveInboxArrival.DeadlineSeconds);
-        string body = SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveInboxArrival.cs")), "internal static ComMailBrief WaitFor(", "    ", "LiveInboxArrival.cs");
+        string body = SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveInboxArrival")), "internal static ComMailBrief WaitFor(", "    ", "LiveInboxArrival");
         Assert.Equal(3, body.Split("WhereItIs(hubStore, subject)").Length);
         Assert.Contains("LiveOutlookTestMailer.RequestDelivery();", body, StringComparison.Ordinal);
     }
 
-    private static IEnumerable<string> LiveSourceFiles(string folder)
+    /// <summary>The types whose source is in one of the live tests' folders, as <see cref="SourceText.LiveSource"/> takes them.</summary>
+    private static IEnumerable<string> LiveTypes(string folder)
     {
-        return Directory.EnumerateFiles(Path.Combine(RepoPaths.TestProjectDir(), folder), "*.cs", SearchOption.TopDirectoryOnly);
+        return Directory.EnumerateFiles(Path.Combine(RepoPaths.TestProjectDir(), folder), "*.cs").Select(file => folder + "/" + SourceText.TypeIn(file)).Distinct();
     }
 }

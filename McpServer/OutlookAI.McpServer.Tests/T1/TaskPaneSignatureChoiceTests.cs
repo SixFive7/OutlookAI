@@ -44,7 +44,7 @@ public sealed class TaskPaneSignatureChoiceTests
         "ReadSignatureCandidates(",
     };
 
-    private static string PaneSource() => File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs"));
+    private static string PaneSource() => SourceText.OfType("TaskPane/AITaskPane");
 
     [Fact]
     public void NothingLooksAtASignature_AsTheComposeWindowOpens()
@@ -83,19 +83,9 @@ public sealed class TaskPaneSignatureChoiceTests
         List<string> outside = new List<string>();
         foreach (string call in SignatureCalls)
         {
-            foreach (int at in IndexesOf(source, call))
-            {
-                if (IsInComment(source, at))
-                {
-                    continue;
-                }
-
-                string method = EnclosingMethod(source, at);
-                if (!PaneActionMethods.Contains(method) && method != "ReadSignatureCandidates")
-                {
-                    outside.Add(call + " in " + method);
-                }
-            }
+            outside.AddRange(MembersCalling(source, call)
+                .Where(method => !PaneActionMethods.Contains(method) && method != "ReadSignatureCandidates")
+                .Select(method => call + " in " + method));
         }
 
         Assert.Empty(outside);
@@ -106,20 +96,11 @@ public sealed class TaskPaneSignatureChoiceTests
     {
         string source = PaneSource();
 
-        List<string> callers = IndexesOf(source, "ChooseSignatureAutomaticallyAsync(")
-            .Where(at => !IsInComment(source, at) && !source.Substring(0, at).TrimEnd().EndsWith("private async Task", StringComparison.Ordinal))
-            .Select(at => EnclosingMethod(source, at))
-            .ToList();
-        Assert.Equal(new[] { "ProcessAction" }, callers);
+        Assert.Equal(new[] { "ProcessAction" }, MembersCalling(source, "ChooseSignatureAutomaticallyAsync("));
         Assert.Matches(@"if \(bodyWritten && !selectionOnly\)\s*await ChooseSignatureAutomaticallyAsync\(first\.Draft\.Signature, said\);", MethodText(source, "ProcessAction"));
 
         // And ReadSignatureCandidates, which reads the sending account and its signatures, serves the choice alone.
-        List<string> candidateReaders = IndexesOf(source, "ReadSignatureCandidates(")
-            .Where(at => !IsInComment(source, at) && !source.Substring(0, at).TrimEnd().EndsWith("private SignatureCandidates", StringComparison.Ordinal))
-            .Select(at => EnclosingMethod(source, at))
-            .Distinct()
-            .ToList();
-        Assert.Equal(new[] { "ChooseSignatureAutomaticallyAsync" }, candidateReaders);
+        Assert.Equal(new[] { "ChooseSignatureAutomaticallyAsync" }, MembersCalling(source, "ReadSignatureCandidates(").Distinct());
     }
 
     [Fact]
@@ -169,36 +150,20 @@ public sealed class TaskPaneSignatureChoiceTests
 
     // ------------------------------------------------------------------ reading the source
 
-    /// <summary>A member's declaration at the class's indentation: eight spaces, then its modifiers.</summary>
-    private static readonly Regex MemberDeclaration = new Regex(
-        @"^ {8}(?:public|private|internal|protected)(?:\s+(?:static|async|override|virtual|new|sealed|partial))*\s+(?:[\w<>\[\],\.\?]+\s+)?(\w+)\s*\(",
-        RegexOptions.Multiline);
-
-    private static string EnclosingMethod(string source, int at)
+    /// <summary>The member each call stands in, comments left out.</summary>
+    private static List<string> MembersCalling(string source, string call)
     {
-        Match? last = null;
-        foreach (Match match in MemberDeclaration.Matches(source))
+        List<string> callers = new List<string>();
+        foreach ((string name, string text) in SourceText.Members(source))
         {
-            if (match.Index > at)
-            {
-                break;
-            }
-
-            last = match;
+            int declaration = name + "(" == call ? 1 : 0;
+            callers.AddRange(Enumerable.Repeat(name, IndexesOf(text, call).Count(at => !IsInComment(text, at)) - declaration));
         }
 
-        return last?.Groups[1].Value ?? "(none)";
+        return callers;
     }
 
-    /// <summary>A member's text, from its declaration to the next member's.</summary>
-    private static string MethodText(string source, string name)
-    {
-        List<Match> members = MemberDeclaration.Matches(source).Cast<Match>().ToList();
-        int index = members.FindIndex(m => m.Groups[1].Value == name);
-        Assert.True(index >= 0, "no member " + name + " in TaskPane/AITaskPane.cs");
-        int end = index + 1 < members.Count ? members[index + 1].Index : source.Length;
-        return source.Substring(members[index].Index, end - members[index].Index);
-    }
+    private static string MethodText(string source, string name) => SourceText.Member(source, name, "TaskPane/AITaskPane");
 
     private static bool IsInComment(string source, int at)
     {

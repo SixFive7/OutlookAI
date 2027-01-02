@@ -243,7 +243,7 @@ public sealed class Q149ComposeMeasurementTests
         {
             CollectionAttribute? collection = type.GetCustomAttribute<CollectionAttribute>();
             Assert.NotNull(collection);
-            string source = File.ReadAllText(Path.Combine(RepoPaths.TestProjectDir(), "T2", type.Name + ".cs"));
+            string source = SourceText.LiveSource(type.Name);
             foreach (MethodInfo method in type.GetMethods().Where(m => m.GetCustomAttribute<FactAttribute>() != null))
             {
                 int at = source.IndexOf("public void " + method.Name + "(", StringComparison.Ordinal);

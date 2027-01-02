@@ -227,25 +227,24 @@ public sealed class PaneLayoutTests
     [Fact]
     public void ThePane_TakesEveryWidthFromTheLayout()
     {
-        const string path = "TaskPane/AITaskPane.cs";
-        string[] pane = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
-        string designer = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.Designer.cs"));
+        const string type = "TaskPane/AITaskPane";
+        string[] pane = SourceText.Lines(SourceText.OfType(type));
 
-        string onLayout = SourceText.CodeOnly(SourceText.MemberBody(pane, "protected override void OnLayout(", "        ", path));
+        string onLayout = SourceText.CodeOnly(SourceText.MemberBody(pane, "protected override void OnLayout(", "        ", type));
         Assert.Matches(@"base\.OnLayout\(e\);\s*if \(_placed == null \|\| _placing \|\| StandsAsPlaced\(\)\)\s*return;\s*LayoutPane\(\);", onLayout);
-        string layoutPane = SourceText.CodeOnly(SourceText.MemberBody(pane, "private void LayoutPane(", "        ", path));
+        string layoutPane = SourceText.CodeOnly(SourceText.MemberBody(pane, "private void LayoutPane(", "        ", type));
         Assert.Contains("() => ClientSize.Width,", layoutPane, StringComparison.Ordinal);
         Assert.Contains("AdjustFormScrollbars(AutoScroll);", layoutPane, StringComparison.Ordinal);
-        string place = SourceText.CodeOnly(SourceText.MemberBody(pane, "private void Place(", "        ", path));
+        string place = SourceText.CodeOnly(SourceText.MemberBody(pane, "private void Place(", "        ", type));
         foreach (string control in new[] { "grpQuickActions.SetBounds(", "pnlQuickButtons.Bounds", "btnSelectSignature.Bounds", "PlaceBelow(grpInstruction", "PlaceBelow(lblStatus", "PlaceBelow(btnStop", "layout.InnerWidth" })
         {
             Assert.Contains(control, place, StringComparison.Ordinal);
         }
 
         Assert.Contains("StatusTextHeight,", place, StringComparison.Ordinal);
-        Assert.Contains("LayoutPane();", SourceText.CodeOnly(SourceText.MemberBody(pane, "private void ShowStatus(", "        ", path)), StringComparison.Ordinal);
+        Assert.Contains("LayoutPane();", SourceText.CodeOnly(SourceText.MemberBody(pane, "private void ShowStatus(", "        ", type)), StringComparison.Ordinal);
 
-        string[] anchored = designer.Split('\n').Where(l => l.Contains(".Anchor = ", StringComparison.Ordinal))
+        string[] anchored = pane.Where(l => l.Contains(".Anchor = ", StringComparison.Ordinal))
             .Select(l => l.Trim().Split('.')[1]).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         Assert.Equal(new[] { "btnStop", "grpInstruction", "grpQuickActions", "lblStatus" }, anchored);
     }

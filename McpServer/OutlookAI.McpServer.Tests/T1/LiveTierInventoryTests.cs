@@ -456,13 +456,13 @@ public sealed class LiveTierInventoryTests
         int makers = 0;
         foreach (Type type in LiveTestClasses())
         {
-            string path = Path.Combine(RepoPaths.TestProjectDir(), "T2", type.Name + ".cs");
-            string[] lines = File.Exists(path) ? File.ReadAllLines(path) : Array.Empty<string>();
+            string source = (type.Namespace!.EndsWith(".T3", StringComparison.Ordinal) ? "T3/" : "T2/") + type.Name;
+            string[] lines = SourceText.Lines(SourceText.LiveSource(source));
             foreach (MethodInfo method in TestMethodsOf(type))
             {
                 int declaration = Array.FindIndex(lines, l => l.StartsWith("    public ", StringComparison.Ordinal) && l.Contains(" " + method.Name + "(", StringComparison.Ordinal));
                 if (declaration < 0
-                    || !SourceText.CodeOnly(string.Join("\n", SourceText.BodyAfter(lines, declaration, "    ", path, method.Name))).Contains("TestSignature.Create(", StringComparison.Ordinal))
+                    || !SourceText.CodeOnly(string.Join("\n", SourceText.BodyAfter(lines, declaration, "    ", source, method.Name))).Contains("TestSignature.Create(", StringComparison.Ordinal))
                 {
                     continue;
                 }

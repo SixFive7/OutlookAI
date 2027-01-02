@@ -107,8 +107,8 @@ public sealed class ProcessClaimTests
     [Fact]
     public void AnOutlookOpenedDuringSetupStartsUpOnceSetupIsDone()
     {
-        string[] addIn = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
-        string Body(string member) => SourceText.CodeOnly(SourceText.MemberBody(addIn, member, "        ", "ThisAddIn.cs"));
+        string[] addIn = SourceText.Lines(SourceText.OfType("ThisAddIn"));
+        string Body(string member) => SourceText.CodeOnly(SourceText.MemberBody(addIn, member, "        ", "ThisAddIn"));
 
         Assert.Matches(
             @"^\s*MakeUiMarshalControl\(\);\s+\(\(Outlook\.ApplicationEvents_11_Event\)Application\)\.Quit \+= SettingsDialog\.CloseIfOpen;\s+if \(InstallerRunning\.Now\(\)\)\s+StartUpOnceSetupIsDone\(\);\s+else\s+StartUp\(\);\s*$",

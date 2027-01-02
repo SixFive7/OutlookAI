@@ -16,9 +16,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class OpenedWindowsTests
 {
-    private const string Session = "Com/OutlookComSession.cs";
-    private const string Surface = "Com/ComposeSurface.cs";
-    private const string Opened = "Com/OpenedWindows.cs";
+    private const string Session = "Com/OutlookComSession";
+    private const string Surface = "Com/ComposeSurface";
+    private const string Opened = "Com/OpenedWindows";
 
     private static readonly MonitorArea[] Desktop = { new(Rect(0, 0, 1920, 1080), Rect(0, 0, 1920, 1040), primary: true) };
 
@@ -128,7 +128,7 @@ public sealed class OpenedWindowsTests
         List<string> bare = new();
         int opened = 0;
         int raised = 0;
-        foreach ((string file, int line, string code) in CoreCode())
+        foreach ((_, string place, string code) in CoreCode())
         {
             if (!code.Contains(".Display(", StringComparison.Ordinal))
             {
@@ -145,7 +145,7 @@ public sealed class OpenedWindowsTests
             }
             else
             {
-                bare.Add(file + " line " + line);
+                bare.Add(place);
             }
         }
 
@@ -204,7 +204,7 @@ public sealed class OpenedWindowsTests
         string[] movers = { "SetWindowPos(", "MoveWindow(", "SetWindowPlacement(", "DeferWindowPos(" };
         List<string> found = CoreCode()
             .Where(c => movers.Any(m => c.Code.Contains(m, StringComparison.Ordinal)) && !c.Code.Contains(" extern ", StringComparison.Ordinal))
-            .Select(c => c.File)
+            .Select(c => c.Type)
             .ToList();
 
         // One call, in the class that brings windows back. A second one is what left the drafts off the screen until 2026-12-21:
@@ -218,8 +218,8 @@ public sealed class OpenedWindowsTests
         Regex far = new(@"-\s*(?:[1-9]\d{4,}|[1-9]\d?_\d{3})\b", RegexOptions.CultureInvariant);
         Assert.Matches(far, "public const int ParkX = -32000;");
         Assert.Matches(far, "int x = -32_000;");
-        Assert.Empty(CoreCode().Where(c => c.File.StartsWith("Com/", StringComparison.Ordinal) && c.File.Contains("Window", StringComparison.Ordinal) && far.IsMatch(c.Code)).Select(c => c.File + " line " + c.Line));
-        Assert.Empty(CoreCode().Where(c => c.File == Surface && far.IsMatch(c.Code)).Select(c => c.File + " line " + c.Line));
+        Assert.Empty(CoreCode().Where(c => c.Type.StartsWith("Com/", StringComparison.Ordinal) && c.Type.Contains("Window", StringComparison.Ordinal) && far.IsMatch(c.Code)).Select(c => c.Place));
+        Assert.Empty(CoreCode().Where(c => c.Type == Surface && far.IsMatch(c.Code)).Select(c => c.Place));
     }
 
     [Fact]
@@ -248,7 +248,7 @@ public sealed class OpenedWindowsTests
     public void OnlyOutlooksOwnThread_HidesAWindowOfOutlooks()
     {
         Assert.Contains("ShowWindowAsync(h, NativeWindows.SW_HIDE)", SourceText.CodeOnly(Body(Surface, "private static void HideTheDraftsWindow(")), StringComparison.Ordinal);
-        Assert.Empty(CoreCode().Where(c => Regex.IsMatch(c.Code, @"\bShowWindow\([^)]*SW_HIDE")).Select(c => c.File + " line " + c.Line));
+        Assert.Empty(CoreCode().Where(c => Regex.IsMatch(c.Code, @"\bShowWindow\([^)]*SW_HIDE")).Select(c => c.Place));
     }
 
     // ------------------------------------------------------------------ helpers
@@ -265,17 +265,16 @@ public sealed class OpenedWindowsTests
 
     private static string CoreDir() => Path.GetFullPath(Path.Combine(RepoPaths.TestProjectDir(), "..", "OutlookAI.Core"));
 
-    private static string Body(string file, string declaration)
+    private static string Body(string type, string declaration)
     {
-        string[] lines = SourceText.Lines(File.ReadAllText(Path.Combine(CoreDir(), file.Replace('/', Path.DirectorySeparatorChar))));
-        return SourceText.MemberBody(lines, declaration, "        ", file);
+        return SourceText.MemberBody(SourceText.Lines(SourceText.OfType("McpServer/OutlookAI.Core/" + type)), declaration, "        ", type);
     }
 
-    /// <summary>Every line of Core's sources that is code, with its file (from Core's folder, forward slashes) and number.</summary>
-    private static List<(string File, int Line, string Code)> CoreCode()
+    /// <summary>Every line of Core's sources that is code, with its type (from Core's folder, forward slashes), and its file and number.</summary>
+    private static List<(string Type, string Place, string Code)> CoreCode()
     {
         string core = CoreDir();
-        List<(string File, int Line, string Code)> code = new();
+        List<(string Type, string Place, string Code)> code = new();
         foreach (string path in Directory.EnumerateFiles(core, "*.cs", SearchOption.AllDirectories))
         {
             string file = Path.GetRelativePath(core, path).Replace('\\', '/');
@@ -284,12 +283,13 @@ public sealed class OpenedWindowsTests
                 continue;
             }
 
+            string type = file[..^Path.GetFileName(path).Length] + SourceText.TypeIn(path);
             string[] lines = SourceText.Lines(File.ReadAllText(path));
             for (int i = 0; i < lines.Length; i++)
             {
                 if (!lines[i].TrimStart().StartsWith("//", StringComparison.Ordinal))
                 {
-                    code.Add((file, i + 1, lines[i]));
+                    code.Add((type, file + " line " + (i + 1), lines[i]));
                 }
             }
         }

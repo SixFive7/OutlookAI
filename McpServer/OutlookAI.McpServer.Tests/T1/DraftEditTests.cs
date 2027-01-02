@@ -236,14 +236,14 @@ public sealed class DraftEditTests
             {
                 if (lines[i].Contains("ModifiedFormPages", StringComparison.Ordinal) && !lines[i].TrimStart().StartsWith("//", StringComparison.Ordinal))
                 {
-                    found.Add(Path.GetFileName(file));
+                    found.Add(SourceText.TypeIn(file));
                 }
             }
         }
 
-        Assert.Equal(new[] { "ComposeSurface.cs" }, found);
-        string surface = Path.Combine(root, "McpServer", "OutlookAI.Core", "Com", "ComposeSurface.cs");
-        string[] code = SourceText.Lines(File.ReadAllText(surface));
+        Assert.Equal(new[] { "ComposeSurface" }, found);
+        const string surface = "McpServer/OutlookAI.Core/Com/ComposeSurface";
+        string[] code = SourceText.Lines(SourceText.OfType(surface));
         string adds = SourceText.CodeOnly(SourceText.MemberBody(code, "private static void AddTheMessagePage(object inspector)", "        ", surface));
         Assert.Contains("ModifiedFormPages", adds, StringComparison.Ordinal);
         string uses = SourceText.CodeOnly(SourceText.MemberBody(code, "private static bool ThePageGivesAnEditor(Func<object?> openDraft)", "        ", surface));

@@ -32,11 +32,11 @@ public sealed class StoreWalkPinTests
     public void NoCodeWalksOutlooksStoreList_ButTheStoreWalker()
     {
         List<string> violations = new List<string>();
-        Dictionary<string, int> trackedPerFile = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> reading = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string file in SourceFiles())
         {
             string relative = Path.GetRelativePath(RepoPaths.RepoRoot(), file).Replace('\\', '/');
-            if (relative.EndsWith("/Com/StoreWalker.cs", StringComparison.Ordinal) || relative.EndsWith("T1/StoreWalkPinTests.cs", StringComparison.Ordinal))
+            if (SourceText.TypeIn(file) is "StoreWalker" or nameof(StoreWalkPinTests))
             {
                 continue;
             }
@@ -62,7 +62,7 @@ public sealed class StoreWalkPinTests
                 continue;
             }
 
-            trackedPerFile[relative] = tracked.Count;
+            reading.Add(SourceText.TypeIn(file));
             foreach (string variable in tracked)
             {
                 Regex use = new Regex(@"\b" + Regex.Escape(variable) + @"\b", RegexOptions.CultureInvariant);
@@ -84,16 +84,10 @@ public sealed class StoreWalkPinTests
 
         Assert.True(violations.Count == 0, string.Join("\n", violations));
 
-        // The scan still finds what it guards: these files read the store list into a variable.
-        foreach (string expected in new[]
+        // That the scan still finds what it guards: the four types that read the store list into a variable.
+        foreach (string expected in new[] { "OutlookComSession", "LiveOutlookTestMailer", "LiveComposeDrafts", "ComCorpusMailbox" })
         {
-            "McpServer/OutlookAI.Core/Com/OutlookComSession.cs",
-            "McpServer/OutlookAI.McpServer.Tests/T2/LiveOutlookTestMailer.cs",
-            "McpServer/OutlookAI.McpServer.Tests/T2/LiveComposeDrafts.cs",
-            "McpServer/OutlookAI.RemediationTools/ComCorpusMailbox.cs",
-        })
-        {
-            Assert.True(trackedPerFile.ContainsKey(expected), expected + " reads no store list any more - this test has stopped proving anything about it.");
+            Assert.True(reading.Contains(expected), expected + " reads no store list any more - this test has stopped proving anything about it.");
         }
     }
 

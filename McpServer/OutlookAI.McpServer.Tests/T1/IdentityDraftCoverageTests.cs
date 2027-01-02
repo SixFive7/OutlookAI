@@ -230,11 +230,9 @@ public sealed class IdentityDraftCoverageTests
         // the list now requires a sink to announce through and a name for what would not run, so
         // the old zero-argument property no longer compiles - but re-deriving the list from
         // IdentityAccountsAmong would, and would restore the silent green pass exactly.
-        foreach (string file in new[] { "LiveDraftTests.cs", "LiveDraftOptionsTests.cs" })
+        foreach (string type in new[] { "LiveDraftTests", "LiveDraftOptionsTests" })
         {
-            string path = Path.Combine(RepoPaths.TestProjectDir(), "T2", file);
-            Assert.True(File.Exists(path), "identity test source is missing: " + path);
-            string source = File.ReadAllText(path);
+            string source = SourceText.LiveSource(type);
 
             Assert.Contains("_fixture.IdentityAccounts(", source, StringComparison.Ordinal);
             Assert.DoesNotContain("IdentityAccountsAmong", source, StringComparison.Ordinal);

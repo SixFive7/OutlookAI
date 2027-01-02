@@ -271,7 +271,7 @@ public sealed class LiveArtifactLedgerTests
     [Fact]
     public void EveryHelperTakingAnItemByItsEntryId_RecordsIt_AfterItsGuards()
     {
-        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveOutlookTestMailer.cs"));
+        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveOutlookTestMailer"));
         Regex declaration = new(@"^    public static (?:\([^)]*\)|[^(\s]+)\s+(\w+)\(string storeDisplayName, string entryIdHex, string uniqueMarker");
         List<string> helpers = new();
         foreach (string line in lines)
@@ -318,9 +318,7 @@ public sealed class LiveArtifactLedgerTests
     public void WhateverChangesMailInOutlook_AsksTheWriteGuardFirst()
     {
         (string Class, string Source)[] classes = Directory.GetFiles(Path.Combine(RepoPaths.TestProjectDir(), "T2"), "*.cs")
-            .GroupBy(f => Path.GetFileName(f).Split('.')[0], StringComparer.Ordinal)
-            .Select(g => (g.Key, string.Join("\n", g.Order(StringComparer.Ordinal).Select(f => File.ReadAllText(f).ReplaceLineEndings("\n")))))
-            .ToArray();
+            .Select(SourceText.TypeIn).Distinct().Select(type => (type, SourceText.LiveSource(type))).ToArray();
 
         // Handed an open mailbox, because T1 runs it on a made-up one. Its one live caller asks the guard first.
         const string onAnOpenStore = "LiveOutlookTestMailer: DeleteTaggedContacts";
@@ -339,9 +337,6 @@ public sealed class LiveArtifactLedgerTests
         Assert.True(without >= 40, "with no guard anywhere the rule finds only " + without + " members that change mail");
     }
 
-    private static readonly Regex MemberOfAClass = new(
-        @"^    (?<access>public|internal|private) (?:static |async |unsafe )*(?:\([^)]*\)\??|[\w.<>\[\]?, ]+?) (?<name>\w+)(?:<\w+>)?\(", RegexOptions.Multiline);
-
     private static readonly Regex AsksTheGuard = new(@"\bLiveStoreWriteGuard\.(?:Assert|Writable)\(|\bRequireOwnUnsentDraft\(");
 
     /// <summary>
@@ -357,12 +352,8 @@ public sealed class LiveArtifactLedgerTests
 
     private static IReadOnlyList<string> ChangesWithoutTheGuard(string source, Regex guard)
     {
-        Match[] starts = MemberOfAClass.Matches(source).ToArray();
-        (string Name, bool Private, string Body)[] members = starts.Select((m, i) => (
-            m.Groups["name"].Value,
-            m.Groups["access"].Value == "private",
-            SourceText.CodeOnly(source[(m.Index + m.Length)..(i + 1 < starts.Length ? starts[i + 1].Index : source.Length)]))).ToArray();
-        ILookup<string, string> bodies = members.ToLookup(m => m.Name, m => m.Body);
+        IReadOnlyList<(string Name, string Text)> members = SourceText.Members(source);
+        ILookup<string, string> bodies = members.ToLookup(m => m.Name, m => SourceText.CodeOnly(m.Text));
 
         string? Unguarded(string name, HashSet<string> seen)
         {
@@ -387,28 +378,28 @@ public sealed class LiveArtifactLedgerTests
             return null;
         }
 
-        return members.Where(m => !m.Private).Select(m => Unguarded(m.Name, new HashSet<string>())).OfType<string>().Distinct().ToArray();
+        return members.Where(m => Regex.IsMatch(m.Text, "^    (?:public|internal) ")).Select(m => Unguarded(m.Name, new HashSet<string>())).OfType<string>().Distinct().ToArray();
     }
 
     [Fact]
     public void TheHelpersThatMakeOrMoveAnItem_RecordTheIdTheyGot()
     {
-        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveOutlookTestMailer.cs"));
+        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveOutlookTestMailer"));
 
         Assert.Contains("LiveArtifactLedger.Record(storeDisplayName, movedEntryId, uniqueMarker, nameof(MoveTaggedItemToDeletedItems));", MailerBody(lines, "MoveTaggedItemToDeletedItems"), StringComparison.Ordinal);
         Assert.Contains("LiveArtifactLedger.Record(storeDisplayName, movedEntryId, uniqueMarker, nameof(FileTaggedItemInNewTestFolder));", MailerBody(lines, "FileTaggedItemInNewTestFolder"), StringComparison.Ordinal);
         Assert.Contains("LiveArtifactLedger.Record(storeDisplayName, entryId, LedgerMarkerOf(subject), nameof(SaveTaggedDraftWithAttachments));", MailerBody(lines, "SaveTaggedDraftWithAttachments"), StringComparison.Ordinal);
         Assert.Contains("LiveArtifactLedger.Record(storeDisplayName, entryId, uniqueMarker ?? LedgerMarkerOf(subject), nameof(SaveTaggedDraftWithNamedAttachments));", MailerBody(lines, "SaveTaggedDraftWithNamedAttachments"), StringComparison.Ordinal);
 
-        string[] compose = SourceText.Lines(SourceText.LiveSource("LiveComposeDrafts.cs"));
-        Assert.Contains("LiveArtifactLedger.Record(Hub, entryId, Marker, \"Q149Run.Allow\");", SourceText.MemberBody(compose, "public void Allow(", "    ", "LiveComposeDrafts.cs"), StringComparison.Ordinal);
-        Assert.Contains("LiveArtifactLedger.Record(Hub, entryId, Marker, \"Q149Run.RecordLoopDraft\");", SourceText.MemberBody(compose, "public void RecordLoopDraft(", "    ", "LiveComposeDrafts.cs"), StringComparison.Ordinal);
+        string[] compose = SourceText.Lines(SourceText.LiveSource("LiveComposeDrafts"));
+        Assert.Contains("LiveArtifactLedger.Record(Hub, entryId, Marker, \"Q149Run.Allow\");", SourceText.MemberBody(compose, "public void Allow(", "    ", "LiveComposeDrafts"), StringComparison.Ordinal);
+        Assert.Contains("LiveArtifactLedger.Record(Hub, entryId, Marker, \"Q149Run.RecordLoopDraft\");", SourceText.MemberBody(compose, "public void RecordLoopDraft(", "    ", "LiveComposeDrafts"), StringComparison.Ordinal);
     }
 
     [Fact]
     public void TheLedgerPurge_AssertsTheWriteGuard_AndJudgesTheItemAgainBeforeEachDelete()
     {
-        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveOutlookTestMailer.cs"));
+        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveOutlookTestMailer"));
         string sweep = SourceText.CodeOnly(MailerBody(lines, "SweepLedgerEntries"));
         Assert.Contains("LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(SweepLedgerEntries));", sweep, StringComparison.Ordinal);
         Assert.Contains("LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(SweepLedgerEntries));", sweep, StringComparison.Ordinal);
@@ -422,7 +413,7 @@ public sealed class LiveArtifactLedgerTests
         // Which items that covers is decided by what each one is, for a contact may be moved where a mail may not.
         Assert.Contains(
             "LedgerPurgePlan.MayMove(LiveStoreWriteGuard.Allowlist, storeDisplayName, messageClass)",
-            SourceText.CodeOnly(SourceText.MemberBody(lines, "private static void SweepLedgerChunk(", "    ", "LiveOutlookTestMailer.cs")),
+            SourceText.CodeOnly(SourceText.MemberBody(lines, "private static void SweepLedgerChunk(", "    ", "LiveOutlookTestMailer")),
             StringComparison.Ordinal);
 
         // A store with nothing recorded is left before the guard is asked for a write the sweep will not make.
@@ -432,7 +423,7 @@ public sealed class LiveArtifactLedgerTests
                 && sweep.IndexOf("return new LedgerSweepTally(storeDisplayName, mayDelete, stage);", StringComparison.Ordinal) < sweep.IndexOf("LiveStoreWriteGuard.Assert(", StringComparison.Ordinal),
             "the ledger purge asks the guard for a move and a delete in a store where nothing was recorded");
 
-        string purge = SourceText.CodeOnly(SourceText.MemberBody(lines, "private static void PurgeLedgerItem(", "    ", "LiveOutlookTestMailer.cs"));
+        string purge = SourceText.CodeOnly(SourceText.MemberBody(lines, "private static void PurgeLedgerItem(", "    ", "LiveOutlookTestMailer"));
         int deletes = Regex.Matches(purge, @"\.Delete\(\);").Count;
         int judged = Regex.Matches(purge, @"LedgerPurgePlan\.CarriesTagAndARecordedMarker\(").Count;
         Assert.Equal(2, deletes);
@@ -446,30 +437,30 @@ public sealed class LiveArtifactLedgerTests
     [Fact]
     public void TheProof_SweepsTheTestFoldersTheItemsTheLedgerAndTheServersCopy_AndTheEndOfEveryCollectionRunsIt()
     {
-        string[] sweep = SourceText.Lines(SourceText.LiveSource("LiveArtifactSweep.cs"));
-        string proof = SourceText.CodeOnly(SourceText.MemberBody(sweep, "public static void ProveNoTaggedArtifactRemains(", "    ", "LiveArtifactSweep.cs"));
+        string[] sweep = SourceText.Lines(SourceText.LiveSource("LiveArtifactSweep"));
+        string proof = SourceText.CodeOnly(SourceText.MemberBody(sweep, "public static void ProveNoTaggedArtifactRemains(", "    ", "LiveArtifactSweep"));
         int[] steps = new[] { "ArtifactSweepPolicy.SweepTestFolders(", "ArtifactSweepPolicy.Run(", "SweepLedger(settings, stage, output)", "SweepThroughMapi(" }
             .Select(step => proof.IndexOf(step, StringComparison.Ordinal)).ToArray();
         Assert.True(
             steps[0] >= 0 && steps.SequenceEqual(steps.Order()),
             "the proof no longer sweeps the test folders, whose items land in Deleted Items, then the items, the ledger and the server's copy");
 
-        string end = SourceText.CodeOnly(SourceText.MemberBody(sweep, "public static void AtCollectionEnd(", "    ", "LiveArtifactSweep.cs"));
+        string end = SourceText.CodeOnly(SourceText.MemberBody(sweep, "public static void AtCollectionEnd(", "    ", "LiveArtifactSweep"));
         Assert.Contains("LiveOutlookCrashWatch.TakeUnexpectedEnds()", end, StringComparison.Ordinal);
         Assert.True(
             end.IndexOf("LedgerSweepTally.AfterAnUnexpectedEnd", StringComparison.Ordinal) < end.IndexOf("Restart(settings, collectionName, output)", StringComparison.Ordinal)
             && end.IndexOf("Restart(settings, collectionName, output)", StringComparison.Ordinal) < end.IndexOf("LedgerSweepTally.AfterRestart", StringComparison.Ordinal),
             "after an unexpected end the run's items are no longer swept, Outlook restarted, and swept again, in that order");
 
-        string[] tripwire = SourceText.Lines(SourceText.LiveSource("LiveStoreCountTripwire.cs"));
-        string finished = SourceText.CodeOnly(SourceText.MemberBody(tripwire, "public static void CollectionFinished(", "    ", "LiveStoreCountTripwire.cs"));
+        string[] tripwire = SourceText.Lines(SourceText.LiveSource("LiveStoreCountTripwire"));
+        string finished = SourceText.CodeOnly(SourceText.MemberBody(tripwire, "public static void CollectionFinished(", "    ", "LiveStoreCountTripwire"));
         Assert.True(
             finished.IndexOf("LiveArtifactSweep.AtCollectionEnd(", StringComparison.Ordinal) >= 0
             && finished.IndexOf("LiveArtifactSweep.AtCollectionEnd(", StringComparison.Ordinal) < finished.IndexOf("Verify(final:", StringComparison.Ordinal),
             "the end of a collection no longer sweeps before the census");
         Assert.Contains("sweepRegardless: position != GuardedCollectionPosition.NotLast", finished, StringComparison.Ordinal);
 
-        string baseline = SourceText.CodeOnly(SourceText.MemberBody(tripwire, "public static void EnsureBaseline(", "    ", "LiveStoreCountTripwire.cs"));
+        string baseline = SourceText.CodeOnly(SourceText.MemberBody(tripwire, "public static void EnsureBaseline(", "    ", "LiveStoreCountTripwire"));
         Assert.Contains("_settings ??= settings;", baseline, StringComparison.Ordinal);
         Assert.True(
             baseline.IndexOf("LiveOutlookCrashWatch.Observe();", StringComparison.Ordinal) >= 0
@@ -480,23 +471,23 @@ public sealed class LiveArtifactLedgerTests
     [Fact]
     public void TheRestartHelper_WatchesWhatItStarts()
     {
-        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart.cs"));
-        string start = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static void StartWindowed(", "    ", "LiveOutlookRestart.cs"));
+        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart"));
+        string start = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static void StartWindowed(", "    ", "LiveOutlookRestart"));
         Assert.Contains("LiveOutlookCrashWatch.Observe();", start, StringComparison.Ordinal);
     }
 
     [Fact]
     public void TheComposeCollection_LeavesTheSweepToTheEndOfTheCollection()
     {
-        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveQ149Fixture.cs"));
-        string teardown = SourceText.CodeOnly(SourceText.MemberBody(lines, "private void Teardown(", "    ", "LiveQ149Fixture.cs"));
+        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveQ149Fixture"));
+        string teardown = SourceText.CodeOnly(SourceText.MemberBody(lines, "private void Teardown(", "    ", "LiveQ149Fixture"));
 
         Assert.DoesNotContain("ArtifactSweepPolicy.Run(", teardown, StringComparison.Ordinal);
         Assert.DoesNotContain("LiveOutlookRestart.Restart(", teardown, StringComparison.Ordinal);
         Assert.DoesNotContain("Thread.Sleep(", teardown, StringComparison.Ordinal);
         Assert.Contains("Q149Drafts.DeleteCreated(Run)", teardown, StringComparison.Ordinal);
 
-        string dispose = SourceText.MemberBody(lines, "public void Dispose(", "    ", "LiveQ149Fixture.cs");
+        string dispose = SourceText.MemberBody(lines, "public void Dispose(", "    ", "LiveQ149Fixture");
         Assert.True(
             dispose.IndexOf("ReleaseService();", StringComparison.Ordinal) < dispose.IndexOf("LiveStoreCountTripwire.CollectionFinished(LiveCollections.ComposeSurface);", StringComparison.Ordinal),
             "the compose collection hands itself to the sweep before it let go of the product's session");
@@ -506,8 +497,8 @@ public sealed class LiveArtifactLedgerTests
     private static string MailerBody(string[] lines, string name)
     {
         int at = Array.FindIndex(lines, l => Regex.IsMatch(l, @"^    (public|private|internal) static [^=]*\b" + Regex.Escape(name) + @"\("));
-        Assert.True(at >= 0, name + " was not found in LiveOutlookTestMailer.cs - this test has stopped proving anything");
-        return string.Join("\n", SourceText.BodyAfter(lines, at, "    ", "LiveOutlookTestMailer.cs", name));
+        Assert.True(at >= 0, name + " was not found in LiveOutlookTestMailer - this test has stopped proving anything");
+        return string.Join("\n", SourceText.BodyAfter(lines, at, "    ", "LiveOutlookTestMailer", name));
     }
 
     /// <summary>A process for the watch: alive until <see cref="End"/>.</summary>

@@ -27,7 +27,7 @@ public sealed class SearchRepairHarnessTests
     [Fact]
     public void TheWordsOfAnAnswerThatSaysNo_AreTheOnesTheGuestUses()
     {
-        string client = Read("McpServer/OutlookAI.McpServer.Tests/T2/SearchTruthStates.cs");
+        string client = SourceText.LiveSource("SearchTruthStates");
         string script = Read("Testbed/guest/Serve-SearchServiceRequests.ps1");
         Assert.All(SearchGuest.NotDone, words => Assert.Contains("return \"" + words, client + script.Replace("$answer = \"", "return \"", StringComparison.Ordinal), StringComparison.Ordinal));
         Assert.Contains("'hang-protocol-once' {", script, StringComparison.Ordinal);

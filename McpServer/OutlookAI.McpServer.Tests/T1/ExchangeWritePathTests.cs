@@ -338,15 +338,7 @@ public sealed class ExchangeWritePathTests
 
     // ------------------------------------------------------------------ support
 
-    private const string SessionSource = "McpServer/OutlookAI.Core/Com/OutlookComSession.cs";
-
-    /// <summary>
-    /// A member declaration at class-member indentation - EXACTLY eight spaces in these sources -
-    /// the grammar <see cref="ReadOnlyFolderLookupTests"/> reads the same file with.
-    /// </summary>
-    private static readonly Regex MemberDeclaration = new Regex(
-        @"^ {8}(?![ /\[{}#])[^=;]*?\b(?<name>\w+)\s*(?:<[^>]*>)?\s*\(",
-        RegexOptions.CultureInvariant);
+    private const string SessionSource = "McpServer/OutlookAI.Core/Com/OutlookComSession";
 
     private static ComSendableDraftState OwnDraft() => Draft(OwnStoreId, OwnStore, resolvedAccount: OwnStore);
 
@@ -375,32 +367,12 @@ public sealed class ExchangeWritePathTests
     }
 
     /// <summary>
-    /// The CODE of one member: its declaration line through the line before the next member
-    /// declaration, with comment lines dropped - the doc comment of the member that follows
-    /// sits inside that range, and prose must never satisfy or fail a check about code.
+    /// The CODE of one member: the comments are dropped, because the one of the member that follows is among
+    /// its lines, and prose must never satisfy or fail a check about code.
     /// </summary>
-    private static string CodeOf(string relativePath, string member)
+    private static string CodeOf(string type, string member)
     {
-        string[] lines = File.ReadAllLines(Path.Combine(RepoPaths.RepoRoot(), relativePath));
-        int start = Array.FindIndex(lines, line => DeclaredName(line) == member);
-        Assert.True(start >= 0, member + " was not found in " + relativePath + " - this check has stopped proving anything.");
-
-        List<string> code = new List<string> { lines[start] };
-        for (int i = start + 1; i < lines.Length && DeclaredName(lines[i]) == null; i++)
-        {
-            if (!lines[i].TrimStart().StartsWith("//", StringComparison.Ordinal))
-            {
-                code.Add(lines[i]);
-            }
-        }
-
-        return string.Join("\n", code);
-    }
-
-    private static string? DeclaredName(string line)
-    {
-        Match declaration = MemberDeclaration.Match(line);
-        return declaration.Success ? declaration.Groups["name"].Value : null;
+        return SourceText.CodeOnly(SourceText.Member(SourceText.OfType(type), member, type));
     }
 
     /// <summary>What the service asked the COM layer to send.</summary>

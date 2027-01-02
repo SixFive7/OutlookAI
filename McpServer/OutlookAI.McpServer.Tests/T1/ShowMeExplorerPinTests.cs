@@ -183,12 +183,8 @@ public sealed class ShowMeExplorerPinTests
     [Fact]
     public void TheShowMePath_AddsItsExplorerOnlyThroughTheGuard_AndNavigatesARerouteBack()
     {
-        string source = File.ReadAllText(Path.GetFullPath(Path.Combine(
-            RepoPaths.TestProjectDir(), "..", "OutlookAI.Core", "Com", "OutlookComSession.cs")));
-        int start = source.IndexOf("private object? EnsureVisibleExplorer(", StringComparison.Ordinal);
-        Assert.True(start >= 0, "EnsureVisibleExplorer not found - this test has stopped proving anything");
-        int end = source.IndexOf("\n        /// <summary>", start, StringComparison.Ordinal);
-        string body = source.Substring(start, (end > start ? end : source.Length) - start);
+        const string session = "McpServer/OutlookAI.Core/Com/OutlookComSession";
+        string body = SourceText.MemberBody(SourceText.Lines(SourceText.OfType(session)), "private object? EnsureVisibleExplorer(", "        ", session);
 
         Assert.Contains("ComposeSurface.AddShowMeExplorer(", body, StringComparison.Ordinal);
         Assert.DoesNotContain(".Add(folderToShow", body, StringComparison.Ordinal);

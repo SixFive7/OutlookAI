@@ -14,7 +14,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class DraftTextNormalStyleTests
 {
-    private const string Where = "ComposeDocument.cs";
+    private const string Where = "McpServer/OutlookAI.Core/AddIn/ComposeDocument";
 
     [Fact]
     public void TextWrittenAboveASignature_TakesTheNormalStyle_OnceTheSignaturesMarkerIsBack()
@@ -69,7 +69,6 @@ public sealed class DraftTextNormalStyleTests
 
     private static string MemberCode(string declaration)
     {
-        string path = Path.GetFullPath(Path.Combine(RepoPaths.TestProjectDir(), "..", "OutlookAI.Core", "AddIn", Where));
-        return SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(File.ReadAllText(path)), declaration, "        ", Where));
+        return SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(SourceText.OfType(Where)), declaration, "        ", Where));
     }
 }

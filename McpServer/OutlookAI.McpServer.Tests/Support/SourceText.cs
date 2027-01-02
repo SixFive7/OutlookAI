@@ -1,27 +1,49 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// Source files read as text, for the checks that pin what a file of this repository says: where a
-/// live test's source is, its lines, and the body of one member cut out of them. The one copy (Q154).
+/// Source read as text, for the checks that pin what the code of this repository says: a type's source, its
+/// lines, and one member cut out of them. A check names a type and never a file, so a type can be divided over
+/// more files, and a member moved between them, without a change to a test.
 /// </summary>
 internal static class SourceText
 {
+    /// <summary>What <see cref="Members"/> calls the lines that stand in no member: the head and the end of a file.</summary>
+    public const string NoMember = "(no member)";
+
     /// <summary>
-    /// A live test's source as it is on disk now. A bare name is under <c>T2/</c>; a name with a
-    /// folder (<c>T3/...</c>) is relative to the test project.
+    /// The source of one type: <c>Type.cs</c> and every <c>Type.*.cs</c> of its folder, one after the other, with
+    /// plain line feeds. <paramref name="type"/> is the path of the first of them from the repository's root, with
+    /// forward slashes and without its ending: <c>TaskPane/AITaskPane</c>. A type that is not there fails the test,
+    /// because a check for something that must be absent would pass on nothing.
     /// </summary>
-    public static string LiveSource(string fileName)
+    public static string OfType(string type)
     {
-        string dir = RepoPaths.TestProjectDir();
-        string path = fileName.Contains('/', StringComparison.Ordinal)
-            ? Path.Combine(dir, fileName.Replace('/', Path.DirectorySeparatorChar))
-            : Path.Combine(dir, "T2", fileName);
-        Assert.True(File.Exists(path), "live test source is missing: " + path);
-        return File.ReadAllText(path);
+        string main = Path.GetFullPath(Path.Combine(RepoPaths.RepoRoot(), type));
+        string[] files = Directory.GetFiles(Path.GetDirectoryName(main)!, "*.cs")
+            .Where(f => TypeIn(f) == Path.GetFileName(main))
+            .OrderBy(f => f != main + ".cs").ThenBy(f => f, StringComparer.Ordinal).ToArray();
+        Assert.True(files.Length > 0, "there is no source of " + type + " - this test has stopped proving anything");
+        return string.Join("\n", files.Select(f => File.ReadAllText(f).ReplaceLineEndings("\n")));
+    }
+
+    /// <summary>The type a source file belongs to: its name up to the first dot.</summary>
+    public static string TypeIn(string file)
+    {
+        return Path.GetFileName(file).Split('.')[0];
+    }
+
+    /// <summary>
+    /// A live test's source, by type as <see cref="OfType"/> reads it. A bare name is under <c>T2/</c>; a name with
+    /// a folder (<c>T3/...</c>) is relative to the test project.
+    /// </summary>
+    public static string LiveSource(string type)
+    {
+        return OfType("McpServer/OutlookAI.McpServer.Tests/" + (type.Contains('/', StringComparison.Ordinal) ? type : "T2/" + type));
     }
 
     /// <summary>A source text's lines, without the carriage returns a checkout may carry.</summary>
@@ -34,11 +56,12 @@ internal static class SourceText
     /// The body of the member whose declaration line starts with <paramref name="declarationStart"/>:
     /// the lines between its own opening and closing brace, which stand alone on their lines at
     /// <paramref name="braceIndent"/> - four spaces for a member of a type in a file-scoped namespace,
-    /// eight in a block-scoped one. <paramref name="where"/> names the file in a failure.
+    /// eight in a block-scoped one. A declaration that ends in a semicolon has no body, as the half of a partial
+    /// method that only announces it, and is passed by. <paramref name="where"/> names the type in a failure.
     /// </summary>
     public static string MemberBody(string[] lines, string declarationStart, string braceIndent, string where)
     {
-        int declaration = Array.FindIndex(lines, l => l.TrimStart().StartsWith(declarationStart, StringComparison.Ordinal));
+        int declaration = Array.FindIndex(lines, l => l.TrimStart().StartsWith(declarationStart, StringComparison.Ordinal) && !l.EndsWith(';'));
         Assert.True(declaration >= 0, declarationStart + " was not found in " + where + " - this test has stopped proving anything");
         return string.Join("\n", BodyAfter(lines, declaration, braceIndent, where, declarationStart));
     }
@@ -58,5 +81,62 @@ internal static class SourceText
         int close = open < 0 ? -1 : Array.FindIndex(lines, open + 1, l => string.Equals(l, closeBrace, StringComparison.Ordinal));
         Assert.True(open > declaration && close > open, "could not find the body of " + what + " in " + where);
         return lines[(open + 1)..close];
+    }
+
+    /// <summary>
+    /// The source of a type or of a file cut into its members, in order, and every line in exactly one of them: a
+    /// member runs from its declaration to the next one, or to the brace that closes its type. What stands in none
+    /// is called <see cref="NoMember"/>. Overloads are members of one name.
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Text)> Members(string source)
+    {
+        List<(string Name, List<string> Lines)> members = new() { (NoMember, new List<string>()) };
+        int indent = BlockScopedNamespace.IsMatch(source) ? 8 : 4;
+        string endOfType = new string(' ', indent - 4) + "}";
+        foreach (string line in Lines(source))
+        {
+            if (DeclaredName(line, indent) is string name)
+            {
+                members.Add((name, new List<string>()));
+            }
+            else if (line == endOfType)
+            {
+                members.Add((NoMember, new List<string>()));
+            }
+
+            members[^1].Lines.Add(line);
+        }
+
+        return members.Select(m => (m.Name, string.Join("\n", m.Lines))).ToArray();
+    }
+
+    /// <summary>The first member called <paramref name="name"/>, as <see cref="Members"/> cuts it. <paramref name="where"/> names the type in a failure.</summary>
+    public static string Member(string source, string name, string where)
+    {
+        string? text = Members(source).Where(m => m.Name == name).Select(m => m.Text).FirstOrDefault();
+        Assert.True(text != null, name + " was not found in " + where + " - this test has stopped proving anything");
+        return text!;
+    }
+
+    private static readonly Regex BlockScopedNamespace = new(@"^namespace [\w.]+\s*$", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+    /// <summary>A tuple where a type stands, whose own parentheses are not those of the member.</summary>
+    private static readonly Regex TupleType = new(@"(?<=^\s*|[\w,] |<)\((?:[^()]|\([^()]*\))*\)", RegexOptions.CultureInvariant);
+
+    private static readonly Regex NameBeforeParenthesis = new(@"^\s*[^(=;]*?\b(?<name>\w+)\s*(?:<[^>]*>)?\s*\(", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The member a line declares, or null. Only a line indented by exactly <paramref name="indent"/> spaces can, so a
+    /// statement inside a member is never taken for one.
+    /// </summary>
+    private static string? DeclaredName(string line, int indent)
+    {
+        if (line.Length <= indent || line.TrimStart().Length != line.Length - indent || "/[{}#".Contains(line[indent], StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        Match name = NameBeforeParenthesis.Match(TupleType.Replace(line, "tuple"));
+        return name.Success ? name.Groups["name"].Value : null;
     }
 }

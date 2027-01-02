@@ -18,8 +18,8 @@ public sealed class UpdateRetryTests
     public void ACheckThatFailsForgetsTheReleaseItRead_AndARefusedInstallerIsRemembered()
     {
         string check = SourceText.CodeOnly(SourceText.MemberBody(
-            SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Services", "UpdateService.cs"))),
-            "private static async Task CheckForUpdateAsync(", "        ", "Services/UpdateService.cs"));
+            SourceText.Lines(SourceText.OfType("Services/UpdateService")),
+            "private static async Task CheckForUpdateAsync(", "        ", "Services/UpdateService"));
 
         int read = check.IndexOf("_etag = newEtag;", StringComparison.Ordinal);
         int download = check.IndexOf("HttpCompletionOption.ResponseHeadersRead", StringComparison.Ordinal);

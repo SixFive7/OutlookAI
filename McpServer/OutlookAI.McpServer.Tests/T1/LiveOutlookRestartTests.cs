@@ -125,10 +125,10 @@ public sealed class LiveOutlookRestartTests
     public void BoundedNeverWaitsThroughTaskWait()
     {
         string bounded = SourceText.MemberBody(
-            SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart.cs")),
+            SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart")),
             "internal static T Bounded<T>(string what, TimeSpan budget, Func<T> work)",
             "    ",
-            "LiveOutlookRestart.cs");
+            "LiveOutlookRestart");
 
         Assert.DoesNotContain(".Wait(", bounded, StringComparison.Ordinal);
         Assert.Contains("task.GetAwaiter().GetResult()", bounded, StringComparison.Ordinal);
@@ -159,7 +159,7 @@ public sealed class LiveOutlookRestartTests
     [Fact]
     public void TheDisconnectTestReleasesAPin_ThroughTheCloseThatStartsNoOutlook()
     {
-        string source = SourceText.LiveSource("LiveDisconnectRecoveryTests.cs");
+        string source = SourceText.LiveSource("LiveDisconnectRecoveryTests");
         int ends = source.IndexOf("Outlook to end by itself, now that its last window has gone", StringComparison.Ordinal);
         int release = source.IndexOf("() => LiveOutlookRestart.CloseHiddenExplorers(", StringComparison.Ordinal);
 
@@ -217,7 +217,7 @@ public sealed class LiveOutlookRestartTests
     [Fact]
     public void NothingInTheSharedStopEverKillsOutlook()
     {
-        string source = SourceText.LiveSource("LiveOutlookRestart.cs");
+        string source = SourceText.LiveSource("LiveOutlookRestart");
 
         Assert.DoesNotContain(".Kill(", source, StringComparison.Ordinal);
         Assert.DoesNotContain("taskkill", source, StringComparison.OrdinalIgnoreCase);
@@ -232,7 +232,7 @@ public sealed class LiveOutlookRestartTests
         // An Outlook the test host created itself inherited the suite's output pipe and held the guest task open
         // for 50 minutes after the suite had finished (Exchange VM, 2026-11-18).
         string start = SourceText.MemberBody(
-            SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart.cs")), "internal static void StartWindowed(", "    ", "LiveOutlookRestart.cs");
+            SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart")), "internal static void StartWindowed(", "    ", "LiveOutlookRestart");
 
         Assert.Contains("UseShellExecute = true", start, StringComparison.Ordinal);
         Assert.DoesNotContain("UseShellExecute = false", start, StringComparison.Ordinal);
@@ -250,7 +250,7 @@ public sealed class LiveOutlookRestartTests
         Assert.Throws<InvalidOperationException>(() => LiveOutlookRestart.StartFolder(@"Office16\OUTLOOK.EXE"));
 
         string start = SourceText.CodeOnly(SourceText.MemberBody(
-            SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart.cs")), "internal static void StartWindowed(", "    ", "LiveOutlookRestart.cs"));
+            SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart")), "internal static void StartWindowed(", "    ", "LiveOutlookRestart"));
         Assert.Contains("WorkingDirectory = StartFolder(exe)", start, StringComparison.Ordinal);
         Assert.DoesNotContain("CurrentDirectory", start, StringComparison.Ordinal);
     }
@@ -274,10 +274,10 @@ public sealed class LiveOutlookRestartTests
     [Fact]
     public void TheMeasurementStopsAndStartsOutlookThroughTheSharedHelper()
     {
-        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveComposeProbe.cs"));
-        string stop = SourceText.MemberBody(lines, "internal static void StopOutlook(", "    ", "LiveComposeProbe.cs");
+        string[] lines = SourceText.Lines(SourceText.LiveSource("LiveComposeProbe"));
+        string stop = SourceText.MemberBody(lines, "internal static void StopOutlook(", "    ", "LiveComposeProbe");
         string windowed = SourceText.MemberBody(
-            lines, "internal static void EnsureWindowedOutlook(LiveTestSettings settings, Action<string> log, Q180ColdStartWatch? coldStart)", "    ", "LiveComposeProbe.cs");
+            lines, "internal static void EnsureWindowedOutlook(LiveTestSettings settings, Action<string> log, Q180ColdStartWatch? coldStart)", "    ", "LiveComposeProbe");
 
         Assert.Contains("LiveOutlookRestart.Stop(", stop, StringComparison.Ordinal);
         Assert.Contains("LiveOutlookRestart.EnsureWindowed(", windowed, StringComparison.Ordinal);
@@ -295,10 +295,10 @@ public sealed class LiveOutlookRestartTests
     private static string[] StopBody()
     {
         return SourceText.Lines(SourceText.MemberBody(
-            SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart.cs")),
+            SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart")),
             "internal static bool Stop(LiveTestSettings settings, string scenario, Action<string> log)",
             "    ",
-            "LiveOutlookRestart.cs"));
+            "LiveOutlookRestart"));
     }
 
     private static int Index(string[] lines, string text)

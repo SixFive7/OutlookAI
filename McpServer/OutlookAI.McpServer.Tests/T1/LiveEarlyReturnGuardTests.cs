@@ -64,17 +64,17 @@ public sealed class LiveEarlyReturnGuardTests
         RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// Every live source this file reads for guards. A bare name is under <c>T2/</c>; the stdio
-    /// tier's files carry their folder.
+    /// Every live test class this file reads for guards. A bare name is under <c>T2/</c>; the stdio
+    /// tier's classes carry their folder.
     /// </summary>
-    public static IEnumerable<object[]> GuardedFiles()
+    public static IEnumerable<object[]> GuardedClasses()
     {
-        yield return new object[] { "LiveStaleIndexRowTests.cs" };
-        yield return new object[] { "LiveDisconnectRecoveryTests.cs" };
-        yield return new object[] { "LiveUiSearchBackendTests.cs" };
-        yield return new object[] { "LiveHeadlessGuaranteeTests.cs" };
-        yield return new object[] { "T3/OutlookAvailabilityLiveTests.cs" };
-        yield return new object[] { "T3/ComHostSupervisionLiveTests.cs" };
+        yield return new object[] { "LiveStaleIndexRowTests" };
+        yield return new object[] { "LiveDisconnectRecoveryTests" };
+        yield return new object[] { "LiveUiSearchBackendTests" };
+        yield return new object[] { "LiveHeadlessGuaranteeTests" };
+        yield return new object[] { "T3/OutlookAvailabilityLiveTests" };
+        yield return new object[] { "T3/ComHostSupervisionLiveTests" };
     }
 
     /// <summary>A test method's signature line; the name is the group.</summary>
@@ -208,7 +208,7 @@ public sealed class LiveEarlyReturnGuardTests
     [Fact]
     public void TheOutboxBranchFailsTheTest_AndIsNotGatedOnTheProfile()
     {
-        string source = SourceText.LiveSource("LiveDisconnectRecoveryTests.cs");
+        string source = SourceText.LiveSource("LiveDisconnectRecoveryTests");
 
         // The branch: from the S7 Outbox count to the first look at Outlook's windows, which since
         // Q101 3(a) comes straight after the two counts. Both anchors are code, not comments.
@@ -234,32 +234,32 @@ public sealed class LiveEarlyReturnGuardTests
     /// The delegate test has three: its probe can be missing or unlisted, and its folder can be on the server alone.
     /// </summary>
     [Theory]
-    [InlineData("LiveStaleIndexRowTests.cs", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName", 3)]
-    [InlineData("T3/OutlookAvailabilityLiveTests.cs", "ATransientOutlookState_AnswersFastAndCarriesRetryGuidance", 1)]
-    [InlineData("T3/ComHostSupervisionLiveTests.cs", "NoComHostSurvivesTheServer", 1)]
-    [InlineData("LiveUiSearchBackendTests.cs", "FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates", 1)]
-    [InlineData("LiveHeadlessGuaranteeTests.cs", "NonShowMeOperations_NeverCreateAnOutlookWindow", 2)]
-    [InlineData("LiveDisconnectRecoveryTests.cs", "OutlookExit_ReleasesHeldRefsInBackground_HealthProbes_GatewayReattaches", 5)]
-    public void EachGuardedTestKeepsEveryOneOfItsGuards(string file, string method, int guards)
+    [InlineData("LiveStaleIndexRowTests", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName", 3)]
+    [InlineData("T3/OutlookAvailabilityLiveTests", "ATransientOutlookState_AnswersFastAndCarriesRetryGuidance", 1)]
+    [InlineData("T3/ComHostSupervisionLiveTests", "NoComHostSurvivesTheServer", 1)]
+    [InlineData("LiveUiSearchBackendTests", "FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates", 1)]
+    [InlineData("LiveHeadlessGuaranteeTests", "NonShowMeOperations_NeverCreateAnOutlookWindow", 2)]
+    [InlineData("LiveDisconnectRecoveryTests", "OutlookExit_ReleasesHeldRefsInBackground_HealthProbes_GatewayReattaches", 5)]
+    public void EachGuardedTestKeepsEveryOneOfItsGuards(string type, string method, int guards)
     {
-        string[] body = TestMethodBody(file, method);
+        string[] body = TestMethodBody(type, method);
 
         int found = body.Count(l => GuardCall.IsMatch(l));
         Assert.True(
             found == guards,
-            $"{file} {method} holds {found} guard call(s) where Q76/Q101 put {guards}. A guard removed is a test "
+            $"{type} {method} holds {found} guard call(s) where Q76/Q101 put {guards}. A guard removed is a test "
             + "that can pass having proved nothing again; one added belongs in this table.");
     }
 
     [Theory]
-    [MemberData(nameof(GuardedFiles))]
-    public void NoEarlyReturnInTheseFilesComesBeforeItsGuard(string file)
+    [MemberData(nameof(GuardedClasses))]
+    public void NoEarlyReturnInTheseClassesComesBeforeItsGuard(string type)
     {
-        string[] lines = SourceLines(file);
+        string[] lines = SourceLines(type);
         List<string> problems = new();
         foreach (string method in TestMethodNames(lines))
         {
-            string[] body = TestMethodBody(file, method);
+            string[] body = TestMethodBody(type, method);
             int guardsSoFar = 0;
             int returnsSoFar = 0;
             for (int i = 0; i < body.Length; i++)
@@ -284,7 +284,7 @@ public sealed class LiveEarlyReturnGuardTests
             }
         }
 
-        Assert.True(problems.Count == 0, file + ": " + string.Join("; ", problems));
+        Assert.True(problems.Count == 0, type + ": " + string.Join("; ", problems));
     }
 
     [Fact]
@@ -293,12 +293,12 @@ public sealed class LiveEarlyReturnGuardTests
         // RequireProductionPopulation throws on Production and does NOTHING on Portable, so on its
         // own it is exactly the silent green this file exists to stop. Wherever a test calls it
         // directly, a PROVED NOTHING line has to come before the return it guards.
-        foreach (string file in GuardedFiles().Select(row => (string)row[0]))
+        foreach (string type in GuardedClasses().Select(row => (string)row[0]))
         {
-            string[] lines = SourceLines(file);
+            string[] lines = SourceLines(type);
             foreach (string method in TestMethodNames(lines))
             {
-                string[] body = TestMethodBody(file, method);
+                string[] body = TestMethodBody(type, method);
                 for (int i = 0; i < body.Length; i++)
                 {
                     if (!body[i].Contains("RequireProductionPopulation(", StringComparison.Ordinal))
@@ -307,11 +307,11 @@ public sealed class LiveEarlyReturnGuardTests
                     }
 
                     int next = Array.FindIndex(body, i, IsEarlyReturn);
-                    Assert.True(next > i, $"{file} {method}: a bare RequireProductionPopulation with no return after it");
+                    Assert.True(next > i, $"{type} {method}: a bare RequireProductionPopulation with no return after it");
                     string between = string.Join("\n", body, i, next - i);
                     Assert.True(
                         between.Contains("\"PROVED NOTHING:", StringComparison.Ordinal),
-                        $"{file} {method}: RequireProductionPopulation returns without a PROVED NOTHING line");
+                        $"{type} {method}: RequireProductionPopulation returns without a PROVED NOTHING line");
                 }
             }
         }
@@ -323,28 +323,28 @@ public sealed class LiveEarlyReturnGuardTests
         // The delegate test hands the helper the decision this file exercises above, not a second
         // opinion about which leaf matches count.
         string delegateTest = string.Join(
-            "\n", TestMethodBody("LiveStaleIndexRowTests.cs", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName"));
+            "\n", TestMethodBody("LiveStaleIndexRowTests", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName"));
         Assert.Contains("NestedPaths(matches)", delegateTest, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("LiveStaleIndexRowTests.cs", "the locator assertion is skipped this run")]
-    [InlineData("LiveDisconnectRecoveryTests.cs", "Outbox item(s) (or count unavailable) - not closing anything")]
-    [InlineData("T3/OutlookAvailabilityLiveTests.cs", "Outlook was healthy here; nothing transient to assert")]
-    [InlineData("T3/OutlookAvailabilityLiveTests.cs", "No index on this machine; the freshness contract does not apply")]
-    [InlineData("T3/ComHostSupervisionLiveTests.cs", "is all this run can honestly prove")]
-    [InlineData("LiveUiSearchBackendTests.cs", "SKIP: policy-hive DisableServerAssistedSearch=")]
-    [InlineData("LiveHeadlessGuaranteeTests.cs", "read/thread delta checks skipped this run")]
-    [InlineData("LiveDisconnectRecoveryTests.cs", "SKIP: Outlook windows exist and the user was active")]
-    [InlineData("LiveDisconnectRecoveryTests.cs", "open Inspector window(s) (possible unsent compose) - not closing anything")]
-    [InlineData("LiveDisconnectRecoveryTests.cs", "SKIP: a window appeared during re-autostart")]
-    [InlineData("LiveDisconnectRecoveryTests.cs", "SKIP: expected exactly our window before close")]
-    [InlineData("LiveDisconnectRecoveryTests.cs", "SKIP(3b)")]
-    public void TheLinesThatUsedToStandInForAResultAreGone(string file, string oldLine)
+    [InlineData("LiveStaleIndexRowTests", "the locator assertion is skipped this run")]
+    [InlineData("LiveDisconnectRecoveryTests", "Outbox item(s) (or count unavailable) - not closing anything")]
+    [InlineData("T3/OutlookAvailabilityLiveTests", "Outlook was healthy here; nothing transient to assert")]
+    [InlineData("T3/OutlookAvailabilityLiveTests", "No index on this machine; the freshness contract does not apply")]
+    [InlineData("T3/ComHostSupervisionLiveTests", "is all this run can honestly prove")]
+    [InlineData("LiveUiSearchBackendTests", "SKIP: policy-hive DisableServerAssistedSearch=")]
+    [InlineData("LiveHeadlessGuaranteeTests", "read/thread delta checks skipped this run")]
+    [InlineData("LiveDisconnectRecoveryTests", "SKIP: Outlook windows exist and the user was active")]
+    [InlineData("LiveDisconnectRecoveryTests", "open Inspector window(s) (possible unsent compose) - not closing anything")]
+    [InlineData("LiveDisconnectRecoveryTests", "SKIP: a window appeared during re-autostart")]
+    [InlineData("LiveDisconnectRecoveryTests", "SKIP: expected exactly our window before close")]
+    [InlineData("LiveDisconnectRecoveryTests", "SKIP(3b)")]
+    public void TheLinesThatUsedToStandInForAResultAreGone(string type, string oldLine)
     {
         // Each of these was printed immediately before a green return, and was the whole of what
         // the run said about a test that had asserted nothing.
-        Assert.DoesNotContain(oldLine, SourceText.LiveSource(file), StringComparison.Ordinal);
+        Assert.DoesNotContain(oldLine, SourceText.LiveSource(type), StringComparison.Ordinal);
     }
 
     // ============================ 5. Q101, the Q57 pattern: the real strings, through the real helper
@@ -420,20 +420,20 @@ public sealed class LiveEarlyReturnGuardTests
     /// two tests above exercise the strings the live run really prints.
     /// </summary>
     [Theory]
-    [InlineData("T3/OutlookAvailabilityLiveTests.cs", "ATransientOutlookState_AnswersFastAndCarriesRetryGuidance",
+    [InlineData("T3/OutlookAvailabilityLiveTests", "ATransientOutlookState_AnswersFastAndCarriesRetryGuidance",
         "TransientStatePopulation,", "TransientStateRemedy,", "\"the retry-guidance check\"")]
-    [InlineData("T3/ComHostSupervisionLiveTests.cs", "NoComHostSurvivesTheServer",
+    [InlineData("T3/ComHostSupervisionLiveTests", "NoComHostSurvivesTheServer",
         "ComHostPopulation,", "ComHostRemedy,", "\"the check that the COM host dies with its server\"")]
-    [InlineData("LiveUiSearchBackendTests.cs", "FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates",
+    [InlineData("LiveUiSearchBackendTests", "FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates",
         "UserHiveInControlPopulation,", "UserHiveInControlRemedy,", "\"the two-state user-hive flip\"")]
-    [InlineData("LiveHeadlessGuaranteeTests.cs", "NonShowMeOperations_NeverCreateAnOutlookWindow",
+    [InlineData("LiveHeadlessGuaranteeTests", "NonShowMeOperations_NeverCreateAnOutlookWindow",
         "OpenableHubHitPopulation,", "OpenableHubHitRemedy,", "\"the read and thread window-delta checks\"")]
-    [InlineData("LiveHeadlessGuaranteeTests.cs", "NonShowMeOperations_NeverCreateAnOutlookWindow",
+    [InlineData("LiveHeadlessGuaranteeTests", "NonShowMeOperations_NeverCreateAnOutlookWindow",
         "ConversationPopulation,", "ConversationRemedy,", "\"the thread window-delta check\"")]
     public void EachQ101GuardIsFedItsOwnStrings(
-        string file, string method, string population, string remedy, string whatWouldNotRun)
+        string type, string method, string population, string remedy, string whatWouldNotRun)
     {
-        string body = string.Join("\n", TestMethodBody(file, method));
+        string body = string.Join("\n", TestMethodBody(type, method));
 
         Assert.Contains(population, body, StringComparison.Ordinal);
         Assert.Contains(remedy, body, StringComparison.Ordinal);
@@ -446,7 +446,7 @@ public sealed class LiveEarlyReturnGuardTests
         // Line 83's silent skip, stated as the shape that replaced it: the thread call sits inside
         // the conversation guard, which sits inside the openable-hit guard - so neither check can be
         // skipped without its PROVED NOTHING line or its Production refusal coming first.
-        string[] body = TestMethodBody("LiveHeadlessGuaranteeTests.cs", "NonShowMeOperations_NeverCreateAnOutlookWindow");
+        string[] body = TestMethodBody("LiveHeadlessGuaranteeTests", "NonShowMeOperations_NeverCreateAnOutlookWindow");
         int hitGuard = Array.FindIndex(body, l => l.Contains("OpenableHubHitPopulation,", StringComparison.Ordinal));
         int conversationGuard = Array.FindIndex(body, l => l.Contains("ConversationPopulation,", StringComparison.Ordinal));
         int thread = Array.FindIndex(body, l => l.Contains("service.Thread(", StringComparison.Ordinal));
@@ -464,7 +464,7 @@ public sealed class LiveEarlyReturnGuardTests
     {
         // The live test may leave no way out: no early return, and an error other than a refusal is a failure
         // (question 260). Until then an index out of reach was let through, because a search failed there.
-        string[] body = TestMethodBody("T3/OutlookAvailabilityLiveTests.cs", "SearchAnswersOrIsRefused_AndNeverAnythingElse");
+        string[] body = TestMethodBody("T3/OutlookAvailabilityLiveTests", "SearchAnswersOrIsRefused_AndNeverAnythingElse");
         string joined = string.Join("\n", body);
         Assert.DoesNotContain(body, IsEarlyReturn);
         Assert.Contains("TryGetProperty(\"error\", out JsonElement error)", joined, StringComparison.Ordinal);
@@ -580,7 +580,7 @@ public sealed class LiveEarlyReturnGuardTests
         // Five stops, each through the shared inverse and none through the Production/Portable split
         // the other way round, and no hand-written SKIP line left anywhere in the scenario.
         string[] body = TestMethodBody(
-            "LiveDisconnectRecoveryTests.cs", "OutlookExit_ReleasesHeldRefsInBackground_HealthProbes_GatewayReattaches");
+            "LiveDisconnectRecoveryTests", "OutlookExit_ReleasesHeldRefsInBackground_HealthProbes_GatewayReattaches");
 
         Assert.Equal(5, body.Count(l => l.Contains("LivePopulationCoverage.StandAsideForAUser(", StringComparison.Ordinal)));
 
@@ -610,7 +610,7 @@ public sealed class LiveEarlyReturnGuardTests
     public void TheInspectorAndOutboxCountsAreTakenBeforeTheTestLooksAtWindows()
     {
         string[] body = TestMethodBody(
-            "LiveDisconnectRecoveryTests.cs", "OutlookExit_ReleasesHeldRefsInBackground_HealthProbes_GatewayReattaches");
+            "LiveDisconnectRecoveryTests", "OutlookExit_ReleasesHeldRefsInBackground_HealthProbes_GatewayReattaches");
 
         int inspectors = Assert.Single(Enumerable.Range(0, body.Length), i => body[i].Contains("GetOpenInspectors()", StringComparison.Ordinal));
         int outbox = Assert.Single(Enumerable.Range(0, body.Length), i => body[i].Contains("CountOutboxItems()", StringComparison.Ordinal));
@@ -729,7 +729,7 @@ public sealed class LiveEarlyReturnGuardTests
     [Fact]
     public void TheDelegateTestWalksTheTreeOnlyThroughTheWait_BeforeItCanRefuse()
     {
-        string[] body = TestMethodBody("LiveStaleIndexRowTests.cs", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName");
+        string[] body = TestMethodBody("LiveStaleIndexRowTests", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName");
         string joined = string.Join("\n", body);
 
         // The live run's own bound, its own clock and a real sleep - each handed to the wait.
@@ -820,20 +820,20 @@ public sealed class LiveEarlyReturnGuardTests
     }
 
     /// <summary>The lines strictly inside one test method's braces, at the class member indentation.</summary>
-    private static string[] TestMethodBody(string file, string method)
+    private static string[] TestMethodBody(string type, string method)
     {
-        string[] lines = SourceLines(file);
+        string[] lines = SourceLines(type);
         int signature = Array.FindIndex(lines, l =>
         {
             Match m = TestSignature.Match(l);
             return m.Success && string.Equals(m.Groups["name"].Value, method, StringComparison.Ordinal);
         });
-        Assert.True(signature >= 0, method + " was not found in " + file + " - this test has stopped proving anything");
-        return SourceText.BodyAfter(lines, signature, "    ", file, method);
+        Assert.True(signature >= 0, method + " was not found in " + type + " - this test has stopped proving anything");
+        return SourceText.BodyAfter(lines, signature, "    ", type, method);
     }
 
-    private static string[] SourceLines(string fileName)
+    private static string[] SourceLines(string type)
     {
-        return SourceText.Lines(SourceText.LiveSource(fileName));
+        return SourceText.Lines(SourceText.LiveSource(type));
     }
 }

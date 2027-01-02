@@ -104,9 +104,9 @@ public sealed class UnmarkedDraftTests : IDisposable
     [Fact]
     public void ThePane_MarksADraft_AndAsksBeforeTheAiIs()
     {
-        string path = Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs");
-        string[] pane = SourceText.Lines(File.ReadAllText(path));
-        string Member(string start) => SourceText.CodeOnly(SourceText.MemberBody(pane, start, "        ", path));
+        const string paneType = "TaskPane/AITaskPane";
+        string[] pane = SourceText.Lines(SourceText.OfType(paneType));
+        string Member(string start) => SourceText.CodeOnly(SourceText.MemberBody(pane, start, "        ", paneType));
 
         Assert.Contains("UnmarkedDraft.Mark(doc, item)", Member("private object GetWordDocument("), StringComparison.Ordinal);
         Assert.DoesNotContain("UnmarkedQuote.", SourceText.CodeOnly(string.Join('\n', pane)), StringComparison.Ordinal);

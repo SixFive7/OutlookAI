@@ -109,7 +109,7 @@ public sealed class ServerDotnetRuntimeTests : IDisposable
     [Fact]
     public void AnOutlookStartFetchesThePinnedOne_WhateverElseIsThere()
     {
-        string reconciler = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "McpServer", "OutlookAI.Core", "AddIn", "McpClientReconciler.cs"));
+        string reconciler = SourceText.OfType("McpServer/OutlookAI.Core/AddIn/McpClientReconciler");
 
         Assert.Matches(@"SetUpMissingRuntime\(pass, [^,]+, ServerDotnetRuntime\.IsInstalled,", reconciler);
         Assert.Contains("ServerDotnetRuntime.IsAvailable", reconciler, StringComparison.Ordinal);

@@ -348,12 +348,12 @@ public sealed class UnmarkedQuoteTests
             .Concat(Directory.EnumerateFiles(Path.Combine(RepoPaths.RepoRoot(), "TaskPane"), "*.cs", SearchOption.AllDirectories))
             .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(
-                SourceText.CodeOnly(File.ReadAllText(f)), @"Exists\((ComposeDocument\.)?SignatureBookmark\)").Select(_ => Path.GetFileName(f)))
+                SourceText.CodeOnly(File.ReadAllText(f)), @"Exists\((ComposeDocument\.)?SignatureBookmark\)").Select(_ => SourceText.TypeIn(f)))
             .OrderBy(f => f, StringComparer.Ordinal)
             .ToArray();
 
         // HasItsOwnSignature, and BelowOutlooksSignature for a reply Outlook has just made.
-        Assert.Equal(new[] { "ComposeDocument.cs", "UnmarkedQuote.cs" }, asking);
+        Assert.Equal(new[] { "ComposeDocument", "UnmarkedQuote" }, asking);
     }
 
     [Fact]
@@ -382,7 +382,7 @@ public sealed class UnmarkedQuoteTests
     [Fact]
     public void ThePane_MarksTheQuoteWhereverItAsksForTheDocument()
     {
-        string source = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
+        string source = SourceText.CodeOnly(SourceText.OfType("TaskPane/AITaskPane"));
 
         Assert.Matches(@"object doc = FindWordDocument\(\);\s*try\s*\{\s*if \(doc != null\)\s*WithTheMail<object>\(item => \{ UnmarkedDraft\.Mark\(doc, item\); return null; \}\);", source);
         Assert.Equal(3, source.Split("FindWordDocument()").Length); // its declaration and that one call

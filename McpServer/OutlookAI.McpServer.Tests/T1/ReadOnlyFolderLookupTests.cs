@@ -1445,7 +1445,7 @@ public sealed class ReadOnlyFolderLookupTests
         // flip IMMEDIATELY before Delete() - the one call that moves the draft - and nothing above
         // it may delete, move, save or send anything. Moving the delete above it, or anything
         // between them, would turn the sentence into a false claim; so the order is pinned.
-        string body = CodeOnly(MemberBody("McpServer/OutlookAI.Core/Com/OutlookComSession.cs", "TryDiscardDraft"));
+        string body = CodeOnly(MemberBody("McpServer/OutlookAI.Core/Com/OutlookComSession", "TryDiscardDraft"));
         const string Flip = "deleteStarted = true;";
 
         int declared = body.IndexOf("bool deleteStarted = false;", StringComparison.Ordinal);
@@ -1481,7 +1481,7 @@ public sealed class ReadOnlyFolderLookupTests
         // the mailbox - and nothing above it may save, display or close anything. Moving a
         // saving call above it would turn the sentence back into a false claim, so the order is
         // pinned rather than left to reading.
-        string body = CodeOnly(MemberBody("McpServer/OutlookAI.Core/Com/OutlookComSession.cs", member));
+        string body = CodeOnly(MemberBody("McpServer/OutlookAI.Core/Com/OutlookComSession", member));
 
         int declared = body.IndexOf("bool draftMayExist = false;", StringComparison.Ordinal);
         int flipped = body.IndexOf("draftMayExist = true;", StringComparison.Ordinal);
@@ -1530,23 +1530,23 @@ public sealed class ReadOnlyFolderLookupTests
     /// </summary>
     private static readonly Dictionary<string, string> ReviewedCreatingLookups = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["McpServer/OutlookAI.Core/Com/SpecialFolders.cs::CallDefaultFolder"] =
+        ["McpServer/OutlookAI.Core/Com/SpecialFolders::CallDefaultFolder"] =
             "the resolver's ONE call: an Exchange store as before, any other store only once the folder is proven to exist",
-        ["McpServer/OutlookAI.Core/Com/SpecialFolders.cs::GetDefaultFolder"] =
+        ["McpServer/OutlookAI.Core/Com/SpecialFolders::GetDefaultFolder"] =
             "ComSpecialFolderStore's COM implementation of ISpecialFolderStore.GetDefaultFolder",
-        ["McpServer/OutlookAI.Core/Com/SpecialFolders.cs::GetDefaultFolderMayCreate"] =
+        ["McpServer/OutlookAI.Core/Com/SpecialFolders::GetDefaultFolderMayCreate"] =
             "the declaration of the product's explicit creating entry point",
-        ["McpServer/OutlookAI.Core/Com/ArchiveFolderResolution.cs::ResolveForMove"] =
+        ["McpServer/OutlookAI.Core/Com/ArchiveFolderResolution::ResolveForMove"] =
             "archive_mail: the one path allowed to create (Q84 (c)); it reports what it created",
-        ["McpServer/OutlookAI.Core/Com/ComposeSurface.cs::TryPinProcess"] =
+        ["McpServer/OutlookAI.Core/Com/ComposeSurface::TryPinProcess"] =
             "NOT CHANGED (D49 process pin): NameSpace.GetDefaultFolder(6), the default store's Inbox; see the Q84 report",
-        ["McpServer/OutlookAI.Core/Com/OutlookComSession.cs::EnsureVisibleExplorer"] =
+        ["McpServer/OutlookAI.Core/Com/OutlookComSession::EnsureVisibleExplorer"] =
             "NOT CHANGED (display tools): NameSpace.GetDefaultFolder(6), the default store's Inbox; see the Q84 report",
-        ["McpServer/OutlookAI.Core/Com/OutlookComSession.cs::TryCreateNewDraft"] =
+        ["McpServer/OutlookAI.Core/Com/OutlookComSession::TryCreateNewDraft"] =
             "WRITE PATH (may create): the new draft's destination, Drafts of the account's delivery store",
-        ["McpServer/OutlookAI.Core/Com/OutlookComSession.cs::TryCreateDerivedDraft"] =
+        ["McpServer/OutlookAI.Core/Com/OutlookComSession::TryCreateDerivedDraft"] =
             "WRITE PATH (may create): a reply/forward's destination, Drafts of its source store",
-        ["McpServer/OutlookAI.Core/Com/OutlookComSession.cs::TryDiscardDraft"] =
+        ["McpServer/OutlookAI.Core/Com/OutlookComSession::TryDiscardDraft"] =
             "WRITE PATH (may create): the Deleted Items a discarded draft goes to",
     };
 
@@ -1588,7 +1588,7 @@ public sealed class ReadOnlyFolderLookupTests
     {
         // The positive half of the scan above: the members that used to call GetDefaultFolder
         // directly now reach SpecialFolders.Resolve, which is pinned behaviourally above.
-        string body = MemberBody("McpServer/OutlookAI.Core/Com/OutlookComSession.cs", member);
+        string body = MemberBody("McpServer/OutlookAI.Core/Com/OutlookComSession", member);
 
         Assert.True(
             body.Contains("SpecialFolders.Resolve(", StringComparison.Ordinal)
@@ -1608,7 +1608,7 @@ public sealed class ReadOnlyFolderLookupTests
         // Decision A, direction 1: the two checks that only compare folder identities left the
         // reviewed list above. This is the positive half - each reaches its guard, which is
         // pinned behaviourally in the section on the write tools' guards.
-        string body = MemberBody("McpServer/OutlookAI.Core/Com/OutlookComSession.cs", member);
+        string body = MemberBody("McpServer/OutlookAI.Core/Com/OutlookComSession", member);
 
         Assert.Contains(guard, body, StringComparison.Ordinal);
         Assert.DoesNotContain(".GetDefaultFolder(", body, StringComparison.Ordinal);
@@ -1705,15 +1705,7 @@ public sealed class ReadOnlyFolderLookupTests
         RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// A member declaration at class-member indentation: EXACTLY eight spaces in these sources,
-    /// so a statement indented deeper (an <c>if (</c> inside a method) is never taken for one.
-    /// </summary>
-    private static readonly Regex MemberDeclaration = new Regex(
-        @"^ {8}(?![ /\[{}#])[^=;]*?\b(?<name>\w+)\s*(?:<[^>]*>)?\s*\(",
-        RegexOptions.CultureInvariant);
-
-    /// <summary>
-    /// Every product line that calls a creating lookup, as <c>file::member</c>. Scans the three
+    /// Every product line that calls a creating lookup, as <c>type::member</c>. Scans the three
     /// MCP server projects and the add-in; RemediationTools (an operator tool) and the tests are
     /// not the product.
     /// </summary>
@@ -1738,21 +1730,10 @@ public sealed class ReadOnlyFolderLookupTests
         List<string> sites = new List<string>();
         foreach (string file in files)
         {
-            string relative = Path.GetRelativePath(root, file).Replace('\\', '/');
-            string[] lines = File.ReadAllLines(file);
-            for (int i = 0; i < lines.Length; i++)
-            {
-                string trimmed = lines[i].TrimStart();
-                if (trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith("*", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                if (CreatingLookup.IsMatch(lines[i]))
-                {
-                    sites.Add(relative + "::" + EnclosingMember(lines, i));
-                }
-            }
+            string type = Path.Combine(Path.GetRelativePath(root, Path.GetDirectoryName(file)!), SourceText.TypeIn(file)).Replace('\\', '/');
+            sites.AddRange(SourceText.Members(File.ReadAllText(file))
+                .Where(m => SourceText.Lines(SourceText.CodeOnly(m.Text)).Any(line => CreatingLookup.IsMatch(line)))
+                .Select(m => type + "::" + m.Name));
         }
 
         return sites;
@@ -1765,38 +1746,10 @@ public sealed class ReadOnlyFolderLookupTests
             || normalized.Contains("/obj/", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string EnclosingMember(string[] lines, int index)
-    {
-        for (int i = index; i >= 0; i--)
-        {
-            Match declaration = MemberDeclaration.Match(lines[i]);
-            if (declaration.Success)
-            {
-                return declaration.Groups["name"].Value;
-            }
-        }
-
-        return "<no member>";
-    }
-
     /// <summary>The source of one member: its declaration line through the next member declaration.</summary>
-    private static string MemberBody(string relativePath, string member)
+    private static string MemberBody(string type, string member)
     {
-        string[] lines = File.ReadAllLines(Path.Combine(RepoPaths.RepoRoot(), relativePath));
-        int start = Array.FindIndex(lines, line =>
-        {
-            Match declaration = MemberDeclaration.Match(line);
-            return declaration.Success && declaration.Groups["name"].Value == member;
-        });
-        Assert.True(start >= 0, member + " was not found in " + relativePath + " - this test has stopped proving anything");
-
-        int end = start + 1;
-        while (end < lines.Length && !MemberDeclaration.IsMatch(lines[end]))
-        {
-            end++;
-        }
-
-        return string.Join("\n", lines, start, end - start);
+        return SourceText.Member(SourceText.OfType(type), member, type);
     }
 
     /// <summary>One folder of a <see cref="FakeStore"/>.</summary>

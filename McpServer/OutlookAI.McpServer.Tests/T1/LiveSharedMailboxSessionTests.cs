@@ -31,8 +31,8 @@ public sealed class LiveSharedMailboxSessionTests
     [Fact]
     public void TheEndOfARun_KeepsItsItems_OnlyWhenNoOutlookEndedUnexpectedly()
     {
-        string[] sweep = SourceText.Lines(SourceText.LiveSource("LiveArtifactSweep.cs"));
-        string end = SourceText.CodeOnly(SourceText.MemberBody(sweep, "public static void AtCollectionEnd(", "    ", "LiveArtifactSweep.cs"));
+        string[] sweep = SourceText.Lines(SourceText.LiveSource("LiveArtifactSweep"));
+        string end = SourceText.CodeOnly(SourceText.MemberBody(sweep, "public static void AtCollectionEnd(", "    ", "LiveArtifactSweep"));
         int kept = end.IndexOf("if (ends.Count == 0 && LiveKeptItems.Why is string why)", StringComparison.Ordinal);
         Assert.True(kept > end.IndexOf("TakeUnexpectedEnds()", StringComparison.Ordinal), "the end of a run keeps its items without asking how Outlook ended");
         Assert.Equal(1, end.Split("LiveKeptItems.Why").Length - 1);
@@ -44,8 +44,8 @@ public sealed class LiveSharedMailboxSessionTests
     {
         string[] callers = Directory.GetFiles(Path.Combine(RepoPaths.TestProjectDir(), "T2"), "*.cs")
             .Where(f => File.ReadAllText(f).Contains("LiveKeptItems.KeepForTheNextRun(", StringComparison.Ordinal))
-            .Select(f => Path.GetFileName(f)).ToArray();
-        Assert.Equal(new[] { "LiveSharedMailboxTests.cs" }, callers);
+            .Select(SourceText.TypeIn).Distinct().ToArray();
+        Assert.Equal(new[] { "LiveSharedMailboxTests" }, callers);
     }
 
     [Fact]

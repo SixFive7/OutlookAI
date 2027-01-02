@@ -235,7 +235,7 @@ public sealed class OneUndoStepTests
     [Fact]
     public void WhatThePaneWrites_GoesThroughTheWritesThatAreOneStep()
     {
-        string source = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
+        string source = SourceText.CodeOnly(SourceText.OfType("TaskPane/AITaskPane"));
 
         foreach (string write in new[] { "ComposeDocument.WriteDraftText(", "selection.Replace(", "ComposeDocument.ApplySignatureAsOneStep(" })
         {

@@ -11,19 +11,19 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class PaneAccessTests
 {
-    private const string PaneFile = "TaskPane/AITaskPane.cs";
+    private const string PaneType = "TaskPane/AITaskPane";
 
-    private static readonly string[] Pane = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), PaneFile)));
+    private static readonly string[] Pane = SourceText.Lines(SourceText.OfType(PaneType));
 
     [Fact]
     public void EveryMessageOfThePane_IsSpoken_AndTheClockOfARunningRequestIsNot()
     {
         string code = SourceText.CodeOnly(string.Join("\n", Pane));
         Assert.Single(Regex.Matches(code, "spoken: false"));
-        Assert.Contains("spoken: false", SourceText.CodeOnly(SourceText.MemberBody(Pane, "private void ShowProgress(", "        ", PaneFile)), StringComparison.Ordinal);
+        Assert.Contains("spoken: false", SourceText.CodeOnly(SourceText.MemberBody(Pane, "private void ShowProgress(", "        ", PaneType)), StringComparison.Ordinal);
 
         // Windows Forms itself has a label's new text said while its live setting is on, so it is off while the text changes.
-        string show = SourceText.CodeOnly(SourceText.MemberBody(Pane, "private void ShowStatus(", "        ", PaneFile));
+        string show = SourceText.CodeOnly(SourceText.MemberBody(Pane, "private void ShowStatus(", "        ", PaneType));
         Assert.Matches(
             @"LiveSetting = AutomationLiveSetting\.Off;\s*lblStatus\.Text = message;[\s\S]*if \(spoken && lblStatus\.IsHandleCreated\)\s*\{[\s\S]*lblStatus\.LiveSetting = AutomationLiveSetting\.Polite;\s*lblStatus\.AccessibilityObject\.RaiseLiveRegionChanged\(\);",
             show);
@@ -37,8 +37,8 @@ public sealed class PaneAccessTests
     [Fact]
     public void TheAddIn_TurnsOnWhatAScreenReaderNeeds_BeforeAnythingElse()
     {
-        string[] addIn = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
-        string first = SourceText.MemberBody(addIn, "static ThisAddIn(", "        ", "ThisAddIn.cs");
+        string[] addIn = SourceText.Lines(SourceText.OfType("ThisAddIn"));
+        string first = SourceText.MemberBody(addIn, "static ThisAddIn(", "        ", "ThisAddIn");
 
         Assert.Contains("new[] { \"\", \".2\", \".3\" }", first, StringComparison.Ordinal);
         Assert.Contains("AppContext.SetSwitch(\"Switch.UseLegacyAccessibilityFeatures\" + improvements, false);", first, StringComparison.Ordinal);
@@ -57,7 +57,7 @@ public sealed class PaneAccessTests
         Assert.Contains("MA_ACTIVATEANDEAT = (IntPtr)2;", code, StringComparison.Ordinal);
         Assert.Matches(
             @"base\.WndProc\(ref m\);\s*if \(m\.Msg == WM_MOUSEACTIVATE && m\.Result == MA_ACTIVATEANDEAT\)\s*m\.Result = MA_ACTIVATE;",
-            SourceText.CodeOnly(SourceText.MemberBody(Pane, "protected override void WndProc(", "        ", PaneFile)));
+            SourceText.CodeOnly(SourceText.MemberBody(Pane, "protected override void WndProc(", "        ", PaneType)));
     }
 
     /// <summary>
@@ -72,8 +72,7 @@ public sealed class PaneAccessTests
         Assert.Matches(stays, string.Join("\n", Pane));
 
         // Every page of OutlookAI Settings that scrolls is made in one place.
-        string[] dialog = Directory.GetFiles(Path.Combine(RepoPaths.RepoRoot(), "TaskPane"), "SettingsDialog*.cs").Select(File.ReadAllText).ToArray();
-        string settings = string.Join("\n", dialog);
+        string settings = SourceText.OfType("TaskPane/SettingsDialog");
         Assert.Matches(@"class Scroller : Panel\s*\{[\s\S]{0,300}" + stays, settings);
         Assert.Single(Regex.Matches(settings, "AutoScroll = true"));
         Assert.Matches(@"new Scroller\s*\{[^}]*AutoScroll = true", settings);
@@ -87,7 +86,7 @@ public sealed class PaneAccessTests
     [Fact]
     public void ThePane_PassesTheWheelOn_FromWhatHasNoUseForIt()
     {
-        string made = SourceText.CodeOnly(SourceText.MemberBody(Pane, "public AITaskPane(", "        ", PaneFile));
+        string made = SourceText.CodeOnly(SourceText.MemberBody(Pane, "public AITaskPane(", "        ", PaneType));
         Assert.Matches(@"InitializeComponent\(\);[\s\S]*PageWheel\.PassOnFrom\(this\);", made);
         Assert.DoesNotContain("MouseWheel", string.Join("\n", Pane), StringComparison.Ordinal);
     }
@@ -98,10 +97,10 @@ public sealed class PaneAccessTests
     {
         Assert.Matches(
             @"if \(spoken && lblStatus\.IsHandleCreated\)\s*\{\s*ScrollControlIntoView\(lblStatus\);",
-            SourceText.CodeOnly(SourceText.MemberBody(Pane, "private void ShowStatus(", "        ", PaneFile)));
+            SourceText.CodeOnly(SourceText.MemberBody(Pane, "private void ShowStatus(", "        ", PaneType)));
         Assert.Matches(
             @"_pressed\?\.Focus\(\);\s*ScrollControlIntoView\(lblStatus\);",
-            SourceText.CodeOnly(SourceText.MemberBody(Pane, "private async Task<bool> RunDocumentActionAsync(", "        ", PaneFile)));
+            SourceText.CodeOnly(SourceText.MemberBody(Pane, "private async Task<bool> RunDocumentActionAsync(", "        ", PaneType)));
     }
 
     /// <summary>
@@ -115,10 +114,10 @@ public sealed class PaneAccessTests
         Assert.Contains("_draftClock.Elapsed - TimeSpan.FromMilliseconds(unchecked(Environment.TickCount - NativeWindows.GetMessageTime()));", code, StringComparison.Ordinal);
         Assert.Single(Regex.Matches(code, @"_draftClock\.Elapsed"));
         Assert.Equal(3, Regex.Matches(code, @"Replacement\.Press\(PressedAt, ").Count);
-        Assert.Contains("_beganAt = PressedAt;", SourceText.MemberBody(Pane, "private async Task<bool> RunDocumentActionAsync(", "        ", PaneFile), StringComparison.Ordinal);
+        Assert.Contains("_beganAt = PressedAt;", SourceText.MemberBody(Pane, "private async Task<bool> RunDocumentActionAsync(", "        ", PaneType), StringComparison.Ordinal);
         Assert.Matches(
             @"^\s*if \(PressedAt - _beganAt <= TimeSpan\.FromMilliseconds\(SystemInformation\.DoubleClickTime\)\)\s*return;",
-            SourceText.CodeOnly(SourceText.MemberBody(Pane, "private void btnStop_Click(", "        ", PaneFile)));
+            SourceText.CodeOnly(SourceText.MemberBody(Pane, "private void btnStop_Click(", "        ", PaneType)));
     }
 
     /// <summary>
@@ -128,10 +127,9 @@ public sealed class PaneAccessTests
     [Fact]
     public void ARequestEndsWithoutAWord_OnlyWhenItsMailIsGoneFromThePane()
     {
-        string root = RepoPaths.RepoRoot();
-        string[] cancels = Directory.GetFiles(Path.Combine(root, "McpServer", "OutlookAI.Core", "AddIn"), "*.cs")
-            .Append(Path.Combine(root, "Services", "ClaudeServices.cs")).Append(Path.Combine(root, PaneFile))
-            .SelectMany(file => SourceText.Lines(File.ReadAllText(file))).ToArray();
+        string[] cancels = Directory.GetFiles(Path.Combine(RepoPaths.RepoRoot(), "McpServer", "OutlookAI.Core", "AddIn"), "*.cs").Select(File.ReadAllText)
+            .Append(SourceText.OfType("Services/ClaudeServices")).Append(SourceText.OfType(PaneType))
+            .SelectMany(SourceText.Lines).ToArray();
         int[] thrown = Enumerable.Range(1, cancels.Length - 1).Where(i => cancels[i].Contains("throw new OperationCanceledException", StringComparison.Ordinal)).ToArray();
         Assert.NotEmpty(thrown);
         Assert.All(thrown, i => Assert.Contains("stop.IsCancellationRequested", cancels[i - 1], StringComparison.Ordinal));
@@ -142,7 +140,7 @@ public sealed class PaneAccessTests
             "public void ResetForNewEmail(", "private async Task<T> RunRequestAsync<T>(", "internal bool EndRequestWithItsReply(",
             "private void btnStop_Click(", "partial void DisposeCustomResources(",
         };
-        Assert.All(mayStop, member => Assert.Contains("StopRequest();", SourceText.MemberBody(Pane, member, "        ", PaneFile), StringComparison.Ordinal));
+        Assert.All(mayStop, member => Assert.Contains("StopRequest();", SourceText.MemberBody(Pane, member, "        ", PaneType), StringComparison.Ordinal));
         Assert.Equal(mayStop.Length, Regex.Matches(code, @"\bStopRequest\(\);").Count);
         Assert.Single(Regex.Matches(code, @"\.Cancel\(\)"));
     }
@@ -154,12 +152,12 @@ public sealed class PaneAccessTests
     [Fact]
     public void TheTabKey_ReachesTheLinksAtTheFoot_AfterEverythingElse()
     {
-        string designer = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.Designer.cs"));
-        string[] order = Regex.Matches(designer, @"this\.(grpQuickActions|grpInstruction|btnStop|lnk\w+)\.TabIndex = (\d+);")
+        string pane = string.Join("\n", Pane);
+        string[] order = Regex.Matches(pane, @"this\.(grpQuickActions|grpInstruction|btnStop|lnk\w+)\.TabIndex = (\d+);")
             .OrderBy(m => int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)).Select(m => m.Groups[1].Value).ToArray();
 
         Assert.Equal(new[] { "grpQuickActions", "grpInstruction", "btnStop", "lnkUpdateError", "lnkCheckUpdates" }, order);
-        Assert.DoesNotContain("lnkCheckUpdates.TabStop", designer, StringComparison.Ordinal);
-        Assert.DoesNotContain("lnkUpdateError.TabStop", designer, StringComparison.Ordinal);
+        Assert.DoesNotContain("lnkCheckUpdates.TabStop", pane, StringComparison.Ordinal);
+        Assert.DoesNotContain("lnkUpdateError.TabStop", pane, StringComparison.Ordinal);
     }
 }

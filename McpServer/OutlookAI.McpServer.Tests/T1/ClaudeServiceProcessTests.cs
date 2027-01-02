@@ -16,10 +16,10 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class ClaudeServiceProcessTests
 {
-    private const string ServicePath = "Services/ClaudeServices.cs";
+    private const string ServiceType = "Services/ClaudeServices";
 
     private static string[] ServiceLines() =>
-        SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Services", "ClaudeServices.cs")));
+        SourceText.Lines(SourceText.OfType(ServiceType));
 
     [Fact]
     public void AClaudeCodeProcess_IsStartedByARequestAlone()
@@ -32,9 +32,9 @@ public sealed class ClaudeServiceProcessTests
         Assert.DoesNotContain("Process.Start(", code, StringComparison.Ordinal);
         Assert.Equal(1, Occurrences(code, "ClaudeConversation.AskOnce("));
         Assert.Equal(1, Occurrences(code, "session.Ask("));
-        string choice = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static async Task<string> SelectSignatureAsync(", "        ", ServicePath));
+        string choice = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static async Task<string> SelectSignatureAsync(", "        ", ServiceType));
         Assert.Contains("ClaudeConversation.AskOnce(ClaudePath, ClaudeWorkFolder.Prepare(), ModelToSend,", choice, StringComparison.Ordinal);
-        string session = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static DraftSession NewSession(", "        ", ServicePath));
+        string session = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static DraftSession NewSession(", "        ", ServiceType));
         Assert.Contains("new DraftSession(ClaudePath, ClaudeWorkFolder.Prepare, PictureDrawing.Draw)", session, StringComparison.Ordinal);
     }
 
@@ -45,7 +45,7 @@ public sealed class ClaudeServiceProcessTests
     [Fact]
     public void ANewEmailAndASwitchThatIsOff_ReadNoFilesOfTheDraft()
     {
-        string pane = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
+        string pane = SourceText.CodeOnly(SourceText.OfType("TaskPane/AITaskPane"));
         Assert.Contains("withFiles = !freshDraft && ClaudeService.GiveDraftFiles;", pane, StringComparison.Ordinal);
         Assert.Equal(1, Occurrences(pane, "ClaudeService.GiveDraftFiles"));
         Assert.Equal(1, Occurrences(pane, "ReadDraftVersion(doc, selection, withFiles ? session : null)"));
@@ -68,19 +68,19 @@ public sealed class ClaudeServiceProcessTests
     [Fact]
     public void ANewDraftSendsNeitherTheDraftNorTheEarlierTurns_AndAsksBeforeItClearsThem()
     {
-        const string panePath = "TaskPane/AITaskPane.cs";
-        string[] pane = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
-        string click = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async void btnDraft_Click(", "        ", panePath));
+        const string paneType = "TaskPane/AITaskPane";
+        string[] pane = SourceText.Lines(SourceText.OfType("TaskPane/AITaskPane"));
+        string click = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async void btnDraft_Click(", "        ", paneType));
         int asks = click.IndexOf("if (!MayReplaceDraft())", StringComparison.Ordinal);
         int clears = click.IndexOf("EndSession();", StringComparison.Ordinal);
         int marks = click.IndexOf("_freshDraft = true;", StringComparison.Ordinal);
         Assert.True(asks >= 0 && asks < clears && clears < marks && marks < click.IndexOf("await ProcessAction(", StringComparison.Ordinal), click);
 
-        string action = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task ProcessAction(", "        ", panePath));
+        string action = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task ProcessAction(", "        ", paneType));
         Assert.Contains("first = DraftRound.First(ReadDraftVersion(doc, selection, null), startsOver: freshDraft);", action, StringComparison.Ordinal);
         Assert.Contains("withFiles = !freshDraft && ", action, StringComparison.Ordinal); // so the other First, which says false, is no new draft's
         Assert.Matches(@"DraftRound\.RunAsync\(\s*first,\s*ask: round => AskForDraftAsync\(session, actionLabel, round, stop, progress\),\s*onOutlooksThread: InvokeOnUI,\s*isFree: MailIsFree,", action);
-        string ask = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task<string> AskForDraftAsync(", "        ", panePath));
+        string ask = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task<string> AskForDraftAsync(", "        ", paneType));
         Assert.Contains("ClaudeService.EditAsync(session, actionLabel, round, stop, progress, ", ask, StringComparison.Ordinal);
     }
 
@@ -91,7 +91,7 @@ public sealed class ClaudeServiceProcessTests
     [Fact]
     public void AnEditsAnswerGoesInOnlyThroughTheRounds_AndALaterCallIsToldWhatChanged()
     {
-        string pane = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
+        string pane = SourceText.CodeOnly(SourceText.OfType("TaskPane/AITaskPane"));
         Assert.Equal(1, Occurrences(pane, "DraftRound.RunAsync("));
         Assert.Equal(1, Occurrences(pane, "ClaudeService.EditAsync("));
         Assert.Equal(1, Occurrences(pane, "put: (round, answer) => PutAnswerIntoDraft("));
@@ -115,24 +115,24 @@ public sealed class ClaudeServiceProcessTests
     [Fact]
     public void ARequestEndsWithItsDraft_HoweverTheDraftGoes()
     {
-        string[] pane = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
-        string[] addIn = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
+        string[] pane = SourceText.Lines(SourceText.OfType("TaskPane/AITaskPane"));
+        string[] addIn = SourceText.Lines(SourceText.OfType("ThisAddIn"));
 
-        foreach ((string[] lines, string member, string file, string call) in new[]
+        foreach ((string[] lines, string member, string type, string call) in new[]
         {
-            (pane, "partial void DisposeCustomResources(", "TaskPane/AITaskPane.cs", "StopRequest();"),
-            (pane, "partial void DisposeCustomResources(", "TaskPane/AITaskPane.cs", "EndSession();"),
-            (pane, "public void ResetForNewEmail(", "TaskPane/AITaskPane.cs", "StopRequest();"),
-            (pane, "public void ResetForNewEmail(", "TaskPane/AITaskPane.cs", "EndSession();"),
-            (pane, "internal bool EndRequestWithItsReply(", "TaskPane/AITaskPane.cs", "StopRequest();"),
-            (pane, "internal bool EndRequestWithItsReply(", "TaskPane/AITaskPane.cs", "EndSession();"),
-            (pane, "private void EndSession(", "TaskPane/AITaskPane.cs", "_session?.Dispose();"),
-            (addIn, "private void EndRequestOf(", "ThisAddIn.cs", "pane.EndRequestWithItsReply()"),
-            (addIn, "private void Explorer_InlineResponseClose(", "ThisAddIn.cs", "EndRequestOf(ctrl);"),
-            (addIn, "private void Explorer_InlineResponse(", "ThisAddIn.cs", "EndRequestOf(ctrl);"),
+            (pane, "partial void DisposeCustomResources(", "TaskPane/AITaskPane", "StopRequest();"),
+            (pane, "partial void DisposeCustomResources(", "TaskPane/AITaskPane", "EndSession();"),
+            (pane, "public void ResetForNewEmail(", "TaskPane/AITaskPane", "StopRequest();"),
+            (pane, "public void ResetForNewEmail(", "TaskPane/AITaskPane", "EndSession();"),
+            (pane, "internal bool EndRequestWithItsReply(", "TaskPane/AITaskPane", "StopRequest();"),
+            (pane, "internal bool EndRequestWithItsReply(", "TaskPane/AITaskPane", "EndSession();"),
+            (pane, "private void EndSession(", "TaskPane/AITaskPane", "_session?.Dispose();"),
+            (addIn, "private void EndRequestOf(", "ThisAddIn", "pane.EndRequestWithItsReply()"),
+            (addIn, "private void Explorer_InlineResponseClose(", "ThisAddIn", "EndRequestOf(ctrl);"),
+            (addIn, "private void Explorer_InlineResponse(", "ThisAddIn", "EndRequestOf(ctrl);"),
         })
         {
-            Assert.Contains(call, SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", file)), StringComparison.Ordinal);
+            Assert.Contains(call, SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", type)), StringComparison.Ordinal);
         }
     }
 
@@ -176,9 +176,9 @@ public sealed class ClaudeServiceProcessTests
     public void EveryHandlerThatWaits_ComesBackToOutlooksThread_FromItsFirstLine()
     {
         int handlers = 0;
-        foreach (string name in new[] { "AITaskPane.cs", "SettingsDialog.cs", "SettingsDialog.Prompts.cs" })
+        foreach (string type in new[] { "TaskPane/AITaskPane", "TaskPane/SettingsDialog" })
         {
-            string code = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", name)));
+            string code = SourceText.CodeOnly(SourceText.OfType(type));
             MatchCollection first = Regex.Matches(code, @"\basync void (\w+)\([^)]*\)\s*\{\s*(\S+)");
             Assert.Equal(Occurrences(code, "async void "), first.Count);
             Assert.All(first, handler => Assert.Equal("UiThread.ComeBackHere();", handler.Groups[2].Value));
@@ -199,12 +199,12 @@ public sealed class ClaudeServiceProcessTests
     [Fact]
     public void APaneIsForTheReplyOfItsOwnWindow_NeverOfTheActiveOne()
     {
-        string pane = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
+        string pane = SourceText.CodeOnly(SourceText.OfType("TaskPane/AITaskPane"));
         Assert.DoesNotContain("ActiveExplorer(", pane, StringComparison.Ordinal);
         Assert.Contains("((dynamic)_owningExplorer).ActiveInlineResponse;", pane, StringComparison.Ordinal);
         Assert.Contains("((dynamic)_owningExplorer).ActiveInlineResponseWordEditor;", pane, StringComparison.Ordinal);
 
-        string addIn = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
+        string addIn = SourceText.CodeOnly(SourceText.OfType("ThisAddIn"));
         Assert.DoesNotContain("ActiveExplorer(", addIn, StringComparison.Ordinal);
         Assert.Contains("_opened = item => addIn.Explorer_InlineResponse(explorer, item);", addIn, StringComparison.Ordinal);
         Assert.Contains("_closed = () => addIn.Explorer_InlineResponseClose(explorer);", addIn, StringComparison.Ordinal);
@@ -218,16 +218,16 @@ public sealed class ClaudeServiceProcessTests
     [Fact]
     public void AWindowThatIsOpenWhenTheAddInStarts_IsListenedToAsOneThatOpensLater()
     {
-        string[] addIn = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
-        string start = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private void StartUp()", "        ", "ThisAddIn.cs"));
+        string[] addIn = SourceText.Lines(SourceText.OfType("ThisAddIn"));
+        string start = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private void StartUp()", "        ", "ThisAddIn"));
 
         Assert.Matches(@"_inspectors\.NewInspector \+= Inspectors_NewInspector;[^}]*for \(int i = 1; i <= _inspectors\.Count; i\+\+\)\s*Inspectors_NewInspector\(_inspectors\[i\]\);", start);
         Assert.Matches(@"_explorers\.NewExplorer \+= Explorers_NewExplorer;\s*for \(int i = 1; i <= _explorers\.Count; i\+\+\)\s*Explorers_NewExplorer\(_explorers\[i\]\);", start);
 
-        // Listening to a window is what takes its pane away when it closes. No window is listened to twice.
-        string mail = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private void Inspectors_NewInspector(", "        ", "ThisAddIn.cs"));
+        // Listening to a window is what takes its pane away when it closes, and one window is never listened to twice.
+        string mail = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private void Inspectors_NewInspector(", "        ", "ThisAddIn"));
         Assert.Contains("RemovePaneForWindow(inspector)", mail, StringComparison.Ordinal);
-        string main = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private bool HookExplorer(", "        ", "ThisAddIn.cs"));
+        string main = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private bool HookExplorer(", "        ", "ThisAddIn"));
         Assert.Matches(@"if \(FindHooked\(explorer\) != null\)\s*return false;", main);
         Assert.Contains("RemovePaneForWindow(explorer);", main, StringComparison.Ordinal);
     }
@@ -236,7 +236,7 @@ public sealed class ClaudeServiceProcessTests
     public void NoProcessIsStartedAhead_ByARequest_ByTheSettings_OrAsOutlookStarts()
     {
         string service = SourceText.CodeOnly(string.Join("\n", ServiceLines()));
-        string addIn = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
+        string addIn = SourceText.CodeOnly(SourceText.OfType("ThisAddIn"));
 
         Assert.DoesNotContain("WarmUp", service, StringComparison.Ordinal);
         Assert.DoesNotContain("_warmProcess", service, StringComparison.Ordinal);

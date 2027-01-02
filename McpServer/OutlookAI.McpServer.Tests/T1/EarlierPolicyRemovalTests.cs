@@ -202,7 +202,7 @@ public sealed class EarlierPolicyRemovalTests
         Assert.StartsWith("They stay locked, because mail would otherwise leave your PC", result.WhyStillLocked, StringComparison.Ordinal);
 
         // What it says to tick is there under that name.
-        string window = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "SettingsDialog.cs"));
+        string window = SourceText.OfType("TaskPane/SettingsDialog");
         Assert.EndsWith("Tick \"Let OutlookAI keep these Outlook settings\" and \"Keep the settings below in place\", and restart Outlook.", result.WhyStillLocked, StringComparison.Ordinal);
         Assert.Contains("NewCheck(\"chkMaster\", \"Let OutlookAI keep these Outlook settings\")", window, StringComparison.Ordinal);
         Assert.Contains("NewCheck(\"chkCaching\", \"Keep the settings below in place\")", window, StringComparison.Ordinal);
@@ -336,7 +336,7 @@ public sealed class EarlierPolicyRemovalTests
         Assert.Single(Regex.Matches(code, @"EarlierPolicyRemoval\.Remove\("));
         Assert.Single(Regex.Matches(code, @"OutlookTuningService\.UnlockEarlierPolicy\("));
 
-        string start = SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(File.ReadAllText(Path.Combine(root, "ThisAddIn.cs"))), "private void StartUp()", "        ", "ThisAddIn.cs"));
+        string start = SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(SourceText.OfType("ThisAddIn")), "private void StartUp()", "        ", "ThisAddIn"));
         Assert.Matches(@"(?s)OutlookTuningService\.ReconcileOnStartup\(\);.*Task\.Run\(\(\) => OutlookTuningService\.UnlockEarlierPolicy\(\)\);", start);
     }
 }

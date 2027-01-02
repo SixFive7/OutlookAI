@@ -432,8 +432,6 @@ public sealed class SeededCrawlPollTests
 
     private static string LiveProbeSource()
     {
-        string path = Path.Combine(RepoPaths.TestProjectDir(), "T2", "LiveAttachmentKindRecallTests.cs");
-        Assert.True(File.Exists(path), "the seeded attachment probe's source is missing: " + path);
-        return File.ReadAllText(path);
+        return SourceText.LiveSource("LiveAttachmentKindRecallTests");
     }
 }

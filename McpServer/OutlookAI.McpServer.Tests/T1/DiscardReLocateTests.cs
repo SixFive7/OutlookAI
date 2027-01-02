@@ -18,7 +18,7 @@ public sealed class DiscardReLocateTests
     [Fact]
     public void ANonExchangeStore_IsAskedForTheKeptIdBeforeAnyScan()
     {
-        string body = SourceText.MemberBody(SourceText.Lines(CoreSource()), "private string? TryFindDiscardedCopy(", "        ", "OutlookComSession.cs");
+        string body = SourceText.MemberBody(SourceText.Lines(CoreSource()), "private string? TryFindDiscardedCopy(", "        ", "OutlookComSession");
 
         int guard = body.IndexOf("if (!exchangeStore)", StringComparison.Ordinal);
         int kept = body.IndexOf("TryKeptEntryIdInFolder(oldEntryId, deletedItemsEntryId)", StringComparison.Ordinal);
@@ -32,8 +32,9 @@ public sealed class DiscardReLocateTests
     [Fact]
     public void TheKeptIdCounts_OnlyWhenItOpensInDeletedItems()
     {
-        // An id that still opens in another folder, such as Drafts, belongs to a draft that was not moved.
-        string body = SourceText.MemberBody(SourceText.Lines(CoreSource()), "private string? TryKeptEntryIdInFolder(", "        ", "OutlookComSession.cs");
+        // An id that still opens somewhere ELSE - in Drafts, say, because the discard did not move it
+        // at all - is not a re-located copy, and must never be reported as one.
+        string body = SourceText.MemberBody(SourceText.Lines(CoreSource()), "private string? TryKeptEntryIdInFolder(", "        ", "OutlookComSession");
 
         Assert.Contains("GetItemFromID(entryId)", body, StringComparison.Ordinal);
         Assert.Contains("string.Equals(parentId, folderEntryId, StringComparison.OrdinalIgnoreCase)", body, StringComparison.Ordinal);
@@ -54,10 +55,6 @@ public sealed class DiscardReLocateTests
 
     private static string CoreSource()
     {
-        string testProjectDir = RepoPaths.TestProjectDir();
-
-        // <repo>/McpServer/OutlookAI.McpServer.Tests/ -> <repo>/McpServer/OutlookAI.Core/Com/OutlookComSession.cs
-        return File.ReadAllText(Path.GetFullPath(
-            Path.Combine(testProjectDir, "..", "OutlookAI.Core", "Com", "OutlookComSession.cs")));
+        return SourceText.OfType("McpServer/OutlookAI.Core/Com/OutlookComSession");
     }
 }

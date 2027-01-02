@@ -12,13 +12,13 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class ExistingAccountsWindowTests
 {
-    private static string Source(string file) => File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", file));
+    private const string Dialog = "TaskPane/SettingsDialog";
 
-    private static string Member(string file, string declarationStart) =>
-        SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(Source(file)), declarationStart, "        ", "TaskPane/" + file));
+    private static string Member(string declarationStart) =>
+        SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(SourceText.OfType(Dialog)), declarationStart, "        ", Dialog));
 
-    private static readonly string Choice = Member("SettingsDialog.cs", "private void OnCachedModeChoiceChanged(");
-    private static readonly string Button = Member("SettingsDialog.ExistingAccounts.cs", "private void OnExistingAccountsFollow(");
+    private static readonly string Choice = Member("private void OnCachedModeChoiceChanged(");
+    private static readonly string Button = Member("private void OnExistingAccountsFollow(");
 
     [Fact]
     public void NothingIsStoredOrWritten_BeforeTheQuestionIsAnswered()
@@ -44,6 +44,6 @@ public sealed class ExistingAccountsWindowTests
 
         Assert.Single(Regex.Matches(all, @"OutlookTuningService\.SetExistingAccounts\("));
         Assert.Equal(2, Regex.Matches(all, @"(?<!\.|ExistingAccountsChange |void )\bSetExistingAccounts\(").Count);
-        Assert.Contains("MessageBoxDefaultButton.Button2", Member("SettingsDialog.ExistingAccounts.cs", "private bool MayTakeMailOffThisPc("), StringComparison.Ordinal);
+        Assert.Contains("MessageBoxDefaultButton.Button2", Member("private bool MayTakeMailOffThisPc("), StringComparison.Ordinal);
     }
 }

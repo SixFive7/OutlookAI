@@ -51,7 +51,7 @@ public sealed class RibbonCallbackBindingTests
     [Fact]
     public void ThePressedCallback_TypesItsPane()
     {
-        string body = Callback("Ribbon.cs", "public bool GetAIAssistantPressed(Office.IRibbonControl control)");
+        string body = Callback("Ribbon", "public bool GetAIAssistantPressed(Office.IRibbonControl control)");
         Assert.Contains("object window = (object)control.Context;", body, StringComparison.Ordinal);
         Assert.Contains("CustomTaskPane pane = Globals.ThisAddIn.FindPaneForWindow(window);", body, StringComparison.Ordinal);
     }
@@ -65,17 +65,17 @@ public sealed class RibbonCallbackBindingTests
     {
         Assert.Matches(
             @"finally\s*\{\s*ThisAddIn\.ReleaseCom\(window\);\s*ThisAddIn\.ReleaseCom\(control\);\s*\}",
-            Callback("Ribbon.cs", "public bool GetAIAssistantPressed(Office.IRibbonControl control)"));
+            Callback("Ribbon", "public bool GetAIAssistantPressed(Office.IRibbonControl control)"));
         Assert.Contains(
             "ThisAddIn.ReleaseCom(control);",
-            Callback("Ribbon.cs", "public void OnAIAssistantToggle(Office.IRibbonControl control, bool pressed)"),
+            Callback("Ribbon", "public void OnAIAssistantToggle(Office.IRibbonControl control, bool pressed)"),
             StringComparison.Ordinal);
-        Assert.Matches(@"existingPane\.Visible = !existingPane\.Visible;\s*ReleaseCom\(context\);\s*return;", Callback("ThisAddIn.cs", "public void ToggleTaskPane(object context)"));
+        Assert.Matches(@"existingPane\.Visible = !existingPane\.Visible;\s*ReleaseCom\(context\);\s*return;", Callback("ThisAddIn", "public void ToggleTaskPane(object context)"));
     }
 
-    /// <summary>One callback's code in one of the add-in's files, without its comments.</summary>
-    private static string Callback(string file, string declarationStart) => SourceText.CodeOnly(SourceText.MemberBody(
-        File.ReadAllLines(Path.Combine(RepoPaths.RepoRoot(), file)), declarationStart, "        ", file));
+    /// <summary>One callback's code in one of the add-in's types, without its comments.</summary>
+    private static string Callback(string type, string declarationStart) => SourceText.CodeOnly(SourceText.MemberBody(
+        SourceText.Lines(SourceText.OfType(type)), declarationStart, "        ", type));
 
     /// <summary>The C# files <c>OutlookAI.csproj</c> compiles, relative to the repository's root.</summary>
     private static IReadOnlyList<string> AddInSources()

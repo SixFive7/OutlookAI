@@ -73,10 +73,9 @@ public sealed class PaneTextTests : IDisposable
     [Fact]
     public void EveryTextIsPaintedWhole_AtEveryWidthAndScale_WithItsAmpersands()
     {
-        const string path = "TaskPane/AITaskPane.cs";
-        string[] pane = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
-        string[] look = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.Designer.cs")))
-            .Where(l => Regex.IsMatch(l, @"this\.lblStatus\.(AutoEllipsis|UseMnemonic|Font) = ")).ToArray();
+        const string type = "TaskPane/AITaskPane";
+        string[] pane = SourceText.Lines(SourceText.OfType(type));
+        string[] look = pane.Where(l => Regex.IsMatch(l, @"this\.lblStatus\.(AutoEllipsis|UseMnemonic|Font) = ")).ToArray();
         string[] buttonLook = pane.Where(l => Regex.IsMatch(l, @"^\s+btn\.(AutoEllipsis|UseMnemonic) = ")).ToArray();
         Assert.Contains(look, l => l.Contains("Font", StringComparison.Ordinal));
         Assert.NotEmpty(buttonLook);
@@ -84,7 +83,7 @@ public sealed class PaneTextTests : IDisposable
             Path.Combine(_folder, "Pane.cs"),
             Program.Replace("/*LOOK*/", string.Join("\n", look), StringComparison.Ordinal)
                 .Replace("/*BUTTONLOOK*/", string.Join("\n", buttonLook), StringComparison.Ordinal)
-                .Replace("/*MEMBERS*/", Member(pane, "int StatusTextHeight(", path) + Member(pane, "Size MeasureCaption(", path), StringComparison.Ordinal),
+                .Replace("/*MEMBERS*/", Member(pane, "int StatusTextHeight(", type) + Member(pane, "Size MeasureCaption(", type), StringComparison.Ordinal),
             new UTF8Encoding(true));
         File.WriteAllText(Path.Combine(_folder, "statuses.txt"), string.Join("\0", StatusTexts()), new UTF8Encoding(true));
         File.WriteAllText(Path.Combine(_folder, "buttons.txt"), string.Join("\0", ButtonNames), new UTF8Encoding(true));
@@ -101,10 +100,10 @@ public sealed class PaneTextTests : IDisposable
     }
 
     /// <summary>A member of the pane as it stands in the source, its declaration with its body.</summary>
-    private static string Member(string[] pane, string name, string path)
+    private static string Member(string[] pane, string name, string type)
     {
         string declaration = Assert.Single(pane, l => l.StartsWith("        private ", StringComparison.Ordinal) && l.Contains(name, StringComparison.Ordinal)).Trim();
-        return declaration + "\n{\n" + SourceText.MemberBody(pane, declaration, "        ", path) + "\n}\n";
+        return declaration + "\n{\n" + SourceText.MemberBody(pane, declaration, "        ", type) + "\n}\n";
     }
 
     private string RunOnTheNetFramework()

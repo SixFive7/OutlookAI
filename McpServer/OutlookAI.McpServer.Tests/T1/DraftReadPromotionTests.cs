@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Text.RegularExpressions;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -17,31 +16,31 @@ public sealed class DraftReadPromotionTests
     private const string KeptMarker = "PROMOTED ON PURPOSE";
 
     /// <summary>
-    /// Every member of the live tests that may promote an inspector, by file: the readers of Outlook's own signature
+    /// Every member of the live tests that may promote an inspector, by class: the readers of Outlook's own signature
     /// engine, which were measured through promoted windows; the one test of the promoted read and the hunt's
     /// reproduction of the crash; the hunt's shown windows; and the windowless cells that measure the promotion itself.
     /// A new one needs its reason beside it, under the marker, and its place here.
     /// </summary>
-    private static readonly (string File, string Member)[] KeptPromotions =
+    private static readonly (string Class, string Member)[] KeptPromotions =
     {
-        ("LiveOutlookTestMailer.cs", "ReadSignatureEngine"),
-        ("LiveOutlookTestMailer.cs", "ReadOutlookOwnSignature"),
-        ("LiveOutlookTestMailer.cs", "ReadDraftLookPromoted"),
-        ("LiveComposeDrafts.cs", "ReadLookOfPromoted"),
-        ("LiveHuntDerivedDraftTests.cs", "ShowAndClose"),
-        ("LiveQ149WindowlessComposeTests.cs", "PromoteOnce"),
+        ("LiveOutlookTestMailer", "ReadSignatureEngine"),
+        ("LiveOutlookTestMailer", "ReadOutlookOwnSignature"),
+        ("LiveOutlookTestMailer", "ReadDraftLookPromoted"),
+        ("LiveComposeDrafts", "ReadLookOfPromoted"),
+        ("LiveHuntDerivedDraftTests", "ShowAndClose"),
+        ("LiveQ149WindowlessComposeTests", "PromoteOnce"),
     };
 
     [Theory]
-    [InlineData("LiveComposeDrafts.cs", "internal static (List<WordParagraphLook>? Look, string? Failure) ReadLookOf(")]
-    [InlineData("LiveComposeDrafts.cs", "private static (List<WordParagraphLook>? Look, string? Failure) ReadLookThrough(")]
-    [InlineData("LiveOutlookTestMailer.cs", "public static IReadOnlyList<WordParagraphLook> ReadDraftLook(")]
-    [InlineData("LiveOutlookTestMailer.cs", "public static (IReadOnlyList<WordParagraphLook> Look, WordStyleFacts Normal) ReadDraftLayout(")]
-    [InlineData("LiveOutlookTestMailer.cs", "private static object DraftEditorReadDirectly(")]
-    [InlineData("LiveOutlookTestMailer.cs", "private static IReadOnlyList<WordParagraphLook> ReadDraftLookThrough(")]
-    public void TheLayoutReaders_NeverPromoteNorActivate(string file, string declaration)
+    [InlineData("LiveComposeDrafts", "internal static (List<WordParagraphLook>? Look, string? Failure) ReadLookOf(")]
+    [InlineData("LiveComposeDrafts", "private static (List<WordParagraphLook>? Look, string? Failure) ReadLookThrough(")]
+    [InlineData("LiveOutlookTestMailer", "public static IReadOnlyList<WordParagraphLook> ReadDraftLook(")]
+    [InlineData("LiveOutlookTestMailer", "public static (IReadOnlyList<WordParagraphLook> Look, WordStyleFacts Normal) ReadDraftLayout(")]
+    [InlineData("LiveOutlookTestMailer", "private static object DraftEditorReadDirectly(")]
+    [InlineData("LiveOutlookTestMailer", "private static IReadOnlyList<WordParagraphLook> ReadDraftLookThrough(")]
+    public void TheLayoutReaders_NeverPromoteNorActivate(string type, string declaration)
     {
-        string body = SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource(file)), declaration, "    ", file));
+        string body = SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource(type)), declaration, "    ", type));
 
         Assert.DoesNotContain("PromoteForWordEditor(", body, StringComparison.Ordinal);
         Assert.DoesNotContain(".Activate(", body, StringComparison.Ordinal);
@@ -49,11 +48,11 @@ public sealed class DraftReadPromotionTests
     }
 
     [Theory]
-    [InlineData("LiveComposeDrafts.cs", "internal static (List<WordParagraphLook>? Look, string? Failure) ReadLookOf(")]
-    [InlineData("LiveOutlookTestMailer.cs", "private static object DraftEditorReadDirectly(")]
-    public void TheLayoutReaders_ReadTheEditorDirectly_AsTheProductsDirectRouteDoes(string file, string declaration)
+    [InlineData("LiveComposeDrafts", "internal static (List<WordParagraphLook>? Look, string? Failure) ReadLookOf(")]
+    [InlineData("LiveOutlookTestMailer", "private static object DraftEditorReadDirectly(")]
+    public void TheLayoutReaders_ReadTheEditorDirectly_AsTheProductsDirectRouteDoes(string type, string declaration)
     {
-        string body = SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource(file)), declaration, "    ", file));
+        string body = SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource(type)), declaration, "    ", type));
 
         Assert.Contains("ReadEditor(", body, StringComparison.Ordinal);
         Assert.Contains("ComposeSurface.DirectReadBudgetMilliseconds", body, StringComparison.Ordinal);
@@ -64,7 +63,7 @@ public sealed class DraftReadPromotionTests
     [InlineData("public static (IReadOnlyList<WordParagraphLook> Look, WordStyleFacts Normal) ReadDraftLayout(")]
     public void TheMailersLayoutReaders_HaveTheirEditorReadDirectly(string declaration)
     {
-        string body = SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveOutlookTestMailer.cs")), declaration, "    ", "LiveOutlookTestMailer.cs"));
+        string body = SourceText.CodeOnly(SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveOutlookTestMailer")), declaration, "    ", "LiveOutlookTestMailer"));
 
         Assert.Contains("DraftEditorReadDirectly", body, StringComparison.Ordinal);
     }
@@ -74,72 +73,39 @@ public sealed class DraftReadPromotionTests
     {
         string dir = Path.Combine(RepoPaths.TestProjectDir(), "T2");
         List<string> found = new();
-        foreach (string path in Directory.GetFiles(dir, "*.cs"))
+        foreach (string type in Directory.GetFiles(dir, "*.cs").Select(SourceText.TypeIn).Distinct())
         {
-            string file = Path.GetFileName(path);
-            string[] lines = SourceText.Lines(File.ReadAllText(path));
-            for (int i = 0; i < lines.Length; i++)
+            IReadOnlyList<(string Name, string Text)> members = SourceText.Members(SourceText.LiveSource(type));
+            for (int i = 0; i < members.Count; i++)
             {
-                string code = lines[i].TrimStart();
-                if (code.StartsWith("//", StringComparison.Ordinal) || !code.Contains("PromoteForWordEditor(", StringComparison.Ordinal))
+                string member = members[i].Name;
+                string[] lines = SourceText.Lines(members[i].Text);
+                int call = Array.FindIndex(lines, l => !IsComment(l) && l.Contains("PromoteForWordEditor(", StringComparison.Ordinal));
+                if (call < 0)
                 {
                     continue;
                 }
 
-                int declaration = EnclosingMember(lines, i);
-                Assert.True(declaration >= 0, file + " line " + (i + 1) + " promotes outside any member this test can name");
-                string member = MemberName(lines[declaration]);
-                found.Add(file + " " + member);
+                found.Add(type + " " + member);
                 Assert.True(
-                    KeptPromotions.Contains((file, member)),
-                    file + " line " + (i + 1) + ", in " + member + ", promotes an inspector: read the editor directly, or say why it must"
+                    KeptPromotions.Contains((type, member)),
+                    type + ", in " + member + ", promotes an inspector: read the editor directly, or say why it must"
                         + " promote under '" + KeptMarker + "' and add the member to " + nameof(KeptPromotions) + " (runbook 4.15)");
-                int docStart = declaration;
-                while (docStart > 0 && lines[docStart - 1].TrimStart().StartsWith("///", StringComparison.Ordinal))
-                {
-                    docStart--;
-                }
 
-                string reasonText = string.Join("\n", lines[docStart..(i + 1)]);
+                // A member's documentation stands at the end of the one before it.
+                IEnumerable<string> documentation = SourceText.Lines(members[i - 1].Text).Reverse().TakeWhile(IsComment);
                 Assert.True(
-                    reasonText.Contains(KeptMarker, StringComparison.Ordinal),
-                    file + " line " + (i + 1) + ", in " + member + ": a kept promotion says why under '" + KeptMarker + "', in its member's documentation or before the call");
+                    documentation.Concat(lines[..call]).Any(l => l.Contains(KeptMarker, StringComparison.Ordinal)),
+                    type + ", in " + member + ": a kept promotion says why under '" + KeptMarker + "', in its member's documentation or before the call");
             }
         }
 
         // Every kept one is still there: a list that names a member which no longer promotes has stopped saying anything.
-        foreach ((string file, string member) in KeptPromotions)
+        foreach ((string type, string member) in KeptPromotions)
         {
-            Assert.Contains(file + " " + member, found);
+            Assert.Contains(type + " " + member, found);
         }
     }
 
-    /// <summary>The line of the declaration of the member line <paramref name="at"/> is in: the nearest member line above it at four spaces.</summary>
-    private static int EnclosingMember(string[] lines, int at)
-    {
-        for (int i = at; i >= 0; i--)
-        {
-            string line = lines[i];
-            if (line.StartsWith("    ", StringComparison.Ordinal) && !line.StartsWith("     ", StringComparison.Ordinal)
-                && (line.StartsWith("    public ", StringComparison.Ordinal) || line.StartsWith("    internal ", StringComparison.Ordinal)
-                    || line.StartsWith("    private ", StringComparison.Ordinal) || line.StartsWith("    protected ", StringComparison.Ordinal))
-                && line.Contains('(', StringComparison.Ordinal))
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    /// <summary>
-    /// The member's name: the first word its declaration line puts straight before a parenthesis - so not a tuple it
-    /// returns, whose parenthesis follows a space (<c>internal static (List&lt;WordParagraphLook&gt;? Look, string? Failure) ReadLookOf(</c>).
-    /// </summary>
-    private static string MemberName(string declaration)
-    {
-        Match name = Regex.Match(declaration, @"\b([A-Za-z_]\w*)(?:<[^<>()]*>)?\(");
-        Assert.True(name.Success, "no member name in: " + declaration.Trim());
-        return name.Groups[1].Value;
-    }
+    private static bool IsComment(string line) => line.TrimStart().StartsWith("//", StringComparison.Ordinal);
 }

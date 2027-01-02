@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Text.RegularExpressions;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -23,9 +22,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class ComposeOnReopenedDraftTests
 {
-    private const string Session = "OutlookAI.Core/Com/OutlookComSession.cs";
+    private const string Session = "McpServer/OutlookAI.Core/Com/OutlookComSession";
 
-    private const string Surface = "OutlookAI.Core/Com/ComposeSurface.cs";
+    private const string Surface = "McpServer/OutlookAI.Core/Com/ComposeSurface";
 
     /// <summary>
     /// Anything that opens, uses or closes a compose inspector or its editor - as member accesses and calls,
@@ -135,9 +134,9 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Contains("OpenItem(", CodeOnly(MemberBody("TryUpdateDraft")), StringComparison.Ordinal);
 
         // The one other is for the page that loads Word, on a draft opened by its id while nothing else holds it.
-        string surface = CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.TestProjectDir(), "..", Surface)));
+        string surface = CodeOnly(SourceText.OfType(Surface));
         Assert.Equal(1, Count(surface, ".GetInspector"));
-        Assert.Contains("openDraft();\n", CodeOnly(MemberBody(Surface, "ThePageGivesAnEditor")).Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.Contains("openDraft();\n", CodeOnly(MemberBody(Surface, "ThePageGivesAnEditor")), StringComparison.Ordinal);
         string load = CodeOnly(MemberBody("LoadWordUnseen"));
         int released = load.IndexOf("Release(held);", StringComparison.Ordinal);
         int byId = load.IndexOf("return OpenItem(entryId, storeId);", StringComparison.Ordinal);
@@ -176,7 +175,7 @@ public sealed class ComposeOnReopenedDraftTests
     [Fact]
     public void TheInPlaceCompose_IsGone()
     {
-        string text = File.ReadAllText(SessionPath());
+        string text = SourceText.OfType(Session);
         Assert.DoesNotContain("ComposeDraft(", text, StringComparison.Ordinal);
         Assert.DoesNotContain("CloseHiddenInspector(", text, StringComparison.Ordinal);
     }
@@ -208,13 +207,6 @@ public sealed class ComposeOnReopenedDraftTests
         {
             Assert.DoesNotContain(InspectorWork, work => line.Contains(work, StringComparison.Ordinal));
         }
-
-        // And the member reader sees through a tuple return type, which the one-regex readers elsewhere do not.
-        Assert.Equal("ComposeReopened", MemberName("        private (bool SignatureInjected, long TextBefore) ComposeReopened("));
-        Assert.Equal("ReviseHeldDocument", MemberName("        private static (bool Ok, string? Error) ReviseHeldDocument("));
-        Assert.Equal("TryCreateNewDraft", MemberName("        public ComDraftCreateResult? TryCreateNewDraft("));
-        Assert.Null(MemberName("        private object? _namespace;"));
-        Assert.Null(MemberName("            inspector = draft.GetInspector;"));
     }
 
     // ------------------------------------------------------------------ question 223 (2026-12-28)
@@ -471,104 +463,29 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Contains("OpenItem(", CodeOnly(MemberBody("ReadStoredText")), StringComparison.Ordinal);
     }
 
-    private static readonly Regex Modifiers = new Regex(
-        @"^ {8}(?:(?:public|private|internal|protected|static|async|override|virtual|sealed|unsafe|extern|new)\s+)+(?<rest>\S.*)$",
-        RegexOptions.CultureInvariant);
-
-    private static readonly Regex NameBeforeParenthesis = new Regex(
-        @"^[^(=;]*?\b(?<name>\w+)\s*(?:<[^>]*>)?\s*\(",
-        RegexOptions.CultureInvariant);
-
-    /// <summary>The member a line declares, or null: a tuple return type is skipped before the name is read.</summary>
-    private static string? MemberName(string line)
-    {
-        Match declaration = Modifiers.Match(line);
-        if (!declaration.Success)
-        {
-            return null;
-        }
-
-        string rest = declaration.Groups["rest"].Value;
-        int at = 0;
-        if (rest.StartsWith("(", StringComparison.Ordinal))
-        {
-            int depth = 0;
-            for (; at < rest.Length; at++)
-            {
-                if (rest[at] == '(')
-                {
-                    depth++;
-                }
-                else if (rest[at] == ')' && --depth == 0)
-                {
-                    at++;
-                    break;
-                }
-            }
-        }
-
-        Match name = NameBeforeParenthesis.Match(rest.Substring(at));
-        return name.Success ? name.Groups["name"].Value : null;
-    }
-
     /// <summary>A member's lines, from its declaration to the next declaration.</summary>
     private static string MemberBody(string member)
     {
         return MemberBody(Session, member);
     }
 
-    /// <summary>A member's lines in <paramref name="file"/>, from its declaration to the next declaration.</summary>
-    private static string MemberBody(string file, string member)
+    /// <summary>A member's lines in <paramref name="type"/>, from its declaration to the next declaration.</summary>
+    private static string MemberBody(string type, string member)
     {
-        List<string> bodies = MemberBodies(file, member);
-        Assert.True(bodies.Count > 0, member + " was not found in " + file + " - this test has stopped proving anything");
-        return bodies[0];
+        return SourceText.Member(SourceText.OfType(type), member, type);
     }
 
     /// <summary>Every overload's lines, each from its declaration to the next declaration.</summary>
     private static List<string> MemberBodies(string member)
     {
-        return MemberBodies(Session, member);
-    }
-
-    private static List<string> MemberBodies(string file, string member)
-    {
-        string[] lines = File.ReadAllLines(SourcePath(file));
-        List<string> bodies = new List<string>();
-        for (int start = 0; start < lines.Length; start++)
-        {
-            if (MemberName(lines[start]) != member)
-            {
-                continue;
-            }
-
-            int end = start + 1;
-            while (end < lines.Length && MemberName(lines[end]) == null)
-            {
-                end++;
-            }
-
-            bodies.Add(string.Join("\n", lines, start, end - start));
-        }
-
-        return bodies;
+        return SourceText.Members(SourceText.OfType(Session)).Where(m => m.Name == member).Select(m => m.Text).ToList();
     }
 
     /// <summary>The members whose code holds the needle.</summary>
     private static IEnumerable<string> MembersContaining(string needle)
     {
-        string? member = null;
-        HashSet<string> found = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string line in File.ReadAllLines(SessionPath()))
-        {
-            member = MemberName(line) ?? member;
-            if (member != null && !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && line.Contains(needle, StringComparison.Ordinal))
-            {
-                found.Add(member);
-            }
-        }
-
-        return found;
+        return SourceText.Members(SourceText.OfType(Session))
+            .Where(m => CodeOnly(m.Text).Contains(needle, StringComparison.Ordinal)).Select(m => m.Name).Distinct();
     }
 
     /// <summary>A member's lines with the whole-line comments taken out, so a sentence about a call is not read as the call.</summary>
@@ -583,15 +500,5 @@ public sealed class ComposeOnReopenedDraftTests
         }
 
         return count;
-    }
-
-    private static string SessionPath()
-    {
-        return SourcePath(Session);
-    }
-
-    private static string SourcePath(string file)
-    {
-        return Path.GetFullPath(Path.Combine(RepoPaths.TestProjectDir(), "..", file));
     }
 }
