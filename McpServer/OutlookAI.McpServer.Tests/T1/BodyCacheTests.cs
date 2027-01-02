@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using Xunit;
 
@@ -118,6 +120,63 @@ public sealed class BodyCacheTests
         cache.Invalidate("AA");
 
         Assert.False(cache.TryGet("AA", out _, out _));
+    }
+
+    /// <summary>The later part of a draft that was changed would else be the end of the old text behind the beginning of the new one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheLaterPartOfADraftThatWasChanged_IsOfTheNewText(bool answers)
+    {
+        string id = new('A', 48);
+        string text = new('o', 300);
+        using MailService service = new(new DirectGateway(ForwardingSession.Create(
+            (method, _) =>
+            {
+                switch (method.Name)
+                {
+                    case nameof(IOutlookSession.TryReadItem):
+                        return Mail(id, text);
+                    case nameof(IOutlookSession.TryUpdateDraft):
+                        text = new string('n', 300);
+                        return answers ? Updated(id) : throw new TimeoutException("Outlook did not respond.");
+                    default:
+                        return null;
+                }
+            },
+            defaultsForTheRest: true)));
+
+        Assert.Equal(new string('o', 200), service.Read(id, maxBodyChars: 200).Body);
+        Assert.Equal(new string('o', 100), service.Read(id, maxBodyChars: 200, bodyOffset: 200).Body);
+        if (answers)
+        {
+            _ = service.UpdateDraft(id, body: text);
+        }
+        else
+        {
+            Assert.Throws<OperationOutcomeException>(() => service.UpdateDraft(id, body: text));
+        }
+
+        Assert.Equal(new string('n', 100), service.Read(id, maxBodyChars: 200, bodyOffset: 200).Body);
+    }
+
+    private static ComItemDetail Mail(string id, string text)
+    {
+        return new ComItemDetail(
+            entryId: id, storeDisplayName: "Work", folderPath: "\\\\Work\\Drafts", itemClass: 43, subject: "A subject",
+            senderName: null, senderAddress: null, receivedTime: null, sentTime: null, recipients: Array.Empty<ComRecipientInfo>(),
+            body: text, bodyTotalChars: text.Length, bodyOrigin: "text", attachments: Array.Empty<ComAttachmentInfo>(),
+            sizeBytes: null, isRead: true, conversationId: null, internetMessageId: null, headers: null);
+    }
+
+    private static ComDraftUpdateResult Updated(string id)
+    {
+        ComDraftInfo draft = new(
+            id, "Work", "store-work", "Drafts", "folder-drafts", "A subject", "someone@example.com", "01CA", "conv-1",
+            Array.Empty<ComRecipientInfo>(), "A subject");
+        return new ComDraftUpdateResult(
+            draft, new[] { "body" }, Array.Empty<string>(), Array.Empty<ComAttachmentInfo>(), Array.Empty<string>(),
+            Array.Empty<string>(), Array.Empty<string>(), true, true, false, null, false, null, null);
     }
 
     // ------------------------------------------------------------------ window math

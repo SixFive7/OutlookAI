@@ -850,6 +850,8 @@ namespace OutlookAI.Core.Services
                     objectsToRemove, draftBody.Options.OwnTables.Concat(TableContent.InHtml(draftBody.Html)).ToList()));
             }
 
+            // The text that was read before is not the draft's any more, also when this call ends without an answer.
+            _bodies.Invalidate(entryId);
             ComDraftUpdateResult updated;
             string? lastComError = null;
             try
@@ -948,6 +950,7 @@ namespace OutlookAI.Core.Services
 
             // An EntryID can change. The registry follows, so that discard_draft still knows this draft.
             _draftRegistry.Replace(entryId, updated.Draft.EntryId);
+            _bodies.Invalidate(updated.Draft.EntryId);
             ComDraftBody? written = draftBody is { LeavesText: false } ? draftBody : null;
             if (written != null)
             {

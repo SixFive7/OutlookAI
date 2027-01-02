@@ -317,8 +317,8 @@ Such a store has no name and no ID to read. Its label is its place in the profil
 ### `read`
 
 `read` gives a long body in windows. A read from the start takes the body fresh from Outlook; one with `body_offset`
-cuts its window from that same copy, which `BodyCache` keeps for 15 minutes. Its `folder` is written as every tool
-writes one: the names from the top of the store down, joined by `/`.
+cuts its window from that same copy, which `BodyCache` keeps for 15 minutes or until `update_draft` changes the draft.
+Its `folder` is written as every tool writes one: the names from the top of the store down, joined by `/`.
 
 **A value Outlook does not give costs its own field and nothing else**, and a text it does not give is
 `bodyOrigin: "unreadable"`, with an `advice` that says so. HTML asked for with `include_html` is left out then, and
