@@ -105,7 +105,9 @@ namespace OutlookAI.Core.AddIn
         private readonly Process _process;
         private readonly ChildJobObject _job;
         private readonly StringBuilder _error = new StringBuilder();
-        private readonly ManualResetEventSlim _outputEnded = new ManualResetEventSlim();
+
+        /// <summary>Two ends to come: of its output and of its error output.</summary>
+        private readonly CountdownEvent _bothEnded = new CountdownEvent(2);
         private bool _inJob;
         private Stream _input = Stream.Null;
         private Task _sending = Task.FromResult(true);
@@ -126,7 +128,7 @@ namespace OutlookAI.Core.AddIn
                 {
                     if (e.Data == null)
                     {
-                        _outputEnded.Set();
+                        _bothEnded.Signal();
                         return;
                     }
 
@@ -149,7 +151,11 @@ namespace OutlookAI.Core.AddIn
                 try
                 {
                     if (e.Data == null)
+                    {
+                        _bothEnded.Signal();
                         return;
+                    }
+
                     lock (_gate)
                     {
                         _heard = true;
@@ -320,14 +326,14 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// It has exited, and its last lines may still be on their way. The end of its output is not worth waiting for once
-        /// the answer is in: a process that a hook left behind can hold it open for good. False when
-        /// <paramref name="stop"/> said so first.
+        /// It has exited, and its last lines may still be on their way: what it said by the one pipe, and by the other why it
+        /// said nothing. Their end is not worth waiting for once the answer is in: a process that a hook left behind can hold
+        /// them open for good. False when <paramref name="stop"/> said so first.
         /// </summary>
         private bool WaitForLastLines(ClaudeTurn turn, Func<bool> stop)
         {
             Stopwatch clock = Stopwatch.StartNew();
-            while (!_outputEnded.Wait(PollMs) && !turn.HasResult && clock.Elapsed < Grace)
+            while (!_bothEnded.Wait(PollMs) && !turn.HasResult && clock.Elapsed < Grace)
             {
                 if (stop())
                     return false;
