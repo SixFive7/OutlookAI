@@ -49,6 +49,8 @@
     nothing prints or logs them. Hyper-V's Msvm_Keyboard.TypeText gives the keys to whatever has the focus on
     the guest's screen. So nothing is typed until the guest reports READY, with the focus on the right field of
     the right window and held there; LOST-FOCUS, NOT-FOUND and TIMEOUT end the run with nothing typed.
+    What the script prints names an account by its role and never by its address, because one of them is real
+    and a live run keeps these lines in its logs.
 
     ONE PowerShell Direct SESSION. A second connection that is opened while another is being set up fails with
     "The credential is invalid", and each of those counts as a failed logon on the guest, which locks the
@@ -292,6 +294,30 @@ function Get-NotSignedInAdvice {
     return "not signed in - run this script with -Mode Reauth -Account $Role"
 }
 
+# What a step that only reads or clicks runs on the guest: Connect-ExchangeAccount.ps1 as a task in session 1,
+# and then its status file. The file a step of the same name left is removed first, so that a task that never
+# started leaves no status, and not the answer about another account.
+$GuestStepCall = {
+    param([string] $Arguments, [int] $Timeout, [string] $Folder)
+    Set-ExecutionPolicy -Scope Process Bypass -Force
+    Set-Location -LiteralPath $Folder
+    $status = "$Folder\exchange\signin\$(($Arguments -split ' ')[1]).status.txt"
+    Remove-Item -LiteralPath $status -Force -ErrorAction SilentlyContinue
+    # ps51-native-stderr-ok: a PowerShell script on the guest, not a program, run inside an Invoke-Command block where the host's 'Stop' does not apply - the remote session's default is 'Continue'
+    & .\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds $Timeout -Script "& '$Folder\Connect-ExchangeAccount.ps1' $Arguments" *>&1 | Out-Null
+    Get-Content -LiteralPath $status -ErrorAction SilentlyContinue
+}
+
+# A line with every account's address replaced by its role: one of the two mailboxes is a real one, and the
+# guest's own words - a status, a page, an alert - carry the address too.
+function Hide-AccountAddress {
+    param([string] $Text, [object[]] $Known)
+    foreach ($k in @($Known | Where-Object { $null -ne $_ -and $_.Address })) {
+        $Text = [regex]::Replace($Text, [regex]::Escape([string]$k.Address), "<$($k.Role)>", 'IgnoreCase')
+    }
+    return $Text
+}
+
 # Say, the assertions of the self-test and the other helpers the scripts share.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 # Opens the session to the guest, and opens it again when that fails.
@@ -386,6 +412,20 @@ if ($SelfTest) {
     $addText = if ($addAt -ge 0 -and $addEnd -gt $addAt) { $connectText.Substring($addAt, $addEnd - $addAt) } else { '' }
     $addAttaches = [regex]::Matches($addText, [regex]::Escape('$attach = Connect-RunningOutlook')).Count
     Assert-SelfTestEqual 'the guest''s OpenAddAccount step attaches through the shared Connect-RunningOutlook, in its process and in its helper''s, and never asks the Running Object Table alone' @(2, $true, $false) @($addAttaches, $addText.Contains('$helper = (Get-RunningOutlookAttachText) + '), $addText.Contains('GetActiveObject'))
+    Assert-SelfTestEqual 'what the guest says of an account shows its role and never its address' 'account <hub>: store "<hub>", beside <bystander>' (Hide-AccountAddress 'account second@example.invalid: store "Second@example.invalid", beside first@example.invalid' $known)
+    # The guest's call of a step, here against a folder with a task runner that starts nothing and one that answers.
+    $stepFolder = Join-Path ([System.IO.Path]::GetTempPath()) ('exchange-sign-in-' + [guid]::NewGuid().ToString('N'))
+    $here = Get-Location
+    try {
+        [void](New-Item -ItemType Directory -Path "$stepFolder\exchange\signin")
+        $statusFile = "$stepFolder\exchange\signin\Verify.status.txt"
+        [System.IO.File]::WriteAllText($statusFile, "STATE SIGNED-IN`r`nAT x`r`n")
+        [System.IO.File]::WriteAllText("$stepFolder\Register-InteractiveTask.ps1", "'started nothing'")
+        Assert-SelfTestEqual 'a step whose task never started has no status, not the one a step before it left' 'NONE' (ConvertFrom-StepStatus @(& $GuestStepCall '-Step Verify -Account x' 5 $stepFolder)).State
+        [System.IO.File]::WriteAllText("$stepFolder\Register-InteractiveTask.ps1", "[System.IO.File]::WriteAllText('$statusFile', `"STATE NOT-SIGNED-IN``r``nAT x``r``n`")")
+        Assert-SelfTestEqual 'and one that ran has its own' 'NOT-SIGNED-IN' (ConvertFrom-StepStatus @(& $GuestStepCall '-Step Verify -Account x' 5 $stepFolder)).State
+    }
+    finally { Set-Location -LiteralPath $here.Path; Remove-Item -LiteralPath $stepFolder -Recurse -Force -ErrorAction SilentlyContinue }
     $bothReached = [pscustomobject]@{ Address = '10.0.0.2'; Servers = @([pscustomobject]@{ Name = 'a.example'; Reached = $true }, [pscustomobject]@{ Name = 'b.example'; Reached = $true }) }
     Assert-SelfTestEqual 'a guest that reaches every server has a network' '' (Get-NetworkProblem $bothReached)
     $bothReached.Servers[1].Reached = $false
@@ -401,6 +441,7 @@ if ($SelfTest) {
     $lookAt = $own.IndexOf('$look = Invoke-Command -Session $session -ScriptBlock $NetworkLook')
     Assert-SelfTestEqual 'the network is looked at before the preflight, the first page and the browser' @($true, $true, $true) @(($lookAt -gt 0 -and $lookAt -lt $own.IndexOf("if (`$Mode -eq 'Preflight') {")), ($lookAt -lt $own.IndexOf("'preflight 1: ")), ($lookAt -lt $own.IndexOf('$r = Invoke-TypedStep ')))
     Assert-SelfTestEqual 'and the adapter restarted once at most' 1 ([regex]::Matches($own, 'ArgumentList \d+, \$true')).Count
+    Assert-SelfTestEqual 'and everything the run says goes through Show-Line, which hides the addresses' 1 ([regex]::Matches($own, '(?<!-)\bSay\b')).Count
     $attachErrors = $null
     $attachAst = [System.Management.Automation.Language.Parser]::ParseInput((Get-RunningOutlookAttachText), [ref] $null, [ref] $attachErrors)
     $attachNames = @($attachAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false) | ForEach-Object { $_.Name })
@@ -429,6 +470,8 @@ if ($owa) { $owaProblem = Get-OwaAccountProblem $Account $resolved; if ($null -n
 $GuestFlags = ''
 if ($owa) { $GuestFlags = ' -Browser' }
 if ($null -ne $resolved.Problem) { Write-Host $resolved.Problem; exit 4 }
+# Every line of the run.
+function Show-Line([string] $Text) { Say (Hide-AccountAddress $Text $known) }
 $guestCred = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoot -VMName $VMName
 $credential = & (Join-Path $PSScriptRoot 'Get-ExchangeCredential.ps1') -RepoRoot $RepoRoot -Account $resolved.Account
 # Read before the line below it: $account and the parameter -Account are one variable to PowerShell.
@@ -452,19 +495,11 @@ function Send-Enter {
     if ($r.ReturnValue -ne 0) { throw "the synthetic keyboard refused Enter (TypeKey returned $($r.ReturnValue))" }
 }
 
-$session = Open-TestbedSession -VMName $VMName -Credential $guestCred -Say { param($line) Say $line }
+$session = Open-TestbedSession -VMName $VMName -Credential $guestCred -Say { param($line) Show-Line $line }
 
 # A step that only reads or clicks: runs it in session 1 and waits for it.
 function Invoke-GuestStep([string] $Arguments, [int] $Timeout = 300) {
-    $lines = Invoke-Command -Session $session -ScriptBlock {
-        param($a, $t)
-        Set-ExecutionPolicy -Scope Process Bypass -Force
-        Set-Location C:\OutlookAI-Q5
-        # ps51-native-stderr-ok: a PowerShell script on the guest, not a program, run inside an Invoke-Command block where the host's 'Stop' does not apply - the remote session's default is 'Continue'
-        & .\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds $t -Script "& 'C:\OutlookAI-Q5\Connect-ExchangeAccount.ps1' $a" *>&1 | Out-Null
-        $step = ($a -split ' ')[1]
-        Get-Content -LiteralPath "C:\OutlookAI-Q5\exchange\signin\$step.status.txt" -ErrorAction SilentlyContinue
-    } -ArgumentList ($Arguments + $GuestFlags), $Timeout
+    $lines = Invoke-Command -Session $session -ScriptBlock $GuestStepCall -ArgumentList ($Arguments + $GuestFlags), $Timeout, 'C:\OutlookAI-Q5'
     return (ConvertFrom-StepStatus @($lines))
 }
 
@@ -499,7 +534,7 @@ function Invoke-TypedStep([string] $Step, [scriptblock] $GetText, [int] $WaitSec
         Start-Sleep -Seconds 2
         $after = ConvertFrom-StepStatus @(Invoke-Command -Session $session -ScriptBlock { param($s) Get-Content "C:\OutlookAI-Q5\exchange\signin\$s.status.txt" } -ArgumentList $Step)
         if ($after.State -eq 'DONE') { Send-Enter; $typed = $true }
-        else { Say "  the focus did not hold while typing ($($after.State)) - Enter NOT pressed" }
+        else { Show-Line "  the focus did not hold while typing ($($after.State)) - Enter NOT pressed" }
     }
     Invoke-Command -Session $session -ScriptBlock { if ($global:typedStepJob) { $null = Wait-Job $global:typedStepJob -Timeout 240; Remove-Job $global:typedStepJob -Force } } | Out-Null
     return [pscustomobject]@{ Status = $status; Typed = $typed }
@@ -538,23 +573,23 @@ try {
     }
     # How long preflight 2 waits for an account to be connected: longer when the network has only just come back.
     $connectWaitSeconds = 60
-    Say 'network: does the guest reach Microsoft 365?'
+    Show-Line 'network: does the guest reach Microsoft 365?'
     $look = Invoke-Command -Session $session -ScriptBlock $NetworkLook -ArgumentList 15, $false
     $networkProblem = Get-NetworkProblem $look
     if ($networkProblem) {
-        Say "  no: $networkProblem - restarting its network adapter, which makes it ask for a new address"
+        Show-Line "  no: $networkProblem - restarting its network adapter, which makes it ask for a new address"
         $look = Invoke-Command -Session $session -ScriptBlock $NetworkLook -ArgumentList 90, $true
         $networkProblem = Get-NetworkProblem $look
         if ($networkProblem) {
-            Say "  NO NETWORK: $networkProblem, also after its adapter was restarted. No sign-in can work, and none has to have lapsed: -Mode Reauth cannot fix this. Look at the host's own internet and at the VM's switch ('Default Switch')."
+            Show-Line "  NO NETWORK: $networkProblem, also after its adapter was restarted. No sign-in can work, and none has to have lapsed: -Mode Reauth cannot fix this. Look at the host's own internet and at the VM's switch ('Default Switch')."
             exit 1
         }
         $connectWaitSeconds = 300
     }
-    Say "  yes (its own address: $($look.Address))"
+    Show-Line "  yes (its own address: $($look.Address))"
 
     if ($Mode -eq 'Preflight') {
-        Say 'preflight 1: Defender signatures, so that Outlook''s Object Model Guard does not prompt'
+        Show-Line 'preflight 1: Defender signatures, so that Outlook''s Object Model Guard does not prompt'
         $av = Invoke-Command -Session $session -ScriptBlock {
             $updated = $true
             try { Update-MpSignature -ErrorAction Stop } catch { $updated = $false }
@@ -573,18 +608,18 @@ try {
             [pscustomobject]@{ Updated = $updated; State = $state; Age = $age }
         }
         if (($av.State -band 0xFF) -ne 0) {
-            Say ('  Security Center still reports the definitions out of date (0x{0:X6}, update ran: {1}) - a live run would meet the guard''s prompts' -f $av.State, $av.Updated)
+            Show-Line ('  Security Center still reports the definitions out of date (0x{0:X6}, update ran: {1}) - a live run would meet the guard''s prompts' -f $av.State, $av.Updated)
             exit 1
         }
-        Say ('  up to date (productState 0x{0:X6}); signatures {1} day(s) old' -f $av.State, $av.Age)
+        Show-Line ('  up to date (productState 0x{0:X6}); signatures {1} day(s) old' -f $av.State, $av.Age)
         if ($DefenderOnly) { exit 0 }
         $allSignedIn = $true
         $alerts = $null
         foreach ($recordedAccount in @(Get-PreflightAccounts $known $oneNamed $account)) {
             $recorded = $recordedAccount.Address
-            Say "preflight 2: is the $($recordedAccount.Role) ($recorded) still signed in?"
+            Show-Line "preflight 2: is the $($recordedAccount.Role) ($recorded) still signed in?"
             $v = Invoke-GuestStep "-Step Verify -Account '$recorded' -WaitSeconds $connectWaitSeconds" ($connectWaitSeconds + 240)
-            Say "  $($v.State) $($v.Detail -join ' | ')"
+            Show-Line "  $($v.State) $($v.Detail -join ' | ')"
             if ($v.State -ne 'SIGNED-IN') {
                 # Office's alerts since the running Outlook started, read once: with an old-copy alert no sign-in helps.
                 if ($null -eq $alerts) {
@@ -597,7 +632,7 @@ try {
                             }
                         })
                 }
-                Say ('  ' + (Get-NotSignedInAdvice $recordedAccount.Role @($v.Detail) $alerts ([string]@($testbed.exchangeVm.checkpoints)[-1])))
+                Show-Line ('  ' + (Get-NotSignedInAdvice $recordedAccount.Role @($v.Detail) $alerts ([string]@($testbed.exchangeVm.checkpoints)[-1])))
                 $allSignedIn = $false
             }
         }
@@ -606,35 +641,35 @@ try {
     }
 
     if ($Mode -eq 'OwaSignOut') {
-        Say 'Outlook on the web: signing out and closing every InPrivate Edge window'
+        Show-Line 'Outlook on the web: signing out and closing every InPrivate Edge window'
         $o = Invoke-GuestStep "-Step SignOutBrowser -WaitSeconds 60"
-        Say "  $($o.State) $($o.Detail -join ' | ')"
+        Show-Line "  $($o.State) $($o.Detail -join ' | ')"
         if ($o.State -eq 'DONE') { $exit = 0 }
         exit $exit
     }
     if ($Mode -eq 'OwaSignIn') {
-        Say "step 0: Outlook on the web for $account in an InPrivate Edge window"
+        Show-Line "step 0: Outlook on the web for $account in an InPrivate Edge window"
         $o = Invoke-GuestStep "-Step OpenBrowser -WaitSeconds 60"
-        Say "  $($o.State) $($o.Detail -join ' | ')"
+        Show-Line "  $($o.State) $($o.Detail -join ' | ')"
         if ($o.State -ne 'DONE') { exit 1 }
         Start-Sleep -Seconds 8
-        Say "step 1: the address ($account)"
+        Show-Line "step 1: the address ($account)"
         $r = Invoke-TypedStep -Step 'Address' -GetText { $account } -WaitSeconds $PageWaitSeconds
-        if (-not $r.Typed) { Say "  stopped: $($r.Status.State) $($r.Status.Detail -join ' | ')"; exit 1 }
+        if (-not $r.Typed) { Show-Line "  stopped: $($r.Status.State) $($r.Status.Detail -join ' | ')"; exit 1 }
         Start-Sleep -Seconds 3
     }
 
     if ($Mode -eq 'AddAccount') {
-        Say "step 0: Outlook's own Add Account dialog (ExecuteMso AddAccount)"
+        Show-Line "step 0: Outlook's own Add Account dialog (ExecuteMso AddAccount)"
         $o = Invoke-GuestStep "-Step OpenAddAccount -WaitSeconds 60"
-        Say "  $($o.State) $($o.Detail -join ' | ')"
+        Show-Line "  $($o.State) $($o.Detail -join ' | ')"
         if ($o.State -ne 'DONE') { exit 1 }
         Start-Sleep -Seconds 2
     }
 
     if ($Mode -eq 'NewProfile' -or $Mode -eq 'AddAccount') {
         if ($StartOutlook -and $Mode -eq 'NewProfile') {
-            Say 'starting Outlook in session 1, NOT elevated (no profile yet: it opens its account setup)'
+            Show-Line 'starting Outlook in session 1, NOT elevated (no profile yet: it opens its account setup)'
             Invoke-Command -Session $session -ScriptBlock {
                 Set-ExecutionPolicy -Scope Process Bypass -Force
                 Set-Location C:\OutlookAI-Q5
@@ -643,9 +678,9 @@ try {
             }
             Start-Sleep -Seconds 20
         }
-        Say "step 1: the address ($account)"
+        Show-Line "step 1: the address ($account)"
         $r = Invoke-TypedStep -Step 'Address' -GetText { $account } -WaitSeconds $PageWaitSeconds
-        if (-not $r.Typed) { Say "  stopped: $($r.Status.State) $($r.Status.Detail -join ' | ')"; exit 1 }
+        if (-not $r.Typed) { Show-Line "  stopped: $($r.Status.State) $($r.Status.Detail -join ' | ')"; exit 1 }
     }
 
     # What follows the address: a sign-in page, or Outlook's own dialog alone when Windows still holds this account's
@@ -659,67 +694,67 @@ try {
             $after = Get-AfterAddressAction (Get-PageKind $page)
             if ($after -eq 'WAIT') { Start-Sleep -Seconds 2 }
         }
-        if ($after -eq 'STOP-MAINTAINER') { Say "  STOPPED FOR THE MAINTAINER: Microsoft asks for a second factor before the password page - $($page.Detail -join ' | ')"; exit 5 }
-        if ($after -eq 'FAIL') { Say "  stopped: the address did not lead to a sign-in - $($page.Detail -join ' | ')"; exit 1 }
+        if ($after -eq 'STOP-MAINTAINER') { Show-Line "  STOPPED FOR THE MAINTAINER: Microsoft asks for a second factor before the password page - $($page.Detail -join ' | ')"; exit 5 }
+        if ($after -eq 'FAIL') { Show-Line "  stopped: the address did not lead to a sign-in - $($page.Detail -join ' | ')"; exit 1 }
         $added = ($after -eq 'ADDED')
-        if ($added) { Say 'steps 2 to 4: no sign-in page - Windows still held this account''s sign-in, and Outlook says the account is added' }
+        if ($added) { Show-Line 'steps 2 to 4: no sign-in page - Windows still held this account''s sign-in, and Outlook says the account is added' }
     }
 
     if (-not $added) {
-    Say 'step 2: the password (typed from the host; never shown)'
+    Show-Line 'step 2: the password (typed from the host; never shown)'
     $r = Invoke-TypedStep -Step 'Password' -WaitSeconds $PageWaitSeconds -GetText {
         $secure = (& (Join-Path $PSScriptRoot 'Get-ExchangeCredential.ps1') -RepoRoot $RepoRoot -Account $account).Password
         $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
         try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
     }
     if (-not $r.Typed) {
-        Say "  stopped: $($r.Status.State) $($r.Status.Detail -join ' | ')"
+        Show-Line "  stopped: $($r.Status.State) $($r.Status.Detail -join ' | ')"
         $page = Invoke-GuestStep "-Step Page -WaitSeconds 5"
-        Say "  the page showing instead: $($page.Detail -join ' | ')"
-        if ((Get-PageKind $page) -eq 'MFA') { Say '  STOPPED FOR THE MAINTAINER: Microsoft asks for a second factor before the password page (above).'; exit 5 }
+        Show-Line "  the page showing instead: $($page.Detail -join ' | ')"
+        if ((Get-PageKind $page) -eq 'MFA') { Show-Line '  STOPPED FOR THE MAINTAINER: Microsoft asks for a second factor before the password page (above).'; exit 5 }
         exit 1
     }
 
-    Say 'step 3: what the sign-in asks for next (read, nothing typed)'
+    Show-Line 'step 3: what the sign-in asks for next (read, nothing typed)'
     $page = Invoke-GuestStep "-Step Page -WaitSeconds 20"
     $kind = Get-PageKind $page
-    Say "  $kind - $($page.Detail -join ' | ')"
+    Show-Line "  $kind - $($page.Detail -join ' | ')"
     switch (Get-AfterPasswordAction $kind $hasTotp) {
         'TYPE' {
             $r = Invoke-TypedStep -Step 'Code' -WaitSeconds 25 -GetText {
                 (& (Join-Path $PSScriptRoot 'Get-ExchangeCredential.ps1') -RepoRoot $RepoRoot -Account $account -TotpCode -MinimumValiditySeconds 12).Code
             }
-            if ($r.Typed) { Say '  a code was asked for and typed' }
-            else { Say "  stopped: $($r.Status.State) $($r.Status.Detail -join ' | ')"; exit 1 }
+            if ($r.Typed) { Show-Line '  a code was asked for and typed' }
+            else { Show-Line "  stopped: $($r.Status.State) $($r.Status.Detail -join ' | ')"; exit 1 }
         }
         'STOP-MAINTAINER' {
-            if ($kind -eq 'CODE') { Say "  STOPPED FOR THE MAINTAINER: Microsoft asks $account for a verification code, and its credential file holds no TOTP secret - nothing was typed." }
-            else { Say "  STOPPED FOR THE MAINTAINER: Microsoft asks $account for a second factor or its registration (the page's words above) - nothing was clicked, 'Skip for now' included." }
+            if ($kind -eq 'CODE') { Show-Line "  STOPPED FOR THE MAINTAINER: Microsoft asks $account for a verification code, and its credential file holds no TOTP secret - nothing was typed." }
+            else { Show-Line "  STOPPED FOR THE MAINTAINER: Microsoft asks $account for a second factor or its registration (the page's words above) - nothing was clicked, 'Skip for now' included." }
             exit 5
         }
-        'FAIL' { Say "  stopped: the sign-in did not move past the password ($kind)"; exit 1 }
-        default { Say '  no code asked for' }
+        'FAIL' { Show-Line "  stopped: the sign-in did not move past the password ($kind)"; exit 1 }
+        default { Show-Line '  no code asked for' }
     }
 
     if ($Mode -eq 'OwaSignIn') {
-        Say 'step 4: "Stay signed in?" - No'
+        Show-Line 'step 4: "Stay signed in?" - No'
         $c = Invoke-GuestStep "-Step Choose -ControlName 'No' -WaitSeconds 40"
-        Say "  $($c.State) $($c.Detail -join ' | ')"
+        Show-Line "  $($c.State) $($c.Detail -join ' | ')"
         $v = Invoke-GuestStep "-Step Verify -WaitSeconds 120"
-        Say "step 5: $($v.State) $($v.Detail -join ' | ')"
+        Show-Line "step 5: $($v.State) $($v.Detail -join ' | ')"
         if ($v.State -eq 'SIGNED-IN') { $exit = 0 }
         exit $exit
     }
 
-    Say "step 4: decline signing in to all apps and registering the device"
+    Show-Line "step 4: decline signing in to all apps and registering the device"
     $c = Invoke-GuestStep "-Step Choose -ControlName 'No, this app only' -WaitSeconds 40"
-    Say "  $($c.State) $($c.Detail -join ' | ')"
+    Show-Line "  $($c.State) $($c.Detail -join ' | ')"
     }
 
     if ($Mode -eq 'NewProfile' -or $Mode -eq 'AddAccount') {
         # Outlook now finds and sets up the mailbox, in a page or two of its own dialog. Read until it says added or failed;
         # each page is printed once, so that a failure shows what Outlook said.
-        Say "step 4b: Outlook's setup dialog, until it says the account is added (read, nothing clicked)"
+        Show-Line "step 4b: Outlook's setup dialog, until it says the account is added (read, nothing clicked)"
         $outcome = 'SETUP-BUSY'
         $seenPages = @{}
         $setupDeadline = (Get-Date).AddSeconds(240)
@@ -727,33 +762,33 @@ try {
             $page = Invoke-GuestStep "-Step Page -WaitSeconds 10"
             $outcome = Get-PageKind $page
             $text = $page.Detail -join ' | '
-            if (-not $seenPages.ContainsKey($text)) { $seenPages[$text] = $true; Say "  $outcome - $text" }
+            if (-not $seenPages.ContainsKey($text)) { $seenPages[$text] = $true; Show-Line "  $outcome - $text" }
             if (@('SETUP-ADDED', 'SETUP-FAILED', 'SETUP-START', 'MFA', 'CODE', 'PASSWORD', 'ERROR') -contains $outcome) { break }
             Start-Sleep -Seconds 3
         }
-        if ($outcome -eq 'MFA') { Say '  STOPPED FOR THE MAINTAINER: Microsoft asks for a second factor or its registration (above) - nothing was clicked.'; exit 5 }
-        if ($outcome -ne 'SETUP-ADDED') { Say "  stopped: Outlook's setup did not report the account added ($outcome)"; exit 1 }
+        if ($outcome -eq 'MFA') { Show-Line '  STOPPED FOR THE MAINTAINER: Microsoft asks for a second factor or its registration (above) - nothing was clicked.'; exit 5 }
+        if ($outcome -ne 'SETUP-ADDED') { Show-Line "  stopped: Outlook's setup did not report the account added ($outcome)"; exit 1 }
 
-        Say "step 5: clear 'Set up Outlook Mobile on my phone, too', then Done"
+        Show-Line "step 5: clear 'Set up Outlook Mobile on my phone, too', then Done"
         $c = Invoke-GuestStep "-Step Choose -ControlName 'Set up Outlook Mobile on my phone, too' -WaitSeconds 30"
-        Say "  $($c.State) $($c.Detail -join ' | ')"
+        Show-Line "  $($c.State) $($c.Detail -join ' | ')"
         # The box comes with a profile's first account. The last page of a second one may not have it, and a box that is
         # not there sends nobody to a set-up page for the phone.
         if ($c.State -ne 'DONE' -and -not ($Mode -eq 'AddAccount' -and $c.State -eq 'NOT-FOUND')) { exit 1 }
         $c = Invoke-GuestStep "-Step Choose -ControlName 'Done' -WaitSeconds 30"
-        Say "  $($c.State) $($c.Detail -join ' | ')"
+        Show-Line "  $($c.State) $($c.Detail -join ' | ')"
         if ($c.State -ne 'DONE') { exit 1 }
         # The last page. A second account is in the profile then, but the running Outlook does not have it yet.
         if ($Mode -eq 'AddAccount' -and $text -match 'You need to restart Outlook') {
-            Say 'step 6: none - Outlook has the new account only after a restart. Restart the guest, start Outlook, then -Mode Preflight checks every account'
+            Show-Line 'step 6: none - Outlook has the new account only after a restart. Restart the guest, start Outlook, then -Mode Preflight checks every account'
             exit 0
         }
         Start-Sleep -Seconds 20
     }
 
-    Say 'step 6: verify over COM'
+    Show-Line 'step 6: verify over COM'
     $v = Invoke-GuestStep "-Step Verify -Account '$account' -WaitSeconds 120"
-    Say "  $($v.State) $($v.Detail -join ' | ')"
+    Show-Line "  $($v.State) $($v.Detail -join ' | ')"
     if ($v.State -eq 'SIGNED-IN') { $exit = 0 }
 }
 finally {
