@@ -113,8 +113,8 @@ public sealed class FolderWalkTests
         Assert.Equal((false, 3), (counted.AllRead, counted.NotRead.Count));
 
         ComFolderPathList names = OutlookComSession.PathsFrom(top, 100);
-        Assert.Equal((true, 5), (names.Incomplete, names.Paths.Count));
-        Assert.Equal(new[] { "Projects", "2025" }, names.Segments![1]);
+        Assert.Equal((true, 5), (names.Incomplete, names.Segments.Count));
+        Assert.Equal(new[] { "Projects", "2025" }, names.Segments[1]);
         Assert.False(OutlookComSession.PathsFrom(new Folder("top", new Folder("Inbox")), 100).Incomplete);
     }
 
@@ -211,12 +211,12 @@ public sealed class FolderWalkTests
     public void ASharedMailboxesHit_IsLookedForAgain_UntilAllFoldersWereRead()
     {
         // The index files a mail in Archive/2024 of a shared mailbox under 2024 alone.
-        ComFolderPathList without = new(new[] { "Inbox" }, incomplete: true, new[] { new[] { "Inbox" } });
-        ComFolderPathList all = new(new[] { "Inbox", "Archive/2024" }, false, new[] { new[] { "Inbox" }, new[] { "Archive", "2024" } });
+        ComFolderPathList without = new(new[] { new[] { "Inbox" } }, incomplete: true);
+        ComFolderPathList all = new(new[] { new[] { "Inbox" }, new[] { "Archive", "2024" } });
 
         Assert.Equal(("AA01", null, 2), Locate(without, all));
         Assert.Equal((null, "url:FoldersNotAllRead fallback:NoItemPathDisplay", 3), Locate(without, without, without));
-        Assert.Equal((null, "url:FolderNotFound fallback:NoItemPathDisplay", 1), Locate(new ComFolderPathList(new[] { "Inbox" }, false, new[] { new[] { "Inbox" } })));
+        Assert.Equal((null, "url:FolderNotFound fallback:NoItemPathDisplay", 1), Locate(new ComFolderPathList(new[] { new[] { "Inbox" } })));
     }
 
     private static (string? EntryId, string? Error, int Walks) Locate(params ComFolderPathList[] trees)

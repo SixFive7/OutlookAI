@@ -35,7 +35,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Keeps a new list. One without any folder says nothing and is not kept.</summary>
         public void Keep(string storeDisplayName, string? storeEntryId, ComFolderPathList paths)
         {
-            if (paths.Paths.Count > 0)
+            if (paths.Segments.Count > 0)
             {
                 _lists[KeyOf(storeDisplayName, storeEntryId)] = (paths, MonotonicClock.UtcNow);
             }

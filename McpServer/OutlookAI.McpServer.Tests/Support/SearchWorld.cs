@@ -644,11 +644,10 @@ internal sealed class SearchWorld
         });
     }
 
-    /// <summary>A mailbox's folders by path and by their names one below the other, as the session's walk gives both.</summary>
+    /// <summary>A mailbox's folders by their names one below the other, as the session's walk gives them.</summary>
     private static ComFolderPathList PathsOf(Mailbox? mailbox)
     {
-        List<string> paths = (mailbox?.Folders ?? new()).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList();
-        return new ComFolderPathList(paths, segments: paths.Select(p => p.Split('/')).ToList());
+        return new ComFolderPathList((mailbox?.Folders ?? new()).Where(f => f.OutlookHasIt).Select(f => f.Path.Split('/')).ToList());
     }
 
     private IReadOnlyList<ComServerFolders> OnServers(IReadOnlyList<ComMailboxToCount> mailboxes)

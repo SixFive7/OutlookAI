@@ -393,25 +393,18 @@ namespace OutlookAI.Core.Com
     /// <summary>The folders of one store by their names, and whether that is all of them.</summary>
     public sealed class ComFolderPathList
     {
-        public ComFolderPathList(
-            IReadOnlyList<string> paths,
-            bool incomplete = false,
-            IReadOnlyList<IReadOnlyList<string>>? segments = null)
+        public ComFolderPathList(IReadOnlyList<IReadOnlyList<string>> segments, bool incomplete = false)
         {
-            Paths = paths;
-            Incomplete = incomplete;
             Segments = segments;
+            Incomplete = incomplete;
         }
 
-        /// <summary>From the store's top down, joined with '/', each folder before those in it.</summary>
-        public IReadOnlyList<string> Paths { get; }
-
         /// <summary>
-        /// The same folders in the same order, each as its names from the store's top down; null when only the joined paths are
-        /// known. A name can hold <c>/</c> itself, so a joined path cannot always be split into its folders
+        /// Each folder as its names from the store's top down, and before those in it. They are not joined into a path: a name can
+        /// hold <c>/</c> itself, so a path cannot always be split into its folders again
         /// (<see cref="OutlookAI.Core.Services.FolderScopeResolver.ForDelegateStoreSegments"/>).
         /// </summary>
-        public IReadOnlyList<IReadOnlyList<string>>? Segments { get; }
+        public IReadOnlyList<IReadOnlyList<string>> Segments { get; }
 
         /// <summary>
         /// True when the store can have folders that are not here: one did not open, or there are more or deeper ones than are

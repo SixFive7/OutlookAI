@@ -529,13 +529,13 @@ public sealed class ComHostProtocolTests
         // The search of a folder in a shared mailbox goes by the folder names in this list. When the server does not
         // know that the list is short, it leaves mail out without saying so.
         ComFolderPathList original = new ComFolderPathList(
-            new[] { "Archive", "Archive/2024" }, incomplete: true);
+            new[] { new[] { "Archive" }, new[] { "Archive", "2024" } }, incomplete: true);
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
         ComFolderPathList? read = JsonSerializer.Deserialize<ComFolderPathList>(json, ComHostProtocol.Json);
 
         Assert.NotNull(read);
-        Assert.Equal(2, read!.Paths.Count);
+        Assert.Equal(2, read!.Segments.Count);
         Assert.True(read.Incomplete);
     }
 
@@ -544,22 +544,17 @@ public sealed class ComHostProtocolTests
     {
         // The search in a shared mailbox reads the folders' names from this list. Archive > "2024/25" and Archive >
         // 2024 > 25 have the same path, and only the names tell them apart.
-        ComFolderPathList original = new ComFolderPathList(
-            new[] { "Archive", "Archive/2024/25", "Archive/2024", "Archive/2024/25" },
-            segments: new IReadOnlyList<string>[]
-            {
-                new[] { "Archive" }, new[] { "Archive", "2024/25" }, new[] { "Archive", "2024" }, new[] { "Archive", "2024", "25" },
-            });
+        ComFolderPathList original = new ComFolderPathList(new[]
+        {
+            new[] { "Archive" }, new[] { "Archive", "2024/25" }, new[] { "Archive", "2024" }, new[] { "Archive", "2024", "25" },
+        });
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
         ComFolderPathList? read = JsonSerializer.Deserialize<ComFolderPathList>(json, ComHostProtocol.Json);
 
         Assert.NotNull(read);
-        Assert.NotNull(read!.Segments);
-        Assert.Equal(new[] { "Archive", "2024/25" }, read.Segments![1]);
+        Assert.Equal(new[] { "Archive", "2024/25" }, read!.Segments[1]);
         Assert.Equal(new[] { "Archive", "2024", "25" }, read.Segments[3]);
-        Assert.Null(JsonSerializer.Deserialize<ComFolderPathList>(
-            JsonSerializer.Serialize(new ComFolderPathList(new[] { "Archive" }), ComHostProtocol.Json), ComHostProtocol.Json)!.Segments);
     }
 
     [Fact]

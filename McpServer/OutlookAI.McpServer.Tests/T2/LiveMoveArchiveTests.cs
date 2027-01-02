@@ -143,7 +143,7 @@ public sealed class LiveMoveArchiveTests
     {
         ComFolderPathList paths = _fixture.VerifySession.ListFolderPaths(store, null, MailService.FolderWalkAbsoluteCap);
         Assert.False(paths.Incomplete, $"store '{store}': the folder walk was cut short, so an unchanged list would prove nothing");
-        return paths.Paths.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+        return paths.Segments.Select(FolderScopeResolver.JoinNames).OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>

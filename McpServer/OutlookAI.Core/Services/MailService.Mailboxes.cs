@@ -532,7 +532,7 @@ namespace OutlookAI.Core.Services
             {
                 ComFolderPathList paths = _gateway.Run(s => s.ListFolderPaths(store, storeEntryId, FolderWalkAbsoluteCap));
                 lists.Keep(store, storeEntryId, paths);
-                return paths.Paths.Count == 0 ? null : paths;
+                return paths.Segments.Count == 0 ? null : paths;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

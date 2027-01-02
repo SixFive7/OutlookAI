@@ -148,7 +148,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The paths of all folders of one store. Needed for a shared mailbox and for an item that the index has under
+        /// The names of all folders of one store. Needed for a shared mailbox and for an item that the index has under
         /// its folder's name alone: the index leaves out the folders above it there.
         /// </summary>
         public ComFolderPathList ListFolderPaths(string storeDisplayName, string? storeEntryId, int absoluteWalkCap)
@@ -172,11 +172,11 @@ namespace OutlookAI.Core.Com
                 {
                     store = FindStore(storeDisplayName, storeEntryId, out _);
                     root = store == null ? null : ((dynamic)store).GetRootFolder();
-                    return root == null ? new ComFolderPathList(Array.Empty<string>()) : PathsFrom(root, absoluteWalkCap);
+                    return root == null ? new ComFolderPathList(Array.Empty<IReadOnlyList<string>>()) : PathsFrom(root, absoluteWalkCap);
                 }
                 catch (Exception ex) when (IsRefusal(ex))
                 {
-                    return new ComFolderPathList(Array.Empty<string>(), incomplete: true);
+                    return new ComFolderPathList(Array.Empty<IReadOnlyList<string>>(), incomplete: true);
                 }
                 finally
                 {
@@ -187,23 +187,21 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The paths of the folders below this one. Runs on the STA thread; internal so that a test can hand it folders
+        /// The names of the folders below this one. Runs on the STA thread; internal so that a test can hand it folders
         /// of its own.
         /// </summary>
         internal static ComFolderPathList PathsFrom(object root, int absoluteWalkCap)
         {
-            List<string> paths = new List<string>();
             List<IReadOnlyList<string>> names = new List<IReadOnlyList<string>>();
             FolderWalk walk = new FolderWalk(
                 folder =>
                 {
-                    paths.Add(folder.Path);
                     names.Add(folder.Names);
                     return true;
                 },
-                () => paths.Count < absoluteWalkCap);
+                () => names.Count < absoluteWalkCap);
             walk.Below(root);
-            return new ComFolderPathList(paths, walk.LeftOut > 0 || walk.NotRead.Count > 0, names);
+            return new ComFolderPathList(names, walk.LeftOut > 0 || walk.NotRead.Count > 0);
         }
 
         /// <summary>

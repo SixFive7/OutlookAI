@@ -688,10 +688,7 @@ namespace OutlookAI.Core.Services
                 // a folder's own name can hold a "/" or begin or end with a space, which a joined path split again does
                 // not give back.
                 ComFolderPathList? tree = folder == null ? null : TryGetFolderPaths(sharedName, match.Store.StoreEntryId);
-                IReadOnlyList<IReadOnlyList<string>>? treeNames = tree == null
-                    ? null
-                    : tree.Segments ?? tree.Paths.Select(p => (IReadOnlyList<string>)(p ?? string.Empty).Split('/')).ToList();
-                return FolderScopeResolver.ForDelegateStoreSegments(places[0], folderSegments, includeSubfolders, treeNames, tree?.Incomplete ?? false);
+                return FolderScopeResolver.ForDelegateStoreSegments(places[0], folderSegments, includeSubfolders, tree?.Segments, tree?.Incomplete ?? false);
             }
 
             return FolderScopeResolver.ForUnindexedStore(folder);

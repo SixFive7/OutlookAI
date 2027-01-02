@@ -197,7 +197,7 @@ namespace OutlookAI.Core.Com
         /// <summary>The folders of this name in a mailbox, those nearest to its top first.</summary>
         public static IReadOnlyList<IReadOnlyList<string>> PathsTo(ComFolderPathList tree, string leafName)
         {
-            return (tree.Segments ?? Array.Empty<IReadOnlyList<string>>())
+            return tree.Segments
                 .Where(names => names.Count > 0 && string.Equals(names[names.Count - 1], leafName, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(names => names.Count)
                 .ToList();
