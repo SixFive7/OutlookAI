@@ -61,7 +61,9 @@ result had been moved or deleted, it could read or move another mail with the sa
 
 The update installs itself after you close Outlook, takes about half a minute and keeps your
 settings. When an AI chat is open at that moment, Claude Code in VS Code goes on by itself. With
-Claude Code in a terminal, type `/mcp reconnect outlookai`; in Codex, start a new chat.
+Claude Code in a terminal, type `/mcp reconnect outlookai`; in Codex, start a new chat. Behind a
+company's proxy, and on a PC that is always shut down with Outlook open, 3.1.0.325 cannot update
+itself: there you install this version by hand once.
 
 This release also changes OutlookAI's licence. It is now source-available, under a Functional Source
 License that becomes the MIT License five years after each release. Releases up to v3.1.0.325 stay
