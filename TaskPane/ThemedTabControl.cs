@@ -101,14 +101,14 @@ namespace OutlookAI.TaskPane
             _pushingFont = true;
             try
             {
-                IntPtr previous = _stripFont;
-                IntPtr created = IntPtr.Zero;
                 try
                 {
-                    created = Font.ToHfont();
-                    _stripFont = created;
-                    // Before the old one is freed, so that Windows never holds a font that is gone.
-                    SendMessage(Handle, WM_SETFONT, created, (IntPtr)1);
+                    IntPtr previous = _stripFont;
+                    _stripFont = Font.ToHfont();
+                    SendMessage(Handle, WM_SETFONT, _stripFont, (IntPtr)1);
+                    // Only now, so that Windows never holds a font that is gone.
+                    if (previous != IntPtr.Zero)
+                        DeleteObject(previous);
 
                     // The padding does not scale by itself either: at 150% a caption would fill its tab from edge to edge.
                     SendMessage(Handle, TCM_SETPADDING, IntPtr.Zero, MakeLParam(Scale(6), Scale(3)));
@@ -116,14 +116,6 @@ namespace OutlookAI.TaskPane
                 catch (Exception ex)
                 {
                     Debug.WriteLine("Tab strip font: " + ex.Message);
-                }
-                finally
-                {
-                    if (previous != IntPtr.Zero && previous != created)
-                    {
-                        try { DeleteObject(previous); }
-                        catch (Exception ex) { Debug.WriteLine("Tab strip font free: " + ex.Message); }
-                    }
                 }
 
                 // Windows Forms keeps the page area it worked out from the old tabs until the control changes size.
