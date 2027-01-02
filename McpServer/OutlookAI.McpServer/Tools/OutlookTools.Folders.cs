@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.ComponentModel;
-using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
-using OutlookAI.Core.Com;
-using OutlookAI.Core.Mapi;
 using OutlookAI.Core.Services;
 
 namespace OutlookAI.McpServer.Tools;
 
 /// <summary>
-/// Folders and stores addressed by ID: find_folder and create_folder, the one sentence that every folder_id and
-/// store_id argument carries, and the refusal of the arguments that named them by name or path
-/// (<see cref="RetiredArguments"/>).
+/// Folders and stores addressed by ID: find_folder and create_folder, and the one sentence that every folder_id and
+/// store_id argument carries.
 /// </summary>
 public static partial class OutlookTools
 {
@@ -62,106 +58,5 @@ public static partial class OutlookTools
         CancellationToken cancellationToken = default)
     {
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.CreateFolder(parent_id, name));
-    }
-
-    /// <summary>
-    /// The refusal of a call that passed a retired argument (<see cref="RetiredArguments"/>): an ordinary
-    /// InvalidArgument error. Nothing was changed, since it is answered before the tool runs.
-    /// </summary>
-    internal static CallToolResult RetiredArgumentError(string message)
-    {
-        return Error("InvalidArgument", message, null, outcome: MutationOutcome.Unchanged);
-    }
-}
-
-/// <summary>
-/// Arguments that the tools do not take any more, and that a call is refused for. An MCP server binds arguments by name
-/// and ignores names it does not know, so without this such a call would not fail as it should: search with
-/// <c>store</c> and <c>folder</c> would answer from every mailbox, and move_mail with <c>folder</c> would fail on the
-/// missing folder_id without a word on why. Every call passes through <see cref="Filter"/> first. The refusal names
-/// what to pass instead, and for a folder the find_folder call that gets its ID.
-/// <para>
-/// <c>exhaustive</c> and <c>resume_token</c> asked search for a scan of every folder. They are refused, so that a
-/// caller who wants one does not take an ordinary search for it. <c>exhaustive: false</c> asks for an ordinary search
-/// and gets one.
-/// </para>
-/// </summary>
-internal static class RetiredArguments
-{
-    /// <summary>Tool name, then the retired argument names it refuses.</summary>
-    internal static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> ByTool =
-        new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
-        {
-            ["search"] = new[] { "store", "folder", "exhaustive", "resume_token" },
-            ["thread"] = new[] { "store" },
-            ["move_mail"] = new[] { "folder", "create_folder", "store" },
-            ["list_folders"] = new[] { "store" },
-            ["goto_folder"] = new[] { "store", "folder" },
-            ["show_search_results"] = new[] { "store", "folder" },
-        };
-
-    /// <summary>The call-tool filter (registered in <see cref="ServerHost"/>).</summary>
-    internal static McpRequestHandler<CallToolRequestParams, CallToolResult> Filter(
-        McpRequestHandler<CallToolRequestParams, CallToolResult> next)
-    {
-        return async (context, cancellationToken) =>
-        {
-            string? refusal = Refusal(context.Params?.Name, context.Params?.Arguments);
-            return refusal != null
-                ? OutlookTools.RetiredArgumentError(refusal)
-                : await next(context, cancellationToken).ConfigureAwait(false);
-        };
-    }
-
-    /// <summary>
-    /// The refusal for a call to <paramref name="tool"/> with <paramref name="arguments"/>, or null when it passes no
-    /// retired argument.
-    /// </summary>
-    internal static string? Refusal(string? tool, IDictionary<string, JsonElement>? arguments)
-    {
-        if (tool == null || arguments == null || !ByTool.TryGetValue(tool, out IReadOnlyList<string>? retired))
-        {
-            return null;
-        }
-
-        foreach (string name in retired)
-        {
-            if (arguments.TryGetValue(name, out JsonElement value)
-                && value.ValueKind != JsonValueKind.Null
-                && !(name == "exhaustive" && value.ValueKind == JsonValueKind.False))
-            {
-                return Describe(tool, name, value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString());
-            }
-        }
-
-        return null;
-    }
-
-    private static string Describe(string tool, string argument, string? value)
-    {
-        if (argument == "exhaustive" || argument == "resume_token")
-        {
-            return tool + " no longer takes '" + argument + "' - the full scan was removed: search answers only when the "
-                + "Windows Search index holds every mail of the folders searched, and is refused with the reason when it "
-                + "does not. Nothing was searched. Search again without '" + argument + "'.";
-        }
-
-        string opening = tool + " no longer takes '" + argument + "' - it was removed when folders and stores became "
-            + "addressed by ID; names and paths are for display only. ";
-        switch (argument)
-        {
-            case "folder":
-                return opening + OutlookIds.FindFolderPointer(value) + " Then pass it as folder_id.";
-            case "store":
-                return opening + "List the stores with list_accounts and pass the store's storeId as store_id"
-                    + (tool == "move_mail"
-                        ? " - or nothing at all: move_mail's folder_id names its store."
-                        : ".");
-            case "create_folder":
-                return opening + "move_mail never creates folders now: make the folder with create_folder(parent_id, "
-                    + "name) first, then pass its folderId to move_mail as folder_id.";
-            default:
-                return opening;
-        }
     }
 }

@@ -519,8 +519,8 @@ public static partial class OutlookTools
             BodyText = body_text,
             BodyHtml = body_html,
             BodyRtf = body_rtf,
-            Replace = replace?.Select(e => new SignatureTextEdit { Find = e?.Find ?? string.Empty, Replace = e?.Replace ?? string.Empty }).ToList(),
-            Pictures = pictures?.Select(p => new SignaturePictureChange { File = p?.File ?? string.Empty, Path = p?.Path, Remove = p?.Remove == true }).ToList(),
+            Replace = replace?.Select(e => new SignatureTextEdit { Find = e.Find, Replace = e.Replace }).ToList(),
+            Pictures = pictures?.Select(p => new SignaturePictureChange { File = p.File, Path = p.Path, Remove = p.Remove == true }).ToList(),
             DefaultForProfile = default_for?.Profile,
             DefaultForAccount = default_for?.Account,
             DefaultForScope = default_for?.Scope,
@@ -531,30 +531,30 @@ public static partial class OutlookTools
     public sealed class DefaultForArg
     {
         /// <summary>The Outlook profile (see list_signatures) - always explicit.</summary>
-        public string? Profile { get; set; }
+        public required string Profile { get; set; }
 
         /// <summary>Account SMTP address (see list_signatures).</summary>
-        public string? Account { get; set; }
+        public required string Account { get; set; }
 
         /// <summary>Which default(s): "new" | "reply" | "both".</summary>
-        public string? Scope { get; set; }
+        public required string Scope { get; set; }
     }
 
     /// <summary>One of manage_signature's replace edits.</summary>
     public sealed class TextEditArg
     {
         /// <summary>The visible text to find.</summary>
-        public string? Find { get; set; }
+        public required string Find { get; set; }
 
-        /// <summary>The text to put in its place.</summary>
-        public string? Replace { get; set; }
+        /// <summary>The text to put in its place. Required, because one left out would take the text out of the signature.</summary>
+        public required string Replace { get; set; }
     }
 
     /// <summary>One of manage_signature's picture changes.</summary>
     public sealed class PictureArg
     {
         /// <summary>The file name in the picture folder.</summary>
-        public string? File { get; set; }
+        public required string File { get; set; }
 
         /// <summary>An absolute path to copy in.</summary>
         public string? Path { get; set; }
@@ -1242,7 +1242,7 @@ public static partial class OutlookTools
         }
         catch (ArgumentException ex)
         {
-            return Error("InvalidArgument", ex.Message, null);
+            return ArgumentError(PlainMessage(ex), OutcomeOfWhatWasAsked());
         }
         catch (Exception ex) when (ex is COMException || IsLostSession(ex))
         {
@@ -1278,6 +1278,27 @@ public static partial class OutlookTools
     {
         string? operation = ComHostRequestContext.LastOperationName;
         return operation == null ? null : MutationOutcome.ForInterrupted(operation);
+    }
+
+    /// <summary>
+    /// The refusal of a call for its arguments. Unless Outlook was asked for something by then, nothing was changed:
+    /// arguments are looked at first.
+    /// </summary>
+    internal static CallToolResult ArgumentError(string message, string? outcome = null)
+    {
+        return Error("InvalidArgument", message, null, outcome: outcome ?? MutationOutcome.Unchanged);
+    }
+
+    /// <summary>
+    /// The message without the "(Parameter 'bodyHtml')" that .NET puts behind it: that is a name of this program's own
+    /// code, and an agent would take it for the argument at fault. The messages name the argument themselves. The two
+    /// types below have no words of their own, so there it stays.
+    /// </summary>
+    private static string PlainMessage(ArgumentException ex)
+    {
+        const string suffix = " (Parameter '";
+        int at = ex is ArgumentNullException or ArgumentOutOfRangeException ? -1 : ex.Message.LastIndexOf(suffix, StringComparison.Ordinal);
+        return at > 0 && ex.Message.EndsWith("')", StringComparison.Ordinal) ? ex.Message[..at] : ex.Message;
     }
 
     private static CallToolResult Success(string json)
