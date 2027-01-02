@@ -530,6 +530,17 @@ public sealed class McpStdioClient : IAsyncDisposable
                 + "argument shape that passes validation.";
         }
 
+        if (string.Equals(tool, "manage_signature", StringComparison.Ordinal)
+            && arguments.ValueKind == JsonValueKind.Object
+            && arguments.TryGetProperty("action", out JsonElement action)
+            && string.Equals(action.ToString(), "delete", StringComparison.OrdinalIgnoreCase)
+            && !arguments.TryGetProperty("default_for", out _))
+        {
+            // With default_for it is refused before anything is done.
+            return "'manage_signature' with action delete deletes a signature of whoever runs the tests, when there is one "
+                + "of that name, and writes that to the audit log.";
+        }
+
         if (string.Equals(tool, "discard_draft", StringComparison.Ordinal))
         {
             string? id = arguments.ValueKind == JsonValueKind.Object

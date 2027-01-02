@@ -80,6 +80,19 @@ public sealed class StdioClientAuditLogGuardTests
     }
 
     [Fact]
+    public void ThePredicate_RefusesToDeleteASignature_WhateverItIsCalled()
+    {
+        static string? Said(object arguments) => McpStdioClient.DescribeAuditLogContact("manage_signature", JsonSerializer.SerializeToElement(arguments));
+
+        Assert.NotNull(Said(new { action = "delete", name = "OutlookAI-NoSuchSignature-424242" }));
+        Assert.NotNull(Said(new { action = "Delete", name = "OutlookAI-NoSuchSignature-424242" }));
+
+        // These are refused by the server before it does anything.
+        Assert.Null(Said(new { action = "delete", name = "X", default_for = new { scope = "new" } }));
+        Assert.Null(Said(new { action = "destroy", name = "X" }));
+    }
+
+    [Fact]
     public void ThePredicate_RefusesAuditLog_WhateverItsArguments()
     {
         // By its name alone: which arguments the server accepts is not for this client to judge.

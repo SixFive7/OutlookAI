@@ -189,12 +189,6 @@ public sealed class ToolListTests
     }
 
     [Fact]
-    public async Task ManageSignature_DeleteOfAnUnknownName_IsRefused()
-    {
-        await RefusedAsync(new { action = "delete", name = "OutlookAI-NoSuchSignature-424242" }, "not found");
-    }
-
-    [Fact]
     public async Task ManageSignature_UnknownScope_IsRefused_BeforeTheSignatureIsMade()
     {
         await RefusedAsync(
