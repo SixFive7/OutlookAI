@@ -360,7 +360,7 @@ public sealed class SendWaysTests
 
         HeldBackException held = Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, userDirection: UserWords));
 
-        Assert.Contains(MailService.WindowHeldChanges, held.Message, StringComparison.Ordinal);
+        Assert.Contains(" " + MailService.WindowHeldChanges, held.Message, StringComparison.Ordinal);
         Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords, heldBackCode: HeldBackAnswer.CodeIn(held.Message)).Status);
     }
 

@@ -77,6 +77,22 @@ namespace OutlookAI.Core.Services
         public SendOutcome Send(
             string id, string? confirmToken = null, string? sentOnBehalfOf = null, string? userDirection = null, string? heldBackCode = null)
         {
+            bool heldUnsaved = false;
+            try
+            {
+                return Send(id, confirmToken, sentOnBehalfOf, userDirection, heldBackCode, ref heldUnsaved);
+            }
+            catch (SendRefusedException refused) when (heldUnsaved)
+            {
+                // Nothing was sent, and yet something changed: what stood unsaved in the window of the draft is in the draft.
+                throw new SendRefusedException(refused.Reason, WindowHeldChanges + refused.Message);
+            }
+        }
+
+        /// <param name="heldUnsaved">Set once what the user had not saved in the window of the draft was saved.</param>
+        private SendOutcome Send(
+            string id, string? confirmToken, string? sentOnBehalfOf, string? userDirection, string? heldBackCode, ref bool heldUnsaved)
+        {
             if (string.IsNullOrWhiteSpace(id))
             {
                 throw new ArgumentException(
@@ -101,7 +117,7 @@ namespace OutlookAI.Core.Services
             // The state of the draft that is sent or shown.
             string? openError = null;
             string? ofItsWindow = null;
-            bool heldUnsaved = false;
+            bool savedNow = false;
             ComSendableDraftState? found = _gateway.Run(s =>
             {
                 string? error = null;
@@ -129,10 +145,11 @@ namespace OutlookAI.Core.Services
                 // The user had unsaved changes in the window of this draft. They are saved now, so what is shown and
                 // sent is what stands there. That it differs from what was saved cannot be found out: Outlook LTSC 2024
                 // gives the text of the window also for the draft opened by its id.
-                heldUnsaved = true;
+                savedNow = true;
                 AuditSavedWindow(st);
                 return s.TryGetSendableDraftState(st.EntryId, st.StoreId, out openError);
             });
+            heldUnsaved = savedNow;
 
             // The log has a draft under the id it reads, which can be written in another way than the one that was given.
             if (found != null && !string.Equals(found.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
@@ -251,7 +268,10 @@ namespace OutlookAI.Core.Services
                     // through.
                 }
 
-                throw new HeldBackException("the mail was not sent, because " + string.Join(" Also, ", first.Select(r => r.Why)), codeNeeded);
+                throw new HeldBackException(
+                    "the mail was not sent, because " + string.Join(" Also, ", first.Select(r => r.Why))
+                        + (heldUnsaved ? " " + WindowHeldChanges.TrimEnd() : string.Empty),
+                    codeNeeded);
             }
 
             string approvedBy = codeApproved && direction != null ? "confirm_token+user_direction"
@@ -555,8 +575,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What the preview and the answer of a send say when the window of the draft had unsaved changes, by the user
-        /// or by the pane beside it.
+        /// What the preview, the answer of a send and its refusal say when the window of the draft had unsaved changes, by
+        /// the user or by the pane beside it.
         /// </summary>
         internal const string WindowHeldChanges =
             "The user has this draft open in Outlook with changes that were not saved, so they were saved first. ";
