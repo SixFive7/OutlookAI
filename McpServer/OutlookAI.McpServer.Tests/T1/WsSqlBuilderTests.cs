@@ -776,7 +776,21 @@ public sealed class WsSqlBuilderTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_RefusesAnOverlongFolderPathOrSet()
+    public void Build_TakesAFolderPathOfAnyLength()
+    {
+        // A folder's name can have 255 characters, so three of them under each other are past 512 already.
+        string deep = "/alice@example.com/" + string.Join("/", Enumerable.Repeat(new string('x', 200), 4));
+        var query = BaseQuery();
+        query.FolderPathsAnyOf = new[] { deep };
+
+        string asked = "System.ItemFolderPathDisplay='" + deep + "'";
+        Assert.Contains(asked, WsSqlBuilder.Build(query), StringComparison.Ordinal);
+        Assert.Contains(asked, WsSqlBuilder.BuildFolderScopeExistenceProbe(null, new[] { deep }), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void Build_RefusesMoreFoldersThanAStatementHolds()
     {
         // Windows ran 95 folder paths and failed at 100 ("Catastrophic failure", 0x8000FFFF). A caller asks for a wider
         // folder long before that; this is the last stop.
@@ -787,10 +801,6 @@ public sealed class WsSqlBuilderTests
         Assert.False(Runs(new IndexQuery { Scope = scope, FolderPathsAnyOf = Paths(95) }, false));
         Assert.Contains("f79'", WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, Paths(80)), StringComparison.Ordinal);
         Assert.Throws<ArgumentException>(() => WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, Paths(95)));
-
-        string longest = "/host@example.com/".PadRight(512, 'f');
-        Assert.Contains(longest + "'", WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, new[] { longest }), StringComparison.Ordinal);
-        Assert.Throws<ArgumentException>(() => WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, new[] { longest + "f" }));
     }
 
     [Fact]

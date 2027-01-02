@@ -532,12 +532,6 @@ namespace OutlookAI.Core.IndexSearch
                     nameof(folderPath));
             }
 
-            if (trimmed.Length > 512)
-            {
-                // The most a property of the index holds.
-                throw new ArgumentException("Folder path is too long.", nameof(folderPath));
-            }
-
             foreach (char c in trimmed)
             {
                 if (char.IsControl(c))
