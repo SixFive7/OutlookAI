@@ -3,126 +3,86 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ONE RUN ON THE BUILD VM: expands a staged revision, restores it from the offline feed, builds
-    it, runs the non-live suite into a TRX file, runs its zone-sensitive tests again in a second
-    time zone, runs every script self-test, and leaves all of it in one results directory for the
-    host to fetch. Runs on OAI-BUILD and nowhere else.
+    One run on the build VM: builds a commit and runs its tests and its scripts' self-tests, and leaves the
+    results in one folder.
 
 .DESCRIPTION
-    RUN ON OAI-BUILD ONLY, and normally only by Testbed/host/Invoke-TestsOnBuildVm.ps1, which copies
-    this file in for every run together with a request file, starts it, follows its log and fetches
-    what it leaves. Windows PowerShell 5.1: no ternary, no ??, ASCII only.
+    For the build VM only. It refuses another user than -ExpectedUser and another computer name than
+    -ExpectedComputerName. Testbed/host/Invoke-TestsOnBuildVm.ps1 copies it in for every run, beside a request
+    file, starts it, follows its log and fetches the results. That script restores the VM before and after the
+    run, so nothing here lasts. There is no dry run: the run is what this script is for.
 
-    WHY THIS EXISTS (Q94, Q102, 2026-10-03). The maintainer's workstation runs no test any more
-    except the Exchange-only read-only live tests. The non-live suite and the script self-tests run
-    here instead: on a VM with no Office, no mailbox, no network and no state carried from one run
-    to the next, because the host restores the same checkpoint before every run and again after it.
-    Everything this script writes therefore disappears with the run, and it has no -Execute: a run
-    IS the action, on a machine that exists for nothing else.
+    Every program it starts writes to a file and has a time limit. At the limit that program and everything it
+    started are stopped, so a run always ends and says how far it got.
 
-    WHAT ONE RUN DOES, in order. Every program it starts writes to a file, never to a pipe, and has
-    a time limit; a program that outlives its limit is stopped with its whole process tree, so the
-    run always ends and always leaves a run.json saying how far it got.
+      1. It unpacks <RunRoot>\Source.zip, the `git archive` of one commit, into <RunRoot>\src.
+      2. It restores the packages from the offline feed alone. The VM has no network. A package that the feed
+         lacks, or has only in another version, ends the run as PACKAGES-MISSING, with its name; the host then
+         brings in that commit's packages and runs this again.
+      3. It builds the test project and what it refers to.
+      4. It runs the tests with the filter Category!=Live. A filter in the request is added to that and cannot
+         take its place. Without a filter in the request the suite runs as two halves side by side: the tests of
+         the namespace T3, and all others.
+      5. Beside the suite, and below normal priority, it runs -SelfTest of every script under Testbed\ and Tools\
+         that has one, each in a Windows PowerShell 5.1 of its own. They run in <RunRoot>\src-selftests, a second
+         copy of the same archive, so that neither sees a file the other made. Those in $SelfTestsAlone wait
+         until the suite has ended. When the host staged the private list of personal data, it stands in that
+         copy while they run, for check-personal-data.ps1. It is never among the results.
+      6. The zone pass, when the request names a time zone and the suite ran to its end: it puts the VM in that
+         zone, runs the tests marked TimeZone=Machine once more and puts the VM back in its own zone. The VM's own
+         zone is UTC, where a test that mixes up local time and UTC passes.
+      7. It writes run.json, packs the results and writes done.txt last, which is what the host waits for.
 
-      1. EXPAND <RunRoot>\Source.zip - a `git archive` of one commit, made on the host - into
-         <RunRoot>\src. Never the working tree of anything: the host refuses to test what is not a
-         commit, so a result always names a revision somebody can check out.
-      2. RESTORE it from the offline folder feed only, through a NuGet configuration that clears
-         every other source and fallback folder. The VM has no network, and a restore that tried
-         nuget.org would fail as a timeout naming the network rather than the package. A package
-         the feed lacks, or holds only in another version than the revision asks for, is reported by
-         id as PACKAGES-MISSING (exit 20): the host then stages that revision's packages from its own
-         restore and runs this again. Since 2026-12-28 the host brings the feed up to the revision's
-         packages before this starts, so that is the exception.
-      3. BUILD the test project and everything it references, Release, no restore, no MSBuild node
-         reuse - a VM that is about to be reverted gains nothing from idle workers.
-      4. TEST: `dotnet test --no-build` with the filter `Category!=Live`, ANDed in CODE with whatever
-         narrower filter the request carries - a request cannot remove it - into results\trx\suite.trx,
-         with a hang timeout so one wedged test ends the run with its name instead of a silence. With no
-         filter in the request it is two such runs side by side (2026-12-28): the tests of the namespace
-         T3, into results\trx\t3\suite-t3.trx, and all others (Get-SuiteHalves).
-      4b. THE ZONE PASS (Q144), when the request names a zone and the suite ran to its end: the VM is
-         switched to that zone, a new process is asked which zone it sees, the tests marked
-         `TimeZone=Machine` run again the same way into results\trx\zone.trx, and the VM is put back
-         in the zone it started in - in a finally, checked the same way. Last of all, with nothing beside
-         it: the zone is the machine's.
-         The suite runs in UTC (Q126 (a)), where the machine's zone and UTC are one zone; the marked
-         tests are the ones that can read the machine's zone, and T1/TimeZoneMarkerTests fails one
-         that is not marked.
-      4a. THE PRIVATE LIST OF PERSONAL DATA (Q196 (c)): when the host staged one beside the run, it is
-         moved into the gitignored .work\personal-data\ of the self-tests' tree, where
-         Tools/Checks/check-personal-data.ps1 reads it, and removed again after the self-tests. It is
-         never in the results directory, so never zipped or fetched, and the host reverts the VM. run.json
-         says whether it was placed; nothing prints its contents.
-      5. SELF-TESTS: every script under Testbed\ and Tools\ that declares a [switch] $SelfTest is run
-         with -SelfTest alone, in Windows PowerShell 5.1, one process each, output to a file, time
-         limited. Found by the syntax tree, not by a list, so a new self-test is run the day it lands;
-         the only ones skipped are named in $SelfTestExclusions below, each with its reason. They run
-         beside the suite (2026-12-28), one after another, below normal priority and in <RunRoot>\src-selftests,
-         a second copy of the same archive, so that neither sees a file the other made. Those that need the
-         machine to themselves ($SelfTestsAlone) wait until the suite has ended.
-      6. RECORD run.json - the verdict, every phase's exit code and duration, the machine's facts -
-         and zip the results directory. done.txt, written last, is the completion signal.
+    The verdict, and the exit code:
 
-    THE VERDICTS, and the exit code each carries:
-        PASS              0   built, every selected test passed, every self-test passed
-        FAIL              1   built, and a test or a self-test failed
-        PACKAGES-MISSING 20   the offline feed lacks a package this revision needs (listed in run.json)
-        RESTORE-FAILED   21   the restore failed for any other reason
-        BUILD-FAILED     30   the revision does not build
-        SUITE-BROKEN     40   dotnet test timed out, crashed, or left no TRX file - in the suite or the
-                              zone pass - or the zone pass could not switch the VM's zone or put it back
-        REFUSED           2   the guard, or a request this script will not run
-    The HOST decides the final verdict from the TRX file, not from these exit codes alone: a run
-    whose filter selected nothing passes here and fails there.
+      PASS              0   built; every selected test and every self-test passed
+      FAIL              1   built; a test or a self-test failed
+      REFUSED           2   the guard, or a request this script will not run
+      PACKAGES-MISSING 20   the offline feed lacks a package this commit needs
+      RESTORE-FAILED   21   the restore failed for another reason
+      BUILD-FAILED     30   the commit does not build
+      SUITE-BROKEN     40   dotnet test ran out of time or left no results file, or the zone pass could not
+                            switch the VM's time zone or put it back
 
-    THE GUARD, AND WHY IT IS STRICTER THAN THE OTHER GUEST SCRIPTS'. Assert-TestbedGuestLocal below
-    requires the autologon account AND the computer name OAI-BUILD exactly - not merely an OAI-
-    prefix. This builds and executes test code; on the maintainer's workstation that is precisely
-    what Q94 moved off it, and on the two Outlook guests it is not what they are for. Both axes
-    must hold, and the only way past either is to name the value you mean.
+    The host gives the final verdict, and reads the results files for it: a run whose filter selected no test
+    passes here and fails there.
 
-    WHAT IT DOES NOT DO. It never starts Outlook, creates a COM object, touches a profile, a store
-    or a mail item, or sets the live tier's opt-in; the VM has no Office for any of that to reach,
-    and Category!=Live is not removable. It never writes outside <RunRoot> and the offline feed,
-    and changes no setting of the machine but its time zone, for the zone pass, which it sets back;
-    the host reverts the VM afterwards either way.
+    It never starts Outlook and never sets what allows a live test to run.
 
 .PARAMETER RequestPath
-    The request the host wrote: a JSON object with any of filter, configuration, skipSuite,
-    skipSelfTests, selfTestInclude (wildcards on repository-relative paths such as
-    'Testbed/host/*'), restoreTimeoutMinutes, buildTimeoutMinutes, testTimeoutMinutes,
-    hangTimeoutMinutes, selfTestTimeoutSeconds, zonePassTimeZone (a Windows time-zone id; ''
-    or absent for no zone pass) and packagesFresh (the feed holds packages staged for this very
-    revision), plus a revision object recorded as given.
-    A file rather than parameters because a test filter is made of &, |, ( and ", and a file is
-    the one route that carries it unchanged. Defaults to <RunRoot>\request.json.
+    The request, a JSON file with any of: filter, configuration, skipSuite, skipSelfTests, selfTestInclude
+    (patterns on paths such as 'Testbed/host/*'), restoreTimeoutMinutes, buildTimeoutMinutes, testTimeoutMinutes,
+    hangTimeoutMinutes, selfTestTimeoutSeconds, zonePassTimeZone (a Windows time-zone id, or empty for no zone
+    pass), packagesFresh (the feed holds the packages staged for this very commit) and revision, which is copied
+    into run.json. A key it does not know is refused. A file and no parameters, because a test filter holds &, |
+    and ( and does not survive a command line. Default: <RunRoot>\request.json.
 
 .PARAMETER RunRoot
-    The run's directory on the VM. Everything this script writes is under it, except the
-    packages a restore extracts into the user's NuGet folder.
+    The run's folder on the VM. Everything is written below it, but for the packages that a restore unpacks into
+    the user's NuGet folder.
 
 .PARAMETER OfflineFeed
-    The folder feed staged on the VM by Testbed/host/Publish-LiveTierPayload.ps1.
+    The folder of packages that Testbed/host/Publish-LiveTierPayload.ps1 staged on the VM.
+
+.PARAMETER TestProject
+    The test project, relative to the unpacked commit.
+
+.PARAMETER DotnetRoot
+    Where dotnet.exe is.
 
 .PARAMETER ExpectedUser
-    Accounts this script may run as. The default is the guard; do not widen it.
+    The users this runs for. The default is the guard: do not widen it.
 
 .PARAMETER ExpectedComputerName
-    The one computer this script may run on. The default is the guard; do not widen it.
+    The one computer name this runs on. The default is the guard: do not widen it.
 
 .PARAMETER SelfTest
-    Pure. Checks the filter composition, the request reader, the missing-package parser, the
-    self-test discovery, the zone pass's decisions and the verdict table against synthetic inputs,
-    and that the zone pass sets the zone back in a finally. Runs in any checkout - it is ahead of
-    the guard - and reads nothing but this file and the shared assertions in ScriptHelpers.ps1.
+    Check this script's own decisions on made-up input. It runs on any machine.
 
 .EXAMPLE
-    # On OAI-BUILD, as the host runner does it:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\OutlookAI-Q5\run\Invoke-BuildVmRun.ps1 -RequestPath C:\OutlookAI-Q5\run\request.json
 
-.EXAMPLE
-    powershell.exe -NoProfile -File Testbed\guest\Invoke-BuildVmRun.ps1 -SelfTest
+    On the build VM, as the host starts it.
 #>
 [CmdletBinding()]
 param(
@@ -138,33 +98,26 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# ---------------------------------------------------------------------------------------------
-# The fixed parts of a run, in one place.
-# ---------------------------------------------------------------------------------------------
+# ---- The fixed parts of a run ----
 
-# The filter half no request can remove. A live test needs a mailbox; this VM has none, and the
-# live tier's own opt-in is never set here either - three locks, of which this is the first.
+# No request can take this away. A live test needs a mailbox, and this VM has none.
 $LiveExclusion = 'Category!=Live'
 
-# The zone pass's marker (Q144, decided by the maintainer 2026-10-11): the tests that can read the
-# machine's time zone, which run a second time with the VM in the zone the request names.
-# McpServer/OutlookAI.McpServer.Tests/T1/MachineZoneReads.cs defines it, and T1/TimeZoneMarkerTests
-# reads this line to hold the two equal.
+# The mark of the tests that can read the machine's time zone, which run a second time in the zone that the request
+# names. T1/TimeZoneMarkerTests reads this line and holds it equal to the mark the tests carry.
 $ZonePassMarker = 'TimeZone=Machine'
 
-# Self-tests that cannot run on this VM, by repository-relative path, each with its reason. Every
-# other script that declares -SelfTest is run. An entry whose script no longer declares -SelfTest,
-# or no longer exists, is reported, so the list cannot outlive its reasons silently.
+# Self-tests that cannot run on this VM, each with its Path and Why. An entry whose script has no -SelfTest is
+# reported.
 $SelfTestExclusions = @(
 )
 
-# Self-tests that need the machine to themselves, by repository-relative path, each with its reason: they run once
-# the suite has ended. The others run beside it.
+# Self-tests that need the machine to themselves. They run once the suite has ended, and the others beside it.
 $SelfTestsAlone = @(
     [pscustomobject]@{ Path = 'Testbed/host/Set-TestbedPause.ps1'; Why = 'it measures how busy this machine is, and fills every processor to do so' }
 )
 
-# The verdicts and their exit codes - see the banner.
+# Each verdict with its exit code.
 $Verdicts = [ordered]@{
     'PASS'             = 0
     'FAIL'             = 1
@@ -175,24 +128,20 @@ $Verdicts = [ordered]@{
     'SUITE-BROKEN'     = 40
 }
 
-# ---------------------------------------------------------------------------------------------
-# PURE DECISIONS. No file, no process, no machine state - so -SelfTest can pin every one of them.
-# ---------------------------------------------------------------------------------------------
+# ---- Pure decisions: no file, no process, no state of the machine. -SelfTest drives them. ----
 
-# The filter dotnet test is given: Category!=Live, and the request's own filter in parentheses so
-# its | cannot escape the AND. An empty request filter is the whole non-live suite.
+# The request's own filter stands in parentheses, so that its | cannot escape the &.
 function Get-SuiteFilter {
     param([string] $RequestFilter)
     if ([string]::IsNullOrWhiteSpace($RequestFilter)) { return $LiveExclusion }
     return ($LiveExclusion + '&(' + $RequestFilter.Trim() + ')')
 }
 
-# THE SUITE'S TWO HALVES (2026-12-28), run side by side: the tests of one namespace, which drive a server of
-# their own and wait on it for most of their time, and all the others. They used one of this VM's four
-# processors between them while they ran one after another. The two filters are one condition and its opposite, so
-# every test of the suite is in exactly one half, one added tomorrow or in no namespace at all included. Each half
-# is a test run of its own, in its own process, with its own TRX file, and a half without one breaks the run. A
-# request's filter keeps the suite in one piece: its tests are few, and may lie in one half.
+# The suite's two halves, which run side by side: the tests of T3, which drive a server of their own and mostly wait
+# for it, and all the others. One after the other they would leave most of the VM's four processors idle. The two
+# filters are one condition and its opposite, so every test is in exactly one half, also one in no namespace. Each
+# half is a run of its own with its own TRX file. A request's filter keeps the suite in one piece: its tests are
+# few, and may lie in one half.
 $SuiteHalfCondition = 'FullyQualifiedName{0}~OutlookAI.McpServer.Tests.T3.'
 function Get-SuiteHalves {
     param([string] $RequestFilter)
@@ -204,8 +153,8 @@ function Get-SuiteHalves {
     )
 }
 
-# What one half came to. A half that ended without a TRX file is broken whatever its exit code says: dotnet test
-# exits 0 when no test matched, and neither half of the suite is ever empty.
+# Without a TRX file a half is broken, whatever its exit code says: dotnet test also exits 0 when no test matched,
+# and neither half is ever empty.
 function Get-SuiteHalfState {
     param([bool] $TimedOut, [bool] $TrxPresent, [object] $ExitCode)
     if ($TimedOut -or -not $TrxPresent) { return 'broken' }
@@ -213,7 +162,7 @@ function Get-SuiteHalfState {
     return 'failed'
 }
 
-# What the suite came to: the worst of its halves. No half at all is no suite that passed.
+# The worst of its halves. No half at all is not a suite that passed.
 function Get-SuiteState {
     param([string[]] $States)
     $all = @($States | Where-Object { $_ })
@@ -222,14 +171,14 @@ function Get-SuiteState {
     return 'passed'
 }
 
-# Why a script's self-test needs the machine to itself, or ''.
+# Why a self-test needs the machine to itself, or ''.
 function Get-AloneReason {
     param([string] $RelativePath)
     foreach ($e in $SelfTestsAlone) { if ($e.Path -eq $RelativePath) { return $e.Why } }
     return ''
 }
 
-# The arguments of one dotnet test run over the built revision - the suite's, and the zone pass's.
+# For the suite and for the zone pass.
 function Get-TestArguments {
     param([string] $Project, [string] $Configuration, [string] $Filter, [string] $TrxName, [string] $TrxDir, [int] $HangTimeoutMinutes)
     return @('test', $Project, '-c', $Configuration, '--no-build', '--no-restore',
@@ -240,16 +189,15 @@ function Get-TestArguments {
         '--blame-hang-dump-type', 'none')
 }
 
-# The line dotnet test ends a run with - "Passed!  - Failed: 0, Passed: 3346, ..." - or ''.
-# A step's log, also while a process still holds it open to write: what a step started can outlive it by a
-# moment and keep the output it was handed. ReadAllText refuses such a file; on 2026-12-29 that cost a run whose
-# 237 tests had all passed its verdict (INFRA, no run.json).
+# Reads a log that a process may still hold open to write, which ReadAllText refuses: what a step started can
+# outlive it for a moment and keep the output file open.
 function Read-LogFile([string] $Path) {
     $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
     try { return (New-Object System.IO.StreamReader($stream)).ReadToEnd() }
     finally { $stream.Dispose() }
 }
 
+# The line dotnet test ends a run with, "Passed!  - Failed: 0, Passed: 3346, ...", or ''.
 function Get-TestSummaryLine {
     param([string] $Text)
     $summaryLine = ''
@@ -257,18 +205,16 @@ function Get-TestSummaryLine {
     return $summaryLine
 }
 
-# The zone pass's filter: the suite's own, narrowed to the marked tests. A request filter narrows it
-# as it narrows the suite, so a run of one class runs that class's marked tests again, or none.
+# The suite's filter, narrowed to the marked tests.
 function Get-ZonePassFilter {
     param([string] $RequestFilter)
     return ((Get-SuiteFilter $RequestFilter) + '&' + $ZonePassMarker)
 }
 
-# What the zone pass came to, from what each of its steps reported. Pure. 'broken' when the VM did not
-# reach the zone or could not be put back - whatever the tests did, the rest of the run would not be
-# in the zone it claims - or when the test run timed out or left no TRX file. A clean exit that left
-# no TRX file because no test matched is 'none-selected', not broken: a revision from before Q144
-# marks no test, and a narrow request filter may select none of the marked ones.
+# What the zone pass came to. 'broken' when the VM did not reach the zone or could not be put back, whatever the tests
+# did, because run.json would then name a zone the run was not in; also when the test run ran out of time or left no
+# TRX file. No TRX file after a clean exit that matched no test is 'none-selected': a request's filter may select none
+# of the marked tests.
 function Get-ZonePassState {
     param(
         [string] $SwitchError,      # '' or why the VM did not reach the zone
@@ -289,8 +235,8 @@ function Get-ZonePassState {
     return [pscustomobject]@{ State = 'failed'; Why = "dotnet test exited $ExitCode" }
 }
 
-# A filter this script will not hand to dotnet test, or $null. Not a safety guard - the AND above is
-# that - but a filter that cannot be passed through intact would test something nobody asked for.
+# Why this script will not hand a filter to dotnet test, or $null. One that does not get through intact would test
+# something nobody asked for.
 function Get-FilterRefusal {
     param([string] $RequestFilter)
     if ([string]::IsNullOrWhiteSpace($RequestFilter)) { return $null }
@@ -304,9 +250,8 @@ function Get-FilterRefusal {
     return $null
 }
 
-# The request, with every value it may carry and its default. Unknown keys are reported, not
-# ignored silently: a misspelt key would otherwise run the whole suite while the caller believes
-# it asked for less.
+# The request with every key it may carry, and the defaults. Unknown keys come back as a list: with a misspelt one the
+# whole suite would run while the caller believes that they asked for less.
 function Read-RunRequest {
     param([string] $Json)
     $defaults = [ordered]@{
@@ -345,15 +290,14 @@ function Read-RunRequest {
     $request['packagesFresh'] = [bool]$request['packagesFresh']
     $request['selfTestInclude'] = @($request['selfTestInclude'] | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { ([string]$_).Replace('\', '/') })
     $request['filter'] = [string]$request['filter']
-    # A Windows time-zone id - 'W. Europe Standard Time', 'UTC', 'Pacific Standard Time (Mexico)' -
-    # or '' for no zone pass. Anything else is refused rather than handed to Set-TimeZone.
+    # A Windows time-zone id, or '' for no zone pass. Anything else is refused and never reaches Set-TimeZone.
     $request['zonePassTimeZone'] = ([string]$request['zonePassTimeZone']).Trim()
     if ($request['zonePassTimeZone'] -and $request['zonePassTimeZone'] -notmatch '^[A-Za-z0-9 .()+-]{1,64}$') { throw "zonePassTimeZone '$($request['zonePassTimeZone'])' is not a Windows time-zone id." }
     return [pscustomobject]@{ Request = $request; Unknown = $unknown }
 }
 
-# Package ids a restore log says the feed lacks: NU1101 (no such id), NU1102 (no such version),
-# NU1103 (only a prerelease). Each names the package the same way.
+# The packages a restore log says the feed lacks: NU1101 (no such package), NU1102 (no such version) and NU1103 (only
+# a prerelease).
 function Get-MissingPackages {
     param([string] $RestoreLog)
     $ids = @()
@@ -363,10 +307,10 @@ function Get-MissingPackages {
     return @($ids | Sort-Object -Unique)
 }
 
-# Packages a restore took in another version than a project asks for, because the feed has only that: NU1603,
-# which is a warning, so the restore succeeds and the suite would run on something the revision does not name.
+# The packages a restore took in another version than a project asks for, because the feed has only that one. NU1603
+# is a warning, so the restore succeeds and the tests would run on something the commit does not name.
 # "NU1603: A depends on B (>= 1.2.0) but B 1.2.0 was not found. An approximate best match of B 1.3.0 was resolved."
-# (Newer SDKs end it "B 1.3.0 was resolved instead.") The ids, so the host can stage the revision's own.
+# Newer SDKs end it with "B 1.3.0 was resolved instead."
 function Get-ApproximatedPackages {
     param([string] $RestoreLog)
     $ids = @()
@@ -374,9 +318,7 @@ function Get-ApproximatedPackages {
     return @($ids | Sort-Object -Unique)
 }
 
-# Whether a script's own param() block declares a [switch] $SelfTest. Read from the syntax tree, so
-# a comment or a string mentioning -SelfTest does not count, and a script that does not parse is
-# reported rather than run.
+# Read from the syntax tree, so that a comment or a text that names -SelfTest does not count.
 function Test-DeclaresSelfTest {
     param([string] $ScriptText)
     $errors = $null
@@ -392,10 +334,7 @@ function Test-DeclaresSelfTest {
     return 'no'
 }
 
-# Whether a repository-relative path is selected by the request's include list. Wildcards compare
-# ordinally on forward-slash paths; an empty list selects everything. -like is right HERE because
-# these are path patterns the caller typed as patterns - none of them holds a bracket - and the
-# README's warning about -like is about literal bracketed text.
+# -like, because these are patterns that the caller wrote as patterns. An empty list selects everything.
 function Test-SelfTestSelected {
     param([string] $RelativePath, [string[]] $Include)
     $includeList = @($Include | Where-Object { $_ })
@@ -406,8 +345,7 @@ function Test-SelfTestSelected {
     return $false
 }
 
-# The run's verdict from what each phase reported. Pure: the phases decide, in the order they ran.
-# The zone pass counts as the suite does: broken is SUITE-BROKEN, a failing test is FAIL.
+# The verdict of the run, from what each part reported.
 function Get-RunVerdict {
     param(
         [string] $Restore,      # 'ok' | 'missing' | 'failed' | 'skipped'
@@ -427,8 +365,8 @@ function Get-RunVerdict {
 # travels-alone: Testbed/host/Invoke-TestsOnBuildVm.ps1 copies this one script into the build VM, beside the run's request.
 
 function Invoke-SelfTest {
-    # The shared assertions (Q232 (1)) are in ScriptHelpers.ps1, dot-sourced here and only here: this script reaches
-    # a test machine without that file, and never with -SelfTest.
+    # Loaded here and nowhere else: this script goes to the VM without ScriptHelpers.ps1, and never runs with
+    # -SelfTest there.
     . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
     Start-SelfTest
 
@@ -638,9 +576,7 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# ---------------------------------------------------------------------------------------------
-# THE GUARD. First, before any directory, file or process. See the banner.
-# ---------------------------------------------------------------------------------------------
+# ---- The guard, before anything else ----
 function Assert-TestbedGuestLocal {
     $who = $env:USERNAME
     $userOk = $false
@@ -666,9 +602,7 @@ it. Do not 'fix' this by widening either default; the defaults are the guard.
 
 Assert-TestbedGuestLocal
 
-# ---------------------------------------------------------------------------------------------
-# Everything below runs on OAI-BUILD.
-# ---------------------------------------------------------------------------------------------
+# ---- From here on only on the build VM ----
 if (-not $PSBoundParameters.ContainsKey('RequestPath')) { $RequestPath = Join-Path $RunRoot 'request.json' }
 $ResultsDir = Join-Path $RunRoot 'results'
 $SourceZip = Join-Path $RunRoot 'Source.zip'
@@ -678,8 +612,8 @@ $OfflineConfig = Join-Path $RunRoot 'NuGet.offline.config'
 $RunLog = Join-Path $ResultsDir 'run.log'
 $RunJson = Join-Path $ResultsDir 'run.json'
 $ResultsZip = Join-Path $RunRoot 'results.zip'
-# The private list of personal data (Q196 (c)): where the host stages it, beside the run - the name
-# Invoke-TestsOnBuildVm.ps1 copies it to - and where the guard reads it, in the .work of the self-tests' tree.
+# The private list of personal data: where the host puts it, under the name Invoke-TestsOnBuildVm.ps1 gives it, and
+# where the guard reads it, in the .work folder of the self-tests' copy.
 $StagedPrivateList = Join-Path $RunRoot 'personal-data\identifiers.json'
 $PlacedPrivateList = Join-Path $SelfTestRoot '.work\personal-data\identifiers.json'
 $DoneFile = Join-Path $RunRoot 'done.txt'
@@ -691,15 +625,12 @@ if (Test-Path -LiteralPath $ResultsDir) { Remove-Item -LiteralPath $ResultsDir -
 New-Item -ItemType Directory -Force -Path $ResultsDir | Out-Null
 
 function Write-RunLog([string] $m) {
-    # In UTC, the VM's own zone, so the zone pass's change of zone does not move this log's clock.
+    # In UTC, so that the zone pass does not move the clock of this log.
     $line = "[{0:HH:mm:ss}] {1}" -f [DateTime]::UtcNow, $m
     Write-Host $line
-    # APPENDED THROUGH A STREAM THAT LETS OTHERS READ AND WRITE, NEVER Add-Content: the host
-    # follows this log while it is written, and Windows PowerShell 5.1's Add-Content opens a file
-    # so that nobody else may read it while it appends - and fails itself while anyone is reading.
-    # Measured 2026-10-03, both ways: this script lost a line to the host's read, and the host's
-    # read failed on this script's append, which ended a finished run as INFRA. UTF-8 without a
-    # byte order mark; retried, in case something else - a scanner - holds the file for a moment.
+    # Through a stream that lets others read and write, and never with Add-Content: in Windows PowerShell 5.1 that
+    # shuts out every reader while it writes, and fails itself while somebody reads. The host follows this log while
+    # it grows. UTF-8 without a byte order mark. Tried again when a scanner holds the file for a moment.
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($line + "`r`n")
     for ($attempt = 1; $attempt -le 10; $attempt++) {
         try {
@@ -712,13 +643,11 @@ function Write-RunLog([string] $m) {
     }
 }
 
-# Every process this script starts: a file for stdout, a file for stderr, a time limit, and the
-# whole tree stopped at the limit. Start-Process -PassThru drops the native handle once the process
-# exits unless .Handle is read first, after which ExitCode reads $null - measured on OAI-INDEXED
-# 2026-09-17 by guest/Install-DotnetSdk.ps1, which this restates.
-# EACH HAS A CONSOLE OF ITS OWN, hidden, because three of them run at once. A console's code page belongs to all
-# that share it, and "dotnet test" sets it to UTF-8 while it runs: beside the suite, the self-test of
-# Set-SignatureSettings.ps1 then sent its stand-in server a byte-order mark and got no answer (2026-12-28).
+# How this script starts a program: output and errors to a file each, a time limit, and everything it started stopped
+# at the limit. .Handle is read first, because Start-Process -PassThru otherwise loses the exit code.
+# Each gets a hidden console of its own, because three run at once. A console's code page belongs to all that share
+# it, and "dotnet test" sets it to UTF-8 while it runs; a self-test that talks to a program of its own through that
+# console would then send it a byte order mark.
 function Stop-ProcessTree([int] $RootId) {
     $all = @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue)
     $ids = New-Object 'System.Collections.Generic.List[int]'
@@ -746,9 +675,7 @@ function Start-LoggedStep {
     $parent = Split-Path -Parent $out
     if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
 
-    # Start-Process joins the list with spaces and quotes nothing, so an argument holding a space
-    # or one of the filter's operators is quoted here - the filter's & and | are only special to
-    # cmd.exe, which is not in this path, but its spaces are.
+    # Start-Process joins the list with spaces and quotes nothing.
     $quoted = @()
     foreach ($a in $Arguments) {
         if ($a -match '[\s&|()]') { $quoted += ('"' + $a + '"') } else { $quoted += $a }
@@ -765,13 +692,13 @@ function Start-LoggedStep {
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $process = Start-Process @startArgs
     $null = $process.Handle
-    # What it starts inherits this: a child of a below-normal process is one, unless it is told otherwise.
+    # What it starts inherits this priority.
     if ($BelowNormal) { try { $process.PriorityClass = 'BelowNormal' } catch { } }
     return [pscustomobject]@{ Process = $process; Clock = $clock; TimeoutSeconds = $TimeoutSeconds; Out = $out; Err = $err }
 }
 
-# Waits for a started step to end, to the time limit it was started with - counted from its start, so what this
-# script did meanwhile is no extra time - and stops its whole tree at the limit. Its seconds are the process's own.
+# The time limit counts from the step's start, so what this script did meanwhile gives it no extra time. The seconds
+# are the process's own.
 function Wait-LoggedStep([object] $Step) {
     $process = $Step.Process
     $left = [Math]::Max([long]0, [long]$Step.TimeoutSeconds * 1000 - $Step.Clock.ElapsedMilliseconds)
@@ -795,7 +722,7 @@ function Wait-LoggedStep([object] $Step) {
     }
 }
 
-# A step this script waits for at once.
+# Starts a step and waits for it.
 function Invoke-LoggedStep {
     param(
         [Parameter(Mandatory = $true)] [string]   $FilePath,
@@ -824,7 +751,7 @@ function Show-Tail([string] $Text, [int] $Lines = 30) {
     for ($i = $start; $i -lt $all.Count; $i++) { Write-RunLog ("    | " + $all[$i]) }
 }
 
-# What the run reports, built up phase by phase and written once at the end.
+# What goes into run.json, filled in part by part and written once, at the end.
 $record = [ordered]@{
     schema        = 1
     script        = 'Testbed/guest/Invoke-BuildVmRun.ps1'
@@ -873,22 +800,18 @@ function Complete-Run([string] $Verdict) {
         [System.IO.Compression.ZipFile]::CreateFromDirectory($ResultsDir, $ResultsZip)
     }
     catch {
-        # A zip that failed part-way - a results file something else holds - is closed on the way
-        # out with the files it got before it, and the host would take that for all of them: a
-        # run.json without its TRX file, say. Removed, it sends the host to read the results one
-        # by one, each with sharing (the host's fetch), and run.json and the TRX file still decide.
+        # A zip that failed halfway holds the files it got so far, and the host would take those for all of them.
+        # Without a zip the host reads the results one by one.
         Write-RunLog "could not zip the results: $($_.Exception.Message) - the host reads them one by one"
         try { if (Test-Path -LiteralPath $ResultsZip) { Remove-Item -LiteralPath $ResultsZip -Force } }
         catch { Write-RunLog "and could not remove the partial zip: $($_.Exception.Message)" }
     }
-    # Written LAST: its existence is what the host waits for.
+    # Last, because the host waits for this file.
     Set-Content -LiteralPath $DoneFile -Value ([string]$Verdicts[$Verdict]) -Encoding ASCII
     exit $Verdicts[$Verdict]
 }
 
-# ---------------------------------------------------------------------------------------------
-# The request.
-# ---------------------------------------------------------------------------------------------
+# ---- The request ----
 Write-RunLog "Invoke-BuildVmRun on $env:COMPUTERNAME as $env:USERNAME, PowerShell $($PSVersionTable.PSVersion)"
 $requestText = ''
 if (Test-Path -LiteralPath $RequestPath) { $requestText = [System.IO.File]::ReadAllText($RequestPath) }
@@ -904,10 +827,7 @@ $record['revision'] = $request['revision']
 $request.Remove('revision')
 $record['request'] = $request
 
-# ---------------------------------------------------------------------------------------------
-# The machine, for the record - and so a result that differs from the workstation's can be
-# explained by something written down rather than remembered.
-# ---------------------------------------------------------------------------------------------
+# ---- The machine, so that a result can be explained by what stands in run.json ----
 $os = Get-CimInstance -ClassName Win32_OperatingSystem
 $cs = Get-CimInstance -ClassName Win32_ComputerSystem
 $dotnetExe = Join-Path $DotnetRoot 'dotnet.exe'
@@ -926,8 +846,7 @@ $record['machine'] = [ordered]@{
 }
 Write-RunLog ("machine: {0}; {1} / {2}; {3}; {4} CPU, {5} GB; session {6}; Outlook.Application registered: {7}" -f $record['machine'].os, $record['machine'].culture, $record['machine'].uiCulture, $record['machine'].timeZone, $record['machine'].logicalProcessors, $record['machine'].memoryGB, $record['machine'].sessionId, $record['machine'].outlookInstalled)
 
-# Memory, sampled every 5 s for the whole run into results\memory.csv: free physical and committed
-# megabytes. It is what the VM's RAM was sized from, and what says when it stops being enough.
+# Free and committed memory, every 5 s, into results\memory.csv: it says when the VM's memory is no longer enough.
 $MemoryLog = Join-Path $ResultsDir 'memory.csv'
 Set-Content -LiteralPath $MemoryLog -Value 'time,freeMB,committedMB' -Encoding ASCII
 $memoryJob = Start-Job -ArgumentList $MemoryLog -ScriptBlock {
@@ -942,12 +861,10 @@ $memoryJob = Start-Job -ArgumentList $MemoryLog -ScriptBlock {
 $env:MSBUILDDISABLENODEREUSE = '1'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
-# The live tier's per-run opt-in is a computer name set for one run; it must never be set here.
+# What allows a live test to run is never set here.
 if ($env:OUTLOOKAI_LIVE_OPT_IN) { Write-RunLog 'OUTLOOKAI_LIVE_OPT_IN was set in this environment; it is cleared for this run.'; $env:OUTLOOKAI_LIVE_OPT_IN = $null }
 
-# ---------------------------------------------------------------------------------------------
-# 1. Expand.
-# ---------------------------------------------------------------------------------------------
+# ---- 1. Unpack ----
 $t0 = Get-Date
 if (-not (Test-Path -LiteralPath $SourceZip)) { Write-RunLog "REFUSED: no source archive at $SourceZip."; Complete-Run 'REFUSED' }
 foreach ($tree in @($SourceRoot, $SelfTestRoot)) { if (Test-Path -LiteralPath $tree) { Remove-Item -LiteralPath $tree -Recurse -Force } }
@@ -964,16 +881,14 @@ $buildState = 'skipped'
 $suiteState = 'skipped'
 $halvesRunning = @()
 
-# ---------------------------------------------------------------------------------------------
-# 2-4. Restore, build, test.
-# ---------------------------------------------------------------------------------------------
+# ---- 2 to 4. Restore, build, test ----
 if (-not $request['skipSuite']) {
     $projectFull = Join-Path $SourceRoot $TestProject
     if (-not (Test-Path -LiteralPath $projectFull)) { Write-RunLog "REFUSED: the revision has no $TestProject."; Complete-Run 'REFUSED' }
     if (-not (Test-Path -LiteralPath $dotnetExe)) { Write-RunLog "SUITE-BROKEN: no dotnet at $dotnetExe - this VM's base checkpoint has no SDK."; $record['notes'] += "no dotnet at $dotnetExe"; Complete-Run 'SUITE-BROKEN' }
 
-    # The offline configuration, outside the source tree so the revision is built exactly as
-    # archived. <clear/> is the load-bearing line: see guest/Install-DotnetSdk.ps1.
+    # Outside the source, so that the commit is built exactly as it is. Without <clear/> an inherited nuget.org source
+    # would make every restore wait for a network that is not there.
     $feedForConfig = [System.Security.SecurityElement]::Escape($OfflineFeed)
     Set-Content -LiteralPath $OfflineConfig -Encoding UTF8 -Value @"
 <?xml version="1.0" encoding="utf-8"?>
@@ -992,8 +907,8 @@ if (-not $request['skipSuite']) {
     $restore = Invoke-LoggedStep -FilePath $dotnetExe -Arguments @('restore', $projectFull, '--configfile', $OfflineConfig) -LogName 'restore' -TimeoutSeconds ($request['restoreTimeoutMinutes'] * 60) -WorkingDirectory $SourceRoot
     $restoreText = Get-LogText $restore
     $record['phases']['restore'] = [ordered]@{ seconds = $restore.Seconds; exitCode = $restore.ExitCode; timedOut = $restore.TimedOut }
-    # Another version than the revision asks for is not its package: missing, until the host has staged the
-    # revision's own - and after that the feed is what nuget.org gives, so it is noted and the run goes on.
+    # Another version than the commit asks for counts as missing, until the host has staged this commit's own packages.
+    # After that it is what nuget.org gives as well, so it is noted and the run goes on.
     $approximated = @(Get-ApproximatedPackages $restoreText)
     if ($approximated.Count -gt 0 -and $request['packagesFresh']) {
         $record['notes'] += "the restore took another version than the project asks for (NU1603) of $($approximated -join ', '), from packages staged for this revision"
@@ -1025,8 +940,8 @@ if (-not $request['skipSuite']) {
 
     if ($restoreState -eq 'ok') {
         Write-RunLog "build: $($request['configuration']), no restore"
-        # With the compiler server, unlike every build elsewhere (McpServer/Directory.Build.props, which says why): on
-        # this machine nobody else's program waits for a processor. It ends here, so that the tests have its memory.
+        # With the compiler server, which McpServer/Directory.Build.props switches off elsewhere: here nobody else
+        # needs the processors. It is ended after the build, so that the tests have its memory.
         $build = Invoke-LoggedStep -FilePath $dotnetExe -Arguments @('build', $projectFull, '-c', $request['configuration'], '--no-restore', '-nodeReuse:false', '-p:UseSharedCompilation=true') -LogName 'build' -TimeoutSeconds ($request['buildTimeoutMinutes'] * 60) -WorkingDirectory $SourceRoot
         Get-Process -Name 'VBCSCompiler' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         $record['phases']['build'] = [ordered]@{ seconds = $build.Seconds; exitCode = $build.ExitCode; timedOut = $build.TimedOut }
@@ -1041,7 +956,7 @@ if (-not $request['skipSuite']) {
         }
     }
 
-    # 4. The suite, started here and awaited below, once the self-tests have run beside it.
+    # Started here and waited for below, once the self-tests have run beside it.
     if ($buildState -eq 'ok') {
         $trxRoot = Join-Path $ResultsDir 'trx'
         foreach ($half in @(Get-SuiteHalves $request['filter'])) {
@@ -1058,12 +973,9 @@ else {
     Write-RunLog 'suite: skipped by the request'
 }
 
-# ---------------------------------------------------------------------------------------------
-# 5. Self-tests, beside the suite (2026-12-28) and whatever the build did: they do not depend on it. In a tree
-#    of their own, expanded from the same archive, so that neither they nor a test that reads the repository
-#    ever sees a file the other made - and below normal priority, so that the tests, some of which hold an answer
-#    to a number of seconds, come first. Those that need the machine to themselves run once the suite has ended.
-# ---------------------------------------------------------------------------------------------
+# ---- 5. The self-tests, also when the build failed ----
+#
+# Below normal priority, because some of the tests beside them hold an answer to a number of seconds.
 $script:selfTestsFailed = 0
 $selfTestSeconds = 0.0
 $selfTestsWaiting = @()
@@ -1103,8 +1015,7 @@ function Invoke-SelfTestScripts([object[]] $Scripts, [bool] $BesideTheSuite) {
 if (-not $request['skipSelfTests'] -and $restoreState -ne 'missing') {
     $t0 = Get-Date
     [System.IO.Compression.ZipFile]::ExtractToDirectory($SourceZip, $SelfTestRoot)
-    # The private list of personal data (Q196 (c)), if the host staged one: into this tree's .work, where the
-    # guard looks - never into the results, which are zipped and fetched.
+    # Into this copy's .work folder, where the guard looks, and not among the results, which the host fetches.
     if (Test-Path -LiteralPath $StagedPrivateList -PathType Leaf) {
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $PlacedPrivateList) | Out-Null
         Move-Item -LiteralPath $StagedPrivateList -Destination $PlacedPrivateList -Force
@@ -1112,11 +1023,8 @@ if (-not $request['skipSelfTests'] -and $restoreState -ne 'missing') {
         Write-RunLog 'personal data: the staged private list is in place for the self-tests; it is not in the results'
     }
     else { Write-RunLog 'personal data: no private list was staged - check-personal-data will not check the known identifiers' }
-    # An EMPTY .git directory at its root. The archive carries no .git and the VM has no git (D5 of
-    # Docs/overnight-review-2026-10-03.md); Testbed/host/New-LiveTestSettings.ps1 -SelfTest asks only
-    # whether a .git exists above a path, to tell a working tree from the rest of the disk, and two of
-    # its checks fail without one. Never in the tree that is built: the SDK's source-control discovery
-    # could read it there as a repository that is not one.
+    # An empty .git folder. The archive has none and the VM has no git, and Testbed/host/New-LiveTestSettings.ps1
+    # -SelfTest tells a working tree by it. Never in the tree that is built: the SDK would read it as a repository.
     New-Item -ItemType Directory -Force -Path (Join-Path $SelfTestRoot '.git') | Out-Null
     $record['notes'] += 'an empty .git directory was made at the root of the self-tests'' own tree (New-LiveTestSettings.ps1 -SelfTest tells a working tree by it)'
     $candidates = @()
@@ -1136,7 +1044,7 @@ if (-not $request['skipSelfTests'] -and $restoreState -ne 'missing') {
         }
     }
     $selected = @($candidates | Where-Object { Test-SelfTestSelected $_.Relative $request['selfTestInclude'] })
-    # Beside the suite first, then those that need the machine to themselves; the numbers follow that order.
+    # Those that need the machine to themselves come last, also in the numbering.
     $selfTestsBeside = @($selected | Where-Object { -not (Get-AloneReason $_.Relative) })
     $selfTestsWaiting = @($selected | Where-Object { Get-AloneReason $_.Relative })
     $n = 0
@@ -1150,9 +1058,7 @@ elseif ($request['skipSelfTests']) {
     Write-RunLog 'self-tests: skipped by the request'
 }
 
-# ---------------------------------------------------------------------------------------------
-# 4, its end: the suite's halves, each awaited to its own time limit. Nothing below starts before both have ended.
-# ---------------------------------------------------------------------------------------------
+# ---- 4, its end. Nothing below starts before both halves have ended. ----
 if ($halvesRunning.Count -gt 0) {
     $halfStates = @()
     $halfRecords = @()
@@ -1175,8 +1081,7 @@ if ($halvesRunning.Count -gt 0) {
     $record['phases']['test'] = [ordered]@{ seconds = ($halfRecords | ForEach-Object { $_.seconds } | Measure-Object -Maximum).Maximum; halves = $halfRecords.Count; state = $suiteState }
 }
 
-# Those that need the machine to themselves, and then the self-tests' tree has done its work: the private list
-# leaves it, though the revert would take it anyway.
+# The self-tests that need the machine to themselves. After them the private list leaves the self-tests' copy.
 if ($selfTestsWaiting.Count -gt 0) {
     $t0 = Get-Date
     Invoke-SelfTestScripts $selfTestsWaiting $false
@@ -1187,17 +1092,9 @@ if (Test-Path -LiteralPath (Split-Path -Parent $PlacedPrivateList)) {
     Remove-Item -LiteralPath (Split-Path -Parent $PlacedPrivateList) -Recurse -Force
 }
 
-# ---------------------------------------------------------------------------------------------
-# 4b. The zone pass (Q144, decided by the maintainer 2026-10-11). The suite ran in the VM's own zone,
-#     UTC (Q126 (a)), where the machine's zone and UTC are one zone, so a test that compares a local
-#     value with a UTC one proves only the identity. The tests marked as able to read the machine's
-#     zone run again with the VM in the zone the request names, and the VM goes back to its own zone
-#     in a finally, before anything else runs. Only after a suite that ran to its end, and after the
-#     self-tests: the zone is the whole machine's, so nothing may run beside this.
-# ---------------------------------------------------------------------------------------------
+# ---- 6. The zone pass. Last, because the zone is the whole machine's and nothing may run beside it. ----
 
-# The zone a process started NOW sees - what the next test host will see, which this process's own,
-# cached zone need not be - read through .NET's TimeZoneInfo.Local, as the test host reads it.
+# The zone that a process started now sees, as the next test host will. This process keeps the zone it started with.
 function Get-ZoneOfANewProcess([string] $LogName) {
     $probe = Invoke-LoggedStep -FilePath (Join-Path $PSHOME 'powershell.exe') -Arguments @('-NoProfile', '-NonInteractive', '-Command', '[System.TimeZoneInfo]::Local.Id') -LogName $LogName -TimeoutSeconds 60
     if ($probe.TimedOut -or $probe.ExitCode -ne 0) { throw "a new process could not say its zone (exit $($probe.ExitCode), timed out: $($probe.TimedOut))" }
@@ -1237,8 +1134,7 @@ if ($request['zonePassTimeZone'] -and ($suiteState -eq 'passed' -or $suiteState 
         }
     }
     finally {
-        # Back to the VM's own zone whatever happened above: the run's record says it ran in that zone,
-        # and what is added after this one day runs in it.
+        # Whatever happened above, because run.json says that the run was in this zone.
         try {
             Set-TimeZone -Id $homeZone
             $restoredTo = Get-ZoneOfANewProcess 'zone-pass-restore-check'
@@ -1276,7 +1172,5 @@ elseif ($request['zonePassTimeZone']) {
     Write-RunLog "zone pass: not run - $($record['zonePass'].why)"
 }
 
-# ---------------------------------------------------------------------------------------------
-# 6. The verdict.
-# ---------------------------------------------------------------------------------------------
+# ---- 7. The verdict ----
 Complete-Run (Get-RunVerdict -Restore $restoreState -Build $buildState -Suite $suiteState -SelfTestsFailed $script:selfTestsFailed -ZonePass $zonePassState)

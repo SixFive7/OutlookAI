@@ -2,283 +2,138 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    2026-11-18: THE DEFAULT IS THE .NET 11 SDK (Q172), AND A GUEST MAY HOLD SEVERAL SDKs.
-    ============================================================================================
-
-    The maintainer moved OutlookAI to .NET 11 on 2026-11-18 (Q172), so the default installer is
-    dotnet-sdk-11.0.100-win-x64.exe and the default prefix '11.'. That is the only SDK a machine
-    needs. The base checkpoints of today hold SDK 11.0.100 BESIDE a .NET 10 SDK, from the weeks in
-    which branches still on .NET 10 had to build on them as well (Testbed/MEDIA.md, "The .NET
-    SDK"); a machine built again leaves the .NET 10 SDK out. For a second SDK beside the first, run
-    this once per SDK, with that SDK's installer, hash and an exact prefix:
-    -ExpectedSdkVersionPrefix '10.0.404' installed 10.0.404 on a guest whose 10.0.401 would have
-    satisfied '10.'.
-
-    Rung 2 now builds its probe for the major the prefix names - net11.0-windows for '11.',
-    net10.0-windows for '10.0.404' - and pins that SDK with a global.json in the probe folder,
-    so on a guest with several SDKs it proves the one asked for, not merely the newest. Rungs 3
-    and 4 build the suite with whatever SDK the guest picks for it, as a run does.
-
-    ============================================================================================
-    RUN 2026-09-17 ON `OutlookAI-Indexed`. VERDICT: TEST-READY. AND IT FAILED THE FIRST TIME.
-    ============================================================================================
-
-    This banner replaces the "never been executed" one. What it did, on OAI-INDEXED over
-    PowerShell Direct, elevated, 64-bit:
-
-      * hashed the staged installer and matched it;
-      * installed .NET SDK 10.0.401 with /install /quiet /norestart /log - and `/log` IS accepted
-        by the bundle, which had been flagged as the likeliest thing to be wrong and was not;
-      * rung 1: `10.0.401`, x64 RID;
-      * rung 2: a throwaway net10.0-windows project restored, built and RAN offline against the
-        staged folder feed - `OUTLOOKAI-SDK-PROBE-OK 10.0.12 x64`;
-      * rung 3: the real suite enumerated, **2,698 tests discovered**;
-      * rung 4: 17 tests executed, 0 failed.
-
-    THE FIRST RUN REPORTED `BROKEN` ON A MACHINE WHERE EVERYTHING HAD WORKED, and the bug is
-    worth reading before touching this file. `Start-Process -PassThru` returns a Process object
-    whose native handle is NOT retained, so once the process exits `.ExitCode` reads `$null`.
-    Every rung compared that `$null` against 0, failed, and printed its own tell: "the installer
-    exited ." and "dotnet --list-sdks exited " - an EMPTY code, not a bad one. The SDK was
-    installed correctly the whole time and `dotnet --list-sdks` was printing `10.0.401` two lines
-    below the failure it caused.
-
-    The fix is to read `.Handle` before waiting, which forces the handle to be cached; there is
-    now also an explicit `$null` branch, because an empty exit code and a failing command must
-    never again be reported as the same thing. A second PowerShell trap was hit while fixing it
-    and is recorded where it happened: `throw ("a" + <newline> + "b")` does not parse.
-
-    WHAT IS STILL NOT PROVEN BY THIS SCRIPT, and it is deliberate: that the LIVE TIER passes.
-    TEST-READY means `dotnet test` builds, discovers and executes here. The tier needs the
-    per-guest `live-test-settings.json` - which names the guest's stores, and which
-    host/New-LiveTestSettings.ps1 renders only once those names have been read off the guest -
-    and it must run through guest/Register-InteractiveTask.ps1, because Outlook cannot finish
-    starting in session 0 and a tier run over PowerShell Direct hangs rather than failing.
-
-    That class of script has just cost this project five failed builds, so the logic below is
-    deliberately dull. Every mechanism it uses is one this testbed has already proved somewhere
-    else - staged, hash-pinned media (guest/Install-MailSink.ps1), a quiet installer with no UI
-    (the Office Deployment Tool, Testbed/MEDIA.md), the two-axis guest guard
-    (guest/Set-OutlookIndexingDisabled.ps1), and a -Verify that asks the real thing rather than
-    reading back what it wrote. Nothing here is clever, and that is the point.
-
-    Replace this banner with what it actually did once it has run on a guest, and say which of
-    the four verdicts it printed.
-
 .SYNOPSIS
-    Installs the .NET SDK on a testbed guest from staged media, and then PROVES `dotnet test`
-    can run the suite rather than reporting that an installer exited zero.
+    Installs the .NET SDK on a test guest from a staged installer, and proves that `dotnet test` can run the
+    suite there.
 
 .DESCRIPTION
-    RUN ON THE GUEST. Windows PowerShell 5.1 - no ternary, no `??`, no `-p` on mkdir.
-    NEVER run this on the maintainer's workstation. It refuses there; see THE GUARD below.
+    For a test guest only, in an elevated session. It refuses another user than -ExpectedUser, and a computer
+    whose name does not start with -ExpectedComputerNamePrefix.
 
-    WHY THIS EXISTS. The live tier is an xUnit suite invoked by `dotnet test`, and
-    Testbed/README.md question 13 records that nothing has ever run it on a guest, "which the
-    guest cannot run, having no SDK". That single missing precondition is the blocker under
-    roughly twenty TODO items that need a live Outlook profile. The guests are built from the
-    answer file and get Windows and Office and nothing else -
-    Testbed/host/Publish-GuestPayload.ps1 publishes `--self-contained` precisely because the
-    first corpus build on a fresh guest died with "You must install .NET to run this
-    application".
+    The guest has no network and gets Windows and Office and nothing else. To run the suite it needs three
+    things:
 
-    WHY AN SDK ON THE GUEST, AND NOT A RUNNER BUILT ON THE HOST. The live tier's safety
-    machinery - the per-store count tripwire, the StoreWriteAllowlist, the signature-directory
-    snapshot, the zero-artifact sweep - lives in xUnit FIXTURES, not in the tools. Running the
-    tier by any route that is not `dotnet test` would run it with its guards absent, on a real
-    mailbox. That is worse than not running it at all, and it is why the answer is an SDK rather
-    than a cleverer launcher.
+      1. the SDK, which this script installs from -InstallerPath;
+      2. the source, at -SourceRoot: the suite is built on the guest;
+      3. the NuGet packages, as a folder at -OfflineFeed. -Execute writes the NuGet.config that makes that
+         folder the only source.
 
-    WHAT AN SDK ALONE DOES NOT BUY, WHICH IS THE PART THAT WILL BITE FIRST. `dotnet test` needs
-    three things on the guest and the SDK is only one of them:
+    Testbed/host/Publish-LiveTierPayload.ps1 makes 2 and 3. Testbed/MEDIA.md says where 1 comes from, with its
+    SHA-512, which -Execute checks before it runs the file. It needs about 2.5 GB free on C:.
 
-      1. THE SDK.               This script, from staged media.
-      2. THE SOURCE.            The suite is built from source; there is no prebuilt test
-                                assembly. Testbed/host/Publish-LiveTierPayload.ps1 stages it.
-      3. THE NuGet PACKAGES.    54 packages, ~76 MB, and THE GUEST HAS NO NETWORK. A restore
-                                that reaches nuget.org is a restore that fails. The same host
-                                script stages them as a folder feed, and -Execute writes the
-                                NuGet.config that makes it the ONLY source.
+    Why an SDK and not a runner built on the host: what protects the mailboxes in a live run (the count of
+    every store's mails, the list of stores a test may write to, the copy of the signatures, the sweep
+    afterwards) lives in the suite's xUnit fixtures. Only `dotnet test` runs them.
 
-    A machine with 1 but not 2 and 3 gets the SDK-ONLY verdict below, which is a real state and
-    is reported as one rather than as a success.
+    The .exe installer puts dotnet on the machine's PATH. A scheduled task gets its environment from there, and
+    the live tests run from one.
 
-    WHY THE INSTALLER AND NOT THE ZIP. Because it is the mechanism this machine already uses:
-    staged media plus a quiet, UI-less installer is exactly how Office gets onto a guest
-    (`setup.exe /configure Testbed.xml`, with `Display Level="None"`). The .exe also puts dotnet
-    on the MACHINE PATH, which matters more here than it looks - the live tier runs through
-    guest/Register-InteractiveTask.ps1, and a scheduled task gets a fresh environment block
-    built from the registry, so a machine-wide PATH is what makes `dotnet` resolvable in session
-    1 without a logon. An extracted zip would need DOTNET_ROOT and a PATH edit of our own, which
-    is more moving parts for no gain.
+    -Execute installs, sets two environment variables of the machine, writes the NuGet.config and then does
+    what -Verify does. When an SDK that matches -ExpectedSdkVersionPrefix is there already, it skips the
+    installer.
 
-    WHICH VERSION, AND WHY IT IS PINNED. .NET 11, x64, since 2026-11-18 (Q172; .NET 10 before
-    it), when OutlookAI moved to .NET 11. The projects in McpServer/ target `net11.0-windows` from
-    the commit that moved the code, and `net10.0-windows` before it, which SDK 11 builds with a
-    .NET 10 SDK's packs beside it (Testbed/MEDIA.md); OutlookAI.Core additionally
-    targets `net48`, which needs no separate install because it builds against the
-    `Microsoft.NETFramework.ReferenceAssemblies` package (in the staged feed). There is NO
-    global.json anywhere in the repository, so nothing pins a feature band, and a guest builds
-    with the newest SDK it has. The default below pins the version the HOST runs anyway, because
-    the host is what publishes the payload the guest measures with, and one toolchain across
-    both machines is one fewer difference to suspect when a guest behaves unlike the host - the
-    same reasoning Testbed/MEDIA.md applies to locale and to the Office build gap.
+    -Verify tries what the SDK is needed for, in up to four rungs:
 
-    x64 IS NOT OPTIONAL. Both the server and the test project set PlatformTarget x64, and the
-    index tier reads the Search.CollatorDSO OLE DB provider, which has no 32-bit story in this
-    arrangement.
+      1. The SDK answers: `dotnet --list-sdks` lists one that matches the prefix, and it is a 64-bit one. The
+         index tests read the Search.CollatorDSO provider, which needs a 64-bit process.
+      2. It builds offline: a throwaway console project without any package is restored, built and run by that
+         very SDK, which a global.json beside it names. So a broken SDK is told from a missing package folder.
+      3. The suite lists its tests: `dotnet test --list-tests` restores from -OfflineFeed, builds every project
+         and asks xUnit what there is.
+      4. A test runs: one small class that touches no Outlook, no store and no file.
 
-    WHAT -Verify ACTUALLY PROVES, AND WHY IT IS NOT `dotnet --info`. `dotnet --info` proves an
-    installer exited zero. The thing being enabled is `dotnet test`, so -Verify drives it, in
-    four rungs that get progressively closer to the real question. Where the suite is staged and
-    the SDK that builds it is the one asked for, rungs 3 and 4 run first and rung 2 only when one of
-    them fails, since they show all it does (2026-12-28):
+    When the suite is there and builds with the SDK asked for, 3 and 4 go first, and 2 runs only when one of
+    them fails.
 
-      1. THE SDK ANSWERS.      `--list-sdks` reports an SDK matching -ExpectedSdkVersionPrefix,
-                               and `--info` reports a win-x64 RID. Anything else is the wrong
-                               installer.
-      2. IT BUILDS OFFLINE.    A throwaway console project for the prefix's major -
-                               `net11.0-windows` for '11.' - is created, restored, built and
-                               RUN, by that SDK: a global.json in the probe folder pins it, so a
-                               guest holding several SDKs proves the one asked for. It has no
-                               PackageReference, so it needs no feed at all - which separates
-                               "the SDK is broken" from "the offline feed is missing", two
-                               failures that otherwise look identical on a machine with no
-                               network.
-      3. THE SUITE ENUMERATES. `dotnet test --list-tests` against the real test project. This
-                               restores from the staged feed, builds every referenced project,
-                               launches the test host and asks xUnit what it has. If that
-                               prints tests, the whole chain works.
-      4. A TEST ACTUALLY RUNS. One named T1 class is executed. Rung 3 proves discovery; only
-                               execution proves the test host can load and run the assembly.
+    The verdict is the last thing it prints, and the exit code:
 
-    MAILBOX SAFETY - READ THIS BEFORE CHANGING THE FILTER. Rung 4 runs tests on a machine that
-    may have a real Outlook profile on it, so the selection is guarded twice. The filter is
-    ALWAYS `Category!=Live` ANDed with a named class, the script REFUSES if -SmokeTestFilter is
-    empty or itself mentions Live, and the default class - T1/CorpusTagSeparationTests - is pure
-    in-memory string work with no COM, no store and no filesystem. Rung 3 is discovery only and
-    executes nothing; checked on 2026-09-17, the suite contains NO MemberData and NO ClassData
-    anywhere, only compile-time InlineData, so xUnit's discovery-time pre-enumeration of theory
-    data cannot reach a data provider that touches Outlook. Nothing in this script starts
-    Outlook, creates a COM object, touches MAPI, reads or writes a profile, or goes near a mail
-    item.
+      TEST-READY  0   `dotnet test` builds, lists and runs the suite here. Whether the live tests pass is
+                      another question: they need the guest's settings file and a run in session 1.
+      SDK-ONLY    2   the SDK works, and the suite or its packages are not there
+      SDK-ABSENT  3   no dotnet
+      BROKEN      1   a rung failed
+      INSTALLED   0   only with -SkipVerify: installed, nothing proven
 
-    AND IT ANSWERS README QUESTION 12 BY CONSTRUCTION, which is worth knowing before anyone
-    tries to solve that separately. The T3 harness finds the server through
-    `AssemblyMetadata("McpServerExePath")`, an absolute path baked in AT BUILD TIME pointing
-    into the repository's own bin tree; question 12 is open only because the guest could not
-    build, so nothing ever put a binary there. A guest that builds the suite bakes a path into
-    ITS OWN tree, where its own build has just put the exe. The staged
-    `C:\OutlookAI-Q5\server\` payload stays what it is - the measurement driver's server - and
-    the two stop needing to be the same path.
+    Rung 4 runs tests on a machine with an Outlook profile. So its filter always holds Category!=Live, and the
+    script refuses a -SmokeTestFilter that is empty or names Live. Nothing here starts Outlook or opens a store.
 
-    IDEMPOTENT. Run it twice and the second run reports the SDK as already present, skips the
-    installer and still runs the whole verification. There is no -Uninstall: removing an SDK is
-    a Windows uninstall, the guest is disposable, and a checkpoint is the supported way back.
+    For a second SDK beside the first, run this once per SDK with its own installer and hash, and with its exact
+    version as the prefix ('10.0.404'); a prefix of '10.' would be met by any .NET 10 SDK that is there.
 
-    STARTING STATE IT EXPECTS.
-      * A guest checkpoint where Windows and Office are installed and you are logged on as
-        -ExpectedUser.
-      * An ELEVATED session. A machine-wide install and a machine-wide environment variable are
-        both HKLM; the script asserts elevation rather than failing halfway with an
-        access-denied nobody can interpret.
-      * The SDK installer STAGED at -InstallerPath. It is not downloaded here, it is not in this
-        repository, and the guest has no network. See Testbed/MEDIA.md.
-      * Its published SHA-512 in -ExpectedSha512. There is no default and there must not be one
-        - see THE HASH IS MANDATORY below.
-      * For rungs 3 and 4: the source at -SourceRoot and the package feed at -OfflineFeed, both
-        from Testbed/host/Publish-LiveTierPayload.ps1. Without them the run stops at SDK-ONLY
-        and says so.
-      * ~2.5 GB free on C:. The SDK is ~900 MB installed, the extracted package cache ~300 MB,
-        and a Release build of the suite several hundred more.
-
-    THE HASH IS MANDATORY, AND THAT IS DELIBERATE. -Execute refuses without -ExpectedSha512.
-    guest/Install-MailSink.ps1 carries a default hash taken from a published manifest; this
-    script carries none, because the agent that wrote it could not stage or download the file
-    and a hash nobody has compared against anything is worse than an empty field - it reads as
-    verified. Microsoft publishes the SHA-512 for every installer on the .NET download page and
-    in its release metadata; Testbed/host/Publish-LiveTierPayload.ps1 prints the hash of the
-    file you staged so the two can be compared in one line. Record it in Testbed/MEDIA.md once,
-    and this parameter stops being work.
-
-    THE GUARD, AND IT HAS TWO AXES ON PURPOSE. Same rule and same fail-closed shape as
-    Assert-TestbedGuest in Testbed/guest/OutlookMapiInterop.ps1 - restated here rather than
-    dot-sourced, for the reason Install-MailSink.ps1 gives: that file compiles Extended MAPI
-    interop with Add-Type at dot-source time, and a script that has nothing to do with MAPI must
-    not be able to die with a MAPI compile error. The second axis is the computer name, because
-    what this script does to a machine is install software system-wide and edit a machine
-    environment variable, and a workstation is exactly where that must never happen by accident.
-    Both axes must pass, and the only way past either is to name the value you mean.
+    There is no -Uninstall: go back to the checkpoint.
 
 .PARAMETER InstallerPath
-    The staged SDK installer on the guest. Never downloaded here.
+    The staged installer on the guest. It is never downloaded here.
 
 .PARAMETER ExpectedSha512
-    Microsoft's published SHA-512 for that file. REQUIRED for -Execute; there is no default and
-    there must not be one. See THE HASH IS MANDATORY above.
+    Microsoft's published SHA-512 of that file (Testbed/MEDIA.md). -Execute refuses without it when it has to
+    install: a hash that travels with the file it checks proves nothing.
 
 .PARAMETER ExpectedSdkVersionPrefix
-    What `dotnet --list-sdks` must report for the verification to accept the install. A prefix,
-    so '11.' accepts any .NET 11 SDK and '10.0.404' pins one exactly. -Execute skips the
-    installer when an SDK already matches it, so installing a second SDK of a major the guest
-    already has takes the exact version. Its first number is also the major rung 2 builds for.
+    What `dotnet --list-sdks` must show: '11.' accepts any .NET 11 SDK, '10.0.404' only that one. Its first
+    number is also the .NET version that rung 2 builds for.
 
 .PARAMETER DotnetRoot
-    Where the installer puts dotnet. Only used as the fallback when `dotnet` is not yet on this
-    session's PATH - a machine PATH edit is not visible to a shell that was already running.
+    Where the installer puts dotnet. Used only while dotnet is not on this session's PATH yet: a shell that
+    was running already does not see the change.
 
 .PARAMETER SourceRoot
-    The staged repository source on the guest. Rungs 3 and 4 need it.
+    The repository's source on the guest, for rungs 3 and 4.
 
 .PARAMETER OfflineFeed
-    The staged folder feed of .nupkg files. Rungs 3 and 4 need it, because the guest has no
-    network and every package the suite uses has to come from somewhere.
+    The folder of .nupkg files, for rungs 3 and 4.
 
 .PARAMETER TestProject
     The test project, relative to -SourceRoot.
 
 .PARAMETER SmokeTestFilter
-    The class rung 4 executes. ALWAYS ANDed with Category!=Live; see MAILBOX SAFETY above.
+    The class that rung 4 runs. Category!=Live is always added to it.
 
 .PARAMETER Configuration
-    Release by default, matching the release build and what a measurement run should use.
+    Release, as a live run builds the suite, or Debug.
 
 .PARAMETER ProbeDir
-    Where rung 2's throwaway console project is written. Removed afterwards unless -KeepProbe.
+    Where rung 2 writes its throwaway project. Removed afterwards unless -KeepProbe.
 
 .PARAMETER ExpectedUser
-    Accounts this script is allowed to run as. The guests autologon as vmadmin. The default IS
-    the guard; do not widen it.
+    The users this runs for. The default is the guard: do not widen it.
 
 .PARAMETER ExpectedComputerNamePrefix
-    Computer-name prefix this script is allowed to run on. Testbed/host/New-AnswerFile.ps1
-    derives a guest's name by replacing 'OutlookAI-' with 'OAI-'.
+    What the computer's name must start with. Testbed/host/New-AnswerFile.ps1 makes a guest's name by putting
+    'OAI-' in place of 'OutlookAI-'.
+
+.PARAMETER InstallTimeoutMinutes
+    The limit on the installer.
+
+.PARAMETER BuildTimeoutMinutes
+    The limit on each of rungs 3 and 4.
 
 .PARAMETER Execute
-    Install. Without it, prints what it would do and changes nothing.
+    Install. Without -Execute and -Verify the script says what it would do and changes nothing.
 
 .PARAMETER Verify
-    Run the four rungs and report a verdict. Writes nothing but its own log, the throwaway probe
-    project (which it removes) and the test project's own build output - a build is not
-    optional, since a build happening at all is part of what is being proven.
+    Run the rungs above and give the verdict. It writes its log, the throwaway project and the suite's build.
 
 .PARAMETER SkipVerify
-    With -Execute only: install, write the machine environment and the NuGet.config, and stop -
-    VERDICT: INSTALLED, exit 0 - without the four rungs. For a FROZEN guest (Q130 (a)), where
-    every second between the restore and the next checkpoint moves the frozen instant: verify
-    with -Verify after that checkpoint is taken, as Docs/live-tier-on-the-vm.md section 4.12 does.
-    Nothing else should pass it; a run never does.
+    With -Execute: stop after the install, without the rungs. For a guest whose clock is frozen, where every
+    second between the restore and the next checkpoint moves the moment it is frozen at: take the checkpoint
+    first, then run -Verify.
 
 .PARAMETER KeepProbe
-    Leave rung 2's throwaway project behind for inspection.
+    Leave rung 2's project behind.
 
 .PARAMETER LogPath
-    Transcript file. Everything printed also lands here.
+    The transcript. What dotnet printed is written beside it.
 
 .EXAMPLE
     .\Install-DotnetSdk.ps1
+
+    Says what it would do.
+
+.EXAMPLE
     .\Install-DotnetSdk.ps1 -ExpectedSha512 <hash> -Execute
+
+.EXAMPLE
     .\Install-DotnetSdk.ps1 -Verify
 #>
 [CmdletBinding()]
@@ -306,52 +161,40 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# The major the prefix names: what rung 2 builds its probe for (net<major>.0-windows) and pins.
+# The .NET version the prefix names: what rung 2 builds its project for (net<major>.0-windows), and pins.
 $probeMajor = ''
 if ($ExpectedSdkVersionPrefix -match '^(\d+)\.') { $probeMajor = $Matches[1] }
 if (-not $probeMajor) {
     throw "REFUSING TO RUN: -ExpectedSdkVersionPrefix is '$ExpectedSdkVersionPrefix'. It must begin with a major version and a dot - '11.' for any .NET 11 SDK, '10.0.404' for that one."
 }
 
-# ---------------------------------------------------------------------------------------------
-# Everything this script writes or runs, named in one place, so the blast radius is readable
-# without reading the code.
-# ---------------------------------------------------------------------------------------------
+# ---- What this script writes or runs ----
 
-# The installer's own switches. /quiet is the Office-install equivalent of Display Level="None":
-# an installer UI on an unattended guest is a hang, not a prompt. /norestart because a reboot
-# mid-build is decided by a human, not by a bundle.
+# No window and no restart: on a guest that nobody watches, an installer's window hangs the run.
 $InstallerArguments = @('/install', '/quiet', '/norestart')
 
-# WiX bundle exit codes. 3010 is a SUCCESS that wants a reboot; treating it as a failure would
-# fail a perfectly good install, and treating it as an ordinary success would hide the reboot.
+# 3010 is a success that wants a restart.
 $ExitOk = 0
 $ExitRebootRequired = 3010
 
-# Machine-wide environment. Both are documented .NET CLI variables and both matter on a machine
-# with no route to the outside: the first stops the CLI trying to post telemetry it can never
-# deliver, the second keeps the first-run banner out of captured output that gets parsed.
+# Machine-wide, for the .NET command line: no telemetry, and no first-run banner in output that is parsed.
 $MachineEnvironment = @(
     @{ Name = 'DOTNET_CLI_TELEMETRY_OPTOUT'; Value = '1'; Why = 'No telemetry. The guest has no network; an attempt is a delay, not a send.' }
     @{ Name = 'DOTNET_NOLOGO';               Value = '1'; Why = 'No first-run banner in output this script parses.' }
 )
 
-# The NuGet configuration -Execute writes at the source root. <clear/> is the load-bearing line:
-# without it, an inherited nuget.org source turns every restore on an offline machine into a
-# timeout, and the error names a network fault rather than a missing package.
+# The NuGet configuration that -Execute writes at the source root.
 $NuGetConfigName = 'NuGet.config'
 
-# The verdicts. Four, because "installed" and "the tier can run" are different states and so are
-# the two ways of not getting there.
+# The verdicts.
 $VerdictSdkAbsent = 'SDK-ABSENT'
 $VerdictSdkOnly   = 'SDK-ONLY'
 $VerdictTestReady = 'TEST-READY'
 $VerdictBroken    = 'BROKEN'
 
 # travels-alone: Testbed/README.md sections 1 and 1c copy this script to a fresh machine on its own.
-# It puts the SDK there before anything else is staged, so it keeps its own copy of Say, one of the
-# helpers the scripts share, which Tools/Checks/check-powershell-51.ps1 check 4 holds identical to
-# the one in ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)).
+# It puts the SDK there before anything else is staged, so it holds its own copies of the shared helpers it
+# needs, which Tools/Checks/check-powershell-51.ps1, check 4, holds identical to those of ScriptHelpers.ps1.
 function Say([string] $m) {
     $line = "[{0:HH:mm:ss}] {1}" -f (Get-Date), $m
     Write-Host $line
@@ -368,12 +211,7 @@ function Say([string] $m) {
     }
 }
 
-# ---------------------------------------------------------------------------------------------
-# THE GUARD. FIRST CALL IN EVERY PATH, -Verify included - a verification builds a Release tree
-# inside the source root and executes test code, and neither belongs on a workstation either.
-# ---------------------------------------------------------------------------------------------
-# The guest guard: Test-GuestIdentity and Assert-TestbedGuestIdentity, copies of ScriptHelpers.ps1's that
-# Tools/Checks/check-powershell-51.ps1 check 4 holds identical, then what this script would have done elsewhere.
+# The guard is the first call on every path, -Verify included: that builds in the source root and runs tests.
 function Test-GuestIdentity {
     param([string] $UserName, [string] $ComputerName, [string[]] $Users, [string] $Prefix)
     $userOk = $false
@@ -406,8 +244,6 @@ else, say so:
 Do not 'fix' this by widening either default. The defaults are the guard.
 "@
 
-# The elevation guard: Test-IsElevated and Assert-Elevated, copies of ScriptHelpers.ps1's that
-# Tools/Checks/check-powershell-51.ps1 check 4 holds identical, then what this script would have done.
 function Test-IsElevated {
     $id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
     $p = New-Object System.Security.Principal.WindowsPrincipal($id)
@@ -425,8 +261,7 @@ unelevated run would fail somewhere in the middle, having installed some of it, 
 outcome worse than not running at all.
 "@
 
-# The filter guard. Rung 4 executes tests on a machine that may carry a real Outlook profile,
-# so the Category!=Live half is added HERE and cannot be removed by a parameter.
+# The guest may have an Outlook profile, so Category!=Live is added here, where no parameter can take it away.
 function Get-SmokeFilter {
     if ([string]::IsNullOrWhiteSpace($SmokeTestFilter)) {
         throw 'REFUSING TO RUN: -SmokeTestFilter is empty. An empty filter would run the whole suite, live tier included, against whatever mailbox this guest is pointed at.'
@@ -437,12 +272,9 @@ function Get-SmokeFilter {
     return "Category!=Live&FullyQualifiedName~$SmokeTestFilter"
 }
 
-# ---------------------------------------------------------------------------------------------
-# Running dotnet. Output goes to a FILE and is read back, never streamed through the call: a
-# build that spawns its own children can hold the pipe open long after it has finished, and the
-# declared timeout then never fires. MSBuild node reuse is off for the same family of reason -
-# a guest that gets checkpointed should not carry idle MSBuild workers into the checkpoint.
-# ---------------------------------------------------------------------------------------------
+# Runs dotnet with its output in files, which are read back afterwards. Never through a pipe: a build's child
+# process can hold a pipe open long after the build has ended, and then the time limit never fires. MSBuild's
+# workers do not stay behind either: they would end up in a checkpoint of the guest.
 function Invoke-Dotnet {
     param(
         [Parameter(Mandatory = $true)] [string]   $DotnetPath,
@@ -463,16 +295,14 @@ function Invoke-Dotnet {
     }
 
     $env:MSBUILDDISABLENODEREUSE = '1'
-    # Nor the compiler server (VBCSCompiler), which outlived the build by ten idle minutes: on the Exchange VM a run
-    # carried forward meets what the last one left, and its swap renames this tree.
+    # Nor does the compiler server (VBCSCompiler), which lives on for ten idle minutes and holds this tree when
+    # the next run renames it.
     $env:UseSharedCompilation = 'false'
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     $env:DOTNET_NOLOGO = '1'
 
-    # Start-Process joins -ArgumentList with spaces and quotes NOTHING, so an argument that
-    # contains a space silently becomes two arguments. Every path here is space-free by default,
-    # but -SourceRoot and -InstallerPath are parameters and 'C:\Program Files\...' is exactly the
-    # value somebody would pass.
+    # Start-Process joins the arguments with spaces and quotes nothing, so a path with a space in it would
+    # become two arguments.
     $quoted = @()
     foreach ($a in $Arguments) {
         if ($a -match '\s') { $quoted += ('"' + $a + '"') } else { $quoted += $a }
@@ -490,18 +320,11 @@ function Invoke-Dotnet {
 
     Say ("    dotnet " + ($Arguments -join ' '))
     $process = Start-Process @startArgs
-    # TOUCH .Handle BEFORE WAITING. Start-Process -PassThru hands back a Process object whose
-    # native handle is not retained, and once the process exits .NET has nothing left to read the
-    # code from: ExitCode comes back $null. Reading .Handle forces the handle to be cached, which
-    # is what keeps ExitCode readable afterwards.
-    # MEASURED 2026-09-17 on OAI-INDEXED, first run of this script: the SDK installed correctly and
-    # every rung was then reported as a failure, because $null is not 0. The messages read
-    # "the installer exited ." and "dotnet --list-sdks exited " - an EMPTY code, not a bad one,
-    # which is the signature of this bug rather than of a failing command.
+    # Read .Handle before waiting. Without that, the object Start-Process returns has nothing left to read the
+    # exit code from once the process has ended, and ExitCode is $null.
     $null = $process.Handle
     $exited = $process.WaitForExit($TimeoutMinutes * 60 * 1000)
-    # The timeout overload returns as soon as the process object signals. Call the parameterless
-    # overload afterwards so redirected output is flushed and the exit state has settled.
+    # The call without a limit waits until the redirected output is written out.
     if ($exited) { $process.WaitForExit() }
 
     if (-not $exited) {
@@ -522,16 +345,10 @@ function Invoke-Dotnet {
     }
 }
 
-# Whether a dotnet call did what a rung asks: exit 0 - or an exit code that came back EMPTY while the
-# output itself shows the work was done ($OutputProves). Reading .Handle (Invoke-Dotnet) narrows the
-# Start-Process race without closing it: a process that is gone before .Handle is read leaves no code to
-# read. Measured 2026-11-18 on both indexed guests while the host's processors were saturated: twice
-# "FAIL rung 1: dotnet --list-sdks exited " with 10.0.401 listed on the next line. Every rung's output
-# already holds its own proof - the SDK listed, the probe's sentinel, the tests counted - so that proof
-# decides, and an empty code without it is still a failure; a call that timed out is always one. The
-# process handle is not kept instead: that needs Process.Start with pipes, and a build server that
-# inherits a pipe holds it open after dotnet exits (the stdout files Start-Process writes have no such
-# trap). Pure.
+# Whether a dotnet call did what a rung asks: exit code 0, or no exit code while the output itself shows the
+# work was done ($OutputProves). A process that ends before its .Handle is read leaves no code, which happens on
+# a host whose processors are all busy. The output then decides, and without that proof it is a failure; a call
+# over its time limit always is one. Process.Start would keep the code, but needs pipes: see Invoke-Dotnet.
 function Test-DotnetSucceeded {
     param($Result, [bool] $OutputProves)
     if ($null -eq $Result -or $Result.TimedOut) { return $false }
@@ -539,14 +356,13 @@ function Test-DotnetSucceeded {
     return ($Result.ExitCode -eq 0)
 }
 
-# A dotnet call's exit code for a message: the code, or "(unread)" - never the empty string that once
-# made an unread code look like a failing command. Pure.
+# A dotnet call's exit code for a message, or "(unread)": an empty code must not read as a command that failed.
 function Format-DotnetExit($Result) {
     if ($null -eq $Result -or '' -eq [string]$Result.ExitCode) { return '(unread)' }
     return ('{0}' -f $Result.ExitCode)
 }
 
-# Says so when a rung passes on its output alone, so a log never hides that the code was not read.
+# Says so when a rung passes on its output alone.
 function Confirm-DotnetSucceeded {
     param($Result, [bool] $OutputProves, [string] $What)
     $ok = Test-DotnetSucceeded $Result $OutputProves
@@ -574,10 +390,9 @@ function Show-Tail([string] $text, [int] $lines = 25) {
     }
 }
 
-# Resolve dotnet HONESTLY: PATH first, because that is what every other caller on this guest
-# will get, and only then the install directory. Which one answered is reported, because "only
-# the absolute path works" is a real and recoverable state - a machine PATH edit is invisible to
-# a shell that was already running - and it is not the same as a healthy machine.
+# dotnet from the PATH first, as every other caller on this guest finds it, and then from -DotnetRoot. Which of
+# the two answered is reported: Testbed/host/Invoke-LiveTierOnGuest.ps1 reads it, to know whether the PATH shows
+# the SDK.
 function Resolve-Dotnet {
     $onPath = Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue
     if ($onPath) {
@@ -600,8 +415,8 @@ function Update-SessionPath {
     $env:Path = ($parts -join ';')
 }
 
-# Rung 2: the SDK the prefix names restores, builds and runs a throwaway project offline, with no feed at all.
-# $true when it does; what it says goes to the log, and why it did not into the notes.
+# Rung 2: the SDK that the prefix names restores, builds and runs a throwaway project offline, with no package.
+# $true when it does. Why it did not goes to the notes.
 function Test-SdkProbe([string] $DotnetPath) {
     $ok = $false
     if (Test-Path -LiteralPath $ProbeDir) { Remove-Item -LiteralPath $ProbeDir -Recurse -Force }
@@ -612,10 +427,8 @@ function Test-SdkProbe([string] $DotnetPath) {
     $probeMain = Join-Path $ProbeDir 'Program.cs'
     $probeTfm = 'net' + $probeMajor + '.0-windows'
 
-    # The SDK the prefix names builds the probe, not merely the newest the guest has: a guest
-    # may hold several (Testbed/MEDIA.md), and the newest builds an older major only with that
-    # major's targeting packs. A full version pins that SDK; a shorter prefix the newest SDK of
-    # its major. Written without a byte-order mark, which global.json does not need.
+    # A full version pins that SDK, a shorter prefix the newest one of its .NET version. Without this file the
+    # newest SDK on the guest would build, and it builds for an older .NET only with that one's packs.
     $pinVersion = $probeMajor + '.0.100'
     $pinRollForward = 'latestFeature'
     if ($ExpectedSdkVersionPrefix -match '^\d+\.\d+\.\d+$') {
@@ -625,9 +438,7 @@ function Test-SdkProbe([string] $DotnetPath) {
     $pinJson = '{ "sdk": { "version": "' + $pinVersion + '", "rollForward": "' + $pinRollForward + '", "allowPrerelease": false } }'
     [System.IO.File]::WriteAllText((Join-Path $ProbeDir 'global.json'), $pinJson)
 
-    # No PackageReference, deliberately. Everything this needs ships inside the SDK, so it
-    # proves the toolchain WITHOUT the staged feed - which is what separates a broken SDK
-    # from a missing feed on a machine that cannot reach nuget.org either way.
+    # No package, so that this tests the SDK alone and not the folder of packages.
     Set-Content -LiteralPath $probeProj -Encoding UTF8 -Value @"
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -655,8 +466,7 @@ System.Console.WriteLine("$sentinel " + System.Environment.Version + " " + (Syst
                 Say ("  rung 2 says: " + $sentinelLine)
             }
         }
-        # Read the bitness off the sentinel line only. Build output mentions x86 for its own
-        # reasons, and matching the whole transcript would fail a healthy machine.
+        # Only in the program's own line: the output of a build mentions x86 for its own reasons.
         if ($sentinelLine -match 'x86') {
             Say '  FAIL rung 2: the probe ran as a 32-bit process.'
             $script:notes += 'A 32-bit host cannot open Search.CollatorDSO; the index tier would report a missing index on a healthy machine.'
@@ -681,9 +491,7 @@ System.Console.WriteLine("$sentinel " + System.Environment.Version + " " + (Syst
     return $ok
 }
 
-# ---------------------------------------------------------------------------------------------
-# Dry run.
-# ---------------------------------------------------------------------------------------------
+# ---- Dry run ----
 if (-not ($Execute -or $Verify)) {
     Assert-TestbedGuestIdentity -Why $GuestGuardWhy
     Say 'DRY RUN. Would:'
@@ -699,9 +507,7 @@ if (-not ($Execute -or $Verify)) {
 
 Assert-TestbedGuestIdentity -Why $GuestGuardWhy
 
-# ---------------------------------------------------------------------------------------------
-# Execute.
-# ---------------------------------------------------------------------------------------------
+# ---- Execute ----
 if ($Execute) {
     Assert-Elevated $ElevatedWhy
     Say '== Execute =='
@@ -764,16 +570,14 @@ SHA-512, and update Testbed/MEDIA.md so the next rebuilder is not doing this aga
         Say ("  running " + (Split-Path -Leaf $InstallerPath) + ' ' + ($arguments -join ' '))
         Say "  installer log: $installLog"
 
-        # NEVER -Verb RunAs. UAC elevation takes the foreground even with a hidden window, which
-        # this project has measured and banned outright (guest/Register-InteractiveTask.ps1).
-        # The session is already elevated, asserted above, so the bundle needs no elevation of
-        # its own.
+        # Never with -Verb RunAs: that takes the keyboard focus, even with a hidden window. The session is
+        # elevated already.
         $installerArgs = @()
         foreach ($a in $arguments) {
             if ($a -match '\s') { $installerArgs += ('"' + $a + '"') } else { $installerArgs += $a }
         }
         $installer = Start-Process -FilePath $InstallerPath -ArgumentList $installerArgs -PassThru -NoNewWindow
-        $null = $installer.Handle   # see Invoke-Dotnet: without this, ExitCode reads $null
+        $null = $installer.Handle   # as in Invoke-Dotnet: without this, ExitCode reads $null
         $exited = $installer.WaitForExit($InstallTimeoutMinutes * 60 * 1000)
         if ($exited) { $installer.WaitForExit() }
         if (-not $exited) {
@@ -791,8 +595,8 @@ SHA-512, and update Testbed/MEDIA.md so the next rebuilder is not doing this aga
             Say '  taking a checkpoint, so the checkpoint is of a settled machine.'
         }
         elseif ($null -eq $code) {
-            # Assigned then thrown: PowerShell does NOT parse a multi-line parenthesised expression
-            # after `throw` - it reports "Missing closing ')'". Measured 2026-09-17.
+            # Put together first: PowerShell does not parse an expression in brackets over several lines after
+            # throw.
             $emptyCodeMessage = "The installer exit code came back EMPTY, which is not the same as a failure - "
             $emptyCodeMessage += "it is this script failing to read it. See the .Handle note in Invoke-Dotnet. "
             $emptyCodeMessage += "Check $installLog and run dotnet --list-sdks before assuming the install went wrong."
@@ -802,8 +606,7 @@ SHA-512, and update Testbed/MEDIA.md so the next rebuilder is not doing this aga
             throw "The installer exited $code. Its own log is at $installLog; the failing line is usually near the end of it."
         }
 
-        # -Wait on a bundle can return before the work is on disk. Poll for the artefact rather
-        # than trusting the exit code on its own.
+        # The installer can end before its work is on the disk, so wait for the file.
         $polled = [System.Diagnostics.Stopwatch]::StartNew()
         $dotnetExe = Join-Path $DotnetRoot 'dotnet.exe'
         while ($polled.Elapsed.TotalMinutes -lt 5 -and -not (Test-Path -LiteralPath $dotnetExe)) {
@@ -821,13 +624,11 @@ SHA-512, and update Testbed/MEDIA.md so the next rebuilder is not doing this aga
         Say ("  set {0}={1}" -f $e.Name, $e.Value)
     }
 
-    # The machine PATH the installer just wrote is not in THIS session's environment. Rebuild it
-    # so the verification below resolves dotnet the same way a fresh session will.
+    # This session does not see the PATH that the installer wrote. Built again from the registry, it finds dotnet
+    # as a new session will.
     Update-SessionPath
 
-    # The offline NuGet configuration. Written at the source root so it covers every project
-    # under it, and only there - nothing machine-wide, so a guest that later gets a network is
-    # not left with a crippled NuGet.
+    # At the source root, so that it covers every project below it and nothing else on the machine.
     if (Test-Path -LiteralPath $SourceRoot) {
         $configPath = Join-Path $SourceRoot $NuGetConfigName
         $feedForConfig = $OfflineFeed
@@ -870,9 +671,7 @@ SHA-512, and update Testbed/MEDIA.md so the next rebuilder is not doing this aga
     }
 }
 
-# ---------------------------------------------------------------------------------------------
-# Verify. Four rungs, one verdict.
-# ---------------------------------------------------------------------------------------------
+# ---- Verify ----
 Say ''
 Say '== Verify =='
 
@@ -896,7 +695,7 @@ else {
         $notes += 'dotnet resolved only by absolute path; re-run -Verify from a new session to confirm PATH.'
     }
 
-    # --- rung 1: the SDK answers -------------------------------------------------------------
+    # --- rung 1: the SDK answers ---
     $rung1 = $false
     $listSdks = Invoke-Dotnet -DotnetPath $dotnet.Path -Arguments @('--list-sdks') -LogName 'list-sdks' -TimeoutMinutes 5
     $sdkListed = $listSdks.Output -match ('(?m)^' + [regex]::Escape($ExpectedSdkVersionPrefix))
@@ -927,7 +726,7 @@ else {
         }
     }
 
-    # --- rungs 3 and 4: the real suite --------------------------------------------------------
+    # --- rungs 3 and 4: the real suite ---
     $projectFull = Join-Path $SourceRoot $TestProject
     $configFull = Join-Path $SourceRoot $NuGetConfigName
     $missing = @()
@@ -936,10 +735,8 @@ else {
     if (-not (Test-Path -LiteralPath $OfflineFeed))  { $missing += "package feed at $OfflineFeed" }
     if (-not (Test-Path -LiteralPath $configFull))   { $missing += "$NuGetConfigName at $configFull (written by -Execute)" }
 
-    # Rungs 3 and 4 first, where the suite is there and the SDK that builds it is the one asked for: it restores
-    # offline, builds and runs a net<major> suite in an x64 process, which is all rung 2 shows and more. Rung 2
-    # then runs only when they fail, to tell an SDK that does not work from a suite that does not build. Until
-    # 2026-12-28 it ran first each time, half a minute of every live run on a full PC.
+    # These go first where the suite is there and builds with the SDK asked for: they show everything that rung 2
+    # shows, and more. Rung 2 then only tells an SDK that does not work from a suite that does not build.
     $suiteFirst = $false
     if ($rung1 -and $missing.Count -eq 0) {
         $suiteSdk = Invoke-Dotnet -DotnetPath $dotnet.Path -Arguments @('--version') -LogName 'suite-sdk' -TimeoutMinutes 5 -WorkingDirectory $SourceRoot
@@ -955,8 +752,7 @@ else {
             -Arguments @('test', $projectFull, '-c', $Configuration, '--list-tests') `
             -LogName 'list-tests' -TimeoutMinutes $BuildTimeoutMinutes -WorkingDirectory $SourceRoot
 
-        # Discovery only. It executes nothing - and the suite has no MemberData or ClassData
-        # anywhere, so there is no discovery-time data provider that could reach Outlook.
+        # This lists the tests and runs none.
         $discovered = 0
         foreach ($line in ($listTests.Output -split "`r?`n")) {
             if ($line -match '^\s{2,}\S+\.\S+') { $discovered++ }
@@ -1013,7 +809,6 @@ else {
     }
 }
 
-# ---------------------------------------------------------------------------------------------
 Say ''
 Say "VERDICT: $verdict"
 switch ($verdict) {

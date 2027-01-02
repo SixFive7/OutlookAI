@@ -7,14 +7,13 @@
     candidate; then the new version's Settings button and one request from its AI pane. One phase per call.
 
 .DESCRIPTION
-    RUN BY Testbed/host/Invoke-ReleaseRehearsal.ps1 and by nothing else: it takes the guest, stages what the
-    phases need, calls a case's phases in order, fetches the results and puts the guest back. The clean-machine item of
-    2026-12-26: three things nobody had seen work. Docs/live-tier-on-the-vm.md section 4.19 is the record.
+    Testbed/host/Invoke-ReleaseRehearsal.ps1 runs it: that script takes the guest, stages what the phases need, calls a
+    case's phases in order, fetches the results and puts the guest back. Docs/live-tier-on-the-vm.md section 4.19
+    describes the rehearsal.
 
-    THE LOOPBACK STAND-IN FOR GITHUB. The released version is not changed in any way, so it asks
-    https://api.github.com itself. This guest has no network; its hosts file names the four hosts below as
-    127.0.0.1, a server of this script answers there, and a certificate made here, which only this guest
-    trusts, names them:
+    The stand-in for GitHub. The released version is not changed in any way, so it asks https://api.github.com itself.
+    This guest has no network; its hosts file names the four hosts below as 127.0.0.1, a server of this script answers
+    there, and a certificate made here, which only this guest trusts, names them:
       api.github.com                          the latest release: GitHub's own answer for the released
                                               version, with the candidate's tag, name, size and notes in it;
                                               304 when asked with the ETag it gave, as GitHub does
@@ -23,7 +22,7 @@
       builds.dotnet.microsoft.com             Microsoft's .NET runtime package, which setup downloads: served,
                                               refused, or stopped half-way (runtime in rehearsal.json)
 
-    THE PHASES, each its own process, in this order:
+    The phases, each a process of its own:
       Prepare      elevated, session 0. Takes out the add-in the guest's checkpoint holds, and every trace of
                    it for this user, so that OutlookAI was never here; certificate, hosts file, the server.
       Serve        the server, as SYSTEM, until the guest is restored.
@@ -31,8 +30,8 @@
       FirstStart   Outlook started as Explorer starts it; the "Publisher cannot be verified" question
                    answered with Install, as a person does; the update polled, downloaded and checked; the
                    pane's own words about it.
-      Update       Outlook's window closed with its X; the update installs itself. With -WithServer an agent's
-                   mail server of the released version is connected to Outlook meanwhile.
+      Update       Outlook's window closed with its X; the update installs itself. With withServer in rehearsal.json
+                   an agent's mail server of the released version is connected to Outlook meanwhile.
       UpdateStalls the same, but Microsoft's runtime stops half-way and its connection stays open: Outlook is
                    opened meanwhile, and setup has to end within its own limit.
       SecondStart  the new version: nothing asked, the group on the Home tab, its Settings button, the poll
@@ -44,7 +43,7 @@
                    it that has to be on screen to its last words, and in a window so low that the pane scrolls.
       Uninstall    the uninstaller: every setting and the person's own files stay, everything else goes.
       InstallAgain the candidate again: the choices from before the uninstall are in use.
-      InstallCandidate  the candidate alone, on a PC that never had OutlookAI, for the case PaneOnly.
+      InstallCandidate  the candidate alone, on a PC that never had OutlookAI, for a case that looks at one part of it.
       NoCertificate    the candidate on such a PC, and its certificate taken out of TrustedPublisher before Outlook
                    first starts, as on a PC where setup could not install it: what Outlook does with the add-in then.
       BrokenUninstall  an uninstall ended half-way; the next setup puts everything back.
@@ -54,8 +53,8 @@
                    mail server that runs as administrator, and says so. Then the candidate by hand, with Outlook
                    open and such a file in use: it names its folder. Each time Cancel leaves everything as it was.
       AbortedSetup the candidate over itself, cancelled while it writes its files: the version that was there stays
-                   whole. Then the same ended by force: what Outlook shows then, and the setup that a person runs
-                   again makes OutlookAI whole. Until then Outlook starts without it and asks nothing.
+                   whole. Then the same ended by force: Outlook starts without OutlookAI and asks nothing, and the
+                   setup that a person runs again makes OutlookAI whole.
       LeftAlone    the candidate over itself as the updater runs it, twice, with a mail server that runs as
                    administrator in the way, and nobody at the PC: the message ends by itself, and mail works again.
                    While it stands, another update by itself ends quietly, and a setup by hand says why it waits.
@@ -69,30 +68,36 @@
       PracticeGround, ChatUpdate and the rest of the practice cases' phases are RehearsalPractice.ps1's, which says
       what each does.
 
-    THE STAND-IN FOR CLAUDE CODE is the live pane tests' own (T2 ClaudeCliStandIn): the host takes its source
+    The stand-in for Claude Code is the live pane tests' own (T2 ClaudeCliStandIn): the host takes its source
     out of that class, and the guest compiles it to where the pane starts Claude Code. No login, no model.
 
-    THE AI APPS, when the host has them: Claude Code and Codex themselves, never logged in, with another
+    The AI apps, when the host has them: Claude Code and Codex themselves, never logged in, with another
     program's mail-unrelated server and a rule of the person's in each. Either Claude Code has the entry the
     released version writes, or the person told that version to stay out of it (claudeCode in rehearsal.json).
     Update says what their settings hold afterwards, SecondStart uses Claude Code's switch in OutlookAI
     Settings. For the Pane phase alone the stand-in takes claude.exe's place.
 
-    MAIL. A phase opens one compose window as a person does, never sends, never saves and closes it without
+    Mail. A phase opens one compose window as a person does, never sends, never saves and closes it without
     saving; the pane writes into that window, which is what is measured. No item is made, changed, moved or
     deleted by this script, and the checkpoint takes back whatever Outlook did.
 
-    WHAT EACH PHASE WRITES into <Dir>\results: <phase>.json - every check with its verdict and what was seen -
+    Each phase writes into <Dir>\results: <phase>.json - every check with its verdict and what was seen -
     and numbered pictures of the screen. The exit code is 0 when every check held, else 1.
 
-    THE GUARD: vmadmin (Assert-TestbedGuest) on an Outlook guest, and -Execute. Windows PowerShell 5.1 only:
-    no ternary, no `??`, ASCII only.
+    It refuses to run but as vmadmin (Assert-TestbedGuest) on an Outlook guest, and changes nothing without -Execute.
+    Windows PowerShell 5.1 only.
 
 .PARAMETER Phase
     The phase to run.
 
 .PARAMETER Dir
     The folder the host staged everything in, rehearsal.json among it.
+
+.PARAMETER Execute
+    Run the phase. Without it the script only says which phase it would run.
+
+.PARAMETER ExpectedUser
+    The accounts the phase may run as: vmadmin, and another one for the server's task and for the other person's phase.
 
 .PARAMETER SelfTest
     The pure decisions, against made-up inputs. Touches nothing; runs on the build VM.
@@ -141,17 +146,16 @@ $ReleasedClaudeCommand = '${LOCALAPPDATA}/OutlookAI/Setup/McpServer/OutlookAI.Mc
 $ClaudeCopy = Join-Path $env:USERPROFILE '.claude.json.outlookai-backup'
 $OtherServer = 'C:\Tools\other-server.exe'
 $OtherRule = 'Bash(git status)'
-# The person's choices: a prompt of the new version's, the switch for bigger data files, and a value no version knows.
+# A prompt of the person's own for the new version.
 $PromptText = 'You write plain mail for the release rehearsal. Answer with the mail alone.'
 # What v3.1.0.325 noted about its registration in Claude Code, which an update takes away.
 $OldNotes = '\\OutlookAI\\Mcp\\(Status|Detail|Command|ResolvedServerPath|Healed) '
 # How the pane's two errors of a rehearsal begin: no Claude Code there, and one that is not signed in (AddIn/ClaudeStream.cs).
 $PaneErrors = '^(Claude Code was not found at |You are not signed in to Claude Code\.)'
+# The person's choices, which an update and an uninstall keep. RehearsalMark is a value no version of OutlookAI knows.
 $Choices = 'RehearsalMark|GlobalRegistrationEnabled|\\Tuning\\(Desired\\|OstEnabled )|\\Prompts\\|\\Registered '
 
-# =================================================================================================
-# PURE DECISIONS. -SelfTest pins them.
-# =================================================================================================
+# ---- Pure decisions; -SelfTest pins them ----
 
 # What the stand-in answers one request with: Status, and File, Location or Json. $Config is rehearsal.json.
 function Get-Answer {
@@ -191,13 +195,13 @@ function Compare-Lines {
     return [pscustomobject]@{ Lost = @($lost); New = @(@($now.Keys) | Where-Object { -not $was.ContainsKey($_) } | Sort-Object) }
 }
 
-# Whether a line of the pane or of Settings is the version line of -Version: 'v3.2.0.1866 - checked 1m ago'.
 # Whether what is read on screen goes on to the last three words of a text. Only letters and digits are compared.
 function Test-ErrorIsWhole([string] $Text, [string] $Read) {
     $words = @($Text -split '\W+' | Where-Object { $_ })
     $end = (@($words | Select-Object -Last 3) -join '').ToLowerInvariant()
     return ($words.Count -ge 3 -and (($Read -replace '\W', '').ToLowerInvariant()).Contains($end))
 }
+# Whether a line of the pane or of Settings is the version line of -Version: 'v3.2.0.1866 - checked 1m ago'.
 function Test-VersionLine {
     param([string] $Text, [string] $Version)
     return [bool]($Text -match ('^v' + [regex]::Escape($Version) + '(\s|$)'))
@@ -282,9 +286,7 @@ function Invoke-SelfTest {
 }
 if ($SelfTest) { Invoke-SelfTest }
 
-# =================================================================================================
-# THE GUARD, before anything else.
-# =================================================================================================
+# ---- The guard, before anything else ----
 . (Join-Path $PSScriptRoot 'OutlookMapiInterop.ps1')
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
 if ($env:COMPUTERNAME -notmatch '^OAI-(UN)?INDEXED') { throw "REFUSING TO RUN on $($env:COMPUTERNAME): only an Outlook guest, never the build VM or the Exchange VM." }
@@ -299,9 +301,7 @@ $serverLog = Join-Path $results 'github-stand-in.log'
 $runtimeSwitch = Join-Path $state 'runtime-answer'
 foreach ($d in @($results, $state)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
 
-# =================================================================================================
-# THE STAND-IN FOR GITHUB.
-# =================================================================================================
+# ---- The stand-in for GitHub ----
 if ($Phase -eq 'Serve') {
     $json = [System.IO.File]::ReadAllBytes((Join-Path $Dir 'latest.json'))
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -361,9 +361,7 @@ if ($Phase -eq 'Serve') {
     }
 }
 
-# =================================================================================================
-# WHAT THE PHASES SHARE.
-# =================================================================================================
+# ---- What the phases share ----
 $script:checks = New-Object System.Collections.Generic.List[object]
 $script:facts = [ordered]@{ phase = $Phase; guestStartUtc = [DateTime]::UtcNow.ToString('o') }
 function Add-Check([string] $What, [bool] $Ok, [string] $Seen) {
@@ -422,7 +420,7 @@ function Get-AppEntries([string] $Label) {
     $text = "Claude Code: command '$($c.command)', runs the tools without asking $($c.rule); Codex: command '$($x.command)', approval '$($x.approval)'"
     return [pscustomobject]@{ Claude = $c; Codex = $x; Text = $text; Others = ($c.otherServer -and $c.otherRule -and $x.otherServer) }
 }
-# The copy 3.1.0.325 kept of Claude Code's configuration goes once the new version is registered there, and stays till then.
+# The copy 3.1.0.325 kept of Claude Code's configuration goes when the new version is registered there, and not before.
 function Add-OldCopyCheck([bool] $Gone) {
     Add-Check "the released version's copy of Claude Code's configuration $(if ($Gone) { 'is gone' } else { 'is still there' })" ((Test-Path -LiteralPath $ClaudeCopy) -ne $Gone) $ClaudeCopy
 }
@@ -443,16 +441,14 @@ function Complete-Phase {
     exit 1
 }
 
-# =================================================================================================
-# PREPARE: elevated, no desktop.
-# =================================================================================================
+# ---- Prepare: elevated, no desktop ----
 if ($Phase -eq 'Prepare') {
     Assert-Elevated 'it writes the hosts file, a machine certificate and a SYSTEM task.'
     Assert-OutlookNotRunning 'the checkpoint holds Outlook closed; something started it.'
     $script:facts.windows = [Environment]::OSVersion.VersionString
     $script:facts.outlook = [string](Get-Item -LiteralPath $OutlookExe).VersionInfo.ProductVersion
     $script:facts.checkpointHeld = Get-InstalledState
-    # Windows would set the frozen clock to today some 38 minutes after the restore (runbook section 4.5c).
+    # Left alone, Windows sets the frozen clock to today's date some 38 minutes after the restore.
     $hold = @(Invoke-NativeCommand { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $Dir 'Set-GuestClockHold.ps1') -Execute 2>&1 }) -join ' '
     Add-Check 'the frozen clock is held' ($LASTEXITCODE -eq 0) "$([DateTime]::UtcNow.ToString('u')), $hold"
 
@@ -542,9 +538,7 @@ if ($Phase -eq 'PracticeGround') {
     Complete-Phase
 }
 
-# =================================================================================================
-# THE DESKTOP: UI Automation, a real pointer, real keys, pictures.
-# =================================================================================================
+# ---- The desktop: UI Automation, a real pointer, real keys, pictures ----
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 . (Join-Path $PSScriptRoot 'OutlookDialogUia.ps1')
 $pointerSource = @'
@@ -743,8 +737,8 @@ function Read-Screen([int[]] $Box) {
     finally { $small.Dispose(); $large.Dispose(); $file.Dispose() }
 }
 
-# THE WINDOWS a person can see, and the controls in them, by Windows' own list: UI Automation asks a window's
-# program, and an Outlook that waits for an answer to VSTO's question kept it waiting for good (2026-12-28).
+# The windows a person can see, and the controls in them, by Windows' own list: UI Automation asks a window's program, and
+# never returns while Outlook waits for an answer to VSTO's question.
 function Get-Windows {
     $list = @()
     foreach ($h in [OaiRehearsalDesk]::Visible()) {
@@ -798,8 +792,9 @@ function Set-CursorInBox($Box, [switch] $Quick) {
     return [pscustomobject]@{ There = ([OaiRehearsalDesk]::Focus() -eq $Box); Text = "$clicks click(s); the cursor before, 0.2 s and 1.5 s after each: $($trail -join ', ')" }
 }
 
-# How the pane's parts stand in it: Cut is what runs over the edge of what holds it, Uneven a frame with another room at its
-# right than at its left, Under the last button where the version line covers it, Bar whether it scrolls, Text every edge.
+# How the pane's parts stand in it. Cut: what runs over the edge of what holds it. Uneven: a frame with more or less room at
+# its right than at its left. Under: the last button where the version line covers it. Bar: whether it scrolls. Text: every
+# edge.
 function Get-PaneEdges($Mail) {
     $draft = Find-Control $Mail 'Draft new email'
     if (-not $draft) { return $null }
@@ -837,8 +832,8 @@ function Add-ErrorCheck($Mail, [string] $When, [switch] $Scroll) {
     if (-not $label) { Add-Check "the pane says what is wrong $When" $false (@(Get-Texts $Mail) -join ' | '); return }
     $e = Get-PaneEdges $Mail
     if ($Scroll) {
-        # To the end: until the scroll bar stays where it is. Over the pane's own margin, for the instruction box keeps a wheel
-        # turned over it to itself (2026-12-28).
+        # To the end: until the scroll bar stays where it is. Over the pane's own margin, because the instruction box keeps a
+        # wheel turned over it to itself.
         $pane = [OaiRehearsalDesk]::PaneOf((Find-Control $Mail 'Draft new email'))
         $trail = @([OaiRehearsalDesk]::ScrollOf($pane)[0])
         do {
@@ -860,8 +855,8 @@ function Add-ErrorCheck($Mail, [string] $When, [switch] $Scroll) {
     Add-Check "the pane's error stands there to its last words, $When" (Test-ErrorIsWhole $text $read) "on screen: '$read'; its text ends: '$(($text -split "\n")[-1])'; the line is $($box[2] - $box[0]) x $($box[3] - $box[1])"
 }
 
-# OutlookAI Settings' switches for the AI apps, and whether its AI apps tab is done asking RegisterAI: its line then says
-# when the apps were last checked.
+# The switches for the AI apps in OutlookAI Settings; and whether that tab is done asking RegisterAI, which it is when its
+# line says when the apps were last checked.
 function Get-AppSwitches($Window) {
     $list = @()
     foreach ($h in [OaiRehearsalDesk]::Controls($Window.Handle)) {
@@ -885,10 +880,9 @@ function Wait-Until([int] $Seconds, [scriptblock] $Test) {
 }
 
 # Outlook as a person starts it: a shortcut handed to the running shell, so its parent and its token are Explorer's.
-# Windows that come up are named, the VSTO question is answered with Install where -AnswerTrust says so.
-# Returns the seconds to Outlook's window and every window that asked something.
-# -TimeLoad: when Outlook had Office's loader for add-ins like this one, just after it read whether to load it: to a quarter
-# of a second or so. Get-AddInStart then says when OutlookAI had started in it.
+# Returns the seconds to Outlook's window and every window that asked something; -AnswerTrust answers the VSTO question with
+# Install. -TimeLoad notes, to about a quarter of a second, when Outlook had Office's loader for add-ins like this one, just
+# after it read whether to load it; Get-LoadSeconds goes on from there.
 function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $Seconds = 420, [switch] $TimeLoad) {
     $lnk = Join-Path $state 'Outlook.lnk'
     $shell = New-Object -ComObject WScript.Shell
@@ -934,9 +928,8 @@ function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $S
     return [pscustomobject]@{ Window = $window; Asked = @($asked); Seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1) }
 }
 
-# When OutlookAI had started in the Outlook that runs now, by its own stamp; $null when it is not in there. Its files say
-# nothing: Outlook runs copies of them, which Office's runtime makes elsewhere, and Windows does not list those among the
-# modules of the process.
+# When OutlookAI had started in the Outlook that runs now, by its own stamp; $null when it is not in there. Outlook's modules
+# do not tell: it runs copies of the files, which Office's runtime makes elsewhere, and Windows does not list those.
 function Get-AddInStart {
     $p = Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Select-Object -First 1
     $s = Get-ItemProperty -LiteralPath "$AppKey\AddIn" -ErrorAction SilentlyContinue
@@ -968,7 +961,7 @@ function Close-OutlookAsAPerson([int] $Seconds = 180) {
     return [pscustomobject]@{ Closed = [bool]$gone; Seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1); Left = $left }
 }
 
-# A new mail as a person opens one, with the pane beside it: the window, and the pane's version line.
+# A new mail as a person opens one, with the pane beside it. Returns its window.
 function Open-NewMail([switch] $Quick) {
     Start-Process -FilePath $OutlookExe -ArgumentList '/c', 'ipm.note'
     $w = Wait-Until 90 { Get-ComposeWindow }
@@ -976,8 +969,7 @@ function Open-NewMail([switch] $Quick) {
     [void][OutlookAI.Core.AddIn.NativeWindows]::ShowWindow($w.Handle, 3)
     [void](Wait-Until 60 { Find-Control $w 'Draft new email' })
     if (-not $Quick) { Start-Sleep -Seconds 2 }
-    # In front, as for a person: Windows does not let a program that nobody clicked in put its window there, so its title
-    # bar is clicked.
+    # Windows does not let a program that nobody clicked in put its window in front, so its title bar is clicked.
     $r = New-Object OutlookAI.Core.AddIn.NativeWindows+RECT
     if ([OutlookAI.Core.AddIn.NativeWindows]::GetWindowRect($w.Handle, [ref]$r)) { [OaiRehearsalDesk]::Click([int]($r.Left + ($r.Right - $r.Left) * 0.6), $r.Top + 20); Start-Sleep -Milliseconds 500 }
     return $w
@@ -1184,12 +1176,12 @@ function Test-AfterUpdate {
     $beside = @(Get-WhatIsBeside)
     Add-Check 'and no second copy of the programs' ($beside.Count -eq 0) "beside the Setup folder: $($beside -join ', ')"
     $script:facts.filesOnlyReleasedHad = @([System.IO.File]::ReadAllLines((Join-Path $results 'files-released.txt')) | Where-Object { $_ -notin $files })
-    # One poll of the new version's can fall in the stalled update; what it writes is its own.
     $before = @([System.IO.File]::ReadAllLines((Join-Path $state 'settings-before.txt')))
     $set = @(Get-SettingLines $AppKey)
     $d = Compare-Lines $before $set
     $lost = @($d.Lost | Where-Object { $_ -notmatch $OldNotes })
     Add-Check 'what the released version noted about its registration is gone' (@($set | Where-Object { $_ -match $OldNotes }).Count -eq 0) "$(@($before | Where-Object { $_ -match $OldNotes }).Count) before"
+    # Outlook was open during a stalled update, so the new version may have polled and rewritten values of its own.
     if ($Phase -ne 'Update') { $lost = @($lost | Where-Object { $_ -match $Choices }) }
     $script:facts.settings = [ordered]@{ lost = $lost; new = $d.New }
     Add-Check 'the update changed none of the settings that were there' ($lost.Count -eq 0) "$($before.Count) value(s) before; lost or changed: $($lost.Count) $($lost -join '; '); new: $($d.New -join ', ')"
@@ -1228,8 +1220,9 @@ function Test-AfterUpdate {
 # The uninstaller from beginning to end, on a PC where a person set something and used the tools: what stays, what goes.
 function Test-Uninstall([string] $Label, [switch] $FromReleased) {
     $own = Join-Path $env:LOCALAPPDATA 'OutlookAI'
-    # A backup of a signature and a saved attachment, as the mail server leaves them; its audit log is there once it ran. And
-    # a run of changed contacts, which goes: the server deletes it after 90 days, and after an uninstall nobody would.
+    # As the mail server leaves them: a signature's backup and a saved attachment, which stay, and a run of changed contacts,
+    # which goes: the server deletes it after 90 days, and after an uninstall nobody would. The server's audit log is there
+    # only when the server ran.
     foreach ($f in @('signature-backups\rehearsal\kept.htm', 'scratch\attachments\kept.txt', 'contacts\20261003T090000Z-ab12\journal.jsonl')) { $at = Join-Path $own $f; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $at) | Out-Null; [System.IO.File]::WriteAllText($at, 'kept') }
     function Get-OwnFiles { return @(Get-ChildItem -LiteralPath $own -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($own.Length + 1) } | Where-Object { $_ -notmatch '^(Setup[\\.]|dotnet|tmp\\|contacts\\|outlook-sessions\.txt$)' } | Sort-Object) }
     $kept = @(Get-OwnFiles)
@@ -1286,7 +1279,7 @@ function Test-Uninstall([string] $Label, [switch] $FromReleased) {
     if ($FromReleased) {
         $u = @([System.IO.File]::ReadAllLines((Join-Path $results 'files-updated.txt')))
         $r = @([System.IO.File]::ReadAllLines((Join-Path $results 'files-released.txt')))
-        # An update leaves in place what only the released version had; the uninstall has to take that too.
+        # An update replaces the whole folder, so these two counts are told and not checked.
         $only = "; the released version had $($r.Count) files, the updated one $($u.Count)"
     }
     Add-Check 'nothing of the program is left' ($left.Count -eq 0) "left: $($left -join ', ')$only"
@@ -1302,8 +1295,8 @@ $SetupProgram = '^OutlookAI-'
 function Get-SetupProcesses { return @(Get-Process -Name 'OutlookAI-*' -ErrorAction SilentlyContinue) }
 
 try {
-    # A person's screen. On the guest's own 1024x768 Outlook's one-line ribbon has no room for the OutlookAI group and
-    # puts it behind its "..." button, as it does with any add-in's (2026-12-28).
+    # On the guest's own 1024x768 Outlook's one-line ribbon has no room for the OutlookAI group and puts it behind its "..."
+    # button, as it does with any add-in's. So the screen is made as large as a person's.
     $script:facts.screen = "sees pixels $([OaiRehearsalDesk]::SeePixels()), set to 1920x1080: $([OaiRehearsalDesk]::SetScreen(1920, 1080)), scale $([OaiRehearsalDesk]::SetScale(100)) %"
     Start-Sleep -Milliseconds 500
     Move-PointerAway
@@ -1625,7 +1618,6 @@ try {
         if (-not $w) { Complete-Phase }
         [void][OutlookAI.Core.AddIn.NativeWindows]::ShowWindow($w.Handle, 3)
         Start-Sleep -Seconds 3
-        # The ribbon's buttons are no windows, so UI Automation reads them.
         $outlook = $Uia::FromHandle($w.Handle)
         $button = Wait-Until 60 {
             $g = Find-Named $outlook $Kind::Group 'OutlookAI'
@@ -1646,7 +1638,7 @@ try {
         $texts = @()
         if ($s) { $texts = @(Get-Texts $s); [System.IO.File]::WriteAllLines((Join-Path $results 'settings-texts.txt'), $texts) }
         Add-Check 'the button opens OutlookAI Settings' ($texts.Count -gt 5) "$($texts.Count) texts on its first page"
-        # The new version's own first poll: 30 s after Outlook started. GitHub's latest is what it is, so it stays.
+        # The new version polls 30 s after Outlook started. GitHub's latest is the version it is, so it stays.
         $polled = Wait-Until 90 { @(Read-ServerLog | Where-Object { $_.agent -eq 'OutlookAI-Updater' }).Count -gt $polledBefore }
         Start-Sleep -Seconds 10
         $new = @(Read-ServerLog | Where-Object { $_.agent -eq 'OutlookAI-Updater' } | Select-Object -Skip $polledBefore)
@@ -1658,7 +1650,7 @@ try {
         Add-Check 'the choices made before the update still stand' (@($d.Lost | Where-Object { $_ -match $Choices }).Count -eq 0) "what the new version rewrote: $($d.Lost -join '; ')"
         [System.IO.File]::WriteAllLines((Join-Path $results 'registry-after.txt'), @(Get-SettingLines $AppKey))
         if ($s) {
-            # The AI apps tab: a switch for every app RegisterAI knows, whatever is on this PC. Only here is anything clicked in it.
+            # The AI apps tab has a switch for every app RegisterAI knows, whatever is on this PC.
             [void](Select-SettingsPage $s 'Mail server in the AI apps')
             [void](Wait-Until 60 { Test-AppsSettled $s })
             Move-PointerAway
@@ -1703,8 +1695,7 @@ try {
         }
         $h = Get-ServerHealth 'updated'
         Add-Check 'the installed mail server answers an agent, and is connected to Outlook' $h.Ok $h.Text
-        # How a person on a small screen finds the group: a picture, not a check. Outlook's one-line ribbon keeps what has no
-        # room behind the "..." button at its end, any add-in's group.
+        # How a person on a small screen finds the group: a picture, not a check.
         [void][OaiRehearsalDesk]::SetScreen(1024, 768)
         Start-Sleep -Seconds 5
         try {
@@ -1719,7 +1710,6 @@ try {
     }
 
     if ($Phase -eq 'Pane') {
-        # The live pane tests' stand-in, compiled to where the pane starts Claude Code.
         $bin = $AppsDir
         New-Item -ItemType Directory -Force -Path $bin | Out-Null
         if ($config.aiApps) { Move-Item -LiteralPath $ClaudeExe -Destination "$ClaudeExe.kept" }
@@ -1809,7 +1799,7 @@ try {
         Remove-Item -LiteralPath "$AppKey\Prompts\ButtonPrompts" -Recurse
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends with the new version too, so the next update can come' $c.Closed "$($c.Seconds) s $($c.Left)"
-        # It stays for as long as a draft it answered is open, and ends with it.
+        # Claude Code stays for as long as a draft it answered is open, and ends with it.
         $gone = Wait-Until 30 { @(Get-Process -Name claude -ErrorAction SilentlyContinue).Count -eq 0 }
         Add-Check 'and nothing of Claude Code''s runs on after that' ([bool]$gone) "$(@(Get-Process -Name claude -ErrorAction SilentlyContinue).Count) running"
         if ($config.aiApps) { Remove-Item -LiteralPath $ClaudeExe -Force; Move-Item -LiteralPath "$ClaudeExe.kept" -Destination $ClaudeExe }
@@ -1818,8 +1808,8 @@ try {
     }
 
     if ($Phase -eq 'QuickPane') {
-        # A request right after the start, while the start's pass over the AI apps runs: both start claude.exe - the real one,
-        # with no login here - on the same settings files.
+        # A request right after the start, while the start's pass over the AI apps runs: both start the real claude.exe, which
+        # has no login here, on the same settings files.
         if (-not $config.aiApps) { Add-Check 'nothing to check without AI apps' $true ''; Complete-Phase }
         $before = Get-AppEntries 'before-quick'
         $passed = [string](Get-ItemProperty -LiteralPath "$AppKey\Mcp" -ErrorAction SilentlyContinue).LastReconcileUtc
@@ -1905,7 +1895,6 @@ try {
     }
 
     if ($Phase -eq 'InstallCandidate') {
-        # The candidate alone, for a case that looks at one part of it.
         $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
         Add-Check 'the candidate''s own setup, double-clicked, ends by itself' $ran.Ok $ran.Text
         $o = Start-OutlookAsAPerson -AnswerTrust
@@ -1915,7 +1904,7 @@ try {
     }
 
     if ($Phase -eq 'NoCertificate') {
-        # A setup that cannot install the certificate says what Outlook does then, so this measures it.
+        # A setup that cannot install the certificate tells the person what Outlook does then; this is what Outlook does.
         $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
         Add-Check 'the candidate''s own setup, double-clicked, ends by itself' $ran.Ok $ran.Text
         $own = @(Get-ChildItem Cert:\CurrentUser\TrustedPublisher | Where-Object { $_.Subject -like '*OutlookAI*' })
@@ -1981,7 +1970,6 @@ try {
     }
 
     if ($Phase -eq 'FreshInstall') {
-        # The candidate on a PC that never had OutlookAI, and that has no AI app.
         $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
         Add-Check 'the candidate''s own setup, double-clicked, ends by itself' $ran.Ok $ran.Text
         Add-Check 'its one page names the Windows user it installs for' ($ran.Said -match "OutlookAI is installed for the Windows user $([regex]::Escape($env:USERNAME))\.") $ran.Said

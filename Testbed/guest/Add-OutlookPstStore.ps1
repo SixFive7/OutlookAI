@@ -2,188 +2,69 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    RUN ON OAI-UNINDEXED 2026-09-24, FROM CP-05, EVERY PATH, AND IT WORKS AS WRITTEN.
-    ============================================================================================
+.SYNOPSIS
+    Attaches a PST to the default Outlook profile of a test guest, under exactly the display name asked for.
 
-    The first guest run of this form of the script, against the Outlook the checkpoint left
-    running on CorpusProfile (the default, with the 20,000-item corpus in it), in session 1, on
-    Office LTSC 2024 16.0.17932. Nothing in the script needed changing:
+.DESCRIPTION
+    Two calls:
 
-      -ListOnly                profile 'CorpusProfile' holds 1 store(s): 'Outlook Data File'
-                               <- C:\OutlookAI-Tier\Outlook Data File - CorpusProfile.pst;
-                               Accounts.Count : 0.
-      -ProfileName             REFUSED: "Outlook is logged on to 'CorpusProfile' and you asked
-        OutlookAI-Tier         for 'OutlookAI-Tier'" - before anything was attached.
-      -DisplayName             REFUSED as NameTaken, naming the store that has it, on the DRY run
-        'Outlook Data File'    (refusals fire before the -Execute gate, as documented).
-      dry run                  decision AddThenRename, nothing attached.
-      -Execute                 "calling NameSpace.AddStoreEx(..., 2)" then "AddStoreEx returned"
-                               at once - NO SPIN - then before 'Outlook Data File' / root 'Outlook
-                               Data File', after 'OutlookAI Bystander' / 'OutlookAI Bystander'.
-                               The .pst was created, 271,360 bytes.
-      the same -Execute        AlreadyCorrect: two stores listed, nothing attached a second time.
-      again
-      a new -DisplayName,      RenameOnly: 'OutlookAI Bystander' -> 'bystander@vm.invalid', the
-        same -Path             '@' intact, the store NOT attached twice.
-      -ListOnly after          2 stores, 'bystander@vm.invalid' <- C:\OutlookAI-Q5\pst\bystander.pst,
-                               Accounts.Count 0. The corpus .pst kept its size (1,363,231,744).
+      1. NameSpace.AddStoreEx(<path>, olStoreUnicode) attaches the PST, and creates the file when it is not
+         there. It cannot name the store.
+      2. The store's root folder is renamed, and Store.DisplayName follows. DisplayName itself is read-only.
+         An @ in the name survives (seen on Office LTSC 2024, 16.0.17932). Tests use a store's display name
+         as an address, so the name has to be exact.
 
-    So the AddStoreEx spin the banner below warns about did not happen, the root-folder rename
-    carried through to Store.DisplayName for a store this script attached (the earlier evidence
-    was a store Outlook minted), and every refusal fired before any write. The corpus .pst's
-    last-write time DID move - at 13:18:49, four seconds after the before-reading and before
-    this run had made any COM call: that is the checkpoint's own Outlook resuming, not this
-    script.
+    What is attached already is found by Store.FilePath, without regard to case. So a file that is attached
+    under the right name is left alone, one under another name is only renamed, and no file is attached twice.
+    The script refuses a name that another store has, and refuses before it writes anything, also in a dry run.
 
-    ONE THING SEEN ON SCREEN AFTERWARDS, recorded for whoever meets it next: the checkpoint's
-    Outlook was showing the object-model guard prompt ("A program is trying to access email
-    address information stored in Outlook", Allow / Deny) at the end of the run. Nothing this
-    script calls reads an address; whether the prompt came with the checkpoint's memory or was
-    raised during the run is answered in Docs/live-tier-on-the-vm.md section 2.5.
+    What to know before running it:
 
-    ============================================================================================
-    THE MAPI ROUTE IS DEAD ON THIS BUILD. THIS SCRIPT USES AddStoreEx PLUS A ROOT-FOLDER RENAME.
-    ============================================================================================
+      * It needs a running Outlook and starts one when none is up. It never quits it: Outlook must not be
+        ended by force, and Build-Corpus.ps1 refuses unless Outlook is up.
+      * It works on the default profile, and refuses when that is not -ProfileName. NameSpace.Logon can open
+        the profile picker even when a default is set, and a dialog on an unattended guest hangs the run. Set
+        the default first with Set-DefaultOutlookProfile.ps1.
+      * AddStoreEx has been seen to spin and not come back, without a known cause. Nothing here can time it
+        out, because a COM call owns its thread. The script prints a line before the call, so that a
+        transcript shows where it stopped. If that happens: wait, never end OUTLOOK.EXE by force, and when it
+        does not return, go back to the checkpoint.
+      * Run it in session 1 (Register-InteractiveTask.ps1); Outlook does not start in session 0.
+      * It refuses to run for another user than -ExpectedUser, so it never touches a real profile.
 
-    WHAT THIS SCRIPT USED TO BE, AND WHY IT NEVER WORKED. Until now it added the PST through
-    Extended MAPI - `IMsgServiceAdmin::CreateMsgService('MSUPST MS')` followed by
-    `ConfigureMsgService` carrying `PR_DISPLAY_NAME` - because that route names the store AT
-    CREATION TIME, and the object model was believed unable to name a store at all. It carried a
-    banner saying it had never been executed. The interop it stood on HAS now been executed, by a
-    sibling script, on a guest, 2026-09-16, and its very first call failed:
-
-        Exception calling "MAPIAdminProfiles" with "2" argument(s): "Unable to cast COM object of
-        type 'System.__ComObject' to interface type 'OutlookAI.Testbed.IProfAdmin' ... No such
-        interface supported (Exception from HRESULT: 0x80004002 (E_NOINTERFACE))."
-
-    on guest OAI-UNINDEXED, user vmadmin, 64-bit elevated Windows PowerShell 5.1, Office LTSC
-    2024 (ProPlus2024Volume / PerpetualVL2024) build 16.0.17932.20884. All three of this script's
-    MAPI call sites sat behind that one, so all three were dead.
-
-    ============================================================================================
-    WHAT IT DOES NOW, AND WHY THE OBJECTION TO THIS ROUTE NO LONGER HOLDS
-    ============================================================================================
-
-    Two calls, and the second is the one that used to be impossible:
-
-      1. `NameSpace.AddStoreEx(<path>, olStoreUnicode)` attaches the PST, creating the file when
-         it is not there. MS-documented. It cannot name the store - it has never been able to.
-      2. The store's ROOT FOLDER is renamed, and `Store.DisplayName` FOLLOWS.
-
-    STEP 2 IS WHY THIS SCRIPT EXISTS IN THIS SHAPE, and it is measured rather than hoped for.
-    `Store.DisplayName` is read-only; `PropertyAccessor.SetProperty` on `0x3001001F` at store
-    level is reported blocked; and whether a root-folder rename carries through to
-    `Store.DisplayName` is a question FOUR research passes could not settle in any documentation,
-    Microsoft's or the community's. Testbed/guest/Rename-OutlookStore.ps1 settled it empirically
-    on 2026-09-15, on Office LTSC 2024 build 16.0.17932:
-
-        set root.Name        was 'Outlook Data File', now 'tier@vm.invalid'
-        Store.DisplayName    'tier@vm.invalid'
-        account afterwards   SmtpAddress='tier@vm.invalid' DeliveryStore='tier@vm.invalid'
-
-    So the rename carries, the `@` survives, and it does not break an account's delivery-store
-    binding. The old banner's central claim - "AddStoreEx ... CANNOT NAME IT" - is still true and
-    no longer matters, because naming it afterwards works.
-
-    ============================================================================================
-    -NameProbe IS GONE, BECAUSE THE QUESTION IT EXISTED TO ASK IS ANSWERED
-    ============================================================================================
-
-    The probe created a throwaway profile, added a PST called `test@vm.invalid`, reported
-    ACCEPTED / REJECTED / TRANSFORMED, and deleted the profile again. It was pointed at
-    Docs/live-tier-on-the-vm.md section 8 item 2: DOES
-    OUTLOOK ACCEPT '@' IN A STORE DISPLAY NAME? It gates a whole draft family, because several
-    tests hand a store's display name straight to NewDraft as an address.
-
-    THE ANSWER IS YES, and it is measured twice, independently, on this exact Office build:
-
-      * through a .prf - `Store.DisplayName` read back OVER COM as `tier@vm.invalid`, the exact
-        string the file's `[Service1] Name=` carried (2026-09-15, both guests);
-      * through the root-folder rename above, which is this script's own route.
-
-    So the probe would now be asking a question it already has two answers to, in a throwaway
-    profile - and DELETING A PROFILE HAS NO FREE ROUTE LEFT. `IProfAdmin::DeleteProfile` died
-    with the rest of the interface; removing the profile's registry key is reverse engineering
-    with no published recipe, leaves the PST behind and can leave `DefaultProfile` naming nothing.
-    A probe that cannot clean up after itself is worse than no probe. It is removed rather than
-    left half-working, and the capability it needed is recorded as HAVING NO ROUTE in
-    OutlookMapiInterop.ps1's banner rather than quietly dropped.
-
-    ============================================================================================
-    THE THREE THINGS THAT ARE DIFFERENT ABOUT RUNNING THIS, AND THEY ALL BITE
-    ============================================================================================
-
-    1. OUTLOOK MUST BE RUNNING - the exact opposite of what this script used to demand. The
-       object model is the route now, so there has to be a live Outlook to drive. It binds one,
-       starting one if none is up, and it NEVER quits it: mailbox-safety rule 7 forbids taskkill
-       outright and wants COM references released before any quit. Leaving it headless is also
-       what Build-Corpus.ps1 wants next - that script refuses unless Outlook is already warm.
-
-    2. IT OPERATES ON THE DEFAULT PROFILE, and refuses if that is not the one you named. MAPI is
-       initialised with `GetDefaultFolder`, not `NameSpace.Logon`, because Logon is documented to
-       be able to raise the profile picker even when a default is set - and a dialog on an
-       unattended guest is a hang, not a prompt. Rename-OutlookStore.ps1 does the same and says
-       so. Point the default where you mean first: `Set-DefaultOutlookProfile.ps1`.
-
-    3. AddStoreEx HAS BEEN SEEN TO SPIN ON THIS PROJECT'S GUEST, once, and it was never explained.
-       Docs/autonomous-session-log.md records it beside one other unexplained COM block, and is
-       careful to say it was SPINNING rather than blocked. Nothing here can time it out - a COM
-       call on this thread owns the thread. If it does not return: DO NOT taskkill OUTLOOK.EXE
-       (rule 7), wait, and if it never returns, revert the checkpoint. The script prints a line
-       immediately before the call so that a transcript shows exactly where it stopped.
-
-    IT IS A FOLDER RENAME, NOT ITEM MUTATION. No item is created, deleted, moved or modified.
-    Rename-OutlookStore.ps1 makes the same argument in the same words and is the precedent: the
-    narrowed rule forbids item mutation from a script, and renaming a store's root node on a guest
-    whose identity the script verifies is not that.
-
-    IDEMPOTENCY, AND IT IS STRONGER THAN THE OLD SCRIPT'S. Matching is on `Store.FilePath`,
-    resolved and compared case-insensitively - not on display name, which is the thing under test
-    and is user-editable besides. So: the same file already attached under the right name is a
-    no-op; already attached under a WRONG name is a rename with no second attach; not attached is
-    attach-then-rename. The old script matched on display name only and could therefore attach the
-    same .pst twice under two names without noticing.
-
-    WHAT IS TESTED WITHOUT A GUEST. -SelfTest exercises every decision - the display-name rules
-    and the four-way add/rename/no-op/refuse verdict - against synthetic store tables. It makes no
-    COM call, reads no registry and starts nothing, so it is safe on any machine including the
-    maintainer's workstation. The COM half is guest-only and the self-test prints that list.
-
-    RUN IT IN SESSION 1 (Register-InteractiveTask.ps1) - COM does not work in session 0.
-    Windows PowerShell 5.1 - no ternary, no `??`.
+    It creates, changes, moves and deletes no item.
 
 .PARAMETER ProfileName
-    The profile the store goes into. It must be the DEFAULT profile; the script refuses otherwise
-    rather than silently working on whichever profile Outlook actually opened. Named -ProfileName
-    rather than -Profile because $Profile is a PowerShell automatic variable and a parameter of
-    that name shadows it for the whole script.
+    The profile the store goes into. It must be the default profile; the script refuses otherwise. (Not
+    -Profile: $Profile is a PowerShell automatic variable, which a parameter of that name would hide.)
 
 .PARAMETER DisplayName
-    What Outlook must show. Exact: the script fails if what comes back differs by so much as a
-    character, compared case-sensitively.
+    What Outlook must show, to the letter and the case. The script fails when Outlook reports anything else.
 
 .PARAMETER Path
-    Where the .pst is, or goes. AddStoreEx creates the file; the DIRECTORY must already exist.
+    Where the .pst is, or goes. AddStoreEx creates the file; the folder must exist.
 
 .PARAMETER Format
-    The file format AddStoreEx creates a NEW .pst in: Unicode (the default, olStoreUnicode) or Ansi
-    (olStoreANSI, the Outlook 97-2002 format, capped at 2 GB). It decides nothing for a file that
-    already exists. Ansi exists for Q99 (2026-10-03), which measured how the Windows Search index
-    keys an ANSI store; every store this testbed builds is Unicode.
+    The format of a new .pst: Unicode (olStoreUnicode) or Ansi (olStoreANSI, the Outlook 97-2002 format, at
+    most 2 GB). It decides nothing for a file that exists. Every store of this testbed is Unicode.
 
 .PARAMETER ListOnly
-    Report the current profile's stores and account count over COM, and change nothing.
+    Lists the default profile's stores and its number of accounts, and changes nothing. It starts Outlook
+    when none is up.
+
+.PARAMETER ExpectedUser
+    The only users this runs for.
 
 .PARAMETER SelfTest
-    Run the decision tests and exit. Touches nothing: no COM, no registry, no processes.
+    Tests the decisions on made-up input and exits: no COM, no registry, no process. Runs anywhere.
 
 .PARAMETER Execute
-    Without it, nothing is attached and nothing is renamed.
+    Attach and rename. Without it the script only says what it would do.
 
 .EXAMPLE
-    .\Add-OutlookPstStore.ps1 -SelfTest
     .\Add-OutlookPstStore.ps1 -ListOnly
+
+.EXAMPLE
     .\Add-OutlookPstStore.ps1 -ProfileName CorpusProfile -DisplayName 'test@vm.invalid' -Path C:\OutlookAI-Q5\pst\hub.pst -Execute
 #>
 [CmdletBinding(DefaultParameterSetName = 'Add')]
@@ -200,29 +81,18 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# olStoreUnicode. MS-documented, and the only sensible choice here: the corpus store is ~400 MB
-# and Build-Corpus writes 20,000 items, which is far past where the ANSI format's 2 GB ceiling is
-# a good idea at all.
+# olStoreUnicode. A corpus store can pass the 2 GB that an ANSI file is limited to.
 $script:OlStoreUnicode = 2
 
-# olStoreANSI - only ever by -Format Ansi, for the Q99 measurement of how the index keys an ANSI
-# store. Outlook still creates and opens these; they are capped at 2 GB.
+# olStoreANSI, for -Format Ansi alone.
 $script:OlStoreAnsi = 3
 
-# How long to let the rename settle before re-reading the store. Rename-OutlookStore.ps1 uses the
-# same two seconds, and that is the run this route's evidence comes from.
+# How long the rename gets to settle before the store is read again, as in Rename-OutlookStore.ps1.
 $script:RenameSettleSeconds = 2
 
-# =============================================================================================
-# PURE DECISIONS. No COM, no registry, no files, no output. Everything this script decides is
-# decided here, so -SelfTest can decide it too without a guest.
-# =============================================================================================
+# ---- Pure decisions: no COM, no registry, no files, no output. -SelfTest drives every one of them. ----
 
-<#
-    The OlStoreType that NameSpace.AddStoreEx is given for -Format: Unicode (2) unless Ansi (3) was
-    asked for by name. Anything else - including nothing - is Unicode, the format every store this
-    testbed builds is in.
-#>
+# The OlStoreType for -Format: Unicode, unless Ansi was asked for by name.
 function Get-AddStoreExType {
     param([string] $Format)
 
@@ -233,10 +103,8 @@ function Get-AddStoreExType {
 <#
     Whether a string is usable as a store display name. Returns the refusal text, or $null.
 
-    A STORE'S DISPLAY NAME IS A FOLDER NAME - that is the whole basis of this script's route - so
-    the rules are folder-name rules, and each refusal below is a failure that would otherwise be
-    SILENT rather than loud: Outlook would accept the rename and hand back something else, and the
-    tests would then miss the store on a machine that looked correctly built.
+    The name becomes the name of the store's root folder, so the rules are those of a folder name. Outlook
+    would accept some of these and hand back another name, and every test would then miss the store.
 #>
 function Test-StoreDisplayName {
     param([string] $DisplayName)
@@ -246,8 +114,7 @@ function Test-StoreDisplayName {
     }
 
     if ($DisplayName -ne $DisplayName.Trim()) {
-        # Outlook trims a folder name, so this would come back different from what was asked for
-        # and the verify below would fail AFTER the store had been attached. Refuse first.
+        # Outlook trims a folder name, so the check at the end would fail after the store had been attached.
         return "REFUSING: the display name '$DisplayName' has leading or trailing whitespace. Outlook trims a folder name, so the store would come back named '$($DisplayName.Trim())' and every exact-match lookup would miss it. Pass the trimmed name if that is what you meant."
     }
 
@@ -259,24 +126,21 @@ function Test-StoreDisplayName {
 }
 
 <#
-    The whole add-or-rename decision, made against the stores Outlook actually reports.
+    What to do, decided against the stores that Outlook reports.
 
-    $ExistingStores is whatever the caller read: objects with DisplayName and FilePath. FilePath
-    may be $null - Outlook does not give one for every store kind - and a null one simply never
-    matches, which is correct: this script only ever touches a store it can identify by file.
+    $ExistingStores: objects with DisplayName and FilePath. Outlook gives no FilePath for some kinds of
+    store; $null never matches, so only a store that is known by its file is ever touched.
 
     Decision is one of:
       InvalidName    the display name cannot be used             <- refuses before anything runs
-      AlreadyCorrect the file is attached under that exact name  <- no-op
+      AlreadyCorrect the file is attached under that exact name  <- nothing to do
       RenameOnly     the file is attached under another name     <- rename, no second attach
-      NameTaken      a DIFFERENT store already has that name     <- refuses; see why below
+      NameTaken      a different store already has that name     <- refuses
       AddThenRename  the file is not attached                    <- attach, then rename
 
-    NameTaken IS THE INTERESTING REFUSAL. Two stores sharing a display name is a profile the live
-    suite cannot resolve - `expectedStoreDisplayNames` censuses BY NAME, and
-    `bystanderStoreDisplayNames` refuses writes BY NAME - so a duplicate does not fail loudly, it
-    makes one of the two stores invisible to every lookup. Refusing here is much cheaper than
-    finding it during a tier run.
+    NameTaken refuses because the live tests look stores up by name: `expectedStoreDisplayNames` counts them
+    by name and `bystanderStoreDisplayNames` refuses writes by name. With two stores of one name, one of them
+    is seen by no test, and nothing says so.
 #>
 function Resolve-StoreAddition {
     param(
@@ -298,7 +162,7 @@ function Resolve-StoreAddition {
         if ($null -ne $store.FilePath -and $store.FilePath -ieq $RequestedPath) { $byPath = $store }
     }
 
-    # A name collision is only a collision with a store that is not the one being worked on.
+    # Only a store that is not the one being worked on can take the name away.
     $collision = $null
     foreach ($store in $stores) {
         if ($store.DisplayName -ceq $RequestedDisplayName) {
@@ -336,10 +200,7 @@ function Resolve-StoreAddition {
     }
 }
 
-<#
-    The store listing, as printed. Pure, so the markers and the warnings under them are exercised
-    without an Outlook.
-#>
+# The store listing, as printed.
 function Format-StoreListing {
     param([object[]] $Stores, [string] $ProfileName, $AccountCount)
 
@@ -381,9 +242,7 @@ function Format-StoreListing {
     return , $lines
 }
 
-# =============================================================================================
-# SELF-TEST. Pure: no COM, no registry, no files, no guest.
-# =============================================================================================
+# ---- Self-test ----
 
 function Invoke-SelfTest {
     Start-SelfTest
@@ -498,27 +357,18 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# ConvertTo-SelfTestText, by which the self-test compares, is one of the helpers the scripts share,
-# dot-sourced from ScriptHelpers.ps1 beside this script (Q154, S7a).
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# =============================================================================================
-# EVERYTHING BELOW TOUCHES THE MACHINE. Guest only, session 1 only.
-# =============================================================================================
+# ---- From here the script touches the machine: a guest only, in session 1 only ----
 
-# Dot-sourced for Assert-TestbedGuest, Resolve-PstPath and Invoke-WithOutlookSession. There is no
-# MAPI left in that file to call - see its banner. Assert-OutlookNotRunning is deliberately NOT
-# used here: this script drives the object model and therefore REQUIRES a live Outlook.
+# For Assert-TestbedGuest, Resolve-PstPath and Invoke-WithOutlookSession.
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
 
-<#
-    Every store Outlook reports, as { DisplayName; FilePath }. FilePath is $null for a store that
-    does not have one, and reading it is wrapped because not every store kind answers.
-#>
+# Every store Outlook reports, as { DisplayName; FilePath }. Not every kind of store answers for its file.
 function Get-StoreRow {
     param([Parameter(Mandatory = $true)] $NameSpaceObject)
 
@@ -532,15 +382,8 @@ function Get-StoreRow {
     return , $rows
 }
 
-<#
-    The live Store object whose FilePath matches, re-fetched from the collection every time.
-
-    RE-FETCHING IS THE POINT, not an inefficiency. Rename-OutlookStore.ps1 makes the same argument
-    and it is what its measurement rests on: reusing a Store reference after a rename reads a
-    cached RCW, which can report the value that was just written without it having reached the
-    store - and Store.DisplayName and the root folder's Name are different properties on different
-    objects, which is the entire question this route turns on.
-#>
+# The Store object whose FilePath matches, fetched from the collection again every time: a reference from
+# before a rename can report the name that was just written without it having reached the store.
 function Get-StoreByPath {
     param([Parameter(Mandatory = $true)] $NameSpaceObject, [Parameter(Mandatory = $true)] [string] $FilePath)
 
@@ -553,9 +396,7 @@ function Get-StoreByPath {
     return $null
 }
 
-# ---------------------------------------------------------------------------------------------
-# LIST. Read-only, and it still binds Outlook - there is no other way to ask.
-# ---------------------------------------------------------------------------------------------
+# ---- List: read-only, and it still needs Outlook ----
 if ($ListOnly) {
     Write-Host 'Reading the DEFAULT profile over COM. This binds Outlook, starting one if none is up,'
     Write-Host 'and never quits it. Nothing is written.'
@@ -577,14 +418,12 @@ if ($ListOnly) {
     return
 }
 
-# ---------------------------------------------------------------------------------------------
-# ADD.
-# ---------------------------------------------------------------------------------------------
+# ---- Add ----
 $nameProblem = Test-StoreDisplayName -DisplayName $DisplayName
 if ($null -ne $nameProblem) { throw $nameProblem }
 
-# Resolve-PstPath normalises the spelling ONCE and checks the DIRECTORY exists - AddStoreEx
-# creates the .pst, not the folder around it. Every comparison below is against this exact string.
+# One spelling of the path for every comparison below. It also checks that the folder exists: AddStoreEx
+# creates the .pst, not the folder.
 $resolved = Resolve-PstPath -Path $Path
 
 Write-Host "profile      : $ProfileName   (must be the DEFAULT profile - see below)"
@@ -628,9 +467,7 @@ Make '$ProfileName' the default, close Outlook, and run this again:
     $script:AppliedDecision = $decision.Decision
     $script:AppliedMessage = $decision.Message
 
-    # The refusals fire BEFORE the -Execute gate on purpose: a dry run that says "this name is
-    # already taken by another store" has told you the useful thing, and holding that back until
-    # the real run wastes the dry run entirely.
+    # Refuse before the -Execute gate, so that a dry run says it too.
     if ($decision.Decision -eq 'InvalidName' -or $decision.Decision -eq 'NameTaken') {
         throw $decision.Message
     }
@@ -671,9 +508,7 @@ Make '$ProfileName' the default, close Outlook, and run this again:
     $root.Name = $DisplayName
     Start-Sleep -Seconds $script:RenameSettleSeconds
 
-    # RE-FETCH rather than re-read $store: see Get-StoreByPath's comment. The whole route rests on
-    # Store.DisplayName following a property set on a different object, so reading it back off a
-    # cached wrapper would prove nothing.
+    # Fetched again, and not read from $store: see Get-StoreByPath.
     $after = Get-StoreByPath -NameSpaceObject $ns -FilePath $resolved
     if ($null -eq $after) { throw "The store vanished from the profile after the rename." }
 

@@ -2,276 +2,123 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    2026-09-27 (Q87 (a)): THE IDENTITY STORE IS MINTED, NOT CREATED. MEASURED ON
-    `OutlookAI-Unindexed` FROM CP-09-ADDIN-READY, THEN SCRIPTED HERE AS -Phase Mint AND
-    -Phase CaptureMint.
-    ============================================================================================
+.SYNOPSIS
+    Gives the tier profile of an Outlook test guest its second POP3 account, the identity account, with a
+    delivery store of its own.
 
-    WHY. A PST that AddStoreEx creates has no Inbox (section 4.1 of the runbook, defect 4), so the
-    identity account was bound to its hidden root on both guests, and CaptureStore now refuses such a
-    store. The maintainer chose direction (a) of Docs/live-tier-on-the-vm.md section 3b: let Outlook
-    MINT the store as the DEFAULT store of a throwaway account-less profile - `OUTLOOK.EXE /PIM <name>`,
-    the mechanism that gave the hub its full folder set - then name it and attach it to the tier
-    profile, where it keeps its Inbox.
+.DESCRIPTION
+    Two live tests need an account whose address is also the name of its own store: identity@vm.invalid.
+    Without it they have nothing to assert on.
 
-    MEASURED, 2026-09-27 (every step in session 1 at RunLevel Highest, every Outlook close a graceful
-    quit through Testbed/host/Restart-Guest.ps1, every read through a repository tool):
-      * `OUTLOOK.EXE /PIM IdentityMint` opened "Outlook Today" with no dialog, minted
-        C:\OutlookAI-Tier\Outlook Data File - IdentityMint.pst (ForcePSTPath), and left the default
-        profile OutlookAI-Tier. The store was named 'Outlook Data File'.
-      * In that profile the store has a designated, visible Inbox and a designated Drafts - CaptureStore
-        read it as `Inbox designated=True, EntryID 24 bytes, name 'Inbox', visible=True; Drafts
-        designated` - and every default folder but Junk Email, every one empty.
-      * Rename-OutlookStore.ps1 there: 'Outlook Data File' -> 'identity@vm.invalid'.
-      * Attached to the tier profile by Add-OutlookPstStore.ps1 (AddStoreEx opens the existing file):
-        before and after, 'identity@vm.invalid'. CaptureStore FROM THE TIER PROFILE then PASSED with
-        the same line, the Inbox's PST node id 0x8082; Bind re-pointed the account from the tier store;
-        Verify: `the identity account delivers into 'Inbox' (visible=True, PST node id 0x8082)`, two
-        accounts on two distinct stores, both SmtpAddress reads, and no logon dialog once
-        New-TierProfile.ps1 -StoreSinkPassword had run.
-      * The store's display name at each stage, for Q92: after the mint 'Outlook Data File', after the
-        rename 'identity@vm.invalid', after the attach 'identity@vm.invalid' (Store.DisplayName over
-        COM). And in the registry afterwards, the name each PROFILE holds for the file - its service
-        section's PR_DISPLAY_NAME_W, the name the index was measured to use (runbook section 8 item
-        22): 'identity@vm.invalid' in the tier profile AND in the mint profile.
-      * The same route again from the same checkpoint, run as the phases below (pass 2): the same
-        lines, mask 0xFF, 14 folders counted and 0 items at CaptureMint, and the sink logged
-        `read USER identity` / `read PASS any-value` at the start after the password was stored.
+    How the store is made. A .prf file can add the account but gives it no store: Outlook makes at most one
+    store per profile, and binds every account that a .prf adds to the profile's default store. A PST that
+    AddStoreEx creates has no Inbox, and Outlook answers the request for one with the PST's hidden root
+    folder, so mail delivered there shows nowhere. So Outlook makes the store here, as the default store of a
+    throwaway profile without an account (OUTLOOK.EXE /PIM <name>): such a store has every default folder but
+    Junk Email. It is then renamed and attached to the tier profile, where it keeps its Inbox.
 
-    THE ROUTE, as this script runs it (Outlook closed / running as each phase says; it never starts,
-    quits or kills Outlook itself - start it in session 1 through Register-InteractiveTask.ps1, at
-    -RunLevel Limited on the indexed guest, and close it with Testbed/host/Restart-Guest.ps1 from the
-    host). Set-OutlookProgrammaticAccess.ps1 -Execute must already have run - see the indexed guest's
-    run below:
+    How the account is bound to it. The binding is two values in the account's registry key, which Outlook
+    wrote itself and which hold the EntryID of the store and of its Inbox. Microsoft does not document them,
+    and the object model cannot set them: Account.DeliveryStore is read-only. So -Phase Bind writes only bytes
+    that Outlook gave, only into values that Outlook made, and reads them back. Seen on Office LTSC 2024
+    (16.0.17932), and the binding holds over a restart of Outlook and of the guest. Whether a repair of Office
+    or an edit of the account in Outlook's own window rewrites it has not been tried.
 
-      -Phase Mint -Execute          Outlook CLOSED. Refuses a pending ImportPRF (a /PIM start would
-                                    process it, unmeasured), a mint profile that already exists (/PIM
-                                    would open it, not mint) and a missing ForcePSTPath. Records the
-                                    PSTs already in ForcePSTPath.
-      <start OUTLOOK.EXE /PIM IdentityMint, ~90 s>
-      -Phase CaptureMint -Execute   Outlook RUNNING on the mint profile. Finds the one store it holds -
-                                    the default, a NEW file in ForcePSTPath - requires a designated,
-                                    visible Inbox and not one item in any folder, and records its path.
+    The steps, in this order. This script never starts, quits or kills Outlook: start it in session 1 through
+    Register-InteractiveTask.ps1, and close it from the host with Testbed/host/Restart-Guest.ps1.
+
+      -Phase Mint -Execute          Outlook closed. Refuses a pending ImportPRF, a mint profile that exists
+                                    already (/PIM would open it and mint nothing) and a missing ForcePSTPath.
+                                    Records the PSTs that are in ForcePSTPath.
+      <start OUTLOOK.EXE /PIM IdentityMint, about 90 s>
+      -Phase CaptureMint -Execute   Outlook running on the mint profile. Finds the one store it holds,
+                                    requires a visible Inbox and no item in any folder, and records its path.
       Rename-OutlookStore.ps1 -StoreFilePath <minted> -DisplayName identity@vm.invalid -Execute
       <quit: Restart-Guest.ps1 -Execute>
-      -Phase Import -Execute        Outlook CLOSED (skip it if the account exists). Then start Outlook.
+      -Phase Import -Execute        Outlook closed. Writes the .prf, points ImportPRF at it and deletes
+                                    First-Run and FirstRun. Skip it when the account exists.
+      <start Outlook on the tier profile; it imports the account>
       Add-OutlookPstStore.ps1 -ProfileName OutlookAI-Tier -DisplayName identity@vm.invalid
-                              -Path <minted> -Execute                     Outlook RUNNING (tier)
-      -Phase CaptureStore -Execute  Outlook RUNNING (tier) - the question (a) turned on.
+                              -Path <minted> -Execute                     Outlook running
+      -Phase CaptureStore -Execute  Outlook running. Reads the store's StoreID and its Inbox's EntryID and
+                                    writes them to -IdsPath.
       <quit: Restart-Guest.ps1 -Execute -CancelLogonPrompt>
-      -Phase Bind -Execute, then New-TierProfile.ps1 -StoreSinkPassword -Execute   Outlook CLOSED
+      -Phase Bind -Execute          Outlook closed. Writes those bytes into the account's two values.
+      New-TierProfile.ps1 -StoreSinkPassword -Execute                     Outlook closed
       <start Outlook>
-      -Phase Verify -TrySmtpAddress
+      -Phase Verify -TrySmtpAddress Outlook running. For every account: its store, its Drafts, and that no two
+                                    accounts share a store; for the identity account its delivery folder too.
 
-    From here on the phases take the identity store's path from the mint record (-MintRecordPath)
-    unless -PstPath names one: the file name is Outlook's choice, read off the guest, not assumed.
-    A guest whose ImportPRF is already pending - CP-09-ADDIN-READY on both guests - completes that
-    import first: start Outlook once on the tier profile, quit it (-CancelLogonPrompt), then Mint.
+    What to know before the first step:
+      * Run Set-OutlookProgrammaticAccess.ps1 -Execute first. Without it Outlook asks whether a program may
+        read e-mail addresses, the COM reads of CaptureMint and CaptureStore wait behind that question, and
+        they have no deadline.
+      * On the indexed guest start every Outlook not elevated (-RunLevel Limited), also the one with /PIM: an
+        elevated Outlook never feeds the index. Start-OutlookUnelevated.ps1 opens only a profile that exists,
+        so the /PIM start is a job of its own.
+      * When an ImportPRF is already pending, complete it first: start Outlook once on the tier profile, quit
+        it (-CancelLogonPrompt), then run Mint.
+      * The Outlook that imports the account asks for its POP3 password, because the .prf holds none. Cancel
+        that window; New-TierProfile.ps1 -StoreSinkPassword stores the password for every account of the sink.
+      * The mint profile stays behind. Nothing opens it again, and no script here can delete a profile.
+      * Add-OutlookPstStore.ps1 refuses a name that is taken, and no script here takes a store out of a
+        profile. A guest whose tier profile has another store named identity@vm.invalid starts again from a
+        checkpoint before the identity account.
+      * The signature of this account is Set-AccountSignature.ps1's work.
 
-    RUN AGAIN 2026-09-27 ON `OutlookAI-Indexed`, REBUILT FROM CP-08B-RESTORED-BEFORE-IDENTITY (no
-    ImportPRF pending there, so -Phase Mint ran first), to checkpoint CP-09C-IDENTITY-REAL-INBOX -
-    the same lines as above: CaptureMint 'Outlook Data File' at ...\Outlook Data File -
-    IdentityMint.pst, mask 0xFF, Inbox designated and visible, 14 folders, 0 items; the rename to
-    'identity@vm.invalid'; the attach, before and after 'identity@vm.invalid'; CaptureStore PASSED
-    from the tier profile (Inbox EntryID 24 bytes, node 0x8082); Bind re-pointed the account from
-    the tier store; Verify `delivers into 'Inbox' (visible=True, PST node id 0x8082)`, two accounts
-    on two distinct stores, both SmtpAddress reads. Two things that guest added:
-      * EVERY OUTLOOK THERE STARTS NOT ELEVATED (an elevated one never feeds the index), so every
-        phase that attaches ran through Register-InteractiveTask.ps1 -RunLevel Limited, and the
-        /PIM start too: Start-OutlookUnelevated.ps1 opens only a profile that already exists, so the
-        mint start was a -RunLevel Limited job running `Start-Process OUTLOOK.EXE /PIM IdentityMint`
-        ('Outlook Today - Outlook' in 6 s, no dialog, the new OUTLOOK.EXE's token not elevated).
-      * APPLY Set-OutlookProgrammaticAccess.ps1 (Q80) BEFORE THIS ROUTE. That guest had not had it
-        yet, and CaptureStore's COM reads include members the Object Model Guard protects: about two
-        minutes after a boot the guard prompt came up ("A program is trying to access email
-        address information ...") and the read blocked behind it - these phases have no deadline -
-        until the job's time limit ended the job. With the values written, CaptureStore passed. The
-        unindexed guest never met this only because it had Q80 from CP-07.
+    What it changes: values under HKCU\...\Office\<version>\Outlook, for the account whose address is
+    -EmailAddress in the profile -ProfileName only, and the .prf, the capture and the mint record under
+    -WorkDir. It creates, changes and deletes no item.
 
-    WHAT IT LEAVES BEHIND: the mint profile. A profile has no free delete route (runbook section 1),
-    and nothing opens it again. It still names the minted file; the tier profile now does too.
-
-    NOT DONE HERE: a guest that already has an AddStoreEx identity.pst attached as
-    'identity@vm.invalid' (both guests from their CP-10 on) cannot attach the minted store under the
-    same name - Add-OutlookPstStore.ps1 refuses a taken name - and nothing in this repository removes a
-    store from a profile. Rebuild such a guest from its checkpoint before the identity account.
-
-    ============================================================================================
-    RUN 2026-09-24 ON `OutlookAI-Indexed`, END TO END, AND IT WORKS - WITH ONE STEP THAT IS NOT
-    DOCUMENTED BY MICROSOFT. READ WHICH ONE BEFORE YOU TRUST IT.
-    ============================================================================================
-
-    WHAT IT BUILDS. The IDENTITY account of Docs/live-tier-on-the-vm.md section 2.8b: a second
-    POP3 account in the tier profile, with ITS OWN delivery store named as its address
-    (identity@vm.invalid), so the two identity tests assert instead of printing PROVED NOTHING.
-    No GUI and no paid component - the repository's Dependencies rule.
-
-    WHAT WAS MEASURED BEFORE THIS SCRIPT EXISTED (Q64, 2026-09-24, Office LTSC 2024 16.0.17932),
-    and it decides its shape:
-
-      * A .prf CAN create the account. `OverwriteProfile=Append` into the existing tier profile
-        added it (a new POP3 subkey under 9375CFF0413111d3B88A00104B2A6676), left the tier account
-        and its store untouched, and made no "Backup Of" profile.
-      * A .prf CANNOT give it its own store. Outlook bound the appended account, at import time,
-        to the profile's DEFAULT store - the tier store - and minted nothing. A second variant, both
-        accounts in one freshly built profile, got ONE minted store (Outlook1.pst) bound to BOTH.
-        "A store Outlook mints is a store Outlook binds" holds - but Outlook mints one store per
-        profile, only when the profile has none, and binds every account a .prf adds to it.
-      * The binding is two values in the account's registry subkey, written by Outlook itself:
-            Delivery Store EntryID   REG_BINARY = the store's Store.StoreID, byte for byte
-            Delivery Folder EntryID  REG_BINARY = that store's Inbox EntryID, byte for byte
-        (PROP_ACCT_DELIVERY_STORE / PROP_ACCT_DELIVERY_FOLDER; on this build the values carry
-        these NAMES, not the 00180102-style tags.) Measured by comparing the tier account's values
-        with what COM reports for the tier store and its Inbox: identical.
-
-    SO IT RUNS IN FOUR PHASES, because the steps alternate between "Outlook must be closed" and
-    "Outlook must be running", and this script never starts, quits or kills Outlook itself:
-
-      -Phase Import       Outlook CLOSED. Renders identity-account.prf, points ImportPRF at it,
-                          deletes Setup\First-Run and \FirstRun. [documented mechanism, MEASURED]
-                          Then: start Outlook once and let it import.
-      (existing script)   Outlook RUNNING. Add-OutlookPstStore.ps1 -ProfileName OutlookAI-Tier
-                          -DisplayName identity@vm.invalid -Path C:\OutlookAI-Tier\identity.pst
-                          -Execute  - AddStoreEx, then a root-folder rename. [MEASURED]
-      -Phase CaptureStore Outlook RUNNING. Reads that store's StoreID and Inbox EntryID over COM
-                          and writes them to a JSON file beside the PST. Reads only.
-                          Then: close Outlook - a graceful Quit() in session 1, or restart the
-                          guest; never taskkill it.
-      -Phase Bind         Outlook CLOSED. Writes those two byte strings into the identity
-                          account's two registry values. THIS IS THE UNDOCUMENTED STEP. It writes
-                          only bytes Outlook produced, only into values Outlook created, and reads
-                          them back; the object model offers no setter (Account.DeliveryStore is
-                          read-only) and Microsoft documents only the GUI's "Change Folder".
-      (existing script)   Outlook CLOSED. New-TierProfile.ps1 -StoreSinkPassword -Execute - the
-                          account's POP3 password, or Outlook prompts for it. [MEASURED]
-      -Phase Verify      Reads over COM what NewDraft needs, for EVERY account: DeliveryStore,
-                          its Drafts folder, and that no two accounts share a store. Reads only.
-
-    MEASURED RESULT of that sequence on OAI-INDEXED (driven from checkpoint
-    CP-08B-RESTORED-BEFORE-IDENTITY): Accounts.Count = 2, Stores.Count = 2; the tier account on
-    tier@vm.invalid (C:\OutlookAI-Tier\Outlook.pst), the identity account on identity@vm.invalid
-    (C:\OutlookAI-Tier\identity.pst), each Drafts folder resolving, two distinct delivery stores
-    for two accounts - and the same after a guest restart, i.e. Outlook neither rejected nor
-    rewrote the binding across its own shutdown and a fresh start.
-
-    RUN AGAIN 2026-09-24 ON `OutlookAI-Unindexed` (OAI-UNINDEXED), FROM CP-09-ADDIN-READY, AND IT
-    WORKS THERE TOO - checkpoint CP-10-IDENTITY-ACCOUNT. Same sequence, same result: two POP3
-    accounts, `OutlookAI tier sink` on tier@vm.invalid (Outlook.pst) and `OutlookAI identity sink`
-    on its own identity@vm.invalid (identity.pst), Drafts resolving on both, two distinct delivery
-    stores - and the same after Outlook's own graceful quit and a fresh start. Before Bind the
-    identity account sat on the tier store's EntryID, exactly as Q64 predicts. Three things that
-    run added, all measured on that guest:
-      * THE IDENTITY ACCOUNT PROMPTS FOR ITS POP3 PASSWORD. The start that imports it raises an
-        "Internet Email - identity" logon dialog (user name filled, password empty), because the
-        .prf stores no password - the same finding as the tier account's (New-TierProfile.ps1's
-        banner). So after Bind, still with Outlook closed, run
-        `New-TierProfile.ps1 -StoreSinkPassword -Execute`: it stores the password on EVERY
-        account that polls the sink, the identity account included. Proven: the next start raised
-        no dialog, and the sink's debug log shows `read USER identity` then `read PASS any-value`
-        and a STAT. The NEXT lines below now say so.
-      * "CLOSE OUTLOOK" DOES NOT NEED A GUEST RESTART. A graceful quit in session 1 - attach,
-        refuse while an Inspector is open or an Outbox holds anything, release every COM reference
-        but the Application, Application.Quit(), wait for OUTLOOK.EXE to exit, never kill it - is
-        enough for Bind, and took 2-3 s each time. Cancel the identity logon dialog first (post
-        IDCANCEL to it: nothing typed, nothing stored); a modal Outlook dialog is known on this
-        guest to make Quit() be ignored (the Object Model Guard prompt did exactly that).
-      * ACCOUNT.SMTPADDRESS READS. With Set-OutlookProgrammaticAccess.ps1 applied (Q80),
-        -TrySmtpAddress returned tier@vm.invalid and identity@vm.invalid with no prompt, before and
-        after the restart. Without Q80 the section below still holds.
-
-    AND ONE THING THAT RUN GOT WRONG, found afterwards (Docs/live-tier-on-the-vm.md section 4.1,
-    step 6, defect 4):
-      * THE "INBOX ENTRYID" CAPTURED IS THE PST'S ROOT. identity.pst is attached by AddStoreEx and
-        has no Inbox; Store.GetDefaultFolder(6) on it returns the PST's non-IPM root folder (NID
-        0x122, no display name - its EntryID ends 22010000). CaptureStore recorded that, Bind wrote
-        it into `Delivery Folder EntryID`, and Verify could not see it, because it checked the
-        delivery STORE and its Drafts. On both guests, then, POP3 mail for this account would be
-        filed in a folder Outlook's folder tree does not show.
-      * CAPTURESTORE AND VERIFY WERE NOT PURE READS. GetDefaultFolder(16) creates a missing Drafts
-        folder on such a PST; the identity PST's Drafts very likely came from these two phases.
-
-    WHAT CHANGED BECAUSE OF IT (2026-09-24, later; host-side, SelfTest only - NOT YET RUN ON A GUEST):
-      * CaptureStore finds the Inbox only through the store's PR_VALID_FOLDER_MASK - no Inbox bit,
-        no Inbox, and the lookup that would hand back the root is never made - and REFUSES unless it
-        is a NAMED folder under the store's root folder whose EntryID's node id is not one of the
-        PST's fixed non-Inbox folders (the root 0x122, Top of Outlook data file 0x8022, the search
-        roots 0x8042 and 0x8062). Bind refuses the same on the captured bytes, and refuses a capture
-        written before these checks. Verify now reads the identity account's `Delivery Folder
-        EntryID` and FAILS on the root. Get-DeliveryFolderRefusal is the one rule; -SelfTest pins it.
-      * No phase asks for Drafts by the creating lookup any more: its designation, PR_IPM_DRAFTS_ENTRYID,
-        is read off the Inbox or the store object and opened by EntryID. Not designated is reported,
-        not failed - the product's new_draft makes Drafts on first use, in a store it may write.
-      * So on the guests as they stand (identity.pst attached by AddStoreEx, no Inbox) CaptureStore
-        REFUSES. That is the point: HOW identity.pst gets a real, designated Inbox was an open
-        question - DECIDED 2026-09-27 (Q87 (a)) and measured: the store is minted, the banner at the
-        top of this file.
-
-    WHAT IS STILL NOT KNOWN, stated where it matters:
-      * Account.SmtpAddress over COM ON A GUEST WITHOUT Q80. It is on Microsoft's list of members
-        protected by the Object Model Guard, and on these guests the guard prompts ("A program is
-        trying to access email address information...") because Windows Security Center reports
-        Defender's signatures out of date - the guests have no network. -TrySmtpAddress attempts it
-        last, in its own job, and reports a block as a block. The registry's `Email` value is read
-        regardless. Set-OutlookProgrammaticAccess.ps1 removes the prompt (measured, above).
-      * Whether a later Outlook REPAIR or an account edit in the GUI rewrites the binding. Not tried.
-      * The signature section 2.8b also wants on this account. Not done here: Set-AccountSignature.ps1.
-        Run on OAI-UNINDEXED 2026-09-24 it reported "Verified" and was NOT: the shipped
-        manage_signature bound 'Identity' to the identity PST's DATA-FILE entry (subkey 00000005,
-        whose 'Account Name' is the store name identity@vm.invalid), not to this account (00000004,
-        'Account Name' = 'OutlookAI identity sink'). Docs/live-tier-on-the-vm.md section 2.8b.
-
-    WHAT IT NEVER DOES: start, quit or kill Outlook; create, modify, move or delete an item; write to
-    any profile other than -ProfileName (-Phase CaptureMint READS the mint profile's one store: its
-    folders, their item counts, its Inbox designation - nothing else), or touch any account other
-    than the one whose Email is -EmailAddress. Every write is under HKCU\...\Office\<ver>\Outlook,
-    plus the rendered .prf, the JSON capture and the mint record under -WorkDir.
-
-    THE GUARD: Assert-TestbedGuest from OutlookMapiInterop.ps1 (dot-sourced; stage it beside this
-    script). It refuses anywhere not logged on as vmadmin - on the maintainer's workstation this
-    would be operating on a real profile carrying real delegate mailboxes.
-
-    Windows PowerShell 5.1 - no ternary, no `??`. COM phases run in SESSION 1
-    (Register-InteractiveTask.ps1); Outlook cannot start in session 0.
+    It refuses to run for another user than -ExpectedUser (Assert-TestbedGuest, in OutlookMapiInterop.ps1,
+    which has to stand beside it), so it never touches a real profile.
 
 .PARAMETER Phase
-    Mint, CaptureMint, Import, CaptureStore, Bind or Verify - see above. Without -Execute, Mint,
-    CaptureMint, Import, CaptureStore and Bind print what they would do and change nothing.
+    The step to run. Without -Execute every phase but Verify prints what it would do and changes nothing.
+
+.PARAMETER ProfileName
+    The profile that gets the account. It has to be the default profile: Outlook imports into the profile
+    that it opens.
+
+.PARAMETER EmailAddress
+    The address of the account. Case counts: the tests compare it that way.
+
+.PARAMETER StoreDisplayName
+    The name the store must have. The tests use it as the address, so it is the same.
 
 .PARAMETER PstPath
-    The identity store's file. Leave it out: the phases after -Phase CaptureMint take it from the
-    mint record, because Outlook, not this script, names a minted file.
+    The identity store's file. Leave it out: the phases after CaptureMint take it from the mint record,
+    because Outlook chooses the name of a file that it mints.
 
 .PARAMETER MintProfileName
-    The throwaway account-less profile `OUTLOOK.EXE /PIM` creates to mint the store in. It must not
-    exist yet - /PIM opens an existing profile instead of minting.
+    The throwaway profile that OUTLOOK.EXE /PIM creates to mint the store in. It must not exist yet.
 
 .PARAMETER MintRecordPath
-    Where -Phase Mint records the PSTs already in ForcePSTPath, and -Phase CaptureMint the minted one.
+    Where Mint records the PSTs that were in ForcePSTPath, and CaptureMint the one that was minted.
+
+.PARAMETER IdsPath
+    Where CaptureStore writes the two EntryIDs that Bind reads.
+
+.PARAMETER ExpectedUser
+    The only users this runs for.
+
+.PARAMETER Execute
+    Write. Verify writes nothing and needs no -Execute.
 
 .PARAMETER SelfTest
-    Pure: renders the template, and drives the account-selection, EntryID-sanity, mint and verdict
-    decisions with synthetic inputs. No registry, no COM, no files written. Runs anywhere.
+    Tests the decisions on made-up input: no registry, no COM, no file written. Runs anywhere.
 
 .PARAMETER TrySmtpAddress
-    With -Phase Verify: also read Account.SmtpAddress, last, in its own job with a deadline.
+    With -Phase Verify: also read Account.SmtpAddress, last, in a job of its own with a deadline, because
+    that read can stand behind Outlook's question.
 
 .EXAMPLE
     .\Add-IdentityAccount.ps1 -SelfTest
+
+.EXAMPLE
     .\Add-IdentityAccount.ps1 -Phase Mint -Execute
-    <start OUTLOOK.EXE /PIM IdentityMint in session 1>
-    .\Add-IdentityAccount.ps1 -Phase CaptureMint -Execute
-    .\Rename-OutlookStore.ps1 -StoreFilePath '<the minted file CaptureMint printed>' -DisplayName identity@vm.invalid -Execute
-    <quit Outlook: Testbed/host/Restart-Guest.ps1 -VMName <guest> -Execute, from the host>
-    .\Add-IdentityAccount.ps1 -Phase Import -Execute
-    <start Outlook on the tier profile>
-    .\Add-OutlookPstStore.ps1 -ProfileName OutlookAI-Tier -DisplayName identity@vm.invalid -Path '<the minted file>' -Execute
-    .\Add-IdentityAccount.ps1 -Phase CaptureStore -Execute
-    <quit Outlook: Restart-Guest.ps1 -VMName <guest> -Execute -CancelLogonPrompt>
-    .\Add-IdentityAccount.ps1 -Phase Bind -Execute
-    .\New-TierProfile.ps1 -StoreSinkPassword -Execute
-    <start Outlook on the tier profile>
-    .\Add-IdentityAccount.ps1 -Phase Verify -TrySmtpAddress
+
+    The first step. Each phase prints the next one.
 #>
 [CmdletBinding()]
 param(
@@ -305,21 +152,20 @@ $OutlookKey   = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Outlook"
 $SetupKey     = "$OutlookKey\Setup"
 $ProfilesKey  = "$OutlookKey\Profiles"
 $AcctMgrName  = '9375CFF0413111d3B88A00104B2A6676'
-$Pop3Clsid    = '{ED475411-B0D6-11D2-8C3B-00104B2A6676}'   # CLSID_OlkPOP3Account, MEASURED on both guests
-$StoreValue   = 'Delivery Store EntryID'                    # MEASURED name on 16.0.17932
-$FolderValue  = 'Delivery Folder EntryID'                   # MEASURED name on 16.0.17932
+$Pop3Clsid    = '{ED475411-B0D6-11D2-8C3B-00104B2A6676}'   # CLSID_OlkPOP3Account
+$StoreValue   = 'Delivery Store EntryID'                    # the name Outlook 16.0.17932 gives the value
+$FolderValue  = 'Delivery Folder EntryID'                   # the same
 $RenderedPrf  = Join-Path $WorkDir 'identity-account.prf'
 
-# PR_VALID_FOLDER_MASK and its Inbox bit (MAPIDefS.h FOLDER_IPM_INBOX_VALID), read as
-# OutlookAI.Core's SpecialFolders reads them: an Inbox is proven present before it is opened.
+# PR_VALID_FOLDER_MASK and its Inbox bit (MAPIDefS.h FOLDER_IPM_INBOX_VALID): they prove that a store has an
+# Inbox before it is opened, as OutlookAI.Core's SpecialFolders does it.
 $ValidFolderMaskSchema = 'http://schemas.microsoft.com/mapi/proptag/0x35DF0003'
 $FolderIpmInboxValid   = 0x02
-# PR_IPM_DRAFTS_ENTRYID - where Drafts is designated (on the Inbox, or the store object).
+# PR_IPM_DRAFTS_ENTRYID names the Drafts folder. It stands on the Inbox, or on the store object.
 $DraftsEntryIdSchema   = 'http://schemas.microsoft.com/mapi/proptag/0x36D70102'
 
-# The PST's fixed folders that are NOT an Inbox, by node id (MS-PST section 2.7.3: the root folder,
-# and the three folders every PST's root holds). A delivery folder with one of these ids is the
-# 2026-09-24 defect, whatever else is true of it.
+# The PST's fixed folders that are no Inbox, by node id (MS-PST section 2.7.3: the root folder, and the
+# three folders every PST's root holds). Mail delivered into one of them shows nowhere in Outlook.
 $NonInboxPstNids = @{
     0x122  = 'the PST''s non-IPM ROOT folder'
     0x8022 = 'Top of Outlook data file (the IPM subtree root)'
@@ -327,13 +173,9 @@ $NonInboxPstNids = @{
     0x8062 = 'the spam search folder'
 }
 
-# Say is one of the helpers the scripts share, dot-sourced from ScriptHelpers.ps1, which travels with the
-# guest scripts (Q154, Q166 (b), decision 215 (a)) and says why.
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
-# =============================================================================================
-# PURE DECISIONS. No registry, no COM, no files. -SelfTest drives every one of them.
-# =============================================================================================
+# ---- Pure decisions: no registry, no COM, no files. -SelfTest drives every one of them. ----
 
 function Get-RenderedIdentityPrf {
     param([string] $TemplateText, [hashtable] $Tokens)
@@ -343,7 +185,7 @@ function Get-RenderedIdentityPrf {
     if ($left.Count -gt 0) {
         throw ('The template still holds unsubstituted tokens: ' + ((@($left | ForEach-Object { $_.Value }) | Sort-Object -Unique) -join ', '))
     }
-    # ASCII + CRLF, no BOM - the shape every measured .prf import on these guests used.
+    # ASCII and CRLF, without a BOM: the form Outlook is known to import.
     $text = ($text -replace "`r`n", "`n") -replace "`n", "`r`n"
     if ($text -match '[^\x00-\x7F]') { throw 'The rendered .prf holds non-ASCII text.' }
     return $text
@@ -363,8 +205,8 @@ function ConvertTo-HexString {
     return (($Bytes | ForEach-Object { $_.ToString('X2') }) -join '')
 }
 
-# A PST store's EntryID carries its file path as UTF-16. Refuse bytes that do not name the PST we
-# mean: binding an account to the wrong store is exactly the silent failure section 2.8 warns of.
+# A PST store's EntryID carries its file path as UTF-16, at an even or an odd offset. Bytes that name another
+# file would bind the account to the wrong store, and nothing would say so.
 function Test-StoreEntryIdNamesPath {
     param([byte[]] $EntryId, [string] $Path)
     if ($null -eq $EntryId -or $EntryId.Length -lt 24) { return $false }
@@ -386,18 +228,18 @@ function Select-IdentityAccountRow {
     return [pscustomobject]@{ Row = $hits[0]; Refusal = $null }
 }
 
-# A PST folder's EntryID is 24 bytes - 4 flag bytes, the store's 16-byte provider UID, and the
-# folder's 4-byte node id, little-endian (MS-PST's EntryID structure). The node id, or $null for an
-# EntryID of any other shape (an Exchange folder's, say), which this check then has no opinion on.
+# A PST folder's EntryID is 24 bytes: 4 flag bytes, the store's 16-byte provider UID, and the folder's
+# 4-byte node id, little-endian (MS-PST). $null for an EntryID of another shape, an Exchange folder's for
+# one: the check of the node id then has no opinion.
 function Get-PstFolderNid {
     param([byte[]] $EntryId)
     if ($null -eq $EntryId -or $EntryId.Length -ne 24) { return $null }
     return [long][BitConverter]::ToUInt32($EntryId, 20)
 }
 
-# Whether a folder is one a person can SEE: NAMED, and a descendant of the store's root folder
+# Whether a person can see a folder: it has a name, and it stands below the store's root folder
 # (Store.GetRootFolder(), the top of the tree Outlook draws). Ancestors nearest first; a $null or
-# non-string entry ends the chain - the parent was not a folder, or would not say. The same rule as
+# non-string entry ends the chain, because that parent was no folder or would not say. The same rule as
 # the corpus tool's CorpusFolderVisibility.IsVisible.
 function Test-FolderIsVisible {
     param([string] $Name, [object[]] $AncestorEntryIds, [string] $RootEntryId)
@@ -409,10 +251,8 @@ function Test-FolderIsVisible {
     return $false
 }
 
-# Why a folder may NOT be an account's delivery folder - or $null when it may. The one rule behind
-# CaptureStore, Bind and Verify, written after both guests bound the identity account to the PST's
-# ROOT (Docs/live-tier-on-the-vm.md section 4.1, step 6, defect 4). $Visible is Test-FolderIsVisible's
-# answer; anything but $true refuses.
+# Why a folder may not be an account's delivery folder, or $null when it may: the one rule behind
+# CaptureStore, Bind and Verify. $Visible is Test-FolderIsVisible's answer; anything but $true refuses.
 function Get-DeliveryFolderRefusal {
     param([string] $EntryIdHex, [string] $Name, $Visible)
     if ([string]::IsNullOrWhiteSpace($EntryIdHex)) {
@@ -429,10 +269,10 @@ function Get-DeliveryFolderRefusal {
     return $null
 }
 
-# Accounts: objects with Name, DeliveryPath (null when DeliveryStore is NULL), DeliveryStoreId,
-# DraftsOk (Drafts designated and it opened) and DraftsAbsent (not designated at all - the product's
-# new_draft makes it on first use, so that is reported, not failed). The identity account must have
-# its OWN store at -PstPath, shared with no other account, and a delivery FOLDER nothing refuses.
+# Accounts: objects with Name, DeliveryPath (null when DeliveryStore is NULL), DeliveryStoreId, DraftsOk
+# (Drafts is designated and it opened) and DraftsAbsent (not designated: new_draft makes it on first use, so
+# that is no failure). The identity account must have its own store at -PstPath, shared with no other
+# account, and a delivery folder that nothing refuses.
 function Get-IdentityVerdict {
     param([object[]] $Accounts, [string] $IdentityName, [string] $Path, [string] $DeliveryFolderRefusal)
     $problems = @()
@@ -450,12 +290,11 @@ function Get-IdentityVerdict {
     return $problems
 }
 
-# ---- The mint (Q87 (a), 2026-09-27) --------------------------------------------------------------
+# ---- The mint ----
 
-# Why -Phase Mint may NOT prepare a mint - or $null when it may. The /PIM start it prepares must MINT:
-# a pending ImportPRF would be processed by that same start, which nothing here has measured; a
-# profile that already exists is OPENED by /PIM, not minted; and Outlook mints the file into
-# ForcePSTPath, which must be set and exist.
+# Why -Phase Mint may not prepare a mint, or $null when it may. The /PIM start that follows must mint: it
+# would also process a pending ImportPRF, and what comes of that is not known; it opens a profile that
+# exists already; and Outlook mints the file into ForcePSTPath, which must be set and exist.
 function Get-MintPreflightRefusal {
     param([string] $ImportPrf, [bool] $MintProfileExists, [string] $MintProfileName, [string] $ForcePstPath, [bool] $ForcePstPathExists)
     if (-not [string]::IsNullOrWhiteSpace($ImportPrf)) {
@@ -473,9 +312,9 @@ function Get-MintPreflightRefusal {
     return $null
 }
 
-# Stores: objects with FilePath and IsDefault - every store of the running MINT profile. The minted
-# store is the one store a /PIM profile holds, its default, and a NEW file in ForcePSTPath - not one of
-# the PSTs -Phase Mint found there before the start. Anything else refuses.
+# Stores: objects with FilePath and IsDefault, every store of the running mint profile. The minted store is
+# the one store that a /PIM profile holds, its default, and a new file in ForcePSTPath. Anything else
+# refuses.
 function Select-MintedStore {
     param([object[]] $Stores, [string[]] $PstsBefore, [string] $ForcePstPath)
     $all = @($Stores | Where-Object { $null -ne $_ })
@@ -498,9 +337,9 @@ function Select-MintedStore {
     return [pscustomobject]@{ Row = $s; Refusal = $null }
 }
 
-# Folders: objects with Path and Items (an [int], or $null when the count would not read). A store is
-# attached to a second profile by script only while it holds NO item (Docs/live-tier-on-the-vm.md
-# section 2.6), and a count that would not read, or a walk that stopped at its limit, proves nothing.
+# Folders: objects with Path and Items (an [int], or $null when the count would not read). A script attaches
+# only a store without items to a second profile: with items in it, it might be somebody's mailbox. A count
+# that would not read, or a walk that stopped at its limit, proves nothing.
 function Get-MintItemsRefusal {
     param([object[]] $Folders, [bool] $Truncated)
     $all = @($Folders | Where-Object { $null -ne $_ })
@@ -515,8 +354,7 @@ function Get-MintItemsRefusal {
     return $null
 }
 
-# Where the identity store is: -PstPath when given, else the minted file -Phase CaptureMint recorded.
-# There is no default path any more: the AddStoreEx identity.pst the old default named has no Inbox.
+# Where the identity store is: -PstPath when given, else the minted file that CaptureMint recorded.
 function Resolve-IdentityPstPath {
     param([string] $BoundPath, $MintRecord)
     if (-not [string]::IsNullOrWhiteSpace($BoundPath)) { return [pscustomobject]@{ Path = $BoundPath; Source = '-PstPath'; Refusal = $null } }
@@ -532,8 +370,8 @@ function Invoke-SelfTest {
                  '{{POP3_USER}}' = 'identity'; '{{EMAIL_ADDRESS}}' = 'identity@vm.invalid'; '{{DISPLAY_NAME}}' = 'OutlookAI Identity'; '{{POP3_PORT}}' = '110'; '{{SMTP_PORT}}' = '25' }
     $template = [IO.File]::ReadAllText($TemplatePath)
     $prf = Get-RenderedIdentityPrf -TemplateText $template -Tokens $tokens
-    # String.Contains, never -like: every .prf header is [bracketed], and -like reads brackets as
-    # a character class - Testbed/README.md section 4b says why that once passed for the wrong reason.
+    # String.Contains and never -like: a .prf header stands in brackets, and -like reads those as a
+    # character class.
     Assert-SelfTestTrue 'rendered .prf appends to the tier profile' ($prf.Contains("ProfileName=OutlookAI-Tier`r`n") -and $prf.Contains("OverwriteProfile=Append`r`n"))
     Assert-SelfTestTrue 'rendered .prf names no DefaultStore' (-not $prf.Contains('DefaultStore='))
     Assert-SelfTestTrue 'rendered .prf lists no service (no PST, no second address book)' ([regex]::Matches($prf, '(?m)^Service\d+=').Count -eq 0)
@@ -572,8 +410,7 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'NULL delivery store: refused' ((@(Get-IdentityVerdict -Accounts @($tier, $null1) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -gt 0)
     Assert-SelfTestTrue 'identity account missing: refused' ((@(Get-IdentityVerdict -Accounts @($tier) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -gt 0)
 
-    # The delivery FOLDER (Docs/live-tier-on-the-vm.md section 4.1, step 6, defect 4). Both guests'
-    # identity account was bound to the PST's non-IPM ROOT: an EntryID ending 22010000, node 0x122.
+    # The delivery folder. The PST's hidden root is node 0x122, so its EntryID ends in 22010000.
     $uid = '0000000038A1BB1005E5101AA1BB08002B2A56C2'
     $rootHex = $uid + '22010000'
     Assert-SelfTestTrue 'a PST folder EntryID carries its node id in its last four bytes, little-endian' ((Get-PstFolderNid (ConvertFrom-HexString $rootHex)) -eq 0x122)
@@ -600,8 +437,7 @@ function Invoke-SelfTest {
     $brokenDrafts = [pscustomobject]@{ Name = 'OutlookAI identity sink'; DeliveryPath = 'C:\OutlookAI-Tier\identity.pst'; DeliveryStoreId = 'BB'; DraftsOk = $false; DraftsAbsent = $false }
     Assert-SelfTestTrue 'a designated Drafts that will not open is' ((@(Get-IdentityVerdict -Accounts @($tier, $brokenDrafts) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -gt 0)
 
-    # The mint (Q87 (a)). Every input below is the MEASURED shape of 2026-09-27 on OAI-UNINDEXED, and
-    # each refusal has its control beside it.
+    # The mint. Each refusal has its control beside it.
     $minted = 'C:\OutlookAI-Tier\Outlook Data File - IdentityMint.pst'
     $before = @('Outlook Data File - CorpusProfile.pst', 'Outlook.pst')
     Assert-SelfTestTrue 'the mint preflight passes the measured guest: no import pending, a new profile name, ForcePSTPath there (the control)' ($null -eq (Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath 'C:\OutlookAI-Tier' -ForcePstPathExists $true))
@@ -636,8 +472,7 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue '-PstPath wins over the record' ((Resolve-IdentityPstPath -BoundPath 'D:\x.pst' -MintRecord $record).Path -eq 'D:\x.pst')
     Assert-SelfTestTrue 'a record from -Phase Mint alone - nothing minted yet - refuses' ($null -ne (Resolve-IdentityPstPath -BoundPath '' -MintRecord ([pscustomobject]@{ MintProfile = 'IdentityMint' })).Refusal)
     Assert-SelfTestTrue 'no record and no -PstPath refuses - there is no default path any more' ($null -ne (Resolve-IdentityPstPath -BoundPath '' -MintRecord $null).Refusal)
-    # The MEASURED delivery folder of the minted store, read from the tier profile: its Inbox, PST node
-    # id 0x8082 - accepted by the same rule that refuses the AddStoreEx store's root.
+    # The same rule that refuses an AddStoreEx store's root accepts the Inbox of a minted store.
     Assert-SelfTestTrue 'the minted store''s measured Inbox (node 0x8082) is a delivery folder nothing refuses' ($null -eq (Get-DeliveryFolderRefusal -EntryIdHex '0000000006BC1DA715E59C419E92901D3513E13682800000' -Name 'Inbox' -Visible $true))
 
     Write-Host ''
@@ -648,21 +483,18 @@ function Invoke-SelfTest {
 if ($SelfTest) { Invoke-SelfTest }
 if (-not $Phase) { throw 'Pass -Phase Mint|CaptureMint|Import|CaptureStore|Bind|Verify, or -SelfTest.' }
 
-# =============================================================================================
-# GUEST ONLY FROM HERE.
-# =============================================================================================
+# ---- Only on a guest from here ----
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
 
-# The mint record: what -Phase Mint found in ForcePSTPath, and what -Phase CaptureMint minted. $null
-# when there is none; a record that will not read refuses rather than being taken for none.
+# The mint record: what Mint found in ForcePSTPath, and what CaptureMint found minted. $null when there is
+# none; a record that will not read refuses, and is not taken for none.
 function Read-MintRecord {
     if (-not (Test-Path -LiteralPath $MintRecordPath)) { return $null }
     try { return (Get-Content -LiteralPath $MintRecordPath -Raw | ConvertFrom-Json) }
     catch { throw "The mint record at $MintRecordPath would not read: $($_.Exception.Message)" }
 }
 
-# The phases that work on the identity store find it here: -PstPath, else the minted file.
 if (@('CaptureStore', 'Bind', 'Verify') -contains $Phase) {
     $resolvedPst = Resolve-IdentityPstPath -BoundPath $PstPath -MintRecord (Read-MintRecord)
     if ($resolvedPst.Refusal) { throw "REFUSING: $($resolvedPst.Refusal)" }
@@ -670,11 +502,9 @@ if (@('CaptureStore', 'Bind', 'Verify') -contains $Phase) {
     Say "identity store: $PstPath (from $($resolvedPst.Source))"
 }
 
-# What a store offers an account as its delivery target, read WITHOUT the lookups that create folders:
-# the Inbox only when the store's PR_VALID_FOLDER_MASK proves it - the rule OutlookAI.Core's
-# SpecialFolders follows - and Drafts by its designation. Asked for without that proof,
-# GetDefaultFolder(6) on an AddStoreEx PST hands back its non-IPM ROOT (measured on both guests,
-# 2026-09-24), and that is what CaptureStore used to record. Shared by CaptureStore and CaptureMint.
+# What a store offers an account to deliver into, read without the lookups that create folders. The Inbox is
+# asked for only when the store's PR_VALID_FOLDER_MASK proves it: on a PST that AddStoreEx made,
+# GetDefaultFolder(6) hands back the hidden root folder.
 function Read-DeliveryTarget {
     param($Store)
     $accessor = $Store.PropertyAccessor
@@ -698,7 +528,7 @@ function Read-DeliveryTarget {
             try { $parent = $parent.Parent } catch { $parent = $null }
         }
         $inboxVisible = Test-FolderIsVisible -Name $inboxName -AncestorEntryIds $ancestors.ToArray() -RootEntryId $rootId
-        # Drafts by its DESIGNATION, never by GetDefaultFolder(16), which creates one a PST lacks.
+        # Drafts by its designation: GetDefaultFolder(16) creates one in a PST that lacks it.
         try { $draftsHex = [string]$inbox.PropertyAccessor.BinaryToString($inbox.PropertyAccessor.GetProperty($DraftsEntryIdSchema)) } catch { $draftsHex = '' }
     }
     if (-not $draftsHex) {
@@ -710,9 +540,9 @@ function Read-DeliveryTarget {
     }
 }
 
-# Every folder under a store's root, breadth first, with its item count - READ ONLY: Folders and
-# Items.Count, no lookup that creates anything. A count or a subfolder list that will not read is
-# recorded as unread ($null), which Get-MintItemsRefusal refuses; so is stopping at the limits.
+# Every folder under a store's root, breadth first, with its item count. It reads Folders and Items.Count
+# only, and no lookup that creates anything. What will not read is recorded as $null, and a walk that stops
+# at its limits as truncated; Get-MintItemsRefusal refuses both.
 function Get-FolderItemCounts {
     param($Root, [int] $MaxDepth = 8, [int] $MaxFolders = 500)
     $rows = New-Object System.Collections.Generic.List[object]
@@ -739,8 +569,8 @@ function Get-FolderItemCounts {
             $rows.Add([pscustomobject]@{ Path = $childPath; Items = $count })
             if ($depth + 1 -lt $MaxDepth) { $queue.Enqueue(@($child, $childPath, ($depth + 1))) }
             else {
-                # At the depth limit: a folder that has (or will not say whether it has) subfolders is
-                # a part of the store this walk did not count.
+                # At the depth limit: a folder that has subfolders, or will not say, is a part of the store
+                # that this walk did not count.
                 $below = -1
                 try { $below = [int]$child.Folders.Count } catch { $below = -1 }
                 if ($below -ne 0) { $truncated = $true }
@@ -940,16 +770,13 @@ switch ($Phase) {
     'Verify' {
         Say "registry, profile ${ProfileName}:"
         Show-Accounts
-        # The identity account's delivery FOLDER, as Outlook will use it: the bytes Bind wrote.
+        # The identity account's delivery folder, as Outlook will use it: the bytes Bind wrote.
         $identityRow = $null
         foreach ($r in @(Get-AccountRows)) { if ($r.Clsid -eq $Pop3Clsid -and $r.Email -is [string] -and $r.Email -ceq $EmailAddress) { $identityRow = $r } }
         $folderHex = ''; $folderStoreHex = ''
         if ($null -ne $identityRow) { $folderHex = ConvertTo-HexString $identityRow.FolderBytes; $folderStoreHex = ConvertTo-HexString $identityRow.StoreBytes }
-        # Every COM read in a child job with a deadline, one member per line, so a blocked call is
-        # reported as exactly that - the pattern this project settled on after reads that hung in a
-        # scheduled task's own runspace. NO read here asks for a folder by the lookup that creates one:
-        # Drafts is found by its designation, PR_IPM_DRAFTS_ENTRYID, on the Inbox the store's
-        # PR_VALID_FOLDER_MASK proves - or on the store object - and opened by EntryID.
+        # The COM reads run in a job with a deadline, one member per line, so that a read that blocks is
+        # reported as that. As in Read-DeliveryTarget, no lookup here creates a folder.
         $job = Start-Job -ArgumentList @($ProfileName, $folderHex, $folderStoreHex) -ScriptBlock {
             param($want, $folderHex, $folderStoreHex)
             $mask = 'http://schemas.microsoft.com/mapi/proptag/0x35DF0003'

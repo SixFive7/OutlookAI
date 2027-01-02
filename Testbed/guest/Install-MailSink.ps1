@@ -2,244 +2,136 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    RUN ON OutlookAI-Unindexed 2026-09-24 (FROM CP-07): SINK-READY ON THE FIRST EXECUTION.
-    ============================================================================================
-
-    -SelfTest: 104 assertions, 0 failures, on the guest's Windows PowerShell 5.1. Then
-    -ExpectedSha256 <the Testbed/MEDIA.md pin> -LogLevel debug -Execute over PowerShell Direct
-    (session 0, elevated), Outlook closed: every check passed first time - the pin, the unpack,
-    ports 25/110/9000 free and outside every reserved range, the launcher byte-identical, the SYSTEM
-    task, all three listeners on 127.0.0.1 only and owned by the sink, all three PASS shapes
-    accepted, the round trip byte-intact through every dot-stuffing case and the base64 part in
-    0.1 s, TOP, isolation, message numbers fixed after DELE, nothing lost to a dropped session, and
-    after a restart through the task nothing deleted came back and no id was reused. VERDICT:
-    SINK-READY. Every [SOURCE] claim below that -Verify checks is therefore MEASURED on this guest.
-
-    After a graceful guest restart - Outlook quit first, then shutdown /r /t 0 - -Verify again:
-    SINK-READY, with the sink process started 7 s after boot. It starts WITH the guest.
-
-    THE OUTLOOK HALF OF THE PASSWORD QUESTION was settled the same day: Outlook PROMPTS, and never
-    connects - Testbed/guest/New-TierProfile.ps1's -StoreSinkPassword is the fix, proven by this
-    sink's own debug log ('read USER tier', 'read PASS any-value', 'Processing deletes mailbox=tier').
-
-    ONE THING TO KNOW ABOUT ITS LOG. Inbucket writes -logfile through a 4 KB buffer: the file grew in
-    exactly 4,096-byte steps and held session lines back for six minutes. Stop-Sink kills the
-    process, so a restart loses whatever the buffer held. Read the log once more has been logged,
-    never straight after the event you are looking for.
-
-    NOT EXERCISED ON A GUEST: -Uninstall.
-
-    ============================================================================================
-    WHAT WAS TRUE BEFORE THAT RUN - kept because it says how each claim was first established.
-    ============================================================================================
-
-    Written 2026-09-24 by an agent with no guest available and forbidden to run a mail sink on
-    the machine it worked on - the maintainer's workstation, with real Outlook and real mail on
-    it. So what is established, and how, is exactly this:
-
-      * it PARSES under Windows PowerShell 5.1 and PowerShell 7, and -SelfTest passes under both
-        (the count is in the -SelfTest output). -SelfTest drives every pure decision in this file
-        - the launcher it writes, the mailbox naming rule, dot-stuffing both ways, the probe
-        message and the checks on what comes back, the scheduled-task audit, the install-root
-        refusals - against synthetic inputs, with no socket, no process and no file;
-      * the PACKAGE is real: inbucket_3.1.1_windows_amd64.zip was downloaded on the host and its
-        SHA-256 matched three ways - the maintainers' own checksums file, GitHub's asset digest
-        and the file itself (Testbed/MEDIA.md, "The mail sink");
-      * every claim below about how Inbucket BEHAVES is marked [SOURCE]: read in its source at
-        tag v3.1.1, never observed. -Verify exists to turn each one into [MEASURED] or into a
-        named FAIL on the first guest run - which it did, all of them MEASURED (above).
-
 .SYNOPSIS
-    Installs Inbucket as the testbed's loopback mail sink, starts it with the guest, and then
-    PROVES an SMTP-to-POP3 round trip over raw sockets instead of reporting open ports.
+    Installs Inbucket as a test guest's mail server on 127.0.0.1, starts it with the guest, and proves that a
+    mail sent over SMTP comes back over POP3.
 
 .DESCRIPTION
-    RUN ON THE GUEST, ELEVATED. Windows PowerShell 5.1 - no ternary, no `??`.
-    NEVER run this on the maintainer's workstation. It refuses there; see THE GUARD below.
+    For a test guest only, in an elevated session. It refuses another user than -ExpectedUser, and a computer
+    whose name does not start with -ExpectedComputerNamePrefix.
 
-    WHY A SINK. Docs/live-tier-on-the-vm.md section 1.4. Thirteen live methods put mail on the
-    wire and need it to come back into the hub store's Inbox, and one of them - the product's
-    own two-step `send` - cannot be replaced by seeding at all. The maintainer decided on
-    2026-09-24 that every test moves to the guests without compromise, so the guests need
-    transport, and a guest has no network: the transport has to be a server on 127.0.0.1 that
-    accepts what Outlook submits and hands it straight back over POP3.
+    Some live tests send a mail and need it back in the test mailbox's Inbox, and a guest has no network. So
+    the guest gets a mail server of its own, the sink, which accepts what Outlook sends and hands it back.
 
-    WHY INBUCKET, AND NOT THE TWO THAT WERE ON THE TABLE. All three are free, open source and
-    permissively licensed. What separates them is what this testbed actually needs:
+    Why Inbucket: its POP3 takes any password, also an empty one, and a login sees only the mailbox that its
+    user name names. Mailpit 1.31.2 and smtp4dev 3.15.0 refuse an empty password and show every mail to every
+    login, so the Outlook account that polls first would take the other account's mail.
 
-                          Inbucket 3.1.1     Mailpit 1.31.2        smtp4dev 3.15.0
-      POP3 empty PASS     ACCEPTED           refused, and the      refused
-                                             connection closed
-      POP3 without a      yes                no - POP3 is off      yes
-      configured login                       until one is set
-      whose mail a POP3   the mailbox named  EVERY message, to     every message, to
-      login sees          by the USER        every login           every login
-      DELE                at QUIT (RFC 1939) at QUIT (RFC 1939)    immediately, and the
-                                                                   mailbox renumbers
-      maintainer-         yes, goreleaser    no - only GitHub's    no - only GitHub's
-      published hash      checksums.txt      computed digest       computed digest
-      runtime             none (Go)          none (Go)             none (self-contained
-                                                                   .NET, 77 MB zip)
+    Outlook itself asks for a password before it connects when it has none stored.
+    Testbed/guest/New-TierProfile.ps1 -StoreSinkPassword stores one; any value will do.
 
-    Two of those rows decide it. (1) THE PASSWORD. Outlook must never prompt on an unattended
-    guest - a prompt is a hang - and the tier profile's account stores no password. A sink that
-    accepts any PASS, including none, removes the sink half of that problem entirely; the other
-    two require a password that Outlook would then have to hold, and that no free route writes.
-    (2) TWO ACCOUNTS. Docs/live-tier-on-the-vm.md section 2.8b adds an identity account beside
-    the dummy one, both POP3 against this sink. With a catch-all sink whichever account polls
-    first downloads the other's mail - an intermittent misdelivery that reads as "the mail never
-    arrived". Inbucket files each message under the recipient's local part and a POP3 login
-    reads only the mailbox its USER names, so each account sees its own mail and nothing else.
+    Why a scheduled task and not a service: inbucket.exe does not talk to the Service Control Manager, so as a
+    service it fails with a start timeout. It reads its settings from environment variables only, and a task
+    cannot set those. So the task runs a generated run-sink.cmd, as SYSTEM, in session 0, at every start of the
+    guest and before Outlook.
 
-    WHAT ONLY A GUEST CAN SETTLE - THE OUTLOOK HALF OF THE PASSWORD. The sink accepts whatever
-    Outlook sends [SOURCE]. Whether Outlook, holding NO stored password, sends an empty PASS or
-    raises its "Internet E-mail" logon prompt instead is not documented anywhere this agent
-    could find, and it cannot be measured on the host. Docs/live-tier-on-the-vm.md section 2.7
-    gives the measurement - it needs no mail, only an Outlook start with this sink at
-    -LogLevel debug - and the fallback if Outlook does prompt.
+    What it needs:
 
-    WHAT -Verify PROVES, AND WHAT IT DELIBERATELY DOES NOT TOUCH. It speaks SMTP and POP3 itself,
-    and it only ever writes to and deletes from two mailboxes of its OWN - the probe mailbox and
-    its isolation twin - which no Outlook account logs in to. So it can prove the round trip
-    while Outlook is running, and a probe it leaves behind can never be downloaded into a store.
-    The accounts' mailboxes are opened read-only, to REPORT mail waiting for Outlook, and are
-    never emptied: there is exactly one code path here that issues DELE, and it refuses any
-    mailbox that is not a probe mailbox. Checks, each named in the output:
+      * for -Execute and -Uninstall, that Outlook is closed. It never ends Outlook itself;
+      * the package at -PackagePath, which Testbed/host/Get-TestbedMedia.ps1 fetches on the host and
+        Testbed/host/Copy-ToGuest.ps1 brings to the guest;
+      * the package's SHA-256 from Testbed/MEDIA.md;
+      * the three ports free on 127.0.0.1 and outside Windows' reserved port ranges. In a reserved range nothing
+        listens, and a program still cannot bind.
 
-      * the scheduled task that starts the sink with the guest is registered as it must be -
-        SYSTEM, at startup, no time limit (the default kills a task after three days);
-      * the launcher on disk is byte-for-byte what this script would write, so a hand edit is
-        drift rather than configuration;
-      * the sink process is running from the install root, and all three listeners are bound to
-        127.0.0.1 and owned by it;
-      * POP3 accepts an empty PASS, a PASS with nothing after it, and any non-empty PASS;
-      * a message submitted over SMTP comes back over POP3 with its subject, a bare "." line,
-        a leading "." and a leading ".." intact, and a base64 attachment byte-identical;
-      * TOP, which the capability list advertises, actually works;
-      * a message for one mailbox is invisible to another;
-      * message numbers stay fixed after a DELE, and deletes happen at QUIT - so a client that
-        drops the connection mid-session loses nothing;
-      * after a restart through the scheduled task nothing deleted comes back, and message ids
-        are never reused - the file store's ids are timestamps. Skipped while Outlook runs,
-        because a restart under a polling Outlook is exactly the nondeterminism this avoids.
+    -Execute again stops the sink, keeps the unpacked program unless -Force is given, writes the launcher and
+    the task anew, starts the sink and does what -Verify does.
 
-    THE PROBE MESSAGES CARRY THE LIVE-TIER TAG ANYWAY. They go to a mailbox no account reads, so
-    they cannot reach a store. If that ever stopped being true, the subject tag
-    [OutlookAI-McpTest] puts them inside the live tier's mandatory zero-artifact sweep, which
-    matches it ordinally. The corpus tag [OutlookAI-Corpus] is deliberately NOT used and must
-    never be.
+    -Verify speaks SMTP and POP3 itself. It writes to and deletes from two mailboxes of its own, which no Outlook
+    account reads, so it may run while Outlook runs. The accounts' mailboxes are opened only to count what waits
+    in them. It checks that:
 
-    WHY A SCHEDULED TASK AND A LAUNCHER, NOT A SERVICE. inbucket.exe is a plain Go console
-    program that does not speak to the Service Control Manager, so registering it as a service
-    fails with a start timeout. Task Scheduler ships with Windows: the task runs as SYSTEM in
-    session 0 at every boot - before autologon and before Outlook - so nothing draws a window.
-    Inbucket reads its configuration from the ENVIRONMENT and nowhere else [SOURCE], and a
-    scheduled task cannot set environment variables for what it starts, so the task runs a
-    generated run-sink.cmd that sets them and then runs the exe.
+      * the task is registered for SYSTEM, at startup, without a time limit;
+      * the launcher is, byte for byte, what these parameters give;
+      * the sink runs from the install root, and its three ports listen on 127.0.0.1 only;
+      * POP3 accepts an empty password, no password and any other one;
+      * a mail comes back whole: its subject, lines that begin with a dot, and an attachment;
+      * TOP works;
+      * one mailbox does not see another's mail;
+      * message numbers stay fixed after a DELE, and nothing is deleted before QUIT;
+      * after a restart nothing deleted comes back and no message id is used again. While Outlook runs this check
+        is skipped, and says so.
 
-    WHAT IT NEVER DOES. It never starts Outlook, never creates a COM object, never touches MAPI,
-    never reads or writes an Outlook profile, and never touches a mail item in any store.
-    Everything it does is a directory, a launcher, a scheduled task, a process, and TCP
-    conversations with 127.0.0.1.
+    The probe mails carry the tag of the live tests, so that their sweep would find one that ever reached a
+    store.
 
-    THE GUARD. Two axes, both required, same shape as Testbed/guest/Install-DotnetSdk.ps1:
-    logged on as the guests' autologon account, AND a computer name carrying the prefix
-    Testbed/host/New-AnswerFile.ps1 gives every guest. Restated here rather than dot-sourced
-    from the shared guest layer, which carries an Outlook COM helper a mail sink installer has
-    no business loading. The only way past either axis is to name the value you mean.
-
-    STARTING STATE IT EXPECTS.
-      * An ELEVATED session on the guest. Registering a SYSTEM task, and stopping and starting
-        it in -Verify, needs it; this asserts it rather than failing halfway.
-      * For -Execute and -Uninstall: OUTLOOK.EXE not running. Swapping the sink out from under
-        a polling Outlook turns a quiet send/receive into an error nobody asked for. It is not
-        killed: mailbox-safety rule 7 forbids that outright.
-      * The package STAGED at -PackagePath - by Testbed/host/Get-TestbedMedia.ps1 on the host,
-        then Testbed/host/Copy-ToGuest.ps1. It is never downloaded here; the guest has no
-        network.
-      * Its SHA-256 in -ExpectedSha256. There is no default, for the reason Testbed/MEDIA.md
-        gives for the .NET SDK: a number that travels inside the script it checks is a number
-        nobody looks up. The recorded value is in Testbed/MEDIA.md.
-      * Ports -SmtpPort, -Pop3Port and -WebPort free on 127.0.0.1 and outside every Windows
-        reserved TCP range. A reservation is not a listener: netstat shows nothing and the bind
-        fails anyway.
-
-    IDEMPOTENT. Re-running -Execute stops the sink, keeps the unpacked payload unless -Force,
-    rewrites the launcher, re-registers the task, starts it and runs the whole verification.
-    -Uninstall -Execute takes it all back out, so a checkpoint can be re-taken.
+    Inbucket writes its log through a buffer of 4 KB: a line can take minutes to show, and a restart loses what
+    the buffer held.
 
 .PARAMETER PackagePath
-    The staged release zip on the guest. Never downloaded here.
+    The staged release zip on the guest. It is never downloaded here.
 
 .PARAMETER ExpectedSha256
-    The package's SHA-256, from Testbed/MEDIA.md. REQUIRED for -Execute; no default.
+    The package's SHA-256, from Testbed/MEDIA.md. -Execute needs it and has no default for it.
 
 .PARAMETER InstallRoot
-    Where the payload, the launcher, the mail store and the sink's own log live. Space-free on
-    purpose: it goes into a command line and into a setting whose syntax reserves ':' and ','.
+    Where the program, the launcher, the mail store and the sink's log go. No spaces: it goes into a command
+    line, and into a setting that gives ':' and ',' a meaning.
 
 .PARAMETER TaskName
-    The scheduled task that starts the sink at boot.
+    The scheduled task that starts the sink.
 
 .PARAMETER SmtpPort
-    Submission port. Must equal the tier profile's SMTPPort and the live-test settings'
-    mailSink.submitPort.
+    The port for sending. It must equal SMTPPort in the tier profile and mailSink.submitPort in the live-test
+    settings.
 
 .PARAMETER Pop3Port
-    Retrieval port. Must equal the tier profile's POP3Port and mailSink.retrievePort.
+    The port for collecting. It must equal POP3Port in the tier profile and mailSink.retrievePort in the
+    live-test settings.
 
 .PARAMETER WebPort
-    Inbucket's web UI and REST API. It cannot be switched off, so it is bound to loopback like
-    the rest. No test uses it; it is what a human opens when a round trip fails.
+    Inbucket's web page, which cannot be switched off. No test uses it; it is for a person who wants to see
+    what the sink holds.
 
 .PARAMETER LogLevel
-    Inbucket's own log level. `debug` logs every POP3 command line an account sends - including
-    its PASS, which on this sink is not a secret - and is what the first Outlook start should
-    run with, because that line is the evidence for the Outlook half of the password question.
+    Inbucket's own log level. 'debug' logs every POP3 command an account sends, its password included, which
+    shows whether Outlook logs in.
 
 .PARAMETER ProbeAddress
-    The address -Verify submits to and retrieves as. Its mailbox, and an isolation twin derived
-    from it, are the ONLY mailboxes this script ever deletes from. Refused if it maps to the
-    same mailbox as any -AccountAddress.
+    The address -Verify sends to. Its mailbox, and a second one derived from it, are the only mailboxes this
+    script deletes from. Refused when it shares a mailbox with an -AccountAddress.
 
 .PARAMETER AccountAddress
-    The addresses of the Outlook accounts that poll this sink. Their mailboxes are reported,
-    read-only, and never emptied - and a probe address that would land in one is refused.
+    The addresses of the Outlook accounts that use the sink. -Verify says what waits for them and deletes
+    nothing there.
 
 .PARAMETER ExpectedUser
-    Accounts this may run as. The default IS the guard; do not widen it.
+    The users this runs for. The default is the guard: do not widen it.
 
 .PARAMETER ExpectedComputerNamePrefix
-    Computer-name prefix this may run on. New-AnswerFile.ps1 names guests OAI-*.
+    What the computer's name must start with. Testbed/host/New-AnswerFile.ps1 names the guests OAI-*.
 
 .PARAMETER LogPath
-    This script's transcript. Outside -InstallRoot, so -Uninstall does not delete its own record
-    and Testbed/host/Copy-FromGuest.ps1 collects it with the other logs.
+    This script's log. It is outside -InstallRoot, so that -Uninstall leaves it.
 
 .PARAMETER Execute
-    Install, or with -Uninstall, remove. Without it nothing is read, written or started.
+    Install, or with -Uninstall take out. Without it the script says what it would do and changes nothing.
 
 .PARAMETER Verify
-    Run the proof only. Writes nothing but its own log and probe messages, which it removes.
+    Run the checks only. It writes its log and its probe mails, and removes those mails again.
 
 .PARAMETER Uninstall
-    Stop the sink, unregister the task, delete the install root. Needs -Execute.
+    Stop the sink, remove the task and delete the install root. Needs -Execute.
 
 .PARAMETER Force
-    Let -Execute replace an already unpacked payload.
+    Let -Execute unpack the program again when it is there already.
 
 .PARAMETER SelfTest
-    Exercise every pure decision in this file against synthetic inputs. Touches nothing - no
-    socket, no process, no file, no registry - so it runs anywhere, the host included.
+    Check this script's own decisions on made-up input: no socket, no process, no file, no registry.
 
 .EXAMPLE
     .\Install-MailSink.ps1
+
+    Says what it would do.
+
+.EXAMPLE
     .\Install-MailSink.ps1 -ExpectedSha256 <hash from Testbed/MEDIA.md> -Execute
-    .\Install-MailSink.ps1 -ExpectedSha256 <hash> -LogLevel debug -Execute
+
+.EXAMPLE
     .\Install-MailSink.ps1 -Verify
+
+.EXAMPLE
     .\Install-MailSink.ps1 -Uninstall -Execute
-    powershell.exe -NoProfile -File Testbed\guest\Install-MailSink.ps1 -SelfTest
 #>
 [CmdletBinding()]
 param(
@@ -268,23 +160,18 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
 
-# Captured here: inside a function $PSBoundParameters is that FUNCTION's, not the script's.
+# Taken here: inside a function $PSBoundParameters holds that function's own parameters.
 $ScriptBoundParameters = $PSBoundParameters
 
-# ---------------------------------------------------------------------------------------------
-# Constants. Everything this script writes, runs or asserts is named here, so the blast radius
-# is readable without reading the code.
-# ---------------------------------------------------------------------------------------------
+# ---- What this script writes, runs and checks for ----
 
-# Loopback, and only loopback. Not a parameter: a sink reachable any other way is an open relay
-# on a test VM, and there is no configuration of this testbed that wants one.
+# Not a parameter: reachable at any other address, the sink is an open relay on a test VM.
 $SinkHost = '127.0.0.1'
 
-# The live tier's artifact tag, matched ORDINALLY by the zero-artifact sweep. NOT the corpus tag.
+# The live tests' tag, which their sweep looks for.
 $ProbeSubjectTag = '[OutlookAI-McpTest]'
 
-# What a POP3 login sends when -Verify wants a non-empty password. Any value works on this sink
-# [SOURCE]; it is a probe of "does the field need to be populated", not a credential.
+# Not a secret: the sink accepts any password.
 $NonEmptyPassValue = 'any-value'
 
 $ExeName          = 'inbucket.exe'
@@ -294,17 +181,16 @@ $SinkLogName      = 'inbucket.log'
 $LuaScriptName    = 'inbucket.lua'
 $CmdExe           = Join-Path $env:SystemRoot 'System32\cmd.exe'
 
-# Loopback is instant. A connect or a read that is not is one that is not going to finish.
+# A connect or a read on loopback that takes this long is not going to finish.
 $SocketTimeoutMs = 10000
 
-# The suite's tightest arrival deadline is 120 s and it also has to cover Outlook. A sink that
-# needs more than this on loopback has already failed.
+# The live tests wait minutes for a mail, and that covers Outlook as well. A sink that needs longer than this on
+# loopback is broken.
 $RoundTripBudgetSeconds = 30
 
-# How long a start or a stop may take before it is reported as not having happened.
 $ListenerWaitSeconds = 30
 
-# The verdicts. Three, because "not installed" and "installed and wrong" want different fixes.
+# "Not installed" and "installed and wrong" need different repairs, so they are two verdicts.
 $VerdictReady  = 'SINK-READY'
 $VerdictAbsent = 'SINK-ABSENT'
 $VerdictBroken = 'BROKEN'
@@ -313,16 +199,12 @@ $script:Failures = @()
 $script:SeenIds  = @()
 $script:LogReady = $false
 
-# =============================================================================================
-# PURE DECISIONS. Everything below until the socket layer is decided from arguments alone, so
-# -SelfTest can drive it on any machine. No function in this block reads the machine.
-# =============================================================================================
+# ---- Pure decisions, from their arguments alone. -SelfTest drives them. ----
 
 <#
-    Inbucket's mailbox for an address, with MailboxNaming=local [SOURCE: pkg/policy/address.go,
-    parseMailboxName]: the local part, lowercased, cut at the first '+'. A POP3 USER is used
-    VERBATIM as a mailbox name [SOURCE: pkg/server/pop3/handler.go, loadMailbox] - so an
-    account's POP3 user name must be exactly what this returns for its address.
+    Inbucket's mailbox for an address, when mailboxes are named by local part: the local part, in lower case, cut
+    at the first '+'. Inbucket takes a POP3 user name as the mailbox name without changing it, so an account's
+    POP3 user name must be exactly what this returns for its address.
 #>
 function Get-InbucketMailboxName {
     param([Parameter(Mandatory = $true)] [string] $Address)
@@ -344,8 +226,8 @@ function Get-InbucketMailboxName {
     return $name
 }
 
-# The second probe-owned mailbox, used to prove one mailbox cannot see another's mail. Never a
-# '+' suffix: the naming rule above would fold that back into the probe mailbox itself.
+# The second mailbox of the probe, which shows that one mailbox does not see another's mail. Not a '+' suffix:
+# the naming rule above cuts that off again.
 function Get-IsolationAddress {
     param([Parameter(Mandatory = $true)] [string] $Address)
     $at = $Address.LastIndexOf([char] '@')
@@ -353,8 +235,8 @@ function Get-IsolationAddress {
     return $Address.Substring(0, $at) + '-isolation' + $Address.Substring($at)
 }
 
-# The probe must never share a mailbox with an Outlook account: its messages would then be
-# downloaded into a real store, and its deletes would take an account's mail.
+# In a mailbox that an Outlook account reads, a probe mail would be downloaded into a real store, and a probe's
+# DELE would take that account's mail.
 function Get-ProbeMailboxProblem {
     param([string] $Probe, [string[]] $Accounts)
 
@@ -379,8 +261,7 @@ function Get-ProbeMailboxProblem {
     return $null
 }
 
-# The single gate in front of DELE. Any mailbox that is not probe-owned is refused, whatever
-# called it - an account's mail is never this script's to delete.
+# The one gate before DELE: an account's mail is not this script's to delete.
 function Assert-ProbeMailboxForDelete {
     param([string] $Mailbox, [string[]] $ProbeMailboxes)
     foreach ($p in @($ProbeMailboxes)) {
@@ -389,8 +270,8 @@ function Assert-ProbeMailboxForDelete {
     throw "REFUSING to DELE in mailbox '$Mailbox': only the probe mailboxes ($(@($ProbeMailboxes) -join ', ')) may ever be emptied by this script."
 }
 
-# Inbucket's storage setting is key:value pairs separated by ',' - so a Windows path's ':' is
-# written as '$' and replaced back [SOURCE: pkg/storage/file/fstore.go, getMailPath].
+# Inbucket separates the keys and values of its storage setting with ':' and ',', and reads a '$' as the drive's
+# colon.
 function ConvertTo-InbucketStoragePath {
     param([Parameter(Mandatory = $true)] [string] $Path)
     if ($Path -notmatch '^[A-Za-z]:\\') { throw "'$Path' is not an absolute drive path." }
@@ -398,8 +279,7 @@ function ConvertTo-InbucketStoragePath {
     return $Path.Substring(0, 1) + '$' + $Path.Substring(2)
 }
 
-# What cmd.exe would interpret rather than pass through. A value carrying one of these would be
-# written into the launcher as something other than what it says.
+# What cmd.exe would interpret instead of passing on. In the launcher such a value would mean something else.
 function Get-CmdUnsafeReason {
     param([string] $Value)
     if ($null -eq $Value) { return 'it is null' }
@@ -414,8 +294,7 @@ function Get-CmdUnsafeReason {
     return $null
 }
 
-# Refuses install roots whose recursive deletion (by -Uninstall) or whose use in a command line
-# would be dangerous: drive roots, system and profile directories, UNC paths, relative paths.
+# -Uninstall deletes the install root with everything in it, and the path goes into a command line.
 function Get-InstallRootProblem {
     param([string] $Path)
     if (-not $Path) { return 'it is empty' }
@@ -434,8 +313,8 @@ function Get-InstallRootProblem {
 }
 
 <#
-    The environment the launcher sets, in order, each with the reason it is set. Inbucket is
-    configured through INBUCKET_* variables and nothing else [SOURCE: pkg/config/config.go].
+    What the launcher sets, each with its reason. Inbucket reads its settings from INBUCKET_* variables and from
+    nowhere else.
 #>
 function Get-SinkEnvironment {
     param([string] $Root, [int] $Smtp, [int] $Pop3, [int] $Web, [string] $Level)
@@ -457,8 +336,8 @@ function Get-SinkEnvironment {
 }
 
 <#
-    The launcher the scheduled task runs. ASCII, CRLF, no BOM - it is read by cmd.exe. -Verify
-    re-renders it and fails on any difference, so it is a record rather than a starting point.
+    The launcher that the scheduled task runs. cmd.exe reads it, so: ASCII, CRLF and no BOM. -Verify renders it
+    again and fails on any difference.
 #>
 function ConvertTo-LauncherText {
     param(
@@ -496,9 +375,8 @@ function ConvertTo-LauncherText {
 }
 
 <#
-    The folder inside the release zip that holds inbucket.exe. The goreleaser zip puts everything
-    under one versioned folder; this reads it from the entries rather than trusting a file name,
-    and refuses anything it cannot place exactly.
+    The folder in the release zip that holds inbucket.exe. It is read from the zip's entries, and a package that
+    is laid out otherwise is refused.
 #>
 function Get-ZipAppFolder {
     param([string[]] $EntryNames)
@@ -538,13 +416,10 @@ function Get-Sha256Problem {
     return $null
 }
 
-# netsh's reserved-range table. A line is "start end", optionally followed by '*' for a range an
-# administrator reserved.
+# netsh prints "start end" per range, with a '*' behind a range that an administrator reserved.
 #
-# A NOTE ON EVERY FUNCTION HERE THAT RETURNS A LIST: it returns the items, never `,$list`, and
-# every caller wraps the call in @(). Returning `,$list` hands the caller ONE object that is the
-# list, and a caller that then writes @(...) around it gets a one-element list whose element is
-# the list - so an empty result counts as 1. This file does it one way, everywhere.
+# Every function here that returns a list returns its items, never `,$list`, and its callers write @(...) around
+# the call. With `,$list` that @(...) would hold one item, the list itself, and an empty result would count as 1.
 function Get-ExcludedPortRangeFromText {
     param([string[]] $Lines)
     foreach ($line in @($Lines)) {
@@ -564,7 +439,7 @@ function Test-PortInRange {
     return $false
 }
 
-# One SMTP reply from its lines. A continuation line has '-' in column 4; the last has a space.
+# In an SMTP reply a line that goes on has '-' in column 4, and the last line a space.
 function ConvertFrom-SmtpReplyLines {
     param([string[]] $Lines)
     $all = @($Lines)
@@ -576,7 +451,7 @@ function ConvertFrom-SmtpReplyLines {
     return [pscustomobject]@{ Code = $code; Text = ($all -join ' | '); LineCount = $all.Count }
 }
 
-# RFC 5321 section 4.5.2 on the way out: a line beginning with '.' gets one more.
+# RFC 5321 section 4.5.2: a line that begins with '.' is sent with one more.
 function ConvertTo-DotStuffedLines {
     param([string[]] $Lines)
     foreach ($line in @($Lines)) {
@@ -584,9 +459,8 @@ function ConvertTo-DotStuffedLines {
     }
 }
 
-# RFC 1939 section 3 on the way back: stop at a line that is exactly '.', drop one leading '.'
-# from every other line that has one. Reports whether the terminator was actually seen - a
-# response that simply stops is a truncation, not an empty body.
+# RFC 1939 section 3: a line that is exactly '.' ends the answer, and any other line that begins with '.' loses
+# one. Terminated says whether that last line came: an answer that just stops has been cut off.
 function ConvertFrom-DotStuffedLines {
     param([string[]] $Lines)
     $out = @()
@@ -613,9 +487,8 @@ function ConvertFrom-Pop3Uidl {
 }
 
 <#
-    The probe message. Deliberately awkward in the ways a POP3 path gets wrong, because a probe
-    that only proves "hello world survives" proves nothing about Outlook's mail. The Date header
-    is formatted with the invariant culture: the guests run nl-NL formats on purpose.
+    The probe mail holds what a POP3 path gets wrong. Its Date header is made with the invariant culture, because
+    the guests use Dutch formats.
 #>
 function New-ProbeMessage {
     param([string] $Address, [string] $Marker, [datetime] $DateUtc)
@@ -637,11 +510,11 @@ function New-ProbeMessage {
         "--$boundary"
         'Content-Type: text/plain; charset=us-ascii'
         ''
-        # (1) EXACTLY a period. Un-stuffed by a broken path this ends the message early.
+        # Exactly a dot. A path that does not undo the dot-stuffing ends the mail here.
         '.'
-        # (2) One leading period - the classic dot-stuffing bug.
+        # One dot at the start.
         '.leading period must survive'
-        # (3) Two leading periods, which must come back as two.
+        # Two dots at the start, which must come back as two.
         '..two leading periods must survive'
         "marker $Marker"
         ''
@@ -664,7 +537,7 @@ function New-ProbeMessage {
     }
 }
 
-# What is wrong with a retrieved probe, as a list. Empty means it came back intact.
+# What is wrong with the probe mail that came back. Empty when it came back whole.
 function Get-ProbeBodyProblems {
     param($Message, [string[]] $Retrieved)
 
@@ -689,10 +562,9 @@ function Get-ProbeBodyProblems {
 }
 
 <#
-    The scheduled task, audited from a snapshot so the rules can be tested without Task
-    Scheduler. Each rule is one a default gets wrong: a task with the default time limit is
-    KILLED after three days, a task registered for a user only runs while that user is logged
-    on (and then draws a console window), and a logon trigger is not a boot trigger.
+    Each rule is one that a default gets wrong: Windows ends a task with the default time limit after three days,
+    a task registered for a user runs only while that user is logged on and then opens a console window, and a
+    logon trigger does not fire at a boot.
 #>
 function Get-TaskDefinitionProblems {
     param($Snapshot, [string] $LauncherPath)
@@ -733,19 +605,15 @@ function Get-TaskDefinitionProblems {
 }
 
 <#
-    -f formats in the CURRENT culture, and the guests run nl-NL formats on purpose
-    (Testbed/MEDIA.md, "The host configuration the guests match") - so 1.5 prints as "1,5" and
-    1234 as "1.234". Every number or date this script prints goes through here instead, so a
-    guest's log reads the same as the host's and as the documentation.
+    -f uses the current culture, and on the guests, which use Dutch formats, 1.5 would print as "1,5" and 1234 as
+    "1.234". Every number and date that this script prints goes through here.
 #>
 function Format-Invariant {
     param([string] $Format, [object[]] $Values)
     return [string]::Format([System.Globalization.CultureInfo]::InvariantCulture, $Format, $Values)
 }
 
-# =============================================================================================
-# LOGGING AND GUARDS.
-# =============================================================================================
+# ---- The log and the guards ----
 
 function Write-SinkLog {
     param([string] $Text)
@@ -783,8 +651,8 @@ function Open-Log {
 }
 
 # travels-alone: Testbed/README.md section 1 copies this one script to the guest on its own.
-# The guest guard: Test-GuestIdentity and Assert-TestbedGuestIdentity, copies of ScriptHelpers.ps1's that
-# Tools/Checks/check-powershell-51.ps1 check 4 holds identical, then what this script would have done elsewhere.
+# Test-GuestIdentity and Assert-TestbedGuestIdentity are copies of those in ScriptHelpers.ps1;
+# Tools/Checks/check-powershell-51.ps1 holds them equal.
 function Test-GuestIdentity {
     param([string] $UserName, [string] $ComputerName, [string[]] $Users, [string] $Prefix)
     $userOk = $false
@@ -812,9 +680,7 @@ by Testbed/host/New-AnswerFile.ps1. If you built a guest differently, say so:
 Do not 'fix' this by widening either default. The defaults are the guard.
 "@
 
-# The elevation and Outlook guards: Test-IsElevated, Assert-Elevated and Assert-OutlookNotRunning,
-# copies of ScriptHelpers.ps1's that Tools/Checks/check-powershell-51.ps1 check 4 holds identical, then
-# what this script would have done.
+# Test-IsElevated, Assert-Elevated and Assert-OutlookNotRunning are copies too.
 function Test-IsElevated {
     $id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
     $p = New-Object System.Security.Principal.WindowsPrincipal($id)
@@ -844,20 +710,14 @@ function Test-OutlookRunning {
     return (@(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue).Count -gt 0)
 }
 
-# =============================================================================================
-# READING THE MACHINE. Read-only.
-# =============================================================================================
+# ---- Reading the machine ----
 
 <#
-    Runs a native program and hands back its stdout lines, its stderr lines and its exit code.
+    Runs a native program and gives its output lines, its error lines and its exit code.
 
-    WHY THIS EXISTS, MEASURED ON THIS PROJECT'S HOST 2026-09-24: under Windows PowerShell 5.1 with
-    $ErrorActionPreference = 'Stop', the FIRST line a native program writes to stderr becomes a
-    terminating NativeCommandError - for 2>$null, 2>&1 and *> alike. PowerShell 7 does not do
-    that, which is how it goes unnoticed on a workstation and then kills a guest run, where 5.1 is
-    the only PowerShell there is. So every native call in this file comes through here: it runs
-    under 'Continue', separates the ErrorRecords that stderr lines arrive as from the strings that
-    stdout lines arrive as, and is judged by the exit code - never by whether PowerShell complained.
+    Under Windows PowerShell 5.1 with $ErrorActionPreference = 'Stop', the first line that a native program
+    writes to stderr ends the script, also with 2>$null, 2>&1 or *>. PowerShell 7 does not do that. So every
+    native call here runs under 'Continue', and its exit code says whether it worked.
 #>
 function Invoke-NativeLines {
     param([Parameter(Mandatory = $true)] [string] $FilePath, [string[]] $Arguments = @())
@@ -884,15 +744,15 @@ function Invoke-NativeLines {
     return [pscustomobject]@{ ExitCode = $code; Lines = $out; ErrorLines = $err }
 }
 
-# Readable = $false is "could not ask", which must not collapse into "nothing is reserved".
+# Readable is false when netsh gave no answer. That does not mean that nothing is reserved.
 function Get-ExcludedPortRange {
     $r = Invoke-NativeLines -FilePath 'netsh.exe' -Arguments @('interface', 'ipv4', 'show', 'excludedportrange', 'protocol=tcp')
     if ($r.ExitCode -ne 0) { return [pscustomobject]@{ Readable = $false; Ranges = @() } }
     return [pscustomobject]@{ Readable = $true; Ranges = @(Get-ExcludedPortRangeFromText -Lines $r.Lines) }
 }
 
-# What is listening on a port and on which addresses. The address is the point: a listener that
-# is not on 127.0.0.1 is reachable from the host.
+# Which program listens on a port, and on which addresses: a listener on another address than 127.0.0.1 can be
+# reached from outside the guest.
 function Get-ListeningEndpoint {
     param([int] $Port)
 
@@ -922,7 +782,7 @@ function Get-ListeningEndpoint {
 }
 
 function Get-SinkLayout {
-    # Exactly one inbucket.exe, one folder below the install root - where -Execute unpacks it.
+    # -Execute unpacks exactly one inbucket.exe, one folder below the install root.
     $root = $InstallRoot.TrimEnd('\')
     $exes = @()
     if (Test-Path -LiteralPath $root) {
@@ -948,10 +808,9 @@ function Get-SinkLayout {
     }
 }
 
-# The sink's processes: inbucket.exe running from -ExePath exactly - or, with -AnyUnderRoot, from
-# anywhere under the install root. Stopping must use the second: an earlier install may have
-# unpacked a different version into a different folder, and its process holds the ports all the
-# same. Nothing outside the install root is ever matched, whatever it is called.
+# inbucket.exe processes that run from -ExePath, or with -AnyUnderRoot from anywhere under the install root. A
+# stop needs the second: an earlier install may have unpacked another version into another folder, and its process
+# holds the same ports. Nothing outside the install root is ever matched.
 function Get-SinkProcess {
     param([string] $ExePath, [switch] $AnyUnderRoot)
     $rootPrefix = $InstallRoot.TrimEnd('\') + '\'
@@ -984,9 +843,7 @@ function Get-TaskSnapshot {
     }
 }
 
-# =============================================================================================
-# STARTING AND STOPPING. Through the scheduled task, because that is how the guest starts it.
-# =============================================================================================
+# ---- Starting and stopping, through the scheduled task, as the guest itself starts it ----
 
 function Wait-SinkListeners {
     param([string] $ExePath)
@@ -1011,8 +868,7 @@ function Stop-Sink {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     if ($null -ne $task) { Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue }
 
-    # Ending the task ends cmd.exe; whether Windows also ends the child it started is not
-    # something to rely on. Our own exe, from under the install root, and nothing else.
+    # Ending the task ends cmd.exe, but not for certain the program it started.
     foreach ($p in @(Get-SinkProcess -AnyUnderRoot)) {
         Stop-Process -Id ([int] $p.ProcessId) -Force -ErrorAction SilentlyContinue
     }
@@ -1035,10 +891,7 @@ function Start-Sink {
     return (Wait-SinkListeners -ExePath $ExePath)
 }
 
-# =============================================================================================
-# THE SOCKET LAYER. Raw SMTP and POP3, because the point of -Verify is to speak the protocols
-# rather than to find two open ports.
-# =============================================================================================
+# ---- SMTP and POP3 over a socket ----
 
 function Connect-SinkSocket {
     param([int] $Port)
@@ -1057,7 +910,7 @@ function Connect-SinkSocket {
     $client.ReceiveTimeout = $SocketTimeoutMs
     $client.SendTimeout = $SocketTimeoutMs
 
-    # Latin-1 maps every byte to one char and back, so nothing is lost or invented in transit.
+    # Latin-1 maps every byte to one character and back, so that nothing is lost on the way.
     $encoding = [System.Text.Encoding]::GetEncoding(28591)
     $stream = $client.GetStream()
     $reader = New-Object System.IO.StreamReader($stream, $encoding)
@@ -1124,10 +977,7 @@ function Read-Pop3MultiLine {
     return $decoded.Lines
 }
 
-<#
-    Submits one probe, dot-stuffing on the way out. Throws on any unexpected reply: a partial
-    submission is not a state worth continuing from.
-#>
+# Throws on every unexpected reply: after half a submission there is nothing to go on with.
 function Submit-ProbeMessage {
     param([string] $Address, $Message)
     $socket = $null
@@ -1150,9 +1000,8 @@ function Submit-ProbeMessage {
 }
 
 <#
-    Opens a POP3 session on one mailbox with one of three password shapes. None, Empty and
-    NonEmpty are the three things a client with no stored password might plausibly send: the
-    bare command, the command with an empty argument, or whatever it holds.
+    Opens a POP3 session on one mailbox. A client without a stored password may send PASS alone, PASS with an
+    empty argument, or whatever it holds: None, Empty and NonEmpty are those three.
 #>
 function Open-Pop3Session {
     param([string] $Mailbox, [ValidateSet('None', 'Empty', 'NonEmpty')] [string] $PassShape = 'Empty')
@@ -1197,15 +1046,15 @@ function Get-Pop3UidOf {
     return (ConvertFrom-Pop3Uidl -Line $reply.Text)
 }
 
-# THE ONLY DELE IN THIS FILE. See Assert-ProbeMailboxForDelete.
+# The only DELE in this file.
 function Remove-Pop3Message {
     param($Session, [int] $Number, [string[]] $ProbeMailboxes)
     Assert-ProbeMailboxForDelete -Mailbox $Session.Mailbox -ProbeMailboxes $ProbeMailboxes
     return (Invoke-Pop3Command -Socket $Session.Socket -Command "DELE $Number" -AllowError)
 }
 
-# Empties a probe mailbox and reports how much it held. A non-zero count is residue from an
-# earlier run that died mid-proof - reported, because it says something went wrong once.
+# Empties a probe mailbox and gives how many mails it held. More than none means that an earlier run broke off in
+# the middle.
 function Clear-ProbeMailbox {
     param([string] $Mailbox, [string[]] $ProbeMailboxes)
     $session = Open-Pop3Session -Mailbox $Mailbox
@@ -1230,10 +1079,7 @@ function Get-MailboxCount {
     finally { Close-Pop3Session -Session $session }
 }
 
-# =============================================================================================
-# THE PROOFS. Each check has a name, and failures are COLLECTED rather than thrown, so one run
-# reports every fault instead of the first.
-# =============================================================================================
+# ---- The checks. A failure is noted and the run goes on, so that one run names every fault. ----
 
 function New-ProbeMarker {
     return [Guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -1371,9 +1217,8 @@ function Invoke-IsolationProof {
 }
 
 <#
-    RFC 1939 section 5: message numbers are fixed for the whole session and deletes happen at
-    QUIT. The failure it rules out is silent - a sink that renumbers after DELE makes a client's
-    "DELE 1; DELE 2" delete the wrong message.
+    RFC 1939 section 5: message numbers are fixed for the whole session. With a sink that numbers anew after a
+    DELE, a client that sends "DELE 1" and "DELE 2" deletes the wrong message without noticing.
 #>
 function Invoke-OrdinalStabilityProof {
     param([string] $Address, [string] $Mailbox, [string[]] $ProbeMailboxes)
@@ -1434,9 +1279,8 @@ function Invoke-OrdinalStabilityProof {
     }
 }
 
-# A session that dies after DELE and before QUIT must lose nothing: the delete belongs to the
-# UPDATE state, which only QUIT reaches. This is what makes an interrupted fetch re-fetchable
-# rather than lost.
+# A session that breaks off after DELE and before QUIT must delete nothing. Otherwise an interrupted fetch loses
+# the mail.
 function Invoke-AbortSemanticsProof {
     param([string] $Address, [string] $Mailbox, [string[]] $ProbeMailboxes)
     Write-SinkLog ''
@@ -1459,8 +1303,8 @@ function Invoke-AbortSemanticsProof {
     }
 }
 
-# Read-only. Mail waiting in an account's mailbox is mail Outlook has not collected yet; outside
-# a run that is an earlier run's undelivered residue. It is reported and NEVER deleted here.
+# Counts only: a mail that waits in an account's mailbox is Outlook's to collect, or the rest of an earlier run.
+# Nothing here deletes it.
 function Show-AccountMailboxes {
     Write-SinkLog ''
     Write-SinkLog 'Account mailboxes (read-only - opened, counted, closed; never emptied):'
@@ -1519,9 +1363,7 @@ function Invoke-RestartProof {
     }
 }
 
-# =============================================================================================
-# MODES.
-# =============================================================================================
+# ---- The modes ----
 
 function Show-Plan {
     $root = $InstallRoot.TrimEnd('\')
@@ -1581,7 +1423,7 @@ function Invoke-Execute {
     $probeProblem = Get-ProbeMailboxProblem -Probe $ProbeAddress -Accounts $AccountAddress
     if ($probeProblem) { throw "REFUSING: $probeProblem" }
 
-    # -- the package and its pin ------------------------------------------------------------
+    # The package and its hash.
     if (-not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) {
         throw "REFUSING: no package at $PackagePath. It is STAGED MEDIA: Testbed/host/Get-TestbedMedia.ps1 fetches it on the host and Testbed/host/Copy-ToGuest.ps1 brings it here. It is never downloaded on the guest."
     }
@@ -1604,9 +1446,8 @@ function Invoke-Execute {
     $appDir = Join-Path $root $appFolder
     $exe = Join-Path $appDir $ExeName
 
-    # -- ports, before anything is stopped or written ----------------------------------------
-    # An earlier install's own listeners are not "somebody else's": exempt every sink process
-    # under the install root, whatever version folder it runs from.
+    # The ports, before anything is stopped or written. A sink that runs already from under the install root may
+    # hold them, whichever version it is.
     $running = @(Get-SinkProcess -AnyUnderRoot | ForEach-Object { [int] $_.ProcessId })
     $reserved = Get-ExcludedPortRange
     if (-not $reserved.Readable) { Note 'the reserved-port list could not be read; a bind failure would look like a packaging fault.' }
@@ -1626,13 +1467,13 @@ function Invoke-Execute {
     if (-not $portsOk) { throw 'REFUSING to install: the ports above cannot be used. Nothing has been written.' }
     Pass 'all three ports are usable' "$SmtpPort, $Pop3Port and $WebPort - free, and outside every reserved range"
 
-    # -- stop whatever is there ---------------------------------------------------------------
+    # Stop an earlier sink.
     if ($null -ne (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) -or $running.Count -gt 0) {
         Write-SinkLog "  an earlier install is present; stopping it to reconfigure in place"
         if (-not (Stop-Sink)) { throw "The existing sink did not stop within $ListenerWaitSeconds s." }
     }
 
-    # -- unpack ------------------------------------------------------------------------------
+    # Unpack.
     if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null; Write-SinkLog "  created $root" }
     if ($Force -or -not (Test-Path -LiteralPath $exe)) {
         Expand-Archive -LiteralPath $PackagePath -DestinationPath $root -Force
@@ -1649,7 +1490,7 @@ function Invoke-Execute {
     $store = Join-Path $root $StoreDirName
     if (-not (Test-Path -LiteralPath $store)) { New-Item -ItemType Directory -Path $store -Force | Out-Null; Write-SinkLog "  created $store" }
 
-    # -- the launcher ------------------------------------------------------------------------
+    # The launcher.
     $layout = Get-SinkLayout
     if ($layout.ExeCount -ne 1) { throw "REFUSING: $($layout.ExeCount) copies of $ExeName sit one folder below $root. Remove the stale one (or -Uninstall -Execute first) so there is no doubt which one runs." }
     $environment = @(Get-SinkEnvironment -Root $root -Smtp $SmtpPort -Pop3 $Pop3Port -Web $WebPort -Level $LogLevel)
@@ -1658,7 +1499,7 @@ function Invoke-Execute {
     if ([System.IO.File]::ReadAllText($layout.Launcher) -cne $launcherText) { throw 'The launcher read back differently from what was written. Refusing to continue.' }
     Pass 'the launcher reads back byte-identical' $layout.Launcher
 
-    # -- the scheduled task ------------------------------------------------------------------
+    # The scheduled task.
     $action = New-ScheduledTaskAction -Execute $CmdExe -Argument ('/d /c "{0}"' -f $layout.Launcher) -WorkingDirectory $layout.AppDir
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
@@ -1695,7 +1536,7 @@ function Invoke-Verify {
     $isolationBox = Get-InbucketMailboxName -Address $isolationAddress
     $probeBoxes = @($probeBox, $isolationBox)
 
-    # -- what is installed -------------------------------------------------------------------
+    # What is installed.
     $layout = Get-SinkLayout
     $snapshot = Get-TaskSnapshot
     if ($layout.ExeCount -eq 0 -and -not $snapshot.Exists) {
@@ -1738,7 +1579,7 @@ function Invoke-Verify {
     }
     else { Pass 'no Lua script sits in the working directory' 'the Lua extension is inert' }
 
-    # -- the running process and its listeners --------------------------------------------------
+    # The running process and its ports.
     $procs = @(Get-SinkProcess -ExePath $layout.Exe)
     if ($procs.Count -ne 1) {
         Fail 'the sink process is running' "$($procs.Count) $ExeName process(es) from $($layout.Exe). Start-ScheduledTask '$TaskName', or read $($layout.SinkLog)."
@@ -1770,7 +1611,7 @@ function Invoke-Verify {
     }
     catch { Note "the firewall rules could not be read ($($_.Exception.Message)); a rule for the sink would not be reported." }
 
-    # -- the protocol proofs ------------------------------------------------------------------
+    # The checks over SMTP and POP3.
     Write-SinkLog ''
     Write-SinkLog "Probe mailboxes: '$probeBox' and '$isolationBox' - the only mailboxes this script empties."
     foreach ($box in $probeBoxes) {
@@ -1832,17 +1673,15 @@ function Invoke-Uninstall {
     }
 }
 
-# =============================================================================================
-# SELF-TEST. Pure: no socket, no process, no file, no registry.
-# =============================================================================================
+# ---- -SelfTest: no socket, no process, no file, no registry ----
 
 function Invoke-SelfTest {
-    # The shared assertions (Q232 (1)) are in ScriptHelpers.ps1, dot-sourced here and only here: this script reaches
-    # a test machine without that file, and never with -SelfTest.
+    # Loaded here and nowhere else: this script goes to a guest without ScriptHelpers.ps1, and never runs with
+    # -SelfTest there.
     . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
     Start-SelfTest
 
-    # --- mailbox naming, mirroring Inbucket's parseMailboxName --------------------------------
+    # The name of a mailbox, as Inbucket makes it.
     Assert-SelfTestEqual 'a plain address names its local part'            'tier'                  (Get-InbucketMailboxName 'tier@vm.invalid')
     Assert-SelfTestEqual 'mailbox names are lowercased'                    'tier'                  (Get-InbucketMailboxName 'Tier@VM.Invalid')
     Assert-SelfTestEqual 'a +tag is cut off'                               'tier'                  (Get-InbucketMailboxName 'tier+extra@vm.invalid')
@@ -1853,7 +1692,7 @@ function Invoke-SelfTest {
     Assert-SelfTestThrows 'an empty local part is refused'                { Get-InbucketMailboxName '@vm.invalid' } 'empty local part'
     Assert-SelfTestThrows 'a local part that is only a +tag is refused'   { Get-InbucketMailboxName '+x@vm.invalid' } 'empty mailbox'
 
-    # --- the probe never shares a mailbox with an account ------------------------------------
+    # The probe never shares a mailbox with an account.
     Assert-SelfTestEqual 'the isolation twin'                              'outlookai-sink-probe-isolation@vm.invalid' (Get-IsolationAddress 'outlookai-sink-probe@vm.invalid')
     Assert-SelfTestEqual 'the defaults are disjoint'                       $null                (Get-ProbeMailboxProblem -Probe 'outlookai-sink-probe@vm.invalid' -Accounts @('tier@vm.invalid', 'identity@vm.invalid'))
     $clash = Get-ProbeMailboxProblem -Probe 'tier@elsewhere.invalid' -Accounts @('tier@vm.invalid')
@@ -1866,7 +1705,7 @@ function Invoke-SelfTest {
     try { Assert-ProbeMailboxForDelete -Mailbox 'outlookai-sink-probe' -ProbeMailboxes @('outlookai-sink-probe', 'outlookai-sink-probe-isolation') } catch { $allowed = $false }
     Assert-SelfTestEqual 'DELE in a probe mailbox is allowed'              $true                   $allowed
 
-    # --- the storage path and cmd safety -------------------------------------------------------
+    # The storage path, and what cmd.exe would interpret.
     Assert-SelfTestEqual 'the drive colon becomes $'                       'C$\OutlookAI-Sink\store' (ConvertTo-InbucketStoragePath 'C:\OutlookAI-Sink\store')
     Assert-SelfTestThrows 'a comma is refused'                            { ConvertTo-InbucketStoragePath 'C:\a,b' } "','"
     Assert-SelfTestThrows 'a relative path is refused'                    { ConvertTo-InbucketStoragePath 'relative\store' } 'absolute'
@@ -1877,7 +1716,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a double quote is not'                           $true                   ([bool] (Get-CmdUnsafeReason 'a"b'))
     Assert-SelfTestEqual 'a line break is not'                             $true                   ([bool] (Get-CmdUnsafeReason "a`r`nb"))
 
-    # --- install-root refusals, because -Uninstall deletes it recursively ------------------------
+    # Install roots: -Uninstall deletes one with everything in it.
     Assert-SelfTestEqual 'the default install root is fine'                $null                (Get-InstallRootProblem 'C:\OutlookAI-Sink')
     Assert-SelfTestEqual 'a drive root is refused'                         $true                   ([bool] (Get-InstallRootProblem 'C:\'))
     Assert-SelfTestEqual 'the Windows directory is refused'                $true                   ([bool] (Get-InstallRootProblem 'C:\Windows'))
@@ -1887,7 +1726,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a UNC path is refused'                           $true                   ([bool] (Get-InstallRootProblem '\\server\share\sink'))
     Assert-SelfTestEqual 'whitespace is refused'                           $true                   ([bool] (Get-InstallRootProblem 'C:\Outlook Sink'))
 
-    # --- the environment and the launcher ------------------------------------------------------
+    # The settings and the launcher.
     $envList = @(Get-SinkEnvironment -Root 'C:\OutlookAI-Sink' -Smtp 25 -Pop3 110 -Web 9000 -Level 'info')
     $byName = @{}
     foreach ($e in $envList) { $byName[$e.Name] = $e.Value }
@@ -1917,7 +1756,7 @@ function Invoke-SelfTest {
     Assert-SelfTestThrows 'an exe path cmd would interpret is refused'    { ConvertTo-LauncherText -ExePath 'C:\a%b\inbucket.exe' -AppDir 'C:\a' -SinkLogPath 'C:\a\l.log' -Environment $envList } 'Refusing to write a launcher'
     Assert-SelfTestThrows 'a setting cmd would interpret is refused'      { ConvertTo-LauncherText -ExePath $exe -AppDir $appDir -SinkLogPath 'C:\l.log' -Environment @([pscustomobject]@{ Name = 'X'; Value = 'a&b' }) } 'X is unusable'
 
-    # --- the package layout ------------------------------------------------------------------
+    # The package's layout.
     $entries = @('inbucket_3.1.1_windows_amd64/LICENSE', 'inbucket_3.1.1_windows_amd64/ui/dist/index.html', 'inbucket_3.1.1_windows_amd64/inbucket.exe')
     Assert-SelfTestEqual 'the release zip holds the exe one folder deep'   'inbucket_3.1.1_windows_amd64' (Get-ZipAppFolder $entries)
     Assert-SelfTestEqual 'an exe at the root is reported as such'          ''                      (Get-ZipAppFolder @('inbucket.exe', 'LICENSE'))
@@ -1929,7 +1768,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the version is read off the folder name'         '3.1.1'                 (Get-VersionFromFolderName 'inbucket_3.1.1_windows_amd64')
     Assert-SelfTestEqual 'and nothing is invented for another name'        $null                (Get-VersionFromFolderName 'something-else')
 
-    # --- the hash --------------------------------------------------------------------------------
+    # The hash.
     $good = '232fb49c92f88505be1feceb4be90b70ca59bb7853216dee7c8b2814c85235d0'
     Assert-SelfTestEqual 'a matching hash in either case passes'           $null                (Get-Sha256Problem -Expected $good -Actual $good.ToUpperInvariant())
     Assert-SelfTestEqual 'surrounding whitespace is ignored'               $null                (Get-Sha256Problem -Expected (" $good ") -Actual $good)
@@ -1938,7 +1777,7 @@ function Invoke-SelfTest {
     $mismatch = Get-Sha256Problem -Expected $good -Actual ('0' * 64)
     Assert-SelfTestEqual 'a mismatch names both values'                    $true                   ($mismatch.Contains($good.ToUpperInvariant()) -and $mismatch.Contains('0' * 64))
 
-    # --- reserved port ranges ----------------------------------------------------------------------
+    # Reserved port ranges.
     $netsh = @('', 'Protocol tcp Port Exclusion Ranges', '', 'Start Port    End Port', '----------    --------', '      5357        5357', '     50000       50059     *', '     49709       49808', '', '* - Administered port exclusions.')
     $ranges = @(Get-ExcludedPortRangeFromText -Lines $netsh)
     Assert-SelfTestEqual 'three reserved ranges are read, the administered one included' 3 $ranges.Count
@@ -1947,7 +1786,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the SMTP port is not'                            $false                  (Test-PortInRange -Port 25 -Ranges $ranges)
     Assert-SelfTestEqual 'an empty table has no ranges'                    0                       @(Get-ExcludedPortRangeFromText -Lines @()).Count
 
-    # --- SMTP replies and dot-stuffing -------------------------------------------------------------
+    # SMTP replies and dot-stuffing.
     Assert-SelfTestEqual 'a one-line reply'                                220                     (ConvertFrom-SmtpReplyLines @('220 inbucket Inbucket SMTP ready')).Code
     $multi = ConvertFrom-SmtpReplyLines @('250-inbucket Hello', '250-8BITMIME', '250 SIZE 10240000')
     Assert-SelfTestEqual 'a multi-line reply takes its code from the last line' '250|3'           ('{0}|{1}' -f $multi.Code, $multi.LineCount)
@@ -1961,7 +1800,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the terminator is recognised'                    $true                   $decoded.Terminated
     Assert-SelfTestEqual 'a response that just stops is not terminated'    $false                  (ConvertFrom-DotStuffedLines @('a', 'b')).Terminated
 
-    # --- POP3 status lines -----------------------------------------------------------------------
+    # POP3 status lines.
     $stat = ConvertFrom-Pop3Stat '+OK 2 320'
     Assert-SelfTestEqual 'STAT is read'                                    '2|320'                 ('{0}|{1}' -f $stat.Count, $stat.Octets)
     Assert-SelfTestEqual 'an empty mailbox is read'                        0                       (ConvertFrom-Pop3Stat '+OK 0 0').Count
@@ -1970,7 +1809,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a UIDL line is read'                             '1|20260924T150405-0000' ('{0}|{1}' -f $uid.Number, $uid.Id)
     Assert-SelfTestEqual 'a deleted message has no UIDL'                   $null                (ConvertFrom-Pop3Uidl '-ERR You deleted message 1')
 
-    # --- the probe message, built under the guests' own formats culture ---------------------------
+    # The probe mail, made with the guests' Dutch formats.
     $saved = [System.Threading.Thread]::CurrentThread.CurrentCulture
     try {
         [System.Threading.Thread]::CurrentThread.CurrentCulture = New-Object System.Globalization.CultureInfo('nl-NL')
@@ -1998,7 +1837,7 @@ function Invoke-SelfTest {
     $noSubject = @($probe.Lines | Where-Object { -not $_.StartsWith('Subject:') })
     Assert-SelfTestEqual 'a lost subject is caught'                        $true                   (((Get-ProbeBodyProblems -Message $probe -Retrieved $noSubject) -join ' ').Contains('subject'))
 
-    # --- the scheduled-task audit ------------------------------------------------------------------
+    # The scheduled task.
     $launcherPath = 'C:\OutlookAI-Sink\run-sink.cmd'
     $goodTask = [pscustomobject]@{
         Exists = $true; State = 'Running'; Enabled = $true; TriggerKinds = @('MSFT_TaskBootTrigger'); UserId = 'SYSTEM'
@@ -2031,13 +1870,10 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# =============================================================================================
-# ENTRY POINT.
-# =============================================================================================
+# ---- The run ----
 
 if ($SelfTest) {
-    # The last thing Invoke-SelfTest emits is its failure count; taking [-1] keeps a stray
-    # emission elsewhere from turning the count into a list that compares wrongly.
+    # [-1], because anything else that reaches the output would turn the count into a list.
     $failed = [int] (@(Invoke-SelfTest)[-1])
     if ($failed -gt 0) { exit 1 }
     exit 0

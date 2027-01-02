@@ -3,31 +3,26 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Dot-sourced by the guest scripts that drive the shipped MCP server over stdio: start it, send a request and read
-    its reply, call a tool, stop it. Defines functions; runs nothing.
+    Starts an MCP server and talks to it over its standard input and output: send a request and read its reply, call
+    a tool, stop the server. Dot-sourced; it runs nothing.
 
 .DESCRIPTION
-    One copy (AGENTS.md, Shared code, Q154) of the client Testbed/guest/Invoke-GuestMeasure.ps1 proved in 2026-08 and
-    Set-AccountSignature.ps1 copied: newline-delimited JSON-RPC 2.0 over the server's stdin and stdout, UTF-8 with no
-    byte-order mark, each reply matched to its request by id and every other line skipped. Set-AccountSignature.ps1,
-    Set-SignatureSettings.ps1, Invoke-GuestMeasure.ps1 and Measure-PinWindows.ps1 use it; the last two had clients of
-    their own until 2026-11-18, and what they did that this did not, it does now. Set-SignatureSettings.ps1's
-    -SelfTest holds it: the pure parts, and a stand-in server it talks to.
+    JSON-RPC 2.0, one message per line, in UTF-8 without a byte order mark. A reply is matched to its request by id,
+    and every other line is skipped. The self-test of Set-SignatureSettings.ps1 tests these functions, also against a
+    stand-in for the server.
 
-    The server's standard error is read to its end in the background from the start: it is where the server logs,
-    and a pipe nobody reads fills and stops the server mid-reply. A read of its standard output that is still waiting
-    when a reply's time runs out is kept and taken up by the next read, so no line is lost and the stream is never
-    read twice at once - a second read beside a waiting one throws.
+    The server logs to its standard error, which is read in the background from the start: a pipe that nobody reads
+    fills up and stops the server in the middle of a reply. A read of the standard output that still waits when a
+    reply's time is over is kept for the next read. So no line is lost, and there are never two reads at once, which
+    .NET refuses.
 
-    A session is a hashtable: Process, Stdin, Stderr (that read), Transcript - a file every line sent (">>> ") and
-    read ("<<< ") is appended to, or $null - TimeoutSeconds for each reply, NextId, PendingRead (the read still
-    waiting, or $null) and LastReplyLine (the line the last reply came in, as the server wrote it). A caller may add
-    keys of its own, as Measure-PinWindows.ps1 adds Name.
-
-    Windows PowerShell 5.1: no ternary, no `??`.
+    A session is a hashtable: Process; Stdin; Stderr, the read of the standard error; Transcript, a file that gets
+    every line sent (">>> ") and read ("<<< "), or $null; TimeoutSeconds for each reply; NextId; PendingRead, the read
+    that still waits, or $null; and LastReplyLine, the last reply as the server wrote it. A caller may add keys of
+    its own.
 #>
 
-# The line a request or a notification is sent as. Pure.
+# The line that a request or a notification is sent as.
 function ConvertTo-McpMessage {
     param([string] $Method, $Params, $Id, [switch] $Notification)
     $message = [ordered]@{ jsonrpc = '2.0'; method = $Method }
@@ -36,9 +31,8 @@ function ConvertTo-McpMessage {
     return ($message | ConvertTo-Json -Depth 20 -Compress)
 }
 
-# The reply a line of the server's output is when it answers request $Id - a response, which carries a result or an
-# error - or $null for any other line: another request's reply, a notification, a blank line, text that is not JSON.
-# Pure.
+# The reply, when a line answers request $Id with a result or an error. $null for every other line: another request's
+# reply, a notification, a blank line, or text that is not JSON.
 function Get-McpReplyFor {
     param([string] $Line, $Id)
     if ([string]::IsNullOrWhiteSpace($Line)) { return $null }
@@ -52,8 +46,8 @@ function Get-McpReplyFor {
     return $parsed
 }
 
-# A tool call's answer, parsed from its text content - or a throw carrying what the server said: a JSON-RPC error,
-# or a tool's own refusal (isError, and an 'error' object in the answer). Pure.
+# A tool's answer, read from its text. Throws with the server's words on a JSON-RPC error and on a tool that refused,
+# which has isError or an 'error' in its answer.
 function Get-McpToolResult {
     param($Reply, [string] $Tool)
     if ($Reply.PSObject.Properties.Name -contains 'error') { throw "$Tool failed: $($Reply.error | ConvertTo-Json -Depth 10 -Compress)" }
@@ -65,10 +59,9 @@ function Get-McpToolResult {
     return $answer
 }
 
-# Starts the server and initializes the session - or, with -NoInitialize, only starts it, for a caller that times or
-# reports the initialize itself (Measure-PinWindows.ps1). -ArgumentList is the server's command line: none for the
-# shipped server; Set-SignatureSettings.ps1's self-test starts a stand-in with one. A server that cannot be
-# initialized is stopped before the error is thrown, and the error carries what it wrote to standard error.
+# Starts the server and initializes the session. With -NoInitialize it only starts it, for a caller that initializes
+# the session itself or speaks another protocol. -ArgumentList is the server's command line. A server that cannot be
+# initialized is stopped, and the error that is thrown carries what it wrote to standard error.
 function Start-McpStdioServer {
     param(
         [Parameter(Mandatory = $true)] [string] $ServerExe,
@@ -89,8 +82,8 @@ function Start-McpStdioServer {
     $psi.CreateNoWindow = $true
     $psi.StandardOutputEncoding = New-Object Text.UTF8Encoding($false)
     $psi.StandardErrorEncoding = New-Object Text.UTF8Encoding($false)
-    # In a console set to UTF-8, Windows PowerShell's .NET writes a byte-order mark to the server before the first
-    # line, and the server then cannot read that line.
+    # In a console set to UTF-8, Windows PowerShell's .NET writes a byte order mark before the first line, and the
+    # server then cannot read that line.
     if ([Console]::InputEncoding.GetPreamble().Length -gt 0) { [Console]::InputEncoding = New-Object Text.UTF8Encoding($false) }
     $process = [Diagnostics.Process]::Start($psi)
     $stdin = New-Object IO.StreamWriter($process.StandardInput.BaseStream, (New-Object Text.UTF8Encoding($false)))
@@ -120,8 +113,7 @@ function Send-McpMessage {
     $Session.Stdin.WriteLine($json)
 }
 
-# Sends a request and returns its id - the session's next one unless -Id names it - for a caller that reads the
-# reply later with Read-McpReply, as Measure-PinWindows.ps1 sends to three sessions before it reads from any.
+# Sends a request and returns its id, the session's next one unless -Id gives it. Read-McpReply reads the reply.
 function Send-McpRequest {
     param([hashtable] $Session, [string] $Method, $Params, $Id)
     if ($null -eq $Id) {
@@ -132,10 +124,8 @@ function Send-McpRequest {
     return $Id
 }
 
-# The reply to request $Id, read within the session's timeout - or -TimeoutSeconds - and kept in LastReplyLine as the
-# line it came in. Throws when the server ends or the time runs out; with -NullWhenNone it returns $null then, for a
-# caller that reports a silence rather than stops on one. A read still waiting when the time runs out is kept in
-# PendingRead for the next call.
+# The reply to request $Id, within the session's time or -TimeoutSeconds. Throws when the server ends or the time is
+# over; with -NullWhenNone it returns $null then. A read that still waits is kept in PendingRead for the next call.
 function Read-McpReply {
     param([hashtable] $Session, $Id, [int] $TimeoutSeconds = 0, [switch] $NullWhenNone)
     $process = $Session.Process
@@ -172,8 +162,8 @@ function Invoke-McpRequest {
     return (Read-McpReply -Session $Session -Id $Id)
 }
 
-# The 'call' value in a still_running answer - what the server says of a call that takes longer than 45 s (question 265) -
-# or $null for any other reply. Pure.
+# The 'call' value of a still_running answer, which the server gives for a call that takes longer than 45 s. $null for
+# any other reply.
 function Get-McpStillRunningCall {
     param($Reply)
     if (-not ($Reply.PSObject.Properties.Name -contains 'result')) { return $null }
@@ -182,8 +172,8 @@ function Get-McpStillRunningCall {
     return [string]($text | ConvertFrom-Json).call
 }
 
-# One tool call and the reply that carries its own result: a call that answers still_running is waited for with
-# wait_for_result, as the answer says.
+# One tool call and the reply with its own result. After a still_running answer it asks with wait_for_result, as that
+# answer says.
 function Invoke-McpToolCall {
     param([hashtable] $Session, [string] $Tool, $Arguments = @{}, $Id)
     $reply = Invoke-McpRequest -Session $Session -Method 'tools/call' -Params @{ name = $Tool; arguments = $Arguments } -Id $Id
@@ -193,24 +183,22 @@ function Invoke-McpToolCall {
     return $reply
 }
 
-# One tool call, its answer parsed (Get-McpToolResult).
+# One tool call and its answer, parsed.
 function Invoke-McpTool {
     param([hashtable] $Session, [string] $Tool, [hashtable] $Arguments = @{}, $Id)
     $reply = Invoke-McpToolCall -Session $Session -Tool $Tool -Arguments $Arguments -Id $Id
     return (Get-McpToolResult -Reply $reply -Tool $Tool)
 }
 
-# How a client ends a session normally: it closes the server's input, and the server exits when it sees that.
-# Measure-PinWindows.ps1 closes three sessions' at once this way before it waits for any.
+# A client ends a session by closing the server's input, and the server then exits by itself.
 function Close-McpStdioInput {
     param([hashtable] $Session)
     if ($null -ne $Session -and $null -ne $Session.Stdin) { try { $Session.Stdin.Dispose() } catch { } }
 }
 
-# Ends the session: its input closed, and the server given -WaitMilliseconds to exit rather than killed - it owns a
-# COM host attached to Outlook. -KillIfStillRunning kills a server that has not exited by then, as
-# Invoke-GuestMeasure.ps1 did when it was found. Returns what the server wrote to standard error - waiting up to 5 s
-# for the end of it once the server has exited - or ''.
+# Closes the input and gives the server -WaitMilliseconds to exit. It is not killed, because it owns a COM host that is
+# attached to Outlook; -KillIfStillRunning does kill it after that time. Returns what the server wrote to standard
+# error, or ''. Once the server has exited it waits up to 5 s for the end of that.
 function Stop-McpStdioServer {
     param([hashtable] $Session, [int] $WaitMilliseconds = 30000, [switch] $KillIfStillRunning)
     if ($null -eq $Session) { return '' }

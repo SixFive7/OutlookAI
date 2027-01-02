@@ -2,408 +2,139 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    RUN AGAIN ON OutlookAI-Unindexed 2026-10-03, FROM CP-08, WITH THE DEFECT BELOW FIXED (Q128):
-    FirstRun REACHES ADDIN-READY WITH NO REGISTRY STEP. Docs/live-tier-on-the-vm.md section 2.3.
-    ============================================================================================
-
-    Payload efb9c91. -SelfTest 158 assertions, 0 failures, on the guest; -Verify NOT-INSTALLED, 3.
-
-      Install          INSTALLED-NEVER-RAN, exit 2, in 99.6 s (v4R 10.0.60917 installed). No OUTLOOK.EXE.
-      FirstRun         ADDIN-READY, exit 0, in 16.6 s: LastReconcileUtc 7.2 s after the COM start,
-                       token NOT elevated, Tuning\Applied 8 of 13, and the five Cached Mode policy
-                       values the add-in may not write listed in Tuning\NeedsAdministrator - printed
-                       as a note ("needs an administrator: ..."), not a problem.
-      then             OutlookAI Settings' "Apply as administrator" wrote them through UAC
-                       (OutlookAI.PolicyWriter.exe, started with OUTLOOK.EXE as its parent), and
-                       FirstRun again: ADDIN-READY, exit 0, 13 of 13, nothing needing an administrator.
-
-    ============================================================================================
-    RUN ON OutlookAI-Unindexed 2026-10-03, FROM CP-08 (NO ADD-IN): THE TWO PHASES WORK AS DESIGNED.
-    THEIR FIRST RUN FOUND A PRODUCT DEFECT: IN A NOT ELEVATED OUTLOOK THE ADD-IN'S TUNING RECONCILE
-    NEVER FINISHES, SO A FRESH GUEST ENDS BROKEN, NOT ADDIN-READY. Docs/live-tier-on-the-vm.md
-    section 2.3 has the record; the split itself is described under the next heading.
-    ============================================================================================
-
-    The payload was built on the host from 27161ae by Testbed/host/Publish-AddInPayload.ps1 (guard
-    3 UNCHANGED over 305 host lines). Every phase ran through Register-InteractiveTask.ps1 in
-    session 1, and a read-only poller in session 0 sampled OUTLOOK.EXE every 0.5 s throughout -
-    its token, command line, parent and modules.
-
-      -Verify          NOT-INSTALLED, exit 3. v4R absent, v4 10.0.60910.
-      -Execute alone   REFUSED from the default task, exit 1, naming both phases. Nothing installed.
-      Install          INSTALLED-NEVER-RAN, exit 2, in 66 s: the runtime installed (v4R 10.0.60917,
-                       35 s), the installer 14 s, the trust entry and the install record written.
-                       No OUTLOOK.EXE at any sample, none after. -Verify: INSTALLED-NEVER-RAN, 2.
-      wrong tokens     FirstRun from the default (elevated) task REFUSED, exit 1, and Install from a
-                       Limited task REFUSED, exit 1 - each before it started or wrote anything.
-      FirstRun         BROKEN, exit 1. Outlook started over COM in 3.5 s; "OUTLOOK.EXE pid 9064:
-                       token NOT elevated", and the poller agreed (TokenElevationType Limited, Medium
-                       integrity, OUTLOOK.EXE -Embedding under DcomLaunch); the add-in loaded,
-                       connected, answering GetRestartNeeded(). It wrote Tuning\Initialized and
-                       Enabled - and no LastReconcileUtc in 240 s. THE DEFECT: OutlookTuningService
-                       .Reconcile writes D25's five Cached Mode values under HKCU\Software\Policies,
-                       where the user holds ReadKey only; the first write throws, the reconcile
-                       swallows it, and nothing after it runs (Tuning\Applied: 4 of 13). The single
-                       elevated -Execute this replaced hid it: that Outlook COULD write there, and
-                       every later start found the values in sync.
-      -Verify          then said INSTALLED-NEVER-RAN - wrong: the add-in had run. Fixed; see below.
-      control          those five values written from session 0, elevated, as a GPO would, and the
-                       SAME FirstRun: ADDIN-READY, exit 0, in 8.4 s - LastReconcileUtc 2.1 s in, 13 of
-                       13 applied, token NOT elevated. -Verify: ADDIN-READY, exit 0.
-      Install again    over that valid state: INSTALLED-NEVER-RAN, exit 2 - runtime and trust entry
-                       kept, record rewritten; -Verify INSTALLED-NEVER-RAN; FirstRun ADDIN-READY again.
-      after it         a graceful restart, then Set-OutlookIndexingDisabled.ps1 -Verify: UNINDEXED,
-                       two readings 10 minutes apart, no Outlook row - after three NOT elevated
-                       Outlook starts, under CP-08's policy-only exclusion.
-
-    FIXED FROM THAT RUN, THE SAME DAY: -Verify judged "has it run since the install" by the tuning
-    state alone, so an add-in that started and never finished its tuning reconcile read as
-    INSTALLED-NEVER-RAN. It now also reads the add-in's second startup marker - Mcp\LastReconcileUtc,
-    written at every start, failed or not - and calls that case BROKEN, with when the add-in started
-    and how far its walk got (Tuning\Applied against Tuning\Desired, printed as "tuning walk").
-    FirstRun watches the same marker during its wait, so when no tuning state comes it says which
-    failure it was - and its timing is no longer read after the 240 s wait. On the guest the fixed
-    script then said BROKEN with the reason from -Verify, and from a FirstRun "tuning state ...
-    written NEVER, in 240 s; registration reconcile ... written after 2.4 s". -SelfTest: 151
-    assertions, 0 failures there (the contract section needs the repository); and 187, 0 failures,
-    on the build VM under Windows PowerShell 5.1 with every other script's -SelfTest, 21 of 21
-    (Testbed/host/Invoke-TestsOnBuildVm.ps1 b2cbee7 -SkipSuite, run 20261003-184239-9bfc1353c5eb).
-    The four Tools/Checks guards pass under both shells.
-
-    NOT SETTLED BY IT: the defect - a product decision, decided and fixed the same day (Q128, the
-    banner above); the indexed guest, whose
-    index an unelevated first run feeds; and -Verify -WithOutlook, whose Outlook had closed by itself
-    before the attach was tried. No checkpoint was kept: the guest went back to CP-13B-LIVE-GREEN.
-
-    ============================================================================================
-    SPLIT INTO TWO PHASES 2026-10-03 (Q100, option 3).
-    ============================================================================================
-
-    -Execute used to install AND start Outlook from one elevated task, so its first-run Outlook was
-    elevated - and an elevated Outlook never feeds Windows Search (Docs/live-tier-on-the-vm.md
-    section 8 item 22). On OutlookAI-Indexed that broke the rule that every Outlook there starts
-    unelevated. Decided by the maintainer 2026-10-03 (Q100, option 3): two steps.
-
-      -Phase Install -Execute    ELEVATED - Register-InteractiveTask.ps1 at its default RunLevel
-                                 Highest. Payload checks, the VSTO runtime, the product's installer,
-                                 trust, VSTO_LOGALERTS, and a record of what it installed and when.
-                                 NEVER STARTS OUTLOOK. Ends INSTALLED-NEVER-RAN, exit 2 - never
-                                 ADDIN-READY, even over the state an earlier run left.
-      -Phase FirstRun -Execute   NOT ELEVATED - Register-InteractiveTask.ps1 -RunLevel Limited - and it
-                                 refuses an elevated token. Starts Outlook once over COM, headless,
-                                 reads the started OUTLOOK.EXE's token and fails an elevated one,
-                                 waits for the tuning state, and verifies everything -Verify does,
-                                 the modal-dialog check included. The only route to ADDIN-READY,
-                                 which means what it meant before: written by THIS start.
-      -Execute with no -Phase    REFUSED, naming both phases, so an old command line cannot do half
-                                 the job and look finished.
-
-    -Verify now also reads the install record: a tuning state older than the last -Phase Install
-    is INSTALLED-NEVER-RAN, not ADDIN-READY. With no record - an install made before the split - it
-    reads exactly as before. The record is the one new write: install-addin-record.json beside the
-    log.
-
-    THE PROOF BEFORE THE GUEST RUN ABOVE, ALL ON THE HOST: -SelfTest, 168 assertions, 0 failures,
-    under Windows PowerShell 5.1 and PowerShell 7 (115 before the split). Seven of them read this file's own syntax tree:
-    the install phase reaches no Outlook start, COM attach or first-run job; the first-run phase,
-    and the job it starts, reach no installer and no registry, environment or file write; each
-    phase's first command refuses the wrong token; and two controls show the first two are not
-    vacuous. Eleven rules were broken on purpose in scratch copies - an Outlook start reached from
-    the install, directly and through a shared helper; a write in the first run and in its job;
-    the token check moved down; an elevated first run let through; ADDIN-READY from the install;
-    -Execute alone accepted; the install record ignored; the Limited run level dropped; an
-    untrusted add-in started - and -SelfTest failed on each. Plus the four guards (Tools/Checks today),
-    under both shells. That an unelevated token can read every HKLM key the first run reads (the
-    crawl-scope rules, the Search policy, VSTO Runtime Setup) was measured on the host's Windows 11
-    - and on the guest since: every FirstRun above read them at Limited, and an unreadable key
-    throws there. Every run recorded below is of the single -Execute this replaced.
-
-    ============================================================================================
-    RUN ON OutlookAI-Unindexed 2026-09-24 (FROM CP-08): ADDIN-READY, TWICE.
-    ============================================================================================
-
-    The payload was built on the host by Testbed/host/Publish-AddInPayload.ps1 from commit 04f1029
-    (376 host lines identical before and after the build), staged with the pinned
-    vstor_redist.exe, and run from C:\OutlookAI-Q5 in session 1 through Register-InteractiveTask.ps1,
-    with the tier profile the default, its POP3 password stored and the Q80 programmatic-access
-    policy in place:
-
-      -SelfTest   on the guest it DIED at the contract section - "Cannot bind argument to parameter
-                  'Path' because it is an empty string": staged at C:\OutlookAI-Q5, two levels up is
-                  '' and Join-Path refused it. Fixed (it now says SKIP, as it always meant to);
-                  85 assertions, 0 failures there, the 30 contract checks skipped because the
-                  suite's source is not staged yet at this step; 115 on the host.
-      -Verify     before: NOT-INSTALLED, exit 3. v4R ABSENT, v4 10.0.60910 - Office LTSC 2024 does
-                  NOT bring the VSTO runtime key Installer.iss looks for.
-      -Execute    ADDIN-READY, exit 0. The runtime installed in 20 s (v4R 10.0.60917); the product's
-                  installer in 6 s; the inclusion entry written; Outlook started over COM in 3.2 s,
-                  and the add-in wrote its tuning state 3.5 s after the start (Initialized DWORD 1,
-                  Enabled DWORD 1, LastReconcileUtc REG_SZ); COMAddIns Connect True, and the add-in
-                  answered GetRestartNeeded() (True). No trust prompt, no other window. The index
-                  exclusion UNCHANGED. The headless Outlook then closed by itself within ~45 s of
-                  the last reference being released.
-      restart     graceful (no Outlook running; shutdown /r /t 0), then -Execute AGAIN: ADDIN-READY;
-                  "already registered: v4R 10.0.60917 - not reinstalling"; "kept the existing entry
-                  36156351-... - same URL, same key"; tuning state 3 s after the start;
-                  GetRestartNeeded() False this time.
-      after it    Set-OutlookIndexingDisabled.ps1 -Verify: UNINDEXED (catalog reachable, no Outlook
-                  row on either reading). Its first attempt said NO-INDEXER only because its first
-                  reading fell 74 s after a boot, before Windows Search's delayed start.
-
-    RUN ON OutlookAI-Indexed TOO, TWICE: 2026-09-24 (payload d498004, CP-14-ADDIN-READY) and
-    2026-09-27 on its Q87 rebuild (payload c46074e, CP-14C-ADDIN-READY). Both times NOT-INSTALLED,
-    then ADDIN-READY twice across a graceful restart; v4R absent, then 10.0.60917; the trust entry
-    kept the second time; the index exclusion state UNCHANGED. Tuning state 8.3 s and 3.6 s after the
-    start the first time, 3.5 s both times on the rebuild. The headless Outlook the script leaves
-    running had closed by itself within 11 s of the first -Execute both times (the restart found it
-    gone), and within 20 s of the second on the rebuild (the index -Verify found it gone).
-    Set-OutlookIndexingDisabled.ps1 -Verify after the second -Execute: INDEXED, 20,048 and then
-    20,059 rows, the same on both readings.
-      On that guest every other Outlook start is unelevated (an elevated Outlook does not feed
-    Windows Search). This one is not: -Execute runs from a RunLevel Highest task - the VSTO runtime
-    needs it - and starts its first-run Outlook over COM from there. The index was intact after
-    it, as above; the elevation of that Outlook itself was not read.
-
-    -Verify -WithOutlook was not exercised on a guest then: the COM-started Outlook had already closed by
-    itself. An Outlook started BY COM (-Embedding) is not in the Running Object Table - measured the same
-    day on CP-05's Outlook, MK_E_UNAVAILABLE - so since 2026-12-28 it attaches through the scripts' shared
-    Connect-RunningOutlook, which finds that one too, and every live run with -WithAddIn runs it.
-
-    ============================================================================================
-    WRITTEN 2026-09-24. WHAT HAD RUN BEFORE THE GUEST RUN WAS ON THE HOST, AND IT WAS THIS:
-    ============================================================================================
-
-      * -SelfTest: 115 assertions, 0 failures, under Windows PowerShell 5.1 and PowerShell 7 - 30
-        of them read the source files this script mirrors. Six of its rules were broken on purpose
-        in a scratch copy (the DWORD-only bool, the URL slashes, the key comparison, freshness, a
-        contract string, the never-ran verdict) and each was caught.
-      * Its pure functions, loaded without the main body, against the REAL payload
-        Testbed/host/Publish-AddInPayload.ps1 built from 0b0debb: the manifest is well-formed; the
-        key read out of the built OutlookAI.vsto equals the one in OutlookAI.cer, the one in the
-        application manifest and the one the payload manifest names; and the zip-comment reader
-        returned 0b0debb from a real `git archive` zip.
-
-    Every mechanism below was checked against something real before it was written down - the
-    VSTO runtime's own IL, the installer's own source, trust entries the runtime itself wrote on
-    the maintainer's workstation - and each is labelled with how it is known. None of that is a
-    guest run. The things only a guest can settle are listed at the end of -SelfTest's output -
-    and the guest run above settled all but the last of them.
-
 .SYNOPSIS
-    Puts the OutlookAI add-in - built from a named commit by Testbed/host/Publish-AddInPayload.ps1 -
-    onto a testbed guest and trusts it without a prompt (-Phase Install, elevated); then starts
-    Outlook once, NOT elevated, so the add-in writes its tuning state, and PROVES the exact registry
-    state the live tests read (-Phase FirstRun).
+    Installs the OutlookAI add-in of one commit on a test guest and trusts it (-Phase Install), then starts
+    Outlook once, so that the add-in writes the registry values that the live tests read (-Phase FirstRun).
 
 .DESCRIPTION
-    RUN ON THE GUEST. Windows PowerShell 5.1 - no ternary, no `??`, no `-p` on mkdir.
-    Both phases run in the interactive session, through Testbed/guest/Register-InteractiveTask.ps1 -
-    never over PowerShell Direct, which lands in session 0 where Outlook cannot finish starting -
-    and AT DIFFERENT RUN LEVELS:
+    For a test guest only. It refuses another user than -ExpectedUser, and a computer whose name does not start
+    with -ExpectedComputerNamePrefix.
+
+    The two phases run one after the other, in the guest's own session, at different run levels:
 
         .\Register-InteractiveTask.ps1 -Script "& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase Install -Execute"
         .\Register-InteractiveTask.ps1 -RunLevel Limited -Script "& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase FirstRun -Execute"
 
-    Install needs elevation for the machine-wide VSTO runtime; FirstRun must not have it, because
-    the Outlook it starts inherits its token and an elevated Outlook never feeds Windows Search. Each
-    phase refuses the other's token. On the unindexed guest run FirstRun only once the index
-    exclusion is in place (Testbed/README.md section 1, steps 5b, 7b and 7c): a NON-elevated Outlook
-    adds itself to the index within a minute of starting.
+    Install must be elevated, because the VSTO runtime is installed for the whole machine. FirstRun must not be:
+    the Outlook it starts gets its token, and an elevated Outlook never feeds Windows Search. Each phase refuses
+    the other's run level. Both refuse session 0, where PowerShell Direct lands and where Outlook cannot finish
+    starting. Both need Outlook closed.
 
-    -Verify and -SelfTest run anywhere. NEVER on the maintainer's workstation: the guard refuses.
+    On the unindexed guest run FirstRun only once its index exclusion is in place (Testbed/README.md section 1,
+    step 7b): an Outlook that is not elevated adds itself to the index within a minute.
 
-    WHY THIS EXISTS. Two live tests read state only the add-in writes, the first time it runs:
+    -Phase Install:
 
-      T3/Phase7LiveMcpToolShapeTests.Health_OverStdio_OnThisMachine_HasOutlookVersionAndTuning
-          declares Requires=AddInRegistry; asserts outlook_health's tuning.managed is true.
-      T2/LiveHealthTests.Health_OnThisMachine_ReportsOkWithFullDetail
-          declares only SearchIndex and MultipleStores - it UNDER-DECLARES AddInRegistry - and
-          asserts Tuning.Managed, Tuning.Enabled and a non-null Tuning.LastReconcileUtc.
+      1. checks the payload of Testbed/host/Publish-AddInPayload.ps1: addin-payload.json, and the installer's
+         SHA-256 against it;
+      2. installs the VSTO runtime from -VstoRuntimePath, unless this version or a newer one is there. The
+         product's own installer leaves that step out when it runs silently;
+      3. runs the product's installer without a window, for this user;
+      4. writes a trust entry for the add-in, below;
+      5. sets VSTO_LOGALERTS=1 for this user, so that a failed load writes OutlookAI.vsto.log beside the add-in;
+      6. writes to -InstallRecordPath what it installed and when;
+      7. does what -Verify does. It never starts Outlook, so it never says ADDIN-READY.
 
-    (T2/LiveUiSearchBackendTests.FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates also
-    declares AddInRegistry, but writes the value it tests itself; it does not need the add-in.)
+    -Phase FirstRun:
 
-    The script-built guests have no add-in, so both of those FAIL there - not skip. And BOTH GUESTS
-    need it: the Phase-7 test declares nothing that keeps it off the unindexed guest, and it asserts
-    index.wSearchStartMode == "automatic", which Set-OutlookIndexingDisabled.ps1 deliberately keeps
-    true there.
+      1. checks that the add-in is installed, registered, trusted, the payload's build and not disabled by
+         Outlook. Otherwise a start would bring up the trust prompt or show nothing, so it stops there;
+      2. starts Outlook once, over COM and without a window, in a job with a time limit;
+      3. checks that this Outlook is not elevated, that the add-in is connected and answers a call, and that it
+         wrote its state after this start;
+      4. checks that the index exclusion is unchanged and that no new window is left on the screen.
 
-    WHAT THE TESTS READ, EXACTLY. McpServer/OutlookAI.Core/Services/HealthReporting.cs,
-    ReadTuningState, over HKCU\Software\OutlookAI\Tuning, value names from
-    McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs:
+    It lets go of Outlook and never quits or ends it. Outlook then closes by itself or stays, without a window;
+    the script says which.
 
-      Initialized       must be a REG_DWORD, nonzero -> tuning.managed = true
-      Enabled           must be a REG_DWORD, nonzero -> tuning.enabled = true
-      LastReconcileUtc  must be a REG_SZ             -> tuning.lastReconcileUtc not null
+    What the live tests read, under HKCU\Software\OutlookAI\Tuning, through outlook_health:
 
-    TYPE MATTERS, not just value: HealthReporting's AsBool accepts a boxed int and nothing else, so
-    a REG_QWORD 1 or a REG_SZ "1" reads as not-managed. -Verify mirrors that rule exactly, and
-    -SelfTest checks the mirror against the source it mirrors.
+      Initialized       a REG_DWORD that is not 0   tuning.managed is true
+      Enabled           a REG_DWORD that is not 0   tuning.enabled is true
+      LastReconcileUtc  a REG_SZ                    tuning.lastReconcileUtc is set
 
-    WHAT THE TWO PHASES DO, IN ORDER, and every step is idempotent. -Phase Install is steps 1 to
-    6 and 6a; -Phase FirstRun is steps 1, 2, 6b, 7 and 8:
+    Another type counts as missing. Only the add-in writes these values. This script never does, because a test
+    that reads them must read what the add-in wrote.
 
-      1. REFUSES unless: this is a guest (two-axis guard), 64-bit, in an INTERACTIVE session, and
-         OUTLOOK.EXE is not running - Install would replace files under a running add-in, and
-         FirstRun's proof needs the start to be this script's. And the RUN LEVEL: Install refuses a
-         token that is not elevated, FirstRun one that is.
-      2. CHECKS THE PAYLOAD. addin-payload.json from the host build; the installer's SHA-256 must
-         match it before anything runs. (FirstRun reads the same manifest to tie the installed
-         build to its commit, as the verify always did.)
-      3. THE VSTO RUNTIME, from STAGED media - never a download - pinned by the SHA-256 and length
-         every release pins (until 2026-10-03 the release workflow also compared it against
-         Microsoft's own download on every release, which is why this hash, unlike the SDK's, has
-         a default). Skipped when
-         `VSTO Runtime Setup\v4R` already reports this version or newer.
-         WHY THIS SCRIPT INSTALLS IT AND THE INSTALLER DOES NOT: Installer.iss runs its
-         prerequisite step only `if not WizardSilent`, and a silent install is the only kind an
-         unattended guest can run. [READ in Installer.iss.]
-      4. THE PRODUCT'S OWN INSTALLER, silently: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
-         /NOCLOSEAPPLICATIONS. It is per-user (PrivilegesRequired=lowest) into
-         %LOCALAPPDATA%\OutlookAI\Setup, registers the add-in under
-         HKCU\Software\Microsoft\Office\Outlook\Addins\OutlookAI as `file:///{app}\OutlookAI.vsto|vstolocal`,
-         exempts it from Outlook's slow-add-in disabling, and imports its signing certificate into
-         the user's TrustedPublisher store - exactly what it does for a user.
-      5. TRUST, WRITTEN RATHER THAN CLICKED. See TRUST below.
-      6. VSTO_LOGALERTS=1 for this user, so a load failure writes <app>\OutlookAI.vsto.log instead
-         of vanishing. [MS-DOC: "Debug Office projects".] Errors are NOT shown in a dialog - that
-         is VSTO_SUPPRESSDISPLAYALERTS=0, which this never sets.
-     6a. RECORDS THE INSTALL - commit, version, the moment the installer finished, the install
-         directory - in install-addin-record.json beside the log (the old record is removed before
-         the installers run, so a failed install leaves none). Then the verify, which can only say
-         INSTALLED-NEVER-RAN or BROKEN: this phase never starts Outlook, so it never says ADDIN-READY.
-     6b. FIRSTRUN'S PREFLIGHT, before any Outlook start: the add-in must be installed, registered,
-         trusted, present on disk as the payload's build, with the runtime in place and not in
-         Outlook's hard-disable list. Any of those wrong, and a start would put the trust prompt on
-         the console or prove nothing - so it stops, BROKEN or NOT-INSTALLED, Outlook untouched.
-      7. STARTS OUTLOOK ONCE, over COM, headless, in a CHILD job under a deadline - so a hang is
-         reported rather than inherited, the shape the measured cold-start probe in
-         Testbed/MEDIA.md used. The child inherits the phase's Limited token, and so does the Outlook
-         COM starts for it - which the job proves by reading the started OUTLOOK.EXE's token while it
-         still holds Outlook, the way Start-OutlookUnelevated.ps1 does; an elevated one is BROKEN.
-         It waits for LastReconcileUtc to be written AFTER the start, asks
-         Outlook whether the add-in is connected, and calls into the add-in itself
-         (COMAddIn.Object.GetRestartNeeded, AddInAutomation.cs) - which only a loaded add-in can
-         answer. It releases every reference and NEVER quits or kills Outlook (mailbox-safety rule
-         7). Outlook may stay up headless or close by itself once the last reference goes; both
-         are graceful and the script says which happened.
-      8. VERIFIES, as -Verify does, plus FRESHNESS: the state must have been written by THIS start;
-         and no window that appeared during the run may still be on screen.
+    Trust. Without it the first load opens a prompt, which on an unattended guest is a hang. The installer puts
+    the certificate in the user's TrustedPublisher store, and for a self-signed one that is not enough. So
+    Install writes the entry that the prompt itself would write: a key under
+    HKCU\Software\Microsoft\VSTO\Security\Inclusion with the manifest's Url (file:///C:/...) and its PublicKey.
+    The VSTO runtime compares the Url as an address, and the key with the one that signed the installed
+    manifest. Only entries for this one address are ever replaced.
 
-    TRUST, AND WHY IT IS WRITTEN. A VSTO add-in loads silently only if its manifest's signer is a
-    trusted publisher CHAINING TO A TRUSTED ROOT, or an inclusion-list entry vouches for it.
-    Otherwise the ClickOnce trust prompt appears - and on an unattended guest a prompt is a hang,
-    which is what the hand-built guest's CP-05-ADDIN-TRUSTED checkpoint recorded somebody clicking
-    through. The installer's TrustedPublisher import alone does not retire that prompt for a
-    self-signed certificate (Installer.iss says so, and why it will not touch the Root store). So
-    this script writes the entry the prompt itself would have written:
+    It ends with a verdict, and the exit code goes with it:
 
-      HKCU\Software\Microsoft\VSTO\Security\Inclusion\<guid>
-          Url        REG_SZ  file:///C:/Users/.../OutlookAI/Setup/OutlookAI.vsto
-          PublicKey  REG_SZ  <RSAKeyValue><Modulus>...</Modulus><Exponent>...</Exponent></RSAKeyValue>
-
-      [MS-DOC] "If the end user grants trust to the solution, an inclusion list entry is created
-               that contains a URL and a public key" - Grant trust to Office solutions.
-      [MS-SUPPORT] the key path and both value names - Microsoft Japan Office support blog on
-               UserInclusionList, which also records that the public API for it is not usable
-               from .NET 4 (confirmed: AddInSecurityEntry is internal in the v10 runtime).
-      [READ] the v10 runtime's own IL: it stores Url as Uri.ToString(), finds entries by comparing
-               Url AS A URI, and compares keys by FromXmlString + ExportCspBlob - so the key must be
-               the manifest's signing key, and the XML shape is free.
-      [MEASURED] the maintainer's workstation carries an entry of exactly this shape for this very
-               installer's install path: forward slashes, `file:///C:/...`, the key as a bare
-               <RSAKeyValue>. Who wrote it is not recorded; the trust prompt is the only writer
-               this repository knows of for an installed path.
-
-    The key is read out of the INSTALLED deployment manifest - the thing the runtime compares - and
-    must agree with the installed OutlookAI.cer and with the payload manifest. Only entries for this
-    one URL are ever replaced.
-
-    WHAT IT NEVER DOES. It never kills or quits Outlook, never creates, moves, edits or deletes a
-    mail item, never touches a store, a profile or MAPI, and never writes the add-in's own
-    Software\OutlookAI keys - the tests read what the ADD-IN wrote, or nothing. It does not touch
-    the Windows Search policy or the crawl scope; it READS both before and after, and reports any
-    change (see INTERACTION). -Phase Install never starts Outlook; -Phase FirstRun installs nothing
-    and writes nothing but its log - its one effect is the Outlook start it is there to prove.
-
-    INTERACTION WITH THE INDEX EXCLUSION AND THE CORPORA. The add-in's tuning service
-    (Services/OutlookTuningService.cs) writes only under HKCU: Outlook's Search key (four search-box
-    preferences), the Cached Mode user and POLICY keys (Exchange-only sync settings), and the PST
-    key (a larger PST/OST size cap). Set-OutlookIndexingDisabled.ps1 writes only HKLM: the Windows
-    Search PreventIndexingOutlook policy and the crawl-scope rule. The two sets are DISJOINT, none
-    of the four search values decides whether Outlook's stores are indexed, and nothing the add-in
-    does touches an item or a store. [READ, both sources.] Each phase snapshots the exclusion state
-    before and after its work - FirstRun's around its Outlook start, the one that matters - and says
-    if anything moved; if it did, re-run Set-OutlookIndexingDisabled.ps1 -Verify before trusting
-    the guest as unindexed. The Outlook FirstRun starts is NOT elevated, so unlike the elevated one
-    this script used to start it is an Outlook the indexer serves: on the unindexed guest it must
-    start only once the exclusion is in place.
-
-    FOUR VERDICTS, and only one exits 0:
-
-      ADDIN-READY           installed, registered (LoadBehavior 3), trusted, runtime present, and
-                            the state the tests read is valid - and, under -Phase FirstRun, written
-                            by THIS start. Only FirstRun and -Verify can say it. exit 0.
-      INSTALLED-NEVER-RAN   everything in place, but the installed build has not written its state
-                            yet: no state at all, or only one older than the last -Phase Install -
-                            and no sign the build has started since either (Mcp\LastReconcileUtc,
-                            which it writes at every start; one that started and never finished its
-                            tuning reconcile is BROKEN). What -Phase Install ends with. A real state,
-                            not a fault: run -Phase FirstRun. exit 2.
-      NOT-INSTALLED         no add-in here. exit 3.
-      BROKEN                something that should hold does not; every reason is printed. exit 1.
-
-    THE GUARD, TWO AXES, same rule and shape as Testbed/guest/Install-DotnetSdk.ps1: the logged-on
-    user must be one of -ExpectedUser AND the computer name must start with
-    -ExpectedComputerNamePrefix. It runs first in every path except -SelfTest.
+      ADDIN-READY           0   installed, registered, trusted, and its state is there. From FirstRun: written by
+                                the start it made.
+      INSTALLED-NEVER-RAN   2   in place, and not started since the last -Phase Install. What Install ends with.
+      NOT-INSTALLED         3   no add-in here
+      BROKEN                1   something that should hold does not; every reason is printed. Also when the
+                                add-in started and never finished writing its settings.
 
 .PARAMETER PayloadRoot
-    Where AddIn.zip was expanded: the installer and addin-payload.json.
+    Where AddIn.zip was unpacked: the installer and addin-payload.json.
 
 .PARAMETER VstoRuntimePath
-    The staged VSTO runtime redistributable. Never downloaded.
+    The staged installer of the VSTO runtime. It is never downloaded here.
 
 .PARAMETER VstoRuntimeSha256
-    Its SHA-256. Defaulted to the release's pin - see step 3.
+    Its SHA-256. The default is the one that every release pins.
 
 .PARAMETER SuiteSourceRoot
-    Where Testbed/host/Publish-LiveTierPayload.ps1's source was expanded. Used to compare the add-in's
-    contract files against the suite's; absent is a note, not a failure.
+    The suite's source on the guest, to compare the files that say which values the add-in writes. When it is
+    not there, the script says so and goes on.
 
 .PARAMETER SuiteSourceZip
-    That payload's Source.zip, whose zip comment `git archive` sets to the commit it was built from.
+    The Source.zip of Testbed/host/Publish-LiveTierPayload.ps1. Its zip comment is the commit it was made from.
+
+.PARAMETER ExpectedUser
+    The users this runs for. The default is the guard: do not widen it.
+
+.PARAMETER ExpectedComputerNamePrefix
+    What the computer's name must start with. Testbed/host/New-AnswerFile.ps1 names the guests OAI-*.
+
+.PARAMETER InstallTimeoutMinutes
+    The limit on each of the two installers.
+
+.PARAMETER FirstRunTimeoutSeconds
+    How long FirstRun waits for the add-in to write its state.
 
 .PARAMETER Phase
-    Install or FirstRun - which half -Execute does, and without -Execute, which half's plan a dry
-    run prints. -Execute without it is refused.
-
-.PARAMETER InstallRecordPath
-    Where -Phase Install records what it installed and when, and where -Verify reads it from.
+    Install or FirstRun: what -Execute does. Without -Execute: whose plan is printed.
 
 .PARAMETER Execute
-    Do the -Phase named. Session 1 only: Install elevated, FirstRun NOT elevated.
+    Do the phase that -Phase names. Refused without -Phase.
 
 .PARAMETER Verify
-    Read and report. Writes nothing but its log. Takes no -Phase.
+    Say what is here now. It writes nothing but its log, and takes no -Phase.
 
 .PARAMETER WithOutlook
-    With -Verify: also ask a RUNNING Outlook in this session, over COM, whether the add-in is
-    connected. Never starts Outlook. COM does not attach across integrity levels, so run it at the
-    level that Outlook runs at - -RunLevel Limited for one FirstRun or Start-OutlookUnelevated.ps1
-    started.
+    With -Verify: also ask the Outlook that runs in this session whether the add-in is connected. It never starts
+    Outlook. Run it at the run level of that Outlook, because COM does not attach across run levels.
 
 .PARAMETER SelfTest
-    The pure decisions against synthetic inputs, the phase rules read from this script's own
-    syntax tree, and the contract this script mirrors, read from the repository source when it is
-    reachable. No registry, no COM, no guest needed.
+    Check this script's own decisions on made-up input, which phase reaches an Outlook start or a write, and,
+    when the repository is there, the source lines this script relies on. No registry, no COM, no guest.
+
+.PARAMETER LogPath
+    This script's log.
+
+.PARAMETER InstallRecordPath
+    Where Install writes what it installed and when, and where -Verify reads it.
 
 .EXAMPLE
-    .\Install-OutlookAIAddIn.ps1 -SelfTest
     .\Install-OutlookAIAddIn.ps1
-    .\Install-OutlookAIAddIn.ps1 -Phase FirstRun
+
+    Says what both phases would do.
+
+.EXAMPLE
     .\Register-InteractiveTask.ps1 -Script "& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase Install -Execute"
+
+.EXAMPLE
     .\Register-InteractiveTask.ps1 -RunLevel Limited -Script "& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase FirstRun -Execute"
+
+.EXAMPLE
     .\Install-OutlookAIAddIn.ps1 -Verify
 #>
 [CmdletBinding()]
@@ -429,37 +160,32 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# ---------------------------------------------------------------------------------------------
-# Everything this script reads or writes, named in one place, so the blast radius is readable
-# without reading the code. WRITES are only the three marked - all three by -Phase Install, none
-# by -Phase FirstRun or -Verify - and everything else is read. (Plus the log, which is not state.)
-# ---------------------------------------------------------------------------------------------
+# ---- What this script reads and writes. Only -Phase Install writes, and only what is marked so. ----
 $AddinName               = 'OutlookAI'
 $AddinRegistrationKey    = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI'   # the installer writes
 $AppKey                  = 'Software\OutlookAI'                                   # InstallDir: the installer
 $InstallDirValue         = 'InstallDir'
-$InclusionKey            = 'Software\Microsoft\VSTO\Security\Inclusion'           # WRITES: one entry, this add-in's URL only
-$EnvironmentKey          = 'Environment'                                          # WRITES: VSTO_LOGALERTS=1
-# $InstallRecordPath, a parameter                                                 # WRITES: what was installed, and when
+$InclusionKey            = 'Software\Microsoft\VSTO\Security\Inclusion'           # written: one entry, for this add-in's address
+$EnvironmentKey          = 'Environment'                                          # written: VSTO_LOGALERTS=1
+# $InstallRecordPath, a parameter                                                 # written: what was installed, and when
 $LogAlertsName           = 'VSTO_LOGALERTS'
 $PhaseInstall            = 'Install'                                              # elevated; never starts Outlook
-$PhaseFirstRun           = 'FirstRun'                                             # NOT elevated; the one Outlook start
-$TuningKey               = 'Software\OutlookAI\Tuning'                            # the ADD-IN writes; this reads
-$TuningDesiredKey        = 'Software\OutlookAI\Tuning\Desired'                    # the ADD-IN writes; this reads
-$TuningAppliedKey        = 'Software\OutlookAI\Tuning\Applied'                    # the ADD-IN writes; this reads
-$McpKey                  = 'Software\OutlookAI\Mcp'                               # the ADD-IN writes; this reads
-$McpReconcileValue       = 'LastReconcileUtc'                                     # under $McpKey: written at EVERY start
+$PhaseFirstRun           = 'FirstRun'                                             # not elevated; starts Outlook once
+$TuningKey               = 'Software\OutlookAI\Tuning'                            # the add-in writes it
+$TuningDesiredKey        = 'Software\OutlookAI\Tuning\Desired'                    # the add-in writes it
+$TuningAppliedKey        = 'Software\OutlookAI\Tuning\Applied'                    # the add-in writes it
+$McpKey                  = 'Software\OutlookAI\Mcp'                               # the add-in writes it
+$McpReconcileValue       = 'LastReconcileUtc'                                     # under $McpKey: written at every start
 $VstoRuntimeKey          = 'SOFTWARE\Microsoft\VSTO Runtime Setup\v4R'            # HKLM, 32-bit view, as Installer.iss reads it
 $VstoRuntimeKeyV4        = 'SOFTWARE\Microsoft\VSTO Runtime Setup\v4'
 $VstoRuntimeBytes        = 41828424
 $VstoRuntimeVersion      = '10.0.60917'                                           # what that file installs
-$SearchPolicyKey         = 'SOFTWARE\Policies\Microsoft\Windows\Windows Search'  # HKLM; Set-OutlookIndexingDisabled.ps1's
+$SearchPolicyKey         = 'SOFTWARE\Policies\Microsoft\Windows\Windows Search'  # HKLM; Set-OutlookIndexingDisabled.ps1 writes it
 $CrawlRulesKey           = 'SOFTWARE\Microsoft\Windows Search\CrawlScopeManager\Windows\SystemIndex\WorkingSetRules'
-$OutlookSubKey           = 'Microsoft\Office\16.0\Outlook'                         # Core's AddIn/OfficeSettingKeys.cs
+$OutlookSubKey           = 'Microsoft\Office\16.0\Outlook'
 $ManifestFileName        = 'addin-payload.json'
 
-# What the live tests read, and which test fails when it is wrong. Printed by -Verify, pinned by
-# -SelfTest against HealthReporting.cs and the two tests.
+# What the live tests read, and which test fails when it is wrong.
 $TestReads = @(
     @{ Name = 'Initialized'; Kind = 'DWord'; Means = 'tuning.managed';
        Fails = 'T3 Phase7LiveMcpToolShapeTests.Health_OverStdio_OnThisMachine_HasOutlookVersionAndTuning and T2 LiveHealthTests.Health_OnThisMachine_ReportsOkWithFullDetail' }
@@ -476,23 +202,19 @@ $VerdictBroken       = 'BROKEN'
 
 if ($SelfTest) { $LogPath = $null }
 
-# Say is one of the helpers the scripts share, dot-sourced from ScriptHelpers.ps1, which travels with the
-# guest scripts (Q154, Q166 (b), decision 215 (a)) and says why. It appends to $LogPath when there is one.
+# The helpers the scripts share. Say writes to $LogPath when there is one.
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
-# =============================================================================================
-# PURE DECISIONS. Each decides from its arguments alone, so -SelfTest can drive it anywhere.
-# =============================================================================================
+# ---- Pure decisions, from their arguments alone. -SelfTest drives them. ----
 
-# The installer's switches. /VERYSILENT and /SUPPRESSMSGBOXES: nothing on screen - a dialog on an
-# unattended guest is a hang. /NOCLOSEAPPLICATIONS: never let Restart Manager close Outlook - this
-# refuses to run while Outlook is up anyway. /NORESTART: a reboot is a human's decision.
+# No window, because a dialog on an unattended guest is a hang; no closing of Outlook by the Restart Manager; and
+# no restart of the guest.
 function Get-InnoArguments {
     param([Parameter(Mandatory = $true)] [string] $SetupLog)
     return @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOCLOSEAPPLICATIONS', '/SP-', ('/LOG="' + $SetupLog + '"'))
 }
 
-# -1, 0 or 1. A missing left side is older than anything.
+# -1, 0 or 1. A missing left side is older than any version.
 function Compare-DottedVersion {
     param([string] $Left, [string] $Right)
     if (-not $Left) { return -1 }
@@ -508,19 +230,19 @@ function Compare-DottedVersion {
     return 0
 }
 
-# ---- The mirror of HealthReporting.ReadTuningState. A value is @{ Kind = <RegistryValueKind>;
-# Data = <object> }; a missing value is simply not in the table; a missing KEY is $null.
+# The next three functions read values as HealthReporting.ReadTuningState does. A value is @{ Kind; Data }; a value
+# that is not there is not in the table, and a key that is not there is $null.
 function ConvertTo-HealthBool {
     param($Entry)
-    # HealthReporting.AsBool: `if (value is int number) return number != 0; return null;` - so ONLY
-    # a REG_DWORD counts. A REG_QWORD reads as Int64 and a REG_SZ as a string: both are null.
+    # HealthReporting takes a boxed int only. A REG_QWORD comes back as an Int64 and a REG_SZ as a string, and both
+    # count as missing.
     if ($null -eq $Entry -or [string]$Entry.Kind -ne 'DWord') { return $null }
     return ([int]$Entry.Data -ne 0)
 }
 
 function ConvertTo-HealthString {
     param($Entry)
-    # `readValue(...) as string`: REG_SZ, and REG_EXPAND_SZ (which GetValue expands to a string).
+    # REG_SZ, and REG_EXPAND_SZ, which GetValue gives as an expanded string.
     if ($null -eq $Entry) { return $null }
     $k = [string]$Entry.Kind
     if ($k -ne 'String' -and $k -ne 'ExpandString') { return $null }
@@ -544,19 +266,15 @@ function Get-TuningView {
     $view.RestartNeeded = ConvertTo-HealthBool $Values['RestartNeeded']
     $conflicts = ConvertTo-HealthString $Values['PolicyConflicts']
     if (-not [string]::IsNullOrWhiteSpace($conflicts)) { $view.PolicyConflicts = $conflicts }
-    # Q128 (2026-10-03): the values the reconcile was refused for lack of rights, and skipped.
+    # The values that Windows refused the add-in, which its reconcile skipped.
     $needsAdministrator = ConvertTo-HealthString $Values['NeedsAdministrator']
     if (-not [string]::IsNullOrWhiteSpace($needsAdministrator)) { $view.NeedsAdministrator = $needsAdministrator }
     $view.LastReconcileUtc = ConvertTo-HealthString $Values['LastReconcileUtc']
     return [pscustomobject]$view
 }
 
-# Since Q128 (2026-10-03) the add-in's reconcile skips a value Windows will not let it write, and
-# lists it in Tuning\NeedsAdministrator, which outlook_health reports. Under Q128 that was D25's five
-# Cached Mode values under HKCU\Software\Policies, in a NOT elevated Outlook; since Q145 (a) the
-# add-in writes only the user's own settings and asks for no administrator, so it is normally empty.
-# Either way the reconcile finished, so it is a NOTE: neither live test reads it, and ADDIN-READY does
-# not wait on it.
+# The add-in skips a value that Windows refuses to let it write, lists it in Tuning\NeedsAdministrator and goes on.
+# No live test reads that list, so it is a note and no problem.
 function Get-NeedsAdministratorNote {
     param($View)
     if ($null -eq $View -or -not $View.NeedsAdministrator) { return $null }
@@ -566,7 +284,6 @@ function Get-NeedsAdministratorNote {
             'should list none: a refused one there is a permission on the user''s own Outlook key.')
 }
 
-# What the two tests would fail on, in their own terms.
 function Get-TestReadProblems {
     param($View)
     $problems = @()
@@ -587,8 +304,7 @@ function Get-TestReadProblems {
     return $problems
 }
 
-# OutlookTuningService writes LastReconcileUtc as DateTime.UtcNow.ToString("o"). Fresh means
-# written at or after the moment this run started Outlook - proof THIS start ran the add-in.
+# Fresh: written at or after the moment this run started Outlook, so by the add-in in that Outlook.
 function Test-ReconcileFresh {
     param([string] $LastReconcileUtc, [DateTime] $StartedUtc)
     if (-not $LastReconcileUtc) { return [pscustomobject]@{ Fresh = $false; Reason = 'no LastReconcileUtc at all' } }
@@ -597,7 +313,7 @@ function Test-ReconcileFresh {
         [System.Globalization.DateTimeStyles]::RoundtripKind, [ref]$parsed)
     if (-not $ok) { return [pscustomobject]@{ Fresh = $false; Reason = "LastReconcileUtc '$LastReconcileUtc' does not parse as a round-trip timestamp" } }
     if ($parsed.Kind -ne [DateTimeKind]::Utc) { $parsed = $parsed.ToUniversalTime() }
-    # One second of slack: both readings come from this machine's clock, and "o" keeps 7 digits.
+    # One second of slack.
     if ($parsed -ge $StartedUtc.AddSeconds(-1)) { return [pscustomobject]@{ Fresh = $true; Reason = '' } }
     return [pscustomobject]@{ Fresh = $false; Reason = ("LastReconcileUtc {0:o} is older than this run's Outlook start {1:o}: the add-in did not run during it" -f $parsed, $StartedUtc) }
 }
@@ -622,9 +338,9 @@ function Get-RegistrationProblems {
     return $problems
 }
 
-# `git archive --format=zip <commit>` stores the commit id as the ZIP COMMENT, which lives at the
-# end of the file in the End Of Central Directory record (signature 50 4B 05 06; the comment length
-# is at offset 20 and the comment starts at offset 22).
+# `git archive --format=zip <commit>` puts the commit's id in the comment of the zip. That stands at the end of the
+# file, in the End Of Central Directory record: signature 50 4B 05 06, the comment's length at offset 20 and the
+# comment at offset 22.
 function Get-ZipComment {
     param([byte[]] $Bytes)
     if ($null -eq $Bytes -or $Bytes.Length -lt 22) { return $null }
@@ -638,7 +354,7 @@ function Get-ZipComment {
     return $null
 }
 
-# The exclusion state, before and after this run's Outlook start.
+# The index exclusion before and after a phase.
 function Compare-InteractionFacts {
     param($Before, $After)
     $changes = @()
@@ -656,10 +372,9 @@ function Compare-InteractionFacts {
     return $changes
 }
 
-# $Facts.RanSinceInstall is $null when there is no install record to compare with (an install made
-# before the phases existed, or -Phase FirstRun, whose freshness test is stricter); $false when the
-# tuning state is older than the last -Phase Install. $Facts.ForbidReady is -Phase Install's: it
-# never starts Outlook, so whatever state it finds was written by something else.
+# RanSinceInstall is $null when there is no install record to compare with, and under -Phase FirstRun, which asks
+# for more: a state from this very start. ForbidReady is -Phase Install's: it starts no Outlook, so a state that is
+# there was written by an earlier build or start.
 function Get-AddInVerdict {
     param($Facts)
     $problems = @()
@@ -678,7 +393,7 @@ function Get-AddInVerdict {
     $notes += @($Facts.Notes)
 
     $readProblems = @(Get-TestReadProblems $Facts.Tuning)
-    # Started since the install and never finished a tuning reconcile is a build that RAN and failed.
+    # The add-in started since the install and did not finish writing its settings: it ran, and failed.
     $unfinished = Get-UnfinishedReconcileProblem $Facts
     if ($unfinished) { $problems += $unfinished }
     $notSinceInstall = ($Facts.RanSinceInstall -eq $false) -and -not $unfinished
@@ -699,11 +414,9 @@ function Get-AddInVerdict {
     return [pscustomobject]@{ Verdict = $VerdictReady; ExitCode = 0; Problems = @(); Notes = $notes }
 }
 
-# ---- The two phases (Q100, decided 2026-10-03). Which one runs, at which run level, and whether
-# it may start Outlook - each a pure decision so -SelfTest pins it.
+# ---- The two phases: which one runs, at which run level, and whether it may start Outlook ----
 
-# The switches to a mode. -Execute without -Phase is REFUSED rather than defaulted: before the
-# split it did both halves, and a command line written then must not now do one and stop.
+# -Execute without -Phase is refused: doing one half without saying so would look finished.
 function Resolve-RunMode {
     param([bool] $Execute, [bool] $Verify, [string] $Phase)
     $refusal = $null
@@ -720,7 +433,6 @@ function Resolve-RunMode {
     return [pscustomobject]@{ Mode = 'DryRun'; Phase = $Phase; Refusal = $null }
 }
 
-# The one way each phase is meant to be started, as every refusal and plan prints it.
 function Get-PhaseCommand {
     param([string] $Phase, [string] $ScriptPath = 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1')
     $level = ''
@@ -728,9 +440,8 @@ function Get-PhaseCommand {
     return ".\Register-InteractiveTask.ps1 $level-Script ""& '$ScriptPath' -Phase $Phase -Execute"""
 }
 
-# Install must be elevated - the VSTO runtime is a machine-wide install. FirstRun must NOT be: the
-# Outlook it starts over COM inherits its token, and an elevated Outlook never feeds Windows Search
-# (Docs/live-tier-on-the-vm.md section 8 item 22). Returns the refusal, or $null.
+# The Outlook that FirstRun starts over COM gets FirstRun's token, and an elevated Outlook never feeds Windows
+# Search. Returns the refusal, or $null.
 function Get-ElevationRefusal {
     param([string] $Phase, [bool] $Elevated)
     if ($Phase -eq $PhaseInstall -and -not $Elevated) {
@@ -742,16 +453,14 @@ function Get-ElevationRefusal {
     return $null
 }
 
-# The record -Phase Install leaves: commit, version, when the installer finished, where it put the
-# add-in. Written as JSON with the time as a round-trip ("o") UTC string.
 function ConvertTo-InstallRecordJson {
     param([string] $Commit, [string] $Version, [DateTime] $InstalledUtc, [string] $InstallDir)
     $o = [ordered]@{ commit = $Commit; version = $Version; installedUtc = $InstalledUtc.ToUniversalTime().ToString('o'); installDir = $InstallDir; writtenBy = "Install-OutlookAIAddIn.ps1 -Phase $PhaseInstall" }
     return ($o | ConvertTo-Json)
 }
 
-# Read back. PowerShell 7's ConvertFrom-Json turns an ISO timestamp into a [DateTime] by itself and
-# 5.1's leaves it a string, so both are accepted. Returns @{ Record; Problem } - one of them $null.
+# PowerShell 7's ConvertFrom-Json makes a [DateTime] of an ISO time and 5.1's leaves it a string, so both are read.
+# Gives a record or a problem, and the other is $null.
 function ConvertFrom-InstallRecord {
     param([string] $Json)
     $o = $null
@@ -779,29 +488,18 @@ function ConvertFrom-InstallRecord {
     return [pscustomobject]@{ Problem = $null; Record = [pscustomobject]@{ Commit = [string]$o.commit; Version = [string]$o.version; InstalledUtc = $when; InstallDir = [string]$o.installDir } }
 }
 
-# The add-in's tuning reconcile walks its catalog in order, records each value it applies under
-# Tuning\Applied, and writes LastReconcileUtc LAST. Until Q128 (2026-10-03) a write that threw ENDED
-# the walk: the reconcile caught the exception, logged it to the debugger and wrote nothing more, so
-# the Desired values with no Applied record said where a walk stopped - in Desired's own order, which
-# is the catalog's (the first run writes every Desired value, in catalog order). Since Q128
-# (Core's AddIn\TuningReconciler.cs) a value Windows refuses for lack of rights is SKIPPED and listed in
-# Tuning\NeedsAdministrator, and the walk goes on: Desired minus Applied is then those values, not a
-# stopping point.
+# The add-in writes every value it wants under Tuning\Desired and every one it has set under Tuning\Applied, in the
+# order of its catalog, and LastReconcileUtc last. So the Desired values that are not in Applied are those Windows
+# refused, or those after the point where it stopped.
 function Get-UnappliedTuning {
     param([string[]] $Desired, [string[]] $Applied)
     return @($Desired | Where-Object { $_ -and ($Applied -notcontains $_) })
 }
 
-# Has the build -Phase Install put here STARTED since, while its tuning reconcile has not finished
-# since? The add-in has two startup markers: Tuning\LastReconcileUtc, the tuning reconcile's last
-# write, and Mcp\LastReconcileUtc, which it writes at every start once its reconcile of the apps'
-# registrations is done, failed or not (McpRegistrationService.ReconcileClients; until 2026-12-15 its
-# registration reconcile of Claude Code). The second newer than the install and the first not means
-# the build RAN and its tuning reconcile stopped part-way - BROKEN, never INSTALLED-NEVER-RAN, which
-# is what -Verify said when it read the tuning marker alone. MEASURED 2026-10-03 on
-# OutlookAI-Unindexed (the first guest run of the two phases): a NOT elevated Outlook loaded the
-# add-in, connected and answering, and its reconcile stopped at the first value under
-# HKCU\Software\Policies - a key only an elevated token may write. Returns the problem, or $null.
+# Did the build that -Phase Install put here start since, and not finish writing its settings? The add-in leaves two
+# marks: Tuning\LastReconcileUtc, when it has written its settings, and Mcp\LastReconcileUtc, at every start once it
+# has looked after the registrations in the AI apps, whether that worked or not. The second newer than the install
+# and the first not means that the add-in started and stopped halfway. Returns the problem, or $null.
 function Get-UnfinishedReconcileProblem {
     param($Facts)
     if ($Facts.RanSinceInstall -ne $false -or $Facts.StartedSinceInstall -ne $true) { return $null }
@@ -818,8 +516,7 @@ function Get-UnfinishedReconcileProblem {
             "since Q128 the reconcile skips a refused value and writes LastReconcileUtc whatever it met, so in a build that has it this means the reconcile never reached its end at all.")
 }
 
-# Has the add-in written its state since the last -Phase Install? The same comparison as freshness,
-# against the install's time instead of an Outlook start's.
+# The same comparison as freshness, against the time of the install.
 function Test-RanSinceInstall {
     param([string] $LastReconcileUtc, [DateTime] $InstalledUtc)
     $f = Test-ReconcileFresh $LastReconcileUtc $InstalledUtc
@@ -829,10 +526,9 @@ function Test-RanSinceInstall {
     return [pscustomobject]@{ Ran = $false; Reason = ($why + ". Run -Phase $PhaseFirstRun -Execute.") }
 }
 
-# FirstRun's preflight: what must hold BEFORE an Outlook start, because with it wrong the start would
-# put the trust prompt on the console - a hang on an unattended guest - or load nothing and prove
-# nothing. Returns the verdict to stop with, or $null to go. A missing or stale tuning state is NOT a
-# reason to stop: writing it is what the start is for.
+# With one of these wrong, the start would bring up the trust prompt, a hang on an unattended guest, or load nothing.
+# A state that is missing or old is no reason to stop: the start is there to write it. Returns the verdict to stop
+# with, or $null.
 function Get-FirstRunPreflight {
     param($Facts)
     if (-not $Facts.Installed) {
@@ -849,10 +545,7 @@ function Get-FirstRunPreflight {
     return [pscustomobject]@{ Verdict = $VerdictBroken; ExitCode = 1; Problems = $blockers; Notes = @("Outlook was NOT started. Each of the above is something -Phase $PhaseInstall puts right; run it again, then this:`n    $(Get-PhaseCommand -Phase $PhaseInstall)") }
 }
 
-# =============================================================================================
-# THE CONTRACT THIS SCRIPT MIRRORS, read from the repository when it is reachable. Every string
-# below is copied from a source file; -SelfTest fails the day one of them stops being there.
-# =============================================================================================
+# ---- The source lines this script relies on. -SelfTest fails when one of them is not there any more. ----
 function Get-ContractChecks {
     return @(
         @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string AppKeyPath = @"Software\OutlookAI";'; Why = "the add-in's own key, which the two below are under" }
@@ -896,13 +589,11 @@ function Get-ContractChecks {
     )
 }
 
-# The payload manifest's own copy of the contract files' hashes lets the guest compare the add-in
-# it installed with the suite it is about to run - the drift that would matter.
+# The payload's manifest holds the hashes of these files, so the guest can see whether the add-in it installed and
+# the suite it will run agree on them.
 $ContractFiles = @('McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs', 'McpServer/OutlookAI.Core/AddIn/OfficeSettingKeys.cs')
 
-# =============================================================================================
-# I/O
-# =============================================================================================
+# ---- Reading the machine ----
 
 function Read-RegistryValues {
     param([Microsoft.Win32.RegistryKey] $BaseKey, [string] $Path)
@@ -920,7 +611,7 @@ function Read-RegistryValues {
 
 function Get-HkcuValues { param([string] $Path) return (Read-RegistryValues -BaseKey ([Microsoft.Win32.Registry]::CurrentUser) -Path $Path) }
 
-# Value NAMES in the key's own order, which a hashtable would lose - Get-UnappliedTuning needs it.
+# In the key's own order, which a hashtable would lose and Get-UnappliedTuning needs.
 function Get-HkcuValueNames {
     param([string] $Path)
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Path, $false)
@@ -962,8 +653,7 @@ function Get-CertificateKeyXml {
     return (ConvertTo-RsaKeyValueXml -ModulusBase64 ([Convert]::ToBase64String($p.Modulus)) -ExponentBase64 ([Convert]::ToBase64String($p.Exponent)))
 }
 
-# The runtime's own parse: AddInSecurityEntry's constructor calls FromXmlString and refuses the
-# entry when it throws. Guest-only - it asks a crypto provider for an ephemeral container.
+# The VSTO runtime parses a key with FromXmlString and refuses an entry when that throws.
 function Test-KeyXmlParsesLikeTheRuntime {
     param([string] $Xml)
     $csp = New-Object System.Security.Cryptography.RSACryptoServiceProvider
@@ -1006,8 +696,7 @@ function Get-SessionWindows {
             ForEach-Object { "[$($_.ProcessName)] '$($_.MainWindowTitle)'" })
 }
 
-# -Phase Install's record, read back. Absent is not a problem - every install made before the
-# phases existed has none - but an unreadable one is.
+# No record is no problem; one that cannot be read is.
 function Read-InstallRecord {
     if (-not (Test-Path -LiteralPath $InstallRecordPath)) { return [pscustomobject]@{ Record = $null; Problem = $null } }
     $r = ConvertFrom-InstallRecord ([System.IO.File]::ReadAllText($InstallRecordPath))
@@ -1015,16 +704,13 @@ function Read-InstallRecord {
     return $r
 }
 
-# Whether THIS process's token is elevated - the same reading Register-InteractiveTask.ps1 makes for
-# its -RunLevel Limited check.
 function Test-TokenElevated {
     $p = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
     return [bool]$p.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-# Start a process and wait for it with a deadline. .Handle is read before waiting because
-# Start-Process -PassThru otherwise loses the exit code (MEASURED, Install-DotnetSdk.ps1). NEVER
-# -Verb RunAs: this session is already elevated, and UAC elevation takes the foreground.
+# .Handle is read before the wait, because Start-Process -PassThru otherwise loses the exit code. No -Verb RunAs:
+# this session is elevated already, and that verb takes the foreground.
 function Invoke-Installer {
     param([string] $FilePath, [string[]] $Arguments, [int] $TimeoutMinutes)
     $p = Start-Process -FilePath $FilePath -ArgumentList ($Arguments -join ' ') -PassThru -NoNewWindow
@@ -1038,11 +724,8 @@ function Invoke-Installer {
     return [pscustomobject]@{ ExitCode = $p.ExitCode; TimedOut = $false }
 }
 
-# =============================================================================================
-# GUARDS
-# =============================================================================================
-# The guest guard is Assert-TestbedGuestIdentity, one of the helpers the scripts share (Q154, S7c),
-# dot-sourced from ScriptHelpers.ps1: this is what it says this script would have done elsewhere.
+# ---- Guards ----
+# What the guest guard of ScriptHelpers.ps1 says this script would have done elsewhere.
 $GuestGuardWhy = @"
 This script installs the OutlookAI add-in, rewrites a VSTO trust entry and starts Outlook. On the
 maintainer's workstation that would replace the add-in his Outlook really runs, and nothing would
@@ -1063,8 +746,7 @@ function Assert-PhaseElevation {
     if ($refusal) { throw $refusal }
 }
 
-# Why every phase refuses a 32-bit PowerShell: the -Why it gives Assert-Bitness, one of the guards
-# the scripts share from ScriptHelpers.ps1 (Q154, P05).
+# What Assert-Bitness says to a 32-bit PowerShell.
 $BitnessWhy = 'Outlook on the guests is x64, and a 32-bit client would start a COM surrogate rather than talk to it.'
 
 function Assert-InteractiveSession {
@@ -1086,8 +768,7 @@ $why Run it through the interactive session:
 "@
 }
 
-# Why a phase refuses while Outlook runs: the -Why it gives Assert-OutlookNotRunning, one of the
-# guards the scripts share from ScriptHelpers.ps1 (Q154, P05).
+# What Assert-OutlookNotRunning says while Outlook runs.
 function Get-OutlookRunningWhy {
     param([string] $ForPhase)
     $why = 'The add-in loads when Outlook STARTS, and the proof this phase gives - the add-in wrote its state AFTER a start this script made, in an Outlook whose token it read - needs that start to be this script''s.'
@@ -1095,12 +776,10 @@ function Get-OutlookRunningWhy {
     return "-Phase ${ForPhase}: $why`n`nRestart the guest with Testbed/host/Restart-Guest.ps1 - the proven way to a clean Outlook here."
 }
 
-# =============================================================================================
-# SELF-TEST
-# =============================================================================================
+# ---- -SelfTest ----
 function Invoke-SelfTest {
     Start-SelfTest
-    # -ceq and String.Contains only. Never -like: Testbed/README.md section 4b.
+    # String.Contains and -ceq, never -like, which reads [ and ] as a pattern.
     function V([string] $kind, $data) { return @{ Kind = $kind; Data = $data } }
 
     Write-Host '== the guard =='
@@ -1301,9 +980,8 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual '-Phase Install with anything wrong is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $f.InstallRecordProblem = 'the install record is unreadable'
     Assert-SelfTestEqual 'an unreadable install record is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
-    # MEASURED 2026-10-03, the first guest run of the two phases: the add-in started in a NOT elevated
-    # Outlook - its registration reconcile wrote Mcp\LastReconcileUtc - and its tuning reconcile
-    # stopped part-way, leaving Initialized and no LastReconcileUtc. -Verify said NEVER-RAN.
+    # The add-in started, so Mcp\LastReconcileUtc is there, and its reconcile stopped halfway, so Initialized is there
+    # and Tuning\LastReconcileUtc is not.
     $noReconcile = $good.Clone(); $noReconcile.Remove('LastReconcileUtc')
     $f = $installedFacts.Clone(); $f.Tuning = (Get-TuningView $noReconcile); $f.RanSinceInstall = $false; $f.RanSinceInstallReason = 'not since the install'
     $f.StartedSinceInstall = $true; $f.StartedSinceInstallAt = '2026-10-03T16:01:28.0000000Z'; $f.TuningDesiredCount = 13
@@ -1323,8 +1001,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'both markers since the install is READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f.RanSinceInstall = $null
     Assert-SelfTestEqual 'no install record ignores the second marker, as before the split' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
-    # Q128: a fresh guest's designed state - five values skipped for an administrator, the reconcile
-    # finished - is ADDIN-READY. The values are a note, never a problem.
+    # Five values that Windows refused, and a reconcile that finished: a note, no problem.
     $f = $installedFacts.Clone(); $f.Tuning = (Get-TuningView $na); $f.TuningDesiredCount = 13
     $f.TuningUnapplied = @(($five -split ';')); $f.StartedSinceInstall = $true; $f.RanSinceInstall = $true
     Assert-SelfTestEqual 'five values needing an administrator, reconcile finished: READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
@@ -1411,14 +1088,13 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
 
     Write-Host ''
     Write-Host '== the two phases, read from this script''s own syntax tree =='
-    # The decision itself (Q100): Install never starts Outlook, FirstRun installs and writes nothing,
-    # and each refuses the wrong token first. Read from the code, so a later edit that moves an
-    # Outlook start back into the install fails here rather than on a guest's index.
+    # Read from the code itself, so that an edit that brings an Outlook start into the install fails here and not on
+    # a guest's index.
     $selfAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
     $defs = @{}
     foreach ($fd in $selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $defs[$fd.Name] = $fd }
     function Get-PhaseReach([string] $from) {
-        # Every function of this file a phase can reach, itself included.
+        # Every function of this file that a phase can reach, the phase itself included.
         $seen = @{}
         $todo = New-Object System.Collections.Queue
         $todo.Enqueue($from)
@@ -1434,7 +1110,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
         return @($seen.Keys)
     }
     function Get-OutlookStartsIn($Ast, [string] $label) {
-        # What starts Outlook or attaches to one: a job, a COM object, the shared attach, GetActiveObject, the two jobs.
+        # What starts an Outlook or attaches to one.
         $hits = @()
         foreach ($x in $Ast.FindAll({ param($y) $true }, $true)) {
             if ($x -is [System.Management.Automation.Language.CommandAst]) {
@@ -1453,7 +1129,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
         return $hits
     }
     function Get-WritesIn($Ast, [string] $label) {
-        # Installers, registry and environment writes, and files other than the log (Say's).
+        # Installers, writes to the registry and the environment, and files other than the log.
         $hits = @()
         $members = @('SetValue', 'CreateSubKey', 'DeleteSubKey', 'DeleteSubKeyTree', 'DeleteValue', 'SetEnvironmentVariable', 'WriteAllText')
         $commands = @('Start-Process', 'Invoke-Installer', 'Set-Item', 'Remove-Item', 'Set-Content', 'New-ItemProperty', 'Set-ItemProperty', 'Remove-ItemProperty')
@@ -1481,8 +1157,8 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'the first-run phase does reach one - so the line above is not vacuous' $true ($firstHits.Count -gt 0)
     Assert-SelfTestEqual 'the first-run phase reaches no installer and no registry, environment or file write' '' ($firstWrites -join '; ')
     Assert-SelfTestEqual 'nor does the job it starts' '1|' ('{0}|{1}' -f $jobAssign.Count, ((@($jobAssign | ForEach-Object { Get-WritesIn $_.Right '$FirstRunJob' })) -join '; '))
-    # The job runs the token read it is handed as text, which the line above cannot see into: so the text
-    # itself, the shared Get-ProcessElevation, is held to the same rule, and the job to compiling none of its own.
+    # The job is handed this function as text, which the line above cannot see into, so the text is held to the same
+    # rule, and the job must compile no token reader of its own.
     Assert-SelfTestEqual 'nor does the token read it is handed, the shared Get-ProcessElevation' '' ((Get-WritesIn ${function:Get-ProcessElevation}.Ast 'Get-ProcessElevation') -join '; ')
     Assert-SelfTestEqual 'and the job compiles no token reader of its own' 0 @($jobAssign | ForEach-Object { $_.Right.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -and $x.GetCommandName() -eq 'Add-Type' }, $true) }).Count
     # ps51-native-stderr-ok: a script block made from Get-ProcessElevation's text, not a program
@@ -1499,10 +1175,8 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
 
     Write-Host ''
     Write-Host '== the contract this script mirrors, read from the repository =='
-    # Two levels up from Testbed\guest is the repository. Staged on its own - C:\OutlookAI-Q5\ on a
-    # guest, before the suite's source is there - two levels up is '' and Join-Path refused it:
-    # "Cannot bind argument to parameter 'Path' because it is an empty string", which ended the
-    # FIRST guest -SelfTest (2026-09-24, OutlookAI-Unindexed) before this section could say SKIP.
+    # The repository is two levels above Testbed\guest. On a guest, where this script stands in C:\OutlookAI-Q5, two
+    # levels up is an empty string, which Join-Path refuses.
     $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     if ($repo -and (Test-Path -LiteralPath (Join-Path $repo 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'))) {
         foreach ($c in (Get-ContractChecks)) {
@@ -1534,9 +1208,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# =============================================================================================
-# FACTS - read, never written.
-# =============================================================================================
+# ---- What is here. Read, never written. ----
 function Get-AddInFacts {
     param([bool] $RequireFresh, [DateTime] $StartedUtc, $Payload, $InstallRecord, [string] $InstallRecordProblem)
     $facts = [ordered]@{
@@ -1595,7 +1267,7 @@ function Get-AddInFacts {
     if ($manifestValue -and $vsto -and (Test-Path -LiteralPath $vsto)) {
         $url = ConvertTo-InclusionUrl $manifestValue
         $key = Get-ManifestSigningKeyXml -ManifestXml ([System.IO.File]::ReadAllText($vsto))
-        # Not $matches: that is PowerShell's automatic -match variable, and any -match in scope rewrites it.
+        # Not $matches: any -match writes that variable.
         $urlEntries = @(Get-InclusionEntries $InclusionKey | Where-Object { Test-SameInclusionUrl $_.Url $url })
         $good = @($urlEntries | Where-Object { Test-SameRsaKey $_.PublicKey $key })
         Say "  trust         : $($urlEntries.Count) inclusion entr(y/ies) for $url, $($good.Count) with this build's key"
@@ -1623,9 +1295,7 @@ function Get-AddInFacts {
         $facts.Notes += "no DoNotDisableAddinList entry for $AddinName - Outlook may disable it after a slow start (the installer normally writes one)."
     }
 
-    # The add-in's second startup marker: written at every start, once its reconcile of the apps'
-    # registrations is done (Q250, Q252). Until 2026-12-15 this also read a pending Claude Code
-    # registration question; the add-in asks none any more.
+    # Written at every start of the add-in, once it has looked after the registrations in the AI apps.
     $mcp = Get-HkcuValues $McpKey
     $mcpReconciled = ''
     if ($mcp -and $mcp[$McpReconcileValue]) { $mcpReconciled = [string]$mcp[$McpReconcileValue].Data }
@@ -1639,7 +1309,7 @@ function Get-AddInFacts {
 
     # The state the tests read.
     $facts.Tuning = Get-TuningView (Get-HkcuValues $TuningKey)
-    # And how far the add-in's last tuning walk got - which says where one that never finished stopped.
+    # How far the add-in got with its settings.
     $desiredNames = @(Get-HkcuValueNames $TuningDesiredKey)
     $facts.TuningDesiredCount = $desiredNames.Count
     $facts.TuningUnapplied = @(Get-UnappliedTuning -Desired $desiredNames -Applied @(Get-HkcuValueNames $TuningAppliedKey))
@@ -1659,11 +1329,11 @@ function Get-AddInFacts {
         $facts.FreshReason = $fresh.Reason
     }
     elseif ($InstallRecord) {
-        # Not under FirstRun: written by THIS start already implies written after the install.
+        # FirstRun asks for more: a state from this very start.
         $since = Test-RanSinceInstall -LastReconcileUtc ([string]$facts.Tuning.LastReconcileUtc) -InstalledUtc $InstallRecord.InstalledUtc
         $facts.RanSinceInstall = $since.Ran
         $facts.RanSinceInstallReason = $since.Reason
-        # The add-in's other startup marker: did this build START since, whatever its tuning did?
+        # Did this build start since, whatever became of its settings?
         $facts.StartedSinceInstall = (Test-ReconcileFresh $mcpReconciled $InstallRecord.InstalledUtc).Fresh
         $facts.StartedSinceInstallAt = $mcpReconciled
         $ranText = 'has run since'
@@ -1675,7 +1345,7 @@ function Get-AddInFacts {
         }
     }
 
-    # The add-in's contract against the suite's.
+    # Do the add-in and the suite agree on the values?
     if ($Payload -and $Payload.contract) {
         foreach ($rel in $ContractFiles) {
             $suiteFile = Join-Path $SuiteSourceRoot ($rel.Replace('/', '\'))
@@ -1754,7 +1424,7 @@ function Write-PhasePlan {
     Say 'Run -Verify to report on what is here now.'
 }
 
-# -Phase Install: elevated, and it never starts Outlook. Ends INSTALLED-NEVER-RAN or BROKEN.
+# Elevated, and it never starts Outlook. Ends INSTALLED-NEVER-RAN or BROKEN.
 function Invoke-InstallPhase {
     param($Payload)
     Assert-PhaseElevation -ForPhase $PhaseInstall
@@ -1773,14 +1443,14 @@ function Invoke-InstallPhase {
     $interactionBefore = Get-InteractionFacts
     Say ("  index exclusion before: PreventIndexingOutlook={0} mapi rules=[{1}]" -f $interactionBefore.PreventIndexingOutlook, ($interactionBefore.MapiRules -join '; '))
 
-    # A record is written only once an install has completed; the old one goes first, so a run that
-    # fails part-way leaves none rather than one describing the build it replaced.
+    # The old record goes first, so that an install that fails halfway leaves none instead of one of the build it
+    # replaced.
     if (Test-Path -LiteralPath $InstallRecordPath) {
         Remove-Item -LiteralPath $InstallRecordPath -Force
         Say "  removed the previous install record $InstallRecordPath"
     }
 
-    # ---- 3. The VSTO runtime -------------------------------------------------------------------
+    # The VSTO runtime.
     Say ''
     Say '== The VSTO runtime =='
     $rt = Get-VstoRuntimeFacts
@@ -1797,7 +1467,7 @@ function Invoke-InstallPhase {
         if ($rtHash -ne $VstoRuntimeSha256.ToUpperInvariant() -or $rtLength -ne $VstoRuntimeBytes) {
             throw "REFUSING: $VstoRuntimePath is not the pinned redistributable ($rtHash, $rtLength bytes; expected $VstoRuntimeSha256, $VstoRuntimeBytes bytes)."
         }
-        # Installer.iss's own switches for it: /q /norestart.
+        # The same switches as Installer.iss uses.
         $run = Invoke-Installer -FilePath $VstoRuntimePath -Arguments @('/q', '/norestart') -TimeoutMinutes $InstallTimeoutMinutes
         if ($run.TimedOut) { throw "The VSTO runtime installer did not finish within $InstallTimeoutMinutes minutes. Its logs are in $env:TEMP." }
         if ($null -eq $run.ExitCode) { throw 'The VSTO runtime installer exit code came back EMPTY - this script failed to read it, which is not the same as the install failing. Check v4R by hand.' }
@@ -1808,7 +1478,7 @@ function Invoke-InstallPhase {
         Say "  installed: v4R $($rt.V4R)"
     }
 
-    # ---- 4. The product's installer ------------------------------------------------------------
+    # The product's installer.
     Say ''
     Say '== The OutlookAI installer, silent =='
     $setupLog = Join-Path (Split-Path -Parent $LogPath) 'install-addin-setup.log'
@@ -1817,13 +1487,13 @@ function Invoke-InstallPhase {
         if (Test-Path -LiteralPath $setupLog) { foreach ($l in (Get-Content -LiteralPath $setupLog -Tail 25)) { Say "      | $l" } }
         throw "The installer exited '$($run.ExitCode)' (timed out: $($run.TimedOut)). Its log: $setupLog"
     }
-    # From here the payload's build is what Outlook would load: any run after this moment is a run of it.
+    # From here on Outlook would load the payload's build.
     $installedUtc = [DateTime]::UtcNow
     $installDir = Get-InstallDir
     if (-not $installDir) { throw "The installer exited 0 but wrote no HKCU\$AppKey\$InstallDirValue. Its log: $setupLog" }
     Say "  installed into $installDir (log: $setupLog)"
 
-    # ---- 5. Trust ------------------------------------------------------------------------------
+    # Trust.
     Say ''
     Say '== Trust: the inclusion entry the trust prompt would have written =='
     $regValues = Get-HkcuValues $AddinRegistrationKey
@@ -1858,12 +1528,12 @@ function Invoke-InstallPhase {
     }
     finally { $root.Close() }
 
-    # ---- 6. Make a failed load explain itself --------------------------------------------------
+    # A failed load writes a log.
     [Environment]::SetEnvironmentVariable($LogAlertsName, '1', 'User')
     Set-Item -Path "Env:\$LogAlertsName" -Value '1'
     Say "  set $LogAlertsName=1 for this user"
 
-    # ---- 6a. The record ------------------------------------------------------------------------
+    # The record.
     $recordJson = ConvertTo-InstallRecordJson -Commit ([string]$Payload.commit) -Version ([string]$Payload.version) -InstalledUtc $installedUtc -InstallDir $installDir
     $recordDir = Split-Path -Parent $InstallRecordPath
     if ($recordDir -and -not (Test-Path -LiteralPath $recordDir)) { New-Item -ItemType Directory -Path $recordDir -Force | Out-Null }
@@ -1895,7 +1565,7 @@ function Invoke-InstallPhase {
     exit $result.ExitCode
 }
 
-# -Phase FirstRun: NOT elevated; installs nothing, writes nothing, starts Outlook once and proves it.
+# Not elevated. It installs nothing, writes nothing but its log, and starts Outlook once.
 function Invoke-FirstRunPhase {
     param($Payload)
     Assert-PhaseElevation -ForPhase $PhaseFirstRun
@@ -1903,7 +1573,7 @@ function Invoke-FirstRunPhase {
     Assert-InteractiveSession -ForPhase $PhaseFirstRun
     Assert-OutlookNotRunning (Get-OutlookRunningWhy -ForPhase $PhaseFirstRun)
 
-    # ---- 6b. Preflight: is a start safe, and worth making? -------------------------------------
+    # Is a start safe, and will it show anything?
     Say ''
     Say '== Before the start: installed, registered, trusted, and the payload''s build? =='
     $pre = Get-AddInFacts -RequireFresh $false -StartedUtc ([DateTime]::MinValue) -Payload $Payload
@@ -1917,7 +1587,7 @@ function Invoke-FirstRunPhase {
     $interactionBefore = Get-InteractionFacts
     Say ("  index exclusion before: PreventIndexingOutlook={0} mapi rules=[{1}]" -f $interactionBefore.PreventIndexingOutlook, ($interactionBefore.MapiRules -join '; '))
 
-    # ---- 7. The first run ----------------------------------------------------------------------
+    # The start.
     Say ''
     Say '== First run: Outlook started once, NOT elevated, headless, in a watchdogged child job =='
     $windowsBefore = Get-SessionWindows
@@ -1958,7 +1628,7 @@ function Invoke-FirstRunPhase {
         }
         if ($first.Connect -ne $true) { $comProblems += "Outlook reports the add-in as NOT connected." }
         if (-not $first.AutomationAnswered) { $comProblems += 'the add-in did not answer a call into it (COMAddIn.Object.GetRestartNeeded), so it is not demonstrably running.' }
-        # The point of this phase: the Outlook it started is NOT elevated. Read, not assumed.
+        # Is the Outlook that this phase started not elevated?
         if ($first.TokenError) { $comProblems += "the started OUTLOOK.EXE's token could not be read ($($first.TokenError)), so this start cannot be shown NOT elevated." }
         $levels = @($first.OutlookElevation | Where-Object { $_ })
         if ($levels.Count -eq 0 -and $null -ne $first.ComSeconds -and -not $first.TokenError) { $comProblems += 'no OUTLOOK.EXE was found to read the token of while the job held Outlook, so this start cannot be shown NOT elevated.' }
@@ -1972,8 +1642,7 @@ function Invoke-FirstRunPhase {
     $still = @(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue)
     if ($still.Count -gt 0) { Say "  Outlook is still running (pid $(($still | ForEach-Object { $_.Id }) -join ', ')), headless. Left as it is." }
     else { Say '  Outlook closed by itself once the last reference was released - gracefully; nothing quit or killed it.' }
-    # A window that appeared during the run and is still up is a dialog somebody has to answer -
-    # and on an unattended guest, the next step's hang.
+    # A new window that is still there is a dialog that somebody has to answer, and the next step would hang on it.
     $newWindows = @(Get-SessionWindows | Where-Object { $windowsBefore -notcontains $_ })
     foreach ($w in $newWindows) { $comProblems += "a window appeared during the first run and is still on screen: $w - answer it on the console before the next step." }
 
@@ -1994,9 +1663,7 @@ function Invoke-FirstRunPhase {
     exit $result.ExitCode
 }
 
-# =============================================================================================
-# MAIN
-# =============================================================================================
+# ---- The run ----
 Assert-TestbedGuestIdentity -Why $GuestGuardWhy
 
 $mode = Resolve-RunMode -Execute $Execute.IsPresent -Verify $Verify.IsPresent -Phase $Phase
@@ -2006,15 +1673,13 @@ if ($mode.Mode -eq 'DryRun') {
     exit 0
 }
 
-# Defined AFTER the guard on purpose: this job opens an Outlook COM session, and check 9 of
-# check-testbed-references.ps1 requires every write to come after the guest guard in file
-# order. It is only ever started by -Phase FirstRun, so nothing about behaviour moved.
-# The FIRST RUN, in a child job so a modal dialog becomes a reported timeout instead of this
-# script's hang. Everything the job holds is released in its finally; it never quits Outlook.
-# The job inherits FirstRun's Limited token, and COM starts Outlook with it - which the job then
-# proves, reading the started OUTLOOK.EXE's token while it still holds a reference, so Outlook
-# cannot have closed by itself first. The reading is Get-ProcessElevation, the one the scripts share from
-# ScriptHelpers.ps1 (Q154, P10): a job cannot see this script's functions, so it is handed the text.
+# After the guard, because check-testbed-references.ps1 wants every write, and this job opens an Outlook session,
+# below the guard in the file. Only -Phase FirstRun starts it.
+#
+# A job, so that a dialog becomes a timeout that is reported and not a hang of this script. It lets go of everything
+# it holds and never quits Outlook. It reads the token of the OUTLOOK.EXE it started while it still holds a
+# reference, because afterwards Outlook may have closed by itself. A job cannot see this script's functions, so it
+# gets Get-ProcessElevation as text.
 $FirstRunJob = {
     param([long] $StartedTicks, [int] $TimeoutSeconds, [string] $TuningKey, [string] $McpKey, [string] $AddinName, [string] $ElevationText)
     $ErrorActionPreference = 'Stop'
@@ -2039,11 +1704,9 @@ $FirstRunJob = {
         $r.ComSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1)
         try { $ns = $app.GetNamespace('MAPI'); $null = $ns.GetDefaultFolder(6); $r.MapiInit = 'ok' }
         catch { $r.MapiInit = $_.Exception.Message }
-        # The tuning state is what the tests read, so it gets the whole deadline. The registration
-        # reconcile runs on a worker thread and is only reported, so it gets 30 s more at most. It
-        # is watched DURING the tuning wait too: it is the add-in's other startup marker, so it
-        # says whether a tuning state that never comes is an add-in that never started or one that
-        # started and stopped part-way - and its time is only meaningful if it is read as it lands.
+        # The live tests read the tuning state, so that gets the whole time; the registration mark gets 30 s more at
+        # most. It is watched during the first wait as well: when no tuning state comes, it says whether the add-in
+        # started at all, and its time is right only when it is read as it lands.
         $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
         while ([DateTime]::UtcNow -lt $deadline -and $null -eq $r.TuningAfterSeconds) {
             if ($null -eq $r.McpAfterSeconds -and (Get-Fresh $McpKey)) { $r.McpAfterSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1) }
@@ -2080,9 +1743,8 @@ $FirstRunJob = {
     [pscustomobject]$r
 }
 
-# -Verify -WithOutlook: attach to an Outlook ALREADY RUNNING in this session and ask the same two questions.
-# Through the attach the scripts share, Connect-RunningOutlook, which starts none and also finds one whose window
-# has never lost the focus; a job cannot see this script's functions, so it is handed their text.
+# For -Verify -WithOutlook: asks an Outlook that runs already in this session the same two questions. The shared
+# attach starts none, and also finds one whose window has never lost the focus. The job gets its functions as text.
 $AttachJob = {
     param([string] $AddinName, [string] $AttachText)
     $r = [ordered]@{ Via = $null; Connect = $null; RestartNeeded = $null; AutomationAnswered = $false; Error = $null }
@@ -2127,11 +1789,10 @@ else {
     Say "No payload manifest at $payloadPath - the installed build cannot be tied to a commit."
 }
 
-# The two phases. Each refuses the other's run level, and each ends the script with its verdict.
 if ($mode.Mode -eq $PhaseInstall) { Invoke-InstallPhase -Payload $payload }
 if ($mode.Mode -eq $PhaseFirstRun) { Invoke-FirstRunPhase -Payload $payload }
 
-# -Verify
+# -Verify.
 Say ''
 Say '== Verify =='
 $installRecord = Read-InstallRecord
@@ -2147,7 +1808,7 @@ if ($WithOutlook) {
         $facts.Notes += '-WithOutlook: no Outlook is running in this session, and a verify never starts one. The COM half was not checked.'
     }
     elseif (@(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId -and (Get-ProcessElevation -ProcessId $_.Id) -ne (Get-ProcessElevation -ProcessId $PID) }).Count -gt 0) {
-        # COM would not hand over that Outlook, and asked for a new one it would start a second OUTLOOK.EXE.
+        # COM does not hand over that Outlook, and asked for a new one it would start a second OUTLOOK.EXE.
         $facts.ComProblems += '-WithOutlook: Outlook runs elevated and this session does not, or the other way round, and COM does not attach across that. Run this at the level Outlook runs at.'
     }
     else {

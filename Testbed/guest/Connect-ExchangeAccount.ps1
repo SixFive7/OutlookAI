@@ -3,93 +3,83 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    The guest half of the Exchange VM's sign-in: finds each page of Outlook's account setup and
-    of the Microsoft 365 sign-in, puts the keyboard focus where the next keystrokes belong, and
-    says so - so that the HOST can type the secrets through the VM's synthetic keyboard. It never
-    receives, holds, reads or writes a password or a code.
+    The guest's half of a sign-in on the Exchange VM: finds the page of Outlook's account setup or of the
+    Microsoft 365 sign-in, puts the keyboard focus in the right field and says so, so that the host can type
+    the password or the code. It never receives, holds, reads or writes either.
 
 .DESCRIPTION
-    RUN ON THE GUEST, IN THE INTERACTIVE SESSION (Windows PowerShell 5.1), through
-    Register-InteractiveTask.ps1 -RunLevel Limited - the level the Outlook it drives runs at.
-    Driven step by step by Testbed/host/Invoke-ExchangeSignIn.ps1; not meant to be run by hand,
-    though -Step Inspect is safe to.
+    Testbed/host/Invoke-ExchangeSignIn.ps1 runs it step by step, in the guest's interactive session, through
+    Register-InteractiveTask.ps1 -RunLevel Limited, the level Outlook runs at there. It is not meant to be run
+    by hand, though -Step Inspect is safe.
 
-    WHY THE SECRETS NEVER PASS THROUGH HERE (decided on the maintainer's behalf, 2026-10-03, under
-    Q108's "decrypt them only in memory, on the host, at the moment of sign-in; pass them into the
-    VM only for that sign-in; on the VM the only copy is Outlook's own token cache"). The host types
-    them through Hyper-V's synthetic keyboard (Msvm_Keyboard.TypeText), which delivers keystrokes to
-    whatever has the keyboard focus on the guest's console. So no guest process but the sign-in page
-    itself ever holds them, and nothing in the guest - not this script, not a scheduled task's
-    definition, not a job directory, not a pipe - carries them. The price is that the keystrokes go
-    wherever the focus is, so this script's whole job is to make the focus certain:
+    The host types the secrets through Hyper-V's synthetic keyboard (Msvm_Keyboard.TypeText), so nothing in the
+    guest but the sign-in page itself ever holds them: not this script, no scheduled task, no file, no pipe.
+    Those keystrokes go to whatever has the focus, so the work here is to make the focus certain:
 
       1. find the page's window and the one field the next keystrokes are for;
-      2. bring that window to the foreground and focus the field;
-      3. read the focus back - the field, in that window, and for a password page a field that
-         reports IsPassword - and only then write READY;
-      4. keep watching the focus until the host says it has typed (the .go file), and write
-         LOST-FOCUS the moment it moves, so a host that has not typed yet does not type at all.
-    The host types only on READY and stops on anything else.
+      2. bring that window to the front and focus the field;
+      3. read the focus back (the field, in that window, and for a password a field that reports IsPassword),
+         and only then write READY;
+      4. watch the focus until the host says that it has typed (the .go file), and write LOST-FOCUS the moment
+         it moves. The host types only on READY and stops on anything else.
 
-    STEPS (-Step):
-      Inspect        read-only: every top-level window, and the UI Automation tree of each one
-                     that is not an Outlook explorer or inspector (those can show mail). Nothing is
-                     invoked, focused or typed. Writes <StatusDir>\inspect.txt.
-      OpenAddAccount a SECOND account in a profile that already has one (2026-10-08): asks the running
-                     Outlook for its own "Add Account..." command - ExecuteMso('AddAccount'), which opens
-                     the same "Email Account Setup" dialog its first start shows - and waits for the
-                     dialog. The command is modal and blocks its caller until the dialog closes, so it
-                     is issued from a hidden helper process of its own, which ends with the dialog.
-                     DONE when the dialog is up (ALREADY-OPEN in the detail when it was up before).
-      Address        Outlook's "Email Account Setup" dialog: focus the email address box - emptied
-                     first if it holds anything, so that the address typed is the whole of it.
-      Password       the Microsoft sign-in page: a password field (IsPassword) in focus.
-      Code           the verification-code page: the code field in focus.
-      Page           read-only: which sign-in page is showing - PASSWORD, CODE, MFA (Microsoft asks
-                     for a second factor or for one to be registered: "More information required",
-                     "Approve sign in request", "Verify your identity" and the like), DEVICE (the
-                     offer to sign in to all apps), ERROR, OTHER or NONE - with the page's visible
-                     texts (control names: the sign-in page's own words and the account's address,
-                     never a field's value). Lets the host STOP on an MFA page rather than guess.
-                     With no sign-in window up, it reads Outlook's own "Email Account Setup" dialog
-                     instead, through MSAA (its NetUI pages are invisible to UI Automation): SETUP-ADDED
-                     ("Account successfully added"), SETUP-FAILED ("Something went wrong", "We couldn't
-                     add your account"), SETUP-BUSY (a progress page), SETUP-START (the address page)
-                     or SETUP-OTHER, with the page's visible texts.
-      Verify         over COM, content-free: an Exchange account whose SmtpAddress is -Account, in a cached
-                     mode that is connected (500, 600 or 700), whose delivery store is cached Exchange.
-                     SIGNED-IN or NOT-SIGNED-IN, with what was seen. Reads only.
-      Choose         invoke ONE named control on the sign-in page, an Outlook setup dialog or a question Outlook asks
-                     (-ControlName): a "Next", "Use a verification code", "No, sign in to this
-                     app only", "Done". Invoked through its InvokePattern - no keystroke.
-    Each writes <StatusDir>\<Step>.status.txt: a STATE line (READY, DONE, NOT-FOUND, LOST-FOCUS,
-    TIMEOUT, REFUSED) and, below it, what has the focus - control type, AutomationId, class and the
-    window's title. Never a field's value.
+    Steps (-Step):
+      Inspect        Reads only: every top-level window, and the UI Automation tree of each one that is no
+                     Outlook mail window. Writes <StatusDir>\inspect.txt.
+      OpenAddAccount For a second account: gives the running Outlook its own "Add Account..." command and waits
+                     for the "Email Account Setup" dialog. The command blocks its caller until the dialog
+                     closes, so a hidden helper process gives it. DONE when the dialog is up (ALREADY-OPEN in
+                     the detail when it was up before).
+      Address        The address box of that dialog, or with -Browser of the web page: emptied when it holds
+                     anything, then focused.
+      Password       The sign-in page's password field, focused.
+      Code           The verification page's code field, focused.
+      Page           Reads only: which sign-in page shows, with its visible texts. PASSWORD, CODE, MFA
+                     (Microsoft asks for a second factor, or to register one), DEVICE (the offer to sign in to
+                     all apps), ERROR, OTHER or NONE. With no sign-in window up it reads Outlook's own setup
+                     dialog: SETUP-ADDED, SETUP-FAILED, SETUP-BUSY, SETUP-START (the address page) or
+                     SETUP-OTHER.
+      Choose         Presses one named control (-ControlName) on the sign-in page, in Outlook's setup dialog or
+                     in a question Outlook asks. It sends no key. A check box it only clears.
+      Verify         Reads only, over COM: an Exchange account whose address is -Account, with its store in
+                     cached mode and connected (500, 600 or 700). SIGNED-IN or NOT-SIGNED-IN, with what was
+                     seen. With -Browser: the InPrivate window shows Outlook on the web.
+      OpenBrowser    With -Browser: opens Outlook on the web in an InPrivate Edge window.
+      SignOutBrowser With -Browser: signs out there and closes every InPrivate Edge window.
 
-    CONTENT. Outlook's main window is never dumped (class rctrl_renwnd32): once the mailbox syncs it
-    shows real mail. Every other line this script writes is a control's type, AutomationId, class,
-    and Name - and on the sign-in pages a Name can be the account's address, which is not a secret.
+    Each step writes <StatusDir>\<Step>.status.txt: a STATE line (READY, DONE, SIGNED-IN, NOT-SIGNED-IN,
+    NOT-FOUND, LOST-FOCUS, TIMEOUT, REFUSED, UNEXPECTED or STUCK) and below it what was seen. It never writes a
+    field's value. On a sign-in page a control's name can be the account's address.
+
+    The tree of Outlook's mail windows (class rctrl_renwnd32) is never read, because they show real mail.
 
 .PARAMETER Step
-    Inspect, OpenAddAccount, Address, Password, Code, Page, Choose or Verify.
+    The step to run.
+
+.PARAMETER Browser
+    Outlook on the web in an InPrivate Edge window, in place of Outlook's own sign-in.
 
 .PARAMETER ControlName
-    With -Step Choose: the Name of the control to invoke, matched exactly, case-insensitively.
+    With -Step Choose: the name of the control to press, matched whole and without regard to case.
+
+.PARAMETER Account
+    With -Step Verify: the address of the account.
 
 .PARAMETER WaitSeconds
     How long to wait for the page to appear.
 
 .PARAMETER HoldSeconds
-    After READY: how long to keep the focus watched for the host's .go file.
+    After READY: how long to watch the focus for the host's .go file.
 
 .PARAMETER StatusDir
     Where the status files go. The host reads them over PowerShell Direct.
+
+.PARAMETER ExpectedUser
+    The only users this runs for.
 #>
 [CmdletBinding()]
 param(
     [ValidateSet('Inspect', 'OpenAddAccount', 'Address', 'Password', 'Code', 'Page', 'Choose', 'Verify', 'OpenBrowser', 'SignOutBrowser')] [string] $Step = 'Inspect',
-    # Outlook on the web in Edge instead of Outlook's own sign-in (Q161 (c), 2026-11-17): the page window is
-    # an InPrivate Edge window, and the address field is the web page's own.
     [switch] $Browser,
     [string] $ControlName,
     [string] $Account,
@@ -101,20 +91,17 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# THE GUARD, FIRST: this drives a mail account's setup, so only on a testbed guest.
+# First the guard: this drives a mail account's setup, so it runs on a test guest only.
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
-# Connect-RunningOutlook, for the OpenAddAccount and Verify steps, is one of the helpers the scripts share,
-# dot-sourced from ScriptHelpers.ps1, which travels with the guest scripts (Q154).
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 if (-not ('OutlookAI.SignInWindow' -as [type])) {
-    # MSAA (oleacc.dll and the Framework's Accessibility assembly, both part of Windows) for Outlook's
-    # NetUI dialogs: measured 2026-10-03, their windowless controls - the "Done" button, the "Set up
-    # Outlook Mobile" check box - are absent from the managed UI Automation tree, which shows the
-    # NetUIHWND pane and nothing under it, but answer through IAccessible.
+    # MSAA (oleacc.dll and the Framework's Accessibility assembly, both part of Windows) for Outlook's own
+    # dialogs: UI Automation shows their NetUIHWND pane and none of the controls in it, such as the "Done"
+    # button, and IAccessible does.
     Add-Type -ReferencedAssemblies 'Accessibility' -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -219,7 +206,7 @@ $MsaaStateUnavailable = 0x1
 $MsaaStateChecked = 0x10
 $MsaaStateInvisible = 0x8000
 
-# The NetUI host windows of one top-level Outlook dialog: the dialog itself and every NetUIHWND under it.
+# The MSAA nodes of one top-level Outlook dialog: its own window's, and those of every NetUIHWND below it.
 function Get-MsaaNodes($Window) {
     $handles = @([IntPtr]$Window.Handle)
     foreach ($e in (Get-Descendants $Window.Element 500)) {
@@ -255,8 +242,8 @@ function Get-ProcessName([int] $ProcessId) {
     try { return (Get-Process -Id $ProcessId -ErrorAction Stop).ProcessName } catch { return '?' }
 }
 
-# Top-level windows, with their process names. Outlook's explorer and inspector windows are listed
-# but flagged, so nothing below ever walks into them.
+# Top-level windows, with their process names. Outlook's mail windows are marked, so that nothing below reads
+# their tree.
 function Get-TopWindows {
     $list = @()
     $w = $Raw.GetFirstChild($A::RootElement)
@@ -275,8 +262,8 @@ function Get-TopWindows {
     return $list
 }
 
-# Every element under one window in the RAW view: NetUI and web content put controls under panes
-# the control view leaves out.
+# Every element under one window, in the raw view: NetUI and web content put controls under panes that the
+# control view leaves out.
 function Get-Descendants($Element, [int] $Max = 3000) {
     $found = New-Object System.Collections.Generic.List[object]
     $stack = New-Object System.Collections.Generic.Stack[object]
@@ -317,9 +304,9 @@ function Describe-Focus {
 
 function Bring-ToFront($Window) {
     $h = [IntPtr]$Window.Handle
-    # Measured 2026-10-03 on a fresh guest: the Start menu was open from the first logon, its search
-    # box held the focus, and SetForegroundWindow alone left it there. Escape is pressed ONLY when the
-    # foreground belongs to the shell's own Start/search hosts - never at a dialog, where it would cancel.
+    # On a fresh guest the Start menu is open, its search box holds the focus, and SetForegroundWindow alone
+    # leaves it there. Escape only when the shell's own Start or search holds the foreground: in a dialog it
+    # would cancel.
     $holder = Get-ProcessName ([int][OutlookAI.SignInWindow]::ForegroundProcessId())
     if (@('SearchHost', 'StartMenuExperienceHost', 'ShellExperienceHost') -contains $holder) {
         [OutlookAI.SignInWindow]::PressEscape()
@@ -330,20 +317,18 @@ function Bring-ToFront($Window) {
     Start-Sleep -Milliseconds 400
 }
 
-# The windows each page can be in. The sign-in page is hosted by Windows' web account manager
-# (WAM): a window of the AAD broker plugin or of the application frame host that hosts it. Matched
-# by process and title rather than by one class name, because the host differs between builds.
+# The windows each page can be in. Windows' web account manager shows the sign-in page, in a window of the
+# AAD broker plugin or of the application frame host, and which one differs between builds of Windows.
 function Find-PageWindow([string] $Page) {
     $tops = @(Get-TopWindows | Where-Object { -not $_.MailWindow -and -not $_.Offscreen })
-    # Q161 (c): the sign-in page is Outlook on the web's, in the InPrivate Edge window this script opened.
+    # The InPrivate Edge window that -Step OpenBrowser opened.
     if ($Browser) { return @($tops | Where-Object { $_.Process -eq 'msedge' -and $_.Class -eq 'Chrome_WidgetWin_1' -and $_.Name -match 'InPrivate' }) }
     switch ($Page) {
         'Address' { return @($tops | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Class -eq 'NUIDialog' }) }
         default {
-            # Measured 2026-10-03 on OutlookAI-Exchange: the sign-in page is a WebView titled "Sign in
-            # to your account" inside an ApplicationFrameWindow ("Workplace or school account"), and
-            # UI Automation reports that frame under explorer's process id - so the frame CLASS is
-            # what identifies it. Outlook's own setup dialogs are NUIDialog windows of OUTLOOK.
+            # UI Automation reports the frame of the sign-in page ("Workplace or school account", a WebView
+            # inside it) under explorer's process id, so its class identifies it. Outlook's own setup dialogs
+            # are NUIDialog windows of OUTLOOK.
             return @($tops | Where-Object {
                     $_.Class -eq 'ApplicationFrameWindow' -or
                     $_.Process -match '^(Microsoft\.AAD\.BrokerPlugin|ApplicationFrameHost)$' -or
@@ -358,11 +343,10 @@ function Find-Field($Window, [string] $Page) {
     foreach ($e in $all) {
         try { $c = $e.Current } catch { continue }
         switch ($Page) {
-            # The first start's dialog showed a RICHEDIT60W; the same dialog opened by "Add Account..."
-            # in a running Outlook shows the box as a NetUITextbox named "Email address" (measured
-            # 2026-10-08), with the rich edit appearing under it only once it has the focus.
+            # In the dialog of Outlook's first start the box is a RICHEDIT60W. Opened by "Add Account..." it is
+            # a NetUITextbox named "Email address", and the rich edit shows under it only once it has the focus.
             'Address' {
-                # The Microsoft sign-in page's address box: id i0116 (measured in Edge 2026-11-17).
+                # The address box of Microsoft's sign-in page has the id i0116.
                 if ($Browser) {
                     if ($c.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and -not $c.IsPassword -and $c.IsEnabled -and
                         ($c.AutomationId -eq 'i0116' -or $c.Name -match '(?i)email|phone|skype')) { return $e }
@@ -382,7 +366,6 @@ function Find-Field($Window, [string] $Page) {
     return $null
 }
 
-# ------------------------------------------------------------------------------------------------
 if ($Step -eq 'Inspect') {
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add('INSPECT at ' + (Get-Date).ToString('o') + ' session ' + [Diagnostics.Process]::GetCurrentProcess().SessionId)
@@ -417,16 +400,14 @@ if ($Step -eq 'Inspect') {
     exit 0
 }
 
-# ------------------------------------------------------------------------------------------------
 if ($Step -eq 'OpenAddAccount') {
     $open = @(Find-PageWindow 'Address' | Where-Object { [string]::Equals($_.Name, 'Email Account Setup', [StringComparison]::OrdinalIgnoreCase) })
     if ($open.Count -gt 0) {
         Write-Status 'DONE' @(('ALREADY-OPEN window "{0}" ({1}) handle={2}' -f (Short $open[0].Name), $open[0].Process, $open[0].Handle))
         exit 0
     }
-    # The Outlook running in this session, as the Verify step attaches to it (ScriptHelpers.ps1's Connect-RunningOutlook):
-    # the Running Object Table and then the class factory, starting none. Office enters the table only once its window
-    # has lost the focus, so the table alone misses an Outlook just started and still in front.
+    # Through the Running Object Table and then the class factory, and starting no Outlook. Office enters the
+    # table only once its window has lost the focus, so the table alone misses an Outlook just started.
     $attach = Connect-RunningOutlook
     $app = $attach.App
     if ($null -eq $app) { Write-Status 'NOT-FOUND' @("no running Outlook to ask for Add Account (start it NOT elevated first): $($attach.Why)"); exit 3 }
@@ -440,10 +421,9 @@ if ($Step -eq 'OpenAddAccount') {
     catch { Write-Status 'NOT-FOUND' @("Outlook does not offer the AddAccount command: $($_.Exception.Message)"); exit 3 }
     finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app) }
 
-    # The modal command, from a hidden process of its own: it returns when the dialog closes. That process attaches the
-    # same way, so it is handed the shared attach as text, as the Signatures dialog's helper is (OutlookDialogUia.ps1).
-    # It exits 3 when it finds no Outlook to give the command to; otherwise it ends when the dialog closes, or at once
-    # when the command fails.
+    # The modal command, from a hidden process of its own, which is handed the shared way to attach as text. It
+    # exits 3 when it finds no Outlook to give the command to. Otherwise it ends when the dialog closes, or at
+    # once when the command fails.
     $helper = (Get-RunningOutlookAttachText) + @'
 $attach = Connect-RunningOutlook
 if ($null -eq $attach.App) { exit 3 }
@@ -451,7 +431,7 @@ try { $attach.App.ActiveExplorer().CommandBars.ExecuteMso('AddAccount') } finall
 '@
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($helper))
     $process = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded -WindowStyle Hidden -PassThru
-    # Opened now, the process's handle keeps its exit code readable once it has ended.
+    # Opened now, the handle keeps the exit code readable once the process has ended.
     $null = $process.Handle
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     while ((Get-Date) -lt $deadline) {
@@ -471,8 +451,7 @@ try { $attach.App.ActiveExplorer().CommandBars.ExecuteMso('AddAccount') } finall
     exit 3
 }
 
-# ------------------------------------------------------------------------------------------------
-# Which sign-in page shows. Read-only: names of the page's controls, never a field's value.
+# ---- Which sign-in page shows: names of the page's controls, never a field's value ----
 $MfaPattern = '(?i)(more information required|keep your account secure|verify your identity|approve sign.?in|enter code|security info|authenticator|two-step|multi-factor|additional security verification|action required|help us protect your account|text you a code|call you|use a verification code)'
 $ErrorPattern = '(?i)(account or password is incorrect|incorrect password|account (is|has been) locked|doesn''t exist|we couldn''t find an account|something went wrong|sign-in was blocked|your sign-in was successful but)'
 $DevicePattern = '(?i)(sign in to all (apps|your apps)|stay signed in to all your apps|no, (sign in to )?this app only|allow my organi[sz]ation to manage my device)'
@@ -498,8 +477,8 @@ if ($Step -eq 'Page') {
                 $name = Short $c.Name
                 if ($name -and @('Text', 'Hyperlink', 'Button', 'Edit') -contains $c.ControlType.ProgrammaticName.Replace('ControlType.', '') -and $texts -notcontains $name) { $texts += $name }
             }
-            # A code field first: the authenticator's code page also says "Enter code", and an account
-            # that has a TOTP secret answers that page itself. Every other second-factor page is MFA.
+            # A code field first: the authenticator's page also says "Enter code", and the host can answer that
+            # page. Every other page of a second factor is MFA.
             $joined = $texts -join ' | '
             if ($hasCode) { $kind = 'CODE' }
             elseif ($joined -match $MfaPattern) { $kind = 'MFA' }
@@ -509,8 +488,8 @@ if ($Step -eq 'Page') {
             else { $kind = 'OTHER' }
             break
         }
-        # No sign-in window: Outlook's own setup dialog, its VISIBLE MSAA nodes only (a NetUI dialog
-        # carries every page it can show; the hidden ones have STATE_SYSTEM_INVISIBLE set).
+        # No sign-in window: Outlook's own setup dialog, its visible MSAA nodes only. A NetUI dialog holds every
+        # page it can show, the hidden ones marked STATE_SYSTEM_INVISIBLE.
         if ($kind -eq 'NONE') {
             foreach ($w in @(Find-PageWindow 'Address' | Where-Object { [string]::Equals($_.Name, 'Email Account Setup', [StringComparison]::OrdinalIgnoreCase) })) {
                 $where = ('window "{0}" class={1} ({2})' -f (Short $w.Name), $w.Class, $w.Process)
@@ -537,8 +516,7 @@ if ($Step -eq 'Page') {
     exit 0
 }
 
-# ------------------------------------------------------------------------------------------------
-# Q161 (c): Outlook on the web, in an InPrivate Edge window - so no sign-in outlives the window.
+# ---- Outlook on the web, in an InPrivate Edge window, so that no sign-in outlives the window ----
 $OwaUrl = 'https://outlook.office.com/mail/'
 $OwaSignOutUrl = 'https://outlook.office.com/owa/logoff.owa'
 $EdgeExe = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
@@ -561,8 +539,8 @@ if ($Step -eq 'SignOutBrowser') {
     $open = @(Find-PageWindow 'Any')
     $detail = @()
     if ($open.Count -gt 0) {
-        # Outlook on the web's own sign-out, in the same InPrivate session, then every InPrivate window closed:
-        # an InPrivate session's cookies end with its last window.
+        # Outlook on the web's own sign-out, in the same InPrivate session, and then every InPrivate window
+        # closed: that session's cookies end with its last window.
         Start-Process -FilePath $EdgeExe -ArgumentList '--inprivate', $OwaSignOutUrl | Out-Null
         Start-Sleep -Seconds 12
         $detail += ('signed out through ' + $OwaSignOutUrl)
@@ -576,7 +554,7 @@ if ($Step -eq 'SignOutBrowser') {
 }
 
 if ($Step -eq 'Verify' -and $Browser) {
-    # Outlook on the web has loaded once the InPrivate window's title is Outlook's mail page, not a sign-in page.
+    # Loaded once the InPrivate window's title is Outlook's mail page and not a sign-in page.
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     $seen = 'no InPrivate Edge window'
     while ((Get-Date) -lt $deadline) {
@@ -595,10 +573,7 @@ if ($Step -eq 'Verify') {
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     $seen = 'no Outlook to attach to'
     while ((Get-Date) -lt $deadline) {
-        # The Outlook running in this session, through the Running Object Table and then its class factory, starting
-        # none (ScriptHelpers.ps1's Connect-RunningOutlook). Office enters the table only once its window has lost the
-        # focus, and this step asked the table alone until run 20261216-122146-exchange met MK_E_UNAVAILABLE for two
-        # minutes from an Outlook the runner had just started, up and answering behind another window.
+        # As in OpenAddAccount: an Outlook that was just started is not in the Running Object Table yet.
         $attach = Connect-RunningOutlook
         $app = $attach.App
         if ($null -eq $app -and $attach.Running) { $seen = "no Outlook to attach to: $($attach.Why)" }
@@ -629,24 +604,23 @@ if ($Step -eq 'Verify') {
     exit 1
 }
 
-# ------------------------------------------------------------------------------------------------
 if ($Step -eq 'Choose') {
     if (-not $ControlName) { Write-Status 'REFUSED' @('-Step Choose needs -ControlName'); exit 4 }
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     while ((Get-Date) -lt $deadline) {
-        # Outlook's own questions are ordinary dialogs, whose buttons UI Automation shows as panes it cannot press.
+        # Outlook's own questions are ordinary dialogs, whose buttons UI Automation shows as panes that cannot
+        # be pressed.
         $questions = @(Get-TopWindows | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Class -eq '#32770' -and -not $_.Offscreen })
         foreach ($w in @(Find-PageWindow 'Any') + $questions) {
-            # NetUI publishes its controls only while its window is active (see the focus steps).
+            # NetUI shows its controls only while its window is active.
             Bring-ToFront $w
             foreach ($e in (Get-Descendants $w.Element)) {
                 try { $c = $e.Current } catch { continue }
                 if (-not $c.IsEnabled) { continue }
                 if (-not [string]::Equals($c.Name, $ControlName, [StringComparison]::OrdinalIgnoreCase)) { continue }
 
-                # A check box is CLEARED, never ticked: the one this flow meets is Outlook's "Set up
-                # Outlook Mobile on my phone, too", which would otherwise send the account's owner off
-                # to a phone set-up page. Clearing one that is already clear does nothing.
+                # A check box is cleared and never ticked. The one this flow meets is Outlook's "Set up Outlook
+                # Mobile on my phone, too", which would send the account's owner to a page for a phone.
                 $toggle = $null
                 try { $toggle = $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern) } catch { }
                 if ($null -ne $toggle) {
@@ -665,9 +639,8 @@ if ($Step -eq 'Choose') {
                 $invoke = $null
                 try { $invoke = $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern) } catch { }
                 if ($null -eq $invoke) { continue }
-                # Described BEFORE the invoke: the page it belongs to is usually gone afterwards, and
-                # then every property read of it returns null (measured: the first run of this step
-                # invoked its button and then died describing it).
+                # Described before it is pressed: afterwards its page is usually gone, and every read of a
+                # property fails.
                 $what = ('INVOKED {0} "{1}" aid="{2}" in "{3}" ({4})' -f $c.ControlType.ProgrammaticName.Replace('ControlType.', ''), $c.Name, $c.AutomationId, (Short $w.Name), $w.Process)
                 Bring-ToFront $w
                 $invoke.Invoke()
@@ -676,7 +649,7 @@ if ($Step -eq 'Choose') {
                 exit 0
             }
 
-            # The fallback for NetUI and for Outlook's questions: the same name, through MSAA.
+            # For NetUI and for Outlook's questions: the same name, through MSAA.
             if ($w.Class -notin @('NUIDialog', '#32770')) { continue }
             foreach ($n in (Get-MsaaNodes $w)) {
                 if (-not [string]::Equals($n.Name, $ControlName, [StringComparison]::OrdinalIgnoreCase)) { continue }
@@ -708,16 +681,14 @@ if ($Step -eq 'Choose') {
     exit 3
 }
 
-# ------------------------------------------------------------------------------------------------
-# Address, Password, Code: focus, verify, hold.
+# ---- Address, Password, Code: focus the field, check the focus, watch it ----
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
 $window = $null
 $field = $null
 while ((Get-Date) -lt $deadline -and $null -eq $field) {
     foreach ($w in (Find-PageWindow $Step)) {
-        # Outlook's NetUI dialogs publish their controls to UI Automation only while they are the
-        # active window (measured: the address box was absent from the tree of the same dialog left
-        # in the background), so each candidate is brought to the front before it is searched.
+        # Outlook's NetUI dialogs show their controls to UI Automation only while they are the active window,
+        # so each candidate comes to the front before it is searched.
         Bring-ToFront $w
         $f = Find-Field $w $Step
         if ($null -ne $f) { $window = $w; $field = $f; break }
@@ -725,7 +696,7 @@ while ((Get-Date) -lt $deadline -and $null -eq $field) {
     if ($null -eq $field) { Start-Sleep -Seconds 2 }
 }
 if ($null -eq $field) {
-    # Which windows stood there instead, without their titles: a title can hold an address.
+    # Which windows were there, without their titles: a title can hold an address.
     $seen = @(Get-TopWindows | ForEach-Object { '{0}/{1}{2}' -f $_.Process, $_.Class, $(if ($_.Offscreen) { ' off screen' }) })
     Write-Status 'NOT-FOUND' @("no $Step field on any sign-in or setup window within $WaitSeconds s", "windows: $($seen -join ', ')", (Describe-Focus).Text)
     exit 3
@@ -735,12 +706,10 @@ Bring-ToFront $window
 try { $field.SetFocus() } catch { }
 Start-Sleep -Milliseconds 500
 
-# The address box must be EMPTY before the host types: keystrokes append, and an address typed after
-# a prefilled one is a third address nobody meant. Emptied through its ValuePattern, and read back; a
-# box that cannot be emptied stops the step with nothing typed. An address is not a secret, so it may
-# be read - but it is not written anywhere. An EMPTY NetUITextbox reports its cue banner as its value -
-# measured 2026-10-08: the add-account dialog's untouched box reads "Email address", its own Name - so
-# a value equal to the box's Name is the empty box, not text in it.
+# The address box must be empty before the host types: an address typed behind another one is a third that
+# nobody meant. A box that cannot be emptied stops the step with nothing typed. An empty NetUITextbox reports
+# its hint as its value, and that hint is its own name ("Email address"), so a value equal to the name is an
+# empty box.
 function Test-AddressBoxEmpty($Field, $ValuePattern) {
     $current = [string]$ValuePattern.Current.Value
     if ([string]::IsNullOrEmpty($current)) { return $true }
@@ -787,7 +756,7 @@ if (-not $check.Ok) {
 }
 Write-Status 'READY' @(('window "{0}" ({1}) handle={2}' -f (Short $window.Name), $window.Process, $window.Handle), $check.Focus.Text)
 
-# Hold: watch the focus until the host writes the .go file (it has typed), or time out.
+# Watch the focus until the host writes the .go file (it has typed), or until the time is up.
 $holdUntil = (Get-Date).AddSeconds($HoldSeconds)
 while ((Get-Date) -lt $holdUntil) {
     if (Test-Path -LiteralPath $goPath) {
@@ -796,8 +765,8 @@ while ((Get-Date) -lt $holdUntil) {
     }
     $check = Test-FocusOnField
     if (-not $check.Ok) {
-        # A page that has moved on because the host already typed and pressed Enter also reads as
-        # lost focus here; the host decides from the order of its own .go and this line.
+        # It also reads as lost when the page moved on because the host typed and pressed Enter. The host tells
+        # the two apart by the order of its own .go and this line.
         Write-Status 'LOST-FOCUS' @('the focus moved while held', $check.Focus.Text)
         exit 2
     }
