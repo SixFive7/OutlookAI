@@ -13,29 +13,17 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Gap B3, answered 2026-08-18: <b>the search tiers admit the same item set, and item
-/// class is not part of what any of them asks.</b>
+/// A search finds bounces, receipts, meeting requests and posts along with mail, whether the index has them or the check of
+/// recent mail does. Otherwise a meeting request would be found only until the index takes it in. A hit that is no ordinary
+/// mail says what it is.
 /// <para>
-/// The defect it closes was a product decision rather than a bug, which is why it needed an
-/// answer: the index tier required <c>System.Kind</c> to contain <c>email</c> and the freshness
-/// sweep filtered nothing. So one query gave different answers depending on which tier reached the
-/// mail first, and a meeting request the sweep returned today vanished once it was indexed.
-/// </para>
-/// <para>
-/// WHAT IS PROVEN HERE AND WHAT IS NOT. The rule and both of its payload renderings are pure
-/// and pinned below, as is each tier's expression of it that can be read without Outlook:
-/// the SQL the index statement carries and the row admission that runs after it. What needs a real profile is that a meeting request or an NDR then actually
-/// comes back from both - that is T2's job, and this suite deliberately does not claim
-/// it.
+/// The rule, its words and what each way to a hit does with it are tested here without Outlook. That a meeting request
+/// really comes back is for the live tests.
 /// </para>
 /// </summary>
 public sealed class ItemClassAdmissionTests
 {
-    /// <summary>
-    /// The rule itself. <c>Admits</c> cannot return false, and the test exists precisely
-    /// because that is easy to "fix" by accident: a future narrowing has to delete a call
-    /// site and this assertion, both of which say what is being given up.
-    /// </summary>
+    /// <summary><c>Admits</c> cannot say no. Who narrows it has to change this test, which names what would be lost.</summary>
     [Fact]
     public void EveryClassTheOldFiltersDropped_IsAdmitted()
     {
@@ -47,8 +35,7 @@ public sealed class ItemClassAdmissionTests
                 dropped + " is mail a user asks about by name; no tier may filter it out again.");
         }
 
-        // Including the classes nobody listed, which is the difference between this rule and
-        // an allowlist: an allowlist admits what it knows, this admits what it meets.
+        // Also a class that no list names.
         Assert.True(MailItemAdmission.Admits("IPM.Note"));
         Assert.True(MailItemAdmission.Admits("IPM.TaskRequest"));
         Assert.True(MailItemAdmission.Admits("IPM.Note.Microsoft.Voicemail.UM"));
@@ -71,17 +58,12 @@ public sealed class ItemClassAdmissionTests
     [InlineData(null, false)]
     public void OrdinaryMail_IsPrefixMatchedAtAClassBoundary(string? messageClass, bool ordinary)
     {
-        // The boundary matters twice over. Equality would report every signed mail as
-        // something exotic; a bare StartsWith would swallow IPM.Notification.* and
-        // IPM.Noteworthy, hiding exactly the items this reporting exists to name.
+        // Only whole parts of the name count. Compared as a whole, every signed mail would be reported as something special;
+        // compared by its first letters alone, IPM.Notification.Meeting and IPM.Noteworthy would pass for mail.
         Assert.Equal(ordinary, MailItemAdmission.IsOrdinaryMailClass(messageClass));
     }
 
-    /// <summary>
-    /// A class that could not be read is NOT ordinary mail: reporting an unidentified item
-    /// as ordinary would be the payload asserting something nobody established. It is still
-    /// admitted (above) - it just gets no claim made about it.
-    /// </summary>
+    /// <summary>Of a class that did not read nothing is said: to call the item ordinary mail would be a guess.</summary>
     [Fact]
     public void AnUnreadableClass_IsNeitherOrdinaryNorDescribed()
     {
@@ -93,8 +75,7 @@ public sealed class ItemClassAdmissionTests
     [Fact]
     public void ComHits_ReportTheirClassOnlyWhenItIsNotOrdinaryMail()
     {
-        // Absent on the overwhelming majority of hits, so the field costs nothing and its
-        // PRESENCE is the signal.
+        // Nearly every hit is ordinary mail, so the field stands only where there is something to say.
         Assert.Null(MailItemAdmission.DescribeComItemClass("IPM.Note"));
         Assert.Null(MailItemAdmission.DescribeComItemClass("IPM.Note.SMIME"));
 
@@ -107,8 +88,7 @@ public sealed class ItemClassAdmissionTests
     [Fact]
     public void IndexHits_ReportAKindRatherThanAClass_BecauseTheIndexNeverOpensTheItem()
     {
-        // The prefix is the honesty: this tier is guessing from System.Kind, and a bare
-        // class name here would claim an authority it does not have.
+        // Taken from System.Kind, which is no message class. The prefix says so.
         Assert.Equal("kind:calendar", MailItemAdmission.DescribeIndexRowClass(new[] { "calendar" }, false));
         Assert.Equal(
             "kind:calendar+document",
@@ -118,21 +98,19 @@ public sealed class ItemClassAdmissionTests
             MailItemAdmission.DescribeIndexRowClass(new[] { "contact" }, false),
             StringComparison.Ordinal);
 
-        // Ordinary mail says nothing, whatever else the row is also tagged as.
+        // Ordinary mail says nothing, whatever kind the row has besides.
         Assert.Null(MailItemAdmission.DescribeIndexRowClass(new[] { "email" }, false));
         Assert.Null(MailItemAdmission.DescribeIndexRowClass(new[] { "EMAIL" }, false));
         Assert.Null(MailItemAdmission.DescribeIndexRowClass(new[] { "document", "email" }, false));
 
-        // An attachment-content row already says what it is via isAttachmentHit, and its
-        // kind describes the ATTACHMENT rather than the mail carrying it.
+        // isAttachmentHit says already what such a row is, and its kind is the attachment's, not the mail's.
         Assert.Null(MailItemAdmission.DescribeIndexRowClass(new[] { "picture" }, true));
     }
 
     [Fact]
     public void AnIndexRowWithNoKind_SaysSo_RatherThanSayingNothing()
     {
-        // These rows used to be DROPPED, so silence about them would be the old filter
-        // surviving as a blank field.
+        // A hit without the field is ordinary mail, so a row whose kind is not known has to say that.
         Assert.Equal(MailItemAdmission.UnknownIndexKind, MailItemAdmission.DescribeIndexRowClass(null, false));
         Assert.Equal(
             MailItemAdmission.UnknownIndexKind,
@@ -142,13 +120,11 @@ public sealed class ItemClassAdmissionTests
             MailItemAdmission.DescribeIndexRowClass(new[] { "  " }, false));
     }
 
-    // ------------------------------------------------ the three tiers, one rule
+    // ------------------------------------------------ the index and the check of recent mail
 
     /// <summary>
-    /// TIER 1 (index). The two shapes a search can ask for both admit a message row whatever
-    /// its kind; the one shape that still tests a kind is store DISCOVERY, which no search
-    /// reaches. Stated as one table so a re-narrowing of any search shape fails here with
-    /// the reason attached.
+    /// Both ways in which a search asks the index keep a message of any kind. Only the look for the stores themselves asks for a
+    /// kind, and no search uses that.
     /// </summary>
     [Fact]
     public void IndexTier_AdmitsMessageRowsOfEveryClass_InEverySearchShape()
@@ -168,11 +144,7 @@ public sealed class ItemClassAdmissionTests
         }
     }
 
-    /// <summary>
-    /// TIER 2 (freshness sweep) is the tier the index was unified UP to: it has never
-    /// filtered by class, so the pin that matters is that the snapshot it produces now
-    /// CARRIES the class, which is what makes a widened result set legible.
-    /// </summary>
+    /// <summary>What the check of recent mail found carries its message class, so that the hit can say what it is.</summary>
     [Fact]
     public void SweepSnapshots_CarryTheMessageClass_SoAWidenedAnswerIsLegible()
     {
@@ -199,11 +171,8 @@ public sealed class ItemClassAdmissionTests
     // ------------------------------------------------ what the answer says about it
 
     /// <summary>
-    /// The widening announces itself in the one place it costs nothing: a sentence emitted
-    /// only when the result set actually holds something that is not mail. An agent
-    /// relaying "you have four mails about the invoice" over a list containing a delivery
-    /// receipt is relaying something false, and until this existed nothing would have told
-    /// it.
+    /// One sentence, only when a hit is no ordinary mail. Without it an AI says "you have four mails about the invoice" of a
+    /// list with a delivery receipt in it.
     /// </summary>
     [Fact]
     public void AnAnswerHoldingNonMail_SaysSo_AndNamesWhat()
@@ -234,8 +203,7 @@ public sealed class ItemClassAdmissionTests
     [Fact]
     public void TheClassListInTheSentence_IsCapped_AndSaysThatItIs()
     {
-        // A cap in prose is still a cap. The per-hit itemClass fields are the complete
-        // answer; this sentence is a heads-up.
+        // Every hit carries its own class; the sentence only points to them.
         List<HitSummary> hits = new List<HitSummary>();
         for (int i = 0; i < MailService.NonMailClassAdviceCap + 3; i++)
         {
@@ -256,8 +224,7 @@ public sealed class ItemClassAdmissionTests
     [Fact]
     public void ExactlyTheCapManyClasses_DoesNotClaimThereAreMore()
     {
-        // A "..." derived from "the list is full" would fire on exactly the cap, which is a
-        // has-more flag that lies - the shape this payload discipline exists to prevent.
+        // Exactly as many as are named: "..." would say that there are more.
         List<HitSummary> hits = new List<HitSummary>();
         for (int i = 0; i < MailService.NonMailClassAdviceCap; i++)
         {

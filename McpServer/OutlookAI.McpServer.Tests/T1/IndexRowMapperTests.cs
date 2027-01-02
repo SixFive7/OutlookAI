@@ -7,9 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 row-mapper tests with synthetic provider rows (S6): the mapper must tolerate
-/// DBNull/missing columns, provider array shapes, and derive EntryID/attachment mapping
-/// from the item URL.
+/// How a row of the index becomes a hit: missing columns and DBNull, the forms in which lists come, and the EntryID and the
+/// attachment that are read from the item's address. The rows are made up.
 /// </summary>
 public sealed class IndexRowMapperTests
 {
@@ -86,7 +85,7 @@ public sealed class IndexRowMapperTests
         Assert.Equal("invoice.pdf", hit.AttachmentFileName);
         Assert.Equal(parentUrl, hit.ParentItemUrl);
         Assert.Equal(new[] { "document" }, hit.Kinds);
-        // Attachment hits resolve to the PARENT message EntryID.
+        // An attachment's hit has the EntryID of its mail.
         Assert.Equal(EntryIdCodecTests.SyntheticEntryIdHex, hit.EntryIdHex);
     }
 

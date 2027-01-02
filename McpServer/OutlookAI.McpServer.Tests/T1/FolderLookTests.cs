@@ -10,14 +10,17 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// When a search looks at a folder mail by mail (question 260): at a small one at once, and at a large one beside the search,
-/// which refuses until that is done. Driven through the service over a <see cref="SearchWorld"/>; the work beside a search runs
-/// when the test says so.
+/// When a search looks at a folder mail by mail: at a small one at once, and at a large one beside the search, which refuses
+/// until that is done. Driven through the service over a <see cref="SearchWorld"/>; the work beside a search runs when the
+/// test says so.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class FolderLookTests
 {
-    /// <summary>A server that takes <paramref name="most"/> mails for the most to look at in a search; its work beside the searches waits in <paramref name="beside"/>.</summary>
+    /// <summary>
+    /// A server that looks at no more than <paramref name="most"/> mails within a search; its work beside the searches waits in
+    /// <paramref name="beside"/>.
+    /// </summary>
     private static MailService Server(SearchWorld world, out Queue<Action> beside, long most)
     {
         MailService service = world.Service();
@@ -28,8 +31,8 @@ public sealed class FolderLookTests
     }
 
     /// <summary>
-    /// What a look found missing Windows Search reads again, and that is refused for without another look; after it a large folder is
-    /// looked at once more.
+    /// Windows Search reads the mails a look found missing once more, and the search is refused for that time without another
+    /// look. After it a large folder is looked at once more.
     /// </summary>
     private static void ReadAgainInVain(SearchWorld world, MailService service, Queue<Action> beside)
     {
@@ -57,7 +60,7 @@ public sealed class FolderLookTests
         world.Windows = working ? Working() : Idle();
         using MailService service = Server(world, out Queue<Action> beside, most: 6);
 
-        // A mail that was deleted just now leaves the index in seconds, which is sooner than a look at all of them.
+        // A mail that was deleted just now leaves the index within seconds, sooner than a look at all of them would end.
         SearchRefusedException young = Refused(service);
         Assert.Equal(("behind", "a change", 0), (young.Refusal.Reason, WaitsFor(young.Refusal), beside.Count));
         Assert.Equal((6L, 7L), (young.Refusal.InOutlook, young.Refusal.InIndex));
@@ -74,7 +77,7 @@ public sealed class FolderLookTests
         Assert.Null(refusal.LeaveOut);
         Assert.Contains("comparing 'Inbox' of 'alice@example.com' with the index mail by mail now", refused.Message, StringComparison.Ordinal);
 
-        // Asked for once more it is still the same look.
+        // Asked for once more, it is still the same look.
         Assert.Equal("beingLookedAt", Refused(service).Refusal.Reason);
         Assert.Equal((1, 0), (beside.Count, world.Times("mails")));
 
@@ -96,7 +99,7 @@ public sealed class FolderLookTests
         ReadAgainInVain(world, service, beside);
         Assert.Equal("Damaged offer", Assert.Single(Refused(service).Refusal.Mails!).Subject);
 
-        // Mail comes in and is indexed: other numbers, and the same mail is what they lack.
+        // Mail comes in and is indexed: the numbers differ, and the same mail is still what the index lacks.
         world.PutIndexed(inbox, "a mail like any other", Noon.AddDays(-8));
         world.PutIndexed(inbox, "and another", Noon.AddDays(-8));
         Refused(service);
@@ -105,14 +108,14 @@ public sealed class FolderLookTests
         Assert.Equal(("unreadableMails", 8L, 7L), (refusal.Reason, refusal.InOutlook, refusal.InIndex));
         Assert.Equal("Damaged offer", Assert.Single(refusal.Mails!).Subject);
 
-        // It is named by a look from before, so the folder is looked at anew, beside the refusal - once in so many seconds, however
-        // often a chat asks.
+        // The mail is named by an earlier look, so the folder is looked at anew beside the refusal, once in so many seconds,
+        // however often a chat asks.
         Assert.Equal((1, 4), (beside.Count, world.Times("mails")));
         beside.Dequeue()();
         Refused(service);
         Assert.Empty(beside);
 
-        // A second mail it cannot read is one the look did not see.
+        // A second mail Windows Search cannot read is one the look did not see.
         world.Put(inbox, "Damaged invoice", Noon.AddDays(-7));
         Refused(service);
         world.Now += DifferenceWatch.AnnouncementTime;
@@ -124,8 +127,8 @@ public sealed class FolderLookTests
     }
 
     /// <summary>
-    /// The index follows a move in 8 to 17 seconds, and until then a large folder with entries that are known to be left over is one mail
-    /// short. Its list took a minute to read (2026-12-28), so no search asks for that while somebody waits.
+    /// The index follows a move in 8 to 17 seconds. Until then a large folder with entries that are known to be left over is one
+    /// mail short. Reading its list can take a minute, so no search does that while somebody waits.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -224,7 +227,7 @@ public sealed class FolderLookTests
         Assert.Equal(("behind", "Projects"), (refusal.Reason, refusal.Folder));
         Assert.Equal((1, 0), (world.Times("mails"), beside.Count));
 
-        // The Inbox is known by now, so the next search has time for the other.
+        // The Inbox is known by now, so this search has time for the other folder.
         Assert.Empty(service.Search(Request()).Hits);
         Assert.Equal(2, world.Times("mails"));
     }
@@ -240,7 +243,7 @@ public sealed class FolderLookTests
         world.Now += DifferenceWatch.AnnouncementTime;
         world.Before = (step, nth) =>
         {
-            // The mailbox is counted, and then the folder by itself: between the two another mail was deleted.
+            // The mailbox is counted, and then the folder by itself: between the two another mail is deleted.
             if (step == "folders" && nth == counted + 2)
             {
                 inbox.InOutlook.RemoveAt(0);
@@ -266,7 +269,7 @@ public sealed class FolderLookTests
         inbox.InIndex.Remove(gone);
         service.Search(Request());
 
-        // An hour later another mail is deleted: as many too many, and just as young.
+        // An hour later another mail is deleted: again one too many, and again a new difference.
         world.Now += TimeSpan.FromHours(1);
         world.Leftover(inbox, "another that is gone");
         Assert.Equal(("behind", "a change", 0), (Refused(service).Refusal.Reason, WaitsFor(Refused(service).Refusal), beside.Count));
@@ -292,7 +295,7 @@ public sealed class FolderLookTests
         };
         beside.Dequeue()();
 
-        // Taken for an entry of a mail that is gone, it would be subtracted, and the folder would never come out.
+        // Taken for an entry of a mail that is gone, it would be subtracted, and the search would leave it out without a word.
         Assert.Equal(new[] { "invoice that came in meanwhile" }, Subjects(service.Search(Request())));
         Assert.Empty(beside);
     }
@@ -321,8 +324,8 @@ public sealed class FolderLookTests
     // ================================================================ a look from before
 
     /// <summary>
-    /// The numbers are what they were, and the mail is another: it came in just now, so Windows Search may still take it, and
-    /// nothing is said to be unreadable or offered to be moved before it had the time.
+    /// The numbers are what they were, but the mail is another one that came in just now. Windows Search may still take it, so
+    /// nothing is called unreadable or offered to be moved before it had the time.
     /// </summary>
     [Theory]
     [InlineData(100)]
@@ -350,7 +353,7 @@ public sealed class FolderLookTests
         world.Put(inbox, "Damaged invoice", Noon.AddDays(-7));
         if (most == 5)
         {
-            // The refusal starts the look that finds it out, and the one after it is right.
+            // The refusal starts the look that finds it out, and the next refusal is right.
             Assert.Equal("Damaged offer", Assert.Single(Refused(service).Refusal.Mails!).Subject);
             beside.Dequeue()();
         }
@@ -361,7 +364,7 @@ public sealed class FolderLookTests
         ReadAgainInVain(world, service, beside);
         Assert.Equal("Damaged invoice", Assert.Single(Refused(service).Refusal.Mails!).Subject);
 
-        // A repair goes by nothing from before, however large the folder is.
+        // A repair uses nothing from an earlier look, however large the folder is.
         inbox.InOutlook.RemoveAt(inbox.InOutlook.Count - 1);
         world.Put(inbox, "Damaged report", Noon.AddDays(-6));
         SearchVerdict Whole() => service.LookAt(new SearchCheckScope { StoreEntryId = inbox.Mailbox.StoreEntryId, Looks = MailByMail.Whole }).Mailboxes[0].Verdict;
@@ -381,7 +384,7 @@ public sealed class FolderLookTests
         world.StaysOut(service);
         Assert.Equal("unreadableMails", Refused(service).Refusal.Reason);
 
-        // Windows Search took it after all, an hour went by, and another mail has just come: six and five, as before.
+        // Windows Search took it after all, an hour went by, and another mail has just come: six and five again.
         world.Index(inbox, first);
         world.Now += TimeSpan.FromHours(1);
         Mail second = world.Put(inbox, "invoice of today", Noon.AddDays(-7));
@@ -391,7 +394,7 @@ public sealed class FolderLookTests
         Assert.Equal(new[] { "invoice of today" }, Subjects(service.Search(Request())));
     }
 
-    /// <summary>The user answers when he is back, and the mails are the ones that were missing all along.</summary>
+    /// <summary>The user answers an hour later, and the same mails are still missing.</summary>
     [Fact]
     public void MailsThatAreStillMissingAnHourLater_AreUnreadableAtOnce()
     {
@@ -402,14 +405,16 @@ public sealed class FolderLookTests
         world.Now += TimeSpan.FromHours(1);
         Assert.Equal("Damaged offer", Assert.Single(Refused(service).Refusal.Mails!).Subject);
 
-        // An indexer that was started anew is told again what the one before had been told.
+        // An indexer that was started anew has not been told of the mails, so it is told again.
         world.Windows = new WindowsSearchReading { Status = 0, ItemsInIndex = 100, ProcessId = 4711 };
         Assert.Equal("behind", Refused(service).Refusal.Reason);
         world.StaysOut(service);
         Assert.Equal(("unreadableMails", 2), (Refused(service).Refusal.Reason, world.ReadAgain.Count));
     }
 
-    /// <summary>One mail was deleted, an hour went by, and another one was: nobody saw that it is another.</summary>
+    /// <summary>
+    /// One mail was deleted, and an hour later another one: nobody saw that it is another, so the difference counts as new.
+    /// </summary>
     [Fact]
     public void ALargeFolderNobodyAskedForForAnHour_IsNotReadForADifferenceThatIsNew()
     {
@@ -424,7 +429,7 @@ public sealed class FolderLookTests
         Assert.Equal(("behind", "a change", 0), (refusal.Reason, WaitsFor(refusal), beside.Count));
     }
 
-    /// <summary>What a look found while a mail came or went is about numbers that are past, and settles nothing for the next search.</summary>
+    /// <summary>What a look found while a mail came or went is about past numbers, and settles nothing for the next search.</summary>
     [Fact]
     public void ALookDuringWhichAMailWent_IsNotTheLastWordOnTheNumbersBeforeIt()
     {
@@ -442,7 +447,7 @@ public sealed class FolderLookTests
         };
         Assert.Empty(service.Search(Request()).Hits);
 
-        // Six and five once more, for a mail that is there.
+        // Six and five once more, this time for a mail that is there.
         world.Put(inbox, "Damaged offer", Noon.AddDays(-9));
         Assert.Equal("behind", Refused(service).Refusal.Reason);
         world.StaysOut(service);
@@ -469,7 +474,7 @@ public sealed class FolderLookTests
             world.Now += DifferenceWatch.AnnouncementTime - TimeSpan.FromSeconds(1);
         }
 
-        // Once for these numbers, and the search answers meanwhile.
+        // The look is taken once for these numbers, and the search answers meanwhile.
         for (int search = 0; search < 3; search++)
         {
             Assert.Equal("Archive", Assert.Single(service.Search(Request()).NotSearched!).Store);
@@ -497,7 +502,7 @@ public sealed class FolderLookTests
         world.Leftover(inbox, "a mail that is gone");
         using MailService service = Server(world, out Queue<Action> beside, most: 5);
 
-        // Six mails and six entries: nothing tells that one of them is another, and the README says so.
+        // Six mails and six entries: nothing shows that one of them is another. McpServer/README.md says so.
         Assert.Empty(service.Search(Request()).Hits);
         Assert.Equal((0, 0), (beside.Count, world.Times("mails")));
     }
@@ -560,7 +565,7 @@ public sealed class FolderLookTests
         Assert.Equal(new[] { "first step", "second step" }, done);
     }
 
-    /// <summary>A search that waits for a look does not count as one that waits for its answer, and does again when it goes on.</summary>
+    /// <summary>A search that waits for a look does not count as one that waits for its answer. It counts again when it goes on.</summary>
     [Fact]
     public void ASearchThatWaits_LetsTheLookGoOn_AndIsWokenByItsEnd()
     {
@@ -591,7 +596,7 @@ public sealed class FolderLookTests
         Assert.True(over.Wait(TimeSpan.FromSeconds(30)));
     }
 
-    /// <summary>One that ended between the search's own look and its waiting is not waited for.</summary>
+    /// <summary>The look ended between the search's own look and its waiting.</summary>
     [Fact]
     public void ALookThatHasEndedByThen_IsNotWaitedFor()
     {

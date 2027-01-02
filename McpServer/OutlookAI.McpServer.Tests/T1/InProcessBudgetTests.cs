@@ -11,30 +11,17 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The in-process gateway's budget is real.
-/// <para>
-/// THE DEFECT THIS PINS. <c>ComGateway.Run(operation, budgetMilliseconds, allowConnectFloor)</c>
-/// was <c>{ return Run(operation); }</c> - it accepted a budget and discarded it. That is
-/// defensible inside the COM host child, where the parent's watchdog is the real bound. It
-/// was not defensible for <c>MailService.CreateDefault()</c>, which uses the same gateway,
-/// and on which EVERY live (T2) fixture is built: the whole live tier therefore ran with no
-/// budget, no aggregate, no breaker and no hang detector, so everything sized against those
-/// budgets was unverified there by construction and a hung live run had nothing to stop it.
-/// </para>
-/// <para>
-/// What the in-process side can enforce is the AGGREGATE, not the single call: a blocked
-/// outbound COM call is not cancellable and the caller cannot kill itself. So the proxy
-/// refuses to START a call once the budget is spent, which is exactly the half that bounds
-/// a multi-call service operation.
-/// </para>
+/// The time budget of a session in this process (<see cref="BudgetedSessionProxy"/>), which is what the live tests have.
+/// Without it a live run that hangs has nothing to stop it. A COM call that blocks cannot be ended from here, so what the
+/// budget does is start no further call once it is spent.
 /// </summary>
 public sealed class InProcessBudgetTests
 {
     [Theory]
-    // Untouched budget, and the ordinary shrinking case.
+    // Nothing spent, and the ordinary case.
     [InlineData(180_000L, 0L, 180_000L)]
     [InlineData(180_000L, 20_000L, 160_000L)]
-    // Spent exactly, and past spent: clamped at zero rather than going negative.
+    // Spent to the last millisecond and past it: never below zero.
     [InlineData(180_000L, 180_000L, 0L)]
     [InlineData(180_000L, 200_000L, 0L)]
     public void RemainingBudget_ShrinksWithElapsedAndNeverGoesNegative(long budget, long elapsed, long expected)
@@ -45,10 +32,9 @@ public sealed class InProcessBudgetTests
     [Theory]
     // Comfortably inside.
     [InlineData(180_000L, 0L, true)]
-    // Exactly at the dispatch floor: still dispatched, so the boundary is inclusive.
+    // Exactly the least that has to be left: still started.
     [InlineData(180_000L, 180_000L - BudgetedSessionProxy.MinimumRemainingMilliseconds, true)]
-    // One millisecond below it: reported as spent instead of dispatched, because a
-    // sub-second remainder cannot finish anything and a bare timeout is a worse answer.
+    // One millisecond less: refused, because nothing finishes in that time and the refusal says more than a timeout.
     [InlineData(180_000L, 180_000L - BudgetedSessionProxy.MinimumRemainingMilliseconds + 1, false)]
     [InlineData(180_000L, 180_000L, false)]
     public void DispatchFloor_RefusesARemainderTooSmallToFinishAnything(long budget, long elapsed, bool expected)
@@ -67,11 +53,9 @@ public sealed class InProcessBudgetTests
     [Fact]
     public void AnUnspentBudget_LetsTheCallThrough_AndKeepsTheFailuresTypeAndMessage()
     {
-        // The reflective hop is the hazard: this repository has already had a reflective
-        // layer flatten every deliberate error into "Exception has been thrown by the target
-        // of an invocation", which broke both the tool layer's advice (it branches on
-        // exception TYPE) and ComGateway's disconnect rebuild (it branches on COMException
-        // HRESULTs). Adding another proxy must not reintroduce that.
+        // The call goes through reflection, which would wrap a failure in "Exception has been thrown by the target of an
+        // invocation". The tools' advice goes by the type of the exception, and ComGateway's new connection by the number of a
+        // COMException, so both have to come through.
         IOutlookSession budgeted = BudgetedSessionProxy.Wrap(
             ComHostFaultInjection.FaultingSession.Create("com"), 180_000);
 
@@ -84,17 +68,14 @@ public sealed class InProcessBudgetTests
     [Fact]
     public void ASpentBudget_RefusesTheCallInsteadOfStartingIt()
     {
-        // A budget below the dispatch floor is spent the moment it is created, which makes
-        // this deterministic rather than a race against a stopwatch. The inner session
-        // throws on every call, so reaching it at all would surface as a COMException -
-        // getting a TimeoutException instead proves the call was never started.
+        // A budget below the least is spent from the start, so no clock decides this. The session behind it throws on every call:
+        // a TimeoutException proves that the call was not started.
         IOutlookSession budgeted = BudgetedSessionProxy.Wrap(
             ComHostFaultInjection.FaultingSession.Create("com"), 1);
 
         TimeoutException expired = Assert.Throws<TimeoutException>(() => budgeted.GetProfileName());
 
-        // The message names the operation and the budget, because the caller's remedy is to
-        // narrow the request rather than to retry it unchanged.
+        // The message names the operation and the budget, because the way out is to ask for less, not to try again.
         Assert.Contains(nameof(IOutlookSession.GetProfileName), expired.Message, StringComparison.Ordinal);
         Assert.Contains("1 ms", expired.Message, StringComparison.Ordinal);
     }

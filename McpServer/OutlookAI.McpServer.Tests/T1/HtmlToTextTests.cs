@@ -7,7 +7,7 @@ using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
-/// <summary>T1: HTML-to-text fallback used by the read tool when Outlook has no plain-text rendering.</summary>
+/// <summary>The text of an HTML mail, for <c>read</c> where Outlook gives no plain text.</summary>
 public sealed class HtmlToTextTests
 {
     [Fact]
@@ -63,9 +63,9 @@ public sealed class HtmlToTextTests
     }
 
     /// <summary>
-    /// Until 2026-12-29 this reader knew eleven names, so <c>caf&amp;eacute;</c> stayed code in what <c>read</c> gave of an
-    /// HTML mail, in the first lines of a signature and in tables (Q154). It gives the letters that the comparison of a
-    /// saved draft reads (<see cref="DraftCharacters"/>).
+    /// Without these names <c>caf&amp;eacute;</c> would stay code in what <c>read</c> gives of an HTML mail, in the first lines
+    /// of a signature and in tables. They are the letters that the comparison of a saved draft reads
+    /// (<see cref="DraftCharacters"/>).
     /// </summary>
     [Theory]
     [InlineData("caf&eacute;", "caf\u00E9")]
@@ -177,9 +177,8 @@ public sealed class HtmlToTextTests
     [InlineData("&#x-41;")]
     public void ANumericEntity_WithASpaceOrASign_StaysText(string entity)
     {
-        // Digits and nothing else: decimal after &#, hexadecimal after &#x. .NET's number parsing, which read
-        // them until the code-sharing refactor's S5a, let a space through either side of the digits and a sign
-        // before decimal ones, so "&# 65;", "&#65 ;", "&#+65;", "&#x 41;" and "&#x41 ;" each read as "A".
+        // Digits and nothing else: decimal after &#, hexadecimal after &#x. .NET's own number parsing lets spaces and signs
+        // through, and "&# 65;" would read as "A".
         Assert.Contains(entity, HtmlToText.Convert("x" + entity + "y"), StringComparison.Ordinal);
     }
 

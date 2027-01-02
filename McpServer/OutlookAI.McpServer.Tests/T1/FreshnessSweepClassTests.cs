@@ -14,43 +14,21 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The freshness sweep may take ten minutes. Every other tool may not.
+/// The check of recent mail may take ten minutes, and no other tool may.
 /// <para>
-/// THE CHANGE THIS GUARDS (2026-08-24). The maintainer set the sweep budget to 600 s on the
-/// standing rule that completeness outranks performance. That number does not fit under the
-/// ordinary hang detector: <c>ComHostPolicy.TimeoutIndicatesUnresponsiveness</c> reads a
-/// caller budget at or above its class deadline as evidence that OUTLOOK is deaf rather than
-/// that the work was big, so a 600 s sweep judged against the 300 s ordinary deadline turns
-/// every slow search on a large mailbox into a strike against the circuit breaker - two of
-/// them and every COM request fails fast for the cooldown. The alternative on the table was
-/// to raise the ordinary deadline instead, which buys the sweep its time by making
-/// <c>read</c>, <c>move_mail</c>, <c>new_draft</c> and <c>list_folders</c> each wait eleven
-/// minutes to discover a wedged Outlook, and twice that before failing fast.
+/// A budget at or above the deadline of its class counts as an Outlook that hangs
+/// (<c>ComHostPolicy.TimeoutIndicatesUnresponsiveness</c>), and two in a row make every call fail at once for a while. So
+/// the check has a class of its own. In the ordinary class every slow search of a large mailbox would count as a hang; with
+/// a longer ordinary deadline <c>read</c>, <c>move_mail</c> and <c>list_folders</c> would need eleven minutes to find one.
 /// </para>
 /// <para>
-/// So the sweep got a class of its own. THE
-/// WHOLE VALUE OF THAT IS THE PART THAT DID NOT MOVE, and "did not move" is the hardest kind
-/// of behaviour to notice losing: stretching a quick tool's detector changes nothing any
-/// other test observes, produces no error, and is only visible on a machine whose Outlook
-/// has actually wedged. That is what this file is for. It walks the WHOLE contract and
-/// asserts the effective hang detector of every method on it, so a tool acquiring the long
-/// one - by being added to the freshness set, by the sweep set swallowing the fallback, or
-/// by the two class deadlines being collapsed into one number - fails here and names itself.
-/// </para>
-/// <para>
-/// It is also why the classification lives in <see cref="ComOperationClasses"/> in Core
-/// rather than in the private <c>ClassifyOperation</c> it replaced. That method sat on a
-/// <c>DispatchProxy</c> which cannot be built without a supervisor and a child process, so
-/// the single most load-bearing decision in the budget ladder was on a line no test in CI
-/// could execute.
+/// A quick tool that gets the long deadline gives no error and shows only on a PC whose Outlook hangs. So these tests go
+/// over every method of the contract and name the one that has it.
 /// </para>
 /// </summary>
 public sealed class FreshnessSweepClassTests
 {
-    /// <summary>
-    /// The effective hang detector for one contract call with no per-call override - i.e.
-    /// exactly what <c>RemoteSessionProxy.Invoke</c> computes before it dispatches.
-    /// </summary>
+    /// <summary>The deadline of a call that brings no budget of its own, as <c>RemoteSessionProxy.Invoke</c> works it out.</summary>
     private static long DetectorFor(string operation)
     {
         return ComHostPolicy.DeadlineFor(ComOperationClasses.ClassOf(operation), null);
@@ -65,15 +43,9 @@ public sealed class FreshnessSweepClassTests
     }
 
     /// <summary>
-    /// THE DELIVERABLE. Every method on the contract, with the detector it actually gets -
-    /// and the assertion that everything outside the three named long classes gets the
-    /// ordinary one.
-    /// <para>
-    /// Read from the interface rather than from a list, so a contract method added later is
-    /// covered the day it appears; and asserted by VALUE rather than by class name, because
-    /// "still classified Operation" would stay green if the ordinary deadline itself were
-    /// dragged up to hold the sweep - which is the change this whole design exists to avoid.
-    /// </para>
+    /// Every method of the contract outside the two sets has the ordinary deadline. Read from the interface, so a method that
+    /// is added later is covered; and compared by value, because the class alone would still be right if the ordinary deadline
+    /// itself were raised.
     /// </summary>
     [Fact]
     public void EveryToolOtherThanTheLongOnes_KeepsTheOrdinaryHangDetector()
@@ -107,20 +79,14 @@ public sealed class FreshnessSweepClassTests
             + ". Every tool a user waits on keeps the ordinary hang detector - that is the entire reason the sweep "
             + "has a class of its own instead of a bigger shared number.");
 
-        // The loop really ran over the contract. A classification that swallowed everything
-        // into the long sets would otherwise satisfy the assertion above by iterating zero
-        // times, which is the way a complete check quietly stops being one.
+        // The loop really went over the contract: sets that took in every method would leave nothing to check.
         Assert.True(
             ordinary >= ContractOperations().Count - longClasses.Count,
             "the ordinary-class count must account for every contract method outside the long classes");
         Assert.True(ordinary > 15, $"only {ordinary} contract operations were checked, which cannot be the whole contract");
     }
 
-    /// <summary>
-    /// The tools named in the argument for keeping the ordinary detector, pinned by name so
-    /// the intent survives any future reshuffling of the sets. These are what a user is
-    /// sitting in front of when Outlook wedges.
-    /// </summary>
+    /// <summary>The tools somebody waits for when Outlook hangs, by name, so that a change of the sets cannot take one along.</summary>
     [Theory]
     [InlineData(nameof(IOutlookSession.TryReadItem))]
     [InlineData(nameof(IOutlookSession.TryMoveItemToFolder))]
@@ -138,22 +104,19 @@ public sealed class FreshnessSweepClassTests
         Assert.Equal(ComHostOperationClass.Operation, ComOperationClasses.ClassOf(operation));
         Assert.Equal(ComOperationBudgets.OperationDeadlineMs, (int)DetectorFor(operation));
 
-        // Stated as the inequality rather than only as the value, so the failure message
-        // says what was lost: this tool would wait the sweep's detector for a wedge.
+        // As an inequality too, so that the message says what was lost.
         Assert.True(
             DetectorFor(operation) < ComOperationBudgets.FreshnessSweepDeadlineMs,
             $"{operation} must not wait the freshness class's {ComOperationBudgets.FreshnessSweepDeadlineMs} ms before a "
             + "wedged Outlook is reclaimed");
 
-        // And its own budget-free expiry still counts as a hang, which is what the short
-        // detector is FOR. A tool that stopped counting would fail fast never.
+        // Running out of it counts as a hang. Otherwise the tool would never fail fast.
         Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(ComOperationClasses.ClassOf(operation), null));
     }
 
     /// <summary>
-    /// The two operations in the freshness class, and why there are two: the sweep and
-    /// <c>thread</c>'s conversation walk share <c>MailService.SweepBudgetMs</c>, so they have
-    /// to share the threshold that budget is judged against.
+    /// The check of recent mail and <c>thread</c>'s walk share one budget (<c>MailService.SweepBudgetMs</c>), so they share the
+    /// deadline it is judged by.
     /// </summary>
     [Fact]
     public void TheSweepAndTheThreadWalk_AreTheFreshnessClass()
@@ -165,28 +128,21 @@ public sealed class FreshnessSweepClassTests
             ComHostOperationClass.FreshnessSweep,
             ComOperationClasses.ClassOf(nameof(IOutlookSession.TryGetConversationItems)));
 
-        // They share the budget, which is why they must share the class.
         Assert.Equal(MailService.SweepBudgetMs, MailService.ThreadWalkBudgetMs);
 
-        // Neither of their ordinary expiries is evidence of a wedge...
+        // When either runs out of its own budget, Outlook does not count as hanging.
         Assert.False(ComHostPolicy.TimeoutIndicatesUnresponsiveness(
             ComOperationClasses.ClassOf(nameof(IOutlookSession.SweepFoldersNewerThan)), MailService.SweepBudgetMs));
         Assert.False(ComHostPolicy.TimeoutIndicatesUnresponsiveness(
             ComOperationClasses.ClassOf(nameof(IOutlookSession.TryGetConversationItems)), MailService.ThreadWalkBudgetMs));
 
-        // ...while a freshness call that declares NO budget still trips the detector, so the
-        // class buys the sweep room without disarming the class.
+        // Without a budget of its own such a call still finds a hang.
         Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(ComHostOperationClass.FreshnessSweep, null));
         Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(
             ComHostOperationClass.FreshnessSweep, ComOperationBudgets.FreshnessSweepDeadlineMs));
     }
 
-    /// <summary>
-    /// The rule is applied PER CLASS, and the same budget gets opposite answers under the
-    /// two classes. This is the assertion that fails if the classes stop being distinguished
-    /// - whether by collapsing the switch, by giving the freshness class the ordinary
-    /// deadline, or by comparing every class against one number.
-    /// </summary>
+    /// <summary>The same budget gets opposite answers in the two classes. This fails when the classes are judged by one number.</summary>
     [Fact]
     public void TheUnresponsivenessThreshold_DistinguishesTheClasses()
     {
@@ -195,14 +151,12 @@ public sealed class FreshnessSweepClassTests
         Assert.False(ComHostPolicy.TimeoutIndicatesUnresponsiveness(ComHostOperationClass.FreshnessSweep, budget));
         Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(ComHostOperationClass.Operation, budget));
 
-        // The classes resolve to genuinely different deadlines. Equal deadlines make the
-        // classification decorative: every assertion about "which class" would still pass
-        // while the behaviour it stands for had gone.
+        // With equal deadlines the classes would mean nothing, and the tests about which class a call has would still pass.
         Assert.NotEqual(
             ComHostPolicy.DeadlineFor(ComHostOperationClass.Operation, null),
             ComHostPolicy.DeadlineFor(ComHostOperationClass.FreshnessSweep, null));
 
-        // Four classes, four distinct deadlines - the mechanism is a table, not a synonym.
+        // Every class has a deadline of its own.
         long[] deadlines = Enum.GetValues<ComHostOperationClass>()
             .Select(c => ComHostPolicy.DeadlineFor(c, null))
             .ToArray();
@@ -210,16 +164,9 @@ public sealed class FreshnessSweepClassTests
     }
 
     /// <summary>
-    /// The freshness ladder, every rung, as inequalities rather than as five numbers that
-    /// happen to agree today.
-    /// <para>
-    /// The equality cases are the defects, not the edges. An inner budget EQUAL to its outer
-    /// one can never degrade gracefully - the walk stops only once elapsed has passed it and
-    /// then still has to serialize its answer, while the watchdog fires at <c>&gt;=</c> -
-    /// and a caller budget EQUAL to its class deadline is read as a hang detector, which is
-    /// the breaker outage. Both were real: the first once cost a long scan its documented
-    /// partial-results answer, the second is what blocked this change for a day.
-    /// </para>
+    /// The budgets of the check, from the inside out, as inequalities. An inner budget equal to the outer one never gives a
+    /// partial answer: the walk stops only when its time is over and then still has to hand over its answer, while the watchdog
+    /// ends it at that same moment. A budget equal to the deadline of its class counts as a hang.
     /// </summary>
     [Fact]
     public void TheFreshnessLadder_IsOrderedAndDerived()
@@ -240,8 +187,7 @@ public sealed class FreshnessSweepClassTests
             + $"longer than the ordinary operation deadline ({ComOperationBudgets.OperationDeadlineMs} ms); equal or "
             + "shorter means the class buys nothing and should not exist");
 
-        // Derived, not written twice. The return trip is reserved out of the outer budget,
-        // and it has to be there at all.
+        // Worked out from each other, not written twice: the way back is kept out of the outer budget.
         Assert.True(ComOperationBudgets.ResultReturnHeadroomMs > 0);
         Assert.Equal(
             MailService.SweepBudgetMs - ComOperationBudgets.ResultReturnHeadroomMs,
@@ -250,21 +196,14 @@ public sealed class FreshnessSweepClassTests
         Assert.Equal(ComOperationBudgets.FreshnessSweepWorkBudgetMs, MailService.SweepWorkBudgetMs);
         Assert.True(ComOperationBudgets.ResultReturnHeadroomMs > 0, "the return-trip headroom is the whole mechanism");
 
-        // THE DERIVATION OF THE CLASS DEADLINE, pinned from outside because it cannot be
-        // written as a const: ComOperationBudgets lives in Core/Com and may not reference the
-        // service layer, so the sum of "one whole composed search plus the return trip" has
-        // no compilation that can state it. Same idiom as SweepBodyCapTests. Without this the
-        // 675 000 is a literal nobody can check, and narrowing the sweep budget later would
-        // silently leave the class deadline oversized.
+        // ComOperationBudgets does not refer to MailService, so it has this deadline as a plain number. Here it is held to what it
+        // is made of: one whole search and the way back.
         Assert.Equal(
             MailService.SearchBudgetMs + ComOperationBudgets.ResultReturnHeadroomMs,
             ComOperationBudgets.FreshnessSweepDeadlineMs);
     }
 
-    /// <summary>
-    /// The health probe keeps the shortest detector of all, which is the one place a budget
-    /// expiring IS the answer.
-    /// </summary>
+    /// <summary>The health probe has the shortest deadline of all: there, running out of it is the answer.</summary>
     [Fact]
     public void TheHealthProbe_KeepsTheShortestDetector()
     {
@@ -277,11 +216,7 @@ public sealed class FreshnessSweepClassTests
         Assert.True(ComOperationBudgets.HealthProbeDeadlineMs < ComOperationBudgets.OperationDeadlineMs);
     }
 
-    /// <summary>
-    /// Fail-closed, in the direction that costs a budget rather than a hang detector: an
-    /// unclassified name gets the SHORT deadline. The opposite default would mean a contract
-    /// method added without a decision silently inherits ten minutes.
-    /// </summary>
+    /// <summary>A name that stands in no class gets the ordinary deadline, so that a new method cannot take ten minutes unseen.</summary>
     [Theory]
     [InlineData("SomeMethodAddedLater")]
     [InlineData("")]
@@ -294,12 +229,7 @@ public sealed class FreshnessSweepClassTests
             (int)ComHostPolicy.DeadlineFor(ComOperationClasses.ClassOf(operation), null));
     }
 
-    /// <summary>
-    /// The two sets are disjoint and every name in them is really on the
-    /// contract. Written with <c>nameof</c>, so a rename breaks the build there - but a
-    /// DELETION would leave a set naming a method that no longer exists, and the fallback is
-    /// silent, so the operation would quietly change class.
-    /// </summary>
+    /// <summary>The two sets share no name, are not empty, and every name in them is a method of the contract.</summary>
     [Fact]
     public void TheClassTable_NamesOnlyRealContractOperations_AndNeverTwice()
     {

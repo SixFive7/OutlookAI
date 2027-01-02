@@ -7,9 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The list of mailboxes left out of searches (question 270), which every mail server and OutlookAI Settings read and write:
-/// what is kept of one, that of several who take one back at the same moment one hears that it did, and that nothing that
-/// stands there can stop a search. Over values in memory; that Windows itself deletes a value once is not shown here.
+/// The list of mailboxes left out of searches, which every mail server and OutlookAI Settings read and write: what is kept of
+/// a mailbox, that only one hears that it took it back when several do so at the same moment, and that nothing that stands
+/// there can stop a search. Over values in memory; that Windows itself deletes a value once is not shown here.
 /// </summary>
 public sealed class LeftOutMailboxesTests
 {

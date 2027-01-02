@@ -7,8 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The live tests' check for a custom form in a mail (<see cref="FormProperties"/>). It said "absent" for a property it could
-/// not read until 2026-12-28, and so no measurement noticed the form that Outlook's "Message" page left in every draft.
+/// The live tests' check for a custom form in a mail (<see cref="FormProperties"/>). Outlook's "Message" page leaves such a form
+/// in a draft. If the check called a property it could not read absent, no test would notice that form.
 /// </summary>
 public sealed class FormPropertiesTests
 {
@@ -54,7 +54,7 @@ public sealed class FormPropertiesTests
         Assert.Equal("it has PidLidCustomFlag", reading.ToString());
     }
 
-    /// <summary>What Outlook answers of a draft without a form: the flag, and "not supported" for the streams.</summary>
+    /// <summary>What Outlook answers for a draft without a form: the flag, and "not supported" for the streams.</summary>
     [Theory]
     [InlineData(0, true)]
     [InlineData(null, true)]

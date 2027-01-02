@@ -13,8 +13,8 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The repair <c>leave_mailbox_out</c> (question 270): it looks at the mailbox itself, at that moment, leaves out only one that
-/// neither time nor a repair helps, and takes it back. Every row of what can be wrong, over a
+/// The repair <c>leave_mailbox_out</c>: it looks at the mailbox itself, at that moment, leaves out only one that neither time
+/// nor another repair helps, and takes it back. Everything that can be wrong with a mailbox, over a
 /// <see cref="SearchWorld"/>; and what list_accounts and outlook_health say of a mailbox that is left out.
 /// </summary>
 [Trait("TimeZone", "Machine")]
@@ -329,7 +329,7 @@ public sealed class LeaveMailboxOutTests
 
     // ================================================================ through fix_search
 
-    /// <summary>As an agent does it: held back once, the user's yes, and a yes that holds for what the user was told and for nothing after that.</summary>
+    /// <summary>As an AI does it: held back once, then the user's yes, which holds only for what the user was told.</summary>
     [Fact]
     public void ThroughFixSearch_ItIsLeftOutOnTheYesToWhatWasShown_AndEveryAnswerNamesItUntilItIsTakenBack()
     {
@@ -481,7 +481,7 @@ public sealed class LeaveMailboxOutTests
         using MailService service = WithOneUnopened(out SearchWorld world, out Mailbox unopened);
         Assert.Contains("leave_mailbox_out", Assert.Throws<ArgumentException>(() => service.Search(Request(storeId: UnopenedId))).Message, StringComparison.Ordinal);
 
-        // Nothing stands for it any more: it opens again.
+        // It opens again, so nothing stands for it.
         world.Close(unopened);
         world.DataFile(Name, position: 2);
         Assert.Contains("Do the search again", Assert.Throws<ArgumentException>(() => new LeaveMailboxOut(service).Plan(ByPlace())).Message, StringComparison.Ordinal);
@@ -620,7 +620,7 @@ public sealed class LeaveMailboxOutTests
         Assert.EndsWith(" Searches leave out 'Archive', as the user chose.", without.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(Name, world.Counted);
 
-        // One that was closed in Outlook since is not named: no search would have covered it.
+        // One that is closed in Outlook is not named: no search would cover it.
         world.Close(mailbox);
         using MailService later = world.Service(new LeftOutInMemory(mailbox));
         SearchCheckView closed = later.CheckSearch();

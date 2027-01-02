@@ -8,12 +8,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for Core's <c>Hex</c> (<c>McpServer/OutlookAI.Core/AddIn/Hex.cs</c>), the one writer and reader of
-/// hexadecimal the server and the add-in share since the code-sharing refactor's hex stage (Q154). Every
-/// writer is held to .NET's own writer or to a value known outside OutlookAI, never to Hex itself, so the
-/// case each one names is the case it writes. The outputs whose case a reader depends on are pinned where
-/// they are made: <c>SendConfirmationTests</c>, <c>DraftUpdateReentrancyTests</c>, <c>PagingTests</c>,
-/// <c>AuditLogTests</c> and <c>SignatureListingTests</c>.
+/// Core's <c>Hex</c>, the one writer and reader of hexadecimal that the server and the add-in share. Each writer is compared
+/// with .NET's own or with a value known outside OutlookAI. Where a reader depends on the case, the tests of that output
+/// hold it: <c>SendConfirmationTests</c>, <c>DraftUpdateReentrancyTests</c>, <c>PagingTests</c>, <c>AuditLogTests</c> and
+/// <c>SignatureListingTests</c>.
 /// </summary>
 public sealed class HexTests
 {
@@ -40,7 +38,7 @@ public sealed class HexTests
     [Fact]
     public void ANumber_IsWrittenInLowercase_PaddedToItsDigits()
     {
-        // CRC-32's published check value - the CRC of "123456789" - as an audit line carries a CRC.
+        // CRC-32's published check value, the CRC of "123456789". An audit line carries a CRC in this form.
         Assert.Equal("cbf43926", Hex.Lower(0xCBF43926u, 8));
         Assert.Equal("0000000000000001", Hex.Lower(1UL, 16));
         Assert.Equal("ffffffffffffffff", Hex.Lower(ulong.MaxValue, 16));
@@ -50,7 +48,7 @@ public sealed class HexTests
     [Fact]
     public void TheHashWriters_WriteSha256_InTheCaseTheyName()
     {
-        // FIPS 180-2's own example: the SHA-256 of "abc".
+        // The SHA-256 of "abc", the example of FIPS 180-2.
         const string Abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         byte[] abc = Encoding.ASCII.GetBytes("abc");
 
@@ -81,8 +79,7 @@ public sealed class HexTests
     [InlineData("0x0F")]
     public void TheReader_RefusesAnythingButPairsOfDigits_ASpaceIncluded(string? text)
     {
-        // A space inside a pair is refused: the conversation index's own reader let one through until the
-        // hex stage, as .NET's hex number parsing does, and no value it read could have held one.
+        // .NET's own reading of a hex number lets a space through; this reader does not.
         Assert.False(Hex.TryDecode(text, out byte[] none));
         Assert.Empty(none);
     }

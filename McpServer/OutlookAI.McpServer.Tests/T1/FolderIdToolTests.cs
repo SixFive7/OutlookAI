@@ -11,10 +11,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The pure halves of folders and stores addressed by ID (Q131-Q136): the index scope a folder's own
-/// row gives (Q132 (i)), find_folder's candidates (Q136 (ii)), create_folder's rules and refusals
-/// (Q134 (i)), the store an ID names, and the refusal of every argument this release retired
-/// (Q135 (i)). Every id here is synthetic.
+/// Folders and stores addressed by ID, without Outlook: the index scope a folder's own row gives, find_folder's
+/// candidates, create_folder's rules and refusals, the store an ID names, and the refusal of arguments the tools do not
+/// take. Every id here is made up.
 /// </summary>
 public sealed class FolderIdToolTests
 {
@@ -57,10 +56,8 @@ public sealed class FolderIdToolTests
     [Fact]
     public void AFolderRowWithAnEdgeName_GivesItsNamesWhole_AndANestedTrailingSpaceKeepsItsParentsSeparator()
     {
-        // The edge names of the Q99 follow-up's review (runbook section 8 item 30), through the route a
-        // mail file's folder ID is searched by first: its own index row. A '/' at either end of a name is
-        // %2F in the URL, never a separator; a trailing-space folder inside a trailing-space folder is bound
-        // by its parent's URL WITH the separator (re-review N4), the shape the index was measured to match.
+        // A '/' at either end of a name is %2F in the URL, never a separator. A folder whose name ends with a space,
+        // inside another such folder, is bound by its parent's URL with the separator: the only form the index matches.
         Assert.Equal("Edge//lead", FolderScopeResolver.ForIndexedFolder(Prefix, Prefix + "/0/Edge/%2Flead", true).RequestedFolder);
         Assert.Equal("Edge/trail/", FolderScopeResolver.ForIndexedFolder(Prefix, Prefix + "/0/Edge/trail%2F", true).RequestedFolder);
         Assert.Equal(
@@ -97,10 +94,9 @@ public sealed class FolderIdToolTests
     [Fact]
     public void AFolderNameEndingWithASpace_KeepsItsSpace_InTheIndexScopeAndInTheFolderEquality()
     {
-        // Salvaged with its fix from the Q99 follow-up (runbook section 8 item 30, measured on guest one):
-        // the index keeps a trailing space in the URL and in System.ItemFolderPathDisplay, and a SCOPE ending
-        // with it matches no row. So the space is kept everywhere, the recursive scope keeps its separator,
-        // and the non-recursive one is the PARENT narrowed by the folder's exact display path.
+        // The index keeps a trailing space in the URL and in System.ItemFolderPathDisplay, and a SCOPE that ends with
+        // a space matches no row. So the space stays everywhere, the scope with subfolders keeps its separator, and the
+        // scope of the folder alone is its parent, narrowed by the folder's exact display path.
         IReadOnlyList<string> folder = new[] { "Edge", "trail space " };
         FolderScopeResolution own = FolderScopeResolver.ForPrimaryStoreSegments(Prefix, folder, includeSubfolders: false);
         FolderScopeResolution deep = FolderScopeResolver.ForPrimaryStoreSegments(Prefix, folder, includeSubfolders: true);
@@ -110,26 +106,26 @@ public sealed class FolderIdToolTests
         Assert.Equal(Prefix + "/0/Edge/trail space /", deep.Scope);
         Assert.Equal(Prefix, FolderScopeResolver.ForPrimaryStoreSegments(Prefix, new[] { "top " }, includeSubfolders: false).Scope);
 
-        // The statements through the builder's own validators, in the one statement that carries the scope
-        // and the folder paths and nothing else - no dates, so no reading of the machine's zone (Q144).
+        // The statements as the builder writes them, in the one that carries the scope and the folder paths and no
+        // dates, so that nothing here reads the machine's time zone.
         string ownSql = WsSqlBuilder.BuildFolderScopeExistenceProbe(own.Scope, own.FolderPaths);
         string deepSql = WsSqlBuilder.BuildFolderScopeExistenceProbe(deep.Scope, null);
         Assert.Contains("System.ItemFolderPathDisplay='/tier@vm.invalid/Edge/trail space '", ownSql, StringComparison.Ordinal);
         Assert.Contains("SCOPE='" + Prefix + "/0/Edge'", ownSql, StringComparison.Ordinal);
         Assert.Contains("SCOPE='" + Prefix + "/0/Edge/trail space /'", deepSql, StringComparison.Ordinal);
 
-        // A parent whose own name ends with a space is scoped WITH the separator too.
+        // A parent whose own name ends with a space gets the separator too.
         FolderScopeResolution nestedOwn = FolderScopeResolver.ForPrimaryStoreSegments(Prefix, new[] { "Archive ", "2026 " }, false);
         Assert.Equal(Prefix + "/0/Archive /", nestedOwn.Scope);
         Assert.Equal(new[] { "/tier@vm.invalid/Archive /2026 " }, nestedOwn.FolderPaths!);
         Assert.Equal(Prefix + "/0/Archive /2026 /", FolderScopeResolver.ForPrimaryStoreSegments(Prefix, new[] { "Archive ", "2026 " }, true).Scope);
         Assert.Equal(Prefix + "/0/Archive /2026", FolderScopeResolver.ForPrimaryStoreSegments(Prefix, new[] { "Archive ", "2026" }, false).Scope);
 
-        // Every other name keeps its own folder URL as the scope, byte for byte.
+        // Every other name keeps its own folder URL as the scope.
         Assert.Equal(Prefix + "/0/Edge/plain", FolderScopeResolver.ForPrimaryStoreSegments(Prefix, new[] { "Edge", "plain" }, false).Scope);
         Assert.Equal(Prefix + "/0/Edge/plain", FolderScopeResolver.ForPrimaryStoreSegments(Prefix, new[] { "Edge", "plain" }, true).Scope);
 
-        // A trailing '/' is still a separator, and still dropped: a '/' inside a name is %2F.
+        // A '/' at the end is a separator and is dropped: one inside a name is %2F.
         Assert.True(MapiItemUrl.TryBuildFolderPathDisplay(Prefix + "/0/Edge/trail space /", out string? display));
         Assert.Equal("/tier@vm.invalid/Edge/trail space ", display);
     }
@@ -176,9 +172,8 @@ public sealed class FolderIdToolTests
     [Fact]
     public void FindFolder_MatchesTheNameAsGiven_ASpaceAtEitherEndIncluded()
     {
-        // Outlook keeps a folder name that begins or ends with a space (runbook section 8 item 30). find_folder
-        // trimmed the name it was given, so such a folder was only ever a partial match of its own name -
-        // measured on both kinds of test machine on 2026-12-15. The name is matched as given now.
+        // Outlook keeps a folder name that begins or ends with a space. With the name trimmed, such a folder would only
+        // be a partial match of its own name.
         ComFolderTree tree = new ComFolderTree(
             new[]
             {
@@ -206,7 +201,7 @@ public sealed class FolderIdToolTests
 
         Assert.Equal("exact", Assert.Single(MailService.MatchFolders(tree, "trail/", null).Candidates).Match);
 
-        // A space the folder's name does not have is not dropped either: no folder is named " Edge".
+        // A space the folder's name does not have is not dropped: no folder is named " Edge".
         Assert.Empty(MailService.MatchFolders(tree, " Edge", null).Candidates);
         Assert.Throws<ArgumentException>(() => MailService.MatchFolders(tree, " ", null));
     }
@@ -225,7 +220,7 @@ public sealed class FolderIdToolTests
         Assert.Equal(0, none.Total);
         Assert.Contains(none.Advice!, a => a.Contains("create_folder", StringComparison.Ordinal));
 
-        // Of a shared mailbox its server alone can have it, and then it is not to be made.
+        // A folder of a shared mailbox can be on its server alone, and then the AI must not be told to make it.
         FindFolderOutcome shared = MailService.MatchFolders(
             Tree(("Work", "Inbox")), "Receipts", new[] { new ComStoreDetail("Work", "store-Work", StoreTypes.DelegateMailbox, null) });
         Assert.EndsWith(". " + MailService.OnlyOnItsServer, Assert.Single(shared.Advice!), StringComparison.Ordinal);
@@ -257,8 +252,8 @@ public sealed class FolderIdToolTests
     [Fact]
     public void TwoFoldersOfOneNameSideBySide_AreBothOffered_EachByItsOwnId_AndNamedAsSharingAPath()
     {
-        // Measured on the Exchange guest: two top-level "Conversation Action Settings" folders, one index
-        // row for the path. find_folder must offer both, never merge them by path.
+        // An Exchange mailbox can have two "Conversation Action Settings" folders side by side, with one index row for
+        // their path. find_folder offers both and never merges them by path.
         const string Name = "Conversation Action Settings";
         ComFolderTree tree = new ComFolderTree(
             new[]
@@ -291,9 +286,8 @@ public sealed class FolderIdToolTests
         Assert.Contains("No store in this Outlook profile has the ID", none.Message, StringComparison.Ordinal);
         Assert.Contains("'Home' (" + TestFolders.StoreId("Home") + ")", none.Message, StringComparison.Ordinal);
 
-        // One mailbox seen through two stores answers to one ID, and is resolved through its kept entry - the
-        // account's own store, not the delegate entry beside it - never refused (decided 2026-11-18). Two
-        // different mailboxes answering one ID are still refused: T1/StoreTwinsTests.
+        // One mailbox seen through two stores answers to one ID. It is resolved through the account's own store, not
+        // the delegate entry beside it. Two different mailboxes with one ID are refused: T1/StoreTwinsTests.
         ComStoreDetail twin = new ComStoreDetail("Work (shared)", "store-twin", 1, true, rootFolderEntryId: work.RootFolderEntryId);
         Assert.Same(work, MailService.PickStore(new[] { twin, work }, parts!, "store_id"));
         Assert.Same(work, MailService.PickStore(new[] { work, twin }, parts!, "store_id"));
@@ -405,7 +399,9 @@ public sealed class FolderIdToolTests
         Assert.Contains("'\\\\Work\\Inbox'", error, StringComparison.Ordinal);
     }
 
-    /// <summary>A window of Outlook's, which goes to the folder it is sent to once it was read so many times. Public: the product binds it dynamically.</summary>
+    /// <summary>
+    /// An Outlook window that goes to the folder it is sent to after so many reads. Public: the product binds it dynamically.
+    /// </summary>
     public sealed class FakeWindow
     {
         private FakeChildFolder _shown;
@@ -441,9 +437,8 @@ public sealed class FolderIdToolTests
     [Fact]
     public void AParentWhoseFoldersCouldNotBeRead_GetsNoFolder_SoAFolderAlreadyThereIsNeverReportedAsMade()
     {
-        // The bug (found by stream 245, 2026-12-15): an unreadable list read as "no folder of this name", and when
-        // Folders.Add then failed - as it does for a name the parent has - the folder found afterwards was reported
-        // as made by this call, though it had been there all along. Now such a list refuses before anything is made.
+        // Folders.Add fails for a name the parent already has. If an unreadable list counted as "no folder of this
+        // name", the folder found afterwards would be reported as made by this call, though it was there all along.
         FakeFolderList countFails = new FakeFolderList(new FakeChildFolder("Projects", "AA01")) { CountFails = true, AddFails = true };
         (object? made, string? madeAnyway, string? error) = OutlookComSession.AddChildFolder(countFails, "Projects");
         Assert.Null(made);
@@ -451,7 +446,7 @@ public sealed class FolderIdToolTests
         Assert.StartsWith("SiblingsUnreadable:the number of its folders: COMException", error, StringComparison.Ordinal);
         Assert.Equal(0, countFails.AddCalls);
 
-        // One folder whose name will not read is the same: it could be the one of that name.
+        // One folder whose name does not read stops it too: it could be the one of that name.
         FakeFolderList childFails = new FakeFolderList(new FakeChildFolder("Inbox", "AA02"), new FakeChildFolder(null, "AA03"));
         Assert.StartsWith("SiblingsUnreadable:the name of its folder 2 of 2", OutlookComSession.AddChildFolder(childFails, "Projects").Error, StringComparison.Ordinal);
         FakeFolderList itemFails = new FakeFolderList(new FakeChildFolder("Inbox", "AA02")) { FailingIndex = 1 };
@@ -466,11 +461,11 @@ public sealed class FolderIdToolTests
         Assert.Equal((null, null, "FolderExists:AA04"), OutlookComSession.AddChildFolder(list, "Projects"));
         Assert.Equal(0, list.AddCalls);
 
-        // Its entry id would not read: still there, and said so, never "no folder of this name".
+        // Its entry id does not read: the folder is still reported as there.
         FakeFolderList noId = new FakeFolderList(new FakeChildFolder("Projects", null));
         Assert.Equal("FolderExists:", OutlookComSession.AddChildFolder(noId, "Projects").Error);
 
-        // Whole names: a space at an end is part of the name.
+        // Names are compared whole: a space at an end is part of the name.
         Assert.Equal(
             OutlookComSession.ChildFolderLookupKind.Absent,
             OutlookComSession.FindChildFolder(new FakeFolderList(new FakeChildFolder("Projects ", "AA05")), "Projects").Kind);
@@ -479,7 +474,7 @@ public sealed class FolderIdToolTests
     [Fact]
     public void AFailedAdd_IsMadeOnlyWhenTheFolderIsThereWhereNoneWas_AndUnknownWhenTheParentWillNotRead()
     {
-        // The list read in full had no such folder, Add made it all the same and then failed: this call's.
+        // The list, read in full, had no such folder. Add made it and then failed: the folder is this call's.
         FakeFolderList madeAnyway = new FakeFolderList(new FakeChildFolder("Inbox", "AA02")) { AddFails = true, AddCreatesAnyway = "AA06" };
         Assert.Equal((null, "AA06", null), OutlookComSession.AddChildFolder(madeAnyway, "Projects"));
 
@@ -487,21 +482,21 @@ public sealed class FolderIdToolTests
         FakeFolderList notMade = new FakeFolderList(new FakeChildFolder("Inbox", "AA02")) { AddFails = true };
         Assert.StartsWith("CreateFailed:COMException", OutlookComSession.AddChildFolder(notMade, "Projects").Error, StringComparison.Ordinal);
 
-        // The parent will not read afterwards: unknown, never "made" and never "not made".
+        // The parent does not read afterwards: unknown, never "made" and never "not made".
         FakeFolderList unknown = new FakeFolderList(new FakeChildFolder("Inbox", "AA02")) { AddFails = true, CountFailsAfterAdd = true };
         (object? made, string? madeId, string? error) = OutlookComSession.AddChildFolder(unknown, "Projects");
         Assert.Null(made);
         Assert.Null(madeId);
         Assert.StartsWith("CreateUnconfirmed:COMException", error, StringComparison.Ordinal);
 
-        // And the ordinary case: Add hands back the folder it made.
+        // The ordinary case: Add hands back the folder it made.
         FakeFolderList ordinary = new FakeFolderList(new FakeChildFolder("Inbox", "AA02"));
         (object? created, _, string? none) = OutlookComSession.AddChildFolder(ordinary, "Projects");
         Assert.Null(none);
         Assert.Equal("Projects", Assert.IsType<FakeChildFolder>(created).Name);
         Assert.Equal((1, OutlookComSession.OlFolderMailType), (ordinary.AddCalls, ordinary.AddedType));
 
-        // Under a contacts folder it is one for contacts.
+        // Under a contacts folder, a folder for contacts is made.
         Assert.Null(OutlookComSession.AddChildFolder(ordinary, "Clients", OutlookComSession.OlFolderContactsType).Error);
         Assert.Equal((2, 10), (ordinary.AddCalls, ordinary.AddedType));
     }
@@ -562,7 +557,7 @@ public sealed class FolderIdToolTests
         }
     }
 
-    /// <summary>One child folder: a name that is null when it will not read, and an entry id that may not read either.</summary>
+    /// <summary>One child folder. A null name or entry id is one that does not read.</summary>
     public sealed class FakeChildFolder
     {
         private readonly string? _entryId;
@@ -581,7 +576,7 @@ public sealed class FolderIdToolTests
             ?? throw new System.Runtime.InteropServices.COMException("The property is not available.", unchecked((int)0x8004010F));
     }
 
-    // ------------------------------------------------------------------ the retired arguments (Q135 (i))
+    // ------------------------------------------------------------------ the arguments the tools do not take
 
     private static IDictionary<string, JsonElement> Arguments(object values)
     {
@@ -614,8 +609,8 @@ public sealed class FolderIdToolTests
     [InlineData("resume_token")]
     public void AskingForTheFullScan_IsRefused_NeverAnsweredAsAnOrdinarySearch(string argument)
     {
-        // The MCP server ignores an argument no tool has, so without the refusal a caller that asks for the
-        // full scan gets an ordinary search and takes it for a complete one (question 260).
+        // The MCP server ignores an argument no tool has. Without the refusal, a caller that asks for the full scan
+        // gets an ordinary search and takes it for a complete one.
         object value = argument == "exhaustive" ? true : "scan-0123456789abcdef";
         string refusal = RetiredArguments.Refusal("search", Arguments(new Dictionary<string, object> { ["query"] = "x", [argument] = value }))!;
 
@@ -642,8 +637,8 @@ public sealed class FolderIdToolTests
     }
 
     /// <summary>
-    /// The one slow call a word prevents: all 9 calls without a mailbox in the logs of v3.1.0.325 took 17 to
-    /// 37 s, where one mailbox usually takes a second or two.
+    /// Without a mailbox, list_folders reads every store: 17 to 37 s with version 3.1.0.325, where one mailbox usually takes
+    /// a second or two. These words keep an AI from that call.
     /// </summary>
     [Fact]
     public void ListFolders_AsksForOneMailbox()
@@ -660,8 +655,7 @@ public sealed class FolderIdToolTests
     [Fact]
     public void FindFolder_CarriesTheReadOnlyAnnotations_OnItsAttribute()
     {
-        // Q136 (ii): it returns candidates and never acts - said in metadata as audit_log says it
-        // (T3/MoveArchiveCiToolShapeTests pins the same four on the wire).
+        // It returns candidates and never acts. T3/MoveArchiveCiToolShapeTests holds the same four on the wire.
         ModelContextProtocol.Server.McpServerToolAttribute attribute = typeof(OutlookTools)
             .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
             .Select(m => System.Reflection.CustomAttributeExtensions.GetCustomAttribute<ModelContextProtocol.Server.McpServerToolAttribute>(m))

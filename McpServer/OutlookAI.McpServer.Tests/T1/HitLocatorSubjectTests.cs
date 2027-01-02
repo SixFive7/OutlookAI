@@ -8,8 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// By which subject a mail is looked for in Outlook, and in which mailbox. An attachment's entry has none of its own to go by - it reads
-/// <c>report.pdf (the mail's subject)</c> - so the entry of its mail is asked for (<see cref="SameMailTests"/>). Synthetic fixtures only (S6).
+/// By which subject a mail is looked for in Outlook, and in which mailbox. The entry of an attachment reads
+/// <c>report.pdf (the mail's subject)</c>, so the entry of its mail is asked for instead (<see cref="SameMailTests"/>). The
+/// rows are made up.
 /// </summary>
 public sealed class HitLocatorSubjectTests
 {

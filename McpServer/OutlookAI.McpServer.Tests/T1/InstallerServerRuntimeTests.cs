@@ -12,12 +12,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Setup's half of the mail server's private .NET runtime (Q172), read out of <c>Installer.iss</c>, whose
-/// Pascal runs nowhere in this suite: it runs the helper on every install and every silent update,
-/// without asking for administrator rights, reads the helper's exit codes as the helper writes them,
-/// and its uninstaller deletes exactly what the helper made. The helper itself is
-/// <see cref="PrivateRuntimeTests"/>; the compiled installer's run on a test machine is the phase-4
-/// proof recorded in Docs/live-tier-on-the-vm.md.
+/// Setup's part in the mail server's own .NET runtime, read out of <c>Installer.iss</c>, whose Pascal runs nowhere in this
+/// suite: it runs the helper at every install and every silent update, without administrator rights, reads the helper's exit
+/// codes as the helper writes them, and its uninstaller deletes exactly what the helper made.
+/// <see cref="PrivateRuntimeTests"/> tests the helper itself.
 /// </summary>
 public sealed class InstallerServerRuntimeTests
 {
@@ -27,8 +25,8 @@ public sealed class InstallerServerRuntimeTests
         string iss = InstallerScript.Text();
         string steps = InstallerScript.Routine(iss, "procedure", "CurStepChanged");
 
-        // After the interactive-only block closes, so a silent update runs it too: the call sits at
-        // the ssPostInstall block's own indentation, not inside "if not WizardSilent then begin".
+        // After the block for an install by hand, so a silent update runs it too: the call has the indentation of the ssPostInstall
+        // block itself.
         Assert.Matches(@"(?m)^    SetUpServerRuntime;\r?$", steps);
         int interactive = steps.IndexOf("if not WizardSilent then", StringComparison.Ordinal);
         int interactiveEnd = steps.IndexOf("\n    end;", interactive, StringComparison.Ordinal);
@@ -54,7 +52,10 @@ public sealed class InstallerServerRuntimeTests
         }
     }
 
-    /// <summary>The updater runs setup with /SILENT, which shows the window with the bar: WizardSilent is true there, and hid the text.</summary>
+    /// <summary>
+    /// The updater runs setup with /SILENT, which shows the window with the bar and makes WizardSilent true. So the text must not
+    /// depend on WizardSilent.
+    /// </summary>
     [Fact]
     public void WhatSetupWaitsForStandsAboveTheBar_InASilentUpdateToo()
     {

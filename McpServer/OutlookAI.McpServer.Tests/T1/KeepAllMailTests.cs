@@ -13,10 +13,10 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The repair that sets an account to keep all its mail (question 260). It writes the account's own offline period and nothing
-/// else. Searches go on refusing until Outlook has been restarted, because only then does Outlook read it. After that the server's
-/// own number of mails says what is still to come, and where it cannot be asked every answer says for three days that older mail can
-/// still be missing - whoever made the change.
+/// The repair that sets an account to keep all its mail. It writes the account's own offline period and nothing else. Searches
+/// go on refusing until Outlook has been restarted, because only then does Outlook read it. After that the server's own number
+/// of mails says what is still to come, and where it cannot be asked every answer says for three days that older mail can
+/// still be missing, whoever made the change.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class KeepAllMailTests
@@ -25,7 +25,9 @@ public sealed class KeepAllMailTests
     private const string Words = "Let Outlook keep all my mail, go ahead";
     private const string StillFetching = "Outlook may still be fetching older mail of 'alice@example.com', which this search cannot find yet.";
 
-    /// <summary>An Exchange account that keeps a year of its mail, all of which the index holds; the service reads the made-up profile.</summary>
+    /// <summary>
+    /// An Exchange account that keeps a year of its mail, all of which the index holds; the service reads the made-up profile.
+    /// </summary>
     private sealed class Scene : IDisposable
     {
         internal Scene(int months = 12, int days = 0, int mode = 700, int? policyMonths = null)
@@ -148,7 +150,7 @@ public sealed class KeepAllMailTests
 
     // ================================================================ what is still to come after it
 
-    /// <summary>The server holds what this PC holds: all of it is here, whatever the days say. It is asked once, and not at every search.</summary>
+    /// <summary>The server holds what this PC holds, so all of it is here, whatever the days say. It is asked once a day.</summary>
     [Fact]
     public void WhenItsServerHoldsNoMore_NothingIsStillToCome_AndItIsNotAskedAgainThatDay()
     {
@@ -281,7 +283,7 @@ public sealed class KeepAllMailTests
         Assert.Equal(2, scene.World.ServersAsked);
     }
 
-    /// <summary>From the restart and not from the change, and to the end of the third day: then the note goes, and no answer says it any more.</summary>
+    /// <summary>From the restart, not from the change, to the end of the third day. Then the note goes, and no answer says it.</summary>
     [Fact]
     public void ForThreeDaysFromTheRestart_EveryAnswerSaysThatOlderMailMayStillBeMissing()
     {

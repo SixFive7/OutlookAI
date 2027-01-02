@@ -20,8 +20,8 @@ public sealed class InstallerTakesTurnsTests
     private const string ServerFile = @"\McpServer\OutlookAI.McpServer.exe";
 
     /// <summary>
-    /// One name says that setup or the uninstaller is at work. An update could start beside an uninstall, give the settings
-    /// key its name back just before the uninstaller deleted it, and lose everything.
+    /// One name says that setup or the uninstaller is at work. Otherwise an update could start beside an uninstall, give the
+    /// settings key its name back just before the uninstaller deletes it, and lose everything.
     /// </summary>
     [Fact]
     public void SetupAndTheUninstallerHoldOneName_AndNeitherStartsWhileTheOtherHasIt()
@@ -39,9 +39,8 @@ public sealed class InstallerTakesTurnsTests
     }
 
     /// <summary>
-    /// With an AI chat open, a setup started by hand stopped at a page of Inno Setup's that named OutlookAI.McpServer and
-    /// OutlookAI.ComHost and asked whether to close them (seen in the practice of 2026-12-29). Setup ends those two by itself,
-    /// and no other program has its files open.
+    /// With an AI chat open, Inno Setup would stop an install by hand at a page that names OutlookAI.McpServer and
+    /// OutlookAI.ComHost and asks whether to close them. Setup ends those two by itself, and no other program has its files open.
     /// </summary>
     [Fact]
     public void InnoSetupClosesNoProgramOfItsOwnAccord()
@@ -51,8 +50,8 @@ public sealed class InstallerTakesTurnsTests
 
     /// <summary>
     /// Outlook runs the add-in from copies elsewhere, so setup and the uninstaller do their work beside an open one, which goes
-    /// on with the version it has loaded. Nobody said so: an update by hand looked as if it had done nothing (found in the
-    /// practice of 2026-12-29). Setup's page grows with what is said there; its last lines fell off before.
+    /// on with the version it has loaded. Without a word about it, an update by hand looks as if it did nothing. Setup's page
+    /// grows with the text, or its last lines would fall off.
     /// </summary>
     [Fact]
     public void WithOutlookOpenBothSayThatItGoesOnAsItWas()
@@ -79,8 +78,8 @@ public sealed class InstallerTakesTurnsTests
 
         Assert.Contains(@"AtNextSignIn = 'Software\Microsoft\Windows\CurrentVersion\RunOnce';", iss, StringComparison.Ordinal);
         Assert.Contains("RegWriteStringValue(HKCU, AtNextSignIn, AtNextSignInName, ExpandConstant('{sys}\\rundll32.exe') + ' advpack.dll,DelNodeRunDLL32 \"' + UnwantedFolder + '\"')", later, StringComparison.Ordinal);
-        // Of {app} only folders that are empty, each on the way back out of it: the person's own files stay. Inno Setup's
-        // DelTree looks into no folder when it may not delete files, so it left the empty ones in {app}, and {app} itself.
+        // Of {app} only empty folders go, each on the way back out of it: the person's own files stay. Inno Setup's DelTree looks
+        // into no folder when it may not delete files, so it would leave the empty ones.
         Assert.Contains("MoveHeldFiles(ExpandConstant('{app}'));", clear, StringComparison.Ordinal);
         Assert.Matches(@"finally\s+FindClose\(Found\);\s+end;\s+RemoveDir\(Folder\);\s+end;", held);
         Assert.DoesNotMatch(@"DelTree\([^)]*, True, False, True\)", iss);
@@ -97,8 +96,8 @@ public sealed class InstallerTakesTurnsTests
     }
 
     /// <summary>
-    /// An AI app that started its server while files were being replaced ran on part of them. The old program goes with its
-    /// folder, and the new one is laid down after everything else.
+    /// An AI app that starts its server while files are being replaced would run on part of them. So the old program goes with
+    /// its folder, and the new one is laid down after everything else.
     /// </summary>
     [Fact]
     public void NoServerStartsWhileItsFilesAreReplaced_BecauseItsProgramIsNotThere()
@@ -119,8 +118,8 @@ public sealed class InstallerTakesTurnsTests
     }
 
     /// <summary>
-    /// PowerShell ends a text at an apostrophe, so with one in the user's folder no server was stopped at all. It takes the
-    /// typographic ones, U+2018 to U+201B, for the same character.
+    /// PowerShell ends a text at an apostrophe, and takes the typographic ones, U+2018 to U+201B, for the same character. With
+    /// one in the user's folder no server would be stopped at all.
     /// </summary>
     [Fact]
     public void AnApostropheInTheUsersFolderStopsTheServersToo()
@@ -136,8 +135,8 @@ public sealed class InstallerTakesTurnsTests
     }
 
     /// <summary>
-    /// With a RegisterAI still at work an uninstall left its file and two folders, and an update ended it in the middle of
-    /// a write in an AI app's configuration (measured 2026-12-21).
+    /// With a RegisterAI still at work an uninstall would leave its file and two folders, and an update would end it in the
+    /// middle of a write in an AI app's configuration.
     /// </summary>
     [Fact]
     public void ARegisterAIThatStillRunsIsWaitedFor()
@@ -154,7 +153,10 @@ public sealed class InstallerTakesTurnsTests
         Assert.True(unregister.IndexOf("WaitForRegisterAi;", StringComparison.Ordinal) > unregister.IndexOf("RunClientsPass(", StringComparison.Ordinal));
     }
 
-    /// <summary>What v3.1.0.325 noted under Mcp shows how things stood before the update, for good; nothing reads it.</summary>
+    /// <summary>
+    /// Values that v3.1.0.325 wrote under Mcp. Nothing reads them, and they would show for good how things stood before the
+    /// update.
+    /// </summary>
     [Fact]
     public void WhatAnEarlierReleaseNotedAboutItsRegistrationGoes()
     {
@@ -179,8 +181,8 @@ public sealed class InstallerTakesTurnsTests
     }
 
     /// <summary>
-    /// Run as administrator with another account's password, setup installs for that account, and until 2026-12-29 it said so
-    /// nowhere: the person who ran it found no OutlookAI in Outlook.
+    /// Run as administrator with another account's password, setup installs for that account. Without this line the person who ran
+    /// it would find no OutlookAI in Outlook and not know why.
     /// </summary>
     [Fact]
     public void ThatPageSaysForWhichWindowsUserSetupInstalls()
@@ -191,8 +193,8 @@ public sealed class InstallerTakesTurnsTests
     }
 
     /// <summary>
-    /// Without its certificate among the trusted publishers Outlook asks the same question and loads OutlookAI after Install
-    /// (measured on a test guest, the rehearsal's case <c>NoCertificate</c>). Setup said that OutlookAI might not load.
+    /// Without its certificate among the trusted publishers Outlook asks the same question, and loads OutlookAI after Install. So
+    /// setup says that, and calls it no fault. The release rehearsal's case <c>NoCertificate</c> shows it.
     /// </summary>
     [Fact]
     public void ACertificateThatSetupCannotInstallIsNoFault_AndSetupSaysWhatOutlookDoes()

@@ -14,27 +14,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The store list and the folder walk are not allowed to lose things quietly - gaps G2 and
-/// G3 of <c>Docs/completeness-gaps.md</c>, which are one subject: everything in this
-/// server is keyed by a store DISPLAY NAME and bounded by one folder walk, so a store that
-/// cannot be named and a walk that stopped early both went missing without a field to say so.
+/// The list of mailboxes and the folder walk lose nothing without a word. A store that gives no name is listed under a label,
+/// and a walk that stopped at its bound or met a folder that does not open says so. Without this an AI takes a short listing
+/// for the whole profile.
 /// <para>
-/// WHAT THE TWO LOOKED LIKE BEFORE. <b>G2</b>: a store whose <c>DisplayName</c> read threw
-/// was dropped from <c>list_folders</c> outright - its whole folder tree simply absent.
-/// <b>G3</b>: the folder walks stopped
-/// at the 10 000-folder walk cap and at depth 64 with no flag, and <c>FoldersOutcome.Truncated</c>
-/// was computed as "is this page short of the LIST" - a list the walk had already truncated -
-/// so the only truncation it could not see was the one that lost folders rather than deferring
-/// them. A search meets the same two through the count of its mails (<see cref="SearchAnswerOrRefusalTests"/>).
-/// </para>
-/// <para>
-/// Everything below drives the REAL <see cref="MailService"/> - its paging and its advice -
-/// through a stand-in Outlook session. No mailbox and no Windows Search index are touched. The one half
-/// that cannot be reached from here is the COM read that FAILS in the first place: producing
-/// a store whose <c>DisplayName</c> throws, a profile of 10 000 folders or a cyclic folder
-/// tree needs a live profile. So the COM layer's job is to hand up the label and the bounds,
-/// and these tests own everything after that - which is where the whole defect lived, since
-/// the drops were all decisions taken above the COM call.
+/// The tests drive the real <see cref="MailService"/>, its paging and its advice, over a stand-in Outlook session. What they
+/// cannot make is the failing read itself; <see cref="FolderWalkTests"/> holds the walk. A search meets the same two through
+/// the count of its mails (<see cref="SearchAnswerOrRefusalTests"/>).
 /// </para>
 /// </summary>
 public sealed class FolderWalkReportingTests
@@ -45,14 +31,12 @@ public sealed class FolderWalkReportingTests
     /// <summary>The label the COM layer gives the second store of a profile when it will not name it.</summary>
     private static readonly string Unnamed = StoreNaming.LabelForUnnamedStore(2);
 
-    // ============================================================ G2: naming the unnameable
+    // ============================================================ a store without a name
 
     [Fact]
     public void AnUnnameableStore_IsListed_UnderALabelThatSaysWhatItIs()
     {
-        // The defect: this store's entire folder tree was absent from list_folders, and the
-        // payload said nothing at all - not a count, not a flag. It is listed now, and the
-        // label travels with the one fact that keeps it honest.
+        // Left out, its whole folder tree would be missing from list_folders with nothing to say so.
         using MailService service = Service(Tree(
             new[] { Folder(NamedStore, "Inbox"), Folder(Unnamed, "Inbox"), Folder(Unnamed, "Archive") },
             storesUnnamed: 1));
@@ -70,10 +54,8 @@ public sealed class FolderWalkReportingTests
     [Fact]
     public void TheLabel_IsAdvertisedAsOnlyForReading_AndTheStoreIdAsTheAddress()
     {
-        // Putting the label in the payload creates exactly one wrong turn - an agent reads it as a
-        // store name and passes it back. Since Q133 a store is addressed by its storeId, which a
-        // store without a name has like any other, so the answer that prints the label says the
-        // label is only for reading and the storeId is what to pass.
+        // An AI could read the label as a store name and pass it back. A store is addressed by its storeId, which one without a
+        // name has like any other, so the answer says that the label is only for reading.
         using MailService service = Service(Tree(new[] { Folder(Unnamed, "Inbox") }, storesUnnamed: 1));
 
         FoldersOutcome outcome = service.ListFolders();
@@ -88,9 +70,7 @@ public sealed class FolderWalkReportingTests
     [Fact]
     public void AStoreIdNoStoreHas_IsRefused_NamingEveryStoreWithItsId_EvenOneWithoutAName()
     {
-        // Gaps G1 and G2 were about names: a typo answered as an empty tree, and a store that would
-        // not say its name could be neither matched nor ruled out. Stores are addressed by ID now
-        // (Q133), so an unknown ID is simply refused - and the unnamed store is listed with its own ID.
+        // The refusal lists every store with its ID, also the one without a name.
         using MailService service = Service(Tree(new[] { Folder(NamedStore, "Inbox") }));
 
         ArgumentException refused = Assert.Throws<ArgumentException>(() => service.ListFolders(TestFolders.StoreId("typo")));
@@ -103,7 +83,6 @@ public sealed class FolderWalkReportingTests
     [Fact]
     public void AStoreScopedListing_AddressesAStoreWithoutAName_ByItsId()
     {
-        // A scope by NAME had to leave such a store out - its name could not be read to match. Its ID can.
         using MailService service = Service(Tree(new[] { Folder(Unnamed, "Inbox") }, storesUnnamed: 1));
 
         FoldersOutcome outcome = service.ListFolders(TestFolders.StoreId(Unnamed));
@@ -122,19 +101,16 @@ public sealed class FolderWalkReportingTests
         Assert.False(StoreNaming.IsUnnamedStoreLabel("Outlook Data File"));
         Assert.False(StoreNaming.IsUnnamedStoreLabel(null));
 
-        // 1-based, because Namespace.Stores is - an off-by-one here would label two different
-        // stores the same on two different code paths.
+        // Counted from 1, because Namespace.Stores is. Otherwise two code paths could give two stores the same label.
         Assert.Throws<ArgumentOutOfRangeException>(() => StoreNaming.LabelForUnnamedStore(0));
     }
 
-    // ====================================================== G3: a walk that stopped early
+    // ====================================================== a walk that stopped early
 
     [Fact]
     public void AWalkStoppedByItsCap_ReportsTruncated_WhereItUsedToReportComplete()
     {
-        // THE DEFECT, exactly: the tree is short, the page is not, and `truncated` was
-        // computed against the already-truncated list - so it answered false and the listing
-        // read as the whole profile.
+        // The page holds everything the walk found, so by itself it looks complete. What the walk did not reach has to be said.
         using MailService service = Service(Tree(new[] { Folder(NamedStore, "Inbox") }, walkCapReached: true));
 
         FoldersOutcome outcome = service.ListFolders();
@@ -147,9 +123,8 @@ public sealed class FolderWalkReportingTests
     [Fact]
     public void AWalkStoppedByItsCap_OffersNoContinuation_BecauseNoneExists()
     {
-        // nextOffset would be an instruction that cannot work: the next call re-walks the
-        // same tree and stops in the same place. The remedy is a narrower walk, and it is in
-        // the advice rather than in a field that promises paging.
+        // The next call walks the same folders and stops at the same place, so a nextOffset could not work. The advice names the
+        // way that does: a narrower walk.
         using MailService service = Service(Tree(new[] { Folder(NamedStore, "Inbox") }, walkCapReached: true));
 
         FoldersOutcome outcome = service.ListFolders();
@@ -194,8 +169,7 @@ public sealed class FolderWalkReportingTests
     [Fact]
     public void ACompleteWalk_RaisesNothing()
     {
-        // The other half of every flag: a listing that lost nothing must stay silent, or the
-        // flag becomes wallpaper before the day it matters.
+        // A listing that lost nothing stays silent, or nobody reads the warning on the day it matters.
         using MailService service = Service(Tree(new[] { Folder(NamedStore, "Inbox") }));
 
         FoldersOutcome outcome = service.ListFolders();
@@ -210,8 +184,7 @@ public sealed class FolderWalkReportingTests
     [Fact]
     public void APageableRemainderStillPages_EvenWhenTheWalkWasAlsoCut()
     {
-        // The two causes are independent: folders past this page are reachable by offset,
-        // folders past the cap are not, and an answer can be short of both at once.
+        // Folders past this page are reached by offset, folders past the walk's bound are not, and an answer can lack both.
         List<ComFolderInfo> many = new List<ComFolderInfo>();
         for (int i = 0; i < MailService.FoldersPerCallCap + 3; i++)
         {
@@ -239,8 +212,8 @@ public sealed class FolderWalkReportingTests
     [Fact]
     public void ANameListFromACutWalk_IsMarked_SoThatNoQueryIsBoundByIt()
     {
-        // The index files a shared mailbox's folders flat, by name. A name the walk never reached is a folder the query
-        // would leave out, so the mark keeps the query from being bound by the list (gap G4); the list itself is the same.
+        // The index files a shared mailbox's folders flat, by name. A folder the walk did not reach is missing in the list, and a
+        // query bound by the list would leave its mail out. So the list is marked.
         const string Root = AliceMailbox.StorePrefix + "/1/" + DelegateStore;
         string[] tree = { "Archive", "Archive/2024", "Archive/2025" };
 
@@ -265,8 +238,7 @@ public sealed class FolderWalkReportingTests
     [Fact]
     public void SiblingOrder_IsByNameThenByCollectionPosition_SoTwoWalksCannotDisagree()
     {
-        // Microsoft documents NO ordering for Folder.Folders, so the order list_folders pages by exists
-        // only because this comparator imposes it.
+        // Microsoft documents no order for Folder.Folders, so the pages of list_folders rest on this comparison alone.
         List<(string Name, int Index)> siblings = new List<(string, int)>
         {
             ("Zebra", 1),
@@ -281,8 +253,8 @@ public sealed class FolderWalkReportingTests
             new[] { "archive", "Archive", "Inbox", "Zebra" },
             siblings.Select(s => s.Name).ToArray());
 
-        // The tiebreak: two siblings may share a name, and without a second key the pair could swap
-        // between two pages of the listing, so one is shown twice and the other never.
+        // Two siblings may share a name. Without a second key the two could change places between two pages, so that one is
+        // shown twice and the other never.
         Assert.True(OutlookComSession.CompareSiblings(("Archive", 2), ("Archive", 3)) < 0);
         Assert.True(OutlookComSession.CompareSiblings(("Archive", 3), ("archive", 2)) > 0);
         Assert.Equal(0, OutlookComSession.CompareSiblings(("Archive", 3), ("archive", 3)));

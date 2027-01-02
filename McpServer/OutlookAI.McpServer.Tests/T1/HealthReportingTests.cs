@@ -6,10 +6,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pure health-report mapping logic (Phase 7): WSearch start-mode naming and the
-/// tuning-state reader (fed by a fabricated value getter here; production feeds it
-/// from HKCU\Software\OutlookAI\Tuning - its value names are in
-/// AddInServerContract).
+/// What outlook_health says of this PC: the start mode of Windows Search, and the state of the Outlook settings the add-in
+/// manages, which it reads from HKCU\Software\OutlookAI\Tuning (the value names are in <c>AddInServerContract</c>). Here the
+/// values are handed in.
 /// </summary>
 public sealed class HealthReportingTests
 {
@@ -88,11 +87,9 @@ public sealed class HealthReportingTests
     }
 
     /// <summary>
-    /// Q128: the values Windows refused the add-in's reconcile for lack of rights - under Q128 the
-    /// five Cached Mode values it then wrote under HKCU\Software\Policies, on a NOT elevated Outlook;
-    /// since Q145 (a), which writes only the user's own settings, normally none - reach outlook_health
-    /// as tuning.needsAdministrator, ';'-joined as the add-in wrote them, and null when there are
-    /// none. The reconcile still finished, so lastReconcileUtc is set.
+    /// The settings Windows did not let the add-in write, for lack of rights, reach outlook_health as tuning.needsAdministrator:
+    /// joined by ';' as the add-in wrote them, and null when there are none. The add-in still finished its pass, so
+    /// lastReconcileUtc is set.
     /// </summary>
     [Fact]
     public void ReadTuningState_NeedsAdministrator_IsReported_AndEmptyIsNull()
@@ -126,9 +123,7 @@ public sealed class HealthReportingTests
     [Fact]
     public void ReadTuningStateFromRegistry_NeverThrows()
     {
-        // Machine-state agnostic: on a machine without the add-in the key is absent
-        // (Managed=false); with it, Managed=true and the toggles have values. Either
-        // way the read must be exception-free (health always produces a report).
+        // The key is there on a machine with the add-in and absent without it. The report must come either way.
         TuningHealthView view = HealthReporting.ReadTuningStateFromRegistry();
 
         Assert.NotNull(view);
@@ -159,15 +154,12 @@ public sealed class HealthReportingTests
     [Fact]
     public void MachineProbes_NeverThrow()
     {
-        // CI-safe smoke of the impure probes: values are machine-dependent, absence of
-        // exceptions is the contract.
+        // The values depend on the machine. What counts is that none of these throws.
         _ = HealthReporting.TryReadWSearchStartValue();
         _ = HealthReporting.TryIsProcessRunning("SearchIndexer");
         _ = HealthReporting.TryGetOutlookVersion();
 
-        // SF-3 headless probe (soak fix 2026-07-23): null exactly when no OUTLOOK.EXE
-        // exists. Sampled before AND after to keep the assert race-free on a machine
-        // where Outlook starts/stops mid-suite.
+        // Null exactly when no OUTLOOK.EXE runs. Asked before and after, because Outlook can start or stop in between.
         bool outlookBefore = HealthReporting.TryIsProcessRunning("OUTLOOK") == true;
         bool? headless = HealthReporting.TryGetOutlookHeadless();
         bool outlookAfter = HealthReporting.TryIsProcessRunning("OUTLOOK") == true;
@@ -187,7 +179,7 @@ public sealed class HealthReportingTests
             Assert.True(writable);
             Assert.Null(error);
 
-            // The probe must not have APPENDED anything - it only opens the handle.
+            // The probe only opens the file and writes nothing.
             Assert.Equal(0, new FileInfo(Path.Combine(probeDir, "audit.log")).Length);
         }
         finally

@@ -8,11 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 pins for the <c>body_html</c> normalizer. Every allowed
-/// construct, every dropped construct and every repair of malformed input is fixed here:
-/// this markup goes into REAL mail, so "the model closed a tag differently today" must
-/// never change what the recipient sees - and must never be able to swallow the signature
-/// or the quoted thread.
+/// What becomes of the HTML an AI gives in <c>body_html</c>: what is kept, what is dropped and how broken input is repaired.
+/// It goes into real mail, so a tag the AI left open must never change what the recipient sees, or take in the signature or
+/// the quoted mail.
 /// </summary>
 public sealed class HtmlFragmentNormalizerTests
 {
@@ -65,8 +63,7 @@ public sealed class HtmlFragmentNormalizerTests
         Assert.Equal(
             "<p style=\"color: #123456; font-weight: bold\">x</p>",
             Normalize("<p style=\"color: #123456; font-weight: bold\">x</p>"));
-        // Declarations are passed through as written - the normalizer filters, it does
-        // not restyle.
+        // What a style declares stays as it was written.
         Assert.Equal(
             "<span style=\"font-family:Calibri\">x</span>",
             Normalize("<span style=\"font-family:Calibri\">x</span>"));
@@ -138,8 +135,8 @@ public sealed class HtmlFragmentNormalizerTests
     [Fact]
     public void IdAndName_AreRemoved_SoOutlooksRegionMarkersCannotBeForged()
     {
-        // A body carrying id="_MailAutoSig" would redraw the draft/signature boundary the
-        // whole compose model (and the add-in's sidebar) depends on.
+        // An id of "_MailAutoSig" in a body would move the border between the draft and the signature, on which composing and the
+        // add-in's pane rest.
         HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize(
             "<div id=\"_MailAutoSig\"><a name=\"_MailOriginal\">x</a></div>");
 
@@ -177,7 +174,7 @@ public sealed class HtmlFragmentNormalizerTests
         Assert.Contains(result.Adjustments, a => a.Contains("class", StringComparison.Ordinal));
     }
 
-    // ---------------------------------------------------------------- malformed input is REPAIRED
+    // ---------------------------------------------------------------- broken input is repaired
 
     [Fact]
     public void UnclosedTags_AreClosed_SoTheyCannotSwallowTheSignature()
@@ -215,9 +212,7 @@ public sealed class HtmlFragmentNormalizerTests
     [Fact]
     public void LessThanFollowedByALetter_IsATag_LikeInEveryHtmlParser_AndStaysWellFormed()
     {
-        // "a<b" reads as an opening <b> to any HTML parser; the documented rule is the
-        // browser rule. What matters here is that the output cannot be malformed and
-        // cannot leak past the body: the invented element is closed for us.
+        // "a<b" is an opening <b> to every HTML parser, so it is one here. It is closed, so nothing leaks past the body.
         Assert.Equal("<p>a<b></b></p>", Normalize("<p>a<b</p>"));
     }
 

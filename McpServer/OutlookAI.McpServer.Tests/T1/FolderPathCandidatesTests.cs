@@ -7,14 +7,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the index-hit locator's path fallback over folders that share a path (decided 2026-11-18, option (a)
-/// of the TODO item stream A's finding opened: "try every folder at that path, not the first"). Two folders of
-/// one name can sit side by side - the Exchange guest has two top-level <c>Conversation Action Settings</c> -
-/// and the index keeps one path for both, so a hit in the second could not be opened while
-/// <c>Folders[name]</c> answered with the first. <see cref="FolderPathCandidates"/> is the walk that finds
-/// every folder at a path; <see cref="OutlookComSession.MayTryNamesakes"/> says when the locator looks for
-/// them; <see cref="HitLocator.MoreInformative"/> which failure it keeps. A tree of plain objects stands in
-/// for Outlook's folders, and counts what is released: a walk over COM must hand back every folder it opened.
+/// How a hit is found in Outlook when two folders share its path. Two folders of one name can sit side by side - an Exchange
+/// mailbox can have two top-level <c>Conversation Action Settings</c> - and the index keeps one path for both, while
+/// <c>Folders[name]</c> answers with the first. A hit in the second opens only when every folder at the path is tried.
+/// <see cref="FolderPathCandidates"/> finds them, <see cref="OutlookComSession.MayTryNamesakes"/> says when the locator looks
+/// for them, and <see cref="HitLocator.MoreInformative"/> which failure it keeps. A tree of plain objects stands in for
+/// Outlook's folders and counts what is released: the walk must let go of every folder it opened.
 /// </summary>
 public sealed class FolderPathCandidatesTests
 {
@@ -47,7 +45,6 @@ public sealed class FolderPathCandidatesTests
     [Fact]
     public void TwoFoldersOfOneNameSideBySide_AreBothFound_InTheOrderTheirParentListsThem()
     {
-        // The measured shape: two top-level folders of one name.
         Node first = new Node("Conversation Action Settings");
         Node second = new Node("Conversation Action Settings");
         Node root = new Node("Top", new Node("Inbox"), first, second, new Node("Sent Items"));
@@ -56,7 +53,7 @@ public sealed class FolderPathCandidatesTests
 
         Assert.Equal(new[] { first, second }, found);
 
-        // Control: a path only one folder has gives that one alone.
+        // A path only one folder has gives that one alone.
         Assert.Single(Walk(root, "Inbox"));
     }
 
@@ -89,7 +86,7 @@ public sealed class FolderPathCandidatesTests
     [Fact]
     public void AFolderNameHoldingASlash_IsMatchedAsOneName_NeverSplit()
     {
-        // Folders[name] does not answer for a name holding '/' (Q99); reading each child's own name does.
+        // Folders[name] does not answer for a name with a '/'. Reading each folder's own name does.
         Node slashed = new Node("a/b");
         Node root = new Node("Top", new Node("a", new Node("b")), slashed);
 

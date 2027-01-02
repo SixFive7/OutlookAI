@@ -8,34 +8,26 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The installer's removal of VSTO's trust entries for the COMPROMISED signing key - the key of the
-/// certificate that signed v1.0.0.1 to v2.3.1.111, whose private half became public - read out of
-/// <c>Installer.iss</c>, which is Inno Setup's Pascal and runs nowhere in this suite. The compiled
-/// installer's own run against planted entries is <c>Testbed/guest/Measure-TrustRemoval.ps1 -Scenario
-/// InstallerCleanup</c> on a test guest, recorded in Docs/live-tier-on-the-vm.md section 4.8.
-///
+/// Setup removes the entries that make Office trust the leaked signing key, whose certificate signed v1.0.0.1 to v2.3.1.111.
+/// Read out of <c>Installer.iss</c>, whose Pascal runs nowhere in this suite.
 /// <para>
-/// Why it exists. Clicking Install on Office's "Publisher cannot be verified" prompt writes an entry
-/// under HKCU\Software\Microsoft\VSTO\Security\Inclusion holding the .vsto's URL and the public key
-/// that signed it, and from then on the VSTO runtime loads any add-in at that URL signed with that
-/// key without asking: it compares the URL and the key's bytes and never reads the certificate
-/// (its own IL, OfficeAddInDeploymentManager.VerifyAddInTrust and AddInSecurityEntry.Equals).
-/// Users who installed v1 to v2.3.1 can still hold one for the leaked key. Decision 193 (b) removes
-/// the leaked certificate from every trust store; these entries name the key, so they go by the key -
-/// its public half only, which names nobody.
+/// Who clicks Install at Office's question "Publisher cannot be verified" gets an entry under
+/// HKCU\Software\Microsoft\VSTO\Security\Inclusion with the add-in's address and the public key that signed it. From then on
+/// Office's VSTO runtime loads any add-in at that address signed with that key without asking: it compares the address and
+/// the key and never looks at the certificate. So the entry stays dangerous after the certificate is gone, and is found by
+/// the key. Setup carries only the key's public half, which names nobody.
 /// </para>
 /// </summary>
 public sealed class InstallerCompromisedTrustEntryTests
 {
     /// <summary>
-    /// The SHA-256 of the leaked key's modulus, read on 2026-11-17 from the public half of the
-    /// certificate whose SHA-1 thumbprint is E205060633DD7062D4F90033130542948A69D068. That
-    /// certificate is not in this repository and must not be (InstallerCompromisedCertificateTests);
-    /// this ties the installer's define to it.
+    /// The SHA-256 of the leaked key's modulus, which ties the installer's text to the certificate with the SHA-1 thumbprint
+    /// E205060633DD7062D4F90033130542948A69D068. That certificate is not in this repository and must not be
+    /// (<see cref="InstallerCompromisedCertificateTests"/>).
     /// </summary>
     private const string ModulusSha256 = "5C1D4C01B1E620EA2A41967C0272868B8EDA368F01E563778E8ABD42C9C724C3";
 
-    /// <summary>The key the VSTO runtime's UserInclusionList reads and writes, under HKCU.</summary>
+    /// <summary>Where the VSTO runtime keeps what a person trusts, under HKCU.</summary>
     private const string InclusionKey = @"Software\Microsoft\VSTO\Security\Inclusion";
 
     [Fact]
@@ -46,12 +38,12 @@ public sealed class InstallerCompromisedTrustEntryTests
         byte[] bytes = Convert.FromBase64String(modulus);
 
         Assert.Equal(ModulusSha256, Convert.ToHexString(SHA256.HashData(bytes)));
-        // 1024 bits with no leading zero byte, in canonical base64: the form .NET's ToXmlString writes,
-        // which is how the VSTO runtime stores the key when somebody clicks Install.
+        // 1024 bits without a leading zero byte, in the base64 that .NET's ToXmlString writes: that is how the VSTO runtime stores
+        // the key.
         Assert.Equal(128, bytes.Length);
         Assert.True(bytes[0] >= 0x80, "the modulus starts with a zero byte, which the runtime never writes");
         Assert.Equal(modulus, Convert.ToBase64String(bytes));
-        // Every use goes through the define, so the 172 characters are written exactly once.
+        // Written once, so no use of it can have another value.
         Assert.Single(Regex.Matches(iss, Regex.Escape(modulus)));
         Assert.Contains("Pos('{#CompromisedKeyModulus}', WithoutWhiteSpace(PublicKey)) > 0", InstallerScript.Routine(iss, "procedure", "RemoveCompromisedTrustEntries"));
     }
@@ -66,7 +58,7 @@ public sealed class InstallerCompromisedTrustEntryTests
         Assert.Contains("RegGetSubkeyNames(HKCU, VstoInclusionKey, Names)", remove);
         Assert.Contains(@"RegQueryStringValue(HKCU, VstoInclusionKey + '\' + Names[I], 'PublicKey', PublicKey)", remove);
         Assert.Contains(@"RegDeleteKeyIncludingSubkeys(HKCU, VstoInclusionKey + '\' + Names[I])", remove);
-        // Never the Url: it names a user's folders, and the key is all the runtime trusts.
+        // Never the Url: it names a person's folders, and the key alone says whether the entry is for the leaked one.
         Assert.DoesNotContain("Url", remove, StringComparison.Ordinal);
         // One list read, one value read, one key deleted: nothing else in the registry is touched.
         Assert.Equal(new[] { "RegGetSubkeyNames", "RegQueryStringValue", "RegDeleteKeyIncludingSubkeys" },
@@ -78,8 +70,7 @@ public sealed class InstallerCompromisedTrustEntryTests
     {
         string iss = InstallerScript.Text();
 
-        // In ssPostInstall after InstallCertificate, outside the interactive-only block: a silent
-        // auto-update runs it too.
+        // Outside the block for an install by hand, so a silent update runs it too.
         Assert.Matches(@"InstallCertificate;\s+(?://[^\n]*\n\s*)*RemoveCompromisedTrustEntries;\s+RemoveCompromisedCertificate;", InstallerScript.Routine(iss, "procedure", "CurStepChanged"));
         Assert.Matches(@"if CurUninstallStep = usUninstall then\s+begin(?:\s+(?:\w+;|//[^\n]*))*\s+RemoveCompromisedTrustEntries;\s+RemoveCompromisedCertificate;", InstallerScript.Routine(iss, "procedure", "CurUninstallStepChanged"));
     }
@@ -87,16 +78,15 @@ public sealed class InstallerCompromisedTrustEntryTests
     [Fact]
     public void WhiteSpaceIsWhatTheBase64DecoderSkips_AndNothingElse()
     {
-        // .NET's base64 decoder, which FromXmlString uses, skips space, tab, carriage return and line
-        // feed inside the text, so a value wrapped over lines is still the key to the runtime.
+        // .NET's base64 decoder skips space, tab, carriage return and line feed, so a value over several lines is still the key to
+        // the runtime.
         Assert.Equal(new[] { '\t', '\n', '\r', ' ' }, DroppedCharacters(InstallerScript.Text()).OrderBy(c => c).ToArray());
     }
 
     /// <summary>
-    /// The installer's rule applied to the value in each spelling the VSTO runtime reads as this key.
-    /// Measured 2026-11-17 on .NET Framework 4.8, the runtime's CLR, with the runtime's own comparison
-    /// - FromXmlString, then ExportCspBlob: all five equal to the canonical value. A modulus with a
-    /// leading zero byte, or another exponent, was not equal to it, so the rule need not find those.
+    /// Setup's rule on the key in each spelling that the VSTO runtime reads as this key. On .NET Framework 4.8, which the runtime
+    /// uses, all five are equal to the first. A modulus with a leading zero byte and another exponent are not, so the rule need
+    /// not find those.
     /// </summary>
     [Theory]
     [InlineData("canonical")]

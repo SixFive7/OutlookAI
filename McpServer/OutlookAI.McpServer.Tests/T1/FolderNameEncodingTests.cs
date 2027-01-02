@@ -10,17 +10,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1: folder and store NAMES holding <c>% / \ * ?</c> through every place the product turns a
-/// name into an index URL or an index URL back into a name (the Q99 finding, measured by
-/// <c>T2/LiveFolderNameEncodingTests</c>; <c>Docs/live-tier-on-the-vm.md</c> section 8 item 26).
-/// <para>
-/// The defect these pin: a folder scope was built from the RAW name, so a folder called
-/// <c>50% off</c> was scoped as <c>.../0/50% off</c> against an index that files it as
-/// <c>.../0/50%25 off</c> - zero rows, no error - and a hit from such a folder carried the URL's
-/// spelling as its folder name, which named no folder in Outlook. Every ordinary name must stay
-/// byte for byte what it was; that half is pinned here as hard as the fix.
-/// </para>
-/// <para>Fixtures are synthetic (S6) and shaped like the measured URLs.</para>
+/// Names of folders and stores that hold <c>% / \ * ?</c>, in every place where the product makes an index URL of a name or a
+/// name of an index URL. The index writes those five as codes: a folder called <c>50% off</c> is filed as
+/// <c>.../0/50%25 off</c>. A scope with the plain name finds nothing and gives no error, and a folder name taken from the URL
+/// as it stands names no folder in Outlook. Every other name keeps its spelling.
+/// <para>The URLs are made up, in the form Windows Search gives them. <c>T2/LiveFolderNameEncodingTests</c> checks that form.</para>
 /// </summary>
 public sealed class FolderNameEncodingTests
 {
@@ -65,14 +59,14 @@ public sealed class FolderNameEncodingTests
         Assert.Equal(Prefix + "/0/Clients/" + spelled, recursive.Scope);
         Assert.Null(recursive.FolderPaths);
 
-        // The sweep looks the folder up in Outlook by this, so it stays raw.
+        // This one is for reading and for asking Outlook, so it stays the plain name.
         Assert.Equal("Clients/" + name, recursive.RequestedFolder);
 
         FolderScopeResolution own = FolderPathScopes.OfPrimary(Prefix, "Clients/" + name, false);
         Assert.Equal(FolderScopeKind.PrimaryNonRecursive, own.Kind);
         Assert.Equal(Prefix + "/0/Clients/" + spelled, own.Scope);
 
-        // The folder-path equality carries NAMES (System.ItemFolderPathDisplay - measured).
+        // The folder path is compared with System.ItemFolderPathDisplay, which holds the names themselves.
         Assert.Equal(new[] { "/alice@example.com/Clients/" + name }, own.FolderPaths!);
     }
 
@@ -89,8 +83,8 @@ public sealed class FolderNameEncodingTests
     [Fact]
     public void TheStoreHalf_IsTheIndexsOwnSpelling_AndItsDisplayPathIsTheName()
     {
-        // The store prefix comes from the index's root listing, already spelled; the display path
-        // derived from it carries the store's NAME.
+        // The store prefix comes from the index's list of stores, already in the index's spelling. The display path made
+        // from it has the store's name.
         const string specialStore = "mapi16://" + Sid + "/q99 50%25 off%2A%3Fx($5159380d)";
         FolderScopeResolution r = FolderPathScopes.OfPrimary(specialStore, "Inbox/a*b", false);
 
@@ -151,8 +145,8 @@ public sealed class FolderNameEncodingTests
     [Fact]
     public void ANameWithASlash_ComesBackAsOneSegment()
     {
-        // The index spells '/' inside a name as %2F, so the URL stays unambiguous; decoded, the
-        // name is one segment holding a '/', which is what Outlook's folder is called.
+        // The index writes a '/' inside a name as %2F, so the URL stays unambiguous. Decoded, it is one name with a '/',
+        // which is what Outlook calls the folder.
         string url = Prefix + "/0/Parent/a%2Fb/" + EntryIdCodecTests.SyntheticEncodedTail();
         Assert.True(MapiItemUrl.TryParse(url, out MapiItemUrl? parsed));
         Assert.Equal(new[] { "Parent", "a/b" }, parsed!.FolderSegments);
@@ -189,8 +183,8 @@ public sealed class FolderNameEncodingTests
     [Fact]
     public void ASweptItem_IsRecognisedAsTheIndexHitOfTheSameMail()
     {
-        // The duplicate check compares the swept item's folder NAME with the hit's last segment;
-        // before the decode the two never matched, and the same mail came back twice.
+        // The duplicate check compares the folder name Outlook gives with the last segment of the hit. If that segment
+        // stayed in the index's spelling, the same mail would come back twice.
         DateTime received = new(2026, 10, 3, 9, 0, 0, DateTimeKind.Utc);
         IndexHit hit = Hit(Prefix + "/0/Clients/50%25 off/" + EntryIdCodecTests.SyntheticEncodedTail(), received);
         ComMailBrief swept = new(
@@ -211,7 +205,7 @@ public sealed class FolderNameEncodingTests
         Assert.Equal(0x5159380Du, root.StoreHash);
     }
 
-    // ------------------------------------------------------- the live proof's own guard
+    // ------------------------------------------------------- the guard of the live tests' own helper
 
     [Fact]
     public void TheLiveHelper_MakesAnExactlyNamedFolder_OnlyInsideATestFolder()
@@ -226,12 +220,12 @@ public sealed class FolderNameEncodingTests
         Assert.NotNull(LiveOutlookTestMailer.RefuseTestFolderFiling("a/b", parent, marker));
         Assert.NotNull(LiveOutlookTestMailer.RefuseTestFolderFiling(" ", parent, marker));
 
-        // A real folder must never gain a child: no top level, and every parent a test folder.
+        // No top level, and every parent a test folder: a real folder must never get a folder from a test.
         Assert.NotNull(LiveOutlookTestMailer.RefuseTestFolderFiling(prefix + " a/b", Array.Empty<string>(), marker));
         Assert.NotNull(LiveOutlookTestMailer.RefuseTestFolderFiling(prefix + " a/b", new[] { "Inbox" }, marker));
         Assert.NotNull(LiveOutlookTestMailer.RefuseTestFolderFiling(prefix + " a/b", new[] { parent[0], "Inbox" }, marker));
 
-        // A marker too weak for the S3 double match.
+        // A marker too short to tell the test's own folder apart.
         Assert.NotNull(LiveOutlookTestMailer.RefuseTestFolderFiling(prefix + " a/b", parent, "short"));
     }
 

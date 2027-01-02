@@ -8,35 +8,31 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// D33 headless-first surface pin (soak fix, 2026-07-23): Outlook must stay/end up
-/// window-less for every tool except the three show-me tools and the draft tools'
-/// opt-out `display` parameter (D4). This test forces every FUTURE tool through a
-/// conscious classification - adding a tool without putting it in exactly one of the
-/// pinned sets below fails the suite, and putting it in the wrong set is a reviewed
-/// decision. The live no-new-window proof is T2 LiveHeadlessGuaranteeTests; this pin
-/// keeps the tool SURFACE honest on every CI run.
+/// Outlook opens no window for any tool but the three that show something, and the draft tools, whose <c>display</c>
+/// parameter can turn it off. Every tool stands in exactly one of the sets below, so a new one fails here until somebody
+/// decides which it is. That no window opens is proven live, by <c>T2/LiveHeadlessGuaranteeTests</c>.
 /// </summary>
 public sealed class HeadlessFirstDisciplineTests
 {
-    /// <summary>The ONLY tools allowed to create/show an Outlook window unconditionally (D33).</summary>
+    /// <summary>The only tools that always show an Outlook window.</summary>
     private static readonly IReadOnlyList<string> ShowMeTools =
         ["open_in_outlook", "show_search_results", "goto_folder"];
 
-    /// <summary>Tools that may open a window ONLY via their `display` parameter (D4: default true).</summary>
+    /// <summary>Tools that open a window unless their `display` parameter says no.</summary>
     private static readonly IReadOnlyList<string> DraftDisplayTools =
         ["new_draft", "reply_draft", "replyall_draft", "forward_draft", "update_draft"];
 
-    /// <summary>Tools that must NEVER cause an Outlook window, in any argument combination.</summary>
+    /// <summary>Tools that never open an Outlook window, whatever their arguments.</summary>
     private static readonly IReadOnlyList<string> HeadlessSafeTools =
         ["search", "thread", "read", "save_attachment", "outlook_health", "list_accounts", "list_folders", "find_folder",
          "create_folder",
          "list_signatures", "manage_signature", "send", "move_mail", "archive_mail", "discard_draft",
-         // Q93: a file read that never reaches Outlook at all, so it cannot open a window either.
+         // It reads a file and never reaches Outlook.
          "audit_log",
-         // 265: it waits for a call made before, and opens nothing itself.
+         // It waits for an earlier call and opens nothing itself.
          "wait_for_result",
          "list_contacts", "read_contacts", "change_contacts", "undo_contact_changes",
-         // 260: the prompt restart_windows_search raises is Windows' own, and no Outlook window.
+         // The prompt of restart_windows_search is Windows' own, not an Outlook window.
          "fix_search"];
 
     private static Dictionary<string, MethodInfo> DiscoverAdvertisedTools()
@@ -112,8 +108,7 @@ public sealed class HeadlessFirstDisciplineTests
     [Fact]
     public void ShowMeTools_AreExactlyTheDocumentedThree()
     {
-        // D33's allow-list is part of the product contract: growing it is a
-        // decision to take first, not a code change.
+        // These three are part of what the tools promise. Adding one is a decision to take first.
         Assert.Equal(["goto_folder", "open_in_outlook", "show_search_results"],
             ShowMeTools.OrderBy(n => n, StringComparer.Ordinal).ToArray());
     }

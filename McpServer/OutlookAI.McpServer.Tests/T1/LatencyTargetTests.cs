@@ -11,17 +11,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins two decisions the maintainer made on 2026-09-24 about what the index tier's live tests
-/// MEASURE on a test guest, where CI can never run them:
-/// <list type="number">
-/// <item>(B, option c) every latency bound that used to be timed on the FIRST indexed store - on a guest
-/// the few-dozen-item hub, where two seconds is met by construction - is timed on the LARGEST
-/// (<see cref="LiveLatencyTarget"/>). Pinned twice: the chooser's semantics, and from the compiled IL,
-/// that each of those tests takes its target from the chooser and has no other way to time a bound.</item>
-/// <item>(D, option a) the hub is rebuilt before every run, and the frontier test FAILS on a stale one
-/// rather than passing having proved nothing (<see cref="LiveHubPopulationFreshness"/>).</item>
+/// Two things the live tests of the index depend on. That a live test really does them is read from its compiled code.
+/// <list type="bullet">
+/// <item>A time limit is measured on the largest indexed store (<see cref="LiveLatencyTarget"/>). The first one is the test
+/// hub on a guest, a few dozen items, where a limit of two seconds is always kept and proves nothing.</item>
+/// <item>The test of the newest indexed mail fails on a hub that was built too long ago, instead of passing without proof
+/// (<see cref="LiveHubPopulationFreshness"/>).</item>
 /// </list>
-/// Pure: no Outlook, no index, no settings file.
 /// </summary>
 public sealed class LatencyTargetTests
 {
@@ -43,7 +39,6 @@ public sealed class LatencyTargetTests
     [Fact]
     public void TheFirstStore_IsNeverChosenWhenAnotherIsLarger_EvenByOne()
     {
-        // The regression this exists for: the latency half going back to the first store - the hub.
         Assert.Equal("second", LiveLatencyTarget.Largest(new[] { new LiveStoreSize("first", 1_000), new LiveStoreSize("second", 1_001) }));
     }
 
@@ -57,7 +52,7 @@ public sealed class LatencyTargetTests
     [Fact]
     public void AStoreThatCouldNotBeCounted_OrWasOnlyPartlyCounted_RefusesRatherThanGuesses()
     {
-        // A latency bound timed on a store that merely LOOKED largest is the silent weakening refused here.
+        // A limit timed on a store that only looks the largest proves nothing.
         InvalidOperationException unknown = Assert.Throws<InvalidOperationException>(
             () => LiveLatencyTarget.Largest(new[] { new LiveStoreSize("hub", 68), new LiveStoreSize("corpus", null) }));
         Assert.Contains("'corpus' could not be counted", unknown.Message, StringComparison.Ordinal);
@@ -86,7 +81,7 @@ public sealed class LatencyTargetTests
         Assert.False(LiveLatencyTarget.SizeOf("corpus", new ComFolderTree(tree.Folders, notRead: new[] { new ComNotRead("corpus", "Inbox", "it did not open") })).Complete);
     }
 
-    // ================================================================ the wiring, from the IL
+    // ================================================================ that the live tests use it, from the compiled code
 
     [Fact]
     public void TheMeasurement_ChoosesWithTheChooser_FromEveryStoresFolderWalk()
@@ -105,9 +100,7 @@ public sealed class LatencyTargetTests
     [InlineData(nameof(LiveIndexSearchTests.SenderFilter_PerColumnContains_IndexBackedUnder2s))]
     public void TheFilterShapeTests_TimeOnlyThroughTheLargestStoreGuard(string test)
     {
-        // They time through the one helper that refuses any scope but the largest store's, they take
-        // that scope from the chooser, and they have no Assert.InRange of their own - so putting a
-        // latency bound back on the first indexed store cannot be done without failing here.
+        // Both time through the one helper that refuses any store but the largest, and have no limit of their own.
         MethodInfo method = typeof(LiveIndexSearchTests).GetMethod(test)!;
         Assert.True(Calls(method, typeof(LiveIndexSearchTests), "AssertTimedOnTheLargestStore"));
         Assert.True(Calls(method, typeof(LivePhase1Fixture), "get_" + nameof(LivePhase1Fixture.LargestIndexedScope)));
@@ -180,9 +173,8 @@ public sealed class LatencyTargetTests
     [Fact]
     public void TheIndexedGuestsAllKindsHubManifest_ReadsBackTheSameNewestDatedItem()
     {
-        // D62 (b): the indexed guest's hub carries appointments, contacts and tasks, and its shape key says so. The
-        // appointments and tasks are DATED - older than every mail item - so the newest dated item the frontier is
-        // judged on is still the mail one minute before the anchor.
+        // This hub also has appointments, contacts and tasks. The dated ones are older than every mail, so the newest dated item
+        // is still the mail one minute before the anchor.
         string[] allKinds = HubManifest(allKinds: true);
         Assert.True(CorpusPlanOptions.ShapeKeyCarriesAllKinds(CorpusManifest.Parse(allKinds).Header.ShapeKey));
 
@@ -195,8 +187,7 @@ public sealed class LatencyTargetTests
     [Fact]
     public void TheIndexedGuestsHubManifest_WithItsUndatedContacts_ReadsBackTheSameNewestDatedItem()
     {
-        // Q98 (f): the indexed guest's hub carries twelve undated contacts after its dated mail, and its
-        // shape key says so. The frontier is judged on the newest DATED item, which the contacts do not move.
+        // The contacts have no date, so they do not move the newest dated item.
         string[] withContacts = HubManifest(contacts: true);
         Assert.True(CorpusPlanOptions.ShapeKeyCarriesUndatedContacts(CorpusManifest.Parse(withContacts).Header.ShapeKey));
         Assert.False(CorpusPlanOptions.ShapeKeyCarriesUndatedContacts(CorpusManifest.Parse(HubManifest()).Header.ShapeKey));
@@ -207,8 +198,7 @@ public sealed class LatencyTargetTests
         Assert.Equal(Anchor.AddMinutes(-1), fact.NewestDatedUtc);
         Assert.Equal(LiveHubPopulationFreshness.Read(HubManifest()).NewestDatedUtc, fact.NewestDatedUtc);
 
-        // And the key is compared, not ignored: a manifest claiming contacts its key does not carry, or the
-        // reverse, is a population this generator would not reproduce.
+        // The key is compared: a manifest with a key that the generator would not give is another population.
         string without = new CorpusPlanOptions("hub-indexed", 8181, Anchor)
         {
             Population = CorpusPopulationKind.Hub,
@@ -224,7 +214,7 @@ public sealed class LatencyTargetTests
         Assert.Throws<InvalidOperationException>(() => LiveHubPopulationFreshness.Read(HubManifest(kind: CorpusPopulationKind.Bystander)));
         Assert.Throws<InvalidOperationException>(() => LiveHubPopulationFreshness.Read(HubManifest(shapeKey: "v1|hub-indexed|8181|old")));
 
-        // The measurement corpus's own manifest, pointed at by mistake.
+        // The manifest of the large test corpus, pointed at by mistake.
         var corpus = new CorpusPlanOptions("vm-indexed", 7777, Anchor);
         string[] corpusManifest =
         {
@@ -244,14 +234,14 @@ public sealed class LatencyTargetTests
         (bool fresh, string ok) = LiveHubPopulationFreshness.Decide(fact, Anchor.AddMinutes(20), winter);
         Assert.True(fresh, ok);
 
-        // 55 minutes is the margin on a UTC+1 guest: the offset less the test's own five.
+        // On a UTC+1 machine the hub may be 55 minutes old: the offset less the five minutes that the live test allows.
         Assert.True(LiveHubPopulationFreshness.Decide(fact, Anchor.AddMinutes(-1).AddMinutes(55), winter).Proceed);
         (bool stale, string why) = LiveHubPopulationFreshness.Decide(fact, Anchor.AddMinutes(-1).AddMinutes(56), winter);
         Assert.False(stale);
         Assert.Contains("STALE HUB", why, StringComparison.Ordinal);
         Assert.Contains("Reset-HubPopulation.ps1", why, StringComparison.Ordinal);
 
-        // Summer time doubles the room.
+        // In summer time, two hours from UTC, there is more room.
         Assert.True(LiveHubPopulationFreshness.Decide(fact, Anchor.AddMinutes(100), TimeSpan.FromHours(2)).Proceed);
     }
 
@@ -291,12 +281,11 @@ public sealed class LatencyTargetTests
         Assert.Contains("hubPopulationManifestPath", blank.Message, StringComparison.Ordinal);
     }
 
-    // ================================================================ IL
+    // ================================================================ reading compiled code
 
     /// <summary>
-    /// Whether <paramref name="method"/> - or a compiler-generated closure of its declaring type that
-    /// belongs to it - calls a member of <paramref name="declaring"/> named <paramref name="name"/>.
-    /// Tokens are RESOLVED, as in StoreListSplitTests, so a stray operand byte cannot pass for a call.
+    /// Whether <paramref name="method"/>, or a closure of it, calls the member <paramref name="name"/> of
+    /// <paramref name="declaring"/>. What looks like a call is resolved, because the bytes of an operand can look the same.
     /// </summary>
     private static bool Calls(MethodBase method, Type declaring, string name)
     {
@@ -332,7 +321,7 @@ public sealed class LatencyTargetTests
                 }
                 catch (ArgumentException)
                 {
-                    // Not a real call - the bytes happened to look like one.
+                    // No call: the bytes only looked like one.
                 }
             }
         }

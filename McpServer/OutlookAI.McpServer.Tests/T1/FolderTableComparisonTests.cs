@@ -6,7 +6,10 @@ using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
-/// <summary>What the live tests of a mailbox's table take for a number that is behind Outlook's, and what for a mail that went through the Outbox in between.</summary>
+/// <summary>
+/// When the live tests call a mailbox table's count different from Outlook's, and when it is only mail going out through the
+/// Outbox.
+/// </summary>
 public sealed class FolderTableComparisonTests
 {
     [Theory]
@@ -31,7 +34,7 @@ public sealed class FolderTableComparisonTests
         Assert.Single(FolderTableComparison.Differences(outlook, Counts("Outbox", 1, "Sent Items"), outlook, mayBeNamed: true, mailIsSent: true));
     }
 
-    /// <summary>Two folders with five items each, one of them with as many <paramref name="more"/>, or under another name.</summary>
+    /// <summary>Two folders with five items each, one of them with <paramref name="more"/> more or under another name.</summary>
     private static ComFolderCounts Counts(string? changed, int more, string? name = null)
     {
         ComFolderCount One(string folder) => new(

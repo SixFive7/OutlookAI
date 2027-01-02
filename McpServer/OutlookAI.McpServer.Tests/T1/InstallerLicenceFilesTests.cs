@@ -5,12 +5,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Setup puts OutlookAI's licence and the licence notices of the packages it bundles in OutlookAI's
-/// folder (Q218 (a), decided by the maintainer 2026-12-15), read out of <c>Installer.iss</c>, which no
-/// test here compiles. Both files are tracked at the repository's root, where the script's sources
-/// resolve, so the testbed build of the same script finds them as the release build does. That the
-/// notices name every program file of another maker the payload carries is the release build's to
-/// check, on the payload itself (<c>Testbed/host/Publish-AddInPayload.ps1</c>).
+/// Setup puts OutlookAI's licence and the notices of the packages it bundles in OutlookAI's folder, read out of
+/// <c>Installer.iss</c>. Both files stand at the root of the repository, where the script looks for them. That the notices
+/// name every program file of another maker is checked by the build, on the files themselves
+/// (<c>Testbed/host/Publish-AddInPayload.ps1</c>).
 /// </summary>
 public sealed class InstallerLicenceFilesTests
 {
@@ -38,9 +36,9 @@ public sealed class InstallerLicenceFilesTests
     }
 
     /// <summary>
-    /// The packages' own notices of other people's code are copied from the package cache when the
-    /// installer is built, never kept here, because they hold other people's e-mail addresses
-    /// (Q218 (a)). The list names each copy under package-notices, and the build refuses one it does not.
+    /// The packages' own notices hold other people's e-mail addresses, so they are copied from the package cache when the
+    /// installer is built and never kept here. The list names each copy under package-notices, and the build refuses one it does
+    /// not name.
     /// </summary>
     [Fact]
     public void TheNoticesNameThePackagesOwnNotices_ThatTheBuildCopies()

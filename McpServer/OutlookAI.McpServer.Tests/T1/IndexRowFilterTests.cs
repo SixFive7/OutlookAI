@@ -6,16 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the attachment-recall fix (soak fix 16): the SQL no
-/// longer filters on System.Kind under a mapi scope, so admission happens here - an
-/// attachment-content row (/at=) is kept whatever its kind, and nothing outside the mapi
-/// namespace is ever kept.
-/// <para>
-/// AND, since gap B3 (maintainer decision 2026-08-18), a message-level row is kept whatever
-/// its kind too. It used to need <c>email</c>, which dropped meeting requests - they index
-/// as <c>calendar</c> - from every search while the freshness sweep beside them returned
-/// all of them. The assertions that changed are marked where they changed.
-/// </para>
+/// Which rows of the index are hits. An attachment has the kind of its file and a meeting request is <c>calendar</c>, so the
+/// kind does not decide: an item and an attachment are kept whatever theirs, and nothing outside Outlook is.
 /// </summary>
 public sealed class IndexRowFilterTests
 {
@@ -26,8 +18,7 @@ public sealed class IndexRowFilterTests
 
     private static IndexHit Hit(string url, params string[] kinds)
     {
-        // The mapper is the only writer of these (internal setters); build the same shape
-        // it would produce for the given row.
+        // Only the mapper can set these fields, so it makes the hit.
         return IndexRowMapper.Map(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
             ["System.ItemUrl"] = url,
@@ -44,19 +35,14 @@ public sealed class IndexRowFilterTests
     [InlineData("document")]
     public void AttachmentRows_AreKeptWhateverTheirKind(string kind)
     {
-        // THE DEFECT: (Kind='email' OR Kind='document') kept only 'document', so some 710 of
-        // 3,100 measured attachment rows (22.6%) could never find their parent mail.
+        // Asking for the kind "document" would miss 22.6% of the attachments (some 710 of 3,100 in five mailboxes), and their mail
+        // with them.
         Assert.True(IndexRowFilter.Keep(Hit(AttachmentUrl, kind), KindFilter.MessagesAndAttachments));
     }
 
     /// <summary>
-    /// THE ANSWER CHANGED HERE (gap B3). This test used to be called
-    /// <c>MessageRows_AreKeptOnlyWhenTheyAreMail</c> and asserted the opposite of the last
-    /// three lines: a message-level row of kind <c>calendar</c>, <c>document</c> or no kind
-    /// at all was refused. That is what dropped every meeting request and response from a
-    /// search - while the freshness sweep beside it, which never filtered by class, handed
-    /// them back - so the same query returned a different item set depending on which tier
-    /// reached the mail first, with nothing in the payload saying so.
+    /// Were the kind to decide, every meeting request and response would be missing from a search, while the check of recent mail
+    /// still gives them.
     /// </summary>
     [Fact]
     public void MessageRows_AreKeptWhateverTheirKind()
@@ -71,7 +57,7 @@ public sealed class IndexRowFilterTests
     [Fact]
     public void KindComparisonIsCaseInsensitive_TheProviderReturnsMixedCase()
     {
-        // Still exercised through the one shape that reads the kind at all.
+        // Only this filter asks for a kind.
         Assert.True(IndexRowFilter.Keep(Hit(MessageUrl, "Email"), KindFilter.MailKindOnly));
         Assert.True(IndexRowFilter.Keep(Hit(MessageUrl, "EMAIL"), KindFilter.MailKindOnly));
         Assert.True(IndexRowFilter.HasEmailKind(new[] { "Document", "Email" }));
@@ -82,10 +68,8 @@ public sealed class IndexRowFilterTests
     [Fact]
     public void NonMapiRows_AreNeverKept_EvenWhenTheirKindIsEmail()
     {
-        // An .eml/.msg file on disk indexes as kind 'email'. Without a SCOPE the statement
-        // can reach it, so the namespace check here is load-bearing, not decoration - and
-        // since message rows stopped being judged on their kind it is the ONLY thing
-        // standing between the widest shape and the file system.
+        // An .eml or .msg file on the disk has the kind 'email', and a statement without a SCOPE finds it. This check is the only
+        // thing that keeps the disk out of an answer.
         Assert.False(IndexRowFilter.Keep(Hit("file:C:/mail/archive.eml", "email"), KindFilter.MessagesAndAttachments));
         Assert.False(IndexRowFilter.Keep(Hit("file:C:/pictures/holiday.jpg", "picture"), KindFilter.MessagesAndAttachments));
         Assert.False(IndexRowFilter.IsMapiRow(null));
@@ -95,20 +79,15 @@ public sealed class IndexRowFilterTests
     [Fact]
     public void MailKindOnly_KeepsMailMessagesAndRejectsAttachmentRows()
     {
-        // The store-discovery shape: it wants a row that is certainly mail, so this is the
-        // one place a kind still decides admission.
+        // For finding the stores a row has to be certainly a mail, so only here the kind decides.
         Assert.True(IndexRowFilter.Keep(Hit(MessageUrl, "email"), KindFilter.MailKindOnly));
         Assert.False(IndexRowFilter.Keep(Hit(AttachmentUrl, "email"), KindFilter.MailKindOnly));
         Assert.False(IndexRowFilter.Keep(Hit(MessageUrl, "calendar"), KindFilter.MailKindOnly));
     }
 
     /// <summary>
-    /// Gap C2, then gap B3: a message row is admitted whatever its item class. A meeting
-    /// request indexes as <c>calendar</c> and carries the surrounding mail's ConversationID,
-    /// so a kind-narrowed filter dropped a real member of a conversation the tool promises
-    /// whole - and, once B3 unified the tiers, a real hit of a search too. Attachment rows
-    /// stay out of this shape: a thread member is a message, and admitting the attachment
-    /// rows of its own members would return each of them twice.
+    /// A conversation is given whole, with its meeting requests, which the index files as <c>calendar</c>. Rows of attachments
+    /// stay out, or a mail with an attachment would be there twice.
     /// </summary>
     [Theory]
     [InlineData("calendar")]
@@ -122,8 +101,7 @@ public sealed class IndexRowFilterTests
     [Fact]
     public void MessagesOnly_KeepsAMessageRowWithNoKindAtAll()
     {
-        // A kind test needs the column to SAY email, so a row whose System.Kind did not come
-        // back was dropped. A message with an unreadable kind column is still a message.
+        // A row whose System.Kind did not come back is still a message.
         Assert.True(IndexRowFilter.Keep(Hit(MessageUrl), KindFilter.MessagesOnly));
         Assert.False(IndexRowFilter.Keep(Hit(MessageUrl), KindFilter.MailKindOnly));
     }
@@ -133,8 +111,7 @@ public sealed class IndexRowFilterTests
     {
         Assert.False(IndexRowFilter.Keep(Hit(AttachmentUrl, "picture"), KindFilter.MessagesOnly));
 
-        // Without a kind test the mapi-namespace check is the ONLY thing keeping the file
-        // system out of this filter, so it is pinned here rather than assumed.
+        // Without a test of the kind this is the only thing that keeps files on the disk out.
         Assert.False(IndexRowFilter.Keep(Hit("file:C:/mail/archive.eml", "email"), KindFilter.MessagesOnly));
         Assert.False(IndexRowFilter.Keep(Hit("file:C:/notes/agenda.ics", "calendar"), KindFilter.MessagesOnly));
     }
@@ -142,10 +119,8 @@ public sealed class IndexRowFilterTests
     private const string HubRoot = "mapi16://{S-1-5-21-1-2-3-1000}/tier@vm.invalid($93f42b43)";
 
     /// <summary>
-    /// A FOLDER'S OWN ROW IS NEVER A HIT (2026-10-03). On the indexed test guest a term-less
-    /// search of the hub returned one row for every folder of it - the root, Calendar, Quick
-    /// Step Settings, the emptied subfolders in Deleted Items - each of kind <c>folder</c>,
-    /// undated and with no item segment: 21 of a top=100 page, and none of them openable.
+    /// The index keeps a row for every folder of a store, of the kind <c>folder</c>, without a date and without an item in its
+    /// address. As hits they would fill an answer with things nobody can open.
     /// </summary>
     [Theory]
     [InlineData("/0")]
@@ -172,12 +147,12 @@ public sealed class IndexRowFilterTests
         Assert.False(IndexRowFilter.IsFolderRow(item));
         Assert.True(IndexRowFilter.Keep(item, KindFilter.MessagesOnly));
 
-        // A folder-kind ATTACHMENT - a zipped folder - is an attachment row, judged as one.
+        // An attachment of the kind folder, such as a zip file, is an attachment.
         IndexHit zipped = Hit(itemUrl + "/at=1:archive.zip", "folder");
         Assert.False(IndexRowFilter.IsFolderRow(zipped));
         Assert.True(IndexRowFilter.Keep(zipped, KindFilter.MessagesAndAttachments));
 
-        // And a row with no kind at all is not a folder for want of one (gap B3 above).
+        // A row without a kind is not taken for a folder.
         Assert.False(IndexRowFilter.IsFolderRow(Hit(HubRoot + "/0/Inbox")));
         Assert.Throws<ArgumentNullException>(() => IndexRowFilter.IsFolderRow(null!));
     }
@@ -185,8 +160,7 @@ public sealed class IndexRowFilterTests
     [Fact]
     public void AContactCard_IsStillAnItem()
     {
-        // Gap B3 admits every item class, so the hub's undated contacts stay hits: they are
-        // items, as a folder's row is not.
+        // A contact is an item, which a folder's row is not, and it stays a hit without a date.
         IndexHit contact = Hit(HubRoot + "/0/Contacts/" + EntryIdCodecTests.SyntheticEncodedTail(), "contact", "communication");
         Assert.False(IndexRowFilter.IsFolderRow(contact));
         Assert.True(IndexRowFilter.Keep(contact, KindFilter.MessagesOnly));
@@ -195,8 +169,7 @@ public sealed class IndexRowFilterTests
     [Fact]
     public void AttachmentDetectionIsAUrlTest_NotAParseResult()
     {
-        // A malformed attachment URL must still count as an attachment: promoting it to a
-        // message row would then judge it on the ATTACHMENT's kind and drop it.
+        // An attachment's address that cannot be read is still an attachment's, not a mail's.
         Assert.True(IndexRowFilter.IsAttachmentRow("mapi16://x/0/Inbox/notavalidid/at=9:x.png"));
         Assert.False(IndexRowFilter.IsAttachmentRow(MessageUrl));
         Assert.False(IndexRowFilter.IsAttachmentRow(null));
@@ -212,13 +185,12 @@ public sealed class IndexRowFilterTests
     [Fact]
     public void ComputeSqlTop_OverFetchesEnoughToSurviveFiltering()
     {
-        // Scoped: modest widening - the only rows lost are message-level calendar items
-        // (0.3-1.2% of a real folder). Unscoped: wider, the file system is in play.
+        // With a scope a little more is asked for than is wanted, and without one more still, because files on the disk come along.
         Assert.Equal(62, IndexRowFilter.ComputeSqlTop(26, scoped: true, maxTop: 5000));
         Assert.Equal(124, IndexRowFilter.ComputeSqlTop(26, scoped: false, maxTop: 5000));
         Assert.Equal(12, IndexRowFilter.ComputeSqlTop(1, scoped: true, maxTop: 5000));
 
-        // Never above the provider ceiling, never below what the caller asked for.
+        // Never above the provider's limit, and never below what was asked for.
         Assert.Equal(5000, IndexRowFilter.ComputeSqlTop(5000, scoped: true, maxTop: 5000));
         Assert.Equal(5000, IndexRowFilter.ComputeSqlTop(3000, scoped: true, maxTop: 5000));
         Assert.Throws<ArgumentException>(() => IndexRowFilter.ComputeSqlTop(0, true, 5000));

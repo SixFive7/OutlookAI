@@ -9,8 +9,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The one walk over Outlook's folders (<see cref="FolderWalk"/>) and what is made of it: list_folders' tree, the count of a search,
-/// the names of a shared mailbox's folders. A folder that does not open was left out of the first and the last without a word.
+/// The one walk over Outlook's folders (<see cref="FolderWalk"/>) and what is made of it: list_folders' tree, the count of a
+/// search, and the names of a shared mailbox's folders. A folder that does not open is named in each of them.
 /// </summary>
 public sealed class FolderWalkTests
 {
@@ -138,7 +138,7 @@ public sealed class FolderWalkTests
     [Fact]
     public void ATreeWithoutAnEnd_IsWalkedToItsBound_AndNamedThere()
     {
-        // Recursion cannot survive it, and nothing catches an overflow of the stack.
+        // Without the bound the walk would overflow the stack, which nothing can catch.
         (List<ComFolderInfo> folders, List<ComNotRead> notRead, _) = List(new Folder("top", new Folder("Loop") { HoldsItself = true }));
         Assert.Equal(OutlookComSession.FolderWalkDepthGuard, folders.Count);
         ComNotRead named = Assert.Single(notRead);
@@ -159,7 +159,7 @@ public sealed class FolderWalkTests
     [Fact]
     public void TheSweepOfOneFolder_IsBoundByTheFoldersItOpens_WhateverTheyAre()
     {
-        // 500 folders below the one that was asked for, of which none has mail to read or every second does not open: each costs its calls.
+        // 500 folders below the one that was asked for. All of them open, or every second one does not: each costs its calls.
         foreach (Exception? opening in new[] { null, Refused() })
         {
             Folder[] below = Enumerable.Range(0, 500).Select(i => new Folder("F" + i) { Opening = i % 2 == 1 ? opening : null }).ToArray();

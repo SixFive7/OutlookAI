@@ -11,9 +11,9 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// How a search finds the folder its folder_id names (Q132 (i)): a local mail file's folder by its own index row - the store's
-/// root by the provider UID its items carry, the folder's row by the node id the ID carries - and by Outlook where the index
-/// has no such row; and a folder_id and store_id that contradict each other refused before anything is searched.
+/// How a search finds the folder its folder_id names: a local mail file's folder by its own index row (the store's root by
+/// the provider UID its items carry, the folder's row by the node id in the ID), or through Outlook where the index has no
+/// such row. A folder_id and a store_id that contradict each other are refused before anything is searched.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class FolderIdSearchRouteTests
@@ -43,7 +43,7 @@ public sealed class FolderIdSearchRouteTests
     [InlineData(true)]
     public void AFolder_WhileOutlookDoesNotAnswer_IsRefused_AndNothingIsGuessed(bool exchange)
     {
-        // A folder of a data file used to be answered from the index alone. Without Outlook nobody can tell whether it is all.
+        // Without Outlook nobody can tell whether the index holds all of the folder's mail, also when the folder has a row.
         SearchWorld world = OneDataFile(out Folder inbox);
         world.FoldersHaveRows = true;
         world.OutlookIsGone = true;

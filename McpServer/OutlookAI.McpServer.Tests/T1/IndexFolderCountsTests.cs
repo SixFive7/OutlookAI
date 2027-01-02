@@ -7,8 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The index's side of the search check (question 260): one statement counts every folder, and each count goes to the
-/// index store it belongs to - a folder path names the store and does not carry its hash.
+/// The index's side of the check a search makes: one statement counts every folder, and each count goes to the index store it
+/// belongs to. A folder's path names the store but does not carry its hash.
 /// </summary>
 public sealed class IndexFolderCountsTests
 {
@@ -134,7 +134,7 @@ public sealed class IndexFolderCountsTests
     [Trait("TimeZone", "Machine")]
     public void TwoIndexStoresOfOneName_AreCountedApart_ByTheScopeThatCarriesTheirHash()
     {
-        // A rebuilt data file's old copy beside the live one: the same folder paths under both.
+        // The old copy of a data file that was made anew, beside the live one: the same folder paths under both.
         StoreScopeInfo live = Store("alice@example.com", "1a"), copy = Store("alice@example.com", "9b"), other = Store("Archive", "2b");
         CountingClient client = new(new()
         {
@@ -163,7 +163,7 @@ public sealed class IndexFolderCountsTests
         Assert.Equal(new[] { "Inbox" }, counts.Of(a).Keys);
         Assert.Equal(4, counts.Of(a)["Inbox"]);
 
-        // Another store's folder and a row without a path belong to no store asked for: said, never guessed.
+        // Another store's folder and a row without a path belong to no store that was asked for, and are counted as such.
         Assert.Equal(11, counts.Unplaced);
     }
 
@@ -190,8 +190,8 @@ public sealed class IndexFolderCountsTests
     }
 
     /// <summary>
-    /// System.Data.OleDb cannot read an answer in groups, and every search asks for one. The choice of who reads it is the
-    /// client's own, because a live fixture put a client of its own around the product's and had every search refused.
+    /// System.Data.OleDb cannot read an answer in groups, and every search asks for one. The client itself chooses who reads it,
+    /// so a client that is put around it, as the live tests do, gets the right one too.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]

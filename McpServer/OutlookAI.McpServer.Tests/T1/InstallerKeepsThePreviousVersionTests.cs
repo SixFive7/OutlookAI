@@ -9,11 +9,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// An update that does not finish leaves the version it was replacing, mail server included. Setup deleted the old programs
-/// before it wrote the first new one, so an update that a person aborted at a file in use left no mail server until the next
-/// update, and files of two versions side by side. Now it renames the folder it replaces, which Windows does in one step and
-/// refuses while a program works in it. Its Pascal runs nowhere in this suite, so these tests hold where each step
-/// stands; what the steps do on a PC is the release rehearsal's to check
+/// An update that does not finish leaves the version it was replacing, mail server included. Setup renames the folder it
+/// replaces, which Windows does in one step and refuses while a program works in it. Were the old files deleted first, an
+/// update broken off at a file in use would leave no mail server and files of two versions side by side. Its Pascal runs
+/// nowhere in this suite, so these tests hold where each step stands; the release rehearsal checks what the steps do on a PC
 /// (<c>Testbed/host/Invoke-ReleaseRehearsal.ps1</c>, the cases <c>AbortedUpdate</c> and <c>AbortedSetup</c>).
 /// </summary>
 public sealed class InstallerKeepsThePreviousVersionTests
@@ -37,9 +36,9 @@ public sealed class InstallerKeepsThePreviousVersionTests
     }
 
     /// <summary>
-    /// A silent update that is refused for the first time asks nobody: it ends, and the updater of the next Outlook start
-    /// tries again. The second one, and an install by hand, say what is in the way. Until 2026-12-29 a silent update never
-    /// did, so with a program in the way that is always open nobody heard why no update came.
+    /// A silent update that is refused for the first time asks nobody: it ends, and the updater tries again at the next start of
+    /// Outlook. The second one, and an install by hand, say what is in the way. Otherwise nobody would hear why no update comes
+    /// while a program in the way is always open.
     /// </summary>
     [Fact]
     public void AFolderThatIsInUseEndsSetupWithTheOldVersionInPlace()
@@ -80,7 +79,7 @@ public sealed class InstallerKeepsThePreviousVersionTests
     /// <summary>
     /// Setup may stop every mail server but one that an app started which runs as administrator: the person is told to close
     /// that app, not a program they have never heard of. Outlook is never in the way: it runs the add-in from copies that
-    /// Office's runtime makes elsewhere (measured 2026-12-29).
+    /// Office's runtime makes elsewhere.
     /// </summary>
     [Fact]
     public void ARefusalSaysWhatToClose_AndNeverOutlook()
@@ -139,9 +138,9 @@ public sealed class InstallerKeepsThePreviousVersionTests
     }
 
     /// <summary>
-    /// A setup ended by force leaves {app} half laid down, and beside it the version that is whole. One that could not get rid
-    /// of the old version leaves two whole ones, and there the older goes: an update that was aborted after that brought back
-    /// the version from before the last.
+    /// A setup ended by force leaves {app} half laid down, and beside it the version that is whole, which has to stay. One that
+    /// could not get rid of the old version leaves two whole ones, and there the older one goes. Otherwise an update aborted
+    /// after that would bring back the version from before the last.
     /// </summary>
     [Fact]
     public void OfTwoVersionsTheNewestThatIsWholeStaysUntilThisSetupIsDone()
@@ -155,9 +154,9 @@ public sealed class InstallerKeepsThePreviousVersionTests
     }
 
     /// <summary>
-    /// An Outlook opened in the second in which the files were not there showed Office's error window "Downloading ... did not
-    /// succeed" (the rehearsal of 2026-12-29), and switched the add-in off for good. Off beforehand, it starts without OutlookAI
-    /// and asks nothing. A person who switched the add-in off after the update had been fetched keeps it off.
+    /// An Outlook opened in the second in which the files are not there shows Office's error window "Downloading ... did not
+    /// succeed" and switches the add-in off for good. So setup switches it off beforehand: Outlook then starts without OutlookAI
+    /// and asks nothing. A person who switched the add-in off after the update was fetched keeps it off.
     /// </summary>
     [Fact]
     public void TheAddInIsOffWhileItsFilesAreNotThere_AndAPersonsChoiceStays()
@@ -185,8 +184,8 @@ public sealed class InstallerKeepsThePreviousVersionTests
     }
 
     /// <summary>
-    /// Setup never deleted a file of the person's from its folder, nor one that only an earlier version had there. After a
-    /// setup that was ended by force they stand in the folder it had set aside, and an uninstall puts them back first.
+    /// Setup deletes no file of the person's from its folder, nor one that only an earlier version had there. After a setup that
+    /// was ended by force they stand in the folder it had set aside, and an uninstall puts them back first.
     /// </summary>
     [Fact]
     public void WhatTheNewVersionDoesNotHaveStaysInTheFolder()

@@ -7,20 +7,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Folder-scope resolution (soak fix 15) - the predicate shapes per store type and
-/// include_subfolders value, pinned as pure logic.
+/// The index scope of a folder, for each kind of store and with and without its subfolders.
 /// <para>
-/// The defect these pins exist for: DELEGATE stores are indexed FLAT. A delegate folder
-/// lives at <c>&lt;host&gt;/1/&lt;delegate&gt;/&lt;LEAF&gt;</c> with every intermediate
-/// COM folder dropped, so the old nested construction
-/// (<c>delegateScope + "/" + folderPath</c>) addressed a URL that does not exist and
-/// returned 0 rows, SILENTLY, for every delegate subfolder - about 3,900 items across 15
-/// subfolders on the discovery machine.
+/// The index files another person's mailbox flat: a folder stands at <c>&lt;host&gt;/1/&lt;delegate&gt;/&lt;name&gt;</c>, without
+/// the folders above it. A scope built from the whole path names a URL that does not exist, and the search then finds nothing
+/// in any subfolder of that mailbox and gives no error.
 /// </para>
-/// <para>
-/// Fixtures are synthetic (S6: no live-mailbox identifiers in the repo) but structurally
-/// identical to the measured URLs.
-/// </para>
+/// <para>The URLs are made up, in the form Windows Search gives them.</para>
 /// </summary>
 public sealed class FolderScopeResolverTests
 {
@@ -31,17 +24,17 @@ public sealed class FolderScopeResolverTests
     // ------------------------------------------------------- display-path derivation
 
     [Theory]
-    // Primary store, nesting preserved in both URL and display path.
+    // The user's own store: the folders above it stand in both the URL and the display path.
     [InlineData(PrimaryPrefix + "/0/Inbox", "/alice@example.com/Inbox")]
     [InlineData(PrimaryPrefix + "/0/Inbox/Fun/Immich", "/alice@example.com/Inbox/Fun/Immich")]
     [InlineData(PrimaryPrefix + "/0/Auto ongeluk", "/alice@example.com/Auto ongeluk")]
-    // Store root (no store-type segment).
+    // The store itself (no segment for its kind).
     [InlineData(PrimaryPrefix, "/alice@example.com")]
-    // Delegate: the leading name is the HOST account, never the delegate's own store
-    // display name - building it from Store.DisplayName returned 0 rows on 15/15 folders.
+    // Another person's mailbox: the first name is the account it is opened through, never the mailbox's own display
+    // name. A path that starts with the display name matches no row.
     [InlineData(DelegatePrefix, "/alice@example.com/Sam Delegate")]
     [InlineData(DelegatePrefix + "/20251015", "/alice@example.com/Sam Delegate/20251015")]
-    // Trailing slash tolerated.
+    // A slash at the end is allowed.
     [InlineData(PrimaryPrefix + "/0/Inbox/", "/alice@example.com/Inbox")]
     public void FolderPathDisplay_IsAPureStringTransformOfTheUrl(string url, string expected)
     {
@@ -82,8 +75,7 @@ public sealed class FolderScopeResolverTests
 
         Assert.Equal(FolderScopeKind.PrimaryRecursive, r.Kind);
         Assert.Equal(PrimaryPrefix + "/0/Inbox/Fun", r.Scope);
-        // No extra predicate: SCOPE= is already recursive, so existing callers see the
-        // byte-identical query they saw before the flag existed.
+        // SCOPE= takes in the subfolders by itself, so nothing else is needed.
         Assert.Null(r.FolderPaths);
         Assert.Equal(PrimaryPrefix, r.StoreScope);
     }
@@ -113,8 +105,7 @@ public sealed class FolderScopeResolverTests
     [Fact]
     public void DelegateStore_WithoutFolder_ScopesTheDelegateRoot_WithNoFilter()
     {
-        // The delegate root scope is recursive over the FLAT namespace, so it already
-        // covers every folder of that mailbox - a filter would only narrow it.
+        // The root scope takes in every folder of that flat mailbox already. A filter would only narrow it.
         foreach (bool includeSubfolders in new[] { true, false })
         {
             FolderScopeResolution r = FolderPathScopes.OfDelegate(
@@ -133,12 +124,11 @@ public sealed class FolderScopeResolverTests
         FolderScopeResolution r = FolderPathScopes.OfDelegate(
             DelegatePrefix, "Inbox/20251015", includeSubfolders: false, comFolderPaths: new[] { "Inbox", "Inbox/20251015" });
 
-        // The old (broken) shape was DelegatePrefix + "/Inbox/20251015" - a URL that does
-        // not exist in the index, returning zero rows with no error.
+        // DelegatePrefix + "/Inbox/20251015" does not exist in the index and would return no rows and no error.
         Assert.Equal(DelegatePrefix, r.Scope);
         Assert.DoesNotContain("/Inbox/20251015", r.Scope, StringComparison.Ordinal);
 
-        // The shipped shape: delegate STORE ROOT scope + the FLAT leaf path.
+        // The right form: the scope of the whole mailbox and the folder's own name below it.
         Assert.Equal(FolderScopeKind.DelegateFlat, r.Kind);
         Assert.Equal(new[] { "/alice@example.com/Sam Delegate/20251015" }, r.FolderPaths!);
     }
@@ -167,7 +157,7 @@ public sealed class FolderScopeResolverTests
             },
             r.FolderPaths!);
 
-        // Folders outside the requested subtree stay out.
+        // Folders outside the one that was asked for stay out.
         Assert.DoesNotContain("/alice@example.com/Sam Delegate/Archive", r.FolderPaths!);
         Assert.NotEqual(FolderScopeKind.DelegateWidened, r.Kind);
     }
@@ -186,10 +176,9 @@ public sealed class FolderScopeResolverTests
     [Fact]
     public void DelegateStore_WithoutAFolderTree_WidensRatherThanNarrowingOnAGuess()
     {
-        // Outlook unreachable: the subtree's leaf names are unknowable. Narrowing to the
-        // single leaf would silently drop the subfolders that were explicitly asked for,
-        // so the query widens to the whole delegate mailbox - a SUPERSET. A hit outside the
-        // folder asked for is none (SearchedPlaces), so the answer needs no word about it.
+        // Without Outlook the names of the subfolders are not known. With the folder's own name alone the query would leave
+        // out the subfolders that were asked for, without a word. So it takes the whole mailbox: a hit from outside the
+        // folder is taken out afterwards (SearchedPlaces).
         FolderScopeResolution r = FolderPathScopes.OfDelegate(
             DelegatePrefix, "Inbox", includeSubfolders: true, comFolderPaths: null);
 
@@ -201,8 +190,7 @@ public sealed class FolderScopeResolverTests
     [Fact]
     public void DelegateStore_WithoutAFolderTree_StillNarrowsWhenSubfoldersAreExcluded()
     {
-        // A single-folder request needs no tree: the leaf path is derivable from the
-        // request itself, so this case must NOT widen.
+        // One folder alone needs no list of folders: its name is in the request.
         FolderScopeResolution r = FolderPathScopes.OfDelegate(
             DelegatePrefix, "Inbox/20251015", includeSubfolders: false, comFolderPaths: null);
 
@@ -213,8 +201,7 @@ public sealed class FolderScopeResolverTests
     [Fact]
     public void DelegateStore_OverlongSubtree_WidensInsteadOfEmittingADoomedOrSet()
     {
-        // MEASURED: the provider FAILS OUTRIGHT near 100 OR literals, so an uncapped
-        // OR-set is a crash rather than a slowdown.
+        // Windows Search fails outright at about 100 paths in one query.
         Assert.Equal(40, FolderScopeResolver.DelegateFolderOrSetCap);
 
         List<string> tree = new() { "Big" };
@@ -249,8 +236,7 @@ public sealed class FolderScopeResolverTests
     [Fact]
     public void DelegateStore_DuplicateLeavesInsideOneSubtree_CollapseToOneEquality()
     {
-        // The flat namespace merges them anyway; emitting the literal twice would only
-        // pad the OR-set toward the provider's hard limit.
+        // Both stand under one path in the index. Naming it twice would only bring the query nearer to that limit.
         string[] tree = { "Root", "Root/a/Conflicts", "Root/b/Conflicts", "Root/a", "Root/b" };
 
         FolderScopeResolution r = FolderPathScopes.OfDelegate(
@@ -264,11 +250,9 @@ public sealed class FolderScopeResolverTests
     [Fact]
     public void DelegateStore_AFolderWhoseNameHoldsASlash_IsMatchedByItsWholeName_AndItsSubtreeByName()
     {
-        // Carried over from the Q99 follow-up (branch q99-name-encoding-followup). The folder
-        // Inbox > "a/b" and the folders Inbox > a > b print the same joined path, Inbox/a/b. The flat
-        // delegate namespace files the first under its own name, "a/b"; the leaf after the joined path's
-        // last '/' is "b" - the other folder's name. Since Q131-Q136 Outlook hands the folder over as its
-        // names, and the walk reads every folder's names beside its joined path.
+        // The folder Inbox > "a/b" and the folders Inbox > a > b have the same joined path, Inbox/a/b. The index files the
+        // first under "a/b". What stands after the last '/' of the joined path is "b", the other folder's name. So the
+        // folder comes as its names, and so do the folders of the mailbox.
         IReadOnlyList<IReadOnlyList<string>> tree = new IReadOnlyList<string>[]
         {
             new[] { "Inbox" },
@@ -291,8 +275,8 @@ public sealed class FolderScopeResolverTests
             new[] { "/alice@example.com/Sam Delegate/a/b", "/alice@example.com/Sam Delegate/deeper" },
             deep.FolderPaths!);
 
-        // The folder a, whose joined path is a string prefix of "Inbox/a/b": the '/'-named sibling and
-        // what lies under it are not below a, though the joined paths say they are.
+        // The joined path of folder a is the beginning of "Inbox/a/b", but the sibling "a/b" and what is in it are not
+        // below a.
         FolderScopeResolution a = FolderScopeResolver.ForDelegateStoreSegments(
             DelegatePrefix, new[] { "Inbox", "a" }, includeSubfolders: true, tree);
         Assert.Equal(
@@ -303,9 +287,8 @@ public sealed class FolderScopeResolverTests
     [Fact]
     public void DelegateStore_ANameThatBeginsOrEndsWithASpaceOrASlash_IsKeptWhole_InTheFolderEquality()
     {
-        // A joined path is trimmed of spaces and '/' at its ends, which took them off the folder's own
-        // name; Outlook keeps such names, and the index keeps them in a display path (measured for a
-        // primary store, runbook section 8 item 30).
+        // Outlook keeps a space or a '/' at either end of a name, and so does the index in a display path. A joined path
+        // trims them off, so the names are used.
         IReadOnlyList<IReadOnlyList<string>> tree = new IReadOnlyList<string>[]
         {
             new[] { "Inbox" }, new[] { "Inbox", "Fun " }, new[] { "Inbox", "trail/" }, new[] { " lead" },

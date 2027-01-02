@@ -7,12 +7,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The artifact ledger (stream K2, question 9 (a), decided by the coordinator on 2026-12-16): every item a live test made,
-/// changed, read or deleted by its EntryID is recorded with its store and marker, and the sweep at the end of the run looks
-/// each one up by that EntryID after the folders' sweep, because after the crash of 2026-12-16 an item opened by its
-/// EntryID while no folder's table listed it. These pin the pure parts - the ledger, the purge's decision, the lines the
-/// guest runner reads, the watch on OUTLOOK.EXE - and, by reading the sources, that every helper records after its guard,
-/// and that the end of every collection sweeps.
+/// The list of every item that a live test made, changed, read or deleted by its EntryID, with its store and marker. The sweep
+/// at the end of a run looks each one up by that EntryID after it went through the folders, because after Outlook crashed an
+/// item was seen to open by its EntryID while no folder listed it. These tests need no Outlook. They run the list, what the
+/// sweep does with an item, the lines the guest runner reads and the watch on OUTLOOK.EXE. That every helper records an item
+/// after its guard, and that the end of every collection sweeps, they read from the source.
 /// </summary>
 public sealed class LiveArtifactLedgerTests
 {
@@ -86,7 +85,7 @@ public sealed class LiveArtifactLedgerTests
     [InlineData(LedgerItemReading.Elsewhere, LedgerAction.LeaveForWantOfAMove)]
     public void Decide_InAStoreGrantedDeletesButNoMove_DeletesOnlyInDeletedItems(LedgerItemReading reading, LedgerAction expected)
     {
-        // The identity tests' store (2026-12-16): drafts and deletes, never a move.
+        // As in the identity tests' store, where a test may make and delete drafts and move nothing.
         Assert.Equal(expected, LedgerPurgePlan.Decide(reading, Tagged, new[] { Marker }, mayDelete: true, mayMove: false));
         Assert.Equal(LedgerAction.Refuse, LedgerPurgePlan.Decide(reading == LedgerItemReading.NotFound ? LedgerItemReading.Elsewhere : reading, "untagged " + Marker, new[] { Marker }, mayDelete: true, mayMove: false));
     }
@@ -198,9 +197,8 @@ public sealed class LiveArtifactLedgerTests
     [Fact]
     public void ACleanExit_IsNotReported_AndAnUnreadCodeIs()
     {
-        // 2026-12-16: an Outlook started through COM that closed when its last client let go, and a second OUTLOOK.EXE
-        // that handed its command to the running one, each with exit code 0, failed a clean tier and the reproducer. An
-        // Outlook the suite stops ends with 0 too: 103 of 103 under a debugger on 2026-12-21.
+        // An Outlook started through COM that closed when its last client let go, a second OUTLOOK.EXE that handed its command to
+        // the running one, and an Outlook that the suite stops all end with 0.
         OutlookEndWatch watch = new();
         FakeProcess clean = new();
         FakeProcess cleanUnderAReusedId = new();
@@ -218,9 +216,9 @@ public sealed class LiveArtifactLedgerTests
     }
 
     [Theory]
-    [InlineData(1)] // the crashes of 2026-12-21
-    [InlineData(0xFF)] // a debugger's
-    [InlineData(unchecked((int)0xE0000002))] // the crashes of 2026-12-28
+    [InlineData(1)] // Outlook after a crash
+    [InlineData(0xFF)] // Outlook after a crash under a debugger
+    [InlineData(unchecked((int)0xE0000002))] // Outlook after a crash
     [InlineData(unchecked((int)0xC0000005))]
     public void AnyOtherEnd_IsReportedOnce_WithItsExitCode(int code)
     {
@@ -262,11 +260,10 @@ public sealed class LiveArtifactLedgerTests
     // ------------------------------------------------------------------ the sources
 
     /// <summary>
-    /// Every helper of the mailer that takes an item by its EntryID and a marker records it in the ledger - itself, or
-    /// through the one reader it hands the item to - and does so after its write guard and its marker check, so that no
-    /// EntryID of a store the suite may not write to, and none with a weak marker, reaches the ledger from a write.
-    /// <see cref="LiveOutlookTestMailer.WhereIsItem"/> is the one that does not: it looks up, for the compose collection's
-    /// diagnosis, items the run recorded already.
+    /// Every helper of the mailer that takes an item by its EntryID and a marker records it, itself or through the one reader it
+    /// hands the item to, and only after its write guard and its check of the marker. So no write puts an item on the list from a
+    /// store that the tests may not write to, or one with a weak marker. <see cref="LiveOutlookTestMailer.WhereIsItem"/> records
+    /// nothing: it says where items are that stand on the list already.
     /// </summary>
     [Fact]
     public void EveryHelperTakingAnItemByItsEntryId_RecordsIt_AfterItsGuards()
@@ -310,9 +307,8 @@ public sealed class LiveArtifactLedgerTests
 
     /// <summary>
     /// Whatever a live test's class saves, sends, moves or deletes in Outlook itself, it asks <see cref="LiveStoreWriteGuard"/>
-    /// first, itself or through a private member (mailbox-safety rule 3). Two helpers that save an open draft did not, until
-    /// 2026-12-28, nor did four classes of tests, until 2026-12-29. What goes through the product or an MCP tool is not read
-    /// here: that is asked where the draft is made.
+    /// first, itself or through a private member. Otherwise a test could change a real mailbox. What goes through the product or an
+    /// MCP tool is not read here: the guard is asked where the draft is made.
     /// </summary>
     [Fact]
     public void WhateverChangesMailInOutlook_AsksTheWriteGuardFirst()
@@ -323,7 +319,7 @@ public sealed class LiveArtifactLedgerTests
         // Handed an open mailbox, because T1 runs it on a made-up one. Its one live caller asks the guard first.
         const string onAnOpenStore = "LiveOutlookTestMailer: DeleteTaggedContacts";
 
-        // The one deletion in the real mailbox the maintainer decided (Q138 (c)), of one confirmed id, has a check of its own.
+        // The one deletion allowed in the real mailbox, of one confirmed id, has a check of its own.
         const string confirmed = "LiveOutlookTestMailer: RemoveConfirmedLeftover > PurgeFromDeletedItems";
         Assert.Equal(new[] { onAnOpenStore, confirmed }, ChangesWithoutTheGuard(classes, AsksTheGuard).Order(StringComparer.Ordinal));
 
@@ -346,7 +342,10 @@ public sealed class LiveArtifactLedgerTests
     private static readonly Regex ChangesMail = new(
         @"(?<!\brange|\bshape!\))\.(?:Save|Send|Delete|PermanentlyDelete|Copy)\(\)|(?<!\b(?:File|Directory|contacts))\.(?:Move|MoveTo)\(|\.Close\((?:[02]\)|[^()]*\.OlSave\b)");
 
-    /// <summary>The members others can call, a test among them, from which a change of mail is reached without the guard, each with the way there.</summary>
+    /// <summary>
+    /// The members others can call, a test among them, from which a change of mail is reached without the guard, each with the way
+    /// there.
+    /// </summary>
     private static IReadOnlyList<string> ChangesWithoutTheGuard(IEnumerable<(string Class, string Source)> classes, Regex guard) =>
         classes.SelectMany(c => ChangesWithoutTheGuard(c.Source, guard).Select(way => c.Class + ": " + way)).ToArray();
 

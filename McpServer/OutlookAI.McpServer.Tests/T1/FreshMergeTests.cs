@@ -9,9 +9,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1: fresh-mode merge logic - the words of a search over gap-swept items
-/// and boundary de-duplication against index hits. Index hits are fabricated through
-/// the public IndexRowMapper (synthetic URLs, S6-safe).
+/// How the mail that Outlook has and the index has not yet joins what the index found: whether a mail holds the words, and
+/// whether it is the same mail as a hit. The hits are made by <see cref="IndexRowMapper"/> from made-up rows.
 /// </summary>
 public sealed class FreshMergeTests
 {
@@ -114,7 +113,6 @@ public sealed class FreshMergeTests
     [Fact]
     public void SubjectAndBodyScopes_LookInThatFieldAlone()
     {
-        // The live example behind this: "alert" lives in the subject, "requeued" only in the body.
         ComMailBrief item = Brief(subject: "alert prefix", body: "requeued backend");
 
         Assert.True(Holds(item, "alert", SearchIn.SubjectOnly));
@@ -228,8 +226,7 @@ public sealed class FreshMergeTests
     [Fact]
     public void IsDuplicate_DifferentFolder_SentVsInboxCopy_IsFalse()
     {
-        // A self-send: identical subject + near-identical time, but Sent Items vs Inbox
-        // must remain two distinct hits.
+        // A mail to oneself: the same subject at nearly the same time, in Sent Items and in the Inbox. Both are shown.
         ComMailBrief sentCopy = Brief(folder: "Sent Items");
         Assert.False(FreshMerge.IsDuplicate(sentCopy, Hit(folder: "Inbox")));
     }
@@ -249,8 +246,9 @@ public sealed class FreshMergeTests
     [Fact]
     public void IsDuplicate_AnotherTime_IsFalse()
     {
-        // An hourly report: the index has one, and those of the hours around it are other mails. Until 2026-12-29 a time was also read as
-        // the clock on the wall, and as many hours apart as the PC's zone is from UTC, two counted as one and the new one was left out.
+        // An hourly report: the index has one, and those of the hours around it are other mails. Were a time also read as the
+        // clock on the wall, two mails as many hours apart as the PC's zone is from UTC would count as one, and the new one would
+        // be left out.
         foreach (double hours in new[] { -5, -4, -1, 1, 2, 1.0 / 60, 1.0 / 3600 })
         {
             Assert.False(FreshMerge.IsDuplicate(Brief(received: BaseUtc.AddHours(hours)), Hit(receivedUtc: BaseUtc)), hours.ToString(CultureInfo.InvariantCulture));
@@ -295,8 +293,8 @@ public sealed class FreshMergeTests
     [InlineData(false)]
     public void SelectFreshOnly_OfTwoMailsAlike_KeepsTheOneTheIndexLacks(bool newestFirst)
     {
-        // The same mail sent twice within seconds, as programs do: the index has the first one, found by its own words and
-        // by those of its attachment. The second used to be taken for it as well, and nothing said that it was there.
+        // The same mail sent twice within seconds, as programs do. The index has the first one, found by its own words and by
+        // those of its attachment. Were the second taken for it as well, nothing would say that it is there.
         ComMailBrief first = Brief();
         ComMailBrief second = Brief(received: BaseUtc.AddSeconds(5));
         IndexHit mail = Hit();
@@ -310,7 +308,7 @@ public sealed class FreshMergeTests
         Assert.Same(second, Assert.Single(fresh));
         Assert.Equal(1, duplicates);
 
-        // And with both in the index neither is new.
+        // With both in the index neither is new.
         IndexHit other = Hit(receivedUtc: BaseUtc.AddSeconds(5));
         other.ItemUrl = mail.ItemUrl + "-second";
         Assert.Empty(FreshMerge.SelectFreshOnly(new[] { second, first }, new[] { mail, other }, out _));
@@ -344,7 +342,7 @@ public sealed class FreshMergeTests
         Assert.Same(isNew, Assert.Single(FreshMerge.SelectFreshOnly(new[] { isNew, isIndexed }, new[] { Hit(sizeBytes: 1000) }, out _)));
     }
 
-    /// <summary>Of two that nothing tells apart one is shown twice at most, because the other way round it would not be shown at all.</summary>
+    /// <summary>Where nothing tells two mails apart one may be shown twice: otherwise one of them would not be shown at all.</summary>
     [Fact]
     public void SelectFreshOnly_WhereNothingTellsTheTwoApart_TheMailIsShown()
     {

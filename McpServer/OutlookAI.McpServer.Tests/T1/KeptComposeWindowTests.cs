@@ -9,8 +9,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// What Outlook is asked before it makes a reply or a forward (<see cref="KeptComposeWindow"/>): two empty mails, open at once
-/// and closed unsaved, and three when that did not take the kept window away. That it keeps Outlook from the crash is
-/// measured, not shown here (runbook section 4.15).
+/// and closed unsaved, and three when the kept window is still there after two. That this keeps Outlook from crashing was
+/// measured with a real Outlook and is not shown here.
 /// </summary>
 public sealed class KeptComposeWindowTests
 {

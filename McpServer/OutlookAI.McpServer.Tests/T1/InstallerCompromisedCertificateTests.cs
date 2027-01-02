@@ -8,16 +8,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The installer's removal of the COMPROMISED signing certificate - the one that signed v1.0.0.1 to
-/// v2.3.1.111, whose private key became public - read out of <c>Installer.iss</c>, which is Inno
-/// Setup's Pascal and runs nowhere in this suite.
-///
+/// Setup removes the certificate that signed v1.0.0.1 to v2.3.1.111, whose private key became public, so that anybody can
+/// sign with it. Read out of <c>Installer.iss</c>, whose Pascal runs nowhere in this suite.
 /// <para>
-/// Decision 193 (b), the maintainer's, 2026-11-17: remove it by thumbprint from every certificate
-/// trust store setup can reach - TrustedPublisher, as before, and Root and every other trust store,
-/// in the scopes setup can write; ship no copy of it, because its subject names the maintainer's
-/// computer and user, and let none enter the repository; never add it to Disallowed on a user's
-/// computer. The thumbprint is the one identifier, here as in the installer.
+/// It goes by its thumbprint from every trust store setup can write to. It is never added to Disallowed on somebody's PC, and
+/// no copy of it is in setup or in the repository, because its subject names a computer and a person.
 /// </para>
 /// </summary>
 public sealed class InstallerCompromisedCertificateTests
@@ -30,7 +25,7 @@ public sealed class InstallerCompromisedCertificateTests
         string iss = InstallerScript.Text();
 
         Assert.Equal(Thumbprint, InstallerScript.Define(iss, "CompromisedCertThumbprint"));
-        // Every use goes through the define, so the forty hex digits are written exactly once.
+        // Written once, so no use of it can have another value.
         Assert.Single(Regex.Matches(iss, Thumbprint, RegexOptions.IgnoreCase));
         string delete = InstallerScript.Routine(iss, "procedure", "DeleteCompromisedCertificate");
         Assert.Contains("'-delstore ' + Store + ' {#CompromisedCertThumbprint}'", delete);
@@ -61,12 +56,10 @@ public sealed class InstallerCompromisedCertificateTests
     }
 
     /// <summary>
-    /// Windows puts every removal from the user's Root store to the user - "Root Certificate Store",
-    /// "Do you want to DELETE the following certificate from the Root Store?", No the default - and
-    /// certutil waits for the answer - still waiting after two minutes - even started hidden
-    /// (measured 2026-11-17, Docs/live-tier-on-the-vm.md section 4.8). So the installer asks only
-    /// when the certificate is in the user's own Root store, explains first, waits
-    /// only when somebody is there, and on a silent run - every auto-update - neither asks nor waits.
+    /// Windows asks before anything leaves a person's Root store ("Do you want to DELETE the following certificate from the Root
+    /// Store?", with No as the default), and certutil waits for the answer, also when it was started hidden: after two minutes it
+    /// still waited. So setup asks only when the certificate is in the person's own Root store, explains it first, and in a silent
+    /// run, which every update by itself is, neither asks nor waits.
     /// </summary>
     [Fact]
     public void TheUsersRootStoreIsAskedOnlyWhenTheCertificateIsInIt_AfterOneSentence_AndNeverOnASilentRun()
@@ -76,8 +69,8 @@ public sealed class InstallerCompromisedCertificateTests
         string userRoot = InstallerScript.Routine(iss, "procedure", "RemoveCompromisedCertificateFromUserRoot");
 
         Assert.Matches(@"if \(Scope = '-user '\) and \(Store = 'Root'\) then\s+begin\s+RemoveCompromisedCertificateFromUserRoot;\s+exit;\s+end;", delete);
-        // In the user's own store: the certificate's key, where certutil -user -addstore Root puts it -
-        // not the user's view of Root, which lists the computer's roots too.
+        // In the person's own store: the key where certutil -user -addstore Root puts it. Their view of Root lists the computer's
+        // certificates too.
         Assert.Matches(@"(?m)^\s*UserRootCertificateKey = 'Software\\Microsoft\\SystemCertificates\\Root\\Certificates\\\{#CompromisedCertThumbprint\}';\r?$", iss);
         Assert.Matches(@"^procedure RemoveCompromisedCertificateFromUserRoot;\s+var\s+ResultCode: Integer;\s+Silent: Boolean;\s+begin\s+if not RegKeyExists\(HKCU, UserRootCertificateKey\) then\s+exit;", userRoot);
         Assert.Matches(@"if IsUninstaller then\s+Silent := UninstallSilent\s+else\s+Silent := WizardSilent;", userRoot);
@@ -144,8 +137,7 @@ public sealed class InstallerCompromisedCertificateTests
             string extension = Path.GetExtension(file);
             if (bundleOrKeyFiles.Contains(extension))
             {
-                // A key or a bundle cannot be read here without its password, and has no place in a
-                // public repository: the signing certificate left it on purpose.
+                // A key or a bundle cannot be read here without its password, and has no place in a public repository.
                 problems.Add(relative + ": a certificate bundle or private key file");
                 continue;
             }
@@ -161,7 +153,7 @@ public sealed class InstallerCompromisedCertificateTests
                 continue;
             }
 
-            // PEM anywhere - a .pem, a .cer in text form, or a certificate pasted into a script.
+            // PEM anywhere: a .pem file, a .cer in text form, or a certificate pasted into a script.
             string text = System.Text.Encoding.ASCII.GetString(bytes);
             foreach (Match block in Regex.Matches(text, "-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", RegexOptions.Singleline))
             {

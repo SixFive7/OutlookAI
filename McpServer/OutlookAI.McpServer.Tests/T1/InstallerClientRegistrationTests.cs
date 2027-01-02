@@ -13,13 +13,11 @@ using Docs = OutlookAI.McpServer.Tests.RegisterAiDocuments;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Setup's half of the mail server's entries in the AI apps (Q246, decided by the maintainer 2026-12-15:
-/// "do it the same as browserai"; and his answer of the same day to Q250 and Q252):
-/// <c>Installer.iss</c>, whose Pascal runs nowhere in this suite, runs setup's helper to bring every app to
-/// what OutlookAI Settings say on every install and every silent update, and to remove OutlookAI's entries
-/// before the uninstaller removes the files; the helper's step reads its arguments, writes the lines setup
-/// puts in its log, and turns what each app came to into the exit code setup logs; and the build carries RegisterAI where the helper looks for it, at
-/// the version and hash <c>Testbed/media/media.json</c> has.
+/// Setup's part in the entries of the mail server in the AI apps. <c>Installer.iss</c>, whose Pascal runs nowhere in this
+/// suite, has setup's helper bring every app to what OutlookAI Settings say, at every install and every silent update, and
+/// take OutlookAI's entries out before the uninstaller removes the files. The helper reads its arguments, writes the lines
+/// for setup's log and turns what each app came to into an exit code. The build carries RegisterAI where the helper looks for
+/// it, at the version and hash in <c>Testbed/media/media.json</c>.
 /// </summary>
 public sealed class InstallerClientRegistrationTests
 {
@@ -94,8 +92,8 @@ public sealed class InstallerClientRegistrationTests
     }
 
     /// <summary>
-    /// After an uninstall there is no OutlookAI Settings to say that an app kept its entry, which names a program that is
-    /// gone: until 2026-12-28 only the uninstaller's log had it. The words are the ones the helper's step writes.
+    /// After an uninstall there is no OutlookAI Settings to say that an app kept its entry, which names a program that is gone.
+    /// So the uninstaller says it. The words are the ones the helper writes.
     /// </summary>
     [Fact]
     public void AnUninstallThatLeavesAnEntryBehindSaysInWhichApp()

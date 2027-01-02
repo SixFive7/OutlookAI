@@ -6,9 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for the draft body composition rules: agent text becomes an
-/// escaped HTML fragment and is inserted at the TOP of the existing HTML body - above
-/// the signature Outlook injected and above the quoted reply/forward history.
+/// The body of a draft put together as HTML: the AI's text becomes an escaped fragment at the top of the body, above the
+/// signature and above the quoted mail.
 /// </summary>
 public sealed class HtmlBodyComposerTests
 {
@@ -39,7 +38,7 @@ public sealed class HtmlBodyComposerTests
             + "<body lang=EN-US link=blue style='word-wrap:break-word'><div>agent</div><p>signature</p><p>quote</p></body></html>",
             result);
 
-        // The agent fragment must precede the pre-existing content (above the quote).
+        // The new text stands above what was there.
         Assert.True(result.IndexOf("agent", StringComparison.Ordinal) < result.IndexOf("signature", StringComparison.Ordinal));
     }
 
@@ -94,7 +93,7 @@ public sealed class HtmlBodyComposerTests
         });
     }
 
-    // ================================== D47: inline-image accounting for update_draft
+    // ================================== the pictures in a body, counted for update_draft
 
     [Theory]
     [InlineData(null, 0)]
@@ -112,8 +111,7 @@ public sealed class HtmlBodyComposerTests
     [Fact]
     public void CountInlineImages_SeesTheLossThatMadeD47_LinkedImageBecomesAPlaceholderShape()
     {
-        // The measured shapes, before and after Word re-serializes a LINKED picture: the
-        // <img> is replaced by a VML placeholder AutoShape carrying only the alt text.
+        // Word writes a linked picture back without its <img>: a VML shape with only the alt text takes its place.
         const string linked = "<p><img width=1 height=1 src=\"file:///C:/x/sig_files/logo.png\" alt=logo></p>";
         const string afterRerender = "<p><!--[if gte vml 1]><v:rect id=\"Picture_x0020_1\" alt=\"logo\"/><![endif]--></p>";
 

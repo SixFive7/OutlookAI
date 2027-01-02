@@ -9,13 +9,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// An uninstall keeps the person's settings, also on a PC that ever had v3.1.0.325. That release's
-/// <c>Installer.iss</c> marked the whole of <c>HKCU\Software\OutlookAI</c> for deletion, and an update adds
-/// its uninstall list to the one already there, so the mark is carried out at the uninstall of every later
-/// version: 81 values before, none after, in the release rehearsal of 2026-12-28. The uninstaller renames
-/// the key before the list is carried out and gives it its name back after. Its Pascal runs nowhere in this
-/// suite, so these tests hold the order of its steps and the names it uses; the uninstall itself is the
-/// release rehearsal's to check (<c>Testbed/host/Invoke-ReleaseRehearsal.ps1</c>).
+/// An uninstall keeps the person's settings, also on a PC that ever had v3.1.0.325. That version's setup marked the whole of
+/// <c>HKCU\Software\OutlookAI</c> for deletion, and an update adds its uninstall list to the one already there, so every later
+/// uninstall carries the mark out. The uninstaller renames the key before that and gives it its name back afterwards. Its
+/// Pascal runs nowhere in this suite, so these tests hold the order of its steps and the names it uses; the release rehearsal
+/// checks the uninstall itself (<c>Testbed/host/Invoke-ReleaseRehearsal.ps1</c>).
 /// </summary>
 public sealed class InstallerKeepsSettingsTests
 {
@@ -122,8 +120,8 @@ public sealed class InstallerKeepsSettingsTests
     }
 
     /// <summary>
-    /// The list stays Inno Setup's own, added to at every update: started anew it would forget the files and
-    /// folders only an earlier version installed. And nothing setup writes marks the settings again.
+    /// The list stays Inno Setup's own, and every update adds to it: begun anew, it would forget the files and folders only an
+    /// earlier version installed. And nothing setup writes marks the settings again.
     /// </summary>
     [Fact]
     public void AnUpdateAddsToTheUninstallList_AndMarksNoKeyOfSettings()

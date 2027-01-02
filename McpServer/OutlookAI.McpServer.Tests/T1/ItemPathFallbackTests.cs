@@ -6,9 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 tests for the System.ItemPathDisplay fallback derivation:
-/// "/StoreDisplayName/FolderA/.../ItemName" -> store + folder path + item name by
-/// stripping the first and last segments. Synthetic paths only (S6).
+/// Store, folders and item name from <c>System.ItemPathDisplay</c>, <c>/store/folder/.../item</c>, for a hit whose address
+/// does not lead to its mail. The paths are made up.
 /// </summary>
 public sealed class ItemPathFallbackTests
 {

@@ -11,23 +11,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1: the widening of gap B3 must not be able to COST mail. Since 2026-08-18 a
-/// store-scoped statement carries no Kind predicate, so appointments and contacts of
-/// folders the COM tiers never open are candidates for the same <c>SELECT TOP n ... ORDER
-/// BY System.Message.DateReceived DESC</c> that real mail competes in - and they carry no
-/// received date, so the provider's NULL collation, which nobody here has measured, decides
-/// whether they fill the n.
-/// <para>
-/// If NULLs sort first, the pre-B3 answer and the post-B3 answer differ by every mail in the
-/// result: a full page of appointments, nothing flagged short, nothing dropped. These tests
-/// are the guarantee that this cannot happen WHATEVER that collation turns out to be, which
-/// is why the fake provider below is driven in both directions rather than the likely one.
-/// </para>
-/// <para>
-/// The guarantee, stated as the tests state it: a row the index cannot date never reduces the
-/// number of dated rows a search returns. Dated non-mail (a meeting request, a bounce report)
-/// still competes with mail on date, because under the admission rule those ARE mail.
-/// </para>
+/// Rows without a date never push mail out of an answer. A search asks for <c>SELECT TOP n ... ORDER BY
+/// System.Message.DateReceived DESC</c>, and its rows include appointments and contacts, which have no date of arrival.
+/// Windows documents no place for a missing value. Put first, such rows could fill the n, and the mail behind them would be
+/// missing without a sign. So the stand-in index below is driven both ways.
+/// <para>A meeting request or a bounce has a date and competes with mail by it, because it counts as mail.</para>
 /// </summary>
 public sealed class IndexOrderDisplacementTests
 {
@@ -40,15 +28,14 @@ public sealed class IndexOrderDisplacementTests
 
     private static readonly DateTime Noon = new(2026, 08, 18, 12, 00, 00, DateTimeKind.Utc);
 
-    // ------------------------------------------------------------------ the pure decisions
+    // ------------------------------------------------------------------ the decisions by themselves
 
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void OrderKeyPresence_IsAComparison_BecauseWsSqlHasNoNullTest()
     {
-        // A comparison plus three-valued logic is the only null test WS-SQL offers: a row
-        // with no value fails it. The floor is the FILETIME epoch, so nothing that HAS a
-        // date is excluded by it - the predicate must not become a date filter.
+        // WS-SQL has no other way to ask for a missing value: a row without one fails any comparison. The date is the first one a
+        // FILETIME can hold, so no row that has a date is left out.
         Assert.Equal(
             "System.Message.DateReceived >= '1601-01-01 00:00:00'",
             WsSqlBuilder.BuildOrderKeyPresence(IndexOrder.DateReceivedDescending));
@@ -65,9 +52,8 @@ public sealed class IndexOrderDisplacementTests
         string search = WsSqlBuilder.Build(query, SqlTopForTop5);
         string refetch = WsSqlBuilder.Build(query, SqlTopForTop5, true);
 
-        // It NARROWS, so it belongs only to the recovery query. Emitting it on the search
-        // itself would drop the undated rows B3 decided to admit - the widening undone by
-        // the guard that exists to protect it.
+        // It narrows the answer, so only the second statement has it. In the search itself it would leave out every row without a
+        // date.
         Assert.DoesNotContain("1601-01-01", search, StringComparison.Ordinal);
         Assert.Contains(WsSqlBuilder.BuildOrderKeyPresence(IndexOrder.DateReceivedDescending), refetch, StringComparison.Ordinal);
         Assert.Equal(search.Replace(
@@ -87,21 +73,17 @@ public sealed class IndexOrderDisplacementTests
         Assert.True(IndexOrderGuard.HasOrderKey(dated, IndexOrder.DateReceivedDescending));
         Assert.False(IndexOrderGuard.HasOrderKey(undated, IndexOrder.DateReceivedDescending));
 
-        // Size ordering asks a different column, so the same row can be rankable under one
-        // ordering and not the other. A guard that only knew about dates would leave the
-        // size-ordered shape exposed to the identical defect.
+        // Sorted by size another column counts, so a row can have its place in one order and not in the other.
         Assert.True(IndexOrderGuard.HasOrderKey(undated, IndexOrder.SizeDescending));
         Assert.False(IndexOrderGuard.HasOrderKey(sizeless, IndexOrder.SizeDescending));
     }
 
     [Theory]
-    // Truncated AND an unrankable row present: the only combination where the provider can
-    // have hidden rows the client can no longer see.
+    // The statement was full and has a row without a date: only then can others be hidden behind it.
     [InlineData(20, 20, true, true)]
-    // Not truncated: every matching row is in hand, so their order cannot have cost anything.
+    // Not full: every matching row is there.
     [InlineData(19, 20, true, false)]
-    // Truncated but no unrankable row came back: none sorted above the cut, so none took a
-    // slot. This is the NULLs-last provider, and it pays for no second query.
+    // Full, but without such a row: none came above the cut, so none took a place and no second statement is needed.
     [InlineData(20, 20, false, false)]
     [InlineData(0, 20, false, false)]
     public void NeedsOrderKeyRefetch_IsTruncationAndDisplacementTogether(
@@ -152,15 +134,13 @@ public sealed class IndexOrderDisplacementTests
         Assert.Equal(new[] { "primary", "shared", "refetch" }, merged.Select(Name).ToArray());
     }
 
-    // ------------------------------------------------------- the guarantee, end to end
+    // ------------------------------------------------------- the promise, end to end
 
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void NullsFirstProvider_CannotHideMailBehindUndatedRows()
     {
-        // THE REGRESSION THIS EXISTS FOR. The statement fills its whole TOP with undated
-        // rows, so every dated mail in the folder is behind the cut and invisible. Before
-        // the guard this returned five appointments and reported nothing unusual.
+        // Rows without a date fill the whole TOP, and every mail is behind the cut.
         List<IReadOnlyDictionary<string, object?>> appointments = Rows(SqlTopForTop5, "appt", i => null);
         List<IReadOnlyDictionary<string, object?>> mail = Rows(6, "mail", i => Noon.AddMinutes(-i));
 
@@ -176,8 +156,7 @@ public sealed class IndexOrderDisplacementTests
     [Trait("TimeZone", "Machine")]
     public void NullsLastProvider_PaysForNoSecondStatement()
     {
-        // The likely collation, and the reason the guard is conditional rather than a second
-        // query on every search: no undated row came back, so none can have taken a slot.
+        // No row without a date came back, so none took a place and a second statement would only cost time.
         List<IReadOnlyDictionary<string, object?>> mail = Rows(SqlTopForTop5, "mail", i => Noon.AddMinutes(-i));
 
         ScriptedIndexClient client = new(sql => mail);
@@ -191,9 +170,7 @@ public sealed class IndexOrderDisplacementTests
     [Trait("TimeZone", "Machine")]
     public void RowsAlreadyInHand_AreNotThrownAwayByTheTrim()
     {
-        // The second displacement point, and the one no refetch can fix: the statement was
-        // NOT cut off, so the mail is already in the client's hands, and taking the first
-        // Top rows in provider order would still discard it. Nothing here queries twice.
+        // The statement was not full, so the mail is there already. Taking the first rows in the index's order would still drop it.
         List<IReadOnlyDictionary<string, object?>> mixed = new();
         mixed.AddRange(Rows(5, "appt", i => null));
         mixed.AddRange(Rows(3, "mail", i => Noon.AddMinutes(-i)));
@@ -211,9 +188,7 @@ public sealed class IndexOrderDisplacementTests
     [Trait("TimeZone", "Machine")]
     public void AFailedRefetch_StillAnswers_ButSaysTheListMayBeShort()
     {
-        // The recovery query is the one statement whose shape this repo has not run against
-        // the real provider. If it is ever rejected, the search must still answer with what
-        // it has and must not claim that answer is complete.
+        // When the second statement fails, the search still answers with what it has, and does not call that complete.
         List<IReadOnlyDictionary<string, object?>> appointments = Rows(SqlTopForTop5, "appt", i => null);
 
         ScriptedIndexClient client = new(sql => IsRefetch(sql)
@@ -230,9 +205,7 @@ public sealed class IndexOrderDisplacementTests
     [Trait("TimeZone", "Machine")]
     public void CountersCoverEveryRowBothStatementsReturned()
     {
-        // rowsScanned/rowsDropped reach the payload, so they have to mean what their names
-        // say across a two-statement search. They used to stop counting at the first Top
-        // admitted rows, which under-reported by the whole unexamined tail.
+        // rowsScanned and rowsDropped are in the answer, so they count the rows of both statements, also those behind the cut.
         List<IReadOnlyDictionary<string, object?>> appointments = Rows(SqlTopForTop5, "appt", i => null);
         List<IReadOnlyDictionary<string, object?>> mail = Rows(6, "mail", i => Noon.AddMinutes(-i));
 
@@ -300,9 +273,8 @@ public sealed class IndexOrderDisplacementTests
     }
 
     /// <summary>
-    /// A provider whose row ORDER is dictated by the test rather than by Windows Search, so
-    /// both NULL collations can be driven through the real service. It records every
-    /// statement, because "did a second query run" is half of what these tests assert.
+    /// An index whose order of rows the test decides, so that both orders can be tried. It keeps every statement, because whether
+    /// a second one ran is half of what is tested.
     /// </summary>
     private sealed class ScriptedIndexClient : IIndexClient
     {
@@ -323,8 +295,7 @@ public sealed class IndexOrderDisplacementTests
             Statements.Add(sql);
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = _answer(sql);
 
-            // The real clients stop draining at maxRows, and SELECT TOP caps the same
-            // number, so a row list longer than the cap could never reach the service.
+            // The real clients stop at maxRows, so a longer list never reaches the service.
             return rows.Count <= maxRows ? rows : rows.Take(maxRows).ToList();
         }
     }

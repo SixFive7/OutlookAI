@@ -13,8 +13,8 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The server knows every hit it gave for the life of the chat, because the AI can come back to any of them. The text of a mail that was read
-/// from Outlook for one is not among what it knows.
+/// The server knows every hit it gave for the life of the chat, because the AI can come back to any of them. The text of a
+/// mail that was read from Outlook is not among what it keeps.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class KeptHitsTests

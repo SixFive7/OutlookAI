@@ -7,9 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The pure halves of the Q114 folder-identity pin (<c>T2/LiveFolderIdentityTests</c>): how a folder
-/// entry id is taken apart, how an index value is searched for one, and when the test-folder rename,
-/// move and delete helpers refuse. Every id here is synthetic - live ids never enter the repository.
+/// The parts of <c>T2/LiveFolderIdentityTests</c> that need no Outlook: how a folder entry id is taken apart, how an index
+/// value is searched for one, and when the helpers that rename, move and delete test folders refuse. Every id here is
+/// made up: ids of a real mailbox never enter the repository.
 /// </summary>
 public sealed class FolderIdentityLayoutTests
 {
@@ -44,7 +44,7 @@ public sealed class FolderIdentityLayoutTests
     [Fact]
     public void APstFolderId_IsFlagsUidAndAFolderNid()
     {
-        // NID 0x8022: index 0x401, type 0x02 (NID_TYPE_NORMAL_FOLDER) - little-endian in the id.
+        // Node id 0x8022: index 0x401, type 0x02 (a normal folder), little-endian in the id.
         FolderEntryIdLayout layout = Assert.IsType<FolderEntryIdLayout>(FolderEntryIdLayout.Parse(Convert.ToHexString(PstFolderId(0x8022))));
 
         Assert.Equal(FolderEntryIdKind.Pst, layout.Kind);
@@ -55,8 +55,7 @@ public sealed class FolderIdentityLayoutTests
         Assert.Equal(FolderEntryIdLayout.NidTypeNormalFolder, layout.NidType);
         Assert.Null(layout.ExchangeFolderType);
 
-        // The index spells the same node id in System.ProviderItemID: N and ten decimal digits
-        // (0x8022 = 32802), measured on every row of the indexed guest (Q115).
+        // The index writes the same node id in System.ProviderItemID: N and ten decimal digits (0x8022 = 32802).
         Assert.Equal(0x8022u, layout.Nid);
         Assert.Equal("N0000032802", layout.PstProviderItemId);
         Assert.Equal("N0002102180", FolderEntryIdLayout.ProviderItemIdOf(0x2013A4));
@@ -72,7 +71,7 @@ public sealed class FolderIdentityLayoutTests
         Assert.Equal(46, layout.Length);
         Assert.Equal(Convert.ToHexString(ProviderUid), layout.ProviderUidHex);
         Assert.Equal(FolderEntryIdLayout.ExchangePrivateFolderType, layout.ExchangeFolderType);
-        Assert.Equal(44, layout.FolderPartHex!.Length); // database GUID + global counter: 22 bytes
+        Assert.Equal(44, layout.FolderPartHex!.Length); // database GUID and global counter: 22 bytes
         Assert.EndsWith("2A", layout.FolderPartHex, StringComparison.Ordinal);
         Assert.Null(layout.NidType);
         Assert.Null(layout.Nid);
@@ -83,7 +82,7 @@ public sealed class FolderIdentityLayoutTests
     public void AnIdThatFitsNoLayout_IsUnknown_AndNonHexIsNothing()
     {
         byte[] shortTerm = PstFolderId(0x8022);
-        shortTerm[0] = 0x01; // a non-zero flag byte: not a long-term id
+        shortTerm[0] = 0x01; // flags other than zero: not a long-term id
         Assert.Equal(FolderEntryIdKind.Unknown, FolderEntryIdLayout.Parse(Convert.ToHexString(shortTerm))!.Kind);
 
         byte[] padded = ExchangeFolderId(1, 1);
@@ -124,7 +123,7 @@ public sealed class FolderIdentityLayoutTests
         Assert.False(FolderEntryIdLayout.ValueCarries("mapi16://{S-1-5-21-1}/s($1)/0/Inbox", id));
         Assert.False(FolderEntryIdLayout.ValueCarries(Convert.ToHexString(PstFolderId(0x8042)), id));
 
-        // An item's id in the same store shares the provider UID but is NOT the folder's id.
+        // An item's id in the same store shares the provider UID, but is not the folder's id.
         byte[] item = PstFolderId(0x200024);
         Assert.False(FolderEntryIdLayout.ValueCarries(EntryIdCodec.EncodeBytes(item), id));
     }

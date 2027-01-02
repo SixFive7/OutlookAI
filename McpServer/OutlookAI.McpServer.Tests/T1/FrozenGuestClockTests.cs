@@ -9,16 +9,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins Q130 (a), decided by the maintainer 2026-10-03 (<c>Docs/overnight-review-2026-10-03.md</c>): the two
-/// Outlook test guests run with Hyper-V time synchronisation off, and every live run restores the frozen
-/// checkpoint <c>Testbed/testbed.json</c> records under <c>frozenClocks</c>, so it starts at the same instant.
-/// What makes that safe is that EVERY date check the tier makes holds at every instant a run can reach -
-/// from the frozen instant to <c>checksHoldForMinutes</c> after it - and this proves it from the committed
-/// records, with the same code the tier itself runs: the frontier margin
-/// (<see cref="LiveHubPopulationFreshness"/>), Corpus A's declared windows (<see cref="CorpusFreshness"/>)
-/// and the unindexed guest's seven-day reach (<see cref="MailService.EmptyIndexSweepWindow"/>). A new frozen
-/// checkpoint recorded with an instant too far from its data fails here, before any guest runs it.
-/// Pure: the committed testbed.json, no Outlook, no VM.
+/// The two Outlook test guests run with Hyper-V time synchronisation off, and every live run restores the frozen checkpoint
+/// that <c>Testbed/testbed.json</c> records under <c>frozenClocks</c>. So every run starts at the same instant, just after
+/// the test data was built, and every date check of the live tests has to hold from there to <c>checksHoldForMinutes</c>
+/// after it. These tests prove that from the record, with the code the live tests use:
+/// <see cref="LiveHubPopulationFreshness"/>, Corpus A's windows (<see cref="CorpusFreshness"/>) and the seven days an
+/// unindexed guest looks back (<see cref="MailService.EmptyIndexSweepWindow"/>). A checkpoint recorded too far from its data
+/// fails here, before a guest runs it.
 /// </summary>
 public sealed class FrozenGuestClockTests
 {
@@ -49,8 +46,8 @@ public sealed class FrozenGuestClockTests
     [Fact]
     public void ExactlyTheTwoOutlookGuestsAreFrozen_NeverTheBuildVm_NorTheExchangeVm()
     {
-        // The build VM's runner requires the host's clock within 2 s (Invoke-TestsOnBuildVm.ps1), and
-        // Microsoft 365 sign-in on OutlookAI-Exchange needs real time.
+        // The build VM's runner requires the host's clock within 2 s (Invoke-TestsOnBuildVm.ps1), and the sign-in to Microsoft 365
+        // on OutlookAI-Exchange needs real time.
         string[] frozen = FrozenClocks().Select(p => p.Key).Where(k => !k.StartsWith('_')).OrderBy(k => k, StringComparer.Ordinal).ToArray();
         Assert.Equal(OutlookGuests.OrderBy(k => k, StringComparer.Ordinal), frozen);
     }
@@ -65,8 +62,8 @@ public sealed class FrozenGuestClockTests
         Assert.False(string.IsNullOrWhiteSpace(parent));
         Assert.NotEqual(parent, checkpoint);
 
-        // Scripts read the Unix count (ConvertFrom-Json loses an ISO string's zone - Testbed/README.md 5b);
-        // people read the text. They must be the same instant.
+        // Scripts read the Unix count, because ConvertFrom-Json loses the zone of an ISO text (Testbed/README.md section 5b).
+        // People read the text. Both must be the same instant.
         DateTime text = ParseUtc(r["frozenUtc"]!.GetValue<string>());
         DateTime unix = DateTime.UnixEpoch.AddSeconds(r["frozenUnix"]!.GetValue<long>());
         Assert.Equal(text, unix);
@@ -87,8 +84,8 @@ public sealed class FrozenGuestClockTests
         HubPopulationFact fact = LiveHubPopulationFreshness.Read(HubManifestHeader(guest, r));
         Assert.Equal(ParseUtc(r["hubPopulation"]!["anchorUtc"]!.GetValue<string>()), fact.AnchorUtc);
 
-        // The guest's offset is the frozen date's - summer time, +2 h - and it is the same at the end of
-        // any run: no run can cross 2026-10-25, so the margin never shrinks to the winter 55 minutes.
+        // The guest's offset is that of the frozen date, summer time (+2 h), and it is the same at the end of any run. No run
+        // crosses 2026-10-25, when winter time would leave a margin of only 55 minutes.
         TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(r["timeZone"]!.GetValue<string>());
         TimeSpan offset = zone.GetUtcOffset(frozen);
         Assert.Equal(offset, zone.GetUtcOffset(last));
@@ -116,7 +113,7 @@ public sealed class FrozenGuestClockTests
         Assert.Equal(CorpusFreshnessVerdict.Fresh, CorpusFreshness.Evaluate(plan, count, TimeSpan.Zero, frozen, windows).Verdict);
         Assert.Equal(CorpusFreshnessVerdict.Fresh, CorpusFreshness.Evaluate(plan, count, TimeSpan.Zero, last, windows).Verdict);
 
-        // What the frozen clock spares this guest: on a real clock the tier refuses from 2026-11-02.
+        // With a running clock the live tests would refuse from 2026-11-02, when these windows are empty.
         Assert.Equal(
             CorpusFreshnessVerdict.WindowsEmptied,
             CorpusFreshness.Evaluate(plan, count, TimeSpan.Zero, new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc), windows).Verdict);
@@ -125,9 +122,8 @@ public sealed class FrozenGuestClockTests
     [Fact]
     public void OnTheUnindexedGuest_NoHubItemLeavesTheSevenDayReach_DuringAnyRun()
     {
-        // An unindexed store's search reaches back MailService.EmptyIndexSweepWindow from the clock, so the
-        // hub-reading tests there see exactly the hub items younger than that. The frozen clock keeps that
-        // set the one the hub was built with, for the whole span a run can reach.
+        // A search of an unindexed store reaches back MailService.EmptyIndexSweepWindow from the clock, so the tests there see
+        // exactly the hub's items that are younger. The frozen clock keeps those the ones the hub was built with.
         JsonObject r = Record("OutlookAI-Unindexed");
         DateTime last = Span(r).Last;
         JsonObject hub = r["hubPopulation"]!.AsObject();
@@ -154,8 +150,8 @@ public sealed class FrozenGuestClockTests
     [Fact]
     public void AHubThatReadsStaleOrFuture_OnAFrozenGuest_NamesTheMovedClock_NotOnlyTheRebuild()
     {
-        // The freshness and frontier checks stay as guards (Q130): on a frozen guest they now fail because the
-        // CLOCK moved, and the message says so and names the restore and the guard.
+        // On a frozen guest these checks fail only because the clock moved. The message says so, and names the restore and the
+        // guard.
         JsonObject r = Record("OutlookAI-Indexed");
         HubPopulationFact fact = LiveHubPopulationFreshness.Read(HubManifestHeader("OutlookAI-Indexed", r));
         TimeSpan summer = TimeSpan.FromHours(2);
@@ -189,7 +185,7 @@ public sealed class FrozenGuestClockTests
             IncludeAllKinds = hub["includeAllKinds"]!.GetValue<bool>(),
         };
 
-        // The recorded shape key is the guest manifest's; the generator must reproduce it from the record.
+        // The recorded shape key is the one in the guest's manifest. The generator has to give the same one from the record.
         Assert.Equal(hub["shapeKey"]!.GetValue<string>(), options.ShapeKey);
         return options;
     }

@@ -7,8 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A folder's table read in steps of about a second (question 260): where each step ends, where the next goes on, and what happens
-/// to a reading that is asked for rows it has left behind.
+/// A folder's table read in steps of about a second: where each step ends, where the next goes on, and what happens when a
+/// reading is asked for rows it has passed.
 /// </summary>
 public sealed class FolderReadingTests
 {
@@ -64,7 +64,7 @@ public sealed class FolderReadingTests
         Table table = new(rows: 1_100, millisecondsACall: 600);
         Assert.Equal(("0", "499", 500, true), Of(table.Step(0)));
 
-        // As the look asks: the last row once more, which shows it that nothing shifted.
+        // The look asks for the last row once more, which shows that nothing shifted.
         Assert.True(table.Reading.GoesOnAt(499));
         Assert.Equal(("499", "999", 501, true), Of(table.Step(499)));
         Assert.Equal(("999", "1099", 101, false), Of(table.Step(999)));
@@ -81,7 +81,7 @@ public sealed class FolderReadingTests
     [Fact]
     public void RowsToPassOver_TakeStepsOfTheirOwn_AndAreInNone()
     {
-        // Another folder was read in between, so this one begins at the top again.
+        // Another folder was read in between, so this reading begins at the top again.
         Table table = new(rows: 1_100, millisecondsACall: 600);
         ComFolderRows none = table.Step(620);
         Assert.Equal((0, true, 500), (none.Rows.Count, none.More, table.At));
