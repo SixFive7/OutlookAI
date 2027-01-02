@@ -1457,9 +1457,10 @@ gives a test that timed out for no visible reason.
     pwsh -File Testbed/host/Set-TestbedLease.ps1 -VMName OutlookAI-Indexed -Release -Reason 'live tier'
 
 `Set-TestbedLease.ps1` never takes or releases a live lease that its holder still has: it refuses, and says whose it is and
-until when. The `-Reason` tells a lease's owner, so none is taken without one: renew and release it with the same. A lease that
-has expired, or whose process has ended, anyone may take over. Keep a lease short and renew it: when its holder dies, the machine stays
-awake until it expires.
+until when. The `-Reason` tells a lease's owner, so none is taken without one: renew and release it with the same. A lease that a
+script took, only that run of the script renews and releases while it goes, whatever reason you give. A lease that has expired, or
+whose script has ended, anyone may take over. Keep a lease short and renew it: when its holder dies, the machine stays awake until
+it expires.
 
 **The backstop is a scheduled task, `OutlookAI-TestbedIdleSave`.** Every 15 minutes it saves each test machine that runs, has no
 live lease and has been up for more than 10 minutes. It only ever saves: it starts, stops, restores and deletes nothing. Saving

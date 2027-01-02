@@ -350,8 +350,8 @@ $Guests = [ordered]@{
 # frozen checkpoint (New-TestbedClone.ps1) and rests on a checkpoint of the same name, with the source's
 # computer name, stores and settings. So its facts are its source's: the same opt-in, filter, rendered
 # settings and frozen record.
-. (Join-Path $PSScriptRoot 'TestbedPool.ps1')
-# The gate: the pause switch and the load limit, before the build and before a guest is taken.
+# The gate: the pause switch and the load limit, before the build and before a guest is taken. It brings the pools, the
+# leases and ScriptHelpers.ps1 with it.
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
 # What a run leaves on this PC that its commit can make again, and how it goes.
 . (Join-Path $PSScriptRoot 'RunCopies.ps1')
@@ -442,9 +442,8 @@ $LeaseReasonPrefix = 'Invoke-LiveTierOnGuest'
 $MinFreeGbForCheckpoint = 60
 $ExitCodes = [ordered]@{ PASS = 0; FAIL = 1; BUILD = 2; INFRA = 3; REFUSED = 4 }
 
-# The helpers the scripts share. Every program call goes through Invoke-NativeCommand, because Windows PowerShell 5.1
-# would otherwise end the script on a program's first line on stderr.
-. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
+# Every program call goes through ScriptHelpers.ps1's Invoke-NativeCommand, because Windows PowerShell 5.1 would
+# otherwise end the script on a program's first line on stderr.
 
 # =============================================================================================
 # Pure decisions: no Hyper-V, no git, no guest. -SelfTest holds them.
@@ -1712,7 +1711,6 @@ $priorMarkers = @()
 $ledgerPath = $null
 $ledgerOutcome = $null
 if ($facts.Exchange) {
-    . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
     $ledgerPath = Join-Path (Split-Path -Parent (Get-TestbedLeaseDirectory)) $ExchangeLedgerRelative
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ledgerPath) | Out-Null
     $runMarker = New-RunMarker $started
@@ -1772,25 +1770,11 @@ $touched = $false
 $credential = $null
 $tree = Join-Path $runDir 'tree'
 $guestRunDir = Join-Path $GuestRunsRoot $runId
-. (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
 
-function Use-Lease([int] $Minutes) {
-    $decision = Get-LeaseDecision (Get-TestbedLease -VMName $facts.Name) "$LeaseReasonPrefix $runId" ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}
-    if ($decision -eq 'theirs') { throw "the lease on $($facts.Name) is held by someone else - not touching the guest" }
-    & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $facts.Name -Minutes ([Math]::Min(480, [Math]::Max(30, $Minutes))) -Reason "$LeaseReasonPrefix $runId" | Out-Null
-}
-# Takes the lease on a guest in one step with reading it (Enter-TestbedLeaseClaim), so two runs that
-# find the same guest free in the same moment cannot both take it. Returns $null when the lease is
-# this run's, or the live lease somebody else holds - which is never taken over.
-function Request-GuestLease([string] $Name, [int] $Minutes) {
-    $claim = Enter-TestbedLeaseClaim -VMName $Name
-    try {
-        $lease = Get-TestbedLease -VMName $Name
-        if ((Get-LeaseDecision $lease "$LeaseReasonPrefix $runId" ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}) -eq 'theirs') { return $lease }
-        & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $Name -Minutes ([Math]::Min(480, [Math]::Max(30, $Minutes))) -Reason "$LeaseReasonPrefix $runId" | Out-Null
-        return $null
-    }
-    finally { $claim.Dispose() }
+# Takes this run's lease on a guest, or renews it. Set-TestbedLease.ps1 reads and writes it in one step, and throws while
+# somebody else holds it, so nothing after this call touches a guest that is not this run's.
+function Use-Lease([int] $Minutes, [string] $Name = $facts.Name) {
+    & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $Name -Minutes ([Math]::Min(480, [Math]::Max(30, $Minutes))) -Reason "$LeaseReasonPrefix $runId" | Out-Null
 }
 # The guest's Hyper-V id - asked once a run - its state and its heartbeat are TestbedPool.ps1's narrow queries by the
 # guest's name: Get-TestbedVmId, Get-TestbedVmState and Wait-TestbedHeartbeat, every 2 s.
@@ -2169,9 +2153,10 @@ try {
                     }
                     $start = Enter-TestbedStart -Look $look -Run $runId -VmName $guest.Name -Ticket $ticket
                     if (-not $start.Go) { $gated = $true; $why = @($start.Why); break }
+                    $refused = ''
                     try {
-                        $holder = Request-GuestLease $guest.Name 60
-                        if ($null -eq $holder) {
+                        try { Use-Lease 60 $guest.Name } catch { $refused = $_.Exception.Message }
+                        if (-not $refused) {
                             # Its virtual processors, which the gate counts for the runs after this one: one
                             # Get-VM a run, with the lease had - none while it waited.
                             $cpu = 0
@@ -2183,7 +2168,7 @@ try {
                     }
                     finally { Exit-TestbedStart $start }
                     if ($null -ne $takenGuest) { break }
-                    $why += "$($guest.Name) is leased until $($holder.expiresUtc) - $($holder.reason)"
+                    $why += $refused
                 }
                 $never = Get-NoGuestLeft -Kept $refusals -Candidates $candidates
                 if ($never) { $stage = 'REFUSED'; $stageWhy = "no guest can ever take this run: $never"; throw $stageWhy }

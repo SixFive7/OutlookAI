@@ -129,11 +129,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'TestbedPool.ps1')
-. (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
+# It brings the pools, the leases and ScriptHelpers.ps1 with it.
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
 . (Join-Path $PSScriptRoot 'TestbedMedia.ps1')
-. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 $Repository = 'SixFive7/OutlookAI'
 $GuestDir = 'C:\OutlookAI-Q5\release-rehearsal'
@@ -330,7 +328,7 @@ function Invoke-SelfTest {
 
     $own = [System.IO.File]::ReadAllText($PSCommandPath)
     $runCode = $own.Substring($own.LastIndexOf('if ($SelfTest) { Invoke-SelfTest }'))
-    Assert-SelfTestTrue 'a run waits for the gate and its turn before it takes a lease' ($runCode.IndexOf('Test-TestbedGate') -gt 0 -and $runCode.IndexOf('Test-TestbedGate') -lt $runCode.IndexOf('Get-TestbedQueueTurn') -and $runCode.IndexOf('Get-TestbedQueueTurn') -lt $runCode.IndexOf('Enter-TestbedLeaseClaim'))
+    Assert-SelfTestTrue 'a run waits for the gate and its turn before it takes a lease' ($runCode.IndexOf('Test-TestbedGate') -gt 0 -and $runCode.IndexOf('Test-TestbedGate') -lt $runCode.IndexOf('Get-TestbedQueueTurn') -and $runCode.IndexOf('Get-TestbedQueueTurn') -lt $runCode.IndexOf('Set-TestbedLease.ps1'))
     Assert-SelfTestTrue 'its start names the guest and its ticket, so it takes its place in the order' $runCode.Contains('Enter-TestbedStart -Look $look -Run $runId -VmName $name -Ticket $ticket')
     $pin = Get-RuntimePin 'const string Version = "1.2.3"' "const string PinnedSha512 = `"$('ab' * 64)`"; const long PinnedLength = 7; RunTimeout = TimeSpan.FromMinutes(20); SilenceLimit = TimeSpan.FromSeconds(90)"
     Assert-SelfTestEqual 'the limit on silence goes before the one on the whole' 90 $pin.LimitSeconds
@@ -499,16 +497,8 @@ try {
                     $start = Enter-TestbedStart -Look $look -Run $runId -VmName $name -Ticket $ticket
                     if (-not $start.Go) { $wait += $start.Why; break }
                     try {
-                        $claim = Enter-TestbedLeaseClaim -VMName $name
-                        try {
-                            if ((Get-LeaseDecision (Get-TestbedLease -VMName $name) $reason ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}) -eq 'theirs') { $wait += "$name was leased by somebody else meanwhile" }
-                            else {
-                                & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $name -Minutes 60 -Reason $reason | Out-Null
-                                $guest = $name
-                                Register-TestbedStart -Start $start -Run $runId -VmName $name -VmProcessors ([int](Get-VM -Name $name).ProcessorCount)
-                            }
-                        }
-                        finally { $claim.Dispose() }
+                        try { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $name -Minutes 60 -Reason $reason | Out-Null; $guest = $name } catch { $wait += $_.Exception.Message }
+                        if ($guest) { Register-TestbedStart -Start $start -Run $runId -VmName $name -VmProcessors ([int](Get-VM -Name $name).ProcessorCount) }
                     }
                     finally { Exit-TestbedStart $start }
                     if ($guest) { break }

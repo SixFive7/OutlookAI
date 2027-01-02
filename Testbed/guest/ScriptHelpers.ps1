@@ -344,17 +344,20 @@ function Merge-TrxResults {
 }
 
 # What a caller may do with a test VM that has this lease, as Set-TestbedLease.ps1 writes it: 'free' when there is none, it
-# has expired or its end cannot be read; 'ours' when its reason is exactly the caller's; 'gone' when the process that took it
-# has ended, so that it may be taken over; else 'theirs', which is never taken over. $IsAlive says whether a holder's process
-# runs (Test-TestbedTicketAlive in Testbed/host/TestbedPool.ps1). Without it every holder counts as alive.
+# has expired or its end cannot be read; 'ours' when its reason is exactly the caller's and this process took it, or no
+# process stands for its holder; 'gone' when the process that took it has ended, so that it may be taken over; else
+# 'theirs', which is never taken over. A reason alone does not make a lease the caller's: two checkouts can give two runs
+# one run id, and so one reason. $IsAlive says whether a holder's process runs (Test-TestbedTicketAlive in
+# Testbed/host/TestbedPool.ps1). Without it every holder counts as alive.
 function Get-LeaseDecision {
     param([object] $Lease, [string] $Reason, [long] $NowUnix, [scriptblock] $IsAlive = $null, [string] $ComputerName = $env:COMPUTERNAME)
     if ($null -eq $Lease) { return 'free' }
     $expires = 0L
     try { $expires = [long]$Lease.expiresUnix } catch { return 'free' }
     if ($expires -le $NowUnix) { return 'free' }
-    if (([string]$Lease.reason) -ceq $Reason) { return 'ours' }
-    if ((Get-LeaseHolderState -Lease $Lease -ComputerName $ComputerName -IsAlive $IsAlive) -eq 'gone') { return 'gone' }
+    $holder = Get-LeaseHolderState -Lease $Lease -ComputerName $ComputerName -IsAlive $IsAlive
+    if (([string]$Lease.reason) -ceq $Reason -and ($holder -eq 'byHand' -or $holder -eq 'noProcess' -or ($holder -eq 'alive' -and [int]$Lease.holderPid -eq $PID))) { return 'ours' }
+    if ($holder -eq 'gone') { return 'gone' }
     return 'theirs'
 }
 

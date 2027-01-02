@@ -65,14 +65,14 @@ function Get-TestbedLease {
 function Enter-TestbedLeaseClaim {
     <#
     .SYNOPSIS
-        An exclusive hold on a VM's lease while a caller decides whether to take it. Dispose it as
-        soon as the lease is written.
+        An exclusive hold on a VM's lease, for a caller that reads it and then acts on what it read.
+        Dispose it as soon as that is done.
     .DESCRIPTION
         Reading a lease and writing one are two steps, and two callers that find the same VM free at the
         same moment would both take it. The first would find out only at its next renewal, after the other
         had restored a checkpoint under its run. This makes the two one step: a file beside the lease,
-        opened with no sharing and held from the read to the write. Set-TestbedLease.ps1 takes it itself
-        when a person runs it; a script that calls it holds it around the call.
+        opened with no sharing and held from the read to the write. Set-TestbedLease.ps1 takes it itself,
+        so a caller of that script does not hold it. The idle-saver holds it while it saves a VM.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)] [string] $VMName, [int] $TimeoutSeconds = 60)

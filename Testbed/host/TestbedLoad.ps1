@@ -87,6 +87,7 @@
     in its own process, while it waits.
 #>
 
+# These three come with this file: a script that dot-sources it does not load them itself.
 . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
 # The pools and the waits: a run that waits at the gate sleeps as a queued run does, on the testbed's
 # files (Wait-TestbedChange), never on a timer of its own.

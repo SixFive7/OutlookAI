@@ -59,8 +59,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# It brings the pools, the leases and ScriptHelpers.ps1 with it.
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
-. (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
 $Command = 'pwsh -File Testbed/host/Set-TestbedPause.ps1'
 

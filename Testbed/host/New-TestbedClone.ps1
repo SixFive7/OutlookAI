@@ -46,8 +46,8 @@
     Room. A clone holds at most what its source's checkpoint chain holds, merged, plus the
     checkpoint's saved memory. In practice it is far less: about 28 GB for a build clone and 40 GB
     for an indexed one. The export holds as much once more until it is deleted. The script refuses
-    unless the drive has that for every clone and the export, plus 60 GB. A clone at rest is saved
-    and takes no memory.
+    unless each drive has that for what goes on it, every clone and the export, plus 60 GB. A clone
+    at rest is saved and takes no memory.
 
     The gate comes first (Testbed/host/TestbedLoad.ps1). An export and its imports load the host like
     a run does, so -Execute waits until a run could start: the pause switch off
@@ -109,8 +109,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-. (Join-Path $PSScriptRoot 'TestbedPool.ps1')
-# The gate: the pause switch and the load limit, asked before the source is taken.
+# The gate: the pause switch and the load limit, asked before the source is taken. It brings the pools, the
+# leases and ScriptHelpers.ps1 with it.
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
 
 $ExchangeVmName = 'OutlookAI-Exchange'
@@ -162,10 +162,24 @@ function Get-ClonePaths {
     return [pscustomobject]@{ VmDir = $vmDir; VhdDir = [System.IO.Path]::Combine($vmDir, 'Virtual Hard Disks') }
 }
 
-# Where the one export of a source is staged.
+# Where the one export of a source is staged: a folder of these clones' own, because another call may copy the same source
+# for others, and each deletes its export when its own clones are made.
 function Get-ExportDir {
-    param([string] $Source, [string] $ExportRoot)
-    return [System.IO.Path]::Combine($ExportRoot, "$Source-for-clones")
+    param([string] $Source, [string[]] $Names, [string] $ExportRoot)
+    return [System.IO.Path]::Combine($ExportRoot, "$Source-for-$($Names -join '-')")
+}
+
+# What each drive must have free, by its root: $EachBytes for the export and for every clone, each on the drive it goes on,
+# and the margin once a drive.
+function Get-SpaceNeeds {
+    param([string] $ExportRoot, [string] $ProjectPath, [int] $Clones, [long] $EachBytes)
+    $needs = @{}
+    foreach ($place in @($ExportRoot) + @($ProjectPath) * $Clones) {
+        $root = [System.IO.Path]::GetPathRoot($place)
+        if (-not $needs.ContainsKey($root)) { $needs[$root] = [long]$DiskMarginBytes }
+        $needs[$root] += $EachBytes
+    }
+    return $needs
 }
 
 # The checkpoint a source is cloned from: the one its runner restores, as testbed.json records it.
@@ -211,7 +225,11 @@ function Invoke-SelfTest {
     Write-Host '== where it goes =='
     $p = Get-ClonePaths -Name 'OutlookAI-Build2' -ProjectPath 'X:\VMs\OutlookAI'
     Assert-SelfTestEqual 'a folder of its own beside its source''s, its disks in "Virtual Hard Disks" in it' 'X:\VMs\OutlookAI\OutlookAI-Build2|X:\VMs\OutlookAI\OutlookAI-Build2\Virtual Hard Disks' ("$($p.VmDir)|$($p.VhdDir)")
-    Assert-SelfTestEqual 'and one export of the source for them all, in the project folder''s _exports' 'X:\VMs\OutlookAI\_exports\OutlookAI-Build-for-clones' (Get-ExportDir -Source 'OutlookAI-Build' -ExportRoot ([System.IO.Path]::Combine('X:\VMs\OutlookAI', '_exports')))
+    Assert-SelfTestEqual 'and one export of the source for them all, in the project folder''s _exports, apart from another call''s' 'X:\_exports\OutlookAI-Build-for-OutlookAI-Build2-OutlookAI-Build3|X:\_exports\OutlookAI-Build-for-OutlookAI-Build2' ("$(Get-ExportDir -Source 'OutlookAI-Build' -Names @('OutlookAI-Build2', 'OutlookAI-Build3') -ExportRoot 'X:\_exports')|$(Get-ExportDir -Source 'OutlookAI-Build' -Names @('OutlookAI-Build2') -ExportRoot 'X:\_exports')")
+    $one = Get-SpaceNeeds -ExportRoot 'X:\VMs\_exports' -ProjectPath 'X:\VMs' -Clones 2 -EachBytes 30GB
+    $two = Get-SpaceNeeds -ExportRoot 'Y:\_exports' -ProjectPath 'x:\VMs' -Clones 1 -EachBytes 30GB
+    Assert-SelfTestEqual 'one drive needs room for the export, every clone and the margin' '1|150' ("$($one.Count)|$($one['X:\'] / 1GB)")
+    Assert-SelfTestEqual 'an export on another drive is counted there, each drive with a margin of its own' '2|90|90' ("$($two.Count)|$($two['X:\'] / 1GB)|$($two['Y:\'] / 1GB)")
 
     Write-Host '== the checkpoint each source is cloned from (the committed testbed.json) =='
     $testbed = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'testbed.json')) | ConvertFrom-Json
@@ -239,10 +257,14 @@ function Invoke-SelfTest {
     $runCode = ''
     if ($selfTestAst.Count -eq 1) { $runCode = [System.IO.File]::ReadAllText($PSCommandPath).Substring($selfTestAst[0].Extent.EndOffset) }
     $gateAt = $runCode.IndexOf('$gate = Wait-TestbedGate -Run $leaseReason')
-    Assert-SelfTestEqual 'the gate is waited for before the source is taken - the runner''s lock and the lease' $true ($gateAt -gt 0 -and $gateAt -lt $runCode.IndexOf('[System.IO.File]::Open($lockPath') -and $gateAt -lt $runCode.IndexOf('Enter-TestbedLeaseClaim -VMName $Source'))
+    $takeAt = $runCode.IndexOf("'Set-TestbedLease.ps1') -VMName `$Source -Minutes")
+    Assert-SelfTestEqual 'the gate is waited for before the source is taken - the runner''s lock and the lease' $true ($gateAt -gt 0 -and $gateAt -lt $runCode.IndexOf('[System.IO.File]::Open($lockPath') -and $gateAt -lt $takeAt)
     Assert-SelfTestEqual 'and one that does not open ends the run with nothing changed' $true ($runCode.IndexOf('if (-not $gate.Go) {') -gt $gateAt -and $runCode.IndexOf('if (-not $gate.Go) {') -lt $runCode.IndexOf('Export-VMSnapshot'))
     $queuedAt = $runCode.IndexOf('$ticket = Join-TestbedQueue -Run $leaseReason')
-    Assert-SelfTestEqual 'it waits for its source at the head of the queue, from before it asks for the lock or the lease' $true ($queuedAt -gt 0 -and $runCode.Contains('-Candidates @($Source) -Ahead') -and $queuedAt -lt $runCode.IndexOf('[System.IO.File]::Open($lockPath') -and $queuedAt -lt $runCode.IndexOf('Enter-TestbedLeaseClaim -VMName $Source'))
+    Assert-SelfTestEqual 'it waits for its source at the head of the queue, from before it asks for the lock or the lease' $true ($queuedAt -gt 0 -and $runCode.Contains('-Candidates @($Source) -Ahead') -and $queuedAt -lt $runCode.IndexOf('[System.IO.File]::Open($lockPath') -and $queuedAt -lt $takeAt)
+    Assert-SelfTestTrue 'it makes its export folder itself and never goes on in one that is there' ($runCode.Contains('New-Item -ItemType Directory -Path $exportDir') -and $runCode.IndexOf('$exportMade = $true') -gt $runCode.IndexOf('New-Item -ItemType Directory -Path $exportDir') -and $runCode.Contains('if ($exportMade) { Say "  a partial export is at $exportDir'))
+    $againAt = $runCode.IndexOf('exists since this script checked')
+    Assert-SelfTestTrue 'and looks for the clone again just before it imports it' ($againAt -gt $takeAt -and $againAt -lt $runCode.IndexOf('Compare-VM -Path'))
     Assert-SelfTestEqual 'it sleeps on the testbed''s files, never polls, and leaves the queue on every path' $true (([regex]::Matches($runCode, [regex]::Escape('[void](Wait-TestbedChange)'))).Count -eq 2 -and -not $runCode.Contains('Start-Sleep') -and $runCode.Contains('Exit-TestbedQueue $ticket'))
 
     Write-Host ''
@@ -250,16 +272,11 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# The helpers the scripts share: Say, Stop-Refused, Split-CommaList and the self-test's assertions among them.
-. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
-
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # =============================================================================================
 # The clones.
 # =============================================================================================
-. (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
-
 function Get-TimeSyncEnabled([object[]] $Services) {
     $timeSync = Select-TimeSyncService $Services
     if ($null -eq $timeSync) { return $null }
@@ -289,7 +306,7 @@ $sourceTimeSync = Get-TimeSyncEnabled (@($checkpoint | Get-VMIntegrationService)
 $projectPath = [System.IO.Path]::GetDirectoryName(([string]$sourceVm.Path).TrimEnd('\'))
 if (-not $projectPath) { Stop-Refused "Hyper-V gives '$Source' no folder ($($sourceVm.Path)), so a clone has no place beside it." }
 if (-not $ExportRoot) { $ExportRoot = [System.IO.Path]::Combine($projectPath, '_exports') }
-$exportDir = Get-ExportDir -Source $Source -ExportRoot $ExportRoot
+$exportDir = Get-ExportDir -Source $Source -Names $names -ExportRoot $ExportRoot
 $plans = @($names | ForEach-Object { [pscustomobject]@{ Name = $_; Paths = (Get-ClonePaths -Name $_ -ProjectPath $projectPath) } })
 foreach ($dir in @(@($exportDir) + @($plans | ForEach-Object { $_.Paths.VmDir; $_.Paths.VhdDir }))) {
     if (Test-Path -LiteralPath $dir) { Stop-Refused "'$dir' exists already. Clones get folders of their own; remove what is there by hand once you know what it is." }
@@ -306,16 +323,19 @@ foreach ($disk in @(Get-VMHardDiskDrive -VMSnapshot $checkpoint)) {
         $path = [string]$vhd.ParentPath
     }
 }
-$eachBytes = $chainBytes + [long]$checkpoint.MemoryStartup
-$needBytes = $eachBytes * ($plans.Count + 1) + $DiskMarginBytes
-$drive = New-Object System.IO.DriveInfo([System.IO.Path]::GetPathRoot($projectPath))
-$freeBytes = [long]$drive.AvailableFreeSpace
+$needs = Get-SpaceNeeds -ExportRoot $ExportRoot -ProjectPath $projectPath -Clones $plans.Count -EachBytes ($chainBytes + [long]$checkpoint.MemoryStartup)
 Say "== New-TestbedClone: $Source -> $($names -join ', ') ($(if ($Execute) { 'EXECUTE' } else { 'DRY RUN' })) =="
 Say ("  from       '{0}' of {1}, taken {2:yyyy-MM-dd HH:mm} (local), time sync {3}" -f $checkpointName, $Source, $checkpoint.CreationTime, $(if ($sourceTimeSync) { 'ON' } elseif ($null -eq $sourceTimeSync) { 'not found' } else { 'OFF (frozen)' }))
-Say ("  disk       the chain {0:N1} GB and its memory {1:N1} GB, for the export and each of {2} clone(s), plus {3:N0} GB: {4:N1} GB; {5} has {6:N1} GB free" -f ($chainBytes / 1GB), ($checkpoint.MemoryStartup / 1GB), $plans.Count, ($DiskMarginBytes / 1GB), ($needBytes / 1GB), $drive.Name, ($freeBytes / 1GB))
+Say ("  disk       the chain {0:N1} GB and its memory {1:N1} GB, for the export and each of {2} clone(s), plus {3:N0} GB a drive" -f ($chainBytes / 1GB), ($checkpoint.MemoryStartup / 1GB), $plans.Count, ($DiskMarginBytes / 1GB))
+$tooFull = @()
+foreach ($root in @($needs.Keys)) {
+    $space = '{0} has {1:N1} GB free of the {2:N1} GB this needs there' -f $root, ((New-Object System.IO.DriveInfo($root)).AvailableFreeSpace / 1GB), ($needs[$root] / 1GB)
+    Say "             $space"
+    if ((New-Object System.IO.DriveInfo($root)).AvailableFreeSpace -lt $needs[$root]) { $tooFull += $space }
+}
 Say "  export     $exportDir"
 foreach ($plan in $plans) { Say "  $($plan.Name)  $($plan.Paths.VmDir), its disks in $($plan.Paths.VhdDir)" }
-if ($freeBytes -lt $needBytes) { Stop-Refused ("{0} has {1:N1} GB free, under the {2:N1} GB this needs." -f $drive.Name, ($freeBytes / 1GB), ($needBytes / 1GB)) }
+if ($tooFull.Count -gt 0) { Stop-Refused "$($tooFull -join '; ')." }
 if (-not $Execute) {
     Say 'DRY RUN. Nothing was changed. With -Execute this would:'
     Say "  0. wait, holding nothing, for the testbed's gate: the pause switch off and the host's processors under $(Format-Percent $TestbedLoadLimitPercent) busy over the last $TestbedLoadWindowSeconds s, work at low priority not counted (TestbedLoad.ps1)"
@@ -335,6 +355,7 @@ if (-not $gate.Go) { Say "FAILED: the gate did not open in $LeaseWaitMinutes min
 Say "gate: $(Format-TestbedGateOpen -Look $gate.Look -PendingPercent $gate.Pending.Percent -PendingCount $gate.Pending.Count)"
 $lock = $null
 $leaseTaken = $false
+$exportMade = $false
 $exportDone = $false
 $ticket = $null
 try {
@@ -357,41 +378,34 @@ try {
     }
     $said = $false
     while (-not $leaseTaken) {
-        $lease = $null
-        $claim = Enter-TestbedLeaseClaim -VMName $Source
         try {
-            $lease = Get-TestbedLease -VMName $Source
-            # A build run's own lease outlives its lock by moments, and this script holds the lock now.
-            $runs = ($pool -eq 'build' -and $null -ne $lease -and ([string]$lease.reason).StartsWith('Invoke-TestsOnBuildVm'))
-            # 'free', 'ours' or 'gone' (ScriptHelpers.ps1): none, its own, or one whose process has ended.
-            if ($runs -or (Get-LeaseDecision $lease $leaseReason ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}) -ne 'theirs') {
-                & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $Source -Minutes 90 -Reason $leaseReason | Out-Null
-                $leaseTaken = $true
-            }
+            & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $Source -Minutes 90 -Reason $leaseReason | Out-Null
+            $leaseTaken = $true
         }
-        finally { $claim.Dispose() }
-        if (-not $leaseTaken) {
-            if (-not $said) { Say "waiting: $Source is leased until $($lease.expiresUtc) - $($lease.reason)"; $said = $true }
-            if ((Get-Date) -ge $deadline) { throw "$Source stayed leased for $LeaseWaitMinutes minutes" }
+        catch {
+            # Somebody else's, which Set-TestbedLease.ps1 never takes over.
+            if (-not $said) { Say "waiting: $($_.Exception.Message)"; $said = $true }
+            if ((Get-Date) -ge $deadline) { throw "$Source could not be leased in $LeaseWaitMinutes minutes: $($_.Exception.Message)" }
             [void](Wait-TestbedChange)
         }
     }
     Say "holding $Source$(if ($null -ne $lock) { ' (lease and runner lock)' } else { ' (lease)' }); exporting '$checkpointName'"
     $t0 = Get-Date
-    New-Item -ItemType Directory -Force -Path $exportDir | Out-Null
+    New-Item -ItemType Directory -Path $exportDir | Out-Null
+    $exportMade = $true
     Export-VMSnapshot -VMSnapshot $checkpoint -Path $exportDir
     $exportDone = $true
     Say ("  exported in {0:N0} s" -f ((Get-Date) - $t0).TotalSeconds)
 }
 catch {
     Say "FAILED: $($_.Exception.Message)"
-    if (Test-Path -LiteralPath $exportDir) { Say "  a partial export is at $exportDir - delete it by hand" }
+    if ($exportMade) { Say "  a partial export is at $exportDir - delete it by hand" }
     $exportDone = $false
 }
 finally {
     if ($leaseTaken) {
-        $l = Get-TestbedLease -VMName $Source
-        if ($null -ne $l -and ([string]$l.reason) -ceq $leaseReason) { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $Source -Release -Reason $leaseReason | Out-Null }
+        try { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $Source -Release -Reason $leaseReason | Out-Null }
+        catch { Say "the lease on $Source could not be released: $($_.Exception.Message)" }
     }
     if ($null -ne $lock) { $lock.Dispose() }
     Exit-TestbedQueue $ticket
@@ -403,6 +417,10 @@ $vmcx = @(Get-ChildItem -LiteralPath $exportDir -Recurse -Filter '*.vmcx' -File 
 if ($vmcx.Count -ne 1) { Say "FAILED: the export holds $($vmcx.Count) VM configuration(s), not one - it is at $exportDir"; exit 1 }
 foreach ($plan in $plans) {
     $cloneName = $plan.Name
+    if (@(Get-VM | Where-Object { $_.Name -eq $cloneName }).Count -gt 0 -or (Test-Path -LiteralPath $plan.Paths.VmDir)) {
+        Say "FAILED: $cloneName or its folder $($plan.Paths.VmDir) exists since this script checked, so somebody else made it. Nothing of it was touched. The export is at $exportDir - delete it by hand."
+        exit 1
+    }
     try {
         # ---- 2. import as a copy with a new id, renamed before it is registered
         $t0 = Get-Date

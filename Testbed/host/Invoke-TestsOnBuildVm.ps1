@@ -197,8 +197,8 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 # The build pool of TestbedPool.ps1: OutlookAI-Build and its clones, whole copies of it with the same
 # computer name, account and base checkpoint. $BuildVmName is the member this run or janitor holds, set by
 # Use-PoolVm; every Hyper-V call below names it.
-. (Join-Path $PSScriptRoot 'TestbedPool.ps1')
-# The gate: the pause switch and the load limit, looked at before any member is touched.
+# The gate: the pause switch and the load limit, looked at before any member is touched. It brings the
+# pools, the leases and ScriptHelpers.ps1 with it.
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
 # What a run leaves on this PC that its commit can make again, and how it goes.
 . (Join-Path $PSScriptRoot 'RunCopies.ps1')
@@ -356,9 +356,8 @@ $ReadGuestLogBlock = {
     return $null
 }
 
-# The helpers the scripts share. Every program call goes through Invoke-NativeCommand, because Windows
-# PowerShell 5.1 would otherwise end the script on a program's first line on stderr.
-. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
+# Every program call goes through ScriptHelpers.ps1's Invoke-NativeCommand, because Windows PowerShell 5.1
+# would otherwise end the script on a program's first line on stderr.
 
 # =============================================================================================
 # Pure decisions: no Hyper-V, no git, no file but those -SelfTest names.
@@ -688,7 +687,6 @@ if ($SelfTest) { . (Join-Path $PSScriptRoot 'Invoke-TestsOnBuildVm.SelfTest.ps1'
 # =============================================================================================
 # Shared by a run and its janitor: the lock, the history and the VM.
 # =============================================================================================
-. (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
 $lockDir = Get-BuildRunnerDirectory
 $lockPath = ''
 $ownerPath = ''
@@ -721,8 +719,8 @@ function Get-LockHolder([string] $OwnerFile) {
 #      whose lock a run holds, is passed over. That reads files and asks Hyper-V nothing;
 #   3. with a lock had, decides the start under the gate's claim (Enter-TestbedStart): the switch again, the VMs
 #      other runs just took, this PC's processors and memory. A run told to wait lets the lock go;
-#   4. reads the lease again and takes it in one step (Enter-TestbedLeaseClaim), so that a lease somebody took by
-#      hand in between still holds.
+#   4. takes the lease. Set-TestbedLease.ps1 reads it again and writes it in one step, so that a lease somebody
+#      took by hand in between still holds.
 # Between turns it sleeps until a lock's owner file, a lease, a ticket or the switch changes, or 30 s pass. Once a
 # minute it says what holds each member back. Returns the lock; $null when the time ran out, with the reasons in
 # $script:queueWhy; throws when no candidate is on this PC. $script:gateLook is the look the run went on,
@@ -774,28 +772,20 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
                     # The start itself, under the gate's claim, this member's lock held for that moment only.
                     $start = Enter-TestbedStart -Look $look -Run $runId -VmName $name -Ticket $ticket
                     if (-not $start.Go) { $held.Dispose(); $gated = $true; $why.Clear(); $why.Add($start.Why); break }
-                    $byHand = $null
+                    $refused = ''
                     try {
-                        $claim = Enter-TestbedLeaseClaim -VMName $name
                         try {
-                            $lease = Get-TestbedLease -VMName $name
-                            if ($null -ne $lease -and -not ([string]$lease.reason).StartsWith($LeaseReasonPrefix) -and (Get-LeaseDecision $lease "$LeaseReasonPrefix $runId" ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}) -eq 'theirs') { $byHand = $lease }
-                            else {
-                                $leaseOutput = & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $name -Minutes ([Math]::Min(480, $RunTimeoutMinutes + 20)) -Reason "$LeaseReasonPrefix $runId"
-                                $script:leaseTaken = $true
-                                Write-Verbose ([string]$leaseOutput)
-                                Register-TestbedStart -Start $start -Run $runId -VmName $name -VmProcessors ([int]$processors[$name])
-                                $script:gateStart = $start
-                            }
+                            Write-Verbose ([string](& (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $name -Minutes ([Math]::Min(480, $RunTimeoutMinutes + 20)) -Reason "$LeaseReasonPrefix $runId"))
+                            $script:leaseTaken = $true
                         }
-                        finally { $claim.Dispose() }
+                        catch { $refused = $_.Exception.Message }
+                        if (-not $refused) {
+                            Register-TestbedStart -Start $start -Run $runId -VmName $name -VmProcessors ([int]$processors[$name])
+                            $script:gateStart = $start
+                        }
                     }
                     finally { Exit-TestbedStart $start }
-                    if ($null -ne $byHand) {
-                        $held.Dispose()
-                        $why.Add("$name is leased by hand until $($byHand.expiresUtc) - '$($byHand.reason)'")
-                        continue
-                    }
+                    if ($refused) { $held.Dispose(); $why.Add($refused); continue }
                     return $held
                 }
             }
@@ -934,7 +924,7 @@ function Restore-BaseAndSave {
 
 # =============================================================================================
 # The janitor. A run starts it hidden and not as its own child (the help says why). It never touches the VM without
-# the lock.
+# the lock and the lease: the dead run's, which it takes over. A VM that somebody has leased since stays as it is.
 # =============================================================================================
 if ($PSCmdlet.ParameterSetName -eq 'Janitor') {
     $janitorLog = Join-Path $lockDir 'janitor.log'
@@ -963,9 +953,12 @@ if ($PSCmdlet.ParameterSetName -eq 'Janitor') {
     Write-JanitorLine 'the run ended without finishing - its caller was stopped - so the janitor puts the VM back'
     $janitorLock = Enter-RunnerLock -TimeoutMinutes 10
     if ($null -eq $janitorLock) { Write-JanitorLine 'another run held the VM for ten minutes; it restores the checkpoint itself'; exit 0 }
+    $janitorLeased = $false
     try {
         [ordered]@{ runId = "janitor for $JanitorRunId"; pid = $PID; processStartUnix = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds(); ref = '-'; sha = '-'; repo = '-'; startedLocal = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') } |
             ConvertTo-Json | Set-Content -LiteralPath $ownerPath -Encoding UTF8
+        & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $BuildVmName -Minutes 30 -Reason "$LeaseReasonPrefix $JanitorRunId" | Out-Null
+        $janitorLeased = $true
         $vm = Get-BuildVm
         $checkpoint = Get-BaseCheckpoint
         $state = Wait-VmSettled 120
@@ -974,15 +967,14 @@ if ($PSCmdlet.ParameterSetName -eq 'Janitor') {
             $final = Restore-BaseAndSave
             Write-JanitorLine "restored '$BaseCheckpointName' over the dead run's VM, $BuildVmName ($state); it is now $final"
         }
-        $lease = Get-TestbedLease -VMName $BuildVmName
-        if ($null -ne $lease -and ([string]$lease.reason) -eq "$LeaseReasonPrefix $JanitorRunId") {
-            & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $JanitorRunId" | Out-Null
-            Write-JanitorLine 'released the dead run''s lease'
-        }
         Write-History "janitor $JanitorRunId  its caller stopped part-way; the janitor put the VM back"
     }
     catch { Write-JanitorLine "FAILED: $($_.Exception.Message)" }
     finally {
+        if ($janitorLeased) {
+            try { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $JanitorRunId" | Out-Null; Write-JanitorLine 'released the lease' }
+            catch { Write-JanitorLine "could not release the lease: $($_.Exception.Message)" }
+        }
         try { Remove-Item -LiteralPath $ownerPath -Force -ErrorAction SilentlyContinue } catch { }
         $janitorLock.Dispose()
     }
@@ -1436,11 +1428,8 @@ finally {
     Measure-Phase 'revert' $t0
 
     if ($leaseTaken) {
-        try {
-            $current = Get-TestbedLease -VMName $BuildVmName
-            if ($null -ne $current -and ([string]$current.reason) -eq "$LeaseReasonPrefix $runId") { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $runId" | Out-Null }
-        }
-        catch { Say "lease: could not release it ($($_.Exception.Message)); it expires by itself" }
+        try { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $runId" | Out-Null }
+        catch { Say "lease: could not release it ($($_.Exception.Message))" }
     }
     try { Remove-Item -LiteralPath $ownerPath -Force -ErrorAction SilentlyContinue } catch { }
     $lock.Dispose()
