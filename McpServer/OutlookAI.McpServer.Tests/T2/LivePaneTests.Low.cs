@@ -31,11 +31,9 @@ public sealed partial class LivePaneTests
             "The agent's text " + Marker, display: true, signature: "none");
         try
         {
-            IntPtr window = WaitFor(
-                "the draft's compose window", () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker), r => r.Window != IntPtr.Zero).Window;
-            IntPtr Button(string caption) => WaitForWindow("the pane's button " + caption, () => PaneControls.Find(window, "WindowsForms10.BUTTON", caption));
-            IntPtr last = Button("Edit selection only");
-            IntPtr box = WaitForWindow("the pane's instruction box", () => PaneControls.Find(window, "WindowsForms10.EDIT", null));
+            IntPtr window = OpenedDraft(draft).Window;
+            IntPtr last = PaneButton(window, "Edit selection only");
+            IntPtr box = InstructionBox(window);
             string opened = PlaceIn(last, window);
             for (int i = 0; i < 5 && PaneControls.IsInItsPane(last); i++)
             {
@@ -75,7 +73,7 @@ public sealed partial class LivePaneTests
                 }
             }
 
-            Turn("the button beside it", Button("Edit current draft"));
+            Turn("the button beside it", PaneButton(window, "Edit current draft"));
             Turn("the pane's own margin", pane);
             Turn("the empty box", box);
             PaneControls.SetText(box, string.Join("\r\n", Enumerable.Range(1, 30).Select(i => "Line " + i)));

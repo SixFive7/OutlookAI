@@ -512,8 +512,9 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// For a test that typed or clicked itself: waits until nothing was typed or clicked for as long as
-    /// <see cref="NobodyAtTheKeyboard"/> asks.
+    /// For a test that let another program click, as <see cref="LiveAccountSettings.WhatOutlookShows"/> does: Windows counts
+    /// that as a person's input, so this waits until nothing was typed or clicked for as long as
+    /// <see cref="NobodyAtTheKeyboard"/> asks. What a test sends through <see cref="TestInput"/> needs no wait.
     /// </summary>
     internal static void WaitUntilNobodyIsAtTheKeyboard()
     {

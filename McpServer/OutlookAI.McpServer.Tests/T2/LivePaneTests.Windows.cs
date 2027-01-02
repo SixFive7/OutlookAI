@@ -57,9 +57,8 @@ public sealed partial class LivePaneTests
     {
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "reply_draft");
         DraftOutcome reply = Service.ReplyDraft(seed, "The agent's text " + Marker, replyAll: false, display: true, signature: "none");
-        IntPtr window = WaitFor(
-            "the reply's window", () => LiveOutlookTestMailer.ReadOpenDraft(Hub, reply.EntryId, Marker), r => r.Window != IntPtr.Zero).Window;
-        _ = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Edit current draft"));
+        IntPtr window = OpenedDraft(reply).Window;
+        _ = PaneButton(window, "Edit current draft");
         Assert.True(LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, reply.EntryId, Marker), "the reply's window must be open");
         TryDeleteArtifact(reply.EntryId);
         Thread.Sleep(500);

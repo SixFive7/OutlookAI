@@ -241,10 +241,7 @@ internal sealed class LiveContacts
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(work);
-        if (string.IsNullOrWhiteSpace(marker) || marker.Length < ArtifactLedger.MinimumMarkerLength)
-        {
-            throw new ArgumentException("Marker too weak for a safe item filter.", nameof(marker));
-        }
+        LiveOutlookTestMailer.RequireStrongMarker(marker);
 
         _doing = "work of the test";
         try

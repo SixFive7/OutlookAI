@@ -52,7 +52,7 @@ public sealed partial class LivePaneTests
         try
         {
             (IntPtr window, IntPtr edit) = OpenedPane(draft);
-            IntPtr fresh = WaitForWindow("the pane's Draft new email button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Draft new email"));
+            IntPtr fresh = PaneButton(window, "Draft new email");
             standIn.Behave(StandInBehaviour.Holding);
 
             // 1. The title the mail opened with, and another one in the answer.
@@ -154,11 +154,9 @@ public sealed partial class LivePaneTests
     /// <summary>The compose window with the pane in it, an instruction typed, and the button "Edit current draft".</summary>
     private (IntPtr Window, IntPtr Edit) OpenedPane(DraftOutcome draft)
     {
-        IntPtr window = WaitFor(
-            "the draft's compose window", () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker), r => r.Window != IntPtr.Zero).Window;
-        PaneControls.SetText(
-            WaitForWindow("the pane's instruction box", () => PaneControls.Find(window, "WindowsForms10.EDIT", null)), "Rewrite this mail. " + Marker);
-        return (window, WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Edit current draft")));
+        IntPtr window = OpenedDraft(draft).Window;
+        AskInThePane(window, "Rewrite this mail. " + Marker);
+        return (window, PaneButton(window, "Edit current draft"));
     }
 
     private string TitleOf(DraftOutcome draft)

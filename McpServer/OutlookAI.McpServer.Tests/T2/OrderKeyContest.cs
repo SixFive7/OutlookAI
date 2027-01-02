@@ -9,7 +9,7 @@ using OutlookAI.Core.IndexSearch;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// How many rows <c>LiveOrderKeyCollationTests.WidenedSearch_NeverReturnsFewerRowsThanTheOldMailKindShape</c> asks for, so that
+/// How many rows <c>LiveOrderKeyCollationTests.SearchOfEveryKind_NeverReturnsFewerRowsThanMailAlone</c> asks for, so that
 /// its result depends on the order-key guard and not on chance.
 /// <para>
 /// Mails without a received date (<c>System.Message.DateReceived</c>) can sort ahead of the dated ones and take their places in an

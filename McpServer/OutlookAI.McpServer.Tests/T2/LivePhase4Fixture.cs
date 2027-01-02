@@ -26,7 +26,7 @@ public sealed class LivePhase4Fixture : IDisposable
         // No live test runs without the count tripwire's baseline. It is taken once per process.
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
-        RunMarker = LiveRunMarker.ForFixture("p4");
+        RunMarker = LiveRunMarker.ForFixture("draft");
         _outlook = new ComGateway();
 
         // Tests here make signatures and change defaults, so the person's own signature files, and every signature

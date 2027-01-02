@@ -37,12 +37,12 @@ public sealed class LiveSaveAttachmentStdioTests
     public async Task SaveAttachment_OverStdio_WritesInsideTheDownloadFolder_AndRefusesAnywhereElse()
     {
         string hub = _fixture.Settings.TestHubStoreDisplayName;
-        string marker = LiveRunMarker.ForFixture("q198s");
-        string tag = "OutlookAI-McpTest-q198s-" + marker;
+        string marker = LiveRunMarker.ForFixture("save");
+        string tag = "OutlookAI-McpTest-save-" + marker;
         string sources = Path.Combine(Path.GetTempPath(), tag);
         string outside = Path.Combine(Path.GetTempPath(), tag + "-outside");
         string payload = "OutlookAI save_attachment stdio probe " + marker;
-        string source = Path.Combine(sources, "q198s-" + marker + ".txt");
+        string source = Path.Combine(sources, "save-" + marker + ".txt");
         string? entryId = null;
         string? savedPath = null;
         Directory.CreateDirectory(sources);
@@ -51,7 +51,7 @@ public sealed class LiveSaveAttachmentStdioTests
         try
         {
             entryId = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(
-                hub, LiveOutlookTestMailer.SubjectTag + " " + marker + " q198 save over stdio",
+                hub, LiveOutlookTestMailer.SubjectTag + " " + marker + " save over stdio",
                 "save_attachment stdio probe " + marker, new[] { source });
 
             await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(6));

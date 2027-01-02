@@ -82,11 +82,8 @@ public sealed partial class LivePaneTests
             body: null, display: true, signature: signature.Name, bodyHtml: "<p>One</p><p>Two</p><p>Three " + Marker + "</p>");
         try
         {
-            OpenDraftReading opened = WaitFor(
-                "the draft's compose window with its signature",
-                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
-                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(signature.BodyMarker, StringComparison.Ordinal));
-            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            OpenDraftReading opened = OpenedDraft(draft, signature);
+            IntPtr edit = PaneButton(opened.Window, "Edit current draft");
             AskInThePane(opened.Window, "What do you see? " + Marker);
 
             // A picture above the first line, a photo above the second with its right half cropped away, three attachments.
@@ -205,7 +202,7 @@ public sealed partial class LivePaneTests
 
             // 6. "Draft new email": again a conversation without any of them, and without what the draft held.
             PressDraftNewEmailTwice(
-                standIn, opened.Window, WaitForWindow("the pane's Draft new email button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Draft new email")));
+                standIn, opened.Window, PaneButton(opened.Window, "Draft new email"));
             _ = WaitForCall(standIn, 6);
             SentMessage sixth = Body(standIn, 6);
             _output.WriteLine("sent, \"Draft new email\": " + Listed(sixth));
@@ -239,7 +236,7 @@ public sealed partial class LivePaneTests
         DraftOutcome? forward = null;
         try
         {
-            _ = WaitFor("the first mail's compose window", () => LiveOutlookTestMailer.ReadOpenDraft(Hub, seedDraft.EntryId, Marker), r => r.Window != IntPtr.Zero);
+            _ = OpenedDraft(seedDraft);
             InTheDraft(seedDraft, document => OpenDraftDocument.Insert(document, 2, "inline", (shapes, at) => shapes.AddPicture(picture, false, true, at)));
             OnTheItem(seedDraft, item => OpenDraftDocument.Attach(item, FileIn(folder, Offer, offer)));
             Assert.True(LiveOutlookTestMailer.WorkInOpenDraft(Hub, seedDraft.EntryId, Marker, _ => { }, saveAndClose: true), "the first mail's window must be open");
@@ -250,11 +247,8 @@ public sealed partial class LivePaneTests
             ComMailBrief seed = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, subject, sentUtc);
 
             forward = Service.ForwardDraft(seed.EntryId, "For your information " + Marker, to: Hub, display: true, signature: own.Name);
-            OpenDraftReading opened = WaitFor(
-                "the forward's compose window",
-                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, forward.EntryId, Marker),
-                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(own.BodyMarker, StringComparison.Ordinal));
-            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            OpenDraftReading opened = OpenedDraft(forward, own);
+            IntPtr edit = PaneButton(opened.Window, "Edit current draft");
             AskInThePane(opened.Window, "What was sent to me? " + Marker);
             standIn.Behave(StandInBehaviour.Holding);
             ClickOnceEnabled(edit);
@@ -292,9 +286,8 @@ public sealed partial class LivePaneTests
             body: null, display: true, signature: "none", bodyHtml: "<p>Ten photos " + Marker + "</p>");
         try
         {
-            OpenDraftReading opened = WaitFor(
-                "the draft's compose window", () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker), r => r.Window != IntPtr.Zero);
-            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            OpenDraftReading opened = OpenedDraft(draft);
+            IntPtr edit = PaneButton(opened.Window, "Edit current draft");
             foreach (string photo in photos)
             {
                 InTheDraft(draft, document => OpenDraftDocument.Insert(document, 1, "inline", (shapes, at) => shapes.AddPicture(photo, false, true, at)));
@@ -463,11 +456,6 @@ public sealed partial class LivePaneTests
         return file.ToArray();
     }
 
-    /// <summary>Puts an instruction in the pane's box. Without one the pane asks for it, and Claude is not asked at
-    /// all.</summary>
-    private static void AskInThePane(IntPtr window, string instruction) =>
-        PaneControls.SetText(WaitForWindow("the pane's instruction box", () => PaneControls.Find(window, "WindowsForms10.EDIT", null)), instruction);
-
     private string WaitForThePaneToSay(IntPtr window, string word)
     {
         string status = WaitFor<string>("the pane's word \"" + word + "\"", () => PaneControls.ReadStatus(window), s => s.Contains(word, StringComparison.Ordinal));
@@ -481,7 +469,7 @@ public sealed partial class LivePaneTests
         // button. When the draft's files were sent before, the request is with Claude Code sooner than that (0.5 s
         // measured).
         Thread.Sleep(1000);
-        PaneControls.Click(WaitForWindow("the pane's Stop button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Stop")));
+        PaneControls.Click(PaneButton(window, "Stop"));
         _ = WaitFor<string>("the pane's word that it stopped", () => PaneControls.ReadStatus(window), st => st.Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal));
     }
 

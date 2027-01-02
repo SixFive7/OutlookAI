@@ -192,15 +192,12 @@ public sealed partial class LivePaneTests
             }
 
             // The compose window and its pane come up, with the agent's signature in the mail.
-            OpenDraftReading opened = WaitFor(
-                "the draft's compose window with the agent's signature",
-                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
-                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(agentsChoice.BodyMarker, StringComparison.Ordinal));
+            OpenDraftReading opened = OpenedDraft(draft, agentsChoice);
             _output.WriteLine($"opened: window 0x{opened.Window.ToInt64():X}, draft {opened.DraftParagraphs} paragraph(s), "
                 + $"signature pictures {opened.SignaturePictures} ({opened.SignaturePicturesLinked} linked)");
 
-            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
-            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            IntPtr prompt = InstructionBox(opened.Window);
+            IntPtr edit = PaneButton(opened.Window, "Edit current draft");
             _output.WriteLine($"pane: instruction box {PaneControls.Describe(prompt)}, button {PaneControls.Describe(edit)}, "
                 + $"status \"{PaneControls.ReadStatus(opened.Window)}\"");
             Assert.True(ToggleReadsPressed(draft.EntryId), "the AI Assistant toggle must read pressed while the window's pane shows");
@@ -210,39 +207,14 @@ public sealed partial class LivePaneTests
             PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
             PaneControls.Click(edit);
 
-            // What the pane says along the way tells a click that never came from a request that failed. Its last word
-            // ends the wait: the pane puts the signature in, then its pictures, and only then says which one it chose.
-            // A draft that has the signature's text can still have its picture as a link.
-            List<string> statuses = new List<string>();
+            // The pane's last word ends the wait: it puts the signature in, then its pictures, and only then says which
+            // one it chose. A draft that has the signature's text can still have its picture as a link.
             string chose = "Claude chose the signature \"" + aisChoice.Name + "\".";
-            OpenDraftReading after;
-            try
-            {
-                after = WaitFor(
-                    "the stand-in's body and the AI's signature in the open window, and the pane's word that it chose",
-                    () =>
-                    {
-                        string now = PaneControls.ReadStatus(opened.Window);
-                        if (statuses.Count == 0 || statuses[^1] != now)
-                        {
-                            statuses.Add(now);
-                        }
-
-                        return ReadOpenDraftWhileThePaneWrites(draft.EntryId);
-                    },
-                    r => r.DraftText.Contains("Stand-in draft, first line", StringComparison.Ordinal)
-                         && r.SignatureText.Contains(aisChoice.BodyMarker, StringComparison.Ordinal)
-                         && statuses[^1].EndsWith(chose, StringComparison.Ordinal));
-            }
-            catch (TimeoutException ex)
-            {
-                throw new TimeoutException(
-                    ex.Message + "\npane status, in order: " + string.Join(" -> ", statuses.Select(st => "\"" + st + "\""))
-                    + "\ninstruction box now: " + PaneControls.Describe(prompt) + "; button now: " + PaneControls.Describe(edit)
-                    + "\nlast failed read of the open draft: " + (_lastOpenDraftReadError ?? "none")
-                    + "\nprompts the stand-in received: " + standIn.Prompts().Count
-                    + "; the stand-in is still at " + ClaudeCliStandIn.CliPath + ": " + ClaudeCliStandIn.IsInPlace, ex);
-            }
+            OpenDraftReading after = WaitAndListen(
+                "the stand-in's body and the AI's signature in the open window, and the pane's word that it chose", draft, opened.Window, standIn,
+                (r, said) => r.DraftText.Contains("Stand-in draft, first line", StringComparison.Ordinal)
+                             && r.SignatureText.Contains(aisChoice.BodyMarker, StringComparison.Ordinal)
+                             && said.EndsWith(chose, StringComparison.Ordinal));
             IReadOnlyList<string> prompts = standIn.Prompts();
             string status = PaneControls.ReadStatus(opened.Window);
             _output.WriteLine($"after: draft {after.DraftParagraphs} paragraph(s), signature pictures {after.SignaturePictures} "
@@ -268,30 +240,14 @@ public sealed partial class LivePaneTests
             // The stand-in now names the agent's signature, so that the click on "Select the best signature" shows in
             // the draft: that signature is back, the AI's is gone, and the text stays as the edit wrote it.
             standIn.AnswerSignaturesWith(agentsChoice.Name);
-            IntPtr selectButton = WaitForWindow(
-                "the pane's Select the best signature button",
-                () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Select the best signature"));
+            IntPtr selectButton = PaneButton(opened.Window, "Select the best signature");
             int promptsBefore = standIn.Prompts().Count;
             PaneControls.Click(selectButton);
-            OpenDraftReading reselected;
-            try
-            {
-                // Again the pane's word ends the wait, which follows the pictures.
-                reselected = WaitFor(
-                    "the agent's signature, chosen again through Select the best signature, and the pane's word that it applied it",
-                    () => ReadOpenDraftWhileThePaneWrites(draft.EntryId),
-                    r => r.SignatureText.Contains(agentsChoice.BodyMarker, StringComparison.Ordinal)
-                         && PaneControls.ReadStatus(opened.Window).Contains(
-                             "Applied signature \"" + agentsChoice.Name + "\"", StringComparison.Ordinal));
-            }
-            catch (TimeoutException ex)
-            {
-                throw new TimeoutException(
-                    ex.Message + "\npane status now: \"" + PaneControls.ReadStatus(opened.Window) + "\""
-                    + "\nbutton now: " + PaneControls.Describe(selectButton)
-                    + "\nprompts the stand-in received since the click: " + (standIn.Prompts().Count - promptsBefore)
-                    + "\nlast failed read of the open draft: " + (_lastOpenDraftReadError ?? "none"), ex);
-            }
+            // Again the pane's word ends the wait, which follows the pictures.
+            OpenDraftReading reselected = WaitAndListen(
+                "the agent's signature, chosen again through Select the best signature, and the pane's word that it applied it", draft, opened.Window, standIn,
+                (r, said) => r.SignatureText.Contains(agentsChoice.BodyMarker, StringComparison.Ordinal)
+                             && said.Contains("Applied signature \"" + agentsChoice.Name + "\"", StringComparison.Ordinal));
             string reselectStatus = PaneControls.ReadStatus(opened.Window);
             _output.WriteLine($"select the best signature: {standIn.Prompts().Count - promptsBefore} prompt(s) more, "
                 + $"pane status \"{reselectStatus}\"");
@@ -335,13 +291,9 @@ public sealed partial class LivePaneTests
             bodyHtml: "<p>Line one</p><table border=\"1\"><tr><td>Item</td><td>Cost</td></tr></table><p>Line two of it</p>");
         try
         {
-            OpenDraftReading opened = WaitFor(
-                "the draft's compose window with its signature",
-                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
-                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(signature.BodyMarker, StringComparison.Ordinal));
-            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
-            IntPtr selection = WaitForWindow("the pane's Edit selection only button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit selection only"));
-            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            OpenDraftReading opened = OpenedDraft(draft, signature);
+            IntPtr selection = PaneButton(opened.Window, "Edit selection only");
+            IntPtr edit = PaneButton(opened.Window, "Edit current draft");
             string before = string.Empty;
             InTheDraft(draft, document => before = OpenDraftDocument.Whole(document));
             Select(draft, "two");
@@ -349,7 +301,7 @@ public sealed partial class LivePaneTests
 
             // With the mouse, because in a low window a pane that scrolls at the press moves the button from under the
             // pointer.
-            PaneControls.SetText(prompt, "Say how many. " + Marker);
+            AskInThePane(opened.Window, "Say how many. " + Marker);
             PaneControls.ClickWithTheMouse(selection);
             PaneControls.ParkPointer();
             WaitForThePanesWord(opened.Window, standIn, "Done!");
@@ -359,7 +311,9 @@ public sealed partial class LivePaneTests
             _output.WriteLine("selection: " + after);
             Assert.Equal(TextIn(before).Replace("Line two of it", "Line 2 and a half of it", StringComparison.Ordinal), TextIn(after));
 
-            // One request and no more: the signature is not part of what was selected.
+            // One request and no more: the signature is not part of what was selected. The pane says nothing when it
+            // asks for a signature, so this waits three seconds after the request has ended.
+            WaitForTheEndOfTheRequest(opened.Window);
             Thread.Sleep(3000);
             string asked = Assert.Single(standIn.Prompts());
             Assert.Contains("The user selected this part of the draft.", asked, StringComparison.Ordinal);
@@ -420,49 +374,23 @@ public sealed partial class LivePaneTests
         try
         {
             Assert.Equal("none", draft.SignatureSource);
-            OpenDraftReading opened = WaitFor(
-                "the draft's compose window, without a signature",
-                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
-                r => r.Window != IntPtr.Zero);
+            OpenDraftReading opened = OpenedDraft(draft);
             Assert.True(opened.SignatureText.Trim().Length == 0, "the agent's draft must have no signature: \"" + opened.SignatureText + "\"");
-            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
-            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            IntPtr edit = PaneButton(opened.Window, "Edit current draft");
             Assert.Empty(standIn.Prompts());
-            PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
+            AskInThePane(opened.Window, "Rewrite this mail. " + Marker);
             PaneControls.Click(edit);
 
-            List<string> statuses = new List<string>();
             string chose = "Claude chose the signature \"" + aisChoice.Name + "\".";
-            OpenDraftReading after;
-            try
-            {
-                after = WaitFor(
-                    "the stand-in's body and the AI's signature added in the open window, and the pane's word that it chose",
-                    () =>
-                    {
-                        string now = PaneControls.ReadStatus(opened.Window);
-                        if (statuses.Count == 0 || statuses[^1] != now)
-                        {
-                            statuses.Add(now);
-                        }
-
-                        return ReadOpenDraftWhileThePaneWrites(draft.EntryId);
-                    },
-                    r => r.DraftText.Contains("Stand-in draft without a signature", StringComparison.Ordinal)
-                         && r.SignatureText.Contains(aisChoice.BodyMarker, StringComparison.Ordinal)
-                         && statuses[^1].EndsWith(chose, StringComparison.Ordinal));
-            }
-            catch (TimeoutException ex)
-            {
-                throw new TimeoutException(
-                    ex.Message + "\npane status, in order: " + string.Join(" -> ", statuses.Select(st => "\"" + st + "\""))
-                    + "\nlast failed read of the open draft: " + (_lastOpenDraftReadError ?? "none")
-                    + "\nprompts the stand-in received: " + standIn.Prompts().Count, ex);
-            }
+            OpenDraftReading after = WaitAndListen(
+                "the stand-in's body and the AI's signature added in the open window, and the pane's word that it chose", draft, opened.Window, standIn,
+                (r, said) => r.DraftText.Contains("Stand-in draft without a signature", StringComparison.Ordinal)
+                             && r.SignatureText.Contains(aisChoice.BodyMarker, StringComparison.Ordinal)
+                             && said.EndsWith(chose, StringComparison.Ordinal));
 
             IReadOnlyList<string> prompts = standIn.Prompts();
             _output.WriteLine($"no signature, then: draft {after.DraftParagraphs} paragraph(s), signature pictures {after.SignaturePictures} "
-                + $"({after.SignaturePicturesLinked} linked), {prompts.Count} prompt(s) to the stand-in, pane status \"{statuses[^1]}\"");
+                + $"({after.SignaturePicturesLinked} linked), {prompts.Count} prompt(s) to the stand-in, pane status \"{PaneControls.ReadStatus(opened.Window)}\"");
             Assert.DoesNotContain(other.BodyMarker, after.SignatureText, StringComparison.Ordinal);
             Assert.DoesNotContain(aisChoice.BodyMarker, after.DraftText, StringComparison.Ordinal);
             Assert.Contains(prompts, p => p.Contains("## Available Signatures", StringComparison.Ordinal)
@@ -483,8 +411,7 @@ public sealed partial class LivePaneTests
     /// A draft that an agent made without naming a signature has the account's default. When the AI chooses that one,
     /// the pane leaves it as it is: it has to know the signature in the draft as the same one, with a link in it too,
     /// which Word holds as a field. Then "Select the best signature", answered with the same signature, puts it in over
-    /// itself. What that changes in the signature's text, its pictures and the mail's paragraphs is written in the
-    /// output and not asserted.
+    /// itself, and the signature's text, its pictures and the mail's paragraphs are as they were.
     /// </summary>
     private void DriveThePaneOnADraftWithTheDefaultIn()
     {
@@ -506,51 +433,24 @@ public sealed partial class LivePaneTests
         {
             Assert.Equal("accountDefault", draft.SignatureSource);
             Assert.Equal(byDefault.Name, draft.Signature);
-            OpenDraftReading opened = WaitFor(
-                "the draft's compose window with the account's default",
-                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
-                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(byDefault.BodyMarker, StringComparison.Ordinal));
+            OpenDraftReading opened = OpenedDraft(draft, byDefault);
             _output.WriteLine("the default as the draft opened: " + Escaped(opened.SignatureText));
             Assert.Contains(TestSignature.LinkText, opened.SignatureText, StringComparison.Ordinal);
-            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
-            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            IntPtr edit = PaneButton(opened.Window, "Edit current draft");
             Assert.Empty(standIn.Prompts());
-            PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
+            AskInThePane(opened.Window, "Rewrite this mail. " + Marker);
             PaneControls.Click(edit);
 
-            // The text is in, the request for a signature is answered with the default and its process is gone. Then
-            // time for the pane to put a signature in, which would end in its word that it chose one.
-            List<string> statuses = new List<string>();
-            OpenDraftReading written;
-            try
-            {
-                written = WaitFor(
-                    "the stand-in's body in the open window, and its signature request answered",
-                    () =>
-                    {
-                        string now = PaneControls.ReadStatus(opened.Window);
-                        if (statuses.Count == 0 || statuses[^1] != now)
-                        {
-                            statuses.Add(now);
-                        }
-
-                        return ReadOpenDraftWhileThePaneWrites(draft.EntryId);
-                    },
-                    r => r.DraftText.Contains("Stand-in draft with the default", StringComparison.Ordinal)
-                         && standIn.Prompts().Any(p => p.Contains("## Available Signatures", StringComparison.Ordinal))
-                         && standIn.RunningCount() <= 1);
-            }
-            catch (TimeoutException ex)
-            {
-                throw new TimeoutException(
-                    ex.Message + "\npane status, in order: " + string.Join(" -> ", statuses.Select(st => "\"" + st + "\""))
-                    + "\nlast failed read of the open draft: " + (_lastOpenDraftReadError ?? "none")
-                    + "\nprompts the stand-in received: " + standIn.Prompts().Count, ex);
-            }
-
-            Thread.Sleep(5000);
+            // The text is in and the AI was asked for a signature. Stop shows as long as a request runs, the one for the
+            // signature included: once it is gone, the pane has put a signature in or left it.
+            _ = WaitAndListen(
+                "the stand-in's body in the open window, and the question which signature fits", draft, opened.Window, standIn,
+                (r, _) => r.DraftText.Contains("Stand-in draft with the default", StringComparison.Ordinal)
+                          && standIn.Prompts().Any(p => p.Contains("## Available Signatures", StringComparison.Ordinal)));
+            WaitForTheEndOfTheRequest(opened.Window);
             string status = PaneControls.ReadStatus(opened.Window);
-            OpenDraftReading kept = ReadOpenDraftWhileThePaneWrites(draft.EntryId) ?? written;
+            OpenDraftReading kept = WaitFor(
+                "the draft after the pane's choice of a signature", () => ReadOpenDraftWhileThePaneWrites(draft.EntryId), _ => true);
             _output.WriteLine($"the default in, then: pane status \"{status}\", signature pictures {kept.SignaturePictures} "
                 + $"({kept.SignaturePicturesLinked} linked), {standIn.Prompts().Count} prompt(s) to the stand-in, the signature's text "
                 + (string.Equals(opened.SignatureText, kept.SignatureText, StringComparison.Ordinal) ? "as it opened" : "not as it opened"));
@@ -563,9 +463,7 @@ public sealed partial class LivePaneTests
                                                     && p.Contains(byDefault.Name, StringComparison.Ordinal));
 
             // The same signature put in over itself.
-            IntPtr selectButton = WaitForWindow(
-                "the pane's Select the best signature button",
-                () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Select the best signature"));
+            IntPtr selectButton = PaneButton(opened.Window, "Select the best signature");
             PaneControls.Click(selectButton);
             _ = WaitFor<bool?>(
                 "the pane's word that it put the default in again through Select the best signature",
@@ -575,14 +473,13 @@ public sealed partial class LivePaneTests
             // The pane says so only once the signature and its pictures are in.
             OpenDraftReading again = WaitFor(
                 "the draft once the pane put the default in again", () => ReadOpenDraftWhileThePaneWrites(draft.EntryId), _ => true);
-            bool sameText = string.Equals(again.SignatureText, kept.SignatureText, StringComparison.Ordinal);
-            _output.WriteLine($"MEASURED the default put in over itself: its text {(sameText ? "the same" : "changed")}, pictures in it "
-                + $"{kept.SignaturePictures} -> {again.SignaturePictures} ({kept.SignaturePicturesLinked} -> {again.SignaturePicturesLinked} linked), "
-                + $"in the whole mail {kept.MailPictures} -> {again.MailPictures}, the mail's paragraphs {kept.MailParagraphs} -> {again.MailParagraphs}");
-            if (!sameText)
-            {
-                _output.WriteLine("MEASURED before: " + Escaped(kept.SignatureText) + "\nMEASURED after:  " + Escaped(again.SignatureText));
-            }
+            _output.WriteLine($"the default put in over itself: pictures in it {kept.SignaturePictures} -> {again.SignaturePictures} "
+                + $"({kept.SignaturePicturesLinked} -> {again.SignaturePicturesLinked} linked), in the whole mail {kept.MailPictures} -> {again.MailPictures}, "
+                + $"the mail's paragraphs {kept.MailParagraphs} -> {again.MailParagraphs}");
+            Assert.Equal(kept.SignatureText, again.SignatureText);
+            Assert.Equal(
+                (kept.SignaturePictures, kept.SignaturePicturesLinked, kept.MailPictures, kept.MailParagraphs),
+                (again.SignaturePictures, again.SignaturePicturesLinked, again.MailPictures, again.MailParagraphs));
         }
         finally
         {
@@ -606,13 +503,8 @@ public sealed partial class LivePaneTests
             agentsText, display: true, signature: first.Name);
         try
         {
-            OpenDraftReading opened = WaitFor(
-                "the draft's compose window",
-                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
-                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(first.BodyMarker, StringComparison.Ordinal));
-            IntPtr select = WaitForWindow(
-                "the pane's Select the best signature button",
-                () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Select the best signature"));
+            OpenDraftReading opened = OpenedDraft(draft, first);
+            IntPtr select = PaneButton(opened.Window, "Select the best signature");
 
             // 1. A line typed right in front of the signature, which Word makes part of it.
             PutInFrontOfTheSignature(draft, at => ((dynamic)at).InsertBefore(typed + "\r"));
@@ -683,12 +575,9 @@ public sealed partial class LivePaneTests
             agentsText, display: true, signature: "none");
         try
         {
-            OpenDraftReading opened = WaitFor(
-                "the draft's compose window",
-                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
-                r => r.Window != IntPtr.Zero && r.DraftText.Contains(agentsText, StringComparison.Ordinal));
-            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
-            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            OpenDraftReading opened = OpenedDraft(draft, text: agentsText);
+            IntPtr prompt = InstructionBox(opened.Window);
+            IntPtr edit = PaneButton(opened.Window, "Edit current draft");
             PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
 
             // 1. A request that takes its time. It is begun with a double click, whose second click must not land on
@@ -698,7 +587,7 @@ public sealed partial class LivePaneTests
             using ScreenReaderEar ear = new(PaneControls.PaneOf(edit));
             standIn.Behave(StandInBehaviour.Silent);
             string counted = WaitForAWorkingRequest(standIn, opened.Window, edit, PaneControls.DoubleClickWithTheMouse);
-            IntPtr stop = WaitForWindow("the pane's Stop button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Stop"));
+            IntPtr stop = PaneButton(opened.Window, "Stop");
             WaitForTheKeyboardOn(stop);
             PaneControls.ParkPointer();
             _output.WriteLine($"a request that takes its time: pane status \"{counted}\", {PaneControls.Describe(stop)}, {PaneControls.Describe(edit)}");
@@ -738,10 +627,10 @@ public sealed partial class LivePaneTests
             // itself.
             standIn.Behave(StandInBehaviour.Answering);
             int before = standIn.Prompts().Count;
-            IntPtr fresh = WaitForWindow("the pane's Draft new email button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Draft new email"));
+            IntPtr fresh = PaneButton(opened.Window, "Draft new email");
             ClickOnceEnabled(fresh);
-            _ = WaitForWindow("the question on the button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", DraftReplacement.Question));
-            _ = WaitForWindow("the question taken back", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Draft new email"));
+            _ = PaneButton(opened.Window, DraftReplacement.Question);
+            _ = PaneButton(opened.Window, "Draft new email");
             Assert.Equal(before, standIn.Prompts().Count);
 
             ClickFromAnotherProgram(standIn, opened.Window, fresh, prompt);
@@ -812,10 +701,10 @@ public sealed partial class LivePaneTests
                 Click(fresh);
             }
 
-            _ = WaitForWindow("the question on the button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", DraftReplacement.Question));
+            _ = PaneButton(window, DraftReplacement.Question);
             WaitForTheKeyboardOn(fresh);
             Tell("on the button");
-            _ = WaitForWindow("the question taken back", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Draft new email"));
+            _ = PaneButton(window, "Draft new email");
             Click(prompt);
             WaitForTheKeyboardOn(prompt);
             Thread.Sleep(1000);
@@ -846,8 +735,7 @@ public sealed partial class LivePaneTests
             "The agent's text " + Marker, display: true, signature: "none");
         try
         {
-            IntPtr window = WaitFor(
-                "the draft's compose window", () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker), r => r.Window != IntPtr.Zero).Window;
+            IntPtr window = OpenedDraft(draft).Window;
             IntPtr Pane() => PaneControls.Find(window, "WindowsForms10.BUTTON", "Edit current draft");
             _ = WaitForWindow("the pane of the add-in that runs", Pane);
             try
@@ -888,16 +776,12 @@ public sealed partial class LivePaneTests
             body: null, display: true, signature: signature.Name, bodyHtml: "<p>&nbsp;</p>");
         try
         {
-            OpenDraftReading opened = WaitFor(
-                "the empty draft's compose window with its signature",
-                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
-                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(signature.BodyMarker, StringComparison.Ordinal));
+            OpenDraftReading opened = OpenedDraft(draft, signature);
             _output.WriteLine($"an empty draft: its text \"{Escaped(opened.DraftText)}\", pictures in its signature {opened.SignaturePictures}");
             Assert.True(string.IsNullOrWhiteSpace(opened.DraftText), "the draft must be empty for this test: " + Escaped(opened.DraftText));
             Assert.True(opened.SignaturePictures >= 1, "its signature must hold a picture for this test");
-            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
-            IntPtr fresh = WaitForWindow("the pane's Draft new email button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Draft new email"));
-            PaneControls.SetText(prompt, "Write this mail. " + Marker);
+            IntPtr fresh = PaneButton(opened.Window, "Draft new email");
+            AskInThePane(opened.Window, "Write this mail. " + Marker);
             ClickOnceEnabled(fresh);
             _ = WaitFor(
                 "the stand-in's draft after one press", () => ReadOpenDraftWhileThePaneWrites(draft.EntryId),
@@ -928,13 +812,9 @@ public sealed partial class LivePaneTests
             agentsText, display: true, signature: "none");
         try
         {
-            OpenDraftReading opened = WaitFor(
-                "the draft's compose window",
-                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
-                r => r.Window != IntPtr.Zero && r.DraftText.Contains(agentsText, StringComparison.Ordinal));
-            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
-            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
-            PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
+            OpenDraftReading opened = OpenedDraft(draft, text: agentsText);
+            IntPtr edit = PaneButton(opened.Window, "Edit current draft");
+            AskInThePane(opened.Window, "Rewrite this mail. " + Marker);
             standIn.Behave(StandInBehaviour.Holding);
 
             // 1. The first two calls are overtaken by typed text. During the third the mail is only saved, and its
@@ -981,7 +861,7 @@ public sealed partial class LivePaneTests
             _ = WaitFor<string>("the pane's word that it takes the changes in", () => PaneControls.ReadStatus(opened.Window),
                 st => st.Contains(incorporating, StringComparison.Ordinal));
             System.Diagnostics.Stopwatch ending = System.Diagnostics.Stopwatch.StartNew();
-            PaneControls.Click(WaitForWindow("the pane's Stop button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Stop")));
+            PaneControls.Click(PaneButton(opened.Window, "Stop"));
             _ = WaitFor<string>("the pane's word that it stopped", () => PaneControls.ReadStatus(opened.Window),
                 st => st.Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal));
             _output.WriteLine($"stopped {ending.Elapsed.TotalSeconds:F1} s after Stop");
@@ -992,7 +872,7 @@ public sealed partial class LivePaneTests
             // 3. "Draft new email": what was in the draft goes into neither call, and what was typed after the press
             // goes into the second.
             PressDraftNewEmailTwice(
-                standIn, opened.Window, WaitForWindow("the pane's Draft new email button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Draft new email")));
+                standIn, opened.Window, PaneButton(opened.Window, "Draft new email"));
             string anew = WaitForCall(standIn, 6);
             TypeAtTheStart(draft, typed[3]);
             standIn.Release(answers[4]);
@@ -1037,12 +917,8 @@ public sealed partial class LivePaneTests
             bodyHtml: "<p>Dear <b>all</b></p><ul><li>milk</li></ul><table border=\"1\"><tr><td>Item</td><td>Cost</td></tr></table><p>Old end</p>");
         try
         {
-            OpenDraftReading opened = WaitFor(
-                "the draft's compose window with its signature",
-                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
-                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(signature.BodyMarker, StringComparison.Ordinal));
-            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
-            IntPtr fresh = WaitForWindow("the pane's Draft new email button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Draft new email"));
+            OpenDraftReading opened = OpenedDraft(draft, signature);
+            IntPtr fresh = PaneButton(opened.Window, "Draft new email");
             string old = string.Empty;
             InTheDraft(draft, document =>
             {
@@ -1054,7 +930,7 @@ public sealed partial class LivePaneTests
             Assert.Contains("tables 1 ", old, StringComparison.Ordinal);
 
             // 1. Nothing but the new text is left, in the mail's own font, and one undo brings all of the old back.
-            PaneControls.SetText(prompt, "Write it again. " + Marker);
+            AskInThePane(opened.Window, "Write it again. " + Marker);
             PressDraftNewEmailTwice(standIn, opened.Window, fresh);
             WaitForThePanesWord(opened.Window, standIn, gone);
             string after = string.Empty;
@@ -1149,13 +1025,9 @@ public sealed partial class LivePaneTests
             body: null, display: true, signature: "none", bodyHtml: "<p>Line one</p><p>Line two of it</p>");
         try
         {
-            OpenDraftReading opened = WaitFor(
-                "the draft's compose window",
-                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
-                r => r.Window != IntPtr.Zero && r.DraftText.Contains("Line two of it", StringComparison.Ordinal));
-            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
-            IntPtr selection = WaitForWindow("the pane's Edit selection only button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit selection only"));
-            PaneControls.SetText(prompt, "Say how many. " + Marker);
+            OpenDraftReading opened = OpenedDraft(draft, text: "Line two of it");
+            IntPtr selection = PaneButton(opened.Window, "Edit selection only");
+            AskInThePane(opened.Window, "Say how many. " + Marker);
             standIn.Behave(StandInBehaviour.Holding);
             Select(draft, "two of");
 
@@ -1288,7 +1160,7 @@ public sealed partial class LivePaneTests
         for (int attempt = 0; attempt < 5 && standIn.Prompts().Count == before; attempt++)
         {
             ClickOnceEnabled(fresh);
-            _ = WaitForWindow("the question on the button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", DraftReplacement.Question));
+            _ = PaneButton(window, DraftReplacement.Question);
             Thread.Sleep(1000); // Windows' double-click time is 0.5 s unless a person changed it, 0.9 s at most
             ClickOnceEnabled(fresh);
             for (int look = 0; look < 30 && standIn.Prompts().Count == before; look++)
@@ -1505,6 +1377,75 @@ public sealed partial class LivePaneTests
             return null;
         }
     }
+
+    /// <summary>
+    /// The draft in its compose window, once that is there, and once it holds the signature or the text that is named.
+    /// </summary>
+    private OpenDraftReading OpenedDraft(DraftOutcome draft, TestSignature? signature = null, string? text = null) =>
+        WaitFor(
+            "the draft's compose window" + (signature == null ? null : ", with the signature " + signature.Name) + (text == null ? null : ", with \"" + text + "\""),
+            () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
+            r => r.Window != IntPtr.Zero
+                 && (signature == null || r.SignatureText.Contains(signature.BodyMarker, StringComparison.Ordinal))
+                 && (text == null || r.DraftText.Contains(text, StringComparison.Ordinal)));
+
+    /// <summary>The pane's button with this caption, once the pane has it.</summary>
+    private static IntPtr PaneButton(IntPtr window, string caption) =>
+        WaitForWindow("the pane's button \"" + caption + "\"", () => PaneControls.Find(window, "WindowsForms10.BUTTON", caption));
+
+    private static IntPtr InstructionBox(IntPtr window) =>
+        WaitForWindow("the pane's instruction box", () => PaneControls.Find(window, "WindowsForms10.EDIT", null));
+
+    /// <summary>Puts an instruction in the pane's box. Without one the pane asks for it, and Claude is not asked at
+    /// all.</summary>
+    private static void AskInThePane(IntPtr window, string instruction) => PaneControls.SetText(InstructionBox(window), instruction);
+
+    /// <summary>
+    /// The open draft once <paramref name="done"/> is true of it and of what the pane says. When that does not come, the
+    /// error holds all that the pane said on the way, because that tells a click that never came from a request that failed.
+    /// </summary>
+    private OpenDraftReading WaitAndListen(
+        string what, DraftOutcome draft, IntPtr window, ClaudeCliStandIn standIn, Func<OpenDraftReading, string, bool> done)
+    {
+        List<string> said = new();
+        int before = standIn.Prompts().Count;
+        try
+        {
+            return WaitFor(
+                what,
+                () =>
+                {
+                    string now = PaneControls.ReadStatus(window);
+                    if (said.Count == 0 || said[^1] != now)
+                    {
+                        said.Add(now);
+                    }
+
+                    return ReadOpenDraftWhileThePaneWrites(draft.EntryId);
+                },
+                r => done(r, said[^1]));
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException(
+                ex.Message + "\npane status, in order: " + string.Join(" -> ", said.Select(st => "\"" + st + "\""))
+                + "\ninstruction box now: " + PaneControls.Describe(PaneControls.Find(window, "WindowsForms10.EDIT", null))
+                + "; " + StateOf(window, PaneControls.Find(window, "WindowsForms10.BUTTON", "Edit current draft"))
+                + "\nlast failed read of the open draft: " + (_lastOpenDraftReadError ?? "none")
+                + "\nprompts the stand-in received: " + standIn.Prompts().Count + ", of which " + before + " before this wait"
+                + "; the stand-in is still at " + ClaudeCliStandIn.CliPath + ": " + ClaudeCliStandIn.IsInPlace, ex);
+        }
+    }
+
+    /// <summary>
+    /// Waits until the pane runs no request. Its Stop shows as long as one runs, also for the one that it starts by itself to
+    /// choose a signature and says nothing about.
+    /// </summary>
+    private static void WaitForTheEndOfTheRequest(IntPtr window) =>
+        _ = WaitFor<bool?>(
+            "the pane's request to end, with its Stop",
+            () => PaneControls.IsVisible(PaneControls.Find(window, "WindowsForms10.BUTTON", "Stop")) ? null : true,
+            ended => ended == true);
 
     private static IntPtr WaitForWindow(string what, Func<IntPtr> find)
     {

@@ -81,11 +81,6 @@ public static partial class LiveOutlookTestMailer
     public static readonly int[] HubSweepFolderIdsWithArchive = { 16, 6, 5, 39, 4, 23, 20, 19, 21, 22, 10, 9, 3 };
 
     /// <summary>
-    /// Sync Issues (20), Conflicts (19), Local Failures (21) and Server Failures (22), for a sweep of these alone.
-    /// </summary>
-    public static readonly int[] SyncIssuesFolderIds = { 20, 19, 21, 22 };
-
-    /// <summary>
     /// How many rows the count of every store asks of a folder's table in one call. With 200 a store's whole budget of
     /// 25,000 items takes about 125 calls. A larger block would hold more of somebody's subjects in this process at one
     /// time: each row brings its subject along, which becomes one yes or no and is dropped.
@@ -247,10 +242,7 @@ public static partial class LiveOutlookTestMailer
     public static int DeleteTaggedArtifacts(string storeDisplayName, string uniqueMarker, int[]? folderIds = null)
     {
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(DeleteTaggedArtifacts));
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
-        {
-            throw new ArgumentException("Marker too weak for a safe delete filter.", nameof(uniqueMarker));
-        }
+        RequireStrongMarker(uniqueMarker);
 
         bool withContacts = LiveStoreWriteGuard.Allowlist.HoldsTestContacts(storeDisplayName);
         if (withContacts)
@@ -358,10 +350,7 @@ public static partial class LiveOutlookTestMailer
             throw new ArgumentException("EntryID required.", nameof(entryIdHex));
         }
 
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
-        {
-            throw new ArgumentException("Marker too weak for a safe delete filter.", nameof(uniqueMarker));
-        }
+        RequireStrongMarker(uniqueMarker);
 
         // Written down before the delete: when Outlook crashes before it is done, the sweep at the end of the run still
         // finds the item by this EntryID.
@@ -382,12 +371,7 @@ public static partial class LiveOutlookTestMailer
                 }
 
                 string? subject = TagCarrier((object)item);
-                if (!CarriesSubjectTag(subject)
-                    || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidOperationException(
-                        "Refusing to delete: the item's subject does not carry both the test tag and this run's marker.");
-                }
+                RequireTagged(subject, uniqueMarker, "delete the item");
 
                 item.Delete();
                 return true;
@@ -489,10 +473,7 @@ public static partial class LiveOutlookTestMailer
             throw new ArgumentException("EntryID required.", nameof(entryIdHex));
         }
 
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
-        {
-            throw new ArgumentException("Marker too weak for a safe move filter.", nameof(uniqueMarker));
-        }
+        RequireStrongMarker(uniqueMarker);
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(MoveTaggedItemToDeletedItems));
         return WithStore(storeDisplayName, "the move to Deleted Items", (ns, store) =>
@@ -511,11 +492,7 @@ public static partial class LiveOutlookTestMailer
 
                 item = ns.GetItemFromID(entryIdHex, storeId);
                 string? subject = TryRead<string>(() => (string?)item.Subject);
-                if (!CarriesSubjectTag(subject) || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidOperationException(
-                        "Refusing to move: the item's subject does not carry both the test tag and this run's marker.");
-                }
+                RequireTagged(subject, uniqueMarker, "move the item");
 
                 moved = item.Move((object)deletedItems!);
                 string? movedEntryId = TryRead<string>(() => (string?)moved.EntryID);
@@ -544,15 +521,9 @@ public static partial class LiveOutlookTestMailer
     {
         ArgumentNullException.ThrowIfNull(pin);
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(PurgeTaggedItemFromDeletedItems));
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
-        {
-            throw new ArgumentException("Marker too weak for a safe purge filter.", nameof(uniqueMarker));
-        }
+        RequireStrongMarker(uniqueMarker);
 
-        if (!CarriesSubjectTag(pin.Subject) || !pin.Subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException("Refusing to purge: the pin's subject does not carry both the test tag and this run's marker.");
-        }
+        RequireTagged(pin.Subject, uniqueMarker, "purge the item");
 
         return WithStore(storeDisplayName, "the purge from Deleted Items", (ns, store) =>
         {
@@ -717,10 +688,7 @@ public static partial class LiveOutlookTestMailer
             throw new ArgumentException("EntryID required.", nameof(entryIdHex));
         }
 
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
-        {
-            throw new ArgumentException("Marker too weak for a safe modify filter.", nameof(uniqueMarker));
-        }
+        RequireStrongMarker(uniqueMarker);
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(AppendToDraftBody));
         ChangeTaggedItem(storeDisplayName, entryIdHex, uniqueMarker, item =>
@@ -745,10 +713,7 @@ public static partial class LiveOutlookTestMailer
             throw new ArgumentException("EntryID required.", nameof(entryIdHex));
         }
 
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
-        {
-            throw new ArgumentException("Marker too weak for a safe modify filter.", nameof(uniqueMarker));
-        }
+        RequireStrongMarker(uniqueMarker);
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SetDraftHtmlBody));
         ChangeTaggedItem(storeDisplayName, entryIdHex, uniqueMarker, item =>
@@ -775,10 +740,7 @@ public static partial class LiveOutlookTestMailer
             throw new ArgumentException("EntryID required.", nameof(entryIdHex));
         }
 
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
-        {
-            throw new ArgumentException("Marker too weak for a safe modify filter.", nameof(uniqueMarker));
-        }
+        RequireStrongMarker(uniqueMarker);
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(LabelTaggedMail));
         return ChangeTaggedItem(storeDisplayName, entryIdHex, uniqueMarker, item =>
@@ -823,10 +785,7 @@ public static partial class LiveOutlookTestMailer
             throw new ArgumentException("EntryID required.", nameof(entryIdHex));
         }
 
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
-        {
-            throw new ArgumentException("Marker too weak for a safe modify filter.", nameof(uniqueMarker));
-        }
+        RequireStrongMarker(uniqueMarker);
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SetTimeReceived));
         ChangeTaggedItem(storeDisplayName, entryIdHex, uniqueMarker, item =>
@@ -884,12 +843,7 @@ public static partial class LiveOutlookTestMailer
                 {
                 }
 
-                if (!CarriesSubjectTag(subject)
-                    || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidOperationException(
-                        "Refusing to modify: the item's subject does not carry both the test tag and this run's marker.");
-                }
+                RequireTagged(subject, uniqueMarker, "change the item");
 
                 return (T)change(item);
             }
@@ -2214,7 +2168,7 @@ public static partial class LiveOutlookTestMailer
             }
         }
 
-        if (attachments.Any(a => a.EmbeddedEntryId != null) && (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12))
+        if (attachments.Any(a => a.EmbeddedEntryId != null) && !IsStrongMarker(uniqueMarker))
         {
             return "Embedding an item needs this run's marker, to prove the item is this run's.";
         }
@@ -2270,12 +2224,7 @@ public static partial class LiveOutlookTestMailer
                 // The item first, so that nothing is made when it is not this run's.
                 item = ns.GetItemFromID(itemEntryId, storeId);
                 string? subject = (string?)item.Subject;
-                if (!CarriesSubjectTag(subject)
-                    || !subject.Contains(uniqueMarker, StringComparison.Ordinal))
-                {
-                    throw new InvalidOperationException(
-                        "Refusing to file: the item's subject does not carry both the test tag and this run's marker.");
-                }
+                RequireTagged(subject, uniqueMarker, "file the item");
 
                 // The parent, looked up and never made.
                 current = store.GetRootFolder();
@@ -2360,7 +2309,7 @@ public static partial class LiveOutlookTestMailer
             }
         }
 
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
+        if (!IsStrongMarker(uniqueMarker))
         {
             return "Marker too weak for the cleanup to recognise the item.";
         }
@@ -2414,7 +2363,7 @@ public static partial class LiveOutlookTestMailer
                 ReadBinaryProperties((object)accessor, StoreIdentityProperties, out Dictionary<string, string?> values, out Dictionary<string, string> errors);
                 return new StoreIdentity(
                     (string)store.StoreID,
-                    TryRead(() => (string?)store.FilePath),
+                    ReadOrSayWhy(() => (string?)store.FilePath),
                     TryRead(() => (int?)store.ExchangeStoreType),
                     TryRead(() => (bool?)store.IsCachedExchange),
                     (string)root.EntryID,
@@ -2495,7 +2444,7 @@ public static partial class LiveOutlookTestMailer
                     entryId,
                     storeId,
                     (string)folder.Name,
-                    TryRead(() => (string?)folder.FolderPath) ?? string.Empty,
+                    ReadOrSayWhy(() => (string?)folder.FolderPath) ?? string.Empty,
                     parentEntryId,
                     values,
                     errors,
@@ -2528,7 +2477,7 @@ public static partial class LiveOutlookTestMailer
                 try
                 {
                     folder = ns.GetFolderFromID(folderEntryId, (string)store.StoreID);
-                    return (true, (string?)folder.Name, TryRead(() => (string?)folder.FolderPath), (string?)null);
+                    return (true, (string?)folder.Name, ReadOrSayWhy(() => (string?)folder.FolderPath), (string?)null);
                 }
                 catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                 {
@@ -2704,7 +2653,7 @@ public static partial class LiveOutlookTestMailer
                 }
 
                 folder.MoveTo(newParent);
-                string? sameObject = TryRead(() => (string?)folder.EntryID);
+                string? sameObject = ReadOrSayWhy(() => (string?)folder.EntryID);
                 string? underNewParent = FindChildEntryId((object)newParent, name);
 
                 // The parent was read before the move and can still list its children as they were. So it is opened
@@ -2867,26 +2816,16 @@ public static partial class LiveOutlookTestMailer
             {
                 dynamic? child = null;
                 dynamic? items = null;
-                dynamic? first = null;
                 try
                 {
                     child = children[i];
                     items = child.Items;
-                    int itemCount = items.Count;
-                    string? firstItemEntryId = null;
-                    if (itemCount > 0)
-                    {
-                        first = items.GetFirst();
-                        firstItemEntryId = TryRead(() => (string?)first.EntryID);
-                    }
-
                     listing.Add(new FolderListing(
                         (string)child.EntryID,
                         (string)child.Name,
-                        TryRead(() => (string?)child.FolderPath) ?? string.Empty,
+                        ReadOrSayWhy(() => (string?)child.FolderPath) ?? string.Empty,
                         depth,
-                        itemCount,
-                        firstItemEntryId));
+                        (int)items.Count));
                     CollectFolderListing(child, listing, depth + 1, maxFolders, maxDepth);
                 }
                 catch (COMException)
@@ -2894,7 +2833,6 @@ public static partial class LiveOutlookTestMailer
                 }
                 finally
                 {
-                    Release(first);
                     Release(items);
                     Release(child);
                 }
@@ -2906,6 +2844,7 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
+    /// <summary>What <paramref name="read"/> gives, or nothing when Outlook refuses: for an ID or a value that is compared.</summary>
     private static T? TryRead<T>(Func<T?> read)
     {
         try
@@ -4085,10 +4024,7 @@ public static partial class LiveOutlookTestMailer
     /// </summary>
     public static OutlookSignatureEngineView ReadSignatureEngine(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
-        {
-            throw new ArgumentException("Marker too weak for a safe item filter.", nameof(uniqueMarker));
-        }
+        RequireStrongMarker(uniqueMarker);
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadSignatureEngine));
 
@@ -4101,12 +4037,7 @@ public static partial class LiveOutlookTestMailer
             {
                 item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
                 string? subject = (string?)item.Subject;
-                if (!CarriesSubjectTag(subject)
-                    || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidOperationException(
-                        "Refusing to open the item: its subject does not carry both the test tag and this run's marker.");
-                }
+                RequireTagged(subject, uniqueMarker, "open the item");
 
                 // Activated because what Outlook's signature engine reports is known only for a compose window that
                 // was activated. Reading a product's draft this way is a step that the crash in mso40uiwin32client.dll
@@ -4157,8 +4088,8 @@ public static partial class LiveOutlookTestMailer
         {
             word = ((dynamic)document).Application;
             signature = word.EmailOptions.EmailSignature;
-            string? newMessage = TryRead(() => (string?)signature.NewMessageSignature);
-            string? reply = TryRead(() => (string?)signature.ReplyMessageSignature);
+            string? newMessage = ReadOrSayWhy(() => (string?)signature.NewMessageSignature);
+            string? reply = ReadOrSayWhy(() => (string?)signature.ReplyMessageSignature);
             List<string> names = new();
             entries = signature.EmailSignatureEntries;
             int count = (int)entries.Count;
@@ -4224,10 +4155,7 @@ public static partial class LiveOutlookTestMailer
     public static OutlookOwnSignatureReading ReadOutlookOwnSignature(
         string storeDisplayName, string? accountSmtpAddress, OutlookComposeKind kind, string? sourceEntryIdHex, string uniqueMarker)
     {
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
-        {
-            throw new ArgumentException("Marker too weak for a safe item filter.", nameof(uniqueMarker));
-        }
+        RequireStrongMarker(uniqueMarker);
 
         if (kind != OutlookComposeKind.New && string.IsNullOrWhiteSpace(sourceEntryIdHex))
         {
@@ -4263,12 +4191,7 @@ public static partial class LiveOutlookTestMailer
                 {
                     source = ns.GetItemFromID(sourceEntryIdHex, storeId);
                     string? sourceSubject = (string?)source.Subject;
-                    if (!CarriesSubjectTag(sourceSubject)
-                        || !sourceSubject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new InvalidOperationException(
-                            "Refusing to answer the mail: its subject does not carry both the test tag and this run's marker.");
-                    }
+                    RequireTagged(sourceSubject, uniqueMarker, "answer the mail");
 
                     item = kind == OutlookComposeKind.Reply ? source.Reply() : source.Forward();
                 }
@@ -4398,10 +4321,7 @@ public static partial class LiveOutlookTestMailer
     /// </summary>
     public static MailFormFacts ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
-        {
-            throw new ArgumentException("Marker too weak for a safe item filter.", nameof(uniqueMarker));
-        }
+        RequireStrongMarker(uniqueMarker);
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadFormFacts));
 
@@ -4412,12 +4332,7 @@ public static partial class LiveOutlookTestMailer
             {
                 item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
                 string? subject = (string?)item.Subject;
-                if (!CarriesSubjectTag(subject)
-                    || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidOperationException(
-                        "Refusing to read the item: its subject does not carry both the test tag and this run's marker.");
-                }
+                RequireTagged(subject, uniqueMarker, "read the item");
 
                 return new MailFormFacts((string?)item.MessageClass ?? string.Empty, FormProperties.Read((object)item), (int)item.BodyFormat);
             }
@@ -4498,10 +4413,7 @@ public static partial class LiveOutlookTestMailer
     private static IReadOnlyList<WordParagraphLook> ReadDraftLookThrough(
         string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, object> editor, Action<object>? alsoRead = null)
     {
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
-        {
-            throw new ArgumentException("Marker too weak for a safe item filter.", nameof(uniqueMarker));
-        }
+        RequireStrongMarker(uniqueMarker);
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadDraftLookThrough));
 
@@ -4514,12 +4426,7 @@ public static partial class LiveOutlookTestMailer
             {
                 item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
                 string? subject = (string?)item.Subject;
-                if (!CarriesSubjectTag(subject)
-                    || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidOperationException(
-                        "Refusing to open the item: its subject does not carry both the test tag and this run's marker.");
-                }
+                RequireTagged(subject, uniqueMarker, "open the item");
 
                 inspector = item.GetInspector;
                 document = editor(inspector!);
@@ -4610,7 +4517,7 @@ public static partial class LiveOutlookTestMailer
     {
         RequireStrongMarker(uniqueMarker);
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(CloseOpenDraftDiscarding));
-        return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
+        return RunSta(() => WithOpenDraftWindow<bool?>(storeDisplayName, entryIdHex, uniqueMarker, inspector =>
         {
             ((dynamic)inspector).Close(1); // olDiscard
             return true;
@@ -4630,11 +4537,6 @@ public static partial class LiveOutlookTestMailer
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ChangeOpenDraftWithoutSaving));
         return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
         {
-            if (document == null)
-            {
-                return null;
-            }
-
             object? item = null;
             object? recipients = null;
             object? recipient = null;
@@ -4718,7 +4620,7 @@ public static partial class LiveOutlookTestMailer
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(SaveOpenDraft));
         RequireStrongMarker(uniqueMarker);
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SaveOpenDraft));
-        return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
+        return RunSta(() => WithOpenDraftWindow<bool?>(storeDisplayName, entryIdHex, uniqueMarker, inspector =>
         {
             object item = ((dynamic)inspector).CurrentItem;
             try
@@ -4759,7 +4661,7 @@ public static partial class LiveOutlookTestMailer
                         inspector = ((dynamic)inspectors).Item(i);
                         mail = ((dynamic)inspector!).CurrentItem;
                         object of = mail!;
-                        string? subject = TryRead(() => (string?)((dynamic)of).Subject);
+                        string? subject = TryRead<string>(() => (string?)((dynamic)of).Subject);
                         if (CarriesSubjectTag(subject) && subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                         {
                             RequireInStore(of, storeDisplayName);
@@ -4796,7 +4698,7 @@ public static partial class LiveOutlookTestMailer
             store = ((dynamic)folder!).Store;
             name = (string?)((dynamic)store!).DisplayName;
         }
-        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex) && string.IsNullOrEmpty(TryRead(() => (string?)((dynamic)mail).EntryID)))
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex) && string.IsNullOrEmpty(ReadOrSayWhy(() => (string?)((dynamic)mail).EntryID)))
         {
             return;
         }
@@ -4812,20 +4714,55 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    private static void RequireStrongMarker(string uniqueMarker)
+    /// <summary>Refuses a marker that is too short to tell this run's items from any other.</summary>
+    internal static void RequireStrongMarker([NotNull] string? uniqueMarker)
     {
-        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
+        if (!IsStrongMarker(uniqueMarker))
         {
             throw new ArgumentException("Marker too weak for a safe item filter.", nameof(uniqueMarker));
+        }
+    }
+
+    internal static bool IsStrongMarker([NotNullWhen(true)] string? uniqueMarker) =>
+        !string.IsNullOrWhiteSpace(uniqueMarker) && uniqueMarker.Length >= ArtifactLedger.MinimumMarkerLength;
+
+    /// <summary>
+    /// Refuses an item whose subject does not carry both the tag and this run's marker, letter for letter: the check before
+    /// every helper here touches one.
+    /// </summary>
+    /// <param name="doing">What is refused, as in "Refusing to delete the item".</param>
+    private static void RequireTagged(string? subject, string uniqueMarker, string doing)
+    {
+        if (!CarriesSubjectTag(subject) || !subject.Contains(uniqueMarker, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Refusing to " + doing + ": its subject does not carry both the test tag and this run's marker.");
         }
     }
 
     /// <summary>
     /// Runs <paramref name="work"/> on the open compose window that shows the draft with <paramref name="entryIdHex"/>
     /// in <paramref name="storeDisplayName"/>, after the check that its subject carries both the tag and this run's
-    /// marker. Default when no open window shows it.
+    /// marker: on its inspector and its document. Default when no open window shows it, or when Word has not loaded the
+    /// document yet.
     /// </summary>
-    private static T? WithOpenDraft<T>(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, object, T> work)
+    private static T? WithOpenDraft<T>(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, object, T> work) =>
+        WithOpenDraftWindow<T?>(storeDisplayName, entryIdHex, uniqueMarker, inspector =>
+        {
+            object? document = null;
+            try
+            {
+                document = TryRead<object>(() => (object?)((dynamic)inspector).WordEditor);
+                return document == null ? default : work(inspector, document);
+            }
+            finally
+            {
+                Release(document);
+            }
+        });
+
+    /// <summary>The same on the window alone, which is there before its document is.</summary>
+    private static T? WithOpenDraftWindow<T>(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, T> work)
     {
         return WithOpenStore<T?>(storeDisplayName, "the open draft", (app, _, store) =>
         {
@@ -4841,12 +4778,11 @@ public static partial class LiveOutlookTestMailer
                     object? item = null;
                     object? parent = null;
                     object? itemStore = null;
-                    object? document = null;
                     try
                     {
                         inspector = ((dynamic)inspectors!)[i];
                         item = ((dynamic)inspector!).CurrentItem;
-                        string? id = TryRead(() => (string?)((dynamic)item!).EntryID);
+                        string? id = TryRead<string>(() => (string?)((dynamic)item!).EntryID);
                         if (!string.Equals(id, entryIdHex, StringComparison.OrdinalIgnoreCase))
                         {
                             continue;
@@ -4860,19 +4796,12 @@ public static partial class LiveOutlookTestMailer
                         }
 
                         string? subject = (string?)((dynamic)item!).Subject;
-                        if (!CarriesSubjectTag(subject)
-                            || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
-                        {
-                            throw new InvalidOperationException(
-                                "Refusing to read the open draft: its subject does not carry both the test tag and this run's marker.");
-                        }
+                        RequireTagged(subject, uniqueMarker, "read the open draft");
 
-                        document = ((dynamic)inspector!).WordEditor;
-                        return work(inspector!, document!);
+                        return work(inspector!);
                     }
                     finally
                     {
-                        Release(document);
                         Release(itemStore);
                         Release(parent);
                         Release(item);
@@ -4948,7 +4877,11 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    private static string? TryRead(Func<string?> read)
+    /// <summary>
+    /// What <paramref name="read"/> gives, null for an empty text, or a text that says why Outlook did not answer: for what is
+    /// printed, and where a refusal must not look like a value that is not there.
+    /// </summary>
+    private static string? ReadOrSayWhy(Func<string?> read)
     {
         try
         {
@@ -5159,7 +5092,7 @@ public sealed record FolderIdentity(
 
 /// <summary>One folder of <see cref="LiveOutlookTestMailer.ListFolderIdentities"/>.</summary>
 public sealed record FolderListing(
-    string EntryId, string Name, string FolderPath, int Depth, int ItemCount, string? FirstItemEntryId);
+    string EntryId, string Name, string FolderPath, int Depth, int ItemCount);
 
 /// <summary>
 /// What a change of a test folder did to its ID: the ID it was changed by, the one that the same object gave

@@ -45,80 +45,6 @@ public sealed class LiveOrderKeyCollationTests
     /// </summary>
     private List<string> Indexed => _fixture.Settings.RequireIndexedStores().ToList();
 
-    /// <summary>
-    /// Prints for each store where the rows without a date came in the product's own statement. It asserts nothing
-    /// about the answer, because each place is allowed: <c>Docs/magic-numbers.md</c> holds what was measured, beside
-    /// the guard.
-    /// </summary>
-    [Fact]
-    [Trait("Requires", "SearchIndex")]
-    [Trait("Writes", "Nothing")]
-    public void NullCollation_UnderDateReceivedDescending_IsMeasured()
-    {
-        IIndexClient client = IndexClientFactory.CreateAuto(out string report);
-        _output.WriteLine(report);
-        var measured = new List<string>();
-
-        foreach (string storeName in Indexed)
-        {
-            StoreScopeInfo scope = _fixture.GetScope(storeName);
-            IndexQuery query = new()
-            {
-                Scope = scope.StorePrefix,
-                Kinds = KindFilter.MessagesAndAttachments,
-                Top = ProbeTop,
-            };
-
-            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
-                client.ExecuteRows(WsSqlBuilder.Build(query, ProbeTop), ProbeTop);
-
-            int undated = 0;
-            int firstUndated = -1;
-            int lastDated = -1;
-            for (int i = 0; i < rows.Count; i++)
-            {
-                bool hasDate = IndexRowMapper.Map(rows[i]).DateReceivedUtc.HasValue;
-                if (hasDate)
-                {
-                    lastDated = i;
-                }
-                else
-                {
-                    undated++;
-                    if (firstUndated < 0)
-                    {
-                        firstUndated = i;
-                    }
-                }
-            }
-
-            string verdict = undated == 0
-                ? "no-undated-rows-in-sample"
-                : firstUndated > lastDated ? "NULLS LAST (guard rarely fires)"
-                : firstUndated == 0 && lastDated < 0 ? "NULLS FIRST (guard fires on every truncated search)"
-                : "INTERLEAVED or NULLS FIRST (guard fires)";
-
-            _output.WriteLine(
-                $"store={storeName} rows={rows.Count} undated={undated} firstUndated={firstUndated} "
-                + $"lastDated={lastDated} verdict={verdict}");
-            if (undated > 0 && lastDated >= 0)
-            {
-                measured.Add(storeName);
-            }
-        }
-
-        // A store without undated rows, or with nothing else, shows nothing about their place, and the test has to say
-        // so. In the generated mailboxes the contacts are the undated rows: the one kind that the index leaves without
-        // a received date.
-        LivePopulationCoverage.Require(
-            _fixture.Settings,
-            measured,
-            "an indexed store whose sampled rows include both dated rows and rows with no System.Message.DateReceived",
-            "the NULL-collation measurement",
-            UndatedRemedy,
-            _output.WriteLine);
-    }
-
     /// <summary>What these tests print when there was no undated row to measure with.</summary>
     private const string UndatedRemedy =
         "On the INDEXED test guest the hub and bystander populations carry appointments, contacts and tasks - four and "
@@ -295,7 +221,7 @@ public sealed class LiveOrderKeyCollationTests
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Writes", "Nothing")]
-    public void WidenedSearch_NeverReturnsFewerRowsThanTheOldMailKindShape()
+    public void SearchOfEveryKind_NeverReturnsFewerRowsThanMailAlone()
     {
         const int UncontestedTop = 25;
         IIndexClient client = IndexClientFactory.CreateAuto(out _);

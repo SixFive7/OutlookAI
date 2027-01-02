@@ -29,8 +29,7 @@ public sealed partial class LivePaneTests
         {
             Assert.True(other.KeepForeground(), "the other program's window cannot keep the front; it is there now: " + other.HasForeground);
             open();
-            IntPtr window = WaitFor(
-                "the draft's compose window", () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft!.EntryId, Marker), r => r.Window != IntPtr.Zero).Window;
+            IntPtr window = OpenedDraft(draft!).Window;
             Assert.True(other.HasForeground, what + ": the draft came to the front, so this says nothing about one behind another program");
             System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
             bool has;

@@ -35,7 +35,7 @@ public sealed class LiveMoveArchiveFixture : IDisposable
         // No count of every store, no live tests. Cheap after the first fixture: the process counts once.
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
-        RunMarker = LiveRunMarker.ForFixture("d39");
+        RunMarker = LiveRunMarker.ForFixture("move");
         _outlook = new ComGateway();
 
         // A run that broke off can have left test folders. They go before the count, so that removing them later does
@@ -56,7 +56,7 @@ public sealed class LiveMoveArchiveFixture : IDisposable
             throw new InvalidOperationException("Hub archive folder resolution failed - refusing the live tier: " + archiveError);
         }
 
-        _archiveFolderFirstSegment = hubArchive?.StoreRelativePath.Split('\\')[0];
+        _archiveFolderFirstSegment = hubArchive?.StoreRelativePath.Split('/')[0];
     }
 
     public LiveTestSettings Settings { get; }
@@ -306,7 +306,7 @@ public sealed class LiveMoveArchiveFixture : IDisposable
             return true;
         }
 
-        string first = folderPath.Split('\\')[0];
+        string first = folderPath.Split('/')[0];
         return string.Equals(first, "Inbox", StringComparison.OrdinalIgnoreCase)
             || string.Equals(first, "Sent Items", StringComparison.OrdinalIgnoreCase)
             || string.Equals(first, "Drafts", StringComparison.OrdinalIgnoreCase)
@@ -323,7 +323,7 @@ public sealed class LiveMoveArchiveFixture : IDisposable
         if (_archiveFolderFirstSegment == null)
         {
             ComArchiveFolderInfo? now = VerifySession.TryResolveArchiveFolder(Settings.TestHubStoreDisplayName, out _);
-            _archiveFolderFirstSegment = now?.StoreRelativePath.Split('\\')[0];
+            _archiveFolderFirstSegment = now?.StoreRelativePath.Split('/')[0];
         }
 
         return _archiveFolderFirstSegment;

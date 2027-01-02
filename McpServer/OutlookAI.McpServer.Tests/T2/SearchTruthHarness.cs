@@ -151,7 +151,7 @@ internal static class SinkInjector
             return "Raw mail goes to a test guest's hub only, whose address ends in .invalid.";
         }
 
-        if (string.IsNullOrWhiteSpace(marker) || marker.Length < 12)
+        if (!LiveOutlookTestMailer.IsStrongMarker(marker))
         {
             return "Marker too weak for the sweep that takes the mail back.";
         }

@@ -299,8 +299,7 @@ public sealed class LiveArtifactLedgerTests
                 body.IndexOf("LiveStoreWriteGuard.Assert(", StringComparison.Ordinal) < 0 || guard >= 0,
                 helper + " records its item before its write guard");
             int markerCheck = Math.Max(
-                body.LastIndexOf("uniqueMarker.Length < 12", record, StringComparison.Ordinal),
-                Math.Max(body.LastIndexOf("RequireStrongMarker(", record, StringComparison.Ordinal), body.LastIndexOf("RefuseTestFolderFiling(", record, StringComparison.Ordinal)));
+                body.LastIndexOf("RequireStrongMarker(", record, StringComparison.Ordinal), body.LastIndexOf("RefuseTestFolderFiling(", record, StringComparison.Ordinal));
             Assert.True(markerCheck >= 0, helper + " records its item before its marker is checked");
         }
     }

@@ -483,62 +483,6 @@ public class CorpusFreshnessTests
     }
 
     [Fact]
-    public void Sink_ProbePassesWhenBothListenersAnswer()
-    {
-        using var submit = new LoopbackListener();
-        using var retrieve = new LoopbackListener();
-        (bool reachable, string message) = LiveMailSink.Probe(new MailSinkSettings
-        {
-            SubmitPort = submit.Port,
-            RetrievePort = retrieve.Port,
-        });
-
-        Assert.True(reachable, message);
-        Assert.Contains("both answering", message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Sink_ProbeNamesTheHalfThatIsMissingRatherThanTheFirstFailure()
-    {
-        // A sink that takes mail and cannot hand it back would leave the tests waiting, so the message names that
-        // half, also when it is the second one asked.
-        using var submit = new LoopbackListener();
-        using var dead = new DeadPort();
-        int deadPort = dead.Port;
-        (bool reachable, string message) = LiveMailSink.Probe(new MailSinkSettings
-        {
-            SubmitPort = submit.Port,
-            RetrievePort = deadPort,
-            ConnectTimeoutMs = 750,
-        });
-
-        Assert.False(reachable);
-        Assert.Contains(deadPort.ToString(System.Globalization.CultureInfo.InvariantCulture), message, StringComparison.Ordinal);
-        Assert.DoesNotContain(
-            submit.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), message, StringComparison.Ordinal);
-        Assert.Contains("Outbox", message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Sink_ProbeReportsBothHalvesWhenNeitherAnswers()
-    {
-        using var first = new DeadPort();
-        using var second = new DeadPort();
-        int a = first.Port;
-        int b = second.Port;
-        (bool reachable, string message) = LiveMailSink.Probe(new MailSinkSettings
-        {
-            SubmitPort = a,
-            RetrievePort = b,
-            ConnectTimeoutMs = 750,
-        });
-
-        Assert.False(reachable);
-        Assert.Contains(a.ToString(System.Globalization.CultureInfo.InvariantCulture), message, StringComparison.Ordinal);
-        Assert.Contains(b.ToString(System.Globalization.CultureInfo.InvariantCulture), message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void LiveSettings_RejectAHalfWrittenMailSinkBlock()
     {
         const string json = """
@@ -566,36 +510,6 @@ public class CorpusFreshnessTests
         LiveTestSettings settings = LiveTestSettings.Parse(json);
         Assert.Null(settings.MailSink);
         Assert.Contains("mailSink=none (real transport)", settings.Describe(), StringComparison.Ordinal);
-    }
-
-    /// <summary>A loopback listener on an ephemeral port, so the probe has something real to connect to.</summary>
-    private sealed class LoopbackListener : IDisposable
-    {
-        private readonly System.Net.Sockets.TcpListener _listener;
-
-        internal LoopbackListener()
-        {
-            _listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-            _listener.Start();
-            Port = ((System.Net.IPEndPoint)_listener.LocalEndpoint).Port;
-        }
-
-        internal int Port { get; }
-
-        public void Dispose() => _listener.Stop();
-    }
-
-    /// <summary>A port that refuses every connection: a socket holds its number, so no other program takes it, and does not listen.</summary>
-    private sealed class DeadPort : IDisposable
-    {
-        private readonly System.Net.Sockets.Socket _held = new(
-            System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
-
-        internal DeadPort() => _held.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
-
-        internal int Port => ((System.Net.IPEndPoint)_held.LocalEndPoint!).Port;
-
-        public void Dispose() => _held.Dispose();
     }
 
     [Fact]

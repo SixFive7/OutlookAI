@@ -12,7 +12,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// <see cref="OrderKeyContest"/> sizes the search of the live widened-search test, so that arithmetic and not luck makes the
+/// <see cref="OrderKeyContest"/> sizes the search of the live test of a search of every kind, so that arithmetic and not luck makes the
 /// order-key guard decide its answer.
 /// </summary>
 public sealed class OrderKeyContestTests

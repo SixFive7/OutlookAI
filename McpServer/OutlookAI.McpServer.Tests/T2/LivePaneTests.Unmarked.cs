@@ -57,12 +57,11 @@ public sealed partial class LivePaneTests
             _ = Service.UpdateDraft(id, importance: "high", display: true);
             OpenDraftReading opened = WaitFor(
                 "the reply's compose window", () => LiveOutlookTestMailer.ReadOpenDraft(Hub, id, Marker), r => r.Window != IntPtr.Zero && r.DraftText.Contains(quoted, StringComparison.Ordinal));
-            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
-            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
-            IntPtr sign = WaitForWindow("the pane's Select the best signature button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Select the best signature"));
+            IntPtr edit = PaneButton(opened.Window, "Edit current draft");
+            IntPtr sign = PaneButton(opened.Window, "Select the best signature");
             string before = Whole(id);
 
-            PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
+            AskInThePane(opened.Window, "Rewrite this mail. " + Marker);
             ClickOnceEnabled(edit);
             WaitForThePanesWord(opened.Window, standIn, UnmarkedDraft.NoNewText);
             ClickOnceEnabled(sign);
@@ -129,7 +128,7 @@ public sealed partial class LivePaneTests
                 "the reply's compose window", () => LiveOutlookTestMailer.ReadOpenDraft(Hub, id, Marker), r => r.Window != IntPtr.Zero && r.DraftText.Length > 0);
             string before = Whole(id);
             Assert.Contains(first.BodyMarker, before, StringComparison.Ordinal);
-            IntPtr sign = WaitForWindow("the pane's Select the best signature button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Select the best signature"));
+            IntPtr sign = PaneButton(opened.Window, "Select the best signature");
             ClickOnceEnabled(sign);
             bool asked = false;
             _ = WaitFor<string>("the second signature in the reply, or the pane's question", () => Whole(id), text =>

@@ -22,7 +22,7 @@ public sealed class LivePhase5Fixture : IDisposable
         // No live test runs without the count tripwire's baseline. It is taken once per process.
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
-        RunMarker = LiveRunMarker.ForFixture("p5");
+        RunMarker = LiveRunMarker.ForFixture("send");
         _outlook = new ComGateway();
     }
 

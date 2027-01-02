@@ -262,7 +262,7 @@ public sealed class LiveOlderMailTests
         }
 
         int polls = 0;
-        bool here = Until(TimeSpan.FromSeconds(LiveInboxArrival.DeadlineSeconds), () =>
+        bool here = Until(TimeSpan.FromSeconds(LiveInboxArrival.DeadlineSecondsHere), () =>
         {
             LiveInboxArrival.NudgeIfDue(polls++);
             return InboxOf(Hub) == Mails;

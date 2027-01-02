@@ -97,18 +97,11 @@ public static class LiveMailSink
 
             _nudgeWhileWaiting = true;
 
-            (bool reachable, string message) = Probe(sink);
+            (bool ready, string message) = Probe(sink);
             Console.WriteLine("[sink] " + message);
-            if (!reachable)
+            if (!ready)
             {
                 throw new InvalidOperationException(message);
-            }
-
-            (bool speaking, string greetings) = ProbeGreetings(sink);
-            Console.WriteLine("[sink] " + greetings);
-            if (!speaking)
-            {
-                throw new InvalidOperationException(greetings);
             }
 
             _checked = true;
@@ -118,13 +111,13 @@ public static class LiveMailSink
     /// <summary>
     /// Reads what each port says first and checks that it is the protocol the settings give that port: <c>220</c> for
     /// SMTP, <c>+OK</c> for POP3. It sends no mail and logs in nowhere, and says <c>QUIT</c> after the greeting, so
-    /// nothing in the sink changes.
+    /// nothing in the sink changes. A port that only accepts a connection can be another program's, or the other half of
+    /// the sink. Both ports are read also when the first is wrong, so that the message names every fault.
     /// <para>
-    /// <see cref="Probe"/> only connects, and another program on the port or the two ports swapped would pass that.
-    /// Both ports are read also when the first is wrong, so that the message names every fault.
+    /// Apart from <see cref="EnsureReachable"/>, which passes once per process, so that a test can ask it again and again.
     /// </para>
     /// </summary>
-    internal static (bool Ready, string Message) ProbeGreetings(MailSinkSettings sink)
+    internal static (bool Ready, string Message) Probe(MailSinkSettings sink)
     {
         ArgumentNullException.ThrowIfNull(sink);
         string? submit = ProbeGreeting(
@@ -143,12 +136,13 @@ public static class LiveMailSink
         }
 
         return (false,
-            "The local mail sink's ports answer, but not with the protocols the 'mailSink' block declares, so "
-            + "a send would reach the wrong program or none and sit in the Outbox."
+            "The local mail sink is not ready, so nothing this run sends can be delivered: every mail would stay in the Outbox, "
+            + "and the sweep at the end of the run would fail on it."
             + (submit ?? string.Empty) + (retrieve ?? string.Empty)
-            + " Check what holds those ports and that submitPort and retrievePort are not swapped; on a test "
-            + "guest, Testbed/guest/Install-MailSink.ps1 -Verify says which. See the mail-sink section of "
-            + "Docs/live-tier-on-the-vm.md.");
+            + " Start the sink's service, or check what holds those ports and that submitPort and retrievePort are not swapped; on a "
+            + "test guest, Testbed/guest/Install-MailSink.ps1 -Verify says which. See the mail-sink section of "
+            + "Docs/live-tier-on-the-vm.md. If this machine sends real mail and needs no sink, remove the 'mailSink' block from "
+            + "the live-test settings.");
     }
 
     /// <summary>An SMTP greeting is a 220 reply. One of more lines ends on the line with <c>220</c> and a
@@ -236,7 +230,7 @@ public static class LiveMailSink
         {
             return string.Format(
                 CultureInfo.InvariantCulture,
-                " Reading the {0} greeting from {1}:{2} failed: {3}.",
+                " The {0} port {1}:{2} did not answer: {3}",
                 half,
                 host,
                 port,
@@ -254,36 +248,6 @@ public static class LiveMailSink
         }
 
         return chars.ToString();
-    }
-
-    /// <summary>
-    /// Connects to both ports and says what it found. Apart from <see cref="EnsureReachable"/>, which passes once per
-    /// process, so that a test can ask it again and again. Both ports are tried also when the first fails, so that the
-    /// message names every fault.
-    /// </summary>
-    internal static (bool Reachable, string Message) Probe(MailSinkSettings sink)
-    {
-        ArgumentNullException.ThrowIfNull(sink);
-        string? submit = ProbeListener(sink.SubmitHost, sink.SubmitPort, sink.ConnectTimeoutMs);
-        string? retrieve = ProbeListener(sink.RetrieveHost, sink.RetrievePort, sink.ConnectTimeoutMs);
-        if (submit == null && retrieve == null)
-        {
-            return (true, string.Format(
-                CultureInfo.InvariantCulture,
-                "submission {0}:{1} and retrieval {2}:{3} both answering.",
-                sink.SubmitHost,
-                sink.SubmitPort,
-                sink.RetrieveHost,
-                sink.RetrievePort));
-        }
-
-        return (false,
-            "The local mail sink is not answering, so nothing this run sends can be delivered and every send would "
-            + "leave a permanent artifact in the Outbox that the zero-artifact sweep then fails on."
-            + (submit ?? string.Empty) + (retrieve ?? string.Empty)
-            + " Start the sink service and re-run; see the mail-sink section of "
-            + "Docs/live-tier-on-the-vm.md. If this machine has real transport and needs no sink, remove the "
-            + "'mailSink' block from the live-test settings.");
     }
 
     /// <summary>
@@ -342,37 +306,5 @@ public static class LiveMailSink
         }
 
         LiveOutlookTestMailer.RequestDelivery();
-    }
-
-    /// <summary>
-    /// Connects and disconnects. Returns null when the port answered, or else a sentence that says what did not. Never
-    /// throws, because the caller reports both ports.
-    /// </summary>
-    private static string? ProbeListener(string host, int port, int timeoutMs)
-    {
-        try
-        {
-            using var client = new TcpClient();
-            if (!client.ConnectAsync(host, port).Wait(timeoutMs))
-            {
-                return string.Format(
-                    CultureInfo.InvariantCulture,
-                    " Nothing answered {0}:{1} within {2} ms.",
-                    host,
-                    port,
-                    timeoutMs);
-            }
-
-            return null;
-        }
-        catch (Exception ex) when (ex is SocketException or AggregateException or ObjectDisposedException)
-        {
-            return string.Format(
-                CultureInfo.InvariantCulture,
-                " Connecting to {0}:{1} failed: {2}.",
-                host,
-                port,
-                ex.GetBaseException().Message);
-        }
     }
 }

@@ -1205,9 +1205,6 @@ public sealed class LiveDraftAsAskedTests
     {
         try
         {
-            // This can start an Outlook that ended during the test. Nobody does that with a person at the keyboard, and
-            // the keys a test typed count as a person's.
-            LiveOutlookRestart.WaitUntilNobodyIsAtTheKeyboard();
             if (_lookedIntoAWindow)
             {
                 Assert.NotNull(LiveOutlookRestart.Restart(_fixture.Settings, Scenario, _output.WriteLine, WindowBudget));

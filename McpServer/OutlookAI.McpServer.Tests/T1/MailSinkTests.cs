@@ -4,16 +4,17 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 
-namespace OutlookAI.McpServer.Tests.T2;
+namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// <see cref="LiveMailSink.ProbeGreetings"/>: a port of the mail sink has to greet in the protocol the settings give
-/// it, and not only accept a connection. Needs no Outlook and no sink: each test starts small listeners on this machine
-/// that say one greeting.
+/// <see cref="LiveMailSink.Probe"/>: a port of the mail sink has to greet in the protocol the settings give it, and not
+/// only accept a connection. Needs no Outlook and no sink: each test starts small listeners on this machine that say one
+/// greeting.
 /// </summary>
-public class LiveMailSinkGreetingTests
+public class MailSinkTests
 {
     [Fact]
     public void Greetings_PassWhenEachPortSpeaksItsOwnProtocol()
@@ -21,7 +22,7 @@ public class LiveMailSinkGreetingTests
         using var smtp = new GreetingListener("220 inbucket Inbucket SMTP ready\r\n");
         using var pop3 = new GreetingListener("+OK Inbucket POP3 server ready <1.2@inbucket>\r\n");
 
-        (bool ready, string message) = LiveMailSink.ProbeGreetings(new MailSinkSettings
+        (bool ready, string message) = LiveMailSink.Probe(new MailSinkSettings
         {
             SubmitPort = smtp.Port,
             RetrievePort = pop3.Port,
@@ -37,7 +38,7 @@ public class LiveMailSinkGreetingTests
         using var smtp = new GreetingListener("220-sink.vm.invalid first line\r\n220 second line\r\n");
         using var pop3 = new GreetingListener("+OK ready\r\n");
 
-        (bool ready, string message) = LiveMailSink.ProbeGreetings(new MailSinkSettings
+        (bool ready, string message) = LiveMailSink.Probe(new MailSinkSettings
         {
             SubmitPort = smtp.Port,
             RetrievePort = pop3.Port,
@@ -49,11 +50,11 @@ public class LiveMailSinkGreetingTests
     [Fact]
     public void Greetings_NameBothHalvesWhenThePortsAreSwapped()
     {
-        // Both ports accept a connection, so Probe passes this. Only the greeting shows that the two are swapped.
+        // Both ports accept a connection. Only the greeting shows that the two are swapped.
         using var smtp = new GreetingListener("220 smtp here\r\n");
         using var pop3 = new GreetingListener("+OK pop3 here\r\n");
 
-        (bool ready, string message) = LiveMailSink.ProbeGreetings(new MailSinkSettings
+        (bool ready, string message) = LiveMailSink.Probe(new MailSinkSettings
         {
             SubmitPort = pop3.Port,
             RetrievePort = smtp.Port,
@@ -69,6 +70,35 @@ public class LiveMailSinkGreetingTests
     }
 
     [Fact]
+    public void APortWithNothingOnIt_IsNamed_AndTheOtherOneIsNot()
+    {
+        // A sink that takes mail and cannot hand it back would leave the tests waiting, so the message names that half,
+        // also when it is the second one asked.
+        using var smtp = new GreetingListener("220 smtp here\r\n");
+        using var dead = new DeadPort();
+
+        (bool ready, string message) = LiveMailSink.Probe(new MailSinkSettings { SubmitPort = smtp.Port, RetrievePort = dead.Port, ConnectTimeoutMs = 750 });
+
+        Assert.False(ready);
+        Assert.Contains("retrieval port 127.0.0.1:" + dead.Port.ToString(CultureInfo.InvariantCulture), message, StringComparison.Ordinal);
+        Assert.DoesNotContain("submission port", message, StringComparison.Ordinal);
+        Assert.Contains("Outbox", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BothPortsWithNothingOnThem_AreNamed()
+    {
+        using var submit = new DeadPort();
+        using var retrieve = new DeadPort();
+
+        (bool ready, string message) = LiveMailSink.Probe(new MailSinkSettings { SubmitPort = submit.Port, RetrievePort = retrieve.Port, ConnectTimeoutMs = 750 });
+
+        Assert.False(ready);
+        Assert.Contains("submission port 127.0.0.1:" + submit.Port.ToString(CultureInfo.InvariantCulture), message, StringComparison.Ordinal);
+        Assert.Contains("retrieval port 127.0.0.1:" + retrieve.Port.ToString(CultureInfo.InvariantCulture), message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Greetings_RefuseAListenerThatSaysNothing()
     {
         using var smtp = new GreetingListener("220 smtp here\r\n");
@@ -77,7 +107,7 @@ public class LiveMailSinkGreetingTests
         try
         {
             int silentPort = ((IPEndPoint)silent.LocalEndpoint).Port;
-            (bool ready, string message) = LiveMailSink.ProbeGreetings(new MailSinkSettings
+            (bool ready, string message) = LiveMailSink.Probe(new MailSinkSettings
             {
                 SubmitPort = smtp.Port,
                 RetrievePort = silentPort,
@@ -100,7 +130,7 @@ public class LiveMailSinkGreetingTests
         using var smtp = new GreetingListener("554 no service here\r\n");
         using var pop3 = new GreetingListener("+OK\r\n");
 
-        (bool ready, string message) = LiveMailSink.ProbeGreetings(new MailSinkSettings
+        (bool ready, string message) = LiveMailSink.Probe(new MailSinkSettings
         {
             SubmitPort = smtp.Port,
             RetrievePort = pop3.Port,
@@ -126,6 +156,18 @@ public class LiveMailSinkGreetingTests
         Assert.False(LiveMailSink.IsPop3Greeting(["-ERR busy"]));
         Assert.False(LiveMailSink.IsPop3Greeting(["220 smtp"]));
         Assert.False(LiveMailSink.IsPop3Greeting([]));
+    }
+
+    /// <summary>A port that refuses every connection: a socket holds its number, so no other program takes it, and does not listen.</summary>
+    private sealed class DeadPort : IDisposable
+    {
+        private readonly Socket _held = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+
+        internal DeadPort() => _held.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+
+        internal int Port => ((IPEndPoint)_held.LocalEndPoint!).Port;
+
+        public void Dispose() => _held.Dispose();
     }
 
     /// <summary>

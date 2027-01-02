@@ -21,7 +21,7 @@ public sealed class LiveSignatureManageFixture : IDisposable
         // Without a count of every store no live test runs. Only the first fixture of the process counts.
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
-        RunMarker = LiveRunMarker.ForFixture("d38");
+        RunMarker = LiveRunMarker.ForFixture("sig");
 
         // Without this record no test of the collection runs.
         Snapshot = SignatureDirectorySnapshot.Capture();

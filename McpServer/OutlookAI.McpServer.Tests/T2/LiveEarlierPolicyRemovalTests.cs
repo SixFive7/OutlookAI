@@ -98,7 +98,6 @@ public sealed class LiveEarlierPolicyRemovalTests
         RestartOutlook();
         Assert.True(SpinWait.SpinUntil(() => !Equals(RestartNeeded(), 1), TimeSpan.FromMinutes(2)), "the restart is still asked for after it");
         Assert.Equal(wanted, LiveAccountSettings.WhatOutlookShows(Hub, _output.WriteLine));
-        LiveOutlookRestart.WaitUntilNobodyIsAtTheKeyboard();
         Thread.Sleep(ToDropMail);
         IReadOnlyDictionary<string, int> after = OutlookAsks.FolderCounts(Hub);
         string[] fewer = mails.Where(folder => !after.TryGetValue(folder.Key, out int now) || now < folder.Value)

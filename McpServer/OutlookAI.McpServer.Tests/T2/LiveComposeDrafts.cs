@@ -21,7 +21,7 @@ public sealed class Q149Run
     public Q149Run(LiveTestSettings settings, string marker, Action<string> write)
     {
         Settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        Marker = string.IsNullOrWhiteSpace(marker) || marker.Length < 12
+        Marker = !LiveOutlookTestMailer.IsStrongMarker(marker)
             ? throw new ArgumentException("A marker of 12 characters or more is required.", nameof(marker))
             : marker;
         _write = write ?? throw new ArgumentNullException(nameof(write));

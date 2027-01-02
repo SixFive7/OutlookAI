@@ -37,7 +37,7 @@ public sealed class LiveMoveArchiveTests
 
     [Fact]
     [Trait("Requires", "MultipleStores")]
-    public void ArchiveResolution_AllFiveStores_ReadOnly()
+    public void ArchiveFolder_IsFoundInEveryStore_WithoutMakingOne()
     {
         List<string> stores = _fixture.Settings.ExpectedStoreDisplayNames
             .Concat(_fixture.Settings.ExpectedDelegateStoreDisplayNames)
@@ -99,7 +99,7 @@ public sealed class LiveMoveArchiveTests
 
             Assert.False(string.IsNullOrEmpty(archive.Name));
             Assert.False(string.IsNullOrEmpty(archive.StoreRelativePath));
-            Assert.DoesNotContain('\\', archive.StoreRelativePath);
+            Assert.DoesNotContain('/', archive.StoreRelativePath);
             Assert.True(archive.EntryId.Length >= 48, "folder EntryID expected");
             Assert.Equal(store, archive.StoreDisplayName);
 
@@ -213,7 +213,7 @@ public sealed class LiveMoveArchiveTests
             Assert.Equal(testFolderId, item1.ToFolderId);
             Assert.Equal(testFolderId, move1.TargetFolderId);
             Assert.Equal(currentEntryId, item1.OldEntryId, ignoreCase: true);
-        Assert.NotEqual(item1.OldEntryId, item1.NewEntryId, StringComparer.OrdinalIgnoreCase); // Outlook gives every moved item a new EntryID
+            Assert.NotEqual(item1.OldEntryId, item1.NewEntryId, StringComparer.OrdinalIgnoreCase); // Outlook gives every moved item a new EntryID
             Assert.NotNull(move1.Advice);
             Assert.Contains(MailService.MoveEntryIdAdvice, move1.Advice!);
 
@@ -322,34 +322,11 @@ public sealed class LiveMoveArchiveTests
         }
         finally
         {
-            // Folders first: what is in them goes to Deleted Items, which the sweep covers with the Archive folder.
-            // Only through these helpers, which delete by EntryID, tag and marker, and never by a pattern on a subject:
-            // a pattern can match real mail.
-            if (currentEntryId != null)
-            {
-                try
-                {
-                    LiveOutlookTestMailer.DeleteItemByEntryId(Hub, currentEntryId, Marker);
-                }
-                catch (Exception)
-                {
-                    // The sweep below decides.
-                }
-            }
-
-            int foldersDeleted = LiveOutlookTestMailer.DeleteTestFolders(Hub);
-            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(
-                Hub, Marker, folderIds: LiveOutlookTestMailer.HubSweepFolderIdsWithArchive);
-            _output.WriteLine($"cleanup: foldersDeleted={foldersDeleted}");
+            _fixture.CleanUpHub(new[] { currentEntryId });
         }
 
-        // Nothing of the run is left in any folder of the sweep, the Archive folder included, and no test folder in the
-        // mailbox.
-        _fixture.AssertNoTaggedArtifactOrLiveTestFolder(_output.WriteLine);
-        _output.WriteLine("post-suite: 0 tagged artifacts (incl. Archive), 0 test folders");
-
-        // And every folder of the mailbox holds what it held before.
-        _output.WriteLine(_fixture.VerifyHubReconciled());
+        // Nothing of the run is left, and every folder of the mailbox holds what it held before.
+        _fixture.AssertHubClean(_output.WriteLine);
     }
 
     [Fact]

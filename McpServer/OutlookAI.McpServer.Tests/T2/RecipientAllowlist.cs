@@ -40,7 +40,7 @@ public sealed class RecipientAllowlist
     /// </param>
     public RecipientAllowlist(IEnumerable<string> allowedAddresses, string? unresolvableMarker = null)
     {
-        _unresolvableMarker = string.IsNullOrWhiteSpace(unresolvableMarker) || unresolvableMarker.Trim().Length < 12
+        _unresolvableMarker = string.IsNullOrWhiteSpace(unresolvableMarker) || unresolvableMarker.Trim().Length < ArtifactLedger.MinimumMarkerLength
             ? null
             : unresolvableMarker.Trim();
         ArgumentNullException.ThrowIfNull(allowedAddresses);
