@@ -1148,6 +1148,7 @@ the COM host's project, and the SDK then leaves `OutlookAI.ComHost.exe` out of t
 - **Its output has counts, ids, hashes and yes or no**, and never a subject or a body from a store that is not the test's.
 - **It may start Outlook and drive its windows, and never kills it.** A test that has to end or restart it does so through `T2/LiveOutlookRestart.cs`, which reads the open compose windows and the Outbox first and fails where a step does not end Outlook.
 - **Stand-ins and shared helpers exist once, in `OutlookAI.McpServer.Tests/Support/`** (Q154): `DirectGateway` runs the product over a fabricated session, `StandInSession` and `ForwardingSession` are such sessions, `StubIndexClient` is the search index and `AliceMailbox` a profile with one mailbox. For anything a search or `thread` answers there is `SearchWorld`: a made-up profile of which a test fills Outlook and the index apart from each other, with the product's own service over it. Look there before writing one.
+- **A test that looks in the source reads a type, not a file**, through `Support/SourceText.cs`. `SourceText.OfType` gives `<Type>.cs` and every `<Type>.*.cs` beside it as one text, and fails when there is none, so a type can be divided over more files without a change to a test. `SourceText.Member` cuts one member out of it. The scripts do the same with `Get-TypeSource` in `Testbed/guest/ScriptHelpers.ps1`.
 - **A test opens a draft itself only after the product's last call on that draft.** Between the product's calls it reads the draft through the product, as an agent would (`LiveDraftChecks.RequireHtmlBodyThroughTheProduct`): a second open of a signed draft in between crashed Outlook in 8 of 8 runs, inside the next `update_draft` (`Docs/live-tier-on-the-vm.md` section 4.15).
 - **`T2/LiveTableSortProbeTests` only reads**, and answers what T1 cannot: `Table.Sort` takes a column by its explicit name (`ReceivedTime`) and refuses the name with a namespace, and the zone of a date in a table goes by that same spelling (fact 2).
 
@@ -1451,7 +1452,7 @@ The rule is one copy (`AGENTS.md`, "Shared code"). These copies were looked at i
 - **Event handlers of 4 to 7 lines** in the add-in's pane, settings window and tab control.
 - **`RunSta` in the live tests' mailer and in the corpus tool.** The mailer has one time limit per call; the corpus tool runs for hours and is watched for silence instead (`ComStaRunner`).
 - **What counts as a mail folder**: Outlook's own type nearly everywhere; the folder's class in the search check of question 260, because the class comes with the count.
-- **Test stand-ins with a rule of their own**: `ComposeOnReopenedDraftTests` and `ReadOnlyFolderLookupTests` cut a member out of source text by their own rule, `StoreIndexHashScopeTests` has its own index, and `AuditLogIsolationTests` its own path comparison, so that it does not test the product with the product's code. A test file that repeats its own set-up reads better so.
+- **Test stand-ins with a rule of their own**: `StoreIndexHashScopeTests` has its own index, and `AuditLogIsolationTests` its own path comparison, so that it does not test the product with the product's code. A test file that repeats its own set-up reads better so.
 
 ## What the short codes in the comments mean
 
