@@ -80,16 +80,6 @@ public sealed class CorpusOptions
     public int WaitSeconds { get; private set; }
 
     /// <summary>
-    /// With <c>corpus-probe</c>: hold each UNDATED probe item for up to this many seconds, until the
-    /// Windows Search index has a row for it, and print the index's own columns for it - the
-    /// product's ORDER BY keys and every date the index carries - before the probe deletes it as
-    /// usual. Zero, the default, holds nothing. What it answers is whether the index dates an
-    /// appointment, a contact or a task (<see cref="CorpusUndatedIndex"/>); the index only takes an
-    /// item in while a NOT elevated Outlook runs on the profile that mounts the store.
-    /// </summary>
-    public int UndatedIndexWaitSeconds { get; private set; }
-
-    /// <summary>
     /// <c>--undated-contacts</c>: the hub or bystander population with its undated CONTACTS - the
     /// indexed guest's populations since 2026-10-03 (Q98 (f); <see cref="CorpusPlanOptions.IncludeUndatedContacts"/>).
     /// Part of the shape key, so every verb that reads such a population's manifest - teardown,
@@ -251,9 +241,6 @@ public sealed class CorpusOptions
                 break;
             case "wait-seconds":
                 WaitSeconds = Math.Max(0, int.Parse(value, CultureInfo.InvariantCulture));
-                break;
-            case "undated-index-wait":
-                UndatedIndexWaitSeconds = Math.Max(0, int.Parse(value, CultureInfo.InvariantCulture));
                 break;
             case "population":
                 if (!CorpusPopulation.TryParseKind(value, out CorpusPopulationKind kind))
@@ -559,20 +546,6 @@ public static class CorpusCommands
         DateTime? plannedDelivery = criterion == CorpusUndatedCriterion.IndexDatesAsPlanned
             ? DateTime.SpecifyKind(plan.Options.AnchorUtc, DateTimeKind.Utc).AddSeconds(-(plan.Population!.OldestDatedAgeSeconds + 86_400L))
             : null;
-        Action<CorpusItemKind, string>? whileHeld = null;
-        TimeSpan holdBudget = TimeSpan.Zero;
-        if (options.UndatedIndexWaitSeconds > 0)
-        {
-            output.WriteLine("  each item is held for up to " + options.UndatedIndexWaitSeconds.ToString(CultureInfo.InvariantCulture)
-                + " s for the index to take it in, and the index's columns are printed before it is deleted (--undated-index-wait)"
-                + (plannedDelivery == null ? string.Empty : "; an appointment or a task until the index dates it as written"));
-            whileHeld = CorpusUndatedIndex.CreateReader(
-                output,
-                TimeSpan.FromSeconds(options.UndatedIndexWaitSeconds),
-                written: kind => kind is CorpusItemKind.Appointment or CorpusItemKind.Task ? plannedDelivery : null);
-            holdBudget = TimeSpan.FromSeconds((double)options.UndatedIndexWaitSeconds * kinds.Count);
-        }
-
         // Undated in the INDEX (the indexed guest's contacts, Q98 (f)): the probe writes its item exactly
         // as the build will - without trying to remove the delivery time a PST will not give up.
         if (criterion == CorpusUndatedCriterion.IndexHoldsNoDate)
@@ -592,7 +565,7 @@ public static class CorpusCommands
         }
 
         IReadOnlyList<CorpusUndatedProbe> probes = ComCorpusMailbox.ProbeUndated(
-            options.Store!, plan.Options.CorpusId, kinds, whileHeld, holdBudget,
+            options.Store!, plan.Options.CorpusId, kinds,
             removeDeliveryTime: CorpusUndatedCriteria.StoreMustHoldNoDate(criterion),
             plannedDeliveryUtc: plannedDelivery);
         foreach (CorpusUndatedProbe p in probes)

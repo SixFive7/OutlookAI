@@ -1385,14 +1385,6 @@ public static class ComCorpusMailbox
     /// folder, like every other probe. A store that cannot say whether it has the folder is reported
     /// unreachable, which refuses the build.
     /// </summary>
-    /// <param name="whileHeld">
-    /// Called with each item's kind and subject AFTER it verified and BEFORE it is deleted, so an
-    /// observer can read what the Windows Search index made of it (<c>--undated-index-wait</c>,
-    /// <see cref="CorpusUndatedIndex"/>). It must not throw; it is called on this probe's STA
-    /// thread, and the item is deleted afterwards whatever it does. Null - the default - holds
-    /// nothing.
-    /// </param>
-    /// <param name="holdBudget">The most time <paramref name="whileHeld"/> may add to the run, in total.</param>
     /// <param name="removeDeliveryTime">
     /// Whether the write path removes the delivery time after the first save, as the build will -
     /// false for a population whose undated items must be undated in the INDEX
@@ -1409,8 +1401,6 @@ public static class ComCorpusMailbox
         string storeDisplayName,
         string corpusId,
         IReadOnlyList<CorpusItemKind> kinds,
-        Action<CorpusItemKind, string>? whileHeld = null,
-        TimeSpan holdBudget = default,
         bool removeDeliveryTime = true,
         DateTime? plannedDeliveryUtc = null)
     {
@@ -1418,7 +1408,7 @@ public static class ComCorpusMailbox
         ArgumentNullException.ThrowIfNull(kinds);
         return WithCorpusStore<IReadOnlyList<CorpusUndatedProbe>>(
             "corpus undated probe",
-            TimeSpan.FromMinutes(10) + (holdBudget > TimeSpan.Zero ? holdBudget : TimeSpan.Zero),
+            TimeSpan.FromMinutes(10),
             storeDisplayName,
             "the undated probe",
             (ns, store, checkpoint) =>
@@ -1431,7 +1421,7 @@ public static class ComCorpusMailbox
                 foreach (CorpusItemKind kind in checkpoint.Steps(kinds, "undated probe"))
                 {
                     probes.Add(RunOneUndatedProbe(
-                        store!, ns!, storeId, corpusId, kind, checkpoint, whileHeld, removeDeliveryTime,
+                        store!, ns!, storeId, corpusId, kind, checkpoint, removeDeliveryTime,
                         kind is CorpusItemKind.Appointment or CorpusItemKind.Task ? plannedDeliveryUtc : null));
                     PurgeProbeResidue(store!, ns!, storeId, corpusId, checkpoint, folderIds);
                 }
@@ -1447,7 +1437,6 @@ public static class ComCorpusMailbox
         string corpusId,
         CorpusItemKind kind,
         ComStaCheckpoint checkpoint,
-        Action<CorpusItemKind, string>? whileHeld,
         bool removeDeliveryTime,
         DateTime? plannedDeliveryUtc)
     {
@@ -1521,7 +1510,7 @@ public static class ComCorpusMailbox
             bool? tableUndated = CorpusUndatedTable.Verdict(
                 Answer(TableFind((object)folder!, CorpusUndatedTable.Filter(corpusId, withReceivedDate: false), entryId, checkpoint)),
                 Answer(TableFind((object)folder!, CorpusUndatedTable.Filter(corpusId, withReceivedDate: true), entryId, checkpoint)));
-            var verified = new CorpusUndatedProbe(
+            return new CorpusUndatedProbe(
                 kind, true, inFolder, tagParses, dated == false, classMatches, true, null, removalRefused, tableUndated)
             {
                 PlannedDeliveryUtc = plannedDeliveryUtc,
@@ -1529,11 +1518,6 @@ public static class ComCorpusMailbox
                 DeliveryReadBackUtc = plannedDeliveryUtc == null ? deliveryReadBack : ReadDeliveryTime(item!),
                 DeliveryWriteRefused = deliveryRefused,
             };
-
-            // Held, not yet deleted: an observer reads what the index made of the item. Nothing it
-            // does changes the verdict above, and the finally below deletes the item regardless.
-            whileHeld?.Invoke(kind, subject);
-            return verified;
         }
         catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
