@@ -159,7 +159,8 @@ namespace OutlookAI.Core.Com
         private ComSendableDraftState ReadToSend(object item, bool isSent, bool inDeletedItems, out object? account)
         {
             ComDraftInfo info = SnapshotDraft(item);
-            object? sender = FindSendingAccount(item, info.StoreId, info.StoreDisplayName, out IReadOnlyList<string> others, out string? inFrom);
+            object? sender = FindSendingAccount(
+                item, info.StoreId, info.StoreDisplayName, out IReadOnlyList<string> others, out string? inFrom, out string? notOpened);
             account = sender;
             return ReadSendable(
                 item,
@@ -169,7 +170,8 @@ namespace OutlookAI.Core.Com
                 inDeletedItems,
                 ComDraftDelivery.Read(item, () => NamesOf(sender), TimeZoneInfo.Local),
                 others,
-                inFrom);
+                inFrom,
+                notOpened);
         }
 
         /// <summary>The name of the account a draft is for, as Outlook keeps it with the draft (PidLidInternetAccountName).</summary>
@@ -182,14 +184,21 @@ namespace OutlookAI.Core.Com
         /// </summary>
         /// <param name="others">The addresses of the other ones, when the mail does not say which it is for.</param>
         /// <param name="inFrom">The address of the account the mail names, when that one delivers into another mailbox.</param>
+        /// <param name="notOpened">What Outlook answered for an account it did not open, when it can be the one.</param>
         private object? FindSendingAccount(
-            object mail, string? storeId, string? storeDisplayName, out IReadOnlyList<string> others, out string? inFrom)
+            object mail,
+            string? storeId,
+            string? storeDisplayName,
+            out IReadOnlyList<string> others,
+            out string? inFrom,
+            out string? notOpened)
         {
             others = Array.Empty<string>();
             inFrom = null;
+            notOpened = null;
             List<object> delivering = storeId == null && storeDisplayName == null
                 ? new List<object>()
-                : FindAccountsByDeliveryStore(storeId, storeDisplayName);
+                : FindAccountsByDeliveryStore(storeId, storeDisplayName, out notOpened);
             try
             {
                 string? named = delivering.Count == 0 ? null : AccountNamedIn(mail);
@@ -283,7 +292,8 @@ namespace OutlookAI.Core.Com
             bool inDeletedItems = false,
             ComDraftDelivery? delivery = null,
             IReadOnlyList<string>? otherAccounts = null,
-            string? accountInFrom = null)
+            string? accountInFrom = null,
+            string? accountNotOpened = null)
         {
             // Read here and not taken from SnapshotDraft, which gives a subject that did not read as none. The preview
             // shows the text and the hash covers the HTML, so when one of them did not read, the text counts as unread.
@@ -311,7 +321,8 @@ namespace OutlookAI.Core.Com
                 delivery,
                 otherAccounts,
                 accountInFrom,
-                html == null ? 0 : StoredBody.OfHtml(html).LinkedPictures);
+                html == null ? 0 : StoredBody.OfHtml(html).LinkedPictures,
+                accountNotOpened);
         }
 
         /// <summary>
@@ -332,6 +343,12 @@ namespace OutlookAI.Core.Com
                 ? null
                 : "ContentChangedSinceToken";
         }
+
+        /// <summary>
+        /// The error when no account delivers into the draft's mailbox. What Outlook answered follows when it did not open one of
+        /// them.
+        /// </summary>
+        public const string NoSendingAccountForStore = "NoSendingAccountForStore";
 
         /// <summary>The error when Outlook did not give the whole draft. The part it did not give follows.</summary>
         public const string DraftNotReadWholePrefix = "DraftNotReadWhole:";
@@ -417,7 +434,9 @@ namespace OutlookAI.Core.Com
                     ComSendableDraftState now = ReadToSend(item!, isSent: false, inDeletedItems: false, out account);
                     string? accountSmtp = now.ResolvedAccountSmtp;
                     capturedError = account == null || string.IsNullOrWhiteSpace(accountSmtp)
-                        ? "NoSendingAccountForStore"
+                        ? now.AccountNotOpened == null
+                            ? NoSendingAccountForStore
+                            : ComErrorTokens.With(NoSendingAccountForStore, now.AccountNotOpened)
                         : WhatStopsTheSend(now, expectedContentHash, sentOnBehalfOfName);
                     if (capturedError != null)
                     {

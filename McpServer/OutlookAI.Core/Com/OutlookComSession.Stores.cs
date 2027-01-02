@@ -351,7 +351,10 @@ namespace OutlookAI.Core.Com
         /// the caller releases. Which of them a mail goes out from is <see cref="FindSendingAccount"/>'s to say. Runs
         /// on the STA thread.
         /// </summary>
-        private List<object> FindAccountsByDeliveryStore(string? storeId, string? storeDisplayName)
+        /// <param name="notOpened">
+        /// What Outlook answered for an account it did not open, when none of the others delivers here: that one can be the one.
+        /// </param>
+        private List<object> FindAccountsByDeliveryStore(string? storeId, string? storeDisplayName, out string? notOpened)
         {
             dynamic ns = _namespace!;
             object? session = null;
@@ -382,6 +385,7 @@ namespace OutlookAI.Core.Com
                     found[at] = null;
                 }
 
+                notOpened = delivering.Count == 0 ? collection.Refusal : null;
                 return delivering;
             }
             finally

@@ -222,6 +222,23 @@ public sealed class ExchangeWritePathTests
         Assert.Empty(standIn.SendRequests);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAccountThatDidNotOpen_IsSaidToBePossiblyTheOne(bool atTheSend)
+    {
+        StandIn standIn = StandIn.WithDraft(atTheSend ? OwnDraft() : Draft(DelegateStoreId, DelegateStore, null, "COMException 0x80004005"));
+        standIn.SendRefusal = ComErrorTokens.With(OutlookComSession.NoSendingAccountForStore, "COMException 0x80004005");
+        using MailService service = new MailService(new DirectGateway(standIn.AsSession));
+        string? code = atTheSend ? service.Send(DraftId).ConfirmToken : null;
+
+        SendRefusedException refusal = Assert.Throws<SendRefusedException>(() => service.Send(DraftId, code));
+
+        Assert.Equal("no_sending_account", refusal.Reason);
+        Assert.StartsWith("Outlook did not open one of its accounts (COMException 0x80004005)", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("Nothing was sent", refusal.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AStoreNoAccountDeliversInto_AtTheMomentOfSending_IsARefusal_NotAnUnknownOutcome()
     {
@@ -278,7 +295,7 @@ public sealed class ExchangeWritePathTests
 
     private static ComSendableDraftState DelegateDraft() => Draft(DelegateStoreId, DelegateStore, resolvedAccount: null);
 
-    private static ComSendableDraftState Draft(string storeId, string store, string? resolvedAccount)
+    private static ComSendableDraftState Draft(string storeId, string store, string? resolvedAccount, string? notOpened = null)
     {
         return new ComSendableDraftState(
             DraftId,
@@ -291,7 +308,8 @@ public sealed class ExchangeWritePathTests
             resolvedAccount,
             new[] { new ComRecipientInfo("to", "Finance", "finance@example.test") },
             attachments: null,
-            bodyHtmlDigest: SendContentHash.DigestHtml("<p>Please find the figures attached.</p>"));
+            bodyHtmlDigest: SendContentHash.DigestHtml("<p>Please find the figures attached.</p>"),
+            accountNotOpened: notOpened);
     }
 
     /// <summary>What the service asked the COM layer to send.</summary>

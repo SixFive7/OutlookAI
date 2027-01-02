@@ -1302,9 +1302,11 @@ namespace OutlookAI.Core.Com
             ComDraftDelivery? delivery = null,
             IReadOnlyList<string>? otherAccounts = null,
             string? accountInFrom = null,
-            int linkedPictures = 0)
+            int linkedPictures = 0,
+            string? accountNotOpened = null)
         {
             LinkedPictures = linkedPictures;
+            AccountNotOpened = accountNotOpened;
             InDeletedItems = inDeletedItems;
             Delivery = delivery ?? ComDraftDelivery.Plain;
             OtherAccounts = otherAccounts ?? Array.Empty<string>();
@@ -1360,6 +1362,12 @@ namespace OutlookAI.Core.Com
         public string? BodyText { get; }
 
         public string? ResolvedAccountSmtp { get; }
+
+        /// <summary>
+        /// What Outlook answered for an account it did not open, when there is no <see cref="ResolvedAccountSmtp"/>: that
+        /// account can be the one. Null otherwise.
+        /// </summary>
+        public string? AccountNotOpened { get; }
 
         /// <summary>
         /// The other accounts that deliver into the same mailbox, when the draft does not say from which of them it goes: then

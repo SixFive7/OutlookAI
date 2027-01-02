@@ -294,7 +294,7 @@ namespace OutlookAI.Core.Com
                     string? pinnedAccountSmtp = null;
                     if (sourceStoreIdActual != null || sourceStoreName != null)
                     {
-                        account = FindSendingAccount(mail!, sourceStoreIdActual, sourceStoreName, out _, out _);
+                        account = FindSendingAccount(mail!, sourceStoreIdActual, sourceStoreName, out _, out _, out _);
                         if (account != null)
                         {
                             SetSendUsingAccount(mail!, account);
@@ -753,7 +753,7 @@ namespace OutlookAI.Core.Com
 
                 string? storeId = store == null ? null : TryGetString(() => (string?)((dynamic)store!).StoreID);
                 string? storeName = store == null ? null : TryGetString(() => (string?)((dynamic)store!).DisplayName);
-                account = FindSendingAccount(draft, storeId, storeName, out _, out _);
+                account = FindSendingAccount(draft, storeId, storeName, out _, out _, out _);
                 return DecideSignature(
                     requested, account, draft, MailTitle.AnswersAnother(TryGetString(() => (string?)((dynamic)draft).ConversationIndex)));
             }

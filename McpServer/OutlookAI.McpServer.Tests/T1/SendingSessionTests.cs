@@ -172,6 +172,24 @@ public sealed class SendingSessionTests : IDisposable
         Assert.Equal("me@example.com", Send(Code(), null, out _)!.AccountSmtp);
     }
 
+    /// <summary>That no account delivers there is not known then, and would send the user to make the mail anew in another account.</summary>
+    [Fact]
+    public void ADraftOfAnAccountThatDoesNotOpen_IsNotCalledADraftWithoutOne()
+    {
+        StandInMailbox work = _outlook.AddMailbox("work@example.com");
+        _ = _outlook.AddAccount("work@example.com", work);
+        StandInMailItem draft = work.Drafts.Put();
+        _outlook.Profile.RefusedAccount = 2;
+
+        ComSendableDraftState state = _session.TryGetSendableDraftState(draft.EntryID, work.StoreID, out _)!;
+        Assert.Null(_session.TrySendDraft(draft.EntryID, work.StoreID, "a code", null, out string? error));
+
+        Assert.Equal((null, "COMException 0x80004005"), (state.ResolvedAccountSmtp, state.AccountNotOpened));
+        Assert.Equal(ComErrorTokens.With(OutlookComSession.NoSendingAccountForStore, "COMException 0x80004005"), error);
+        Assert.Empty(draft.Done);
+        Assert.Null(State().AccountNotOpened);
+    }
+
     // ------------------------------------------------------------------ what goes out beside the text
 
     [Theory]

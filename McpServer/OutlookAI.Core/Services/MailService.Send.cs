@@ -170,10 +170,7 @@ namespace OutlookAI.Core.Services
 
             if (state.ResolvedAccountSmtp == null)
             {
-                throw RefuseSend("no_sending_account", state.EntryId, state.StoreDisplayName, null,
-                    "No profile account delivers into the store holding this draft ('" + (state.StoreDisplayName ?? "unknown")
-                    + "'), so there is no account to send it from. Nothing was sent. Make the mail anew with new_draft, in an account "
-                    + "from list_accounts.");
+                throw RefuseWithoutAccount(state, state.AccountNotOpened, sendStarted: false);
             }
 
             if (RefuseItsWindow(ofItsWindow, state, sendStarted: false) is SendRefusedException itsWindow)
@@ -644,6 +641,23 @@ namespace OutlookAI.Core.Services
             }
         }
 
+        /// <summary>
+        /// The refusal of a draft that no account sends. <paramref name="notOpened"/> is what Outlook answered for an account
+        /// it did not open, which then can be the one; null when they all opened.
+        /// </summary>
+        private static SendRefusedException RefuseWithoutAccount(ComSendableDraftState state, string? notOpened, bool sendStarted)
+        {
+            string store = "the store holding this draft ('" + (state.StoreDisplayName ?? "unknown") + "')";
+            return RefuseSend("no_sending_account", state.EntryId, state.StoreDisplayName, null,
+                notOpened == null
+                    ? "No profile account delivers into " + store + ", so there is no account to send it from. Nothing was sent. Make the "
+                        + "mail anew with new_draft, in an account from list_accounts."
+                    : "Outlook did not open one of its accounts (" + notOpened + "), and none of the others delivers into " + store
+                        + ", so that one may be the account that sends it. Nothing was sent. list_accounts shows whether it opens now; "
+                        + "then call send again.",
+                sendStarted: sendStarted);
+        }
+
         private static Exception MapSendFailure(string? sendError, ComSendableDraftState state, string? hitId)
         {
             string entryId = state.EntryId;
@@ -675,12 +689,9 @@ namespace OutlookAI.Core.Services
                     sendStarted: true);
             }
 
-            if (sendError == "NoSendingAccountForStore")
+            if (ComErrorTokens.TryRead(sendError, OutlookComSession.NoSendingAccountForStore, out string notOpened))
             {
-                return RefuseSend("no_sending_account", entryId, store, null,
-                    "No profile account delivers into the store holding this draft, so there is no account to send it from. Nothing was "
-                        + "sent. Make the mail anew with new_draft, in an account from list_accounts.",
-                    sendStarted: true);
+                return RefuseWithoutAccount(state, sendError == OutlookComSession.NoSendingAccountForStore ? null : notOpened, sendStarted: true);
             }
 
             if (sendError == "SendIdentityVerificationFailed")
