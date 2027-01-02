@@ -95,6 +95,7 @@ public sealed class SettingsWindowOpensTests
             new[] { "chkDraftFiles", "chkAutoSignature", "cmbModel" }.Select(name =>
                 "not stored: " + name + " went back, Windows did not let OutlookAI save this choice, so nothing was changed."),
             lines.Where(l => l.StartsWith("not stored: ", StringComparison.Ordinal)));
+        Assert.Contains("posted work that fails: ends there", lines);
         Assert.Contains("a model id that cannot be one, after Apply now: still in its box, with why", lines);
         Assert.Contains("closed with a button without a name: no message, the window is gone, the first button has its name, after the six: Mine and New button, the other text kept", lines);
         Assert.Contains("the default buttons restored: no list stored", lines);

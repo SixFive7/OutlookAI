@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -16,14 +17,23 @@ namespace OutlookAI.TaskPane
         /// Hands <paramref name="work"/> to <paramref name="control"/>'s UI thread and does not wait for it, so that a busy UI thread
         /// does not hold up the thread of the event. Skipped for a control that has no window, or is going
         /// (<paramref name="disposing"/>, its owner's own flag).
+        /// <para>
+        /// What the work throws ends here. Out in the message loop, Windows Forms would show a window of its own for it, with a
+        /// button that ends Outlook.
+        /// </para>
         /// </summary>
         internal static void Post(Control control, bool disposing, Action work)
         {
             if (disposing || control.IsDisposed || !control.IsHandleCreated)
                 return;
-            try { control.BeginInvoke(work); }
-            catch (ObjectDisposedException) { }
+            try { control.BeginInvoke((Action)WithoutAnException); }
             catch (InvalidOperationException) { }
+
+            void WithoutAnException()
+            {
+                try { work(); }
+                catch (Exception ex) { Debug.WriteLine("Work on the UI thread: " + ex); }
+            }
         }
 
         /// <summary>

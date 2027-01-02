@@ -255,6 +255,7 @@ namespace OutlookAI.AuditLogStress
                 TurnEveryTickBoxOver(tabs, say);
                 int said = swallowed.Lines.Count;
                 HaveWindowsRefuse(window, tabs, say);
+                PostWorkThatFails(window, say);
                 swallowed.Lines.RemoveRange(said, swallowed.Lines.Count - said);
                 TypeAnIdThatCannotBeOne(window, tabs, say);
                 CloseWithAButtonWithoutAName(window, tabs, say);
@@ -447,6 +448,21 @@ namespace OutlookAI.AuditLogStress
             model.SelectedIndex = shown == 1 ? 2 : 1;
             say("not stored: cmbModel" + (model.SelectedIndex == shown ? " went back" : " stayed as it was put") + footer());
             ChangeRights(AddInServerContract.AppKeyPath, rights => rights.RemoveAccessRule(noChange));
+        }
+
+        /// <summary>
+        /// Work handed to the window's thread that fails ends there. In Outlook's message loop, Windows Forms would show a window
+        /// for it with a button that ends Outlook.
+        /// </summary>
+        private static void PostWorkThatFails(Form window, Action<string> say)
+        {
+            int left = 0;
+            ThreadExceptionEventHandler count = (s, e) => left++;
+            Application.ThreadException += count;
+            UiThread.Post(window, false, () => throw new InvalidOperationException("for this test"));
+            Application.DoEvents();
+            Application.ThreadException -= count;
+            say("posted work that fails: " + (left == 0 ? "ends there" : "reaches the message loop"));
         }
 
         /// <summary>An id that is refused stays in its box with the line that says why, also when "Apply now" looks at the rest.</summary>
