@@ -177,7 +177,7 @@ public sealed class UnmarkedQuoteTests
     }
 
     [Fact]
-    public void WithoutTheMark_AFreshReplyLostItsQuote_WithASignatureAndWithout()
+    public void WithoutTheMark_AFreshReplyLosesItsQuote_WithASignatureAndWithout()
     {
         foreach (bool signed in new[] { true, false })
         {

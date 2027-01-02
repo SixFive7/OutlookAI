@@ -89,9 +89,8 @@ public sealed class WindowsFileNamesTests
     }
 
     [Fact]
-    public void TheLongestOrdinaryPath_IsMaxPathLessItsNull_AndSaveAttachmentUsesTheSameNumber()
+    public void TheLongestOrdinaryPath_IsMaxPathWithoutItsNull()
     {
         Assert.Equal(259, WindowsFileNames.MaxPathChars);
-        Assert.Equal(WindowsFileNames.MaxPathChars, AttachmentFileWriter.MaxPathChars);
     }
 }

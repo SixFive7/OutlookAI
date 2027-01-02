@@ -235,10 +235,11 @@ public sealed class UpdateInstallerTests : IDisposable
         Process script = StartScript();
         AssertItWaitsForOutlook(script);
 
-        // Only the first one ends, and the second runs before the script looks again.
+        // The script waits for the one that ran when it began. The second runs before that one ends, and so before the script
+        // looks again, however long a program takes to start.
+        using Process second = StartOutlook();
         first.Kill();
         first.WaitForExit();
-        using Process second = StartOutlook();
         AwaitEnd(script);
 
         Assert.False(second.HasExited);

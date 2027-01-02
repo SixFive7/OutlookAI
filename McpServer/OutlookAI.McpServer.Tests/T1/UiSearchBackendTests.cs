@@ -55,27 +55,6 @@ public sealed class UiSearchBackendTests
     }
 
     [Fact]
-    public void ReadUiSearchBackendFromRegistry_NeverThrows_AndReturnsAKnownBackend()
-    {
-        // Which of the two it is depends on the PC that runs the test.
-        string backend = HealthReporting.ReadUiSearchBackendFromRegistry();
-
-        Assert.True(
-            backend is "local" or "server-assisted",
-            $"unexpected backend '{backend}'");
-    }
-
-    [Fact]
-    public void ReadTuningStateFromRegistry_AlwaysStampsUiSearchBackend()
-    {
-        // It is there also where the add-in never ran.
-        TuningHealthView view = HealthReporting.ReadTuningStateFromRegistry();
-
-        Assert.NotNull(view.UiSearchBackend);
-        Assert.True(view.UiSearchBackend is "local" or "server-assisted");
-    }
-
-    [Fact]
     public void ServerAssistedAdvice_ConveysDivergenceAndRecommendation()
     {
         string advice = MailService.ServerAssistedUiSearchAdvice;

@@ -2,6 +2,7 @@
 
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using OutlookAI.Build;
 using OutlookAI.McpServer.Tests.T2;
 using OutlookAI.McpServer.Tests.T3;
 using Xunit;
@@ -74,6 +75,8 @@ internal static class WritePathAnalyzer
 
     private static readonly Assembly Tests = typeof(LiveCollections).Assembly;
 
+    private static readonly Lazy<Type[]> TestTypes = new(Tests.GetTypes);
+
     private static readonly HashSet<string> ProductAssemblies = new(StringComparer.Ordinal)
     {
         "OutlookAI.Core", "OutlookAI.Core.AddIn", "OutlookAI.McpServer", "OutlookAI.ComHost", "OutlookAI.RemediationTools",
@@ -90,28 +93,10 @@ internal static class WritePathAnalyzer
     /// <summary>Walks from any methods, as the controls do.</summary>
     public static WritePathWalk Walk(IEnumerable<(MethodBase Root, string Label)> roots)
     {
-        Dictionary<MethodBase, (MethodBase? Parent, string Label)> seen = new();
-        Queue<MethodBase> queue = new();
-        List<WritePathFinding> findings = new();
         HashSet<string> productCalls = new(StringComparer.Ordinal);
-
-        foreach ((MethodBase root, string label) in roots)
+        Walker walker = new(roots, assembly => assembly == Tests);
+        walker.Run((method, body) =>
         {
-            if (seen.TryAdd(root, (null, label)))
-            {
-                queue.Enqueue(root);
-            }
-        }
-
-        while (queue.Count > 0)
-        {
-            MethodBase method = queue.Dequeue();
-            foreach (MethodBase follow in StateMachineOf(method))
-            {
-                Enqueue(follow, method);
-            }
-
-            IReadOnlyList<IlInstruction> body = IlReader.Read(method);
             for (int i = 0; i < body.Count; i++)
             {
                 IlInstruction instruction = body[i];
@@ -120,7 +105,7 @@ internal static class WritePathAnalyzer
                     if (McpToolWriteClassification.Classify(instruction.Text) == McpToolEffect.Writes
                         && !ReadOnlyProductApi.RefusalOnlyToolNames.ContainsKey(Describe(method)))
                     {
-                        findings.Add(Finding(method, "names the write-capable MCP tool '" + instruction.Text + "'"));
+                        walker.Find(method, "names the write-capable MCP tool '" + instruction.Text + "'");
                     }
 
                     continue;
@@ -129,15 +114,15 @@ internal static class WritePathAnalyzer
                 MethodBase? target = instruction.Method;
                 if (target == null)
                 {
-                    findings.Add(Finding(method, "calls a method the walk could not resolve, so it cannot be shown to write nothing"));
+                    walker.Find(method, "calls a method the walk could not resolve, so it cannot be shown to write nothing");
                     continue;
                 }
 
                 Judge(method, target, body, i);
             }
-        }
+        });
 
-        return new WritePathWalk(findings, seen.Count, productCalls);
+        return new WritePathWalk(walker.Findings, walker.MethodsWalked, productCalls);
 
         void Judge(MethodBase caller, MethodBase target, IReadOnlyList<IlInstruction> body, int at)
         {
@@ -148,7 +133,7 @@ internal static class WritePathAnalyzer
                 string? guard = WriteGuardCall(target);
                 if (guard != null)
                 {
-                    findings.Add(Finding(caller, guard));
+                    walker.Find(caller, guard);
                     return;
                 }
 
@@ -159,32 +144,26 @@ internal static class WritePathAnalyzer
                     return;
                 }
 
-                Enqueue(target, caller);
-                foreach (MethodBase implementation in ImplementationsOf(target))
-                {
-                    Enqueue(implementation, caller);
-                }
-
+                walker.FollowCall(target, caller, TestTypes.Value);
                 if (target is ConstructorInfo && declaring != null)
                 {
                     foreach (MethodBase teardown in TeardownOf(declaring))
                     {
-                        Enqueue(teardown, caller);
+                        walker.Follow(teardown, caller);
                     }
                 }
 
                 return;
             }
 
-            string name = assembly?.GetName().Name ?? string.Empty;
-            if (ProductAssemblies.Contains(name))
+            if (IsProduct(assembly))
             {
                 string member = ReadOnlyProductApi.KeyOf(target);
                 productCalls.Add(member);
                 if (!ReadOnlyProductApi.IsReadOnly(target))
                 {
-                    findings.Add(Finding(caller, "calls the product member " + member
-                        + ", which is not on ReadOnlyProductApi - a write, or a member nobody has shown to be read-only"));
+                    walker.Find(caller, "calls the product member " + member
+                        + ", which is not on ReadOnlyProductApi - a write, or a member nobody has shown to be read-only");
                 }
 
                 return;
@@ -193,68 +172,32 @@ internal static class WritePathAnalyzer
             string? framework = FrameworkWrite(target, body, at);
             if (framework != null)
             {
-                findings.Add(Finding(caller, framework));
+                walker.Find(caller, framework);
             }
-        }
-
-        void Enqueue(MethodBase next, MethodBase from)
-        {
-            if (next.DeclaringType?.Assembly != Tests)
-            {
-                return;
-            }
-
-            if (seen.TryAdd(next, (from, Describe(next))))
-            {
-                queue.Enqueue(next);
-            }
-        }
-
-        WritePathFinding Finding(MethodBase at, string reason)
-        {
-            List<string> chain = new();
-            MethodBase? cursor = at;
-            int guardRail = 0;
-            while (cursor != null && guardRail++ < 200)
-            {
-                (MethodBase? parent, string label) = seen[cursor];
-                chain.Add(label);
-                cursor = parent;
-            }
-
-            chain.Reverse();
-            return new WritePathFinding(chain, reason);
         }
     }
 
     /// <summary>
     /// Checks the list: walks inside the product from <paramref name="starts"/> and reports every write it sees there,
     /// which is a line in the audit log (the product writes one for every change it makes), a change to a COM object
-    /// through <c>dynamic</c>, a write to the registry, or a file written, moved or deleted (<see cref="FileWrite"/>
-    /// says which of those it sees). A member on <see cref="ReadOnlyProductApi"/> may reach none of them.
+    /// through <c>dynamic</c>, a write to the registry, or a file or folder made, written, moved or deleted
+    /// (<see cref="FileWrites"/>). A member on <see cref="ReadOnlyProductApi"/> may reach none of them.
     /// </summary>
     public static WritePathWalk WalkProduct(IEnumerable<(MethodBase Root, string Label)> starts)
     {
-        Dictionary<MethodBase, (MethodBase? Parent, string Label)> seen = new();
-        Queue<MethodBase> queue = new();
-        List<WritePathFinding> findings = new();
-        foreach ((MethodBase root, string label) in starts)
+        Walker walker = new(starts, IsProduct);
+        HashSet<string> judgedForFiles = new(StringComparer.Ordinal);
+        walker.Run((method, body) =>
         {
-            if (seen.TryAdd(root, (null, label)))
+            string source = ReadOnlyProductApi.SourceKeyOf(method);
+            if (judgedForFiles.Add(source))
             {
-                queue.Enqueue(root);
-            }
-        }
-
-        while (queue.Count > 0)
-        {
-            MethodBase method = queue.Dequeue();
-            foreach (MethodBase follow in StateMachineOf(method))
-            {
-                Enqueue(follow, method);
+                foreach (string call in FileWrites.Value[source].Where(call => !Exempt(source, call)))
+                {
+                    walker.Find(method, "writes the file system (" + call + ")");
+                }
             }
 
-            IReadOnlyList<IlInstruction> body = IlReader.Read(method);
             for (int i = 0; i < body.Count; i++)
             {
                 MethodBase? target = body[i].Method;
@@ -265,167 +208,139 @@ internal static class WritePathAnalyzer
 
                 if (target.DeclaringType?.FullName == "OutlookAI.Core.Audit.AuditLog" && target.Name == "Append")
                 {
-                    findings.Add(Finding(method, "appends an audit line - the product audits every write it makes"));
+                    walker.Find(method, "appends an audit line - the product audits every write it makes");
                     continue;
                 }
 
-                string name = target.DeclaringType?.Assembly.GetName().Name ?? string.Empty;
-                if (ProductAssemblies.Contains(name))
+                if (IsProduct(target.DeclaringType?.Assembly))
                 {
                     // A reviewed call of a product member that writes, by caller and callee
                     // ("...TrySave|SignatureFiles.WriteFileSafely"). From every other caller it is followed, and its
                     // writes are found.
-                    if (ReadOnlyProductApi.InProductExemptions.ContainsKey(
-                        ReadOnlyProductApi.SourceKeyOf(method) + "|" + target.DeclaringType!.Name + "." + target.Name))
+                    if (!Exempt(source, target.DeclaringType!.Name + "." + target.Name))
                     {
-                        continue;
-                    }
-
-                    Enqueue(target, method);
-                    foreach (MethodBase implementation in ProductImplementationsOf(target))
-                    {
-                        Enqueue(implementation, method);
+                        walker.FollowCall(target, method, ProductTypes.Value);
                     }
 
                     continue;
                 }
 
-                string? framework = FrameworkWrite(target, body, i) ?? FileWrite(target);
-                if (framework != null && !Exempt(method, target, body, i))
+                string? framework = FrameworkWrite(target, body, i);
+                if (framework != null && !Exempt(source, Called(target, body, i)))
                 {
-                    findings.Add(Finding(method, framework));
+                    walker.Find(method, framework);
                 }
             }
+        });
+
+        return new WritePathWalk(walker.Findings, walker.MethodsWalked, Array.Empty<string>());
+
+        // By the source member and what it calls: the name of a member called through dynamic, or the member of .NET that
+        // writes a file or the registry ("...TrySave|File.Replace"). So an exemption covers no other member and no other call.
+        static bool Exempt(string source, string called) => ReadOnlyProductApi.InProductExemptions.ContainsKey(source + "|" + called);
+
+        // A property that is set has "set " before its name ("...CreateConnection|set CommandTimeout"), and is exempt only
+        // where the object is not Outlook's (ReadOnlyLiveTestTests.AnExemptedPropertySet_IsNeverOnOutlook).
+        static string Called(MethodBase target, IReadOnlyList<IlInstruction> body, int at) =>
+            target.DeclaringType?.FullName == "Microsoft.CSharp.RuntimeBinder.Binder"
+                ? (target.Name == "InvokeMember" ? string.Empty : ReadOnlyProductApi.PropertySet) + (BinderMemberName(body, at) ?? "?")
+                : target.DeclaringType?.Name + "." + target.Name;
+    }
+
+    /// <summary>A walk from method to method: what it read, from where it came there, and what it found on the way.</summary>
+    private sealed class Walker
+    {
+        private readonly Dictionary<MethodBase, (MethodBase? Parent, string Label)> _seen = new();
+        private readonly Queue<MethodBase> _queue = new();
+        private readonly Func<Assembly?, bool> _inside;
+
+        internal Walker(IEnumerable<(MethodBase Root, string Label)> roots, Func<Assembly?, bool> inside)
+        {
+            _inside = inside;
+            foreach ((MethodBase root, string label) in roots)
+            {
+                Add(root, null, label);
+            }
         }
 
-        return new WritePathWalk(findings, seen.Count, Array.Empty<string>());
+        internal List<WritePathFinding> Findings { get; } = new();
 
-        static bool Exempt(MethodBase method, MethodBase target, IReadOnlyList<IlInstruction> body, int at)
+        internal int MethodsWalked => _seen.Count;
+
+        /// <summary>Gives <paramref name="read"/> each method's body, until nothing is left that was followed.</summary>
+        internal void Run(Action<MethodBase, IReadOnlyList<IlInstruction>> read)
         {
-            // By the source member and what it calls: the name of a member called through dynamic, or the member of
-            // .NET that writes a file or the registry ("...TrySave|File.Replace"). So an exemption covers no other
-            // member and no other call. A property that is set has "set " before its name ("...CreateConnection|set
-            // CommandTimeout"), and is exempt only where the object is not Outlook's
-            // (ReadOnlyLiveTestTests.AnExemptedPropertySet_IsNeverOnOutlook).
-            string called;
-            if (target.DeclaringType?.FullName == "Microsoft.CSharp.RuntimeBinder.Binder")
+            while (_queue.TryDequeue(out MethodBase? method))
             {
-                if (target.Name is not ("InvokeMember" or "SetMember"))
+                foreach (MethodBase follow in StateMachineOf(method))
                 {
-                    return false;
+                    Follow(follow, method);
                 }
 
-                called = (target.Name == "SetMember" ? ReadOnlyProductApi.PropertySet : string.Empty)
-                    + (BinderMemberName(body, at) ?? "?");
+                read(method, IlReader.Read(method));
             }
-            else
-            {
-                called = target.DeclaringType?.Name + "." + target.Name;
-            }
-
-            string key = ReadOnlyProductApi.SourceKeyOf(method) + "|" + called;
-            return ReadOnlyProductApi.InProductExemptions.ContainsKey(key);
         }
 
-        void Enqueue(MethodBase next, MethodBase from)
+        internal void Follow(MethodBase next, MethodBase from)
         {
-            string name = next.DeclaringType?.Assembly.GetName().Name ?? string.Empty;
-            if (ProductAssemblies.Contains(name) && seen.TryAdd(next, (from, Describe(next))))
+            if (_inside(next.DeclaringType?.Assembly))
             {
-                queue.Enqueue(next);
+                Add(next, from, Describe(next));
             }
         }
 
-        WritePathFinding Finding(MethodBase at, string reason)
+        /// <summary>Follows a call, and what it can land in among <paramref name="types"/>.</summary>
+        internal void FollowCall(MethodBase target, MethodBase from, Type[] types)
+        {
+            Follow(target, from);
+            foreach (MethodBase implementation in ImplementationsOf(target, types))
+            {
+                Follow(implementation, from);
+            }
+        }
+
+        internal void Find(MethodBase at, string reason)
         {
             List<string> chain = new();
-            MethodBase? cursor = at;
-            int guardRail = 0;
-            while (cursor != null && guardRail++ < 200)
+            for (MethodBase? cursor = at; cursor != null; cursor = _seen[cursor].Parent)
             {
-                (MethodBase? parent, string label) = seen[cursor];
-                chain.Add(label);
-                cursor = parent;
+                chain.Add(_seen[cursor].Label);
             }
 
             chain.Reverse();
-            return new WritePathFinding(chain, reason);
+            Findings.Add(new WritePathFinding(chain, reason));
+        }
+
+        private void Add(MethodBase method, MethodBase? from, string label)
+        {
+            if (_seen.TryAdd(method, (from, label)))
+            {
+                _queue.Enqueue(method);
+            }
         }
     }
+
+    private static bool IsProduct(Assembly? assembly) => ProductAssemblies.Contains(assembly?.GetName().Name ?? string.Empty);
 
     /// <summary>
-    /// A file written, moved, copied or deleted through <c>File</c>, <c>Directory</c> or <c>FileInfo</c>. Not seen: a
-    /// <c>FileStream</c> or <c>StreamWriter</c> that writes, a folder that is made, and a file opened through Windows
-    /// itself.
+    /// The calls in the product that make, write, move or delete a file or folder, by the member in the source that makes them.
+    /// The scanner of <c>Tools/Build/RiskyCalls.cs</c> finds them, as it does for every build, and it knows a stream or a handle
+    /// that only reads.
     /// </summary>
-    private static string? FileWrite(MethodBase target)
-    {
-        string type = target.DeclaringType?.FullName ?? string.Empty;
-        if ((type == "System.IO.File" && (target.Name.StartsWith("Write", StringComparison.Ordinal)
-                || target.Name.StartsWith("Append", StringComparison.Ordinal)
-                || target.Name is "Delete" or "Move" or "Copy" or "Replace" or "Create" or "CreateText"))
-            || (type == "System.IO.Directory" && target.Name is "Delete" or "Move")
-            || (type == "System.IO.FileInfo" && target.Name is "Delete" or "MoveTo" or "CopyTo" or "Create" or "CreateText"))
-        {
-            return "writes the file system (" + target.DeclaringType!.Name + "." + target.Name + ")";
-        }
+    internal static readonly Lazy<ILookup<string, string>> FileWrites = new(() => ProductAssemblies.Select(Assembly.Load)
+        .SelectMany(assembly => RiskyCallScanner.Scan(assembly.Location).Sites)
+        .Where(site => site.Kind == RiskyKind.File)
+        .ToLookup(site => site.Method, site => Short(site.Call), StringComparer.Ordinal));
 
-        return null;
+    /// <summary><c>File.Replace</c> for <c>System.IO.File.Replace</c>; for a constructor the type's name alone.</summary>
+    private static string Short(string call)
+    {
+        string[] parts = call.Replace("'s constructor", string.Empty, StringComparison.Ordinal).Split('.');
+        return parts.Length < 2 || call.EndsWith("'s constructor", StringComparison.Ordinal) ? parts[^1] : parts[^2] + "." + parts[^1];
     }
 
-    /// <summary>What a call of an interface or virtual member of the product can land in, in the product.</summary>
-    private static IEnumerable<MethodBase> ProductImplementationsOf(MethodBase target)
-    {
-        if (target is not MethodInfo method || !(method.IsVirtual || method.IsAbstract))
-        {
-            yield break;
-        }
-
-        Type declaring = method.DeclaringType!;
-        if (declaring.ContainsGenericParameters)
-        {
-            yield break;
-        }
-
-        foreach (Type type in ProductTypes.Value.Where(t => t.IsClass && !t.IsAbstract && !t.ContainsGenericParameters))
-        {
-            if (declaring.IsInterface)
-            {
-                if (!declaring.IsAssignableFrom(type))
-                {
-                    continue;
-                }
-
-                InterfaceMapping map;
-                try
-                {
-                    map = type.GetInterfaceMap(declaring);
-                }
-                catch (ArgumentException)
-                {
-                    continue;
-                }
-
-                int index = Array.IndexOf(map.InterfaceMethods, method);
-                if (index >= 0)
-                {
-                    yield return map.TargetMethods[index];
-                }
-            }
-            else if (type != declaring && declaring.IsAssignableFrom(type))
-            {
-                foreach (MethodInfo candidate in type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-                {
-                    if (candidate.GetBaseDefinition() == method.GetBaseDefinition())
-                    {
-                        yield return candidate;
-                    }
-                }
-            }
-        }
-    }
-
-    private static readonly Lazy<Type[]> ProductTypes = new(() => ProductAssemblies.Select(Assembly.Load)
+    /// <summary>Every type of the product.</summary>
+    internal static readonly Lazy<Type[]> ProductTypes = new(() => ProductAssemblies.Select(Assembly.Load)
         .SelectMany(a =>
         {
             try
@@ -531,31 +446,38 @@ internal static class WritePathAnalyzer
     /// <summary>
     /// What a call of an interface or virtual member of this assembly can land in, in this assembly.
     /// </summary>
-    internal static IEnumerable<MethodBase> ImplementationsOf(MethodBase target)
+    internal static IEnumerable<MethodBase> ImplementationsOf(MethodBase target) => ImplementationsOf(target, TestTypes.Value);
+
+    /// <summary>What a call of an interface or virtual member can land in among <paramref name="types"/>.</summary>
+    private static IEnumerable<MethodBase> ImplementationsOf(MethodBase target, Type[] types)
     {
-        if (target is not MethodInfo method || !(method.IsVirtual || method.IsAbstract))
+        if (target is not MethodInfo method || !(method.IsVirtual || method.IsAbstract) || method.DeclaringType!.ContainsGenericParameters)
         {
             yield break;
         }
 
-        Type declaring = method.DeclaringType!;
-        foreach (Type type in Tests.GetTypes().Where(t => t.IsClass && !t.IsAbstract))
+        Type declaring = method.DeclaringType;
+        foreach (Type type in types.Where(t => t.IsClass && !t.IsAbstract && declaring.IsAssignableFrom(t)))
         {
             if (declaring.IsInterface)
             {
-                if (!declaring.IsAssignableFrom(type) || declaring.ContainsGenericParameters)
+                InterfaceMapping map;
+                try
+                {
+                    map = type.GetInterfaceMap(declaring);
+                }
+                catch (ArgumentException)
                 {
                     continue;
                 }
 
-                InterfaceMapping map = type.GetInterfaceMap(declaring);
                 int index = Array.IndexOf(map.InterfaceMethods, method);
                 if (index >= 0)
                 {
                     yield return map.TargetMethods[index];
                 }
             }
-            else if (type != declaring && declaring.IsAssignableFrom(type))
+            else if (type != declaring)
             {
                 foreach (MethodInfo candidate in type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                 {

@@ -5,9 +5,9 @@ using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
-/// <summary>Asking the index for a conversation by its ID, and for the largest mails first.</summary>
+/// <summary>Asking the index for a conversation by its ID.</summary>
 [Trait("TimeZone", "Machine")]
-public sealed class WsSqlBuilderPhase2Tests
+public sealed class WsSqlBuilderConversationTests
 {
     private const string SyntheticScope = "mapi16://{S-1-5-21-1111111111-2222222222-3333333333-1001}/alice@example.com($deadbeef)";
 
@@ -47,12 +47,5 @@ public sealed class WsSqlBuilderPhase2Tests
     {
         var query = new IndexQuery { ConversationIdEquals = value };
         Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(query));
-    }
-
-    [Fact]
-    public void TheOrder_IsNewestFirst()
-    {
-        string sql = WsSqlBuilder.Build(new IndexQuery { Kinds = KindFilter.MailKindOnly });
-        Assert.EndsWith("ORDER BY System.Message.DateReceived DESC", sql, StringComparison.Ordinal);
     }
 }

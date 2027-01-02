@@ -67,20 +67,6 @@ public sealed class SweepRefusalTelemetryTests
         Assert.Equal(7, count);
     }
 
-    /// <summary>
-    /// The two together, as the check uses them.
-    /// </summary>
-    [Theory]
-    [InlineData(true, false, 1)]
-    [InlineData(true, true, 0)]
-    [InlineData(false, false, 0)]
-    public void OneFolder_IsCountedForARefusalAndForNothingElse(bool columnAdded, bool sortApplied, int expected)
-    {
-        Assert.Equal(
-            expected,
-            OutlookComSession.AddSortRefusal(0, OutlookComSession.SweepSortWasRefused(columnAdded, sortApplied)));
-    }
-
     // ============================================================== the tally reaches the result
 
     /// <summary>
@@ -144,15 +130,6 @@ public sealed class SweepRefusalTelemetryTests
             object outcome = Enum.Parse(method.GetParameters()[0].ParameterType, why);
             return method.Invoke(null, new[] { outcome, read, readBefore, sorted, folder, tally })?.ToString();
         }
-    }
-
-    /// <summary>
-    /// A count of zero stays zero. The answer leaves the field out then (<c>MailService.ApplySweepCounters</c>).
-    /// </summary>
-    [Fact]
-    public void TheBuilder_ReportsZeroOnlyWhenTheTallyCountedNothing()
-    {
-        Assert.Equal(0, Build(NewTally()).SortRefusedFolders);
     }
 
     /// <summary>

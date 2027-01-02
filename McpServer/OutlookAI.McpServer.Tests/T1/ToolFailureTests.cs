@@ -22,7 +22,7 @@ public sealed class ToolFailureTests
     }
 
     [Fact]
-    public void ALoneException_IsNamedAsItWasBefore_TheControl()
+    public void ALoneException_IsNamedByItself()
     {
         // An exception without a cause stands there alone.
         Assert.Equal("ArgumentException: --store <display name> is required.", ToolFailure.Describe(new ArgumentException("--store <display name> is required.")));

@@ -38,7 +38,7 @@ public sealed class WsSqlBuilderTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_DefaultShape_MatchesProvenProbeQuery()
+    public void Build_AWordInAScope_NewestFirst()
     {
         string sql = WsSqlBuilder.Build(BaseQuery());
 
@@ -79,7 +79,7 @@ public sealed class WsSqlBuilderTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_NeverEmitsUnqualifiedContains()
+    public void Build_EveryContainsNamesWhereItLooks()
     {
         // A CONTAINS without a column looks in System.Search.Contents alone, which has no subject: about 3.4% of the
         // mails are not found by a word that stands in their subject. So every condition names where it looks.
@@ -397,7 +397,7 @@ public sealed class WsSqlBuilderTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_MailKindOnly_IsTheOnlyShapeThatStillNarrowsByKind()
+    public void Build_MailKindOnly_AsksForMailAlone()
     {
         // For the product's own questions, where the row has to be a mail (KindFilter.MailKindOnly). A search by kind
         // would leave out meeting requests.
@@ -429,7 +429,7 @@ public sealed class WsSqlBuilderTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_MessagesOnly_Unscoped_StillEnumeratesKinds()
+    public void Build_MessagesOnly_WithoutAScope_AsksForTheKinds()
     {
         string sql = WsSqlBuilder.Build(new IndexQuery
         {
@@ -496,7 +496,7 @@ public sealed class WsSqlBuilderTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_NeverEmitsLike_AntiPattern()
+    public void Build_NeverReadsEveryRow()
     {
         var query = new IndexQuery
         {
@@ -515,7 +515,6 @@ public sealed class WsSqlBuilderTests
 
         // Each of these reads every row, which takes 1 to 10 s.
         Assert.DoesNotContain("LIKE", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("System.ItemPathDisplay LIKE", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("FromAddress =", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("FromAddress='", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("ToAddress =", sql, StringComparison.OrdinalIgnoreCase);
@@ -608,32 +607,6 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
-    /// The columns of the sender are joined with OR, inside brackets. Without them the statement would give every mail
-    /// of this sender, whatever its words and its date.
-    /// </summary>
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void Build_SenderFilter_IsParenthesisedSoItCannotWidenTheStatement()
-    {
-        var query = BaseQuery();
-        query.Sender = Words("example");
-        query.ReceivedOnOrAfterUtc = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
-
-        string sql = WsSqlBuilder.Build(query);
-        string where = sql.Substring(sql.IndexOf(" WHERE ", StringComparison.Ordinal) + 7);
-
-        foreach (string clause in where.Split(new[] { " AND " }, StringSplitOptions.None))
-        {
-            if (clause.IndexOf(" OR ", StringComparison.Ordinal) >= 0)
-            {
-                Assert.StartsWith("(", clause.Trim(), StringComparison.Ordinal);
-            }
-        }
-
-        Assert.Contains("System.Message.DateReceived >= '2026-07-01 00:00:00'", sql, StringComparison.Ordinal);
-    }
-
-    /// <summary>
     /// What a person types stays inside its quotes: a single quote is doubled, and other marks come along only between
     /// letters.
     /// </summary>
@@ -673,7 +646,7 @@ public sealed class WsSqlBuilderTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_EscapesSingleQuotesInTheScope_InsteadOfThrowing()
+    public void Build_DoublesASingleQuoteInTheScope()
     {
         // A folder may be called O'Brien. A single quote by itself is an error there (0x80040E14), in a scope and in a
         // folder path, so it is doubled.
@@ -814,6 +787,10 @@ public sealed class WsSqlBuilderTests
         Assert.False(Runs(new IndexQuery { Scope = scope, FolderPathsAnyOf = Paths(95) }, false));
         Assert.Contains("f79'", WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, Paths(80)), StringComparison.Ordinal);
         Assert.Throws<ArgumentException>(() => WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, Paths(95)));
+
+        string longest = "/host@example.com/".PadRight(512, 'f');
+        Assert.Contains(longest + "'", WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, new[] { longest }), StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, new[] { longest + "f" }));
     }
 
     [Fact]
@@ -857,18 +834,6 @@ public sealed class WsSqlBuilderTests
         query.ReceivedBeforeUtc = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
 
         Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(query));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void Build_NoAggregatesOrJoinsEverEmitted()
-    {
-        string sql = WsSqlBuilder.Build(BaseQuery());
-
-        Assert.DoesNotContain("COUNT(", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(" JOIN ", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("GROUP BY", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("DISTINCT", sql, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

@@ -93,10 +93,13 @@ public sealed class ReadOnlyLiveTestTests
     [Fact]
     public void EveryInProductExemption_StillPointsAtRealCode()
     {
-        HashSet<string> sources = ProductTypes()
+        HashSet<string> sources = WritePathAnalyzer.ProductTypes.Value
             .SelectMany(t => t.GetMethods(Everything).Cast<MethodBase>().Concat(t.GetConstructors(Everything)))
             .Select(ReadOnlyProductApi.SourceKeyOf)
             .ToHashSet(StringComparer.Ordinal);
+
+        // The writes to files are found by these names as well. Under a name the walk does not use, one would never be found.
+        Assert.All(WritePathAnalyzer.FileWrites.Value, member => Assert.Contains(member.Key, sources));
         foreach (string exemption in ReadOnlyProductApi.InProductExemptions.Keys)
         {
             string source = exemption.Split('|')[0];
@@ -214,6 +217,25 @@ public sealed class ReadOnlyLiveTestTests
     }
 
     [Theory]
+    [InlineData(typeof(OutlookAI.Core.AddIn.ClaudeWorkFolder), "Directory.CreateDirectory")]
+    [InlineData(typeof(OutlookAI.Core.Contacts.ContactCopies), "FileStream")]
+    [InlineData(typeof(OutlookAI.Core.Audit.AuditLogFile), "Win32File.CreateFileW")]
+    public void Control_AFolderThatIsMade_AStreamThatWrites_AndAFileOpenedThroughWindows_AreSeen(Type writer, string call)
+    {
+        WritePathWalk walk = WritePathAnalyzer.WalkProduct(writer.GetMethods(Everything).Select(m => ((MethodBase)m, m.Name)));
+
+        Assert.Contains(walk.Findings, f => f.Reason == "writes the file system (" + call + ")");
+    }
+
+    [Fact]
+    public void Control_AStreamThatOnlyReads_IsNoWrite()
+    {
+        MethodBase opens = typeof(OutlookAI.Core.Audit.AuditLogReader).GetMethod("OpenShared", Everything)!;
+
+        Assert.Empty(WritePathAnalyzer.WalkProduct(new[] { (opens, "control") }).Findings);
+    }
+
+    [Theory]
     [InlineData(nameof(Controls.AsksTheWriteGuard), "asks the write guard")]
     [InlineData(nameof(Controls.DraftsThroughTheProduct), "MailService.NewDraft")]
     [InlineData(nameof(Controls.SendsThroughTheServer), "write-capable MCP tool 'send'")]
@@ -281,7 +303,7 @@ public sealed class ReadOnlyLiveTestTests
     /// <summary>Every member each list entry stands for: a type's every member, or a name's every overload.</summary>
     private static IEnumerable<(string Key, List<MethodBase> Members)> ListedProductMembers()
     {
-        Type[] types = ProductTypes();
+        Type[] types = WritePathAnalyzer.ProductTypes.Value;
         foreach (string typeKey in ReadOnlyProductApi.Types.Keys)
         {
             Type? type = types.FirstOrDefault(t => ReadOnlyProductApi.TypeKeyOf(t) == typeKey);
@@ -301,20 +323,6 @@ public sealed class ReadOnlyLiveTestTests
                 .ToList();
             yield return (memberKey, members);
         }
-    }
-
-    private static Type[] ProductTypes()
-    {
-        return new[]
-            {
-                typeof(MailService).Assembly,
-                typeof(OutlookAI.Core.AddIn.ComObjects).Assembly,
-                typeof(OutlookAI.McpServer.Tools.OutlookTools).Assembly,
-                typeof(OutlookAI.ComHost.Client.RemoteComGateway).Assembly,
-                typeof(OutlookAI.RemediationTools.CorpusPlan).Assembly,
-            }
-            .SelectMany(a => a.GetTypes())
-            .ToArray();
     }
 
     // ------------------------------------------------------------------ controls: never constructed, never run

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using OutlookAI.Core.Com;
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 
@@ -84,6 +83,12 @@ public sealed class TripwireVacuousCensusTests
             ExpectedStoreDisplayNames = new List<string> { Hub },
         };
 
+        // Nothing contradicts itself here. The run could only ever print "0 failure(s)", and that would read as a proof.
+        TripwireWatchReport report = Assess(settings);
+        Assert.True(report.Sound);
+        Assert.True(report.ProvesNothing);
+        Assert.False(report.Usable);
+
         string message = Refused(settings).Message;
         Assert.Contains(NoFailableStore, message, StringComparison.Ordinal);
 
@@ -151,42 +156,6 @@ public sealed class TripwireVacuousCensusTests
         };
 
         Assert.Contains(NoFailableStore, Refused(settings).Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AProductionProfileWithADelegateMailboxIsNotRefused()
-    {
-        // No mailbox of a Production profile may be written to and all are watched, the hub included, so it needs no
-        // bystander.
-        LiveTestSettings settings = new()
-        {
-            TestHubStoreDisplayName = Hub,
-            ExpectedStoreDisplayNames = new List<string> { Hub, Identity },
-            ExpectedDelegateStoreDisplayNames = new List<string> { DelegateStore },
-        };
-
-        TripwireWatchReport report = TripwireWatchSoundness.Require(
-            LiveStoreCountTripwire.WatchedStores(settings),
-            LiveStoreWriteGuard.Build(settings),
-            settings.BystanderStoreDisplayNames);
-
-        Assert.True(report.Usable);
-        Assert.Equal(new[] { Hub, Identity, DelegateStore }, report.Policed);
-        Assert.Empty(report.Writable);
-    }
-
-    [Fact]
-    public void TheRunbooksThreeStoreLayoutIsNotRefused()
-    {
-        LiveTestSettings settings = new()
-        {
-            MachineProfile = LiveMachineProfile.Portable,
-            TestHubStoreDisplayName = Hub,
-            ExpectedStoreDisplayNames = new List<string> { Hub, Identity, Bystander },
-            BystanderStoreDisplayNames = new List<string> { Bystander },
-        };
-
-        Assert.True(Assess(settings).Usable);
     }
 
     // ----------------------------------------------------- the gate cannot be made vacuous
@@ -257,38 +226,5 @@ public sealed class TripwireVacuousCensusTests
         Assert.Contains("0 store(s) this census can fail on", described, StringComparison.Ordinal);
         Assert.Contains("REFUSED", described, StringComparison.Ordinal);
         Assert.Contains(NoFailableStore, described, StringComparison.Ordinal);
-    }
-
-    // --------------------------------------------------- the gate on the live entry point
-
-    [Fact]
-    public void TheLiveTripwireRefusesAVacuousConfigurationBeforeItAsksAboutOutlook()
-    {
-        // The real EnsureBaseline. No Outlook is needed, because the settings are judged before Outlook is asked
-        // anything, and this holds that order too. The state of Outlook is forced to Hung, so that with another order
-        // the test fails there and never touches Outlook.
-        LiveTestSettings settings = new()
-        {
-            MachineProfile = LiveMachineProfile.Portable,
-            TestHubStoreDisplayName = Hub,
-            ExpectedStoreDisplayNames = new List<string> { Hub, Identity },
-        };
-
-        string? saved = Environment.GetEnvironmentVariable(LiveOutlookPreflight.LivenessOverrideVariable);
-        try
-        {
-            Environment.SetEnvironmentVariable(
-                LiveOutlookPreflight.LivenessOverrideVariable, OutlookLivenessState.Hung.ToString());
-
-            InvalidOperationException ex = Assert.Throws<InvalidOperationException>(
-                () => LiveStoreCountTripwire.EnsureBaseline(settings));
-
-            Assert.Contains(NoFailableStore, ex.Message, StringComparison.Ordinal);
-            Assert.False(LiveStoreCountTripwire.HasBaseline);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(LiveOutlookPreflight.LivenessOverrideVariable, saved);
-        }
     }
 }

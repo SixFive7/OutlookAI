@@ -50,36 +50,36 @@ public sealed class SweepSortWiringTests
     }
 
     [Fact]
-    public void TheDetectorStillRecognisesTheExactMutationItExistsFor()
+    public void AFlagThatIsTurnedRound_IsSeen()
     {
         // Another compiler could write the same thing in other instructions, and the test above would then pass without
         // seeing anything.
         MethodInfo negated = typeof(SweepSortWiringTests).GetMethod(
-            nameof(MutatedShape_CountsTheFlagNEGATED), BindingFlags.NonPublic | BindingFlags.Static)!;
+            nameof(CountsTheFlagTurnedRound), BindingFlags.NonPublic | BindingFlags.Static)!;
         MethodInfo plain = typeof(SweepSortWiringTests).GetMethod(
-            nameof(ShippedShape_CountsTheFlagAsItIs), BindingFlags.NonPublic | BindingFlags.Static)!;
+            nameof(CountsTheFlagAsItIs), BindingFlags.NonPublic | BindingFlags.Static)!;
 
         (MethodBase _, int negatedOffset) = Assert.Single(
             CallsTo(new[] { negated }, nameof(OutlookComSession.AddSortRefusal)));
         Assert.True(
             NegatedImmediatelyBefore(negated, negatedOffset),
-            "the detector no longer recognises a negated flag, so the two assertions above prove nothing.");
+            "a flag that is turned round is not seen, so the tests above prove nothing.");
 
         (MethodBase _, int plainOffset) = Assert.Single(
             CallsTo(new[] { plain }, nameof(OutlookComSession.AddSortRefusal)));
         Assert.False(
             NegatedImmediatelyBefore(plain, plainOffset),
-            "the detector fires on the SHIPPED shape, so it would fail whatever the walks did.");
+            "a flag that is counted as it is counts as turned round, so the tests above fail whatever the walks do.");
     }
 
     /// <summary>As both walks have it. Compiled, never called.</summary>
-    private static int ShippedShape_CountsTheFlagAsItIs(int refusedSoFar, bool sortRefused)
+    private static int CountsTheFlagAsItIs(int refusedSoFar, bool sortRefused)
     {
         return OutlookComSession.AddSortRefusal(refusedSoFar, sortRefused);
     }
 
     /// <summary>The same turned round. Compiled, never called.</summary>
-    private static int MutatedShape_CountsTheFlagNEGATED(int refusedSoFar, bool sortRefused)
+    private static int CountsTheFlagTurnedRound(int refusedSoFar, bool sortRefused)
     {
         return OutlookComSession.AddSortRefusal(refusedSoFar, !sortRefused);
     }

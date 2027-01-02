@@ -92,7 +92,7 @@ public sealed class UnresolvedRecipientReportingTests
             StringComparison.Ordinal);
 
         // How many are not in the list.
-        Assert.Contains("7", advice, StringComparison.Ordinal);
+        Assert.Contains("the other 7 ", advice, StringComparison.Ordinal);
         Assert.Contains("NOT listed", advice, StringComparison.Ordinal);
 
         // update_draft replaces the whole list, so a call with a part of it takes the others off the draft.
@@ -121,7 +121,7 @@ public sealed class UnresolvedRecipientReportingTests
     }
 
     [Fact]
-    public void ANewDraftUnderTheCap_LooksExactlyAsItAlwaysDid()
+    public void ANewDraftUnderTheCap_HasNoWordOfACut()
     {
         // An ordinary draft gets no fields and no sentence that say nothing.
         DraftOutcome outcome = MapNewDraft(2);

@@ -305,36 +305,6 @@ public sealed class TripwireBystanderStoreTests
     }
 
     [Fact]
-    public void OnePstThatIsAlsoTheHubIsRefusedRatherThanWarnedAbout()
-    {
-        // A machine with one mailbox, which is also the hub. Its run could only ever print "0 failure(s)", and that
-        // would read as a proof. TripwireVacuousCensusTests has the rest. On a machine that may not write, the same
-        // settings can prove something, because the hub is counted there (ExchangeGuestProfileTests).
-        LiveTestSettings settings = new()
-        {
-            MachineProfile = LiveMachineProfile.Portable,
-            TestHubStoreDisplayName = Hub,
-            ExpectedStoreDisplayNames = new List<string> { Hub },
-        };
-        TripwireWatchReport report = TripwireWatchSoundness.Assess(
-            LiveStoreCountTripwire.WatchedStores(settings),
-            LiveStoreWriteGuard.Build(settings),
-            settings.BystanderStoreDisplayNames);
-
-        Assert.True(report.Sound);
-        Assert.True(report.ProvesNothing);
-        Assert.False(report.Usable);
-        Assert.Contains("NO STORE THIS CENSUS WATCHES CAN PRODUCE A FAILURE", report.Describe(), StringComparison.Ordinal);
-
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(
-            () => TripwireWatchSoundness.Require(
-                LiveStoreCountTripwire.WatchedStores(settings),
-                LiveStoreWriteGuard.Build(settings),
-                settings.BystanderStoreDisplayNames));
-        Assert.Contains("REFUSING to run the live tier", ex.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void TheSettingsSummaryCountsTheBystanders()
     {
         Assert.Contains("bystanders=1", VmSettings().Describe(), StringComparison.Ordinal);
@@ -361,7 +331,7 @@ public sealed class TripwireBystanderStoreTests
     // --------------------------------------------------- the gate on the live entry point
 
     [Fact]
-    public void TheLiveTripwireRefusesAContradictoryConfigurationBeforeItAsksAboutOutlook()
+    public void TheLiveTripwire_RefusesTheSettings_BeforeItAsksAboutOutlook()
     {
         // The real EnsureBaseline. No Outlook is needed, because the settings are judged before Outlook is asked
         // anything, and this holds that order too. The state of Outlook is forced to Hung, so that with another order

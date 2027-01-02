@@ -20,7 +20,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// here: .NET makes one of <c>E_INVALIDARG</c>.
 /// </para>
 /// </summary>
-public sealed class SweepSortMutationTests
+public sealed class SweepSortWalkTests
 {
     private const string Arrival = "ReceivedTime";
 
@@ -130,7 +130,11 @@ public sealed class SweepSortMutationTests
         Assert.Equal(new[] { Arrival, ArrivalNamespace }, table.Sorted);
     }
 
-    /// <summary>In Sent Items all four are tried, in their order.</summary>
+    /// <summary>
+    /// In Sent Items all four are tried, in their order. A sent mail was submitted and can lack a delivery time: sorted by that it
+    /// would come last, and be the first that the cap cuts off. Most have one all the same, so a store that does not take the
+    /// submit time is still sorted.
+    /// </summary>
     [Fact]
     public void TheSentLadder_IsWalkedToItsLastRung()
     {

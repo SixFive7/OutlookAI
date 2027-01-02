@@ -108,7 +108,7 @@ public sealed class SweepScopeAndWindowTests
     }
 
     [Fact]
-    public void AFolderScopedSearch_MeasuresItOverTheSTORE_NotTheFolder()
+    public void AFolderScopedSearch_MeasuresItOverTheStore_NotTheFolder()
     {
         // The store and not the folder, because the newest mail in the index says how far the index has come. Nothing
         // arrives in an old archive folder, so its newest mail is old, and the check would read years of mail that the

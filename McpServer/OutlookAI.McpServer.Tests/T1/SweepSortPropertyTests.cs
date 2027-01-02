@@ -85,16 +85,6 @@ public sealed class SweepSortPropertyTests
         }
     }
 
-    /// <summary>
-    /// A sent mail was submitted and can lack a delivery time. Sorted by delivery time it would come last, and be the
-    /// first that the cap cuts off.
-    /// </summary>
-    [Fact]
-    public void ASentFolder_SortsBySubmitTimeFirst()
-    {
-        Assert.Equal("SentOn", OutlookComSession.SweepSortProperties("sent")[0]);
-    }
-
     /// <summary>Mail arrives in the other folders, so they go by the delivery time.</summary>
     [Theory]
     [InlineData("inbox")]
@@ -115,19 +105,5 @@ public sealed class SweepSortPropertyTests
         Assert.Equal(
             OutlookComSession.SweepSortProperties("sent"),
             OutlookComSession.SweepSortProperties(folderKind));
-    }
-
-    /// <summary>
-    /// Most sent mails have a delivery time too, so a store that does not take <c>SentOn</c> is still sorted.
-    /// </summary>
-    [Fact]
-    public void TheSentLadder_FallsBackToTheArrivalKey()
-    {
-        IReadOnlyList<string> sent = OutlookComSession.SweepSortProperties("sent");
-
-        Assert.Contains("ReceivedTime", sent);
-        Assert.True(
-            sent.ToList().IndexOf("SentOn") < sent.ToList().IndexOf("ReceivedTime"),
-            "the submit time must be preferred over the delivery time in a sent folder");
     }
 }

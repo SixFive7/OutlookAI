@@ -48,43 +48,13 @@ public sealed class SweepBudgetExpiryTests
     }
 
     /// <summary>
-    /// How long the check of one store took, rounded up: 10.7 to 13.6 s in four runs over one PST outside the index,
-    /// with 20,000 mails in the four folders, 1,612 of them inside the seven days that are read. Outlook did not sort
-    /// the folders in those runs, so this is a lower bound and not what the check takes now.
-    /// </summary>
-    private const int MeasuredSweepPerStoreMs = 12_000;
-
-    /// <summary>The stores of a profile the budget has to serve.</summary>
-    private const int MeasuredProfileStores = 5;
-
-    /// <summary>
-    /// Room above that number. The measured mailbox is a data file on this PC, and the same work against Exchange is
-    /// slower.
-    /// </summary>
-    private const int MeasuredSweepHeadroomFactor = 3;
-
-    /// <summary>
-    /// The budget stays above the one measurement there is. It does not say how large the budget should be: that is a
-    /// ceiling of 600 s, chosen without a measured need. It keeps somebody from lowering it to where a healthy check
-    /// runs out of time.
+    /// A healthy check has to come to its end. Over one store with 20,000 mails in the four folders, a data file on this PC that
+    /// Outlook did not sort, it took up to 13.6 s, so five of them take about a minute, and Exchange is slower. Below three minutes
+    /// the time would be up in ordinary use, and a search would be refused for new mail that was not read.
     /// </summary>
     [Fact]
-    public void TheSweepBudget_HoldsTheMeasuredWholeProfileSweep_WithHeadroom()
+    public void TheSweepBudget_LastsForAProfileOfSeveralLargeMailboxes()
     {
-        int extrapolated = MeasuredSweepPerStoreMs * MeasuredProfileStores;
-
-        Assert.True(
-            MailService.SweepBudgetMs >= MeasuredSweepHeadroomFactor * extrapolated,
-            $"the sweep budget ({MailService.SweepBudgetMs} ms) must hold at least {MeasuredSweepHeadroomFactor}x the "
-            + $"measured whole-profile sweep ({extrapolated} ms = {MeasuredProfileStores} stores x "
-            + $"{MeasuredSweepPerStoreMs} ms). Below that the time is up during ordinary use, "
-            + "and every search leaves new mail unread.");
-
-        // The limit the check itself stops by is above the measurement too, or folders would stay unread in every
-        // search.
-        Assert.True(
-            MailService.SweepWorkBudgetMs > extrapolated,
-            $"the sweep's own soft budget ({MailService.SweepWorkBudgetMs} ms) must exceed the measured whole-profile "
-            + $"sweep ({extrapolated} ms), or every search leaves folders unread");
+        Assert.True(MailService.SweepWorkBudgetMs >= 180_000, "the check stops after " + MailService.SweepWorkBudgetMs + " ms");
     }
 }

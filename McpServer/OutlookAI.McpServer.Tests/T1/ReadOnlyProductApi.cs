@@ -9,7 +9,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// The product members a live test marked <c>Writes=Nothing</c> may call. <see cref="WritePathAnalyzer"/> stops its walk at the
 /// product and asks this list, and <c>ReadOnlyLiveTestTests.EveryListedProductMember_ReachesNoWriteInsideTheProduct</c> walks
 /// on inside the product from every entry here. It fails when one of them can reach a line in the audit log, which every write
-/// to a mailbox has, a late-bound COM change, a registry write, or a file written, moved or deleted.
+/// to a mailbox has, a late-bound COM change, a registry write, or a file or folder made, written, moved or deleted.
 /// <para>
 /// An entry is a whole type, for data and for functions that change nothing, or one member, every overload of that name, of a
 /// type that can also write, such as <c>MailService</c> or <c>OutlookComSession</c>. To start Outlook or attach to it counts as
@@ -270,9 +270,20 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.OutlookStartRecord.ClearNote|QuietRegistry.TryDelete"] =
             "removes the start record's not-responding note once Outlook answers again",
 
-        // The start log, which holds no mail content, is moved aside when it is full.
+        // The start log, which holds no mail content: every connection adds its lines, and it is moved aside when it is full.
+        ["OutlookAI.Core.Com.OutlookStartLog.Write|Directory.CreateDirectory"] =
+            "makes OutlookAI's own folder under %LOCALAPPDATA%, where its start log lives",
+        ["OutlookAI.Core.Com.OutlookStartLog.Write|AuditLogFile.TryOpenForAppend"] =
+            "opens OutlookAI's own start log to add a line to it; the audit log opened there is a finding on every other path but "
+            + "the health check's",
         ["OutlookAI.Core.Com.OutlookStartLog.Rotate|File.Move"] =
             "moves a full start log aside, in place of the one before it; both are OutlookAI's own diagnostics files",
+
+        // The health check's question whether a line could be added to the audit log.
+        ["OutlookAI.Core.Audit.AuditLog.TryProbeWritable|Directory.CreateDirectory"] =
+            "makes OutlookAI's own folder under %LOCALAPPDATA%, where its audit log lives",
+        ["OutlookAI.Core.Audit.AuditLog.TryProbeWritable|AuditLog.OpenForAppend"] =
+            "opens OutlookAI's own audit log to add to it and closes it again; nothing is written",
 
         // What RegisterAI last said about each app: OutlookAI's own record, under HKCU\Software\OutlookAI\Mcp\Clients. An
         // outlook_health that finds it older than ten minutes answers from it at once and has it read again in the background, by
