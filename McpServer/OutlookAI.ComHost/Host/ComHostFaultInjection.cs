@@ -246,6 +246,8 @@ namespace OutlookAI.ComHost.Host
                         return Array.Empty<ComAccountInfo>();
                     case nameof(IOutlookSession.GetStoreDetails):
                         return Array.Empty<ComStoreDetail>();
+                    case nameof(IOutlookSession.CountStores):
+                        return 0;
                     case nameof(IOutlookSession.TryCreateNewDraft):
                     case nameof(IOutlookSession.TryCreateDerivedDraft):
                         return new ComDraftCreateResult(
