@@ -1239,16 +1239,15 @@ $sig = Get-AuthenticodeSignature -LiteralPath $installer
 $signatureProblem = Get-SignatureVerdict -UpdaterRefusal ($signature::Refusal($installer, $thumb)) -Timestamped ($null -ne $sig.TimeStamperCertificate)
 if ($signatureProblem) { throw "REFUSING: $signatureProblem" }
 $trust = $signature::WinVerifyTrustFile($installer)
-$signer = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 ([System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($installer))
 $installerItem = Get-Item -LiteralPath $installer
 $sizeProblem = Test-InstallerSize -Bytes $installerItem.Length -CapMB $InstallerCapMB
 if ($sizeProblem) { throw "REFUSING: $sizeProblem" }
 $installerHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
 Say "  $installer"
-Say "  signed by $($signer.Subject) ($thumb), timestamped by $($sig.TimeStamperCertificate.Subject) via $usedServer"
+Say "  signed by $($sig.SignerCertificate.Subject) ($thumb), timestamped by $($sig.TimeStamperCertificate.Subject) via $usedServer"
 Say ("  WinVerifyTrust 0x{0:X8}, the result the shipped updater accepts, and the signer it pins" -f $trust)
 Say "  $([math]::Round($installerItem.Length / 1MB, 2)) MB of the $InstallerCapMB MB cap; sha256 $installerHash"
-$record.installer = [ordered]@{ file = $installerItem.Name; bytes = $installerItem.Length; sha256 = $installerHash; signer = $signer.Subject; winVerifyTrust = ('0x{0:X8}' -f $trust); timestampServer = $usedServer }
+$record.installer = [ordered]@{ file = $installerItem.Name; bytes = $installerItem.Length; sha256 = $installerHash; signer = $sig.SignerCertificate.Subject; winVerifyTrust = ('0x{0:X8}' -f $trust); timestampServer = $usedServer }
 
 # ---------------------------------------------------------------------------------------------
 Say ''

@@ -1301,7 +1301,7 @@ namespace OutlookAI.Core.Services
                     return "Every folder that holds mail in Outlook on this PC holds as many in the index. That counts mails, not the words in them."
                         + (gone == 0
                             ? string.Empty
-                            : " The index also holds " + gone.ToString(CultureInfo.InvariantCulture) + " entries of folders that are empty or gone in Outlook.")
+                            : " The index also holds " + gone.ToString(CultureInfo.InvariantCulture) + (gone == 1 ? " entry" : " entries") + " of folders that are empty or gone in Outlook.")
                         + (setAside == 0
                             ? string.Empty
                             : " Not counted: " + setAside.ToString(CultureInfo.InvariantCulture) + " mail(s) in the folder '" + NotSearchableFolder.Name + "' of "
