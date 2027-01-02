@@ -1371,10 +1371,10 @@ at once, unless an AI app runs the mail server then (`UpdateCheck.HandOver`).
 
 An uninstall ends the servers too, and deletes their program before the other files (`TakeMailServerAway`).
 
-**What a session loses** is what its server had in memory. Hit ids (`h1`, `h2`) are gone, and the error says to search
-again. **The new server counts its ids from `h1` too**, so once it has given out as many, an id of before the update
-names another mail, without an error. `discard_draft` refuses the drafts of that session. A confirm code of `send`
-still fits, because it is worked out from the draft.
+**What a session loses** is what its server had in memory. Hit ids are gone, and the error says to search again. Each
+server counts its ids from a number of its own, drawn when it starts, so an id of before the update names no mail of the
+new one. `discard_draft` refuses the drafts of that session. A confirm code of `send` still fits, because it is worked
+out from the draft.
 
 Whether the app starts a new server is its own matter (measured and by the apps' documentation):
 

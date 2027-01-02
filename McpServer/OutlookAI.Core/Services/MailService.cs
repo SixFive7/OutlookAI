@@ -277,7 +277,12 @@ namespace OutlookAI.Core.Services
         /// smaller number is old, also when its answer came later.
         /// </summary>
         private int _listsForgotten;
-        private int _nextHitId;
+
+        /// <summary>
+        /// The number of the id given out last. Each server begins somewhere else: an id of the server before this one can
+        /// still stand in the chat, and must not name another mail here.
+        /// </summary>
+        private int _nextHitId = System.Security.Cryptography.RandomNumberGenerator.GetInt32(1_000, 100_000) * 1_000;
 
         /// <summary>
         /// Makes the service. Neither the index nor Outlook is touched before something is asked of it.

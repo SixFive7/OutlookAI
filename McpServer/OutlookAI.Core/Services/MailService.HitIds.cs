@@ -44,6 +44,9 @@ namespace OutlookAI.Core.Services
             string hitId = NextHitId();
             _hits[hitId] = new CachedHit { IndexHit = hit, ConversationId = hit.ConversationId };
             string? snippet = hit.AutoSummary;
+
+            // Half of what is kept of a hit, which stays as long as the server runs, and nothing reads it again.
+            hit.AutoSummary = null;
             if (snippet != null)
             {
                 snippet = snippetChars == 0 ? null : TextCut.Start(snippet, snippetChars);
@@ -204,7 +207,8 @@ namespace OutlookAI.Core.Services
             }
 
             throw new ArgumentException(
-                "Unknown id '" + id + "'. Pass a hit id from a previous search/thread call in this session, or a full EntryID hex string.");
+                "Unknown id '" + id + "'. Pass the id of a hit this mail server gave, or a full EntryID in hex. An id from another chat, or "
+                + "from before the mail server was started again, is not known here: search again for a fresh one.");
         }
 
         private string NextHitId()
