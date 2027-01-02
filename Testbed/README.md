@@ -610,21 +610,19 @@ runbook's section 4.12 has how one goes in beside another.
 ## 1d. The fourth machine: `OutlookAI-Exchange`, where the Exchange-only tests run
 
 **Two Microsoft 365 mailboxes and nothing else**, both in Outlook's cached mode in one profile, both indexed by
-Windows Search: a real mailbox, production but of lower value than the maintainer's others, which every test only
-reads (Q108), and his dedicated test account, the one mailbox the tests write in (Q137, §4e). No PST, no mail sink, no
-generated population. It runs the live tests that need an Exchange profile - `Requires=CachedExchange`, with every
-other test whose capabilities it has; `Requires=DelegateStore` in a second Outlook profile, where the test account's
-mailbox is somebody else's (§4e). Neither address is written in this repository (Q189): `testbed.json` names each
-mailbox by its role and the scripts read the address at run time from its credential file.
+Windows Search: a real mailbox with real mail, which every test only reads, and a test account, the one mailbox the tests
+write in (§4e). No PST, no mail sink, no generated population. It runs the live tests that need an Exchange profile -
+`Requires=CachedExchange`, with every other test whose capabilities it has; `Requires=DelegateStore` in a second Outlook
+profile, where the test account's mailbox is somebody else's (§4e). Neither address is written in this repository:
+`testbed.json` names each mailbox by its role and the scripts read the address at run time from its credential file.
 
-**The one test machine with internet** - Hyper-V's Default Switch NAT - by the maintainer's exception to the
-Dependencies rule (Q111, `AGENTS.md`), because its mailboxes live in his Microsoft 365 tenant. It is connected only
-after Windows and Office are in, so both are the other guests' offline install.
+**The one test machine with internet** - Hyper-V's Default Switch NAT - because its mailboxes live at Microsoft;
+`AGENTS.md`, "Dependencies", allows it for this machine alone. It is connected only after Windows and Office are in, so
+both are the other guests' offline install.
 
-Its record is `testbed.json`'s `exchangeVm` block and `liveTestSettings.OutlookAI-Exchange` section. How the machine
-that stands today came about, detours included, is the runbook's §4.4, §4.4a and §4.23. **What follows is the way to
-build one from an empty disk**, and to build it again when Office's licence runs out (runbook §4.4a, "When Office's
-licence runs out").
+Its record is `testbed.json`'s `exchangeVm` block and `liveTestSettings.OutlookAI-Exchange` section, and how it is used and
+kept is in the runbook's §4.4, §4.4a and §4.23. **What follows is the way to build one from an empty disk**, and to build it
+again when Office's licence runs out (runbook §4.4a, "When Office's licence runs out").
 
 ### What this repository cannot hold
 
@@ -703,7 +701,7 @@ Invoke-OnGuest 'D:\setup.exe /configure D:\office-ltsc2024.xml | Out-Null; "setu
 Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Set-OfficeFirstRunSuppressed.ps1' -Execute; & 'C:\OutlookAI-Q5\Set-OfficeFirstRunSuppressed.ps1' -Verify" Highest     # it writes policy keys
 foreach ($d in Get-VMDvdDrive -VMName $vm) { Set-VMDvdDrive -VMDvdDrive $d -Path $null }
 while (@(Get-VMDvdDrive -VMName $vm | Where-Object Path).Count -gt 0) { Start-Sleep -Seconds 1 }
-Checkpoint-VM -Name $vm -SnapshotName CP-02-OFFICE-INSTALLED
+Checkpoint-VM -Name $vm -SnapshotName CP-02C-OFFICE-INSTALLED
 ```
 
 **E3. The internet**, with Windows' own updates paused and the Microsoft Store's switched off before the cable is in:
@@ -723,9 +721,9 @@ puts each account's own mailbox before the copy of the test mailbox that Exchang
 
 - When the first line stops at "step 1" with `NOT-FOUND`, Outlook's window was not there in time and nothing was typed:
   run it again without `-StartOutlook`.
-- When the start of Outlook says `FAILED: OUTLOOK.EXE is not running`, Outlook crashed. That happened once, on 2026-12-31,
-  in a start without the right order, and in no start after it. Start it again: it then asks whether to start in safe
-  mode, and waits. In a second window with the setup above,
+- When the start of Outlook says `FAILED: OUTLOOK.EXE is not running`, Outlook crashed. That happened once, in a start
+  without the right order. Start it again: it then asks whether to start in safe mode, and waits. In a second window with
+  the setup above,
   `Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Connect-ExchangeAccount.ps1' -Step Choose -ControlName No"` answers that.
 
 ```powershell
@@ -736,7 +734,7 @@ Invoke-OnGuest "& 'C:\OutlookAI-Q5\Set-OutlookStoreOrder.ps1' -Execute"         
 Invoke-OnGuest "& 'C:\OutlookAI-Q5\Start-OutlookUnelevated.ps1' -Profile Outlook -MinUptimeSeconds 240"
 Testbed/host/Invoke-ExchangeSignIn.ps1 -VMName $vm -RepoRoot $signIns -Mode Preflight                    # both SIGNED-IN
 Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Set-OutlookIndexingDisabled.ps1' -Verify -SettleMinutes 1 -WaitMinutes 10 -MinimumOutlookRows 1"   # INDEXED
-Checkpoint-VM -Name $vm -SnapshotName CP-03-EXCHANGE-SIGNED-IN
+Checkpoint-VM -Name $vm -SnapshotName CP-03B-EXCHANGE-SIGNED-IN
 ```
 
 **E5. The add-in and the SDK's installer.** The add-in comes after both accounts, never before: it has Outlook keep all
@@ -751,7 +749,7 @@ Testbed/host/Copy-ToGuest.ps1 -VMName $vm -RepoRoot $signIns -Path .work\media\v
 Invoke-OnGuest 'Expand-Archive C:\OutlookAI-Q5\AddIn.zip -DestinationPath C:\OutlookAI-Q5\addin -Force'
 Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase Install -Execute" Highest     # INSTALLED-NEVER-RAN
 Invoke-OnGuestDesktop "& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase FirstRun -Execute"            # ADDIN-READY
-Checkpoint-VM -Name $vm -SnapshotName CP-08-ADDIN-READY
+Checkpoint-VM -Name $vm -SnapshotName CP-08B-ADDIN-READY
 ```
 
 **E6. Windows' updates, the suite, and the checkpoint the runner restores.** One run does the rest: it stages the commit,
@@ -761,18 +759,32 @@ on it. It takes the lease itself, so give yours back first.
 
 ```powershell
 Testbed/host/Set-TestbedLease.ps1 -VMName $vm -Release -Reason 'building the Exchange machine'
-pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -RepoRoot $signIns -Checkpoint CP-08-ADDIN-READY -RestingCheckpoint CP-08-ADDIN-READY -UpdateWindows -GreenCheckpoint CP-12-WINDOWS-UPDATED -RestOnGreen -FilterSuffix '&Writes=Nothing'
+pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -RepoRoot $signIns -Checkpoint CP-08B-ADDIN-READY -RestingCheckpoint CP-08B-ADDIN-READY -UpdateWindows -GreenCheckpoint CP-12B-WINDOWS-UPDATED -RestOnGreen -FilterSuffix '&Writes=Nothing'
 ```
 
 **E7. The proof that it writes too**: `pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -RepoRoot $signIns`, §4e's
 whole run, or a few of its tests with `-FilterSuffix '&FullyQualifiedName~LiveDraftTests'`.
 
 **The names.** The checkpoints have the names of `testbed.json`'s list, so on a new host nothing in the repository
-changes: the runner restores `CP-12-WINDOWS-UPDATED`. On a host that still has the older machine a checkpoint needs a name
-of its own - a letter behind the number, `CP-02B-OFFICE-INSTALLED` - and the last one's name then goes into
-`testbed.json` (`exchangeVm.checkpoints`, as the last), into `Invoke-LiveTierOnGuest.ps1` (the machine's `Checkpoint`, and
-its self-test) and into the runbook's §2.11. The machine is built anew inside itself: restore the checkpoint of E2 and go
-on at E3.
+changes. **To build the machine again inside itself**, restore `CP-02C-OFFICE-INSTALLED`, copy the guest scripts once more
+(the first two lines of E2) and go on at E3. Each checkpoint then needs a name of its own, the next letter behind the
+number, and the last one's name goes into `testbed.json` (`exchangeVm.checkpoints`, as the last), into
+`Invoke-LiveTierOnGuest.ps1` (the machine's `Checkpoint`, and its self-test) and into the runbook's §2.11.
+
+**The machine in use is built by these lines**, and this is what they took:
+
+| Step | How long | What its checkpoint takes on the disk, with the machine's memory in it |
+| --- | --- | --- |
+| E2 | 4 minutes | 20 GB, on the 22 GB of E1 |
+| E3 | 3 minutes | none |
+| E4 | 14 minutes, its lines added up | 12 GB, taken with the machine off |
+| E5 | 4 minutes | 6 GB |
+| E6 | 66 minutes, 42 of them Windows' updates | 25 GB, and up to 31 GB while it runs |
+| E7 | 74 minutes, 67 of them tests | none |
+
+Two things are not proven by it. E1 was not run for it: its Windows is an older unattended install, in which two things that
+E1 does were done by hand, the password that never expires and the weekly defragmentation that is off. And E2 to E4 ran line
+by line, with repairs to this list between them, not in one go; E5, E6 and E7 ran as they stand here, from a fresh clone.
 
 **What the build changes, and where.** On the machine: all of the above, and a checkpoint takes it back. In the two
 mailboxes: no mail, contact or appointment; Outlook makes the folders and settings of its own that it makes in every
@@ -781,8 +793,7 @@ alone, and take back what they wrote.
 
 **The mailboxes on the PC.** A run needs both accounts connected, and each mailbox in the index once, with rows; the
 runner sets the test account to keep all its mail and waits for the rest. Both mailboxes are small, and a run that starts
-from a checkpoint has their copies made anew: in the two runs of 2026-12-16 and 2026-12-30 both stood in the index at the
-first look, five to seven minutes after the restore, of which four are the wait for Windows after its restart.
+from a checkpoint has their copies made anew: both stand in the index at the first look, seconds after Outlook has started.
 
 **A new host** has no list of earlier runs. Nothing can go wrong by that: a run takes away only what a run on the list
 made, so when the test account holds a test mail of a run that is not on it, the run refuses before it starts, with
@@ -792,104 +803,73 @@ made, so when the test account holds a test mail of a run that is not on it, the
 
 ### The sign-in, and what the machine taught
 
-**The sign-in, and where the secrets go.** Each account's credential is its own gitignored file in
-`live-fixtures/` (§4) - `exchange-credentials.json` for the real mailbox, password and TOTP;
-`exchange-credentials-ai-test.json` for the test account, password and TOTP - read only by
-`host/Get-ExchangeCredential.ps1 -Account <address>`, in memory, on the host, at the moment each secret
-is typed; `host/Invoke-ExchangeSignIn.ps1` types a password only for an account `testbed.json`'s
-`exchangeVm.accounts` records, given by role (`-Account hub`, `-Account bystander`) or address. Each
-file's `account` field is also where the address itself comes from: `testbed.json` holds none
-(Q189). After the password it READS the next page before it types anything
-(`guest/Connect-ExchangeAccount.ps1 -Step Page`): a code page is answered only for an account with a
-TOTP secret, and any other second-factor page - "More information required" (MFA registration),
-"Approve sign in request", "Verify your identity" - stops the sign-in with exit 5 and the page's own
-words, for the maintainer; nothing is clicked on his behalf, "Skip for now" included. The guest never receives one as data: the
-host types it through Hyper-V's synthetic keyboard (`Msvm_Keyboard.TypeText`), so no script, task
-definition, job directory or pipe in the guest ever holds it, and the guest's one copy is the token
-cache Windows keeps for Outlook. Keystrokes go wherever the focus is, so the guest half,
-`guest/Connect-ExchangeAccount.ps1`, finds the page, puts the focus on the one field, reads it back -
-a password field for the password - and HOLDS it while the host types; anything else - `LOST-FOCUS`,
-`NOT-FOUND`, a timeout - stops the run with nothing typed. It answers the device-registration offer
-with "No, this app only", never "Yes", which would add a device to his tenant.
+**Where the secrets go.** Each account's credential is its own gitignored file in `live-fixtures/` (§4), read only by
+`host/Get-ExchangeCredential.ps1 -Account <address>`, in memory, on the host, at the moment each secret is typed.
+`host/Invoke-ExchangeSignIn.ps1` types a password only for an account that `testbed.json`'s `exchangeVm.accounts` records,
+given by role (`-Account hub`, `-Account bystander`) or address. After the password it READS the next page before it types
+anything (`guest/Connect-ExchangeAccount.ps1 -Step Page`): a code page is answered only for an account with a TOTP secret,
+and any other second-factor page - "More information required" (MFA registration), "Approve sign in request", "Verify your
+identity" - stops the sign-in with exit 5 and the page's own words, for the maintainer. Nothing is clicked on his behalf,
+"Skip for now" included.
 
-**A checkpoint undoes nothing on the server.** Every change to the mailbox is permanent at Microsoft:
-restoring a checkpoint only makes the cached copy resync. **A restore outside the runner must also set
-both .ost files aside** (`guest/Reset-OutlookOfflineStore.ps1 -Execute -ResetSearchIndex`, once
-`host/Restart-Guest.ps1` has quit Outlook), or go through the runner's `-Checkpoint` path, which does:
-a restored .ost is older than the server, and Outlook refuses it. It then holds that mailbox
-disconnected, with no sign-in for `-Mode Reauth` to answer; `-Mode Preflight` says `OLD-OST` for it
-(2026-11-18: a restore after a write run left the bystander disconnected for hours). And a sign-in token inside a checkpoint may
-have expired or been rotated since: `guest/Connect-ExchangeAccount.ps1 -Step Verify -Account <address>`
-says `SIGNED-IN` or `NOT-SIGNED-IN`, and `host/Invoke-ExchangeSignIn.ps1 -Mode Reauth` answers the
-sign-in Outlook raises. Measured 2026-10-03: `CP-04`, restored ten minutes after it was taken, read `SIGNED-IN`; how long a token inside a checkpoint stays good is not measured yet.
+The guest never receives a secret as data: the host types it through Hyper-V's synthetic keyboard
+(`Msvm_Keyboard.TypeText`), so no script, task definition, job directory or pipe in the guest ever holds it, and the guest's
+one copy is the token cache Windows keeps for Outlook. Keystrokes go wherever the focus is, so the guest half finds the page,
+puts the focus on the one field, reads it back - a password field for the password - and HOLDS it while the host types.
+Anything else - `LOST-FOCUS`, `NOT-FOUND`, a timeout - stops the run with nothing typed. It answers the device-registration
+offer with "No, this app only", never "Yes", which would add a device to the tenant.
 
-**Eight things this VM found about the guests' Windows**, worth knowing on any of them (5 and 6 on
-2026-10-08, 7 on 2026-11-17, 8 on 2026-12-28):
+**A checkpoint undoes nothing on the server.** Every change to a mailbox is permanent at Microsoft: restoring a checkpoint
+only makes the cached copy sync again. **A restore outside the runner must also set both .ost files aside**
+(`guest/Reset-OutlookOfflineStore.ps1 -Execute -ResetSearchIndex`, once `host/Restart-Guest.ps1` has quit Outlook), or go
+through the runner's `-Checkpoint`, which does it: a restored .ost is older than the server, and Outlook refuses it. It then
+holds that mailbox disconnected, with no sign-in for `-Mode Reauth` to answer; `-Mode Preflight` says `OLD-OST` for it. A
+sign-in token inside a checkpoint may have lapsed as well: `guest/Connect-ExchangeAccount.ps1 -Step Verify -Account <address>`
+says `SIGNED-IN` or `NOT-SIGNED-IN`, and `host/Invoke-ExchangeSignIn.ps1 -Mode Reauth` answers the sign-in Outlook raises. A
+token was still good in a checkpoint of fifteen days old; how much longer it stays so is not measured.
 
-1. **Windows Terminal is the default console host on this build, and it ignores `-WindowStyle
-   Hidden`.** Every `guest/Register-InteractiveTask.ps1` job showed a visible terminal window and
-   took the keyboard focus while it ran. `host/Invoke-ExchangeSignIn.ps1` sets the documented per-user
-   choice back to the Windows Console Host first (`HKCU:\Console\%%Startup`, `DelegationConsole` and
-   `DelegationTerminal`), which honours it.
-2. **The Start menu can be open at first logon, holding the focus**, and `SetForegroundWindow` alone
-   does not take it back. The guest half presses Escape only when the foreground belongs to the
-   shell's Start or search host, and takes the foreground by attaching to the holder's input.
-3. **Two PowerShell Direct connections opened at once fail as a bad credential** - "The credential
-   is invalid" - and each counts as a failed logon, against Windows 11's default lockout of 10 in 10
-   minutes (five were counted in one afternoon). `Open-TestbedSession` (`host/TestbedPool.ps1`), through
-   which every host script opens its session, tries a refused password twice more, 30 s apart, and then
-   stops (2026-12-28). A host script that needs a second channel into the
-   guest opens one session and runs the second thing as a job inside the guest.
-4. **Outlook's Object Model Guard comes back whenever Defender's signatures go stale - online or not.**
-   The image's signatures were a year old; Windows Update had not replaced them in the VM's first
-   hour, and after a checkpoint restore Security Center reported them out of date: the next run's
-   census met an Allow/Deny prompt on its first address read, and six stacked prompts later the run
-   had refused on a 300-second timeout, twice. `Update-MpSignature` cleared it in 26 s.
-   `host/Invoke-ExchangeSignIn.ps1 -Mode Preflight` does that before every run and waits for Security
-   Center to agree. Q80's auto-approve policy, which removes the dependency, is NOT applied here: it is
-   the offline guests' answer, and widening it is the maintainer's decision (`TODO.md`).
-5. **Outlook's start-up "Check out our new look" theme dialog blocks Quit() and the index.** Measured
-   2026-10-08, at the first Outlook start after the test account was added: an owned NetUI dialog
-   ("Choose a theme for your Microsoft 365 apps", Office Theme, OK) sat over the explorer. Until it was
-   answered OK - which keeps the current theme - Outlook never registered the new mailbox with Windows
-   Search, and a Quit() from `host/Restart-Guest.ps1` returned without Outlook exiting, a WM_CLOSE on its
-   window too, for half an hour. Its dialog check looked only at `#32770` windows; since 2026-10-08 it
-   refuses a visible `NUIDialog` as well, so the next one is named instead of parking a restart. The settings
-   of E2 keep it away: the machine built on 2026-12-31 never showed it.
-6. **Exchange automaps the test account into the real mailbox's.** After the restart a THIRD store
-   appeared, named by the test account's display name, `ExchangeStoreType` 1, online - the test
-   account's mailbox once more, as a delegate store under the real mailbox's account, which therefore
-   holds Full Access to it. On a new machine it comes before the test account itself is added (2026-12-31). It then
-   stands first, Outlook takes it for that account's own mailbox, and the sign-in check says `NOT-SIGNED-IN`: E4 puts it
-   last with `guest/Set-OutlookStoreOrder.ps1`. It is the
-   maintainer's tenant setting, not the VM's, and it stays (runbook section 4.4a). The settings leave it undeclared: it IS the hub,
-   so a census of it would read the hub's own churn as a loss, and the write guards refuse it by name.
-   Measured 2026-11-17: its `PR_STORE_RECORD_KEY` and the mailbox DN in its StoreID equal the test
-   account's own store's, and differ from the real mailbox's. Since then the tripwire proves it by
-   identity
-   before every baseline (`T2/LiveMailboxIdentity.cs`): the hub's name must be the store the test
-   account delivers to, not a delegate entry; an entry with the hub's record key may be neither watched
-   nor declared a bystander; and no two watched stores may be one mailbox - or the tier refuses.
-7. **Past Office's activation grace, and right after a boot (2026-11-17, after 40 days saved).** Every
-   start of Outlook with a window raised Office's modal Activation Wizard before the Explorer window, and
-   the Explorer waited for it: `guest/Start-OutlookUnelevated.ps1` closes it with its own Close button and
-   says so, and the runner's summary records the count (`Testbed/MEDIA.md`, "The licence
-   clocks"). And an Outlook started 38 s and 79 s after a boot met the Object Model Guard prompt on its
-   first out-of-process address read although Defender read up to date before the start; started 2 min
-   and 8 min after a boot it did not - so the runner starts Outlook here no sooner than 240 s after the
-   boot (`-MinUptimeSeconds 240`), with Defender's preflight first. The maintainer keeps that preflight
-   as the only remedy, no auto-approve policy (Q139 (a), 2026-10-11).
-8. **Look at the network first: after a restart of the host the VM can wake without one.** Hyper-V's
-   Default Switch takes another range of addresses when the host restarts, and a VM saved across the
-   restart wakes with its old address, which leads nowhere. Outlook then holds both accounts disconnected
-   (`ExchangeConnectionMode` 400) and shows no sign-in page: it reads as a lapsed sign-in and is none.
-   Found 2026-12-28, two days after a restart of the host: the address was that of 2026-12-16. `ipconfig
-   /renew`, and `/release` before it, got no answer in two minutes; `Restart-NetAdapter -Name Ethernet`
-   on the guest had a new address in 6 s, and both accounts were connected at the next look with nothing
-   typed. Since then `host/Invoke-ExchangeSignIn.ps1` looks at the network before anything else, in every
-   mode, the preflight of a live run included: when the guest does not reach Microsoft 365 it restarts the
-   adapter once, and when that does not help it says `NO NETWORK` and ends. PowerShell Direct does not use
-   the guest's network, so the restart cuts nothing off.
+**Eight things about the guests' Windows**, worth knowing on any of them:
+
+1. **Windows Terminal is the default console host, and it ignores `-WindowStyle Hidden`.** A
+   `guest/Register-InteractiveTask.ps1` job then shows a terminal window and takes the keyboard focus while it runs.
+   `host/Invoke-ExchangeSignIn.ps1` sets the documented per-user choice back to the Windows Console Host first
+   (`HKCU:\Console\%%Startup`, `DelegationConsole` and `DelegationTerminal`), which honours it.
+2. **The Start menu can be open at first logon, holding the focus**, and `SetForegroundWindow` alone does not take it back.
+   The guest half presses Escape only when the foreground belongs to the shell's Start or search host, and takes the
+   foreground by attaching to the holder's input.
+3. **Two PowerShell Direct connections opened at once fail as a bad credential** - "The credential is invalid" - and each
+   counts as a failed logon, against Windows 11's default lockout of 10 in 10 minutes. `Open-TestbedSession`
+   (`host/TestbedPool.ps1`), through which every host script opens its session, tries a refused password twice more, 30 s
+   apart, and then stops. A host script that needs a second channel into the guest opens one session and runs the second
+   thing as a job inside the guest.
+4. **Outlook's Object Model Guard comes back whenever Defender's signatures go stale - online or not.** An Allow/Deny prompt
+   then stands at the first address a program reads, and a run ends on its time limit. `Update-MpSignature` clears it in
+   about half a minute. `host/Invoke-ExchangeSignIn.ps1 -Mode Preflight` does that before every run and waits for Security
+   Center to agree. The policy with which the offline guests answer that prompt is NOT set here: on a machine with internet
+   it would let any program read addresses unasked.
+5. **Outlook's start-up "Check out our new look" dialog blocks Quit() and the index.** It is an owned NetUI dialog ("Choose a
+   theme for your Microsoft 365 apps", Office Theme, OK) over the explorer. Until it is answered OK - which keeps the current
+   theme - Outlook does not register a new mailbox with Windows Search, and neither a Quit() nor a WM_CLOSE on its window ends
+   it. `host/Restart-Guest.ps1` refuses a visible `NUIDialog` and names it. The settings of E2 keep the dialog away.
+6. **Exchange adds the test account's mailbox to the profile a second time**, under the real mailbox's account, which has Full
+   Access to it: a third store, named by the test account's display name, `ExchangeStoreType` 1, online. On a new machine it
+   comes before the test account itself is added. It then stands first, Outlook takes it for that account's own mailbox, and
+   the sign-in check says `NOT-SIGNED-IN`: E4 puts it last with `guest/Set-OutlookStoreOrder.ps1`. It is a setting of the
+   tenant, not of the VM, and it stays. The settings leave it undeclared: it IS the hub, so a census of it would read the
+   hub's own changes as a loss, and the write guards refuse it by name. What holds that before every baseline is
+   `T2/LiveMailboxIdentity.cs` (runbook §4.4a).
+7. **Right after a boot, and past Office's 30 days.** An Outlook started within about 80 seconds after a boot can meet the
+   Object Model Guard's prompt although Defender is up to date, so the runner starts it here no sooner than 240 s after the
+   boot (`-MinUptimeSeconds 240`). Past Office's 30 days every start of Outlook with a window raises Office's modal Activation
+   Wizard before the Explorer window: `guest/Start-OutlookUnelevated.ps1` closes it with its own Close button and says so, and
+   the runner's summary has the count (`MEDIA.md`, "The licence clocks").
+8. **Look at the network first: after a restart of the host the VM can wake without one.** Hyper-V's Default Switch takes
+   another range of addresses when the host restarts, and a VM saved across the restart wakes with its old address, which
+   leads nowhere. Outlook then holds both accounts disconnected (`ExchangeConnectionMode` 400) and shows no sign-in page: it
+   reads as a lapsed sign-in and is none. `ipconfig /renew` gets no answer; `Restart-NetAdapter -Name Ethernet` on the guest
+   has a new address in seconds. `host/Invoke-ExchangeSignIn.ps1` looks at the network before anything else, in every mode:
+   when the guest does not reach Microsoft 365 it restarts the adapter once, and when that does not help it says `NO NETWORK`
+   and ends. PowerShell Direct does not use the guest's network, so the restart cuts nothing off.
 
 ---
 

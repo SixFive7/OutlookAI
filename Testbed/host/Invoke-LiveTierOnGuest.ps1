@@ -343,7 +343,7 @@ $Guests = [ordered]@{
     'OutlookAI-Unindexed' = [ordered]@{ ComputerName = 'OAI-UNINDEXED'; Indexed = $false; Checkpoint = 'CP-18B-FROZEN-CLOCK'; Exchange = $false }
     # The Exchange VM: its clock runs, and it has no clone. Its resting checkpoint is the newest that
     # testbed.json's exchangeVm.checkpoints records, and -SelfTest holds the two equal.
-    'OutlookAI-Exchange'  = [ordered]@{ ComputerName = 'OAI-EXCHANGE'; Indexed = $true; Checkpoint = 'CP-12-WINDOWS-UPDATED'; Exchange = $true }
+    'OutlookAI-Exchange'  = [ordered]@{ ComputerName = 'OAI-EXCHANGE'; Indexed = $true; Checkpoint = 'CP-12B-WINDOWS-UPDATED'; Exchange = $true }
 }
 # Their clones: TestbedPool.ps1's indexed and unindexed pools. A clone is its source copied at the source's
 # frozen checkpoint (New-TestbedClone.ps1) and rests on a checkpoint of the same name, with the source's
@@ -1708,7 +1708,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the crash search takes the guest''s clock read before the suite' $true $own.Contains("`$since = Get-CrashEventsSince -GuestRunStartUtc `$guestRunStartUtc")
     Assert-SelfTestEqual 'the frozen branch calls the guard with -Verify' $true $own.Contains("'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify -Checkpoint `$Checkpoint")
     $x = Get-GuestFacts 'OutlookAI-Exchange'
-    Assert-SelfTestEqual 'the Exchange VM is one, never frozen, resting on its newest checkpoint' @('OAI-EXCHANGE', 'True', 'True', 'CP-12-WINDOWS-UPDATED') @($x.ComputerName, $x.Indexed, $x.Exchange, $x.Checkpoint)
+    Assert-SelfTestEqual 'the Exchange VM is one, never frozen, resting on its newest checkpoint' @('OAI-EXCHANGE', 'True', 'True', 'CP-12B-WINDOWS-UPDATED') @($x.ComputerName, $x.Indexed, $x.Exchange, $x.Checkpoint)
     Assert-SelfTestEqual 'the PST guests are not' @('False', 'False') @((Get-GuestFacts 'OutlookAI-Indexed').Exchange, (Get-GuestFacts 'OutlookAI-Unindexed').Exchange)
     Assert-SelfTestEqual 'the build VM is refused' $true ($null -eq (Get-GuestFacts 'OutlookAI-Build'))
     Assert-SelfTestEqual 'the retired test VM is refused' $true ($null -eq (Get-GuestFacts 'OutlookAI-TestVM'))
@@ -3680,7 +3680,8 @@ $head = "== $runId - $($verdict.Verdict) (exit $($ExitCodes[$verdict.Verdict]))"
 if ($verdict.Why) { $head += " - $($verdict.Why)" }
 if ($licenceNarrowed) { $head += " - NARROWED BY OFFICE'S LICENCE: past its grace, only the tests that write nothing ran" }
 $lines.Add("$head ==")
-$lines.Add("guest      $($facts.Name) from $Checkpoint; filter $runFilter")
+$startedFrom = if ($exchangeCarry) { 'as its last run left it' } else { "from $Checkpoint" }
+$lines.Add("guest      $($facts.Name) $startedFrom; filter $runFilter")
 if ($facts.Exchange) { $lines.Add((Format-OfficeLicenceLine $officeLicence $licenceNarrowed)) }
 if ($facts.Exchange) {
     $lines.Add((Format-UpdatesLine $updatesPaused $updatesReport ([DateTime]::UtcNow)))

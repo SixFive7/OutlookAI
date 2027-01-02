@@ -15,12 +15,8 @@
   first call. If it comes back, put two things to the maintainer: Outlook started in a visible window, as he does it,
   and a reproduction with a stand-in add-in on the Exchange VM. Gone after a month without a hang.
 
-- [ ] **After the release: Reset Office's grace on the Exchange VM for the last time between 2027-01-10 and 2027-01-13
-  (Q220).** Its Office is not activated, and once the grace ends, about 13:37 on
-  2027-01-14, Outlook there creates no item, so every test that writes fails. The reset gives 30 days more; not
-  earlier, because the days left are lost. The steps are in the runbook, section 4.4a, "The
-  last re-arm": lease, `OSPPREARM.EXE`, checkpoint `CP-13-OFFICE-REARMED-3`, and that name in `Testbed/testbed.json`
-  and `Testbed/host/Invoke-LiveTierOnGuest.ps1`. Update Windows there first, in the same visit (section 4.23). After it no
-  reset is left: from about 2027-02-13 the machine is built anew (runbook section 4.4a, "When Office's licence runs
-  out"), or gets the volume key that the maintainer said he will supply, and that is obtained in no other way. Done when
-  one of the two is in place.
+- [ ] **After the release: Reset Office's grace on the Exchange VM between 2027-01-26 and 2027-01-29.** Its Office is not
+  activated, and once its 30 days end, about 21:10 on 2027-01-30, Outlook there creates no item, so every test that writes
+  fails. A reset gives 30 days more; not earlier, because the days left are lost. It is the first of three. The steps are
+  in the runbook, section 4.4a, "A re-arm", with Windows updated first in the same visit (section 4.23). Write the next
+  date here then. With no reset left the machine is built anew, by the same section: about an hour and a half.

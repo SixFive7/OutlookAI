@@ -520,7 +520,7 @@ there creates no item through its object model (runbook §4.4a). Q206 set the or
 *"a with fallback to b with fallback to reporting to me for spla mak keys"*. His Q220 answer took
 the middle step out, and his words of 2026-12-31 put a new build there, so the order is now:
 - first, Office's own grace-period reset, `ospprearm.exe`, which comes with the Office installed
-  there. It has three uses: on 2026-11-18, on 2026-12-15, and the last about 2027-01-14;
+  there. Each installation has three uses. The machine was built anew on 2027-01-02, and all three are left;
 - once the resets are used up, the machine built anew from this repository, on his words of 2026-12-31
   (*"our license may run out forcing us to rebuild it all"*): a new installation has its 30 days and its
   three resets whole, and needs no key (runbook §4.4a, "When Office's licence runs out");

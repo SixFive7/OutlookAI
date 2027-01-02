@@ -518,7 +518,7 @@ The indexed guest names 30 and 60.
 | `OutlookAI-Build`, `-Build2`, `-Build3` | `CP-04-SDK11-TEST-READY-UTC` | `buildVm.runnerBaseCheckpoint` |
 | `OutlookAI-Indexed`, `-Indexed3` | `CP-24C-FROZEN-CLOCK` | `frozenClocks` |
 | `OutlookAI-Unindexed`, `-Unindexed3` | `CP-18B-FROZEN-CLOCK` | `frozenClocks` |
-| `OutlookAI-Exchange` | `CP-12-WINDOWS-UPDATED` | `exchangeVm.checkpoints`, the last one |
+| `OutlookAI-Exchange` | `CP-12B-WINDOWS-UPDATED` | `exchangeVm.checkpoints`, the last one |
 
 `OutlookAI-Unindexed3` holds one more, `CP-18B-OFFICE2021`: the same guest with Office LTSC 2021. A run starts from it only
 when it is named (section 4.7a; `frozenClocks`, `otherCheckpoints`).
@@ -893,15 +893,15 @@ shows). Three things give days:
 
 | | What it gives | Where it stands |
 | --- | --- | --- |
-| Office, installed on a Windows that has never had it | 30 days from the first start of one of its programs, and three re-arms | used up |
-| A re-arm: `C:\Program Files\Microsoft Office\Office16\OSPPREARM.EXE`, which comes with Office | 30 days from the moment it runs; days still left are lost | two of the three are used. The days of the last one end about 2027-01-14, 13:37 local. **One is left** |
+| Office, installed on a Windows that has never had it | 30 days from the first start of one of its programs, and three re-arms | its 30 days run: they end about 2027-01-30, 21:10 local |
+| A re-arm: `C:\Program Files\Microsoft Office\Office16\OSPPREARM.EXE`, which comes with Office | 30 days from the moment it runs; days still left are lost | **all three are left** |
 | A volume key | no end in days | the maintainer supplies it, and nobody obtains one in any other way |
 
 Microsoft's own numbers differ: 25 days before Office begins to ask, and five re-arms where no KMS host was ever met
 ([re-arm](https://learn.microsoft.com/en-us/office/volume-license-activation/rearm-an-office-installation-on-an-image-when-using-kms-to-activate)).
 What this Office reports is what counts.
 
-**The last re-arm**, one to four days before the days end, because what is left of them is lost:
+**A re-arm**, one to four days before the days end, because what is left of them is lost:
 
 1. Take the lease. Start from the newest checkpoint, and update Windows first in the same visit (section 4.23).
 2. Read the licence over PowerShell Direct with the query of `Testbed/MEDIA.md`: `LicenseStatus` 2, reason `0x4004F00C`, the
@@ -909,19 +909,20 @@ What this Office reports is what counts.
 3. Run `OSPPREARM.EXE`, without an argument, elevated. It ends with 0 and "Microsoft Office rearm successful."
 4. Read the licence again: 43,200 minutes, and one re-arm fewer. No restart is needed while Office is still inside its days;
    past them, quit Outlook, restart Windows and let the runner start Outlook.
-5. Take the checkpoint `CP-13-OFFICE-REARMED-3`, and make it the one the runner restores: the machine's `Checkpoint` in
-   `Invoke-LiveTierOnGuest.ps1` and its self-test, the last of `exchangeVm.checkpoints` in `Testbed/testbed.json`, and the
-   table of section 2.11. Its days last until about 2027-02-13.
+5. Take a checkpoint, `CP-13-OFFICE-REARMED` the first time, and make it the one the runner restores: the machine's
+   `Checkpoint` in `Invoke-LiveTierOnGuest.ps1` and its self-test, the last of `exchangeVm.checkpoints` in
+   `Testbed/testbed.json`, and the table of section 2.11. Write the new end of the days in the table above.
 6. Give the lease back.
 
-**Never restore `CP-10-SDK11` or an older checkpoint again**, except the first, which has no Office: their licence has run
-out.
+**No checkpoint keeps the days**: the licence store holds the moment they end, so a restored checkpoint has only the days that
+are left today. One whose days are over makes no item until it is re-armed, if it has a re-arm left.
 
-**After the last re-arm, build the machine anew** by `Testbed/README.md` section 1d. Windows keeps the days and the count in
-its licence store on the disk, and nothing of Office is in it until an Office program first starts; then it holds 30 days
-and three re-arms, together about four months. So restore the checkpoint of step E2, where Office is installed and was never
-started, go on at E3, and give the checkpoints names of their own. Nothing is lost by it, because both mailboxes are at
-Microsoft. It needs both credential files and no key. **Or use the volume key**, once the maintainer has given it.
+**After the last re-arm, build the machine anew** by `Testbed/README.md` section 1d: about an hour and a half. Windows keeps
+the days and the count in its licence store on the disk, and nothing of Office is in it until an Office program first
+starts; then it holds 30 days and three re-arms, together about four months. So restore `CP-02C-OFFICE-INSTALLED`, where
+Office is installed and was never started, go on at E3, and give the checkpoints names of their own. Nothing is lost by it,
+because both mailboxes are at Microsoft. It needs both credential files and no key. **Or use the volume key**, once the
+maintainer has given it.
 
 **The runner reads the licence on every run.** The summary's `licence` line gives the days left, the day they end and the
 re-arms left. Past them - `LicenseStatus` 0 or 5, or no minutes left - the run keeps to the tests that write nothing
@@ -1737,7 +1738,7 @@ a reason of its own, the runner takes no checkpoint: repair the test and run aga
 run rested on, saved and with Outlook closed.
 
 **When it is time**: the summary's `updates` line says DUE, 35 days after the last update. Do it also before every new
-checkpoint of this VM, so with Office's last re-arm (section 4.4a).
+checkpoint of this VM, so with every re-arm of Office (section 4.4a).
 
 **Windows is held at 25H2**, because everything here was measured on it and Windows offers 26H2 as an automatic update.
 `-Install` sets the policy for it
