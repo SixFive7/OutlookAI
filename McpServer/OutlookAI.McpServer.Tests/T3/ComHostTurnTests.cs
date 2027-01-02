@@ -155,6 +155,33 @@ public sealed class ComHostTurnTests
     }
 
     /// <summary>
+    /// The mailboxes came and the next question hangs: it may take its 5 s and not the minutes a tool may, the report says what
+    /// became of the helper, and the next tool is answered.
+    /// </summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public async Task AQuestionOfTheSearchCheckThatHangs_EndsAtTheLimitOfOutlookHealth_AndTheReportSaysSo()
+    {
+        ComHostSupervisor supervisor = Supervisor("hang:" + nameof(IOutlookSession.ReadConnectionModes) + AnswersTheRest);
+        SearchWorld world = SearchWorld.OneDataFile(out _);
+        using MailService service = world.Service(gateway: new RemoteComGateway(supervisor));
+        service.OutlookRuns = () => true;
+        service.LookAtOutlook = () => new OutlookStartObservation(
+            DateTime.UtcNow, new OutlookLivenessSnapshot(OutlookLivenessState.Responsive, "what a test saw", null, null, IntPtr.Zero, true), null,
+            AddInStartupStamp.Evaluate(null, null, null, null, null, null), connectLockHeldElsewhere: false, connectLockAbandoned: false, connect: null);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+
+        Stopwatch took = Stopwatch.StartNew();
+        HealthOutcome health = await Task.Run(service.Health).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.True(took.Elapsed < TimeSpan.FromSeconds(20), $"its limit is 5 s and it took {took.Elapsed.TotalSeconds:F1} s");
+        Assert.Contains("Outlook's count per folder did not come", health.SearchCheck!.Message, StringComparison.Ordinal);
+        Assert.Equal(1, health.Outlook.ComHost!.RestartCount);
+        Assert.Contains(nameof(IOutlookSession.ReadConnectionModes), health.Outlook.ComHost.LastFailure, StringComparison.Ordinal);
+        Assert.Equal("InjectedProfile", (await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample)).Result?.GetString());
+    }
+
+    /// <summary>
     /// A person closed Outlook, and an AI asks how things are. It is told, and Outlook stays closed: a start would show as an
     /// Outlook that comes back by itself.
     /// </summary>

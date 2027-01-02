@@ -510,6 +510,35 @@ public sealed class SearchCheckTests
         Assert.Equal(0, calls[1].BudgetMs);
     }
 
+    /// <summary>
+    /// Outlook answers one question at a time, so one of outlook_health without a limit keeps every tool waiting behind it for
+    /// minutes when Outlook does not answer. A mailbox without a table is counted folder by folder, which is a question of its own.
+    /// </summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void EveryQuestionOfOutlookHealth_HasALimit_AndACountHasTimeToStopByItself()
+    {
+        SearchWorld world = new();
+        SearchWorld.Mailbox account = world.Account("alice@example.com", "AA10", "1a2b");
+        _ = account.Holding(world, "Inbox", 5);
+        world.Servers[account.Name] = new() { ["Inbox"] = 5 };
+        _ = world.DataFile("Archive").Holding(world, "Inbox", 3);
+        world.GivesNoTable = m => m != account;
+        using MailService service = world.Service();
+
+        _ = service.CheckSearch();
+
+        Assert.Equal((1, 1), (world.TablesAsked, world.ServersAsked));
+        Assert.Contains("Archive", world.Counted);
+        Assert.Equal(0, world.Gateway!.WithoutALimit);
+        Assert.All(world.Gateway.Budgets, ms => Assert.InRange(ms, MailService.HealthProbeBudgetMs, MailService.HealthProbeBudgetMs + MailService.HealthPerStoreIndexBudgetMs));
+        Assert.Contains(world.Gateway.Budgets, ms => ms > MailService.HealthProbeBudgetMs);
+
+        // A search takes the time it needs.
+        _ = service.CheckSearch(new SearchCheckScope());
+        Assert.True(world.Gateway.WithoutALimit > 0);
+    }
+
     [Theory]
     [Trait("TimeZone", "Machine")]
     [InlineData("time", "seconds outlook_health has for it were used up")]

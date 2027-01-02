@@ -78,7 +78,7 @@ namespace OutlookAI.Core.Com
         public long? FrameLimitBytes { get; }
 
         /// <summary>
-        /// How many answers were refused for their size. The caller of each got no answer and has to ask for less.
+        /// How many requests and answers were refused for their size. The caller of each got no answer and has to ask for less.
         /// </summary>
         public int? FramesRefusedTooLarge { get; }
     }

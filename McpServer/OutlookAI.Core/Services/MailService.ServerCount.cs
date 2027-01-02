@@ -65,7 +65,8 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            int limit = Math.Min(MapiQuestions.TimeLimitMs, timeLeftMs() ?? int.MaxValue);
+            int? left = timeLeftMs();
+            int limit = Math.Min(MapiQuestions.TimeLimitMs, left ?? int.MaxValue);
             if (asked.Count == 0 || limit <= 0)
             {
                 return;
@@ -74,8 +75,9 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<ComServerFolders> answers;
             try
             {
-                answers = _gateway.Run(s => s.CountFoldersOnServer(
-                    asked.Select(a => new ComMailboxToCount(a.Store.StoreId, a.Store.RootFolderEntryId)).ToList(), limit));
+                answers = AskToCount(
+                    s => s.CountFoldersOnServer(asked.Select(a => new ComMailboxToCount(a.Store.StoreId, a.Store.RootFolderEntryId)).ToList(), limit),
+                    left.HasValue ? limit : null);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

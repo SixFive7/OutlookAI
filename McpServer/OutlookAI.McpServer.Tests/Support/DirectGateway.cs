@@ -39,9 +39,16 @@ internal sealed class DirectGateway : IComGateway
 
     public bool? ProbeConnected() => _connected && !Down;
 
-    public T Run<T>(Func<IOutlookSession, T> operation) => Invoke(operation);
+    /// <summary>How many operations came without a limit, which can keep every other one waiting for minutes.</summary>
+    public int WithoutALimit { get; private set; }
 
-    public T Run<T>(Func<IOutlookSession, T> operation, ComSessionRecovery recovery) => Invoke(operation);
+    public T Run<T>(Func<IOutlookSession, T> operation)
+    {
+        WithoutALimit++;
+        return Invoke(operation);
+    }
+
+    public T Run<T>(Func<IOutlookSession, T> operation, ComSessionRecovery recovery) => Run(operation);
 
     /// <summary>The time each operation that came with one was given, in order.</summary>
     public List<int> Budgets { get; } = new List<int>();

@@ -47,13 +47,15 @@ namespace OutlookAI.Core.Services
             () => new OfflinePeriodHistory(WindowsRegistry.Live, OutlookProcesses.StampsInThisSession, DateTime.UtcNow);
 
         /// <summary>The name of the profile Outlook runs with, which need not be the one it starts with by itself.</summary>
-        internal string? RunningProfile() => _gateway.Run(s => s.GetProfileName());
+        internal string? RunningProfile(int? limitMs = null) => AskOutlook(s => s.GetProfileName(), limitMs);
 
         /// <summary>
-        /// Compares every mailbox Outlook has open with the index, for outlook_health. The list of mailboxes has health's own
-        /// time limit. The counting stops by itself after <see cref="HealthPerStoreIndexBudgetMs"/>, between two folders, and
-        /// a mailbox that was not counted whole is said to be so: past a call's own limit the Outlook helper is ended, and
-        /// a large mailbox is no reason for that. The mailboxes the user left out of searches are named and not compared.
+        /// Compares every mailbox Outlook has open with the index, for outlook_health. Every question to Outlook has health's own
+        /// time limit, so that an Outlook that does not answer keeps no other tool waiting for minutes. The counting stops by
+        /// itself after <see cref="HealthPerStoreIndexBudgetMs"/>, between two folders, and a mailbox that was not counted whole is
+        /// said to be so: past a call's own limit the Outlook helper is ended, and a large mailbox is no reason for that, so a
+        /// count has that limit beside the time it may take (<see cref="AskToCount"/>). The mailboxes the user left out of searches
+        /// are named and not compared.
         /// </summary>
         public SearchCheckView CheckSearch()
         {
@@ -195,7 +197,7 @@ namespace OutlookAI.Core.Services
                     counts ??= CountIndex(indexStores, indexSeconds);
                     step = "Outlook's count per folder";
                     List<MailboxToJudge> mailboxesInScope = DescribeMailboxes(
-                        listing, open, map, counts, scope, folder, windowsSearch,
+                        listing, open, map, counts, scope, folder, windowsSearch, outlookMs,
                         () => foldersMs.HasValue ? foldersMs.Value - (int)clock.ElapsedMilliseconds : (int?)null);
                     IReadOnlyList<string> sharedNames = open.Where(s => s.ExchangeStoreType == StoreTypes.DelegateMailbox).Select(s => s.DisplayName).ToList();
                     mailboxesInScope.ForEach(m => m.SharedMailboxes = sharedNames);
@@ -328,6 +330,9 @@ namespace OutlookAI.Core.Services
         {
             return limitMs.HasValue ? _gateway.Run(ask, limitMs.Value) : _gateway.Run(ask);
         }
+
+        /// <summary>A question that stops by itself after <paramref name="stopsAfterMs"/>; null is without a limit, as a search asks.</summary>
+        private T AskToCount<T>(Func<IOutlookSession, T> ask, int? stopsAfterMs) => AskOutlook(ask, stopsAfterMs + HealthProbeBudgetMs);
 
         /// <summary>
         /// The mailboxes to compare: the one asked for, or each once. A second view of a mailbox is judged through its
@@ -746,11 +751,12 @@ namespace OutlookAI.Core.Services
             SearchCheckScope scope,
             ComFolderDetail? folder,
             WindowsSearchCalls windowsSearch,
+            int? outlookMs,
             Func<int?> timeLeftMs)
         {
-            ComConnectionModes connection = _gateway.Run(s => s.ReadConnectionModes());
+            ComConnectionModes connection = AskOutlook(s => s.ReadConnectionModes(), outlookMs);
             bool anyExchange = listing.Any(d => d.OpenFailure == null && d.ExchangeStoreType != StoreTypes.NotExchange);
-            MailboxOfflinePeriods? periods = anyExchange ? ReadOfflinePeriods(RunningProfile()) : null;
+            MailboxOfflinePeriods? periods = anyExchange ? ReadOfflinePeriods(RunningProfile(outlookMs)) : null;
             OfflinePeriodHistory? history = periods == null ? null : PeriodHistory();
             List<MailboxToJudge> mailboxes = new List<MailboxToJudge>();
             List<ServerCandidate> toCount = new List<ServerCandidate>();
@@ -844,10 +850,12 @@ namespace OutlookAI.Core.Services
 
             try
             {
-                IReadOnlyList<ComFolderCounts?> read = _gateway.Run(s => s.CountMailboxes(
-                    asked.Select(a => new ComMailboxToCount(
-                        a.StoreId, a.RootFolderEntryId, onlyTheCopyHere: ListedTwice(a, open), isShared: a.ExchangeStoreType == StoreTypes.DelegateMailbox)).ToList(),
-                    FolderWalkAbsoluteCap, limit));
+                IReadOnlyList<ComFolderCounts?> read = AskToCount(
+                    s => s.CountMailboxes(
+                        asked.Select(a => new ComMailboxToCount(
+                            a.StoreId, a.RootFolderEntryId, onlyTheCopyHere: ListedTwice(a, open), isShared: a.ExchangeStoreType == StoreTypes.DelegateMailbox)).ToList(),
+                        FolderWalkAbsoluteCap, limit),
+                    timeLeftMs.HasValue ? limit : null);
                 for (int i = 0; i < asked.Count; i++)
                 {
                     if (read[i] is ComFolderCounts table)
@@ -998,9 +1006,15 @@ namespace OutlookAI.Core.Services
             string above = folder == null || folder.IsStoreRoot ? string.Empty : FolderScopeResolver.JoinNames(folder.PathSegments);
             mailbox.AskedFor = above.Length == 0 ? null : (above, FolderScopeResolver.JoinNames(folder!.PathSegments.Select(MapiUrlSegment.Encode).ToList()));
             mailbox.WholeMailbox = above.Length == 0 && (folder == null || scope.IncludeSubfolders);
-            ComFolderCounts Read(bool whole, bool untilMail) => _gateway.Run(s => s.CountFolders(
-                store.StoreId, store.ProfilePosition, whole ? null : folder!.EntryId, whole || scope.IncludeSubfolders, FolderWalkAbsoluteCap, untilMail,
-                timeLeftMs() is int left ? Math.Max(1, left) : 0));
+            ComFolderCounts Read(bool whole, bool untilMail)
+            {
+                int? left = timeLeftMs() is int ms ? Math.Max(1, ms) : null;
+                return AskToCount(
+                    s => s.CountFolders(
+                        store.StoreId, store.ProfilePosition, whole ? null : folder!.EntryId, whole || scope.IncludeSubfolders, FolderWalkAbsoluteCap, untilMail,
+                        left ?? 0),
+                    left);
+            }
 
             ComFolderCounts LookForMail(bool whole)
             {

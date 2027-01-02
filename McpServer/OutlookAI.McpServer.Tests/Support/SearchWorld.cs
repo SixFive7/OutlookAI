@@ -550,11 +550,14 @@ internal sealed class SearchWorld
 
     // ------------------------------------------------------------------ the search
 
-    /// <summary>The product over this profile: a server that has just started, with nothing remembered.</summary>
-    internal MailService Service(ILeftOutMailboxes? leftOut = null)
+    /// <summary>
+    /// The product over this profile: a server that has just started, with nothing remembered. <paramref name="gateway"/> takes
+    /// the place of this profile's Outlook, and its index and Windows Search stay.
+    /// </summary>
+    internal MailService Service(ILeftOutMailboxes? leftOut = null, IComGateway? gateway = null)
     {
         Gateway = new DirectGateway(Session());
-        MailService service = new(Gateway, null, new Entries(this))
+        MailService service = new(gateway ?? Gateway, null, new Entries(this))
         {
             WindowsSearch = new Indexer(this),
             ReadOfflinePeriods = _ => Periods,

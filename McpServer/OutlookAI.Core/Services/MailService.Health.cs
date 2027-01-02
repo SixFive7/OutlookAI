@@ -116,15 +116,6 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            // After the question to Outlook above, which may have started a new helper process. Read before it, this
-            // would call the helper faulted beside the mailboxes the new one just gave.
-            ComHostDiagnostics comHost = _gateway.GetDiagnostics();
-            if (!string.IsNullOrEmpty(comHost.InjectedFault))
-            {
-                problems.Add("A TEST FAULT is injected into the COM host (" + comHost.InjectedFault
-                    + "). This is not a real failure; unset OUTLOOKAI_COMHOST_FAULT to clear it.");
-            }
-
             if (mutexHeld)
             {
                 problems.Add("OutlookAI's setup is running and keeps Outlook closed: tools that need Outlook answer again when it is "
@@ -206,6 +197,16 @@ namespace OutlookAI.Core.Services
                 advice.Add("Index is current (newest mail "
                     + ageMinutes.Value.ToString("F1", CultureInfo.InvariantCulture)
                     + " min ago).");
+            }
+
+            // After every question to Outlook, each of which can end the helper process or start a new one: read before them, this
+            // would call the helper well that the last one ended.
+            SearchCheckView? searchCheck = storesReachable.HasValue ? CheckSearch() : null;
+            ComHostDiagnostics comHost = _gateway.GetDiagnostics();
+            if (!string.IsNullOrEmpty(comHost.InjectedFault))
+            {
+                problems.Add("A TEST FAULT is injected into the COM host (" + comHost.InjectedFault
+                    + "). This is not a real failure; unset OUTLOOKAI_COMHOST_FAULT to clear it.");
             }
 
             // After the sentence above, which is there only when there is no other advice on the index.
@@ -301,7 +302,7 @@ namespace OutlookAI.Core.Services
                     WSearchStartMode = HealthReporting.DescribeServiceStartMode(wsearchStart),
                     IndexerProcessRunning = indexerRunning,
                 },
-                SearchCheck = storesReachable.HasValue ? CheckSearch() : null,
+                SearchCheck = searchCheck,
                 Advice = advice.Count > 0 ? advice : null,
                 Audit = audit,
                 Tuning = HealthReporting.ReadTuningStateFromRegistry(),
@@ -330,7 +331,7 @@ namespace OutlookAI.Core.Services
 
             if (comHost.FramesRefusedTooLarge > 0)
             {
-                told.Add("An answer from Outlook was too large to pass on, "
+                told.Add("A request or an answer was too large to pass on, "
                     + comHost.FramesRefusedTooLarge.Value.ToString(CultureInfo.InvariantCulture)
                     + " time(s) this session (limit "
                     + (comHost.FrameLimitBytes / (1024 * 1024))?.ToString(CultureInfo.InvariantCulture)
