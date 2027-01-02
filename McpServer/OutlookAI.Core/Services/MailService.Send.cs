@@ -195,7 +195,7 @@ namespace OutlookAI.Core.Services
             string? thrownAway = state.InDeletedItems ? DescribeDraftInDeletedItems(state) : null;
             if (code == null && direction == null)
             {
-                return PreviewSend(state, shown, hitId, onBehalfOf, thrownAway, heldUnsaved, windowsNotRead);
+                return PreviewSend(state, shown, entryId, hitId, onBehalfOf, thrownAway, heldUnsaved, windowsNotRead);
             }
 
             // A code that does not fit refuses the call only when it comes alone. With the user's words beside it, they
@@ -395,6 +395,7 @@ namespace OutlookAI.Core.Services
         private SendOutcome PreviewSend(
             ComSendableDraftState state,
             string shown,
+            string askedFor,
             string? hitId,
             string? onBehalfOf,
             string? thrownAway,
@@ -422,6 +423,13 @@ namespace OutlookAI.Core.Services
 
             string text = state.BodyText ?? string.Empty;
             (int _, string window, bool cut) = ComputeBodyWindow(text, 0, SendPreviewBodyChars);
+            if (cut)
+            {
+                // read goes on from here: with this text, and not with that of an earlier read.
+                _bodies.Put(state.EntryId, text, "text");
+                _bodies.Put(askedFor, text, "text");
+            }
+
             IReadOnlyList<AttachmentView> attachments = CapAttachments(state.Attachments, out int attachmentTotal, out bool attachmentsCut);
             string warning = cut ? SendPreviewWarning + SendPreviewBodyCutNote : SendPreviewWarning;
             DateTime now = DateTime.UtcNow;

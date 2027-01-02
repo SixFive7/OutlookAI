@@ -691,6 +691,10 @@ at again in the call that sends.
 it takes files along, goes out on behalf of somebody, waits for a delivery time or asks for a receipt. The preview only
 says it: the agent decides with the user.
 
+A preview shows the first 4,000 characters, and `read` with `body_offset` gives the rest of that same text
+(`BodyCache`). Of recipients and files it shows the first 100, as `read` does, and then has the user look at the others
+in the draft itself.
+
 When the user has said up front to send without asking, one call with the user's own words in `user_direction` sends,
 and the audit log keeps the words.
 

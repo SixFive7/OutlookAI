@@ -9,7 +9,8 @@ namespace OutlookAI.Core.Services
     /// <summary>
     /// The whole plain-text bodies of the last mails read, by EntryID. Reading a long mail in parts takes the body
     /// through COM once: a read from the start always takes it from Outlook again and stores it here, and the reads of
-    /// the later parts are answered from that copy, so that all parts are of one text. Thread-safe.
+    /// the later parts are answered from that copy, so that all parts are of one text. A preview of <c>send</c> that shows
+    /// only the start of a mail stores it too, for the read of the rest. Thread-safe.
     /// </summary>
     public sealed class BodyCache
     {

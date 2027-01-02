@@ -38,6 +38,10 @@ namespace OutlookAI.Core.Services
                 () => "It goes to " + Number(draft.Recipients.Count) + " recipients, and only the first " + Number(MailService.RecipientsCap)
                     + " are in recipients.");
 
+            When(
+                files > MailService.AttachmentsCap || draft.Recipients.Count > MailService.RecipientsCap,
+                () => "No tool names the rest: show the user the draft with open_in_outlook, and wait until they have looked at those there.");
+
             IReadOnlyList<string> noAddress = WithoutAddress(draft);
             When(
                 noAddress.Count > 0,
