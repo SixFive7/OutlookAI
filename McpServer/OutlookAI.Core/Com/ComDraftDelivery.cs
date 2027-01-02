@@ -12,7 +12,14 @@ namespace OutlookAI.Core.Com
     /// what it asks of who gets it. A person sets these in Outlook, and none of them shows in the text. So a preview of
     /// <c>send</c> names them and its code covers them (<see cref="SendContentHash"/>).
     /// </summary>
-    public sealed class ComDraftDelivery
+    public sealed class ComDraftDelivery(
+        string? onBehalfOf = null,
+        IReadOnlyList<string>? replyTo = null,
+        DateTime? deliverAfterUtc = null,
+        bool readReceiptRequested = false,
+        bool deliveryReceiptRequested = false,
+        int? importance = null,
+        IReadOnlyList<string>? unread = null)
     {
         /// <summary>The name in From, as <see cref="Unread"/> says it.</summary>
         internal const string NameInFrom = "the name in From";
@@ -22,44 +29,26 @@ namespace OutlookAI.Core.Com
         /// <summary>A draft that says nothing of the kind.</summary>
         public static readonly ComDraftDelivery Plain = new ComDraftDelivery();
 
-        public ComDraftDelivery(
-            string? onBehalfOf = null,
-            IReadOnlyList<string>? replyTo = null,
-            DateTime? deliverAfterUtc = null,
-            bool readReceiptRequested = false,
-            bool deliveryReceiptRequested = false,
-            int? importance = null,
-            IReadOnlyList<string>? unread = null)
-        {
-            OnBehalfOf = onBehalfOf;
-            ReplyTo = replyTo ?? Array.Empty<string>();
-            DeliverAfterUtc = deliverAfterUtc;
-            ReadReceiptRequested = readReceiptRequested;
-            DeliveryReceiptRequested = deliveryReceiptRequested;
-            Importance = importance;
-            Unread = unread ?? Array.Empty<string>();
-        }
-
         /// <summary>
         /// Who stands in the draft's own From when that is not the sending account, as a person writes a recipient; null for none.
         /// </summary>
-        public string? OnBehalfOf { get; }
+        public string? OnBehalfOf { get; } = onBehalfOf;
 
         /// <summary>Where the answers go, each as a person writes an address. Empty when they go to the sender.</summary>
-        public IReadOnlyList<string> ReplyTo { get; }
+        public IReadOnlyList<string> ReplyTo { get; } = replyTo ?? Array.Empty<string>();
 
         /// <summary>The moment before which it is not delivered; null for none. It can be over.</summary>
-        public DateTime? DeliverAfterUtc { get; }
+        public DateTime? DeliverAfterUtc { get; } = deliverAfterUtc;
 
-        public bool ReadReceiptRequested { get; }
+        public bool ReadReceiptRequested { get; } = readReceiptRequested;
 
-        public bool DeliveryReceiptRequested { get; }
+        public bool DeliveryReceiptRequested { get; } = deliveryReceiptRequested;
 
         /// <summary>OlImportance: 0 low, 1 normal, 2 high; null when it did not read.</summary>
-        public int? Importance { get; }
+        public int? Importance { get; } = importance;
 
         /// <summary>What Outlook did not give of all this, each in words.</summary>
-        public IReadOnlyList<string> Unread { get; }
+        public IReadOnlyList<string> Unread { get; } = unread ?? Array.Empty<string>();
 
         /// <summary>
         /// Reads it from an unsent mail, and passes over what Outlook does not give (<see cref="Unread"/>). Runs on the STA

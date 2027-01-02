@@ -11,52 +11,36 @@ using OutlookAI.Core.SearchCheck;
 namespace OutlookAI.Core.Com
 {
     /// <summary>What both the search index and the list of a folder in Outlook say of a mail.</summary>
-    public sealed class ComMailMarks
+    public sealed class ComMailMarks(
+        string? subject, DateTime? timeUtc, long? sizeBytes, IReadOnlyList<string>? senderNames, IReadOnlyList<string>? senderAddresses)
     {
-        public ComMailMarks(
-            string? subject, DateTime? timeUtc, long? sizeBytes, IReadOnlyList<string>? senderNames, IReadOnlyList<string>? senderAddresses)
-        {
-            Subject = subject;
-            TimeUtc = timeUtc;
-            SizeBytes = sizeBytes;
-            SenderNames = senderNames ?? Array.Empty<string>();
-            SenderAddresses = senderAddresses ?? Array.Empty<string>();
-        }
-
-        public string? Subject { get; }
+        public string? Subject { get; } = subject;
 
         /// <summary>
         /// When it came in, in UTC. For an item that never did, such as an appointment, when it was made: that is what the index files as
         /// its date.
         /// </summary>
-        public DateTime? TimeUtc { get; }
+        public DateTime? TimeUtc { get; } = timeUtc;
 
-        public long? SizeBytes { get; }
+        public long? SizeBytes { get; } = sizeBytes;
 
         /// <summary>The names of who it is from and of who sent it.</summary>
-        public IReadOnlyList<string> SenderNames { get; }
+        public IReadOnlyList<string> SenderNames { get; } = senderNames ?? Array.Empty<string>();
 
         /// <summary>Their addresses.</summary>
-        public IReadOnlyList<string> SenderAddresses { get; }
+        public IReadOnlyList<string> SenderAddresses { get; } = senderAddresses ?? Array.Empty<string>();
     }
 
     /// <summary>A mail in Outlook that can be the one a search hit stands for.</summary>
-    public sealed class ComMailCandidate
+    public sealed class ComMailCandidate(string entryId, string? storeId, ComMailMarks marks)
     {
-        public ComMailCandidate(string entryId, string? storeId, ComMailMarks marks)
-        {
-            EntryId = entryId;
-            StoreId = storeId;
-            Marks = marks;
-        }
-
-        public string EntryId { get; }
+        public string EntryId { get; } = entryId;
 
         /// <summary>The store of the folder it stands in; null when Outlook did not say.</summary>
-        public string? StoreId { get; }
+        public string? StoreId { get; } = storeId;
 
         /// <summary>What its folder's list says of it.</summary>
-        public ComMailMarks Marks { get; }
+        public ComMailMarks Marks { get; } = marks;
     }
 
     /// <summary>
