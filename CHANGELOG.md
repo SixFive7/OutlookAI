@@ -350,6 +350,12 @@ under the MIT License.
   answers. An answer holds the newest 50 mails, or up to 200 when the AI asks for them, and says
   when there are more.
 
+- 🔧 **`list_folders` gives a long folder list in pages that an AI app takes whole.**
+  A page held up to 1,000 folders, however long that made the answer, and an AI app cuts a very long
+  one. It now ends at 50,000 characters as well, and `nextOffset` says where the next page begins.
+  When the list that a page belongs to is no longer kept, the answer says so and says to start
+  again.
+
 - 💥 **OutlookAI's licence is a Functional Source License that becomes MIT five years after each release.**
   You may use, copy, change and pass on OutlookAI for any purpose but a commercial product or
   service that competes with it. Use inside a company, education, research and paid work for
@@ -423,9 +429,9 @@ under the MIT License.
 
 - ⚡ **Long folder lists, mails to many people and mails in shared mailboxes are read faster.**
   Every page of `list_folders` walked all folders again; now the walk for the first page serves the
-  others for five minutes. Of a mail to 500 people `read` opened everyone, and now only the 100 it
-  names. And Outlook listed every folder of a shared mailbox again for each mail from one of its
-  deeper folders, where it now does so once.
+  others, until five minutes after the last one that was asked for. Of a mail to 500 people `read`
+  opened everyone, and now only the 100 it names. And Outlook listed every folder of a shared
+  mailbox again for each mail from one of its deeper folders, where it now does so once.
 
 - 📝 **The texts that tell an AI how to use the mail tools are a quarter shorter, and arrive whole.**
   Claude Code cuts such a text at 2,048 characters. That of `search` had 3,360, so the AI never read
