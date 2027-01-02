@@ -706,9 +706,6 @@ public sealed class LiveGuardedGateway : IComGateway
     public bool IsConnected => _inner.IsConnected;
 
     /// <inheritdoc/>
-    public bool? QuitSinkActive => _inner.QuitSinkActive;
-
-    /// <inheritdoc/>
     public bool? ProbeConnected() => _inner.ProbeConnected();
 
     /// <inheritdoc/>

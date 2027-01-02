@@ -33,7 +33,6 @@ public sealed class ComHostTurnTests
     private static ComHostSupervisor Supervisor(string faults, OutlookLivenessState outlook = OutlookLivenessState.Responsive)
     {
         return new ComHostSupervisor(
-            allowStartingOutlook: true,
             new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = faults },
             outlook);
     }
@@ -73,7 +72,6 @@ public sealed class ComHostTurnTests
     {
         // The look at a folder goes on beside the tools for a minute or more, and the user can close Outlook in that time.
         using ComHostSupervisor supervisor = new(
-            allowStartingOutlook: true,
             new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = ComHostFaultInjection.SessionAnswerKind + ":0:*" },
             outlook);
         OutlookUnavailableException closed = await Assert.ThrowsAsync<OutlookUnavailableException>(
@@ -89,7 +87,6 @@ public sealed class ComHostTurnTests
     public async Task AnOutlookThatCouldNotBeStarted_IsSaidWithTheReason_AndNotThatItIsStillStarting()
     {
         using ComHostSupervisor supervisor = new(
-            allowStartingOutlook: true,
             new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = "throw:" + nameof(IOutlookSession.GetProfileName) },
             OutlookLivenessState.NotRunning);
         await Assert.ThrowsAsync<ComHostStartingException>(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample));

@@ -18,8 +18,6 @@ internal sealed class DeadGateway : IComGateway
 
     public bool IsConnected => false;
 
-    public bool? QuitSinkActive => null;
-
     public bool? ProbeConnected() => false;
 
     public T Run<T>(Func<IOutlookSession, T> operation) => throw Gone();

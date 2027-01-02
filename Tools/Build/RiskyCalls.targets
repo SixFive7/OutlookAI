@@ -97,7 +97,7 @@
 
     <!-- OutlookAI.ComHost -->
     <RiskyCallWrapper Include="OutlookAI.ComHost.Supervision.ComHostSupervisor" Assembly="OutlookAI.ComHost" Calls="program"
-                      Reason="Starts only the COM host executable beside its own assembly - AppContext.BaseDirectory, never the working directory, which Claude Code sets to the user's project - without a shell, with no argument but --no-autostart. The child's environment gets the pipe name, this process's own id, and DOTNET_ROOT and DOTNET_ROOT_X64 naming the .NET this process itself runs on, so that the child starts on the same one." />
+                      Reason="Starts only the COM host executable beside its own assembly - AppContext.BaseDirectory, never the working directory, which Claude Code sets to the user's project - without a shell, with no argument. The child's environment gets the pipe name, this process's own id, and DOTNET_ROOT and DOTNET_ROOT_X64 naming the .NET this process itself runs on, so that the child starts on the same one." />
 
     <!-- OutlookAI.RuntimeSetup -->
     <RiskyCallWrapper Include="OutlookAI.RuntimeSetup.PrivateRuntime" Assembly="OutlookAI.RuntimeSetup" Calls="file"

@@ -98,8 +98,9 @@ public sealed class LiveDisconnectRecoveryTests
             () => independentGateway.Run(s => ((OutlookComSession)s).GetStores().Count));
         Assert.True(stores > 0);
 
-        // The sink for Outlook's Quit event has to be in place; the watcher of the process is the other signal.
-        Assert.True(independentGateway.QuitSinkActive == true,
+        // Wiring pin: the Quit-sink advise must keep succeeding (defense-in-depth; the
+        // process-exit watcher is the empirically load-bearing signal).
+        Assert.True(independentGateway.Run(s => ((OutlookComSession)s).QuitSinkActive),
             "Application Quit sink failed to advise on the pumped STA");
 
         _ = _fixture.IndexTimes.TakeReport();

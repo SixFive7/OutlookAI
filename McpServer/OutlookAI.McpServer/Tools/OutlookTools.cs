@@ -34,7 +34,7 @@ namespace OutlookAI.McpServer.Tools;
 internal static class ServerRuntime
 {
     private static readonly Lazy<RemoteComGateway> LazyGateway = new(
-        () => new RemoteComGateway(allowStartingOutlook: true), LazyThreadSafetyMode.ExecutionAndPublication);
+        () => new RemoteComGateway(), LazyThreadSafetyMode.ExecutionAndPublication);
 
     private static readonly Lazy<MailService> LazyService = new(
         () => new MailService(LazyGateway.Value) { RequestToken = () => ComHostRequestContext.Token }, LazyThreadSafetyMode.ExecutionAndPublication);

@@ -23,7 +23,6 @@ public sealed class ComHostEndTests
     private static ComHostSupervisor Supervisor(string faults, Func<OutlookStartObservation>? look = null)
     {
         return new ComHostSupervisor(
-            allowStartingOutlook: true,
             new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = faults },
             look == null ? OutlookLivenessState.Responsive : null,
             setupIsRunning: () => false,

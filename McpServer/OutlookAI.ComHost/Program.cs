@@ -18,7 +18,7 @@ namespace OutlookAI.ComHost
     /// </summary>
     internal static class Program
     {
-        private static async Task<int> Main(string[] args)
+        private static async Task<int> Main()
         {
             string? pipeName = Environment.GetEnvironmentVariable(ComHostProtocol.PipeNameVariable);
             if (string.IsNullOrWhiteSpace(pipeName))
@@ -28,8 +28,6 @@ namespace OutlookAI.ComHost
                     .ConfigureAwait(false);
                 return 2;
             }
-
-            bool allowStartingOutlook = !args.Contains("--no-autostart", StringComparer.OrdinalIgnoreCase);
 
             using CancellationTokenSource shutdown = new CancellationTokenSource();
             WatchParent(shutdown);
@@ -47,7 +45,7 @@ namespace OutlookAI.ComHost
                 return 3;
             }
 
-            using ComGateway gateway = new ComGateway(allowStartingOutlook);
+            using ComGateway gateway = new ComGateway();
             IOutlookSession session = GatewayRoutingProxy.Create(gateway);
             ComHostServer server = new ComHostServer(pipe, session, typeof(IOutlookSession));
 

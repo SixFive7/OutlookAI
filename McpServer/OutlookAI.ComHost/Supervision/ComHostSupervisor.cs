@@ -29,7 +29,6 @@ namespace OutlookAI.ComHost.Supervision
     {
         private const string ChildExeName = "OutlookAI.ComHost.exe";
 
-        private readonly bool _allowStartingOutlook;
         private readonly Func<bool> _setupIsRunning;
         private readonly Func<OutlookStartObservation> _look;
         private readonly IReadOnlyDictionary<string, string>? _childEnvironment;
@@ -67,17 +66,14 @@ namespace OutlookAI.ComHost.Supervision
         private int _warmUpInFlight;
         private string? _warmUpFailure;
         private volatile string? _runningOperation;
-        private string _lastLivenessDetail = string.Empty;
         private string? _lastGateLogged;
         private bool _disposed;
 
-        /// <param name="allowStartingOutlook">Whether a request may start Outlook when it is not running.</param>
         /// <param name="childEnvironment">Test seam: extra variables for the child, e.g. an injected fault. Production passes none.</param>
         /// <param name="forcedLiveness">Test seam: <see cref="LivenessOverrideVariable"/> for this supervisor alone.</param>
         /// <param name="setupIsRunning">Test seam: whether OutlookAI's setup is running. Production asks Windows.</param>
         /// <param name="look">Test seam: what a look at Outlook finds. Production looks.</param>
         internal ComHostSupervisor(
-            bool allowStartingOutlook,
             IReadOnlyDictionary<string, string>? childEnvironment = null,
             OutlookLivenessState? forcedLiveness = null,
             Func<bool>? setupIsRunning = null,
@@ -85,7 +81,6 @@ namespace OutlookAI.ComHost.Supervision
         {
             _setupIsRunning = setupIsRunning ?? OutlookComSession.IsInstallerMutexHeld;
             _look = look ?? (() => OutlookStartObserver.Observe());
-            _allowStartingOutlook = allowStartingOutlook;
             _childEnvironment = childEnvironment;
             ForcedLiveness = forcedLiveness ?? LivenessOverride;
         }
@@ -107,20 +102,6 @@ namespace OutlookAI.ComHost.Supervision
 
         /// <summary>Timeouts in a row; 0 once Outlook answers again.</summary>
         internal int ConsecutiveTimeouts => Volatile.Read(ref _consecutiveTimeouts);
-
-        internal OutlookLivenessState Liveness => OutlookLiveness.Probe();
-
-        /// <summary>What the last look at Outlook found.</summary>
-        internal string LivenessDetail
-        {
-            get
-            {
-                lock (_stateLock)
-                {
-                    return _lastLivenessDetail;
-                }
-            }
-        }
 
         /// <summary>Whether requests are refused at once because Outlook does not answer.</summary>
         internal bool IsUnresponsive => ComHostPolicy.DecideBreaker(new BreakerInput(
@@ -192,7 +173,7 @@ namespace OutlookAI.ComHost.Supervision
                 // Windows' plain verdict alone: the start checks below would find no Outlook on the machine that runs the
                 // tests.
                 reason = "forced by " + LivenessOverrideVariable;
-                verdict = ComHostPolicy.DecideLiveness(forced, sinceStart, _allowStartingOutlook);
+                verdict = ComHostPolicy.DecideLiveness(forced, sinceStart);
                 retryAfter = ComHostPolicy.RetryAfterSecondsFor(verdict, sinceStart);
             }
             else
@@ -203,15 +184,10 @@ namespace OutlookAI.ComHost.Supervision
                 OutlookStartRecord.NoteWhatWasSeen(observation, start);
                 LogGateTransition(observation, start);
                 reason = start.Reason;
-                verdict = ComHostPolicy.DecideLiveness(start.State, sinceStart, _allowStartingOutlook);
+                verdict = ComHostPolicy.DecideLiveness(start.State, sinceStart);
                 retryAfter = verdict == LivenessVerdict.Starting || verdict == LivenessVerdict.Hung
                     ? start.RetryAfterSeconds
                     : ComHostPolicy.RetryAfterSecondsFor(verdict, sinceStart);
-            }
-
-            lock (_stateLock)
-            {
-                _lastLivenessDetail = observation?.Describe() ?? reason;
             }
 
             bool closing = start?.ReasonCode == OutlookStartPolicy.ClosingCode;
@@ -261,11 +237,6 @@ namespace OutlookAI.ComHost.Supervision
                     throw new ComHostStartingException(retryAfter, reason);
 
                 case LivenessVerdict.StartSuppressed:
-                    if (!_allowStartingOutlook)
-                    {
-                        throw new OutlookUnavailableException(OutlookComSession.MayNotStartMessage);
-                    }
-
                     if (Volatile.Read(ref _warmUpFailure) is string failure)
                     {
                         // So that an Outlook that cannot be started is not "being started" for as long as anybody asks.
@@ -712,14 +683,8 @@ namespace OutlookAI.ComHost.Supervision
                             return;
                         }
 
-                        // This runs when the deadline is over, whatever the stopwatch reads: a timer can fire a millisecond
-                        // early.
-                        InFlightVerdict inFlight = ComHostPolicy.DecideInFlight(new InFlightInput(
-                            Math.Max(pending.ElapsedMilliseconds, pending.DeadlineMilliseconds),
-                            pending.DeadlineMilliseconds,
-                            IsChildAlive(generation),
-                            pending.CallerCancelled));
-                        if (inFlight != InFlightVerdict.TimeoutKillChild)
+                        // A child that is gone has ended its request already.
+                        if (!IsChildAlive(generation))
                         {
                             return;
                         }
@@ -755,7 +720,7 @@ namespace OutlookAI.ComHost.Supervision
                               + "helper process was restarted. That alone does not mean that Outlook is not responding.");
                         pending.Completion.TrySetException(
                             new ComHostTimeoutException(pending.Operation, pending.DeadlineMilliseconds));
-                        KillChild($"deadline exceeded on '{pending.Operation}'", generation);
+                        KillChild(generation);
                     },
                     CancellationToken.None,
                     TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously,
@@ -767,8 +732,7 @@ namespace OutlookAI.ComHost.Supervision
             DispatchVerdict verdict = ComHostPolicy.DecideDispatch(new DispatchInput(
                 _state,
                 Volatile.Read(ref _consecutiveStartFailures),
-                MillisecondsSince(Volatile.Read(ref _lastStartFailureTimestamp)),
-                _allowStartingOutlook));
+                MillisecondsSince(Volatile.Read(ref _lastStartFailureTimestamp))));
 
             switch (verdict)
             {
@@ -779,10 +743,6 @@ namespace OutlookAI.ComHost.Supervision
                     throw new ComHostUnavailableException(
                         $"The helper process that drives Outlook failed to start {Volatile.Read(ref _consecutiveStartFailures)} times in a row; "
                         + "further attempts are paused briefly. Check outlook_health.");
-
-                case DispatchVerdict.RefuseUnavailable:
-                    throw new ComHostUnavailableException(
-                        "Outlook is not running and this server may not start it, so Outlook has to be started first.");
 
                 case DispatchVerdict.StartThenDispatch:
                 default:
@@ -835,11 +795,6 @@ namespace OutlookAI.ComHost.Supervision
             foreach (KeyValuePair<string, string> variable in _childEnvironment ?? new Dictionary<string, string>())
             {
                 startInfo.Environment[variable.Key] = variable.Value;
-            }
-
-            if (!_allowStartingOutlook)
-            {
-                startInfo.ArgumentList.Add("--no-autostart");
             }
 
             Process child;
@@ -1173,7 +1128,7 @@ namespace OutlookAI.ComHost.Supervision
         /// to stop: <c>ComHostServer.ServeAsync</c> reads nothing while a call runs.
         /// </para>
         /// </summary>
-        private void KillChild(string why, int generation)
+        private void KillChild(int generation)
         {
             Process? child;
             lock (_stateLock)
@@ -1204,7 +1159,6 @@ namespace OutlookAI.ComHost.Supervision
                 // Gone already, or ending.
             }
 
-            _ = why;
             TearDownChild(generation);
         }
 
@@ -1403,7 +1357,6 @@ namespace OutlookAI.ComHost.Supervision
 
         private sealed class PendingRequest : IDisposable
         {
-            private readonly Stopwatch _clock = Stopwatch.StartNew();
             private int _callerCancelled;
 
             internal PendingRequest(string operation, long deadlineMilliseconds, int generation, bool countsTowardUnresponsive)
@@ -1413,8 +1366,6 @@ namespace OutlookAI.ComHost.Supervision
                 Generation = generation;
                 CountsTowardUnresponsive = countsTowardUnresponsive;
             }
-
-            internal long ElapsedMilliseconds => _clock.ElapsedMilliseconds;
 
             /// <summary>Whether its caller stopped waiting for it; its deadline still stands.</summary>
             internal bool CallerCancelled => Volatile.Read(ref _callerCancelled) != 0;

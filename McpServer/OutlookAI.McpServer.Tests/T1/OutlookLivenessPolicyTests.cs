@@ -13,15 +13,13 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class OutlookLivenessPolicyTests
 {
-    private const bool MayStartOutlook = true;
-    private const bool MayNotStartOutlook = false;
 
     [Fact]
     public void Responsive_Proceeds()
     {
         Assert.Equal(
             LivenessVerdict.Proceed,
-            ComHostPolicy.DecideLiveness(OutlookLivenessState.Responsive, long.MaxValue, MayStartOutlook));
+            ComHostPolicy.DecideLiveness(OutlookLivenessState.Responsive, long.MaxValue));
     }
 
     [Fact]
@@ -30,16 +28,7 @@ public sealed class OutlookLivenessPolicyTests
         // No COM call and no child process for an Outlook that cannot answer.
         Assert.Equal(
             LivenessVerdict.Hung,
-            ComHostPolicy.DecideLiveness(OutlookLivenessState.Hung, long.MaxValue, MayStartOutlook));
-    }
-
-    [Fact]
-    public void Hung_IsRefusedEvenWhenStartingIsAllowed_AndWhenItIsNot()
-    {
-        // Whether OutlookAI may start Outlook makes no difference: a second one beside it helps nobody.
-        Assert.Equal(
-            LivenessVerdict.Hung,
-            ComHostPolicy.DecideLiveness(OutlookLivenessState.Hung, 0, MayNotStartOutlook));
+            ComHostPolicy.DecideLiveness(OutlookLivenessState.Hung, long.MaxValue));
     }
 
     [Fact]
@@ -47,7 +36,7 @@ public sealed class OutlookLivenessPolicyTests
     {
         Assert.Equal(
             LivenessVerdict.Starting,
-            ComHostPolicy.DecideLiveness(OutlookLivenessState.Starting, long.MaxValue, MayStartOutlook));
+            ComHostPolicy.DecideLiveness(OutlookLivenessState.Starting, long.MaxValue));
     }
 
     [Fact]
@@ -56,7 +45,7 @@ public sealed class OutlookLivenessPolicyTests
         Assert.Equal(
             LivenessVerdict.MayStart,
             ComHostPolicy.DecideLiveness(
-                OutlookLivenessState.NotRunning, ComHostPolicy.AutostartCooldownMilliseconds, MayStartOutlook));
+                OutlookLivenessState.NotRunning, ComHostPolicy.AutostartCooldownMilliseconds));
     }
 
     [Fact]
@@ -66,15 +55,7 @@ public sealed class OutlookLivenessPolicyTests
         Assert.Equal(
             LivenessVerdict.StartSuppressed,
             ComHostPolicy.DecideLiveness(
-                OutlookLivenessState.NotRunning, ComHostPolicy.AutostartCooldownMilliseconds - 1, MayStartOutlook));
-    }
-
-    [Fact]
-    public void NotRunning_IsNeverStartedWhenStartingIsForbidden()
-    {
-        Assert.Equal(
-            LivenessVerdict.StartSuppressed,
-            ComHostPolicy.DecideLiveness(OutlookLivenessState.NotRunning, long.MaxValue, MayNotStartOutlook));
+                OutlookLivenessState.NotRunning, ComHostPolicy.AutostartCooldownMilliseconds - 1));
     }
 
     [Fact]

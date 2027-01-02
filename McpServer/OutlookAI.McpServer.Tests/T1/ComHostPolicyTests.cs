@@ -19,7 +19,7 @@ public sealed class ComHostPolicyTests
     public void Dispatch_ReadyHost_IsUsedDirectly()
     {
         DispatchVerdict verdict = ComHostPolicy.DecideDispatch(
-            new DispatchInput(ComHostState.Ready, 0, long.MaxValue, StartingOutlookAllowed: true));
+            new DispatchInput(ComHostState.Ready, 0, long.MaxValue));
 
         Assert.Equal(DispatchVerdict.Dispatch, verdict);
     }
@@ -33,30 +33,9 @@ public sealed class ComHostPolicyTests
     public void Dispatch_WithoutReadyHost_StartsOne(int state)
     {
         DispatchVerdict verdict = ComHostPolicy.DecideDispatch(
-            new DispatchInput((ComHostState)state, 0, long.MaxValue, StartingOutlookAllowed: true));
+            new DispatchInput((ComHostState)state, 0, long.MaxValue));
 
         Assert.Equal(DispatchVerdict.StartThenDispatch, verdict);
-    }
-
-    [Fact]
-    public void Dispatch_ReadyHost_IsServedEvenWhenStartingOutlookIsForbidden()
-    {
-        // The D17 gate is about STARTING Outlook. A host that is already up requires
-        // starting nothing, so refusing here would disable the tools during an add-in
-        // update for no reason at all.
-        DispatchVerdict verdict = ComHostPolicy.DecideDispatch(
-            new DispatchInput(ComHostState.Ready, 0, long.MaxValue, StartingOutlookAllowed: false));
-
-        Assert.Equal(DispatchVerdict.Dispatch, verdict);
-    }
-
-    [Fact]
-    public void Dispatch_WhenStartingIsForbidden_RefusesRatherThanStarting()
-    {
-        DispatchVerdict verdict = ComHostPolicy.DecideDispatch(
-            new DispatchInput(ComHostState.None, 0, long.MaxValue, StartingOutlookAllowed: false));
-
-        Assert.Equal(DispatchVerdict.RefuseUnavailable, verdict);
     }
 
     [Fact]
@@ -65,8 +44,7 @@ public sealed class ComHostPolicyTests
         DispatchVerdict verdict = ComHostPolicy.DecideDispatch(new DispatchInput(
             ComHostState.Faulted,
             ComHostPolicy.StartFailureBackoffThreshold,
-            MillisecondsSinceLastStartFailure: 0,
-            StartingOutlookAllowed: true));
+            MillisecondsSinceLastStartFailure: 0));
 
         Assert.Equal(DispatchVerdict.RefuseBackoff, verdict);
     }
@@ -77,8 +55,7 @@ public sealed class ComHostPolicyTests
         DispatchVerdict verdict = ComHostPolicy.DecideDispatch(new DispatchInput(
             ComHostState.Faulted,
             ComHostPolicy.StartFailureBackoffThreshold,
-            ComHostPolicy.StartBackoffMilliseconds,
-            StartingOutlookAllowed: true));
+            ComHostPolicy.StartBackoffMilliseconds));
 
         Assert.Equal(DispatchVerdict.StartThenDispatch, verdict);
     }
@@ -89,24 +66,9 @@ public sealed class ComHostPolicyTests
         DispatchVerdict verdict = ComHostPolicy.DecideDispatch(new DispatchInput(
             ComHostState.Faulted,
             ComHostPolicy.StartFailureBackoffThreshold - 1,
-            MillisecondsSinceLastStartFailure: 0,
-            StartingOutlookAllowed: true));
+            MillisecondsSinceLastStartFailure: 0));
 
         Assert.Equal(DispatchVerdict.StartThenDispatch, verdict);
-    }
-
-    [Fact]
-    public void Dispatch_ForbiddenOutranksBackoff()
-    {
-        // Both refusals apply; the "not allowed to start" reason is the more accurate one
-        // to report, because it names something the user can wait out deterministically.
-        DispatchVerdict verdict = ComHostPolicy.DecideDispatch(new DispatchInput(
-            ComHostState.Faulted,
-            ComHostPolicy.StartFailureBackoffThreshold,
-            MillisecondsSinceLastStartFailure: 0,
-            StartingOutlookAllowed: false));
-
-        Assert.Equal(DispatchVerdict.RefuseUnavailable, verdict);
     }
 
     [Theory]
@@ -182,72 +144,6 @@ public sealed class ComHostPolicyTests
         // below the deadline it saves.
         Assert.True(ComHostPolicy.UnresponsiveCooldownMilliseconds <= 60_000);
         Assert.True(ComHostPolicy.UnresponsiveCooldownMilliseconds < ComHostPolicy.DefaultOperationDeadlineMilliseconds);
-    }
-
-    // ---------------------------------------------------------------- DecideInFlight
-
-    [Fact]
-    public void InFlight_WithinBudget_KeepsWaiting()
-    {
-        InFlightVerdict verdict = ComHostPolicy.DecideInFlight(
-            new InFlightInput(ElapsedMilliseconds: 500, DeadlineMilliseconds: 5_000, ChildAlive: true, ClientCancelled: false));
-
-        Assert.Equal(InFlightVerdict.KeepWaiting, verdict);
-    }
-
-    [Fact]
-    public void InFlight_AtTheDeadline_KillsTheHost()
-    {
-        // Exactly at the budget counts as exceeded: a deadline that only fires strictly
-        // after would never fire at all for an operation that hangs precisely on it.
-        InFlightVerdict verdict = ComHostPolicy.DecideInFlight(
-            new InFlightInput(5_000, 5_000, ChildAlive: true, ClientCancelled: false));
-
-        Assert.Equal(InFlightVerdict.TimeoutKillChild, verdict);
-    }
-
-    [Fact]
-    public void InFlight_WhenTheHostIsGone_FailsWithoutKilling()
-    {
-        InFlightVerdict verdict = ComHostPolicy.DecideInFlight(
-            new InFlightInput(10, 5_000, ChildAlive: false, ClientCancelled: false));
-
-        Assert.Equal(InFlightVerdict.FailChildDied, verdict);
-    }
-
-    [Fact]
-    public void InFlight_ClientCancellation_StopsTheWaiting()
-    {
-        // Within its budget a cancelled request is no longer awaited: the SDK suppresses the response.
-        InFlightVerdict verdict = ComHostPolicy.DecideInFlight(
-            new InFlightInput(500, 5_000, ChildAlive: true, ClientCancelled: true));
-
-        Assert.Equal(InFlightVerdict.AbandonClientCancelled, verdict);
-    }
-
-    [Fact]
-    public void InFlight_ClientCancellation_DoesNotStopTheDeadline()
-    {
-        // Q179 (b), decided by the maintainer 2026-11-18. This used to be "client cancellation outranks
-        // everything", and the cancel path disarmed the deadline with it - so a wedged call nobody awaited
-        // any more held the host for good. On 2026-11-15 one stayed stuck for twelve minutes, and when that
-        // Outlook was ended its retry started Outlook again. Past its deadline a cancelled request is
-        // reclaimed like any other.
-        InFlightVerdict verdict = ComHostPolicy.DecideInFlight(
-            new InFlightInput(5_000, 5_000, ChildAlive: true, ClientCancelled: true));
-
-        Assert.Equal(InFlightVerdict.TimeoutKillChild, verdict);
-    }
-
-    [Fact]
-    public void InFlight_AHostAlreadyGone_IsNeverKilled_CancelledOrNot()
-    {
-        Assert.Equal(
-            InFlightVerdict.FailChildDied,
-            ComHostPolicy.DecideInFlight(new InFlightInput(999_999, 5_000, ChildAlive: false, ClientCancelled: true)));
-        Assert.Equal(
-            InFlightVerdict.FailChildDied,
-            ComHostPolicy.DecideInFlight(new InFlightInput(10, 5_000, ChildAlive: false, ClientCancelled: true)));
     }
 
     // ---------------------------------------------------------------- DeadlineFor

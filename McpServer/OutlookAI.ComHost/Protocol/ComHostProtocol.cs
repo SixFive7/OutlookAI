@@ -118,11 +118,6 @@ namespace OutlookAI.ComHost.Protocol
         {
             return "OutlookAI.ComHost." + Guid.NewGuid().ToString("N");
         }
-
-        internal static string Describe(byte[] utf8)
-        {
-            return Encoding.UTF8.GetString(utf8);
-        }
     }
 
     /// <summary>Raised when the pipe carries something that is not a well-formed frame.</summary>
@@ -130,11 +125,6 @@ namespace OutlookAI.ComHost.Protocol
     {
         internal ComHostProtocolException(string message)
             : base(message)
-        {
-        }
-
-        internal ComHostProtocolException(string message, Exception inner)
-            : base(message, inner)
         {
         }
     }

@@ -118,18 +118,6 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>Whether the session hears Outlook's Quit event; null without a session. For tests.</summary>
-        public bool? QuitSinkActive
-        {
-            get
-            {
-                lock (_lock)
-                {
-                    return _session?.QuitSinkActive;
-                }
-            }
-        }
-
         /// <summary>
         /// Asks the held session for an answer. False without one, and it makes none, because a probe may not start
         /// Outlook. A session that does not answer is let go of.

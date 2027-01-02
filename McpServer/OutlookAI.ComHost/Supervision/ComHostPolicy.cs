@@ -28,41 +28,13 @@ namespace OutlookAI.ComHost.Supervision
 
         /// <summary>Too many starts in a row failed; refuse at once for a while.</summary>
         RefuseBackoff = 2,
-
-        /// <summary>This server may not start Outlook.</summary>
-        RefuseUnavailable = 3,
-    }
-
-    /// <summary>What to do about a request that has no answer yet.</summary>
-    internal enum InFlightVerdict
-    {
-        KeepWaiting = 0,
-
-        /// <summary>Past its deadline: end the child and fail the request as a timeout.</summary>
-        TimeoutKillChild = 1,
-
-        /// <summary>The child is gone: fail the request.</summary>
-        FailChildDied = 2,
-
-        /// <summary>
-        /// The client cancelled: stop waiting, and leave the request to its deadline, which still ends a call that hangs.
-        /// </summary>
-        AbandonClientCancelled = 3,
     }
 
     /// <summary>What <see cref="ComHostPolicy.DecideDispatch"/> goes by.</summary>
     internal readonly record struct DispatchInput(
         ComHostState State,
         int ConsecutiveStartFailures,
-        long MillisecondsSinceLastStartFailure,
-        bool StartingOutlookAllowed);
-
-    /// <summary>What <see cref="ComHostPolicy.DecideInFlight"/> goes by.</summary>
-    internal readonly record struct InFlightInput(
-        long ElapsedMilliseconds,
-        long DeadlineMilliseconds,
-        bool ChildAlive,
-        bool ClientCancelled);
+        long MillisecondsSinceLastStartFailure);
 
     /// <summary>What to do about an Outlook that did not answer several times in a row.</summary>
     internal enum BreakerVerdict
@@ -97,8 +69,8 @@ namespace OutlookAI.ComHost.Supervision
         MayStart = 3,
 
         /// <summary>
-        /// Outlook does not run, and it was started moments ago or may not be started. A start on top of an Outlook that is
-        /// still ending can leave one that hangs.
+        /// Outlook does not run, and it was started moments ago. A start on top of an Outlook that is still ending can
+        /// leave one that hangs.
         /// </summary>
         StartSuppressed = 4,
     }
@@ -212,12 +184,6 @@ namespace OutlookAI.ComHost.Supervision
                 return DispatchVerdict.Dispatch;
             }
 
-            // Below the check for a ready child: one that runs is used whether or not Outlook may be started.
-            if (!input.StartingOutlookAllowed)
-            {
-                return DispatchVerdict.RefuseUnavailable;
-            }
-
             if (IsInStartBackoff(input.ConsecutiveStartFailures, input.MillisecondsSinceLastStartFailure))
             {
                 return DispatchVerdict.RefuseBackoff;
@@ -258,8 +224,7 @@ namespace OutlookAI.ComHost.Supervision
         /// </summary>
         internal static LivenessVerdict DecideLiveness(
             OutlookLivenessState liveness,
-            long millisecondsSinceLastStartAttempt,
-            bool startingOutlookAllowed)
+            long millisecondsSinceLastStartAttempt)
         {
             OutlookStartState state = liveness switch
             {
@@ -268,7 +233,7 @@ namespace OutlookAI.ComHost.Supervision
                 OutlookLivenessState.Starting => OutlookStartState.Settling,
                 _ => OutlookStartState.NotRunning,
             };
-            return DecideLiveness(state, millisecondsSinceLastStartAttempt, startingOutlookAllowed);
+            return DecideLiveness(state, millisecondsSinceLastStartAttempt);
         }
 
         /// <summary>
@@ -277,8 +242,7 @@ namespace OutlookAI.ComHost.Supervision
         /// </summary>
         internal static LivenessVerdict DecideLiveness(
             OutlookStartState state,
-            long millisecondsSinceLastStartAttempt,
-            bool startingOutlookAllowed)
+            long millisecondsSinceLastStartAttempt)
         {
             switch (state)
             {
@@ -293,12 +257,6 @@ namespace OutlookAI.ComHost.Supervision
 
                 case OutlookStartState.NotRunning:
                 default:
-                    if (!startingOutlookAllowed)
-                    {
-                        // The gate refuses this one with "may not start Outlook".
-                        return LivenessVerdict.StartSuppressed;
-                    }
-
                     return millisecondsSinceLastStartAttempt < AutostartCooldownMilliseconds
                         ? LivenessVerdict.StartSuppressed
                         : LivenessVerdict.MayStart;
@@ -382,25 +340,6 @@ namespace OutlookAI.ComHost.Supervision
 
             return callerBudgetMilliseconds is not > 0
                 || callerBudgetMilliseconds.Value >= DeadlineFor(operationClass, null);
-        }
-
-        /// <summary>
-        /// What happens to a request that has no answer yet. A cancel stops the waiting and not the deadline: the call may
-        /// hang inside Outlook, and every later request would wait behind it.
-        /// </summary>
-        internal static InFlightVerdict DecideInFlight(InFlightInput input)
-        {
-            if (input.ElapsedMilliseconds >= input.DeadlineMilliseconds)
-            {
-                return input.ChildAlive ? InFlightVerdict.TimeoutKillChild : InFlightVerdict.FailChildDied;
-            }
-
-            if (!input.ChildAlive)
-            {
-                return InFlightVerdict.FailChildDied;
-            }
-
-            return input.ClientCancelled ? InFlightVerdict.AbandonClientCancelled : InFlightVerdict.KeepWaiting;
         }
 
         /// <summary>

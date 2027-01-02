@@ -21,8 +21,8 @@ namespace OutlookAI.ComHost.Client
         private bool _disposed;
 
         /// <summary>Creates the gateway and its supervisor. The child starts lazily, on first use.</summary>
-        public RemoteComGateway(bool allowStartingOutlook = true)
-            : this(new ComHostSupervisor(allowStartingOutlook))
+        public RemoteComGateway()
+            : this(new ComHostSupervisor())
         {
         }
 
@@ -40,19 +40,8 @@ namespace OutlookAI.ComHost.Client
         /// <inheritdoc />
         public bool IsConnected => _supervisor.State == ComHostState.Ready;
 
-        /// <summary>
-        /// Always null: the flag lives in the COM host, and only live tests ask for it, of a gateway in their own process.
-        /// </summary>
-        public bool? QuitSinkActive => null;
-
         /// <summary>Whether a COM host process is currently running, and its PID.</summary>
         public int? ChildProcessId => _supervisor.ChildProcessId;
-
-        /// <summary>How many times the COM host has been replaced this process lifetime.</summary>
-        public int RestartCount => _supervisor.RestartCount;
-
-        /// <summary>The last supervision failure, for health reporting. Null when healthy.</summary>
-        public string? LastFailureMessage => _supervisor.LastFailureMessage;
 
         /// <inheritdoc />
         public bool? ProbeConnected()

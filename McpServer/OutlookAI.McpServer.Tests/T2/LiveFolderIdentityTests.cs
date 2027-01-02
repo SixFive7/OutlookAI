@@ -682,8 +682,6 @@ public sealed class LiveFolderIdentityTests
 
         public bool IsConnected => false;
 
-        public bool? QuitSinkActive => null;
-
         public bool? ProbeConnected() => false;
 
         public T Run<T>(Func<IOutlookSession, T> operation) => throw new TimeoutException("Outlook is not running (test).");

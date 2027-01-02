@@ -25,7 +25,7 @@ public sealed class SetupRunningTests
     public async Task ATool_SaysOutlookAiIsBeingUpdated_AndStartsNothing()
     {
         ComHostSupervisor supervisor = new(
-            allowStartingOutlook: true, forcedLiveness: OutlookLivenessState.NotRunning, setupIsRunning: () => true);
+            forcedLiveness: OutlookLivenessState.NotRunning, setupIsRunning: () => true);
         using RemoteComGateway gateway = new(supervisor);
 
         // Twice: the second call must not find a start "attempted moments ago" and say that Outlook is starting up.
@@ -44,25 +44,6 @@ public sealed class SetupRunningTests
             Assert.DoesNotContain("being started", answer, StringComparison.Ordinal);
             Assert.Null(supervisor.ChildProcessId);
         }
-    }
-
-    [Fact]
-    public async Task AnOutlookThatIsNotToBeStarted_IsForTheUserToStart_AndNothingIsSaidOfSetup()
-    {
-        // The advice for setup would be to wait for something that is not going on.
-        ComHostSupervisor supervisor = new(
-            allowStartingOutlook: false, forcedLiveness: OutlookLivenessState.NotRunning, setupIsRunning: () => false);
-        using RemoteComGateway gateway = new(supervisor);
-
-        CallToolResult result = await OutlookTools.GuardAsync(CancellationToken.None, () => gateway.Run(s => s.GetAccounts()));
-
-        string answer = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
-        Assert.Contains("\"type\":\"OutlookUnavailable\"", answer, StringComparison.Ordinal);
-        Assert.Contains(OutlookComSession.MayNotStartMessage, answer, StringComparison.Ordinal);
-        Assert.Contains(OutlookNextSteps.StartIt, answer, StringComparison.Ordinal);
-        Assert.DoesNotContain("setup", answer, StringComparison.Ordinal);
-        Assert.DoesNotContain("retryAfterSeconds", answer, StringComparison.Ordinal);
-        Assert.Null(supervisor.ChildProcessId);
     }
 
     [Fact]

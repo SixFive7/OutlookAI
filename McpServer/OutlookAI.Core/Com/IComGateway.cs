@@ -49,9 +49,6 @@ namespace OutlookAI.Core.Com
         /// </summary>
         bool IsConnected { get; }
 
-        /// <summary>Whether the held session hears Outlook's Quit event; null without a session.</summary>
-        bool? QuitSinkActive { get; }
-
         /// <summary>
         /// Whether Outlook answers a question now; null when it was not asked because an earlier request still had it.
         /// </summary>
