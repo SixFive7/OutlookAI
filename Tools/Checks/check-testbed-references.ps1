@@ -6,28 +6,21 @@
     Fails when the testbed documentation points at something this repository does not contain.
 
 .DESCRIPTION
-    A runbook that nothing verifies drifts, and this repository has already been bitten by
-    exactly that twice: a runbook one test count behind that also recommended a superseded store
-    layout, and - three times in one week - material that a document depended on kept only in a
-    scratch directory that was then cleared without warning. What was lost was not notes. It was
-    the corpus manifest that makes a 20,000-item synthetic corpus verifiable and removable, the
-    scripts that built the guest, and the parameters that every published measurement is a
-    statement about.
+    One question, asked of the tracked tree: does the thing the document names exist here? A
+    document that points at a file nobody has is found out only by the person who needs the file.
 
-    So this script asks one question of the tree: DOES THE THING THE DOCUMENT NAMES EXIST HERE?
+    Nine checks:
 
-    NINE CHECKS.
+    1. No dangling repository reference. Every repository-relative path named in a tracked
+       document or testbed script exists, or is on the declared list below with a reason. A
+       reference counts only when it starts with a real top-level directory of this repository:
+       a wider match also takes `tools/call` and `now/at-anchor`, and a check that reports things
+       that are not wrong is soon ignored.
 
-    1. NO DANGLING REPOSITORY REFERENCE. Every repository-relative path named in a tracked
-       document or testbed script must exist, or be on the declared list below with a reason.
-       The matcher is deliberately narrow - a reference counts only when it starts with a real
-       top-level directory of this repository - because a heuristic that also matches `tools/call`
-       and `now/at-anchor` produces noise, and a check people learn to ignore is worse than none.
-
-    2. INTENTIONALLY-ABSENT PATHS ARE STILL GITIGNORED. Every entry on that list that claims to
-       be absent BECAUSE it is machine-local is checked against `git check-ignore`. An ignore rule
-       that gets deleted is silent until the day something lands - and one of these files is a
-       credential, in a repository that has published one before.
+    2. Declared-absent paths are still ignored by git. Entries that are absent because they hold
+       one machine's data are checked with `git check-ignore`. An ignore rule that is deleted says
+       nothing until such a file is committed to a public repository, and some of them are
+       credentials.
 
     3. THE CORPUS PARAMETERS AGREE EVERYWHERE. corpusId, seed, anchor and item count exist in
        three places that cannot see each other: a JSON parameter file, a PowerShell script's
@@ -35,62 +28,48 @@
        sweep and frame measurement rests on, so a copy that drifts is a measurement nobody can
        reproduce.
 
-    4. THE INDEX AND THE DIRECTORY AGREE. Every script under Testbed/ is named by the table in
-       Testbed/README.md, and every path that table names exists. Both directions: an unlisted
-       script is one a rebuilder will not find, and a listed one that is gone is the drift this
-       whole script exists to catch.
+    4. The index and the directory agree. Every script under Testbed/ is named by the table in
+       Testbed/README.md, and every script that table names exists. An unlisted script is one
+       that a person who builds a machine will not find.
 
-    5. EVERY TESTBED SCRIPT PARSES. CI cannot run them - there is no Hyper-V, no Outlook and no
-       guest on a runner - but a script that does not parse cannot be run by a rebuilder either,
-       and the parser is free.
+    5. Every testbed script parses. Nothing runs them here, and the parser costs nothing.
 
-    6. NOTHING CREDENTIAL-SHAPED UNDER Testbed/. Not paranoia: the test VM's guest password was
-       committed to this public repository, survives in 32 commits of history, and had to be
-       rotated. Testbed/ is where a rebuilder is most tempted to write one down.
+    6. Nothing that looks like a credential under Testbed/. That is where a person who builds a
+       machine is most tempted to write a guest's password down, and this repository is public.
 
-    7. THE ANSWER-FILE TEMPLATE STILL HOLDS PLACEHOLDERS, NOT VALUES. The unattended install needs
-       a password in the answer file Windows Setup reads, and the fastest way to make an
-       unattended install work is to type one into the template and commit it. Check 6 would not
-       catch that: an unattend password is <Password><Value>...</Value></Password>, which is not
-       an assignment and does not read as one. So this check parses the template and requires
-       EVERY password value in it to be exactly the placeholder token - not merely
-       placeholder-shaped, not empty, not base64. It also fails on a committed autounattend.xml
-       anywhere in the tree, because the filled file is the one that carries the credential and it
-       belongs in gitignored scratch. Testbed/host/New-AnswerFile.ps1 is what fills the template,
-       and it refuses to write its output anywhere but there.
+    7. The answer-file template holds placeholders, not values. Windows Setup reads the guest's
+       password from the answer file, as <Password><Value>...</Value></Password>, which is no
+       assignment, so check 6 does not see it. Every password value in the template must be
+       exactly the placeholder, and no filled autounattend.xml may be tracked. The filled file is
+       made by Testbed/host/New-AnswerFile.ps1, which writes only into ignored scratch.
 
-    8. THE LIVE-TEST SETTINGS TEMPLATE HOLDS TOKENS ONLY, AND ITS FIELDS ARE THE EXAMPLE'S. A test
-       guest's gitignored live-test-settings.json is RENDERED, by Testbed/host/New-LiveTestSettings.ps1,
-       from Testbed/live-test-settings.template.json and that guest's section of Testbed/testbed.json.
-       Four committed files describe one shape - the documented example, the template, the
-       per-guest values, and the synthetic guest's values in Testbed/live-test-settings.synthetic.json
-       that T1/LiveTestSettingsTemplateTests and the renderer's self-test both render the template
-       with - and nothing else ties them together. So this requires the template's field set to
-       equal the example's (_-prefixed notes aside) and every value in it to be the double-brace
-       token spelling its own path, never a value; every guest section of testbed.json, and the
-       synthetic guest's values, to name exactly the template's fields; the renderer's guest
-       destination to sit under the same source root Testbed/host/Publish-LiveTierPayload.ps1 stages
-       the suite into; every address-shaped value in the example and in the synthetic values -
-       fields, lists and notes alike - to end in the RFC 2606 .invalid domain, so neither can ever
-       carry a real mailbox (Q79, 2026-09-24); and no file called live-test-settings.json to be
-       tracked anywhere, since the real one names real stores.
-       It lives here rather than in a T1 test because every one of those files is under Testbed/,
-       and this script needs no build: it runs before every release, and in seconds from any
-       checkout. T1/LiveTestSettingsTemplateTests covers the other half: that the template still
-       renders into something the live tier's loader accepts.
+    8. The live-test settings template holds tokens only, and its fields are the example's. A test
+       guest's own live-test-settings.json, which git ignores, is made by
+       Testbed/host/New-LiveTestSettings.ps1 from Testbed/live-test-settings.template.json and
+       that guest's section of Testbed/testbed.json. Four committed files describe that one shape:
+       the example, the template, the values per guest, and the made-up guest's values in
+       Testbed/live-test-settings.synthetic.json, which the tests render the template with. So:
+       - the template has the example's fields (notes, whose names start with _, aside), and each
+         value is the double-brace token that spells its own path;
+       - every guest section of testbed.json, and the made-up guest's values, name exactly the
+         template's fields;
+       - the rendered file goes to the same folder on the guest that
+         Testbed/host/Publish-LiveTierPayload.ps1 puts the suite in;
+       - every address in the example and in the made-up values, notes and lists included, ends in
+         .invalid, a domain reserved by RFC 2606, so neither can name a real mailbox;
+       - no file called live-test-settings.json is tracked, because the real one names real stores.
+       T1/LiveTestSettingsTemplateTests covers the other half: that the template renders into
+       something the live tests' loader accepts.
 
-    9. EVERY GUEST SCRIPT THAT WRITES CALLS THE GUEST GUARD, AND BEFORE ITS FIRST WRITE. The
-       guard (Assert-TestbedGuest, the shared Assert-TestbedGuestIdentity, or a script's own
-       Assert-TestbedGuestLocal) is what keeps a
-       testbed script off the maintainer's workstation, where the Outlook profile is real. Three
-       scripts were found on 2026-09-24 writing without one - one of them renaming stores while
-       its banner claimed an identity check it did not have. So this parses every script under
-       Testbed/guest/, finds its first write to the registry, the mailbox (any Outlook COM
-       session), a scheduled task, a service, a locale or power setting, or a process launch, and
-       requires the guard to come first. The four writers it found unguarded on that day and that
-       the same change did not own were declared by name with a reason, then guarded the same day,
-       so the declared list is empty; it stays a ratchet - an entry that stops being true fails
-       the check until it is deleted.
+    9. Every guest script that writes calls the guest guard, and before its first write. The guard
+       (Assert-TestbedGuest, the shared Assert-TestbedGuestIdentity, or a script's own
+       Assert-TestbedGuestLocal) keeps a testbed script from running on a person's own PC, where
+       the Outlook profile is real. This parses every script under Testbed/guest/, finds its first
+       write to the registry, the mailbox (any Outlook COM session), a scheduled task, a service, a
+       locale or power setting, or its first process launch, and requires the guard to come first.
+
+    It reads files and asks git, and changes nothing. Exit codes: 0 every check holds, 1 one does
+    not.
 
     Run it from anywhere:
         pwsh -File Tools/Checks/check-testbed-references.ps1
@@ -102,17 +81,12 @@
 param(
     [string] $RepoRoot
 )
-# Defaults that need $PSScriptRoot are set HERE, not in param(). Windows PowerShell 5.1 leaves
-# $PSScriptRoot empty while param() defaults are evaluated under -File, so a default built from
-# it threw before the script ran. Measured 2026-09-24; this repository targets 5.1 (Q78).
+# Defaults that need $PSScriptRoot are set here: Windows PowerShell 5.1 leaves it empty while param()
+# defaults are evaluated under -File.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 
 $ErrorActionPreference = 'Stop'
 
-# Defaulted HERE rather than in param(): Windows PowerShell 5.1 leaves $PSScriptRoot EMPTY inside the
-# param() defaults of a script run with -File, so the one-liner that used to sit there threw before the
-# first check ran - on 5.1 this guard never checked anything. PowerShell 7 fills it, which is why CI
-# never noticed.
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
 if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
@@ -128,17 +102,15 @@ function Pass([string] $invariant, [string] $detail) {
     Write-Host "  OK   $invariant - $detail"
 }
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
+# Every program call goes through Invoke-NativeCommand (ScriptHelpers.ps1), so that Windows PowerShell
+# 5.1 cannot end the script on a program's first stderr line.
 . (Join-Path $PSScriptRoot '..\..\Testbed\guest\ScriptHelpers.ps1')
 
 Write-Host "Checking testbed references under $RepoRoot"
 Write-Host ''
 
 # ---------------------------------------------------------------------------------------------
-# The declared list of paths that documents may name and the repository deliberately does not
-# contain. Every entry needs a reason, and a reason that is a decision rather than an excuse.
+# Paths that documents may name and the repository does not contain. Each entry says why.
 # ---------------------------------------------------------------------------------------------
 $intentionallyAbsent = @(
     @{
@@ -226,9 +198,8 @@ foreach ($e in $intentionallyAbsent) { $absentIndex[$e.Path.ToLowerInvariant()] 
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 
-# Tracked files AND untracked-but-not-ignored ones. The second half matters locally rather than in
-# CI: a document added in the same commit as the file it names should be checked at the moment the
-# mistake is still cheap, not one commit later.
+# Tracked files, and untracked ones that git does not ignore: a document and the file it names are
+# then checked before the commit that adds them.
 Push-Location $RepoRoot
 try {
     $tracked = @(Invoke-NativeCommand { & git ls-files --cached --others --exclude-standard } | Sort-Object -Unique)
@@ -241,8 +212,8 @@ if (-not $tracked -or $tracked.Count -eq 0) {
     $tracked = @()
 }
 
-# A reference counts only when it begins with a real top-level entry of this repository. That is
-# what keeps `tools/call`, `T1/SomeTests` and `now/at-anchor` out of the results.
+# A reference counts only when it begins with a real top-level entry of this repository. That keeps
+# `tools/call`, `T1/SomeTests` and `now/at-anchor` out of the results.
 $topLevel = @($tracked | ForEach-Object { ($_ -split '/')[0] } | Sort-Object -Unique)
 $prefixPattern = ($topLevel | ForEach-Object { [regex]::Escape($_) }) -join '|'
 
@@ -250,12 +221,9 @@ $scanned = @($tracked | Where-Object {
         $_ -like '*.md' -or ($_ -like 'Testbed/*' -and $_ -like '*.ps1') -or ($_ -like 'Tools/Checks/*.ps1')
     })
 
-# WHERE A REFERENCE IS ALLOWED TO RESOLVE FROM. Not only the repository root: this project's
-# documents legitimately use project-relative shorthand - `Services/MailService.cs` means the one
-# under McpServer/OutlookAI.Core, and McpServer/README.md's own links are relative to McpServer/.
-# Resolving against every project directory as well as the root is a rule rather than a fudge, and
-# it is what keeps this check at zero false positives, which is the difference between a check
-# people act on and one they learn to skip.
+# Where a reference may resolve from: the repository root, the document's own folder and every
+# project's folder. The documents write paths relative to a project too - `Services/MailService.cs`
+# is the one under McpServer/OutlookAI.Core, and McpServer/README.md links relative to itself.
 $resolutionRoots = @('') + @(
     $tracked | Where-Object { $_ -like '*.csproj' } |
         ForEach-Object { Split-Path -Parent $_ } |
@@ -281,12 +249,10 @@ foreach ($rel in $scanned) {
         # A reference with a wildcard or a placeholder is a shape, not a path.
         if ($p -match '[\*\<\>]') { continue }
 
-        # A CLASS OR MEMBER IS NOT AN ARTEFACT. This project's documents write symbols the same
-        # way they write paths - `Services/DraftUpdateIntents`, `Com/StoreNaming.UnnamedStorePrefix`,
-        # `T1/LiveTierInventoryTests.ProductionOnlyCapabilities` - and no filesystem check can
-        # settle those. This check is about files and directories the repository must CONTAIN, so
-        # a reference qualifies only when its last segment carries a known file extension, or the
-        # whole thing resolves as a directory.
+        # A class or a member is written the same way as a path - `Services/DraftUpdateIntents`,
+        # `Com/StoreNaming.UnnamedStorePrefix` - and no look at the disk can settle those. So a
+        # reference qualifies only when its last segment has a known file extension, or the whole of
+        # it resolves as a directory.
         $leaf = ($p -split '/')[-1]
         $looksLikeFile = $leaf -match '\.(cs|md|ps1|psd1|psm1|json|jsonl|ya?ml|csproj|slnx|props|targets|rsp|txt|xml|iss|png|exe|editorconfig|gitignore|gitattributes)$'
         if (-not $looksLikeFile) {
@@ -331,8 +297,8 @@ Push-Location $RepoRoot
 try {
     foreach ($e in $intentionallyAbsent) {
         if (-not $e.MustIgnore) { continue }
-        # Both spellings: a `dir/` rule in .gitignore only matches a path git can tell is a
-        # directory, and it cannot tell for a path that does not exist on this checkout.
+        # Both spellings: a `dir/` rule in .gitignore matches only what git can tell is a directory,
+        # and it cannot tell for a path that does not exist in this checkout.
         $null = Invoke-NativeCommand { & git check-ignore -q -- $e.Path }
         $ok = ($LASTEXITCODE -eq 0)
         if (-not $ok) {
@@ -440,8 +406,8 @@ else {
     $onDisk = @($tracked | Where-Object { $_ -like 'Testbed/*' -and $_ -like '*.ps1' } |
             ForEach-Object { $_.Substring('Testbed/'.Length) })
 
-    # Also count what is in the working tree but not yet tracked, so a script added in the same
-    # commit as its README row is checked rather than silently skipped.
+    # What is in the working tree and not tracked yet counts too, so that a script is checked before
+    # the commit that adds it.
     $untracked = @(Get-ChildItem -Path (Join-Path $RepoRoot 'Testbed') -Recurse -Filter '*.ps1' -File -ErrorAction SilentlyContinue |
             ForEach-Object { $_.FullName.Substring((Join-Path $RepoRoot 'Testbed').Length + 1).Replace('\', '/') })
     $onDisk = @($onDisk + $untracked | Sort-Object -Unique)
@@ -499,8 +465,8 @@ else {
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 
-# An assignment of a literal to something password-shaped. Placeholders in angle brackets, empty
-# strings and reads out of a variable or a file are all fine - what is not fine is a value.
+# An assignment of a literal to something that is named like a password. A placeholder in angle
+# brackets, an empty string, and a read from a variable or a file are all fine.
 $secretPatterns = @(
     '(?im)^\s*(?!#)[^\r\n]*\b(password|passwd|pwd|secret|apikey|api_key)\b\s*[:=]\s*[''"]([^''"<>\s]{4,})[''"]'
     '(?im)ConvertTo-SecureString\s+[''"][^''"<>]{4,}[''"]'
@@ -512,7 +478,7 @@ foreach ($f in $testbedFiles) {
     foreach ($p in $secretPatterns) {
         foreach ($m in [regex]::Matches($text, $p)) {
             $line = ($text.Substring(0, $m.Index) -split "`n").Count
-            # Never echo the match: this output goes into a public build log.
+            # Never the match itself: what this prints ends up in logs.
             $secretHits += "$($f.Name) line $line"
         }
     }
@@ -557,8 +523,7 @@ else {
     }
 
     if ($parsed) {
-        # Namespace-agnostic on purpose: the unattend schema puts everything in a default
-        # namespace, and matching on LocalName keeps this working if that ever changes.
+        # By local name, because the unattend schema puts every element in a default namespace.
         $secretNodes = @($doc.SelectNodes('//*') | Where-Object {
                 $_.LocalName -eq 'Value' -and $_.ParentNode -and
                 ($_.ParentNode.LocalName -eq 'Password' -or $_.ParentNode.LocalName -eq 'AdministratorPassword')
@@ -570,8 +535,7 @@ else {
 
         foreach ($node in $secretNodes) {
             if ($node.InnerText -ne $answerToken) {
-                # The VALUE IS NEVER PRINTED: this output goes into a public build log. The XPath
-                # is enough to find it.
+                # Never the value: what this prints ends up in logs. The element's name is enough to find it.
                 $answerProblems += ("A password value under <{0}> in {1} is not the {2} placeholder. Its content is deliberately not printed here. Put the placeholder back; Testbed/host/New-AnswerFile.ps1 fills it from the gitignored credential at build time." -f
                     $node.ParentNode.ParentNode.LocalName, $templateRelative, $answerToken)
             }
@@ -579,8 +543,8 @@ else {
     }
 }
 
-# A FILLED answer file must never be tracked. This looks at git's view rather than the disk, so a
-# generated one sitting in gitignored scratch is fine and a committed one is not.
+# A filled answer file must never be tracked. This asks git and not the disk: a filled one in ignored
+# scratch is fine.
 $committedAnswerFiles = @($tracked | Where-Object { [IO.Path]::GetFileName($_).ToLowerInvariant() -eq 'autounattend.xml' })
 if ($committedAnswerFiles.Count -gt 0) {
     $answerProblems += ("A filled answer file is tracked: " + ($committedAnswerFiles -join ', ') +
@@ -605,9 +569,8 @@ $rendererRelative = 'Testbed/host/New-LiveTestSettings.ps1'
 $stagerRelative = 'Testbed/host/Publish-LiveTierPayload.ps1'
 $settingsProblems = @()
 
-# Every field of a settings-shaped object as (Path, Value), notes skipped, one block deep - which is
-# all a settings file has. A value is only ever compared, never printed: if a real store name were
-# ever typed into the template, this output goes into a public build log.
+# Every field of a settings object as (Path, Value), notes skipped, one block deep, which is all a
+# settings file has. A value is only compared and never printed: it could be a real store's name.
 function Get-SettingsLeaves($node, [string] $prefix) {
     $leaves = @()
     foreach ($p in $node.PSObject.Properties) {
@@ -655,7 +618,7 @@ if ($null -ne $exampleJson -and $null -ne $settingsTemplateJson) {
 
     foreach ($leaf in $templateLeaves) {
         if (-not ($leaf.Value -is [string]) -or $leaf.Value -cne ('{{' + $leaf.Path + '}}')) {
-            # The value is deliberately NOT printed - see Get-SettingsLeaves.
+            # The value is not printed - see Get-SettingsLeaves.
             $settingsProblems += "$settingsTemplateRelative field '$($leaf.Path)' is not the token for its own path. The template holds tokens and nothing else; its content is not printed here."
         }
     }
@@ -666,11 +629,9 @@ if ($null -ne $exampleJson -and $null -ne $settingsTemplateJson) {
     }
 }
 
-# The example is what a rebuilder copies, and it is committed to a PUBLIC repository: it must never
-# hold a real address (decided 2026-09-24, Q79). So every address-shaped value in it - at any depth,
-# in any list, in the _-notes as much as in the fields - must end in the RFC 2606 .invalid domain,
-# which cannot resolve. Only WHERE is reported, never the value: a real address found here goes into
-# a public build log otherwise.
+# The example is what a person copies, and it is public, so it may never hold a real address: every
+# address in it - at any depth, in any list, in the notes as much as in the fields - must end in
+# .invalid, which cannot resolve. Only where a wrong one stands is reported, never the address.
 function Get-AddressLeaks($node, [string] $path) {
     $leaks = @()
     if ($null -eq $node) { return $leaks }
@@ -706,9 +667,9 @@ if ($null -ne $exampleJson) {
     }
 }
 
-# A guest's values must name exactly the template's fields: each guest's section of testbed.json, and
-# the synthetic guest's values the two renderers' tests share. A block may be null (none on that
-# guest) or a placeholder still waiting to be read off the guest - but never a different shape.
+# A guest's values name exactly the template's fields: each guest's section of testbed.json, and the
+# made-up guest's values. A block may be null (that guest has none) or a placeholder that waits to be
+# read off the guest, but never another shape.
 $topLevel = @($templateLeaves | ForEach-Object { ($_.Path -split '\.')[0] } | Select-Object -Unique)
 $blocks = @($templateLeaves | Where-Object { $_.Path.Contains('.') } | ForEach-Object { ($_.Path -split '\.')[0] } | Select-Object -Unique)
 function Get-GuestShapeProblems($values, [string] $where) {
@@ -752,9 +713,9 @@ if ($null -ne $testbedJson -and $templateLeaves.Count -gt 0) {
     }
 }
 
-# The synthetic guest's values (the code-sharing survey's T16): T1/LiveTestSettingsTemplateTests and the
-# renderer's self-test render the template with them, so they are a guest's shape, and synthetic - every
-# address in them under .invalid, checked here before either test runs.
+# The made-up guest's values. T1/LiveTestSettingsTemplateTests and the self-test of
+# New-LiveTestSettings.ps1 render the template with them, so they have a guest's shape and every
+# address in them ends in .invalid.
 $syntheticRelative = 'Testbed/live-test-settings.synthetic.json'
 $syntheticJson = Read-SettingsJson $syntheticRelative
 $syntheticAddressCount = 0
@@ -767,7 +728,7 @@ if ($null -ne $syntheticJson -and $templateLeaves.Count -gt 0) {
     }
 }
 
-# Where the rendered file lands on a guest must be where the suite is built there.
+# The rendered file must land on a guest where the suite is built there.
 $rendererText = $null
 $stagerText = $null
 foreach ($pair in @(@($rendererRelative, 'renderer'), @($stagerRelative, 'stager'))) {
@@ -791,7 +752,7 @@ if ($null -ne $rendererText -and $null -ne $stagerText) {
     }
 }
 
-# A real settings file names real stores. None may ever be tracked - wherever it was copied to.
+# A real settings file names real stores. None may be tracked, wherever it was copied to.
 $trackedSettings = @($tracked | Where-Object { [IO.Path]::GetFileName($_).ToLowerInvariant() -eq 'live-test-settings.json' })
 if ($trackedSettings.Count -gt 0) {
     $settingsProblems += ("A live-test-settings.json is tracked: " + ($trackedSettings -join ', ') +
@@ -810,54 +771,36 @@ else {
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 
-# WHY THIS EXISTS. On 2026-09-24 three scripts under Testbed/guest/ were found writing with no
-# check of which machine they were on: Rename-OutlookStore.ps1 - whose banner claimed it ran "on a
-# guest whose identity this script verifies" and verified nothing - renames a store in whatever
-# profile Outlook has open, and Set-AccountWizardClassic.ps1 and Set-OfficeFirstRunSuppressed.ps1
-# write Office policy values. Run on the maintainer's workstation, the first renames a REAL
-# mailbox. A banner is not a guard, and a guard nothing checks for is one refactor from gone.
+# What counts as a write. The subject is the machine and the mailbox, never files: every script here
+# writes its own log, and a log on the wrong machine harms nothing. A script writes when a statement
+# that runs at script level - or a function of the same file that it calls, followed through further
+# calls - does one of the things in $guardWriteCommands, or: New-Item / Remove-Item / Set-Item /
+# Rename-Item / Move-Item / Copy-Item / Clear-Item with a literal registry path; reg.exe
+# add/delete/import/restore/load/unload/copy; New-Object -ComObject Outlook.*; the .NET registry
+# methods in $guardRegistryMembers; GetActiveObject on Outlook; or the corpus tool's literal
+# '--execute'.
 #
-# WHAT COUNTS AS A WRITE. The subject is the MACHINE and the MAILBOX, never files: every script
-# here writes its own log, and a log on the wrong machine harms nothing. A script writes when a
-# statement that runs at script level - or a function of the same file that it calls, followed
-# transitively - does one of the things in $guardWriteCommands, or: New-Item / Remove-Item /
-# Set-Item / Rename-Item / Move-Item / Copy-Item / Clear-Item with a literal registry path;
-# reg.exe add/delete/import/restore/load/unload/copy; New-Object -ComObject Outlook.*; the .NET
-# registry mutators (SetValue, DeleteValue, CreateSubKey, DeleteSubKey, DeleteSubKeyTree);
-# GetActiveObject on Outlook; or the corpus tool's literal '--execute'.
+# An Outlook COM session counts, whether or not it only reads. A store is renamed by
+# `$root.Name = $DisplayName`, which cannot be told from any other assignment by reading the script.
+# The session that makes it possible can be seen, and on a person's own PC it would open the real
+# profile.
 #
-# WHY AN OUTLOOK COM SESSION COUNTS, READ-ONLY OR NOT. Rename-OutlookStore.ps1's only write is
-# `$root.Name = $DisplayName` - a COM property set, which no static reading can tell from any other
-# assignment. What CAN be seen is the session that makes it possible, and a session opened on the
-# workstation is already the harm: it is the real profile, with real delegate mailboxes.
+# What counts as the guard. A call to Assert-TestbedGuest (OutlookMapiInterop.ps1, which the file must
+# dot-source first), to Assert-TestbedGuestIdentity (ScriptHelpers.ps1, which the file must dot-source
+# first, or a copy the file itself defines, in a script that travels alone) or to
+# Assert-TestbedGuestLocal (which the file itself defines). Each definition must read $env:USERNAME
+# and throw: a guard that does neither would satisfy every call to it and guard nothing.
 #
-# WHAT COUNTS AS THE GUARD. A call to Assert-TestbedGuest (OutlookMapiInterop.ps1, which the file
-# must dot-source first), to Assert-TestbedGuestIdentity (ScriptHelpers.ps1, which the file must
-# dot-source first - or a copy the file itself defines, in a script that travels alone) or to
-# Assert-TestbedGuestLocal (a guard the file itself defines). A guard the file defines must read
-# $env:USERNAME and throw. And the shared ones are themselves checked: a guard whose body stopped
-# reading $env:USERNAME or stopped throwing would satisfy every call site while guarding nothing.
+# Before the first write. Statements are walked in source order, with calls into the same file's
+# functions expanded where they happen, and the guard must come first. Branches are not evaluated: a
+# write before the guard fails even if its branch would not run, and a guard inside a branch counts
+# even if that branch would not run. So call the guard outside any branch.
 #
-# BEFORE THE FIRST WRITE. Statements are walked in source order, expanding calls into the same
-# file's functions, and the first guard-or-write event must be the guard. Branches are NOT
-# evaluated: a write anywhere before the guard fails even if its branch would not run, and a
-# guard inside a branch counts even if that branch would not run. The first half is the safe
-# direction; the second is a known limit, and every guarded script today calls it
-# unconditionally.
-#
-# WHAT IT CANNOT SEE. A registry path held in a variable handed to New-Item/Remove-Item (the
-# value writes beside it are seen); functions from a dot-sourced file other than the shared
-# Outlook session helper; and anything an executable does once launched with the call operator or
-# [Diagnostics.Process]::Start rather than Start-Process. Build-Corpus.ps1's corpus tool is caught
-# only by its '--execute'; Set-AccountSignature.ps1's signature write happens inside the shipped
-# server and is not seen at all (that script is guarded anyway); Invoke-GuestMeasure.ps1 starts
-# the MCP server that way and calls read-only tools through it, so it passes as a non-writer.
-#
-# KNOWN GAPS ARE DECLARED, NOT HIDDEN. $guardExemptions listed the writers this check found
-# unguarded on the day it was written, each with its reason - four of them, all guarded the same
-# day, so it is empty now. It is a RATCHET: an entry whose script gains the guard, stops writing
-# or disappears FAILS the check until the entry is deleted, so the list can only shrink. A new
-# unguarded writer cannot join it quietly - adding one is a visible edit to this file.
+# What it cannot see: a registry path held in a variable and handed to New-Item or Remove-Item (the
+# value writes beside it are seen); functions from a dot-sourced file, other than the shared Outlook
+# session helpers named in $guardWriteCommands; and what a program does once it is started with the
+# call operator or [Diagnostics.Process]::Start, such as the mail server that Set-AccountSignature.ps1
+# starts to write a signature.
 
 $guardWriteCommands = @{
     'New-ItemProperty' = 'a registry write'; 'Set-ItemProperty' = 'a registry write'
@@ -883,18 +826,14 @@ $guardItemCommands = @('New-Item', 'Remove-Item', 'Set-Item', 'Rename-Item', 'Mo
 $guardRegistryMembers = @('SetValue', 'DeleteValue', 'CreateSubKey', 'DeleteSubKey', 'DeleteSubKeyTree')
 $guardNames = @('Assert-TestbedGuest', 'Assert-TestbedGuestIdentity', 'Assert-TestbedGuestLocal')
 
-# EMPTY SINCE 2026-09-24, the same day it was written: its four entries - Build-Corpus.ps1,
-# Complete-FirstLogon.ps1, Measure-SweepCost.ps1 and Register-InteractiveTask.ps1 - were given
-# the guard (Complete-FirstLogon.ps1 a restated one, because it travels alone on the answer
-# volume), each refusal proven on the maintainer's workstation. It stays, empty, so that the
-# next exemption is a visible edit with a reason rather than a quiet one; the ratchet below still
-# fails on any entry that stops being true.
+# Scripts that write without a guard, each as @{ Path = ...; Why = ... }. An entry whose script has the
+# guard, writes nothing or does not exist fails the check, so that the list holds only what is true.
 $guardExemptions = @()
 
-# Walks an AST in source order, expanding calls into the same file's functions where they happen,
-# and records the FIRST guard, the FIRST write and the FIRST dot-source of OutlookMapiInterop.ps1,
-# each with its position in that walk. $State is shared across the recursion; $Chain stops a
-# function expanding into itself; $Pure remembers functions whose whole body holds no event.
+# Walks an AST in source order, expanding calls into the same file's functions where they happen, and
+# records the first guard, the first write and the first dot-source of each shared file, each with its
+# position in that walk. $State is shared by the whole recursion; $Chain keeps a function from
+# expanding into itself; $Pure remembers the functions in whose body nothing was found.
 function Invoke-GuardWalk {
     param($Ast, [hashtable] $Functions, [hashtable] $State, [string[]] $Chain, [hashtable] $Pure)
 
@@ -903,8 +842,8 @@ function Invoke-GuardWalk {
                 param($n)
                 $n -is [System.Management.Automation.Language.CommandAst] -or
                 $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -or
-                # Of the strings and the parameters only the corpus tool's switch counts, below: every other one
-                # would be sorted, and its parents climbed, for nothing.
+                # Of the strings and the parameters only the corpus tool's switch counts. Taking the others
+                # too would sort them, and climb their parents, for nothing.
                 ($n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -ceq '--execute') -or
                 ($n -is [System.Management.Automation.Language.CommandParameterAst] -and $n.ParameterName -ceq '-execute')
             }, $true) | Sort-Object { $_.Extent.StartOffset })
@@ -912,7 +851,7 @@ function Invoke-GuardWalk {
     foreach ($node in $nodes) {
         if ($null -ne $State.Guard -and $null -ne $State.Write -and $null -ne $State.Interop -and $null -ne $State.Helpers) { return }
 
-        # A nested function's body runs only when called - and a call is expanded where it happens.
+        # A nested function's body runs only when it is called, and a call is expanded where it happens.
         $inner = $false
         $p = $node.Parent
         while ($null -ne $p -and -not [object]::ReferenceEquals($p, $Ast)) {
@@ -995,7 +934,7 @@ if ($guestScripts.Count -eq 0) {
     $guardProblems += 'No scripts found under Testbed/guest/ - either they moved or this check is switched off.'
 }
 
-# The shared guard itself, first: every call site below trusts it.
+# The shared guards themselves, first: every call below trusts them.
 $interopPath = Join-Path $guestDir 'OutlookMapiInterop.ps1'
 if (-not (Test-Path -LiteralPath $interopPath)) {
     $guardProblems += 'Testbed/guest/OutlookMapiInterop.ps1 does not exist, so Assert-TestbedGuest is defined nowhere and every script calling it fails - or this check is out of date.'
@@ -1038,7 +977,7 @@ foreach ($file in $guestScripts) {
 
     $problem = $null
     if ($null -eq $walk.Write) {
-        # Nothing this check recognises as a write. Guarded anyway is still worth saying.
+        # Nothing this check recognises as a write. That it is guarded all the same is worth saying.
         if ($null -ne $walk.Guard) { $nonWriters += "$($file.Name) (guarded)" } else { $nonWriters += $file.Name }
     }
     elseif ($null -eq $walk.Guard) {
@@ -1048,7 +987,7 @@ foreach ($file in $guestScripts) {
         $problem = "$rel calls the guard, but only after it first writes: $($walk.Write.What), line $($walk.Write.Line), comes before $($walk.Guard.What), line $($walk.Guard.Line). A guard that runs after a write has already failed."
     }
     elseif ($walk.Guard.What -like 'Assert-TestbedGuestIdentity*') {
-        # The shared guard - or a copy of it in a script that travels alone, which must be a real one.
+        # The shared guard, or a copy of it in a script that travels alone. A copy must be a real one.
         $copy = $functions['Assert-TestbedGuestIdentity']
         if ($null -ne $copy) {
             if ($copy.Body.Extent.Text -notmatch '\$env:USERNAME' -or $copy.Body.Extent.Text -notmatch '\bthrow\b') {
@@ -1060,7 +999,7 @@ foreach ($file in $guestScripts) {
         }
     }
     elseif ($walk.Guard.What -like 'Assert-TestbedGuestLocal*') {
-        # A restated guard must be a real one.
+        # A guard of the script's own must be a real one.
         $local = $functions['Assert-TestbedGuestLocal']
         if ($null -eq $local -or $local.Body.Extent.Text -notmatch '\$env:USERNAME' -or $local.Body.Extent.Text -notmatch '\bthrow\b') {
             $problem = "$rel calls Assert-TestbedGuestLocal, and its own definition of it is missing or no longer both reads `$env:USERNAME and throws."

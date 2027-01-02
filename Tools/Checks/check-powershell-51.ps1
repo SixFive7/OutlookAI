@@ -5,113 +5,83 @@
 .SYNOPSIS
     Fails when a PowerShell script in this repository would break under Windows PowerShell 5.1 -
     the PowerShell that ships with Windows, and the only one the test guests have.
-
 .DESCRIPTION
-    DECIDED 2026-09-24 (Q78): every script here runs on the Windows PowerShell 5.1 that ships with
-    Windows as well as on PowerShell 7, so that nothing has to be installed on a guest. Until then
-    CI and the documentation ran everything under pwsh 7, and three different 5.1-only failures
-    reached the tree unnoticed - each one passes every pwsh run and fails the moment 5.1 runs it.
-    This script fails the build on all three, statically, in every .ps1, .psm1 and .psd1 that git
-    tracks, plus any untracked one git does not ignore, so a new script is checked in the commit
-    that adds it.
+    Every script here runs on the Windows PowerShell 5.1 that ships with Windows as well as on
+    PowerShell 7, so that nothing has to be installed on a guest. Each mistake below passes every run
+    under PowerShell 7 and shows only under 5.1. This script reads every .ps1, .psm1 and .psd1 that git
+    tracks, and any untracked one git does not ignore, and runs none of them.
 
-    1. $PSScriptRoot, $PSCommandPath OR $MyInvocation IN THE SCRIPT'S param() BLOCK. Windows
-       PowerShell 5.1 leaves all three EMPTY while an advanced script's param() defaults are
-       evaluated - under -File, and when it is dot-sourced - so a default built from one throws
-       before the script runs, or quietly points somewhere else. Measured 2026-09-24:
-       check-pinned-constants.ps1 died under powershell.exe -File on
-       ParameterArgumentValidationErrorEmptyStringNotAllowed. A plain script happens to get them,
-       but one [CmdletBinding()] or [Parameter()] makes it advanced, so the pattern is refused
-       outright. The fix: leave the parameter bare and set the default in the body, behind
-       $PSBoundParameters.ContainsKey, as every guard here does.
+    1. $PSScriptRoot, $PSCommandPath or $MyInvocation in the script's param() block. Windows
+       PowerShell 5.1 leaves all three empty while an advanced script's param() defaults are
+       evaluated - under -File, and when it is dot-sourced - so a default built from one throws before
+       the script runs, or points somewhere else. A plain script gets them, but one [CmdletBinding()]
+       or [Parameter()] makes it advanced, so the pattern is refused in both. Leave the parameter bare
+       and set the default in the body, behind $PSBoundParameters.ContainsKey.
 
-    2. NON-ASCII BYTES IN A FILE WITH NO BYTE ORDER MARK. Windows PowerShell 5.1 reads a script
-       that has no BOM in the machine's ANSI code page, so UTF-8 text in it arrives mangled -
-       harmless in a comment, a wrong value in a string, and a parse error when a mangled byte
-       happens to be one of the quotes or dashes PowerShell treats as syntax. PowerShell 7 assumes
-       UTF-8 and never shows the problem. Keep scripts ASCII, or save them as UTF-8 WITH a BOM.
+    2. Non-ASCII bytes in a file with no byte order mark. Windows PowerShell 5.1 reads a script that
+       has no BOM in the machine's ANSI code page, so UTF-8 text in it arrives changed: harmless in a
+       comment, a wrong value in a string, and a parse error when a changed byte happens to be one of
+       the quotes or dashes PowerShell treats as syntax. PowerShell 7 assumes UTF-8. Keep scripts
+       ASCII, or save them as UTF-8 with a BOM.
 
-    3. A NATIVE PROGRAM'S STDERR REDIRECTED UNDER 'Stop'. With $ErrorActionPreference = 'Stop',
-       Windows PowerShell 5.1 turns the first line a native program writes to a redirected stderr
-       - 2>$null, 2>&1 and *> alike - into a terminating NativeCommandError, so one warning or
-       progress line ends the script before its exit code can be read. oscdimg died that way on its
-       own "0% complete". PowerShell 7 does not. Measured 2026-09-24.
-       The redirection does not have to sit on the program itself: one on a function, a script
-       block or a script that runs it reaches it just the same (measured), so this check also
-       follows a redirected call into the functions of the same file and the script blocks it runs.
-       In a file that sets 'Stop', such a call is accepted only when the preference is not 'Stop'
-       where it runs - it sits in a script block handed to a function of the same file that sets
-       $ErrorActionPreference to 'Continue' (the Invoke-NativeCommand restated in the scripts that
-       need one is the model), or an assignment of 'Continue' precedes it in its own function or
-       script block - AND a try encloses it. The try is not decoration: under 'Continue' without
-       one, "the program was not found at all" is demoted to a printed message and the caller goes
-       on to read a stale $LASTEXITCODE. Measured in both shells. Anything else needs the marker
-       on its line or the line above, with the reason:
+    3. A program's stderr redirected under 'Stop'. With $ErrorActionPreference = 'Stop', Windows
+       PowerShell 5.1 turns the first line a program writes to a redirected stderr - 2>$null, 2>&1 and
+       *> alike - into a terminating NativeCommandError, so one warning or progress line ends the
+       script before its exit code can be read. PowerShell 7 does not.
+       A redirection on a function, a script block or a script that runs the program reaches it just
+       the same, so this check also follows a redirected call into the functions of the same file and
+       the script blocks it runs.
+       In a file that sets 'Stop', such a call passes only when two things hold where it runs. The
+       preference is not 'Stop' there: it sits in a script block handed to a function that sets
+       $ErrorActionPreference to 'Continue' (Invoke-NativeCommand of Testbed/guest/ScriptHelpers.ps1),
+       or an assignment of 'Continue' comes before it in its own function or script block. And a try
+       encloses it: under 'Continue' without one, a program that was not found is only a printed
+       message, and the caller goes on to read the $LASTEXITCODE of an earlier program. Any other call
+       needs the marker on its line or the line above, with the reason:
            # ps51-native-stderr-ok: <why this call cannot die under 5.1>
 
-       UNDER Testbed/ AND Tools/ THE REDIRECTION IS NOT NEEDED, so there EVERY call to a program
-       counts - bare, through &, piped or captured, redirected or not - and is held to the same
-       rule. Those scripts run behind a redirection or in a remoting host: the guest wrapper
-       Testbed/guest/Register-InteractiveTask.ps1 puts around its work ends in *>&1, PowerShell
-       Direct is a remoting host, and a host script is as likely to be run by an agent from a job
-       or with its output redirected. Measured 2026-09-27 under Windows PowerShell 5.1 with
-       'Stop', a program writing one line to stderr: in a plain console only the redirected call
-       died; inside that wrapper's shape, and in a Start-Job job (the ServerRemoteHost PowerShell
-       Direct also uses), the piped, the bare, the & and the captured call died as well. "A
-       program" is read narrowly there, so the rule stays quiet where it cannot fire: a command
-       that is not a function of the file, a cmdlet or an alias, and not a .ps1 - a script runs
-       PowerShell, and its own calls are checked in its own file - and not a variable the file
-       only ever gives a script block (a [scriptblock] parameter, or $x = { ... }). Any other
-       variable or expression it runs is taken for a program.
+       Under Testbed/ and Tools/ every call to a program counts - bare, through &, piped or captured,
+       redirected or not. Those scripts run behind a redirection or in a remoting host: the work that
+       Testbed/guest/Register-InteractiveTask.ps1 wraps ends in *>&1, PowerShell Direct is a remoting
+       host, and a host script can be run from a job or with its output redirected. There 5.1 ends
+       the script on the program's first stderr line whatever the shape of the call. "A program" is
+       read narrowly there: a command that is not a function of the file, a cmdlet or an alias, not a
+       .ps1 - its own calls are checked in its own file - and not a variable the file only ever gives a
+       script block (a [scriptblock] parameter, or $x = { ... }). Any other variable or expression it
+       runs is taken for a program.
 
-    DOT-SOURCED FILES ARE FOLLOWED (Q166 (b), decision 215 (a)). A helper defined in a file the
-       script dot-sources, in either form this repository writes -
+       Dot-sourced files are followed. A helper defined in a file the script dot-sources, in either
+       form this repository writes -
            . (Join-Path $PSScriptRoot '<path>')        . "$PSScriptRoot\<path>"
-       - counts for check 3 as one of the script's own functions, one dot-source deep and then the
-       files that file dot-sources: a script block handed to the shared Invoke-NativeCommand of
-       Testbed/guest/ScriptHelpers.ps1 runs under its 'Continue', as one handed to a copy in the
-       same file always did.
+       - counts as one of the script's own functions, and so do those of the files that file
+       dot-sources.
 
-    4. A SHARED HELPER RESTATED. The helpers the scripts share have one copy, in
-       Testbed/guest/ScriptHelpers.ps1 - and the host's VM pool and lease helpers in
-       Testbed/host/TestbedPool.ps1 and TestbedLeasePath.ps1, and the add-in build's guards in
-       Testbed/host/AddInBuild.ps1, which only host and Tools/ scripts dot-source -
-       and a script that uses one dot-sources that file. A script
-       that must reach a machine on its own - on the answer volume, or copied to a VM as a single
-       file - keeps its own copy, says so on a line of its own,
+    4. A shared helper restated. The helpers the scripts share have one copy each, in the files
+       $script:SharedHelperFiles names, and a script that uses one dot-sources that file. A script that
+       must reach a machine on its own - on the answer volume, or copied to a VM as a single file -
+       keeps its own copy, says so on a line of its own,
            # travels-alone: <how it reaches the machine>
        and its copy must be the shared text exactly. Any other copy fails, and so does a copy in a
-       script that dot-sources the shared file as well - a copy defined inside one of the script's
-       functions, as a self-test's helpers are, as much as one at its top. Copies not folded yet are listed below,
-       each with the step that folds it; they are reported, and an entry for a script that no
-       longer restates anything fails, so the list only shrinks.
+       script that dot-sources the shared file as well, also one defined inside another function.
        A travelling script's self-test runs in a whole checkout, never on the machine the script travels
        to, so it may dot-source the shared file inside Invoke-SelfTest, and only there. Then the script
        keeps the copies its work on the machine needs and none of the self-test's own (*SelfTest*), and a
        shared function it calls outside Invoke-SelfTest without a copy fails: the self-test finds that
        one, and the machine does not.
 
-    5. TWO TYPED catch CLAUSES BESIDE A GENERAL ONE, on one try. Windows PowerShell 5.1 takes the wrong
-       clause once it has compiled the function: measured 2026-12-28 on 5.1.26100, an IOException
-       went to the general clause for the first 46 calls and from then on to
-       catch [System.IO.DirectoryNotFoundException], a type it is not. So a run's clean-up left a
-       file in use without reporting it, and only the self-test on the build VM showed it. One clause
-       that names both types - catch [A], [B] { ... } - was right in 400 of 400 calls, as was one
-       typed clause beside a general one; PowerShell 7 never went wrong.
+    5. Two typed catch clauses beside a general one, on one try. Windows PowerShell 5.1 takes the wrong
+       clause once it has compiled the function, after some 46 calls (5.1.26100): an IOException then
+       goes to catch [System.IO.DirectoryNotFoundException], a type it is not. One clause that names
+       both types - catch [A], [B] { ... } - works, and so does one typed clause beside a general one.
 
-    AND A SCRIPT THAT DOES NOT PARSE FAILS. Under 5.1 that is what PowerShell 7-only syntax - a
-    ternary, ??, && or || between pipelines - looks like, which is one reason the release runs this
-    script under both shells.
+    A script that does not parse fails too. Under 5.1 that is what PowerShell 7-only syntax looks like
+    - a ternary, ??, && or || between pipelines - so run this under both shells.
 
-    WHAT IT CANNOT SEE, stated rather than implied. How a script is RUN is not in its text: a
-    redirection applied by whatever runs it reaches every native call inside it, and so does a
-    host that captures stderr without being asked (measured 2026-09-24, and again 2026-09-27 for
-    every call shape - check 3). Under Testbed/ and Tools/ check 3 therefore assumes that host
-    and holds every program call to the helper; a script anywhere else is judged by its own
-    redirections only, so one of those run from a job or behind *>&1 is not protected by this
-    check. A program started by a helper defined in another file is a call it can see only when the
-    script dot-sources that file in one of the two forms above; a path built any other way is not
-    followed. Nor does it read a script that is dot-sourced into one that sets 'Stop' as if it set
+    What it cannot see: how a script is run. A redirection applied by whatever runs it reaches every
+    program call inside it, and so does a host that captures stderr unasked. A script outside Testbed/
+    and Tools/ is judged by its own redirections only, so run from a job or behind *>&1 it is not
+    protected by this check. A dot-sourced path written in any other form than the two above is not
+    followed. And a script that is dot-sourced into one that sets 'Stop' is not read as if it set
     'Stop' itself.
 
 .PARAMETER RepoRoot
@@ -125,7 +95,7 @@
 param(
     [string] $RepoRoot
 )
-# Defaults that need $PSScriptRoot are set HERE, not in param() - check 1 below says why.
+# Defaults that need $PSScriptRoot are set here; check 1 above says why.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 
 $ErrorActionPreference = 'Stop'
@@ -143,9 +113,8 @@ function Pass([string] $invariant, [string] $detail) {
     Write-Host "  OK   $invariant - $detail"
 }
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
+# Every program call goes through Invoke-NativeCommand (ScriptHelpers.ps1), so that Windows PowerShell
+# 5.1 cannot end the script on a program's first stderr line.
 . (Join-Path $PSScriptRoot '..\..\Testbed\guest\ScriptHelpers.ps1')
 
 # ---------------------------------------------------------------------------------------------
@@ -153,9 +122,8 @@ function Pass([string] $invariant, [string] $detail) {
 # ---------------------------------------------------------------------------------------------
 $script:AllowMarker = '#\s*ps51-native-stderr-ok:\s*\S.{9,}'
 
-# Aliases PowerShell resolves before it looks for any program, identical in 5.1 and 7 (read from
-# both shells 2026-09-24). Deliberately not curl, wget or sc: those are cmdlets in 5.1 and
-# programs in 7.
+# Aliases PowerShell resolves before it looks for any program, the same in 5.1 and 7. Not curl, wget or
+# sc: those are cmdlets in 5.1 and programs in 7.
 $script:BuiltInAliases = @('%', '?', 'foreach', 'where', 'select', 'sort', 'echo', 'measure',
     'group', 'tee', 'write', 'cat', 'type', 'ls', 'dir', 'diff')
 
@@ -185,9 +153,9 @@ function Get-ErrorRedirection($command) {
 }
 
 # 'native' for a program or anything this file cannot see into (a script path, a variable, an
-# expression); 'function' for a function defined in this file; 'scriptblock' for & { ... };
-# 'powershell' for a cmdlet or module function, recognised by its Verb-Noun name or as one of the
-# aliases above.
+# expression); 'function' for a function defined in this file or one it dot-sources; 'scriptblock' for
+# & { ... }; 'powershell' for a cmdlet or module function, recognised by its Verb-Noun name or as one of
+# the aliases above.
 function Get-CommandKind($command, $context) {
     if ($command.CommandElements[0] -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return 'scriptblock' }
     $name = $command.GetCommandName()
@@ -198,8 +166,8 @@ function Get-CommandKind($command, $context) {
     return 'native'
 }
 
-# A function of this file that sets 'Continue' in its own scope: what a script block handed to it
-# runs under. HasTry says whether it also holds the try that keeps a missing program loud.
+# A function that sets 'Continue' in its own scope: what a script block handed to it runs under. HasTry
+# says whether it also holds the try that keeps a missing program loud.
 function Get-RelaxingFunction([string] $name, $context) {
     $key = $name.ToLowerInvariant()
     if (-not $context.Functions.ContainsKey($key)) { return $null }
@@ -213,11 +181,11 @@ function Get-RelaxingFunction([string] $name, $context) {
     return $null
 }
 
-# What the preference is where $command runs, as far as the text can say. Walks outward: in each
-# function or script block, the nearest assignment BEFORE the call decides; a script block handed
-# to a relaxing function of this file runs under that function's 'Continue'. A function boundary
-# ends the walk - a function runs whenever it is called, which in a file that sets 'Stop' is after
-# it did - and so does the top of the file. $null means 'Stop' governs the call.
+# What the preference is where $command runs, as far as the text can say. Walks outward: in each function
+# or script block the nearest assignment before the call decides, and a script block handed to a relaxing
+# function runs under that function's 'Continue'. The walk ends at a function - which runs when it is
+# called, in a file that sets 'Stop' after it did - and at the top of the file. $null means that 'Stop'
+# governs the call.
 function Get-Relaxation($command, $context) {
     $node = $command
     while ($null -ne $node) {
@@ -405,12 +373,11 @@ function Get-PreferenceAssignments($ast) {
     }
 }
 
-# The shared helper files (check 4, Q166 (b), decision 215 (a)): the one copy of each function in them.
-# ScriptHelpers.ps1 travels with the guest scripts; the pool and lease files are the host scripts' own,
-# and the add-in build's guards the two scripts' that may build the add-in (Q81 rule 2; Q154, P07).
+# The shared helper files (check 4), each holding the one copy of its functions. ScriptHelpers.ps1 travels
+# with the guest scripts; the others are for host and Tools/ scripts.
 $script:SharedHelperFiles = @('Testbed/guest/ScriptHelpers.ps1', 'Testbed/host/TestbedPool.ps1', 'Testbed/host/TestbedLeasePath.ps1', 'Testbed/host/AddInBuild.ps1')
 
-# Copies not folded yet, each with what folds it. Reported, and only ever shortened: an entry for a
+# Copies that may stand for now, each with what will remove it. They are reported, and an entry for a
 # script that no longer restates a shared function fails.
 $script:RestatedUntilFolded = [ordered]@{
 }
@@ -418,8 +385,8 @@ $script:RestatedUntilFolded = [ordered]@{
 # The line a script that reaches a machine on its own carries, with how.
 $script:TravelsAloneMarker = '^\s*#\s*travels-alone:\s*\S.{9,}'
 
-# The scripts that run behind a redirection or in a remoting host (check 3): there a program call
-# needs no redirection of its own to die, so every one is held to the rule.
+# The scripts that run behind a redirection or in a remoting host (check 3): there a program call needs no
+# redirection of its own to die.
 $script:NoRedirectionNeededRoots = @('Testbed/', 'Tools/')
 
 function Test-NoRedirectionNeeded([string] $relative) {
@@ -430,7 +397,7 @@ function Test-NoRedirectionNeeded([string] $relative) {
     return $false
 }
 
-# The variables a file only ever gives a script block - a [scriptblock] parameter, or one assigned
+# The variables a file only ever gives a script block: a [scriptblock] parameter, or one assigned
 # nothing but { ... } literals. Running one runs PowerShell, not a program.
 function Get-ScriptBlockVariables($ast) {
     $names = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -460,10 +427,10 @@ function Get-ScriptBlockVariables($ast) {
     return , $names
 }
 
-# A call this check can tell is a PROGRAM, for the rule that needs no redirection. Narrower than
-# Get-CommandKind's 'native' on purpose: a .ps1 runs PowerShell, and its own calls are checked in its
-# own file; a variable the file only gives a script block runs PowerShell too. Anything else it runs -
-# a program's name or path, another variable, an expression - is taken for a program.
+# A call that runs a program, for the rule that needs no redirection. Narrower than Get-CommandKind's
+# 'native': a .ps1 runs PowerShell, and its own calls are checked in its own file, and a variable the file
+# only gives a script block runs PowerShell too. Anything else it runs - a program's name or path, another
+# variable, an expression - is taken for a program.
 function Test-IsProgramCall($command, $context) {
     if ((Get-CommandKind $command $context) -ne 'native') { return $false }
     $first = $command.CommandElements[0]
@@ -478,8 +445,7 @@ Write-Host "(this pass: $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion
 Write-Host ''
 
 # ---------------------------------------------------------------------------------------------
-# The file list. Tracked, plus untracked-and-not-ignored: a script added in the same commit as
-# the mistake should be caught at the moment it is still cheap.
+# The file list. Untracked files too, so that a new script is checked in the commit that adds it.
 # ---------------------------------------------------------------------------------------------
 Push-Location $RepoRoot
 try {
@@ -524,7 +490,7 @@ foreach ($relative in $scripts) {
     }
     else {
         # Latin-1 reads every byte as the one character of its value, so the regex finds bytes. A loop over the
-        # bytes took 24 s for the 4 MB of scripts under Windows PowerShell (2026-12-28).
+        # bytes of every script takes 24 s under Windows PowerShell.
         $text = $latin1.GetString($bytes)
         $found = [regex]::Matches($text, '[^\x00-\x7F]')
         if ($found.Count -gt 0) {
@@ -535,7 +501,7 @@ foreach ($relative in $scripts) {
         }
     }
 
-    # --- 0. it parses, under THIS PowerShell -----------------------------------------------
+    # --- 0. it parses, under this PowerShell -----------------------------------------------
     $tokens = $null
     $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref] $tokens, [ref] $errors)
@@ -571,7 +537,7 @@ foreach ($relative in $scripts) {
 
     # --- 3. redirected stderr under 'Stop' ---------------------------------------------------
     $functions = @{}
-    # The script's own functions, then those of the files it dot-sources (see DOT-SOURCED FILES).
+    # The script's own functions, then those of the files it dot-sources.
     foreach ($definingAst in @($ast) + @($dotSourced | ForEach-Object { Get-ParsedFile $_ })) {
         foreach ($f in $definingAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
             $key = $f.Name.ToLowerInvariant()
@@ -591,8 +557,8 @@ foreach ($relative in $scripts) {
     foreach ($command in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
         $where = "${relative}:$($command.Extent.StartLineNumber)"
         if ($null -eq (Get-ErrorRedirection $command)) {
-            # Under Testbed/ and Tools/ a program call dies without a redirection of its own - the
-            # host or the wrapper supplies one (check 3) - so it is judged exactly like a redirected one.
+            # Under Testbed/ and Tools/ a program call dies without a redirection of its own, because the
+            # host or the wrapper supplies one (check 3), so it is judged like a redirected one.
             if (-not $noRedirectionNeeded -or -not (Test-IsProgramCall $command $context)) { continue }
             $unredirectedProgramCalls++
             if (Test-HasMarker $command $lines) { $marked++; continue }
@@ -630,8 +596,8 @@ foreach ($relative in $scripts) {
         if (Test-HasMarker $command $lines) { $marked++; continue }
         $visited = New-Object 'System.Collections.Generic.HashSet[object]'
         foreach ($inner in (Get-ReachedNativeCall $command $context $visited)) {
-            # Under Testbed/ and Tools/ a program call is judged on its own line, above, whatever
-            # reaches it - reporting it here as well would name one fault twice.
+            # Under Testbed/ and Tools/ a program call is judged on its own line, above, whatever reaches
+            # it: reporting it here as well would name one fault twice.
             if ($noRedirectionNeeded -and (Test-IsProgramCall $inner $context)) { continue }
             $redirectedCalls++
             $stderrProblems += "$where - $(Format-Command $command)`n        redirects stderr around a native call it runs at line $($inner.Extent.StartLineNumber), $(Format-Command $inner), and the redirection reaches it. Run that call through Invoke-NativeCommand, or drop the redirection."
@@ -719,7 +685,7 @@ foreach ($relative in $scriptFacts.Keys) {
     $pending = $script:RestatedUntilFolded.Contains($relative.Replace('\', '/'))
     $restates = 0
     $selfTestOnly = $travelsAlone -and $facts.OnlyInSelfTest
-    # Nested definitions count: a self-test's helpers are functions inside its Invoke-SelfTest (S7a).
+    # Nested definitions count: a self-test's helpers are functions inside its Invoke-SelfTest.
     foreach ($f in $facts.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
         $key = $f.Name.ToLowerInvariant()
         if (-not $sharedDefinitions.ContainsKey($key)) { continue }

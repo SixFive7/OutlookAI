@@ -2,142 +2,83 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    WRITTEN 2026-10-03, WHEN THE GITHUB CI WAS REMOVED. DRY-RUN ON THE MAINTAINER'S WORKSTATION.
-    -Execute, WHICH PUBLISHES, HAS NEVER RUN.
-    ============================================================================================
-
-    The first dry run (from 39a6197) stopped at the signature (then step 8, now 9), and rightly:
-    Get-AuthenticodeSignature calls every signature by the self-signed release key UnknownError,
-    because its root is not trusted, so that step now asks WinVerifyTrust exactly as the shipped
-    updater does. The second (from 0f42400, 2026-10-03 18:25-18:32, 7 minutes) ran every step but
-    publishing - there was no step 7 yet (Q125 added it on 2026-10-04): the four guards under
-    PowerShell 7.6.6 and 5.1; D7 (c) 8/0 and 3/0 against Visual Studio Community 2026 18.10.3's
-    targets; the release build of 3.1.1.825, guard 3 UNCHANGED over 305 host lines, the add-in DLL
-    and both server executables stamped 3.1.1.825; the installer signed, WinVerifyTrust 0x800B0109
-    (the result the updater accepts), DigiCert timestamp, 43.2 MB of the 50 MB cap; the build VM's
-    run of 0f42400 PASS - 3607 of 3607 tests and 23 of 23 self-tests, this script's 72/0 among
-    them; and the stamp commit made, two lines of CHANGELOG.md and nothing else. It also measured
-    the notes at 151,497 characters, over the 125,000 GitHub accepts as a release body. Since Q123
-    (2026-10-03) the body is no longer the section: step 3 generates it, BrowserAI's way, from
-    each entry's headline and a link to that entry's lines.
-
 .SYNOPSIS
-    Builds, tests, signs and publishes an OutlookAI release from the maintainer's workstation -
-    what .github/workflows/release.yml did on a GitHub runner until 2026-10-03.
+    Builds, tests, signs and publishes an OutlookAI release from this PC.
 
 .DESCRIPTION
-    WHY THIS EXISTS. Decided by the maintainer 2026-10-03, in his words: "Remove the git CI
-    pipeline. I want only the build and test suite to run on my pc. No CI pipelines on github."
-    The release workflow was the one pipeline that produced something. This is its port, step for
-    step, plus what a workstation needs that a fresh runner did not. The workflow itself stays in
-    git history - `git show 27161ae:.github/workflows/release.yml` - and each step below names the
-    workflow step it replaces.
+    Without -Execute it is a dry run, and a dry run is the whole release except publishing: steps 1
+    to 11 run for real, and it ends by printing the push and the `gh release create` it would have
+    run. Every step before step 12 only reads, builds under .work\, or writes git objects that no
+    branch or tag points at, so a failure in any of them stops the run with nothing published.
 
-    WHAT ONE RUN DOES, IN ORDER. Every step before PUBLISH only reads, builds under .work\, or
-    writes git objects no ref points at. A failure anywhere stops the run with nothing published.
-
-       1. PRECONDITIONS. Not elevated - an elevated process can carry another account's HKCU, and
-          the build runs next to this user's Outlook. A clean working tree, because what the guards
-          read must be what is built. `git fetch origin master`. With -Execute, HEAD must be
-          origin/master's tip: the release workflow released master, and the stamped changelog
-          goes onto it as a fast-forward.
-       2. VERSION (release.yml's "Validate version bump input" and "Apply version bump"). The base
-          is the latest GitHub release's tag plus -VersionBump: a major bump resets minor and
-          patch, a minor bump resets patch. The fourth part is HEAD's commit count plus one - the
-          stamp commit this run makes, as every release so far (v3.1.0.325 is commit 325). The tag
-          must not exist yet.
-       3. RELEASE NOTES (release.yml's "Extract changelog", replaced by BrowserAI's system - Q123):
-          the "## Unreleased" section of CHANGELOG.md, held to the changelog's rules (AGENTS.md,
-          Changelog). No entries refuses. So does an entry that is not '- <icon> **One-sentence
-          headline.** the detail', an icon outside the legend, a headline over 100 characters or of
-          two sentences, a detail that opens by repeating its headline, groups that are not Keep a
-          Changelog's in its order, a legend that is not the palette, a character nobody types in
-          what the release page shows, and a released section that differs from what the latest
-          release's tag carries. With -Execute a section with no preamble refuses too. Then the
-          stamp is worked out (step 10 commits that very text) and the GITHUB RELEASE BODY is made
-          from it: the preamble, each entry's icon and headline with a "read more" link to that
-          entry's own lines in CHANGELOG.md as the tag will carry it, the legend, and a link to the
-          whole section. A body over GitHub's 125,000-character limit drops the links; one still
-          over it refuses with -Execute, which the workflow would have found only after pushing
-          the stamp commit.
-       4. THE SIGNING CERTIFICATE: the thumbprint OutlookAI.csproj pins, from
-          Cert:\CurrentUser\My, with its private key. Expired refuses; under 30 days warns
-          (release.yml's "Import signing certificate", minus the import - it is already here).
-       5. GUARDS: every Tools/Checks/check-*.ps1 under PowerShell 7 and again under Windows
-          PowerShell 5.1, each in its own process (the release ran two of them, the build
-          workflow all four under both shells); then check-pinned-constants.ps1
+       1. Preconditions. Not elevated: an elevated process can carry another account's HKCU, and the
+          build runs beside this user's Outlook. A clean working tree, because the guards read the
+          tree and the build takes the commit. gh logged in. With -Execute, HEAD must be
+          origin/master's tip, because the stamp commit goes onto master as a fast-forward.
+       2. Version. The base is the latest GitHub release's tag plus -VersionBump: a major bump
+          resets minor and patch, a minor bump resets patch. The fourth part is HEAD's commit count
+          plus one, for the stamp commit this run makes. The tag must not exist yet.
+       3. Release notes: the "## Unreleased" section of CHANGELOG.md, held to the changelog's rules
+          (AGENTS.md, Changelog). Refused are: no entries; an entry that is not '- <icon>
+          **One-sentence headline.** the detail'; an icon outside the legend; a headline over 100
+          characters or of two sentences; a detail that opens by repeating its headline; groups that
+          are not Keep a Changelog's in its order; a legend that is not the palette; a character
+          nobody types in what the release page shows; a released section that differs from what the
+          latest release's tag carries; and, with -Execute, a section without a preamble. Then the
+          stamped changelog is worked out, which step 11 commits as it is, and the GitHub release
+          body is made from it: the preamble, each entry's icon and headline with a "read more" link
+          to that entry's own lines in the tagged CHANGELOG.md, the legend, and a link to the whole
+          section. A body over GitHub's 125,000 characters drops the links; one that is still over
+          it refuses with -Execute.
+       4. The signing certificate: the thumbprint OutlookAI.csproj pins, from Cert:\CurrentUser\My,
+          with its private key. Expired refuses; under 30 days left warns.
+       5. Guards: every Tools/Checks/check-*.ps1 under PowerShell 7 and again under Windows
+          PowerShell 5.1, each in its own process; then check-pinned-constants.ps1
           -ExpectedSigningThumbprint with the certificate that will sign.
-       6. D7 (c): Testbed/host/Publish-AddInPayload.ps1 -CompareInstalledTargets and
-          Tools/Switch-AddInBuild.ps1 -CompareInstalledTargets - the two read-only comparisons of
-          the stand-ins that keep a build from registering the add-in in this Outlook (Q81) with
-          Visual Studio's real VSTO targets. The build VM has no Visual Studio, so their
-          self-tests skip it there, and a Visual Studio update could reopen that hole without a
-          word. Decided by the maintainer 2026-10-03: they run here before every release, the one
-          exception to "no self-test on the workstation". Either failing refuses the release.
-       7. SECURITY (Q125, 2026-10-04 - what the dependency review did on GitHub until 2026-10-03):
-          Tools/Test-VulnerablePackages.ps1 - no NuGet package of the MCP server's projects, direct
-          or transitive, with a known vulnerability, from nuget.org's advisories, and no security
-          release of .NET after the runtime setup fetches (2026-12-28). Anything but
-          exit 0 refuses. It needs the internet. Until 2026-11-18 this step also ran CodeQL's C#
-          security queries; CodeQL's licence covers only open-source code, so it went when
-          OutlookAI moved to its FSL-based licence (Q173 (b)), and every build now holds the calls
-          it watched to vetted wrappers instead (Tools/Build/RiskyCalls.targets).
-       8. BUILD (release.yml's "Stamp assembly version" through "Create installer"):
-          Testbed/host/Publish-AddInPayload.ps1 -ReleaseSigningThumbprint, from a `git archive`
-          of HEAD - the Q81 guards included, the manifests signed with the release key, the MCP
-          server published into the payload, the VSTO runtime compiled in, and every program file
-          of another maker held to THIRD-PARTY-NOTICES.txt (Q218 (a)).
-       9. SIZE AND SIGNATURE (release.yml's size gate and "Sign installer"): signtool with the
-          pinned certificate BY THUMBPRINT and an RFC 3161 timestamp from the first server that
-          answers; the signature read back by the shipped updater's own check, compiled from its
-          source (Core's InstallerSignature, Q171 (c): WinVerifyTrust, accepting the self-signed
-          key's untrusted root, and the signer's thumbprint pinned); and the signed file no larger
-          than the updater's 50 MB cap.
-      10. TESTS: Testbed/host/Invoke-TestsOnBuildVm.ps1 <HEAD> - the whole non-live suite and
-          every script self-test, on the build VM. Anything but exit 0 refuses. Last before the
-          stamp because it is the slow one: the cheap failures come first.
-      11. STAMP COMMIT (release.yml's "Stamp changelog" and "Commit stamped changelog"): HEAD's
-          tree with only CHANGELOG.md changed - "## Unreleased", a blank line, "## v<version> -
-          <date>" - committed with git plumbing, so neither the working tree nor a branch moves.
-          The diff is checked: two lines added to CHANGELOG.md and nothing else; and the committed
+       6. The build's stand-ins. Testbed/host/Publish-AddInPayload.ps1 and
+          Tools/Switch-AddInBuild.ps1 replace the Visual Studio build tasks that would register the
+          add-in in this user's Outlook. Each compares its stand-ins with Visual Studio's own
+          targets file (-CompareInstalledTargets, which only reads). The build VM has no Visual
+          Studio, so this is the only place where an update of Visual Studio that made them wrong is
+          seen.
+       7. Security: Tools/Test-VulnerablePackages.ps1. No NuGet package of the MCP server's
+          projects, direct or not, with a known vulnerability, and no security release of .NET after
+          the runtime that setup installs. Anything but exit 0 refuses. It needs the internet.
+       8. Build: Testbed/host/Publish-AddInPayload.ps1 -ReleaseSigningThumbprint, from a `git
+          archive` of HEAD. It proves that the build registered nothing on this PC, signs the
+          manifests with the release key, puts the MCP server, RegisterAI and the VSTO runtime in
+          the installer, and refuses a program file of another maker that THIRD-PARTY-NOTICES.txt
+          does not name.
+       9. Signature and size. signtool with the pinned certificate, by thumbprint, and an RFC 3161
+          timestamp from the first server that answers. The signature is read back by the updater's
+          own check, compiled from its source: WinVerifyTrust, accepting the untrusted root of the
+          self-signed key, and the signer's thumbprint. The signed file may be no larger than the
+          updater's 50 MB cap.
+      10. Tests: Testbed/host/Invoke-TestsOnBuildVm.ps1 <HEAD>, the whole non-live suite and every
+          script's self-test, on the build VM. Anything but exit 0 refuses. It is this late because
+          it is slow, and the cheap failures come first.
+      11. Stamp commit: HEAD's tree with only CHANGELOG.md changed - "## Unreleased", a blank line,
+          "## v<version> - <date>" - made with git plumbing, so neither the working tree nor a branch
+          moves. Its difference must be those two lines and nothing else, and the committed
           CHANGELOG.md is read back, because the body's line ranges are true of that text only.
-      12. PUBLISH - ONLY WITH -Execute. origin/master must still be HEAD; the stamp commit is pushed
-          to master (a fast-forward, never forced - if master moved, the push is refused and
-          nothing is released, as in the workflow); `gh release create v<version>` with the
-          signed installer, targeting that commit, notes from step 3; the release is read back;
-          and a local master that sits on HEAD is fast-forwarded to the stamp commit.
+      12. Publish, only with -Execute. origin/master must still be HEAD. The stamp commit is pushed to
+          master, never forced: if master moved, the push is refused and nothing is released. Then
+          `gh release create v<version>` with the signed installer, at that commit, with the body of
+          step 3; the release is read back; and a local master that is checked out is fast-forwarded
+          to the stamp commit.
 
-    WITHOUT -Execute IT IS A DRY RUN, AND A DRY RUN IS THE WHOLE RELEASE EXCEPT PUBLISHING: steps
-    1-11 run for real - the guards, D7 (c), the security step, the build, the signature, the build
-    VM's tests, the stamp commit object - and it ends by printing the push and the gh release
-    create it would have run. No tag, no release, no push.
+    Everything lands in <WorkRoot>\v<version>\, and release.json there is the record of the run.
 
-    WHAT THE WORKFLOW DID THAT THIS DOES NOT, ON PURPOSE:
-      * the build-provenance attestation (actions/attest-build-provenance). It needs the OIDC token
-        that exists only inside a GitHub Actions run, so no local release can make one.
-      * uploading the installer as a workflow artifact. The release asset is the installer.
-      * importing the certificate from the PFX_BASE64 secret. It is in this user's store.
-      * downloading the VSTO runtime on every release. It is staged media here (Testbed/MEDIA.md)
-        and Publish-AddInPayload.ps1 holds it to the same SHA-256 and length. So is RegisterAI, the
-        registrar that keeps the mail server registered in the AI apps on the PC (Q246),
-        which no workflow ever carried.
+    It needs both PowerShell 7 and Windows PowerShell 5.1, and runs under either. It also needs Visual
+    Studio with the Office workload, Inno Setup 6, the Windows SDK's signtool, the .NET 11 SDK, gh
+    logged in, and the staged media (Testbed/MEDIA.md).
 
-    WHAT THIS DOES THAT THE WORKFLOW DID NOT: the six guards, D7 (c), the security step and the
-    build VM's suite gate the release (CodeQL and the dependency review ran on GitHub, but beside a
-    release, never in its way); signtool picks the certificate by thumbprint, where the runner's
-    `/a` took the only one it had and this machine can hold more; the signature and the stamp diff
-    are read back; the tag targets the exact commit that was pushed.
-
-    WINDOWS POWERSHELL 5.1 AND POWERSHELL 7 BOTH. No ternary, no `??`, and ASCII apart from the
-    changelog palette's twelve icons, which is why the file is saved as UTF-8 WITH a byte order mark:
-    without one, Windows PowerShell 5.1 reads it in the ANSI code page (Tools/Checks/
-    check-powershell-51.ps1, check 2). It needs both installed all the same: step 5 runs the guards
-    under each.
+    This file is UTF-8 with a byte order mark, because it holds the changelog's twelve icons: without
+    the mark Windows PowerShell 5.1 reads it in the ANSI code page.
 
 .PARAMETER VersionBump
-    major.minor.patch, as the workflow's version_bump input: 0.0.1 a patch, 0.1.0 a minor, 1.0.0 a
-    major. Required except with -SelfTest. 0.0.0 is refused - every release bumps something.
+    major.minor.patch: 0.0.1 for a patch, 0.1.0 for a minor, 1.0.0 for a major release. Required,
+    except with -SelfTest and -CheckChangelog. 0.0.0 is refused.
 
 .PARAMETER Execute
     Publish. Without it the run is a dry run (above).
@@ -147,30 +88,30 @@
     Redist\vstor_redist.exe, where it was staged until 2026-12-31 (Testbed/MEDIA.md).
 
 .PARAMETER RegisterAiPath
-    The staged RegisterAI.exe (Q246). Default: .work\media\RegisterAI.exe, the place Testbed/MEDIA.md
-    names. Publish-AddInPayload.ps1 holds it to its pinned SHA-256 and length.
+    The staged RegisterAI.exe. Default: .work\media\RegisterAI.exe, the place Testbed/MEDIA.md names.
+    Publish-AddInPayload.ps1 holds it to its pinned SHA-256 and length.
 
 .PARAMETER WorkRoot
-    Where releases are built: <WorkRoot>\v<version>. Default .work\release (gitignored).
+    Where releases are built: <WorkRoot>\v<version>. A folder of that name from an earlier run is
+    replaced. Default .work\release, which git ignores.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to the folder above this script's.
 
 .PARAMETER TestTimeoutMinutes
-    How long the build VM's run may take, queueing included. Default 200: the runner queues for
-    up to 120 minutes behind other callers and gives a run 60.
+    How long the build VM's run may take, waiting for a free VM included. Default 200.
 
 .PARAMETER SelfTest
-    Run the pure decisions against synthetic inputs and exit. No git, no gh, no network, no
-    certificate, no Visual Studio - it runs on the build VM like every other self-test. D7 (c)
-    itself is not in it: only its wiring is. The wiring includes this repository's own
-    CHANGELOG.md, held to the changelog's rules, so a malformed entry fails the build VM's run.
+    Runs the pure decisions on made-up inputs and exits. No git, no gh, no network, no certificate,
+    no Visual Studio: it runs on the build VM like every other self-test. It also checks that the
+    scripts a release starts exist and take the parameters it passes, and holds the repository's own
+    CHANGELOG.md to the changelog's rules, so that a malformed entry fails the build VM's run.
 
 .PARAMETER CheckChangelog
-    Check CHANGELOG.md against the changelog's rules (step 3's, minus the release itself) and
-    write the release body the next release would get to .work\release\changelog-check\. Reads
-    the file and asks git for the newest release tag; builds, tests and publishes nothing, so it
-    is for the workstation: run it after writing an entry. Exit 0 clean, 1 a rule is broken.
+    Checks CHANGELOG.md against the changelog's rules, as step 3 does, and writes the release body the
+    next release would get to .work\release\changelog-check\. It reads the file and asks git for the
+    newest release tag; it builds, tests and publishes nothing. Run it after writing an entry. Exit 0
+    clean, 1 a rule is broken.
 
 .EXAMPLE
     pwsh -File Tools/Publish-Release.ps1 -VersionBump 0.0.1             # dry run
@@ -195,49 +136,41 @@ $ErrorActionPreference = 'Stop'
 if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
-# The running edition's OWN Security and Utility modules, by path: Testbed/host/OwnEditionModules.ps1
-# says why, and holds the import for every host and Tools/ script (Q154).
+# The running edition's own Security and Utility modules, by path: OwnEditionModules.ps1 says why.
 . (Join-Path $PSScriptRoot '..\Testbed\host\OwnEditionModules.ps1')
 
-# Defaults that need $PSScriptRoot are set HERE, not in param(): Windows PowerShell 5.1 leaves it
-# empty while param() defaults are evaluated (Q78).
+# Defaults that need $PSScriptRoot are set here: Windows PowerShell 5.1 leaves it empty while param()
+# defaults are evaluated under -File.
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 if (-not $WorkRoot) { $WorkRoot = Join-Path $RepoRoot '.work\release' }
 
 # ---------------------------------------------------------------------------------------------
-# Everything this script names, in one place.
+# What this script names.
 # ---------------------------------------------------------------------------------------------
 $Remote = 'origin'
 $ReleaseBranch = 'master'
 
-# The largest installer the shipped auto-updater accepts (UpdateService.MaxDownloadBytes). An asset
-# over it silently stops auto-update on every installed copy, so the release refuses it instead.
-# Tools/Checks/check-pinned-constants.ps1 #3 holds this figure equal to the updater's.
+# The largest installer the shipped updater accepts (UpdateService.MaxDownloadBytes). A larger one would
+# end automatic updates on every installed copy without a word. check-pinned-constants.ps1 holds this
+# figure equal to the updater's.
 $InstallerCapMB = 50
 
 # RFC 3161 timestamp servers, tried in order, so one server's outage does not fail a release.
 $TimestampServers = @('http://timestamp.digicert.com', 'http://timestamp.sectigo.com')
 $CertificateWarnDays = 30
 
-# GitHub refuses a release body longer than this: "body is too long (maximum is 125000 characters)".
-# gh release create runs AFTER the stamp commit is pushed, so a body over it would leave master saying
-# a version was released that never was. Step 3 measures the body it generates against it up front.
+# GitHub refuses a release body longer than this. `gh release create` runs after the stamp commit is
+# pushed, so a body over it would leave master naming a version that was never released. Step 3 measures
+# the body up front.
 $ReleaseBodyLimit = 125000
 
-# THE CHANGELOG'S RULES. Decided by the maintainer 2026-10-03 (Q123), in his words: "copy the release
-# notes style and system and rules from the BrowserAI repo". Each one below is BrowserAI's - from its
-# CHANGELOG.md, RELEASING.md item 10, build/New-ReleaseNotes.ps1 and ChangelogTests - and AGENTS.md
-# (Changelog) states them for whoever writes an entry.
+# The changelog's rules. AGENTS.md (Changelog) states them for whoever writes an entry.
 #
-# The palette an entry opens with, in the order the legend lists it: BrowserAI's, which the maintainer
-# approved there (its Q192b). This list is the DECISION and the legend at the top of CHANGELOG.md is the
-# PUBLICATION; step 3 holds the two identical. The icons are written as themselves, which is why this
-# file carries a byte order mark (Q78), and the self-test holds each one to its code points, so an
-# editor that drops a variation selector is caught. DO NOT BUILD THEM FROM NUMBERS: the first draft
-# (2026-10-04) made them at run time from hex strings - split, [Convert]::ToInt32, [char], join - and
-# the build VM's antivirus refused to load the whole script (ScriptContainedMaliciousContent). That
-# shape is how obfuscated scripts hide text, which is the likely reason; it was not isolated, because
-# the same draft also started git through a raw ProcessStartInfo, and neither is used now.
+# The icons an entry may open with, in the order of the legend at the top of CHANGELOG.md; step 3 holds
+# the two identical. The icons are written as themselves, and the self-test holds each one to its code
+# points, so that an editor that drops a variation selector is caught. Do not build them from numbers
+# while the script runs: scripts that hide text do that, and the build VM's antivirus refused to load this
+# one in a version that did (ScriptContainedMaliciousContent).
 $ChangelogPalette = @(
     [pscustomobject]@{ Icon = '✨'; Means = 'new capability' },
     [pscustomobject]@{ Icon = '🐛'; Means = 'fix' },
@@ -254,18 +187,16 @@ $ChangelogPalette = @(
 )
 # Keep a Changelog's groups, in the order that format fixes them; each at most once in a section.
 $ChangelogGroups = @('Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security')
-# The longest a headline may be, its full stop included. BrowserAI's budget, CHOSEN and not measured:
-# about the width of the bold line a reader scans on a release page, and short enough that a headline
-# cannot become the entry.
+# The longest a headline may be, its full stop included: about the width of the bold line a reader scans
+# on a release page. Chosen, not measured.
 $HeadlineBudget = 100
 # How many of its headline's opening words an entry's detail may repeat. An entry about a named thing
 # opens with that name; five words in a row is the headline said twice.
 $RestatementBudget = 4
-# The eight characters a person typing into a text box does not produce, refused in everything the
-# release page shows - the preamble, every headline, the legend and the body's own words. A backticked
-# code span is exempt: it quotes something that exists.
-# Written as [char] numbers, never as themselves: PowerShell's parser reads a curly quote as a quote and
-# a dash as a hyphen, so the characters cannot sit in this file's own string literals.
+# Characters that a person typing into a text box does not produce, refused in everything the release page
+# shows: the preamble, every headline, the legend and the body's own words. A backticked code span is
+# exempt, because it quotes something that exists. They are written as [char] numbers, because
+# PowerShell's parser reads a curly quote as a quote and a dash as a hyphen.
 $UntypedCharacters = @(
     [pscustomobject]@{ Character = [char]0x2014; Says = 'an em dash (U+2014); write a hyphen, a comma or two sentences' },
     [pscustomobject]@{ Character = [char]0x2013; Says = 'an en dash (U+2013); write a hyphen or the word "to"' },
@@ -279,36 +210,35 @@ $UntypedCharacters = @(
 # Where -CheckChangelog writes the body it would publish.
 $ChangelogCheckDirectory = 'changelog-check'
 
-# The check every installed copy's updater makes of an installer before it runs it: WinVerifyTrust 0 or
-# CERT_E_UNTRUSTEDROOT - the certificate is SELF-SIGNED (CN=OutlookAI), so a perfectly good signature
-# ends in an untrusted root - and the signer pinned. Not restated here: step 9 compiles the updater's own
-# source with Add-Type (Q171 (c)), so it asks the question every installed copy will ask, the same way.
+# The check every installed copy's updater makes of an installer before it runs it: WinVerifyTrust
+# answers 0 or CERT_E_UNTRUSTEDROOT, and the signer is the pinned one. The certificate is self-signed
+# (CN=OutlookAI), so a good signature ends in an untrusted root. Step 9 compiles the updater's own source
+# with Add-Type, so it asks exactly what every installed copy will ask.
 $InstallerSignatureSource = 'McpServer\OutlookAI.Core\AddIn\InstallerSignature.cs'
 $InstallerSignatureType = 'OutlookAI.Core.AddIn.InstallerSignature'
 
-# The guards, and the two read-only comparisons D7 (c) runs here.
+# The guards, and the two scripts that compare their stand-ins with Visual Studio's targets.
 $GuardDirectory = 'Tools\Checks'
 $GuardPattern = 'check-*.ps1'
-$ExpectedGuardCount = 6   # the sixth, check-wmi-queries.ps1, since 2026-12-15 (238 (a))
+$ExpectedGuardCount = 6
 $PinnedConstantsGuard = 'check-pinned-constants.ps1'
 $D7Comparisons = @('Testbed\host\Publish-AddInPayload.ps1', 'Tools\Switch-AddInBuild.ps1')
 $D7Switch = 'CompareInstalledTargets'
 $BuildScript = 'Testbed\host\Publish-AddInPayload.ps1'
 $TestRunner = 'Testbed\host\Invoke-TestsOnBuildVm.ps1'
 
-# Step 7, the security gate (Q125). It takes -OutDir, so its record lands with the release's.
+# Step 7. It takes -OutDir, so its record lands with the release's.
 $VulnerablePackagesScript = 'Tools\Test-VulnerablePackages.ps1'
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
+# Every program call goes through Invoke-NativeCommand (ScriptHelpers.ps1), so that Windows PowerShell
+# 5.1 cannot end the script on a program's first stderr line.
 . (Join-Path $PSScriptRoot '..\Testbed\guest\ScriptHelpers.ps1')
 
 # =============================================================================================
-# PURE DECISIONS - everything -SelfTest checks
+# Pure decisions: what -SelfTest checks.
 # =============================================================================================
 
-# release.yml's "Validate version bump input". $null when it is acceptable.
+# What is wrong with a version bump, or $null when it is acceptable.
 function Test-VersionBumpText {
     param([string] $Bump)
     if (-not $Bump) { return '-VersionBump is required: major.minor.patch, e.g. 0.0.1 for a patch, 0.1.0 for a minor, 1.0.0 for a major release.' }
@@ -317,15 +247,15 @@ function Test-VersionBumpText {
     return $null
 }
 
-# The base version a release tag carries: v3.1.0.325 -> 3.1.0. A tag that is not one - or no release
-# at all - is 0.0.0, as in the workflow.
+# The base version a release tag carries: v3.1.0.325 -> 3.1.0. A tag that is not one, or no release at
+# all, is 0.0.0.
 function Get-BaseVersionFromTag {
     param([string] $Tag)
     if ($Tag -match '^v?(\d+\.\d+\.\d+)') { return $Matches[1] }
     return '0.0.0'
 }
 
-# release.yml's arithmetic: major resets minor and patch, minor resets patch, a patch adds.
+# A major bump resets minor and patch, a minor bump resets patch, a patch bump adds.
 function Get-NextBaseVersion {
     param([string] $Current, [string] $Bump)
     $cv = $Current -split '\.'
@@ -339,8 +269,8 @@ function Get-NextBaseVersion {
     return "$newMajor.$newMinor.$newPatch"
 }
 
-# The full version: the base plus HEAD's commit count PLUS ONE, the stamp commit this run makes. A
-# part over 65535 is not an assembly version, so it is refused rather than truncated by the build.
+# The full version: the base plus HEAD's commit count plus one, for the stamp commit this run makes. An
+# assembly version holds no part over 65535, and the build would cut one off.
 function Get-FullVersion {
     param([string] $Base, [int] $CommitCount)
     $full = "$Base.$($CommitCount + 1)"
@@ -350,16 +280,15 @@ function Get-FullVersion {
     return $full
 }
 
-# release.yml's "Extract changelog": the text between "## Unreleased" and the next "## " heading.
+# The text between "## Unreleased" and the next "## " heading.
 function Get-UnreleasedNotes {
     param([string] $ChangelogText)
     if ($ChangelogText -match '(?s)## Unreleased\r?\n(.*?)(?=\r?\n## |\z)') { return $Matches[1].Trim() }
     return ''
 }
 
-# A body GitHub would refuse. New-ReleaseBody has already dropped the per-entry links to get under the
-# limit, so this is a release whose HEADLINES alone do not fit. Publishing refuses it; a dry run notes
-# it and goes on.
+# A body GitHub would refuse. New-ReleaseBody has already dropped the per-entry links, so here the
+# headlines alone do not fit. Publishing refuses it; a dry run notes it and goes on.
 function Get-NotesLengthVerdict {
     param([string] $Notes, [int] $Limit, [bool] $Publishing)
     if ($Notes.Length -le $Limit) { return [pscustomobject]@{ Problem = $null; Note = $null } }
@@ -368,9 +297,8 @@ function Get-NotesLengthVerdict {
     return [pscustomobject]@{ Problem = $null; Note = $text + ' -Execute would refuse; the dry run goes on.' }
 }
 
-# A release page opens with the section's preamble - the prose above its first group, written when the
-# release is cut, for somebody who has never seen OutlookAI. Publishing refuses a section without one; a
-# dry run notes it and goes on.
+# A release page opens with the section's preamble: the prose above its first group, for somebody who has
+# never seen OutlookAI. Publishing refuses a section without one; a dry run notes it and goes on.
 function Get-PreambleVerdict {
     param([string] $Preamble, [bool] $Publishing)
     if ($Preamble -and $Preamble.Trim()) { return [pscustomobject]@{ Problem = $null; Note = $null } }
@@ -379,9 +307,8 @@ function Get-PreambleVerdict {
     return [pscustomobject]@{ Problem = $null; Note = $text + ' -Execute would refuse; the dry run goes on.' }
 }
 
-# release.yml's "Stamp changelog": "## Unreleased" stays, empty, and the entries under it become the
-# new version's. Only the first such heading, only at the start of a line, and in the file's own
-# line endings. $null when there is no such heading.
+# "## Unreleased" stays, empty, and the entries under it become the new version's. Only the first such
+# heading, only at the start of a line, and in the file's own line ends. $null when there is none.
 function Set-ChangelogStamp {
     param([string] $ChangelogText, [string] $Version, [string] $Date)
     $m = [regex]::Match($ChangelogText, '(?m)^## Unreleased(?<eol>\r?)$')
@@ -391,8 +318,8 @@ function Set-ChangelogStamp {
     return $ChangelogText.Substring(0, $m.Index + '## Unreleased'.Length) + $insert + $ChangelogText.Substring($m.Index + '## Unreleased'.Length)
 }
 
-# The stamp commit must differ from HEAD in CHANGELOG.md alone, by two added lines: the blank line
-# and the version heading. `git diff --numstat` lines in, problems out.
+# The stamp commit must differ from HEAD in CHANGELOG.md alone, by two added lines: the blank line and the
+# version heading. Takes the lines of `git diff --numstat`, returns what is wrong, or $null.
 function Test-StampDiff {
     param([string[]] $NumstatLines)
     $lines = @($NumstatLines | Where-Object { $_ -and $_.Trim() })
@@ -402,14 +329,12 @@ function Test-StampDiff {
 }
 
 # ---------------------------------------------------------------------------------------------
-# THE CHANGELOG AND THE RELEASE BODY (Q123) - BrowserAI's system, ported
+# The changelog and the release body.
 # ---------------------------------------------------------------------------------------------
 # CHANGELOG.md is the record: every entry an icon, a bold one-sentence headline and the whole of what
-# happened. The GitHub release body is MADE from it and is not it: the section's preamble, each entry's
-# icon and headline with a "read more" link to that entry's own lines in the tagged file, the legend,
-# and a link to the whole section. A line range points AT the record instead of copying it, so the body
-# stays a page however much a release holds - BrowserAI measured its 1.0.0 at 41,288 characters linked,
-# where the same section folded into the body was 288,437.
+# happened. The GitHub release body is made from it: the section's preamble, each entry's icon and headline
+# with a "read more" link to that entry's own lines in the tagged file, the legend, and a link to the whole
+# section. It points at the record and does not copy it, so it stays a page however much a release holds.
 
 # The text with LF line ends, so line i of its split is line i+1 of the file whatever its endings.
 function ConvertTo-LfText {
@@ -417,9 +342,9 @@ function ConvertTo-LfText {
     return ($Text -replace "`r`n", "`n")
 }
 
-# The legend: the last block above the first "## " heading in which every line is a table row - a block
-# and not a line scan, because the prose above it may mention a pipe. $null when there is none. Rows are
-# the body rows' cells, Pairs the icon-and-meaning pairs in reading order, Table the block as written.
+# The legend: the last block above the first "## " heading in which every line is a table row. A block, and
+# not single lines, because the prose above it may mention a pipe. $null when there is none. Rows are the
+# body rows' cells, Pairs the icon-and-meaning pairs in reading order, Table the block as written.
 function Get-ChangelogLegend {
     param([string] $ChangelogText)
     $text = ConvertTo-LfText $ChangelogText
@@ -445,8 +370,8 @@ function Get-ChangelogLegend {
     return [pscustomobject]@{ Table = (@($block | ForEach-Object { $_.Trim() }) -join "`n"); Rows = $cells.ToArray(); Pairs = $pairs.ToArray() }
 }
 
-# What is wrong with the legend: nothing when it is the approved palette, in its order, as a table of two
-# icon-and-meaning pairs per row - six rows for the twelve. The body ends with this table as written.
+# What is wrong with the legend: nothing when it is the palette, in its order, as a table of six rows with
+# two icon-and-meaning pairs each. The release body ends with this table as written.
 function Get-LegendProblems {
     param([string] $ChangelogText)
     $legend = Get-ChangelogLegend $ChangelogText
@@ -468,12 +393,12 @@ function Get-LegendProblems {
 }
 
 # One section of the changelog, read the way a release body is made from it: its heading, the prose above
-# its first group (the preamble), its groups in order, and every entry with its first and last LINE
-# NUMBER IN THE FILE. An entry is a line starting "- " and every following line that is blank or
-# indented, and it ends on its last line that carries text, so a range never highlights the blank line
-# before the next entry. An entry above the first group, and a paragraph under a group that is not an
-# entry, are Problems: the body is made group by group, and has no place for either. $null when no line
-# matches $HeadingPattern.
+# its first group (the preamble), its groups in order, and every entry with the numbers of its first and
+# last line in the file. An entry is a line starting "- " and every following line that is blank or
+# indented. It ends on its last line with text, so that a range never highlights the blank line before the
+# next entry. An entry above the first group, and a paragraph under a group that is not an entry, are
+# Problems: the body is made group by group, and has no place for either. $null when no line matches
+# $HeadingPattern.
 function Read-ChangelogSection {
     param([string] $ChangelogText, [string] $HeadingPattern)
     $lines = (ConvertTo-LfText $ChangelogText) -split "`n"
@@ -538,8 +463,7 @@ function Read-ChangelogSection {
     }
 }
 
-# An entry's lines as one line with its whitespace collapsed: the file wraps an entry, and its shape is
-# read whole.
+# An entry's lines as one line with its white space collapsed, because the file wraps an entry.
 function Join-ChangelogEntry {
     param($Entry)
     return ((@($Entry.Lines) -join ' ') -replace '\s+', ' ').Trim()
@@ -564,7 +488,7 @@ function Get-SharedOpeningWords {
 }
 
 # What is wrong with one entry, given its joined text and the line it starts on. The icon is compared
-# ORDINALLY: a culture comparison ignores the variation selector three of the icons carry.
+# ordinally: a culture comparison ignores the variation selector that three of the icons carry.
 function Get-EntryProblems {
     param([string] $Joined, [int] $Line)
     $where = "CHANGELOG.md:$Line"
@@ -614,10 +538,9 @@ function Get-UntypedCharacterProblems {
     return $problems
 }
 
-# Everything step 3 refuses about the Unreleased section, as sentences, with what it found: the number of
-# entries and the preamble. The legend, the groups and every entry are read; the preamble and every
-# headline are what the release page shows, so they are held to the untyped-character rule too. A
-# detail never reaches the page, and is not.
+# Everything step 3 refuses about the Unreleased section, as sentences, with the number of entries and the
+# preamble. The preamble and the headlines are what the release page shows, so they are held to the
+# untyped-character rule too. A detail never reaches the page, and is not.
 function Test-UnreleasedSection {
     param([string] $ChangelogText)
     $problems = @(Get-LegendProblems $ChangelogText)
@@ -637,9 +560,9 @@ function Test-UnreleasedSection {
     return [pscustomobject]@{ Problems = $problems; Entries = @($section.Entries).Count; Preamble = $section.Preamble }
 }
 
-# The anchor GitHub gives a heading, by the rule BrowserAI's link checker applies: code spans lose their
-# angle brackets, a link becomes its text, inline HTML goes, code and emphasis markers go; then letters,
-# digits, hyphens and underscores stay in lower case, a space becomes a hyphen, and the rest goes.
+# The anchor GitHub gives a heading: code spans lose their angle brackets, a link becomes its text, inline
+# HTML goes, and so do code and emphasis marks; then letters, digits, hyphens and underscores stay, in
+# lower case, a space becomes a hyphen, and the rest goes.
 function Get-GitHubAnchor {
     param([string] $Heading)
     $text = $Heading
@@ -665,13 +588,12 @@ function Get-GitHubAnchor {
     return $slug.ToString()
 }
 
-# The GitHub release body for $Version, made from the STAMPED changelog - the text the stamp commit
-# carries and the tag will point at - so every line range is true of the file a reader opens. ONE shape,
-# BrowserAI's: the preamble, then each group's entries as icon, headline and a "read more" link to that
-# entry's own lines (CHANGELOG.md?plain=1#L<first>-L<last>, the source view, which highlights exactly
-# those lines), then the legend and a link to the whole section. Over $Limit the links go and the
-# headlines stay - a fallback for a release several times the size of any either project has cut - and
-# Shape says which body this is.
+# The GitHub release body for $Version, made from the stamped changelog - the text the stamp commit carries
+# and the tag will point at - so that every line range is true of the file a reader opens. It holds the
+# preamble, then each group's entries as icon, headline and a "read more" link to that entry's own lines
+# (CHANGELOG.md?plain=1#L<first>-L<last>, the source view, which highlights exactly those lines), then the
+# legend and a link to the whole section. Over $Limit the links go and the headlines stay. Shape says
+# which of the two bodies this is.
 function New-ReleaseBody {
     param([string] $StampedText, [string] $Version, [string] $RepositoryUrl, [int] $Limit)
     $result = [pscustomobject]@{ Body = ''; Shape = ''; Entries = 0; Groups = 0; LinkedLength = 0; Problems = @() }
@@ -738,8 +660,7 @@ function New-ReleaseBody {
     return $result
 }
 
-# Everything from the first released heading ("## v") to the end of the file: the part of the changelog
-# nothing may change.
+# Everything from the first released heading ("## v") to the end of the file, which nothing may change.
 function Get-ReleasedChangelog {
     param([string] $ChangelogText)
     $text = ConvertTo-LfText $ChangelogText
@@ -748,9 +669,8 @@ function Get-ReleasedChangelog {
     return $text.Substring($m.Index).TrimEnd()
 }
 
-# $null when the released sections are exactly what the latest release's tag carries, and otherwise the
-# section where they part. BrowserAI seals each released section by length and SHA-256 in a table; here
-# every release's stamp commit is the seal on everything below it, so the table is the tags themselves.
+# $null when the released sections are exactly what the latest release's tag carries, and otherwise a
+# sentence that names the section where they part.
 function Test-ReleasedSectionsUnchanged {
     param([string] $ChangelogText, [string] $TaggedText, [string] $Tag)
     $now = Get-ReleasedChangelog $ChangelogText
@@ -806,9 +726,9 @@ function Test-InstallerSize {
     return $null
 }
 
-# The updater's check, compiled from the updater's own source: Core's InstallerSignature, which the
-# add-in calls (Q171 (c)). Compiled once a process; Windows PowerShell 5.1's Add-Type is the .NET
-# Framework's C# 5 compiler, which is why that file is C# 5.
+# The updater's check, compiled from the updater's own source: Core's InstallerSignature, which the add-in
+# calls. Compiled once in a process. Windows PowerShell 5.1's Add-Type is the .NET Framework's C# 5
+# compiler, so that file must stay C# 5.
 function Get-InstallerSignatureType {
     param([string] $Root)
     $type = $InstallerSignatureType -as [type]
@@ -819,9 +739,8 @@ function Get-InstallerSignatureType {
     return $type
 }
 
-# What the updater answers for the installer - '' when it would run it - and a timestamp, without
-# which the signature would die with the certificate. $null when every installed copy would accept
-# the installer.
+# What the updater answers for the installer ('' when it would run it), and whether there is a timestamp,
+# without which the signature dies with the certificate. $null when every installed copy would accept it.
 function Get-SignatureVerdict {
     param([string] $UpdaterRefusal, [bool] $Timestamped)
     if ($UpdaterRefusal) { return "every installed copy would refuse this installer: $UpdaterRefusal" }
@@ -829,7 +748,7 @@ function Get-SignatureVerdict {
     return $null
 }
 
-# signtool, by thumbprint - never /a, which picks whichever certificate it likes best in the store.
+# signtool, by thumbprint. Never /a, which picks any certificate in the store that it finds fit.
 function Get-SignToolArgumentList {
     param([string] $Thumbprint, [string] $TimestampUrl, [string] $File)
     return @('sign', '/sha1', $Thumbprint, '/fd', 'SHA256', '/tr', $TimestampUrl, '/td', 'SHA256', (Format-Argument $File))
@@ -841,8 +760,8 @@ function Get-GhReleaseArgumentList {
         '--title', "OutlookAI $Tag", '--notes-file', $NotesFile)
 }
 
-# The pinned thumbprint, as OutlookAI.csproj holds it (check-pinned-constants.ps1 #1 holds the
-# updater's copy equal to it).
+# The pinned thumbprint, as OutlookAI.csproj holds it. check-pinned-constants.ps1 holds the updater's copy
+# equal to it.
 function Get-PinnedThumbprint {
     param([string] $ProjectText)
     $m = [regex]::Match($ProjectText, '<ManifestCertificateThumbprint>\s*([0-9A-Fa-f]{40})\s*</ManifestCertificateThumbprint>')
@@ -850,8 +769,8 @@ function Get-PinnedThumbprint {
     return $m.Groups[1].Value.ToUpperInvariant()
 }
 
-# The type of a script's parameter, read from its param() block by the parser and never by running
-# the script - how the self-test proves D7 (c)'s wiring where D7 (c) itself cannot run. $null when the
+# The type of a script's parameter, read from its param() block by the parser without running the script.
+# The self-test proves with it that a step can be started where the step itself cannot run. $null when the
 # script does not parse or declares no such parameter.
 function Get-ScriptParameterType {
     param([string] $Path, [string] $Name)
@@ -865,7 +784,7 @@ function Get-ScriptParameterType {
     return $null
 }
 
-# The results directory Invoke-TestsOnBuildVm.ps1 names in its log ("results   <dir>").
+# The results folder Invoke-TestsOnBuildVm.ps1 names in its log ("results   <dir>").
 function Get-TestRunDirectory {
     param([string[]] $LogLines)
     foreach ($l in @($LogLines)) {
@@ -875,12 +794,10 @@ function Get-TestRunDirectory {
 }
 
 # =============================================================================================
-# SELF-TEST
+# Self-test.
 # =============================================================================================
 function Invoke-SelfTest {
     Start-SelfTest
-
-    # (Testbed/README.md section 4b; AGENTS.md mailbox rule 2).
 
     Write-Host "Tools/Publish-Release.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))"
     Write-Host ''
@@ -939,7 +856,7 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host '== the changelog''s rules and the release body (Q123, BrowserAI''s system) =='
-    # Code points, not glyphs: a culture comparison ignores the variation selector three icons carry.
+    # Code points, because a culture comparison ignores the variation selector that three icons carry.
     function Get-CodePointText([string] $Text) {
         $points = @()
         for ($n = 0; $n -lt $Text.Length; $n++) {
@@ -1119,7 +1036,7 @@ function Invoke-SelfTest {
 }
 
 # =============================================================================================
-# I/O
+# Starting programs.
 # =============================================================================================
 function Invoke-Git {
     param([Parameter(Mandatory = $true)] [string[]] $Arguments, [switch] $AllowFailure)
@@ -1135,10 +1052,10 @@ function Invoke-Gh {
     return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Lines = $out; Text = (($out | Out-String).Trim()) }
 }
 
-# One file as a revision holds it, read as the UTF-8 it is - or $null when git cannot produce it. Not
-# through Invoke-Git: a PowerShell pipe decodes a program's output in the console's code page, and
-# CHANGELOG.md carries emoji and dashes that would arrive garbled and compare unequal to themselves.
-# Invoke-Logged hands git a FILE for its output, so the bytes land as git wrote them.
+# One file as a revision holds it, read as UTF-8, or $null when git cannot produce it. Not through
+# Invoke-Git: a PowerShell pipe decodes a program's output in the console's code page, and the emoji in
+# CHANGELOG.md would arrive garbled. Invoke-Logged gives git a file for its output, so the bytes land as git
+# wrote them.
 function Get-GitFileText {
     param([string] $Revision, [string] $Path, [string] $ScratchDirectory)
     New-Item -ItemType Directory -Force -Path $ScratchDirectory | Out-Null
@@ -1176,9 +1093,8 @@ function Invoke-ScriptStep {
 }
 
 # -CheckChangelog: step 3's checks on the working tree's CHANGELOG.md, its released sections against the
-# newest release tag HEAD descends from, and the body the next release would get - written out, never
-# published. Version 0.0.0.0 stands in for the one a release derives: it changes the links' tag and
-# nothing else, and no line range depends on it.
+# newest release tag HEAD descends from, and the body the next release would get, written to a file.
+# Version 0.0.0.0 stands in for the one a release derives: it changes the links' tag and no line range.
 function Invoke-ChangelogCheck {
     $path = Join-Path $RepoRoot 'CHANGELOG.md'
     $text = [System.IO.File]::ReadAllText($path)
@@ -1230,7 +1146,7 @@ function Invoke-ChangelogCheck {
 }
 
 # =============================================================================================
-# MAIN
+# The run.
 # =============================================================================================
 if ($SelfTest) { exit (Invoke-SelfTest) }
 if ($CheckChangelog) { exit (Invoke-ChangelogCheck) }
@@ -1282,8 +1198,8 @@ Say ''
 Say '== 2. Version =='
 $latest = Invoke-Gh -Arguments @('release', 'view', '--repo', $repository, '--json', 'tagName', '-q', '.tagName')
 if ($latest.ExitCode -ne 0) {
-    # The workflow turned any failure here into 0.0.0, which would have released 0.0.1.<n> on a
-    # network blip. Only "there is no release yet" may mean that.
+    # Only "there is no release yet" may count as 0.0.0: a network failure read that way would release
+    # 0.0.1.<n>.
     if ($latest.Text -match 'release not found') { $latestTag = '' }
     else { throw "REFUSING: gh could not read the latest release (exit $($latest.ExitCode)): $($latest.Text)" }
 }
@@ -1317,8 +1233,8 @@ $changelogBytes = [System.IO.File]::ReadAllBytes($changelogPath)
 $changelogHasBom = ($changelogBytes.Length -ge 3 -and $changelogBytes[0] -eq 0xEF -and $changelogBytes[1] -eq 0xBB -and $changelogBytes[2] -eq 0xBF)
 $changelogText = [System.IO.File]::ReadAllText($changelogPath)
 $notes = Get-UnreleasedNotes $changelogText
-# EMPTY MEANS NO ENTRIES, not no characters: a section holding nothing but its group headings, or only
-# a preamble, is what a changelog nobody wrote looks like.
+# Empty means no entries: a section with nothing but group headings, or only a preamble, is a changelog
+# nobody wrote.
 $check = Test-UnreleasedSection $changelogText
 if ($check.Entries -eq 0) { throw "REFUSING: no entries under '## Unreleased' in CHANGELOG.md. Add release notes before creating a release." }
 if (@($check.Problems).Count -gt 0) {
@@ -1337,9 +1253,9 @@ if ($latestTag) {
     Say "  the released sections are exactly what $latestTag carries"
 }
 else { Say '  no release yet, so no released section to hold unchanged' }
-# THE STAMP IS WORKED OUT HERE, AND STEP 10 COMMITS THIS VERY TEXT: every line range in the body is a
-# line of the stamped file, and true of no other. The date is the day this run reads the notes - the
-# day of the cut - even when the run ends after midnight.
+# The stamped text is worked out here, and step 11 commits this very text: every line range in the body is
+# a line of the stamped file, and true of no other. The date is the day this step runs, also when the run
+# ends after midnight.
 $date = Get-Date -Format 'yyyy-MM-dd'
 $stampedText = Set-ChangelogStamp -ChangelogText $changelogText -Version $version -Date $date
 if ($null -eq $stampedText) { throw "CHANGELOG.md has no '## Unreleased' heading at the start of a line to stamp." }
@@ -1513,7 +1429,7 @@ Say '  exit 0: the whole non-live suite and every self-test passed'
 # ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 11. The stamp commit - made, not pushed =='
-# $stampedText and $date are step 3's: the release body was made from this very text.
+# $stampedText and $date are step 3's, because the release body was made from that very text.
 $stampedPath = Join-Path $outDir 'CHANGELOG.stamped.md'
 [System.IO.File]::WriteAllText($stampedPath, $stampedText, (New-Object System.Text.UTF8Encoding($changelogHasBom)))
 $blob = (Invoke-Git -Arguments @('hash-object', '-w', '--path=CHANGELOG.md', $stampedPath)).Text
@@ -1523,7 +1439,7 @@ $changelogMode = $Matches['mode']
 $indexFile = Join-Path $outDir 'stamp.index'
 $previousIndex = $env:GIT_INDEX_FILE
 try {
-    # A private index: the repository's own index, working tree and branches stay untouched.
+    # A private index, so that the repository's own index, working tree and branches stay untouched.
     $env:GIT_INDEX_FILE = $indexFile
     $null = Invoke-Git -Arguments @('read-tree', $head)
     $null = Invoke-Git -Arguments @('update-index', '--cacheinfo', "$changelogMode,$blob,CHANGELOG.md")

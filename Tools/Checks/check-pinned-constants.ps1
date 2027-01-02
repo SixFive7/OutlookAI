@@ -6,31 +6,21 @@
     Fails when two files that must agree about a value have stopped agreeing.
 
 .DESCRIPTION
-    Some values in this repository genuinely exist twice, because the two sides are written in
-    languages that cannot see each other: C# and MSBuild XML, C# and Inno Setup's Pascal, C#
-    and the release script's PowerShell. A comment saying "keep these in step" is not a
-    mechanism - the audit that produced Docs/magic-numbers.md found one such comment that had
-    already become false. This script is the mechanism.
+    Some values in this repository exist twice, because the two sides are written in languages that
+    cannot see each other: C# and MSBuild XML, C# and Inno Setup's Pascal, C# and a PowerShell
+    script, C# and Markdown. This script compares the two.
 
-    One check (#12) is the opposite shape and belongs here for the same reason: it holds a
-    value that USED to exist twice down to one copy. A mirror closed by sharing a file stays
-    closed only while nobody types the literal again, and re-typing it compiles - so "this exists
-    exactly once, here" is as much a cross-file invariant as "these two agree". (#13 is gone: the path
-    it read out of two files comes from one class of Core's, which the test suite reaches.) #14 is that shape
-    for a build rule: the guard in OutlookAI.csproj that keeps a command-line build from
-    registering the add-in, which no compilation can see and whose deletion breaks nothing. #15 is
-    a boundary of the same kind: the one part of OutlookAI.Core the add-in may use, and what that
-    part may not do inside Outlook's process (Q164). #16 is #12's shape for the testbed's window
-    calls: the scripts that look at windows compile Core's NativeWindows.cs instead of declaring
-    EnumWindows themselves, and every route that takes them to a guest takes that file too (Q171).
+    Some checks have the opposite shape: they hold that a thing stands in one place only, or that a
+    guard no compiler sees is still there, such as the one in OutlookAI.csproj that keeps a
+    command-line build from registering the add-in. Typing the value again, or deleting the guard,
+    compiles and breaks nothing at once.
 
-    It is deliberately text-based. It cannot compile the add-in (net48/VSTO) and it cannot run
-    Inno Setup, so it reads the sources and compares what it finds. Every check therefore also
-    asserts that it FOUND both sides: a regex that silently stops matching would otherwise turn
-    into a check that always passes, which is worse than no check at all.
+    It reads the sources as text: it cannot compile the add-in (net48/VSTO) and cannot run Inno
+    Setup. So every check also holds that it found both sides, because a pattern that stops matching
+    would otherwise make a check that always passes.
 
-    Run it from anywhere:
-        pwsh -File Tools/Checks/check-pinned-constants.ps1
+    A check's number is its name: the code and the documents cite it. So a number that is missing here
+    is not given to another check.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to two levels above this script.
@@ -44,9 +34,8 @@ param(
     [string] $RepoRoot,
     [string] $ExpectedSigningThumbprint
 )
-# Defaults that need $PSScriptRoot are set HERE, not in param(). Windows PowerShell 5.1 leaves
-# $PSScriptRoot empty while param() defaults are evaluated under -File, so a default built from
-# it threw before the script ran. Measured 2026-09-24; this repository targets 5.1 (Q78).
+# Defaults that need $PSScriptRoot are set here: Windows PowerShell 5.1 leaves it empty while param()
+# defaults are evaluated under -File.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 
 $ErrorActionPreference = 'Stop'
@@ -81,8 +70,8 @@ function Read-Type([string] $relativePath) {
     catch { Fail "type present" "$($_.Exception.Message) This check now proves nothing."; return $null }
 }
 
-# One capture group, or a failure naming the file. A check whose regex stopped matching is a
-# check that has quietly switched itself off, so this never returns "nothing found" silently.
+# One capture group, or a failure naming the file, so that a pattern which stopped matching cannot pass
+# as a check that found nothing wrong.
 function Get-Pinned([string] $relativePath, [string] $pattern, [string] $what) {
     $text = Read-Type $relativePath
     if ($null -eq $text) { return $null }
@@ -97,8 +86,7 @@ function Get-Pinned([string] $relativePath, [string] $pattern, [string] $what) {
 function Get-PinnedAll([string] $relativePath, [string] $pattern, [string] $what) {
     $text = Read-Type $relativePath
     if ($null -eq $text) { return $null }
-    # Not $Matches: that is a PowerShell automatic variable and writing to it is asking for
-    # a surprise in whatever runs next.
+    # Not named $Matches, which is PowerShell's own automatic variable.
     $found = [regex]::Matches($text, $pattern)
     if ($found.Count -eq 0) {
         Fail $what "found no matches in $relativePath - the file changed shape and this check no longer proves anything. Pattern: $pattern"
@@ -113,9 +101,9 @@ Write-Host ""
 # ---------------------------------------------------------------------------------------------
 # 1. Installer signing certificate.
 #    UpdateService.ExpectedCertThumbprint == csproj ManifestCertificateThumbprint.
-#    The csproj half fails loudly at build time on a rotation; the C# half fails CLOSED and
-#    SILENTLY - every future installer is refused as "not signed by the expected OutlookAI
-#    certificate" and auto-update dies across the installed base.
+#    After a change of certificate, a wrong csproj half fails the build, but a wrong C# half says nothing:
+#    every installed copy refuses every new installer as "not signed by the expected OutlookAI
+#    certificate", and auto-update stops everywhere.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $csThumb = Get-Pinned 'Services/UpdateService.cs' `
@@ -140,10 +128,9 @@ if ($ExpectedSigningThumbprint) {
 
 # ---------------------------------------------------------------------------------------------
 # 2. Installer mutex.
-#    InstallerRunning.MutexName == Installer.iss SetupMutex, and the name every other line of the
-#    script and the updater's launcher ask for. Rename one side and the add-in starts its work during
-#    a silent auto-update, with the installer tearing its processes down mid-flight - no error, just
-#    the failure the mutex exists to prevent.
+#    InstallerRunning.MutexName == Installer.iss SetupMutex, the name by which the add-in, the mail server
+#    and the updater's launcher see that setup runs. With two names the add-in starts its work during a
+#    silent update, while the installer ends its processes, and no error says so.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $csMutex = Get-Pinned 'McpServer/OutlookAI.Core/AddIn/InstallerRunning.cs' `
@@ -160,9 +147,8 @@ if ($csMutex -and $issMutex) {
 
 # ---------------------------------------------------------------------------------------------
 # 3. Auto-updater download cap.
-#    UpdateService.MaxDownloadBytes == the release script's installer-size gate. Shipping an
-#    asset over the cap silently stops auto-update everywhere; the gate is what turns that into
-#    a failed release instead.
+#    UpdateService.MaxDownloadBytes == the release script's installer-size gate. An installer over the
+#    cap stops auto-update on every installed copy without a word, so the gate has to refuse it.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $capMb = Get-Pinned 'Services/UpdateService.cs' `
@@ -197,47 +183,25 @@ if ($officeVersion -and $issVersions) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 5. Retired 2026-12-28. It held the address of the runtime's download page in the add-in to the one in
-#    Installer.iss. The add-in's was used by nothing: the texts that send a person there are setup's. #8
-#    still holds that one to the page of the server's .NET.
-# ---------------------------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------------------------
-# 6. Retired 2026-12-28. It held the words of outlook_health's registration.status to the ones both
-#    READMEs published. That field looked at Claude Code's file alone, and said absent to a server
-#    another app had started; registration.registerAi says what every app holds, and the field is gone.
-# ---------------------------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------------------------
-# 7. Retired 2026-12-15. It held McpRegistrationService's status codes to the list McpServer/README.md
-#    published for outlook_health's registration.addInStatus. The maintainer's answer to Q250 and Q252
-#    took the add-in's own Claude Code registration out - RegisterAI keeps every app as OutlookAI
-#    Settings say - and with it those codes and that field. The words that took their place, each app's
-#    last pass and outcome, are held to the README's lists by T1 McpClientRegistrarTests. The number
-#    stays empty, so the checks after it keep the numbers the code and the documents cite.
-# ---------------------------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------------------------
-# 8. The mail server's private .NET runtime (Q172, decided by the maintainer 2026-11-18).
+# 8. The mail server's private .NET runtime.
 #    Four files name the same runtime, and no compiler sees more than one of them:
-#      * OutlookAI.Core.AddIn's ServerDotnetRuntime.Version - the version setup's helper installs, and
-#        the one the add-in looks for - must have the major of the target framework of both
-#        shipped executables, OutlookAI.McpServer and OutlookAI.ComHost: their runtimeconfig asks
-#        for that major and no other, so a private copy of another major is one they never use;
+#      * ServerDotnetRuntime.Version - the version setup's helper installs, and the one the add-in looks
+#        for - must have the major of the target framework of both shipped executables,
+#        OutlookAI.McpServer and OutlookAI.ComHost: their runtimeconfig asks for that major and no
+#        other, so a private copy of another major is one they never use;
 #      * McpServer/Directory.Build.props' AppHostRelativeDotNet must be ..\..\ and
 #        ServerDotnetRuntime.FolderName - the folder setup fills, seen from {app}\McpServer - and
 #        AppHostDotNetSearch must look there first;
 #      * Installer.iss's [UninstallDelete] must delete that folder, in {localappdata}\OutlookAI;
 #      * and the manual download page setup names must be that major's.
-#    And that search is the INSTALLED server's alone (2026-11-20). The group that sets it must also say
+#    That search is the installed server's alone. The group that sets it must also say
 #    '$(SelfContained)' != 'true', so that a self-contained publish - the test guests' copy, from
 #    Testbed/host/Publish-GuestPayload.ps1, whose runtime sits beside it - keeps the default search:
-#    under the props' one its apphost took the machine-wide .NET, which cannot run it, and from ecf1f35
-#    on no guest script could start the server. And no script may set AppHostDotNetSearch or
-#    AppHostRelativeDotNet with -p: on a command line: a global property reaches the COM host's project
-#    too, and the server's publish then leaves OutlookAI.ComHost.exe out (measured 2026-11-20).
-#    Each mismatch is silent where it happens: a server that falls back to a machine-wide runtime,
-#    or to none, a runtime the uninstaller leaves behind, a page for the wrong .NET.
+#    with this one it would take the machine-wide .NET, which cannot run it. And no script may set
+#    AppHostDotNetSearch or AppHostRelativeDotNet with -p: on a command line: a global property reaches
+#    the COM host's project too, and the server's publish then leaves OutlookAI.ComHost.exe out.
+#    No mismatch shows where it is made: the server falls back to a machine-wide runtime or to none, the
+#    uninstaller leaves the runtime behind, or the page is that of the wrong .NET.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $runtimeVersion = Get-Pinned 'McpServer/OutlookAI.Core/AddIn/ServerDotnetRuntime.cs' `
@@ -300,8 +264,8 @@ if ($runtimeVersion -and $runtimeFolder -and $serverTfm -and $comHostTfm -and $r
             $problems += 'the group that sets the apphost search has Condition="' + $searchGroupCondition + '", not "''$(MSBuildProjectName)'' == ''OutlookAI.McpServer'' and ''$(SelfContained)'' != ''true''": a self-contained publish - the guests'' copy, from Testbed/host/Publish-GuestPayload.ps1 - would take the machine-wide .NET, which cannot run it.'
         }
     }
-    # And no script sets either property on a command line, where it would reach the COM host's project.
-    # Every .ps1 but those under dot-directories (a git worktree under .claude, .work) and build output.
+    # No script may set either property on a command line. Read is every .ps1 but those under
+    # dot-directories (a git worktree under .claude, .work) and build output.
     $scriptRoots = @(Get-ChildItem -LiteralPath $RepoRoot -Directory | Where-Object { $_.Name -notlike '.*' -and $_.Name -ne 'bin' -and $_.Name -ne 'obj' })
     $scriptFiles = @(Get-ChildItem -LiteralPath $RepoRoot -Filter '*.ps1' -File) + @($scriptRoots | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Filter '*.ps1' -File -Recurse -ErrorAction SilentlyContinue })
     $scriptsRead = 0
@@ -329,33 +293,21 @@ if ($runtimeVersion -and $runtimeFolder -and $serverTfm -and $comHostTfm -and $r
 }
 
 # ---------------------------------------------------------------------------------------------
-# 10. Deliberate failures raised inside the COM host.
-#     Every exception type thrown by the code BEHIND the IOutlookSession contract must be a
+# 10. Failures raised inside the COM host.
+#     Every exception type thrown by the code behind the IOutlookSession contract must be a
 #     `case nameof(...)` in ComHostErrorMapper's switch.
 #
-#     The COM host runs in a CHILD PROCESS, so an exception cannot simply propagate: the child
-#     renders it as four fields on the wire and the parent rebuilds the closest equivalent from
-#     that switch. A type the switch does not name is not lost, but it is DEMOTED - it arrives
-#     as ComHostRemoteException, and every layer that branches on exception type stops
-#     recognising it. OutlookTools.GuardAsync picks the advice an agent reads that way, and
-#     ComGateway keys its disconnect-and-rebuild on COMException; on 2026-08-18 both of those
-#     were found to have been unreachable in this process since the split, because everything
-#     arrived wrapped and nothing said so.
+#     The COM host is a child process, so an exception cannot pass to the server by itself: the child
+#     writes it as four fields, and the parent rebuilds the exception from that switch. A type the switch
+#     does not name arrives as ComHostRemoteException, and every layer that decides by exception type
+#     misses it: OutlookTools.GuardAsync, which picks the advice an agent reads, and ComGateway, which
+#     rebuilds its connection on a COMException. A new `throw new SomeException(...)` in the COM layer
+#     compiles all the same.
 #
-#     The switch is therefore a SECOND COPY of a list that exists nowhere else - it is spread
-#     across every `throw new` in the COM layer, and no compilation can relate the two. Adding
-#     `throw new SomeException(...)` down there compiles, ships, and quietly demotes itself.
-#     That is exactly the shape this script exists for.
-#
-#     Scope is the session side, not the transport: Core/Com and Core/Text are what runs behind
-#     the contract, and ComHost/Host is the dispatch that calls it. ComHost/Protocol is left out
-#     deliberately, and the reason has narrowed since 2026-08-18. A DESYNC still takes the host
-#     down and never becomes a ComHostError. A response too large to frame no longer does: the
-#     serve loop answers with one, stamped ComHostResponseTooLargeException. But it does that by
-#     WRITING the type name onto the wire error, not by throwing - the failure happens while
-#     encoding the reply, past the point where a throw could still produce one - so there is no
-#     `throw new` for this scan to find, and including the directory would only make it demand a
-#     mapper case for the desync exception, which genuinely never travels.
+#     Core/Com and Core/Text are what runs behind the contract, and ComHost/Host is the dispatch that
+#     calls it. ComHost/Protocol is left out, because nothing it throws travels to the parent: a stream
+#     out of step ends the host. A response too large to send reaches the parent as an error whose type
+#     name the serve loop writes itself, so there is no `throw new` to find for it.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $comHostSourceDirs = @(
@@ -376,8 +328,8 @@ foreach ($dir in $comHostSourceDirs) {
         $comHostFilesScanned++
         $source = Get-Content -LiteralPath $file.FullName -Raw
         foreach ($m in [regex]::Matches($source, 'throw\s+new\s+([A-Za-z_][A-Za-z0-9_.]*)\s*\(')) {
-            # Namespace-qualified throws are written both ways in these files, so compare on
-            # the leaf name - which is also what nameof() produces on the other side.
+            # A type is written with and without its namespace, so the last part of the name is
+            # compared, which is also what nameof() gives on the other side.
             $null = $thrownTypes.Add(($m.Groups[1].Value -split '\.')[-1])
         }
     }
@@ -401,31 +353,23 @@ if ($comHostFilesScanned -eq 0) {
 
 # ---------------------------------------------------------------------------------------------
 # 11. Live-tier capability vocabulary.
-#     T1/LiveTierInventoryTests holds the ONE vocabulary a live test may use to say what it needs
-#     of a machine, and Docs/live-tier-on-the-vm.md is where a human reads it. Since the LiveTier
-#     axis was deleted, that list decides everything: which bucket a test is in is a question
-#     asked of Requires, and the runbook's own filter expressions are written against these
-#     names. Add a capability to the C# and not the runbook and the runbook silently
-#     under-reports what the VM has to provide - which is the document somebody builds the VM
-#     from. C# and Markdown cannot see each other, so this is the mechanism.
+#     T1/LiveTierInventoryTests holds the one vocabulary a live test may use to say what it needs of a
+#     machine (its Requires trait), and Docs/live-tier-on-the-vm.md is where a person reads it: to build a
+#     machine, and to write a filter. A capability missing there is a requirement nobody is told about.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $inventorySource = Read-Type 'McpServer/OutlookAI.McpServer.Tests/T1/LiveTierInventoryTests.cs'
 $runbook = Read-Source 'Docs/live-tier-on-the-vm.md'
 if ($inventorySource -and $runbook) {
-    # The WHOLE vocabulary, not just the production-only subset: with one axis left, a value the
-    # runbook never mentions is a value nobody building the VM is told about, whether or not it
-    # is the one that pins a test to the dev machine.
+    # The whole vocabulary, not only the words no test guest has.
     $block = [regex]::Match($inventorySource,
         'string\[\]\s+AllCapabilities\s*=\s*\{(?<body>[^}]*)\}')
     if (-not $block.Success) {
         Fail "live-tier capability vocabulary" "could not find AllCapabilities in LiveTierInventoryTests.cs - the file changed shape and this check no longer proves anything."
     } else {
-        # Entries are either a quoted literal or the name of a `const string` in the same file
-        # (the two that other code references by name). Resolve both, or a renamed constant would
-        # quietly drop out of the checked set.
-        # Comments first, then split: the explanatory comments between entries contain commas of
-        # their own, and splitting before stripping them tears entries in half.
+        # An entry is a quoted literal or the name of a `const string` in the same file. Both are resolved,
+        # because a renamed constant would otherwise drop out of the checked set unseen. Comments go
+        # before the split: they hold commas of their own.
         $body = $block.Groups['body'].Value -replace '(?m)//[^\r\n]*', ''
         $capabilities = @(
             foreach ($entry in ($body -split ',')) {
@@ -455,14 +399,13 @@ if ($inventorySource -and $runbook) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 11b. The live tier's Writes trait (Q74, 2026-10-03).
-#     Beside the capability vocabulary of #11, one trait says what a live test DOES to the machine:
-#     Writes=Nothing, declared per method, the claim the maintainer's read-only workstation run rests on
-#     (Testbed/README.md section 4d). Its key and its one value live in T2/LiveRunFilters.cs, which
-#     derives the run filters from them, and Docs/live-tier-on-the-vm.md is where a human reads what
-#     it means. C# and Markdown cannot see each other, so a renamed key or value would leave the
-#     runbook describing a trait the suite no longer carries - and a filter clause on a trait key no
-#     test carries is one VSTest does not evaluate at all. Same shape as #11, one trait wide.
+# 11b. The live tier's Writes trait.
+#     Writes=Nothing, declared per method, says that a live test changes nothing on its machine. The
+#     read-only live runs select on it: on the Exchange VM while Office there can create no items, and
+#     for every test that needs a delegate store. Its key and its one value live in T2/LiveRunFilters.cs,
+#     which makes the run filters from them, and Docs/live-tier-on-the-vm.md says what it means. A filter
+#     clause on a trait key no test carries is one VSTest does not evaluate at all, so a name that
+#     changed on one side only would not show in a run.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $filtersSource = Read-Type 'McpServer/OutlookAI.McpServer.Tests/T2/LiveRunFilters.cs'
@@ -482,32 +425,23 @@ if ($filtersSource -and $runbook) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 12. The Outlook Search value name, and the fact that it is spelled ONCE.
-#     AddInServerContract.DisableServerAssistedSearchValueName is the single definition of a
-#     value name that used to be typed out six times (the add-in's tuning catalog, twice in
-#     HealthReporting, three times in the T2 live test). The add-in and the server both use that
-#     one constant - OutlookAI.Core's, since the code-sharing refactor's stage S3 - so a RENAME
-#     cannot drift: it breaks every compilation that names it. Two things still can,
-#     and neither is visible to any compiler:
+# 12. The Outlook Search value name stands in one place, and McpServer/README.md publishes it.
+#     The add-in and the server both use AddInServerContract.DisableServerAssistedSearchValueName, so a
+#     rename cannot leave one of them behind. Two mistakes no compiler sees:
 #
-#     (a) SOMEBODY TYPES THE LITERAL AGAIN. Re-introducing "DisableServerAssistedSearch" as a
-#         string somewhere is a second copy of a closed mirror, and the drift it re-opens is
-#         silent in the worst direction: the add-in goes on writing the value, the server reads a
-#         name nobody wrote and reports uiSearchBackend as "server-assisted" on a tuned machine
-#         for ever, which is what show_search_results uses to warn an agent that the user's
-#         Outlook search box is looking somewhere else.
-#     (b) THE ONE COPY IS MISTYPED. It is OUTLOOK'S name, not ours - it cannot be renamed, only
-#         got wrong - and a wrong name is agreed on by both sides, so nothing in the product
-#         disagrees with anything. The only other place it is written down is McpServer/README.md,
-#         which publishes it to users as the value they may toggle; Markdown cannot read a C#
-#         constant, so this is the mechanism.
+#     (a) Somebody types "DisableServerAssistedSearch" again. When the two then differ, the add-in goes on
+#         writing the value and the server reads a name nobody wrote: it reports uiSearchBackend as
+#         "server-assisted" on a tuned machine for ever, and show_search_results warns an agent for
+#         nothing that the user's Outlook search box looks somewhere else.
+#     (b) The one copy is mistyped. It is Outlook's name, not OutlookAI's, and with a wrong one both halves
+#         of the product still agree. The only other place that has it is McpServer/README.md, where a
+#         user reads which value to set.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $searchValueName = Get-Pinned 'McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs' `
     'DisableServerAssistedSearchValueName\s*=\s*"([^"]+)"' 'Outlook Search value name (AddInServerContract.cs)'
 if ($searchValueName) {
-    # Every .cs file in the tree, minus build output and dot-directories (which is also what
-    # keeps a local git worktree under .claude/ from being scanned as if it were source).
+    # Every .cs file in the tree but build output and dot-directories, which hold git worktrees.
     $literal = '"' + $searchValueName + '"'
     $copies = @(
         Get-ChildItem -LiteralPath $RepoRoot -Filter '*.cs' -File -Recurse -ErrorAction SilentlyContinue |
@@ -538,30 +472,28 @@ if ($searchValueName) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 14. A build of the add-in outside Visual Studio does not register it (Q81, 2026-09-27).
-#     The VSTO build targets write the BUILD MACHINE's registry on every build: RegisterOfficeAddin
-#     runs SetOffice2007AddInRegistration, which points HKCU\...\Outlook\Addins\OutlookAI - the key
-#     the installer writes - at the build output; SetInclusionListEntry adds a VSTO trust entry for
-#     it; and Clean runs UnregisterOfficeAddin and RemoveOfficeAddInSecurity. Until OutlookAI.csproj
-#     took that away, every plain msbuild of the add-in - in any checkout, any agent worktree -
-#     silently repointed the maintainer's own Outlook at whatever it had just built (AGENTS.md,
-#     "The add-in on the maintainer's workstation").
+# 14. A build of the add-in outside Visual Studio does not register it.
+#     The VSTO build targets write the registry of the PC that builds, on every build:
+#     RegisterOfficeAddin runs SetOffice2007AddInRegistration, which points
+#     HKCU\...\Outlook\Addins\OutlookAI - the key the installer writes - at the build output;
+#     SetInclusionListEntry adds a VSTO trust entry for it; and Clean runs UnregisterOfficeAddin and
+#     RemoveOfficeAddInSecurity. So without the guard in OutlookAI.csproj every plain msbuild of the
+#     add-in, in any checkout, makes the Outlook of the person at that PC load whatever was just built
+#     (AGENTS.md, "The add-in on the maintainer's workstation").
 #
-#     This is the opposite shape again (like #12): a guard that exists ONCE, and that no
-#     compilation, test or build can see. Deleting it breaks nothing - the build simply starts
-#     registering again. So its shape is pinned here, as the csproj's own comment explains it and
-#     as Tools/Switch-AddInBuild.ps1 -SelfTest already reads it locally:
-#       * each of the two writers has a stand-in: ONE UsingTask, conditioned exactly
-#         '$(BuildingInsideVisualStudio)' != 'true', declared BEFORE the VSTO targets import (the
+#     No compilation, test or build sees that guard, and deleting it breaks nothing at once. So its
+#     shape is held here:
+#       * each of the two writers has a stand-in: one UsingTask, conditioned exactly
+#         '$(BuildingInsideVisualStudio)' != 'true', declared before the VSTO targets import (the
 #         first UsingTask for a name wins), an inline RoslynCodeTaskFactory task that only logs its
-#         NOT-REGISTERED-OUTSIDE-VS line - and NOT Override="true": Publish-AddInPayload.ps1 and
+#         NOT-REGISTERED-OUTSIDE-VS line - and without Override="true": Publish-AddInPayload.ps1 and
 #         Switch-AddInBuild.ps1 bring Override stand-ins of their own, which win over these only
 #         while these are not;
-#       * RegisterFormRegions has NO stand-in, on purpose - a form region added later would be
-#         dropped from the manifest of every command-line build, the release build's included;
-#       * AFTER the import, under the same condition, PrepareForRun and VSTOClean lose the targets
+#       * RegisterFormRegions has no stand-in: a form region added later would be dropped from the
+#         manifest of every command-line build, the release build's included;
+#       * after the import, under the same condition, PrepareForRun and VSTOClean lose the targets
 #         that call the writers, through $([MSBuild]::Unescape(...)) - a bare .Replace() returns the
-#         list escaped, and MSBuild then looks for ONE target named after all of them (MSB4057).
+#         list escaped, and MSBuild then looks for one target named after all of them (MSB4057).
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $q81 = 'the add-in build does not register itself outside Visual Studio (Q81)'
@@ -803,8 +735,8 @@ if ($null -ne $addinProjText -and $null -ne $coreProjText) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 16. The scripts that look at windows compile Core's window calls, and every route to a guest
-#     carries them (Q171 (c), the survey's P10).
+# 16. The scripts that look at windows compile Core's window calls, and every route to a guest carries
+#     them.
 #     McpServer/OutlookAI.Core/AddIn/NativeWindows.cs declares EnumWindows, GetWindowThreadProcessId,
 #     IsWindowVisible, GetClassNameW and the rest once; a script compiles it after its own C# in one
 #     Add-Type, reading it with ScriptHelpers.ps1's Get-NativeWindowsSource - beside the script on a
@@ -813,10 +745,9 @@ if ($null -ne $addinProjText -and $null -ne $coreProjText) {
 #           first in a script's one compilation, and no $ or backtick, which a script that sends it
 #           as text would have to escape;
 #       (b) no script under Testbed/ declares EnumWindows itself in its C#;
-#       (c) every route that stages the guest scripts stages NativeWindows.cs with them: the live
-#           runner, the trust-removal probe's and the release rehearsal's, and Testbed/README.md step 4a by hand; and a
-#           guest script that compiles it and travels alone says on its travels-alone line that
-#           NativeWindows.cs is staged beside it.
+#       (c) every route that brings the guest scripts to a guest brings NativeWindows.cs with them: the
+#           scripts and the document $routes lists. A guest script that compiles it and travels alone
+#           says on its travels-alone line that NativeWindows.cs is staged beside it.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $q171p10 = 'the scripts that look at windows compile Core''s NativeWindows.cs, and every route to a guest stages it (Q171 (c))'
@@ -874,16 +805,14 @@ if ($p10Problems.Count -gt 0) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 17. The developer version is one value wherever it is written (the code-sharing survey's X04).
+# 17. The developer version is one value wherever it is written.
 #     Every build that is not a release carries 99.99.99.0: the add-in through
 #     Properties/AssemblyInfo.cs, the mail server and its tools through McpServer/Directory.Build.props.
 #     Tools/Switch-AddInBuild.ps1 stamps it into a dev build's manifests; Testbed/host/Publish-AddInPayload.ps1
-#     builds at it by default and refuses it for a release, whose version is its own. And the add-in's
-#     updater reads a major of 99 as a developer build, which it never updates
-#     (UpdateService.RunCheckAsync). Six places in C#, MSBuild and PowerShell, which no compiler reads
-#     together: were the add-in's to move alone, a developer build would update itself to the latest
-#     release in the Outlook that runs it, and the payload builder would no longer refuse a release
-#     built at the developer version.
+#     builds at it by default and refuses it for a release. And the add-in's updater reads a major of 99
+#     as a developer build, which it never updates (UpdateService.RunCheckAsync). If one of them moves
+#     alone, a developer build replaces itself with the latest release, or the payload builder lets a
+#     release through that carries the developer version.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $devVersionWhat = 'the developer version is one value wherever it is written (the survey''s X04)'

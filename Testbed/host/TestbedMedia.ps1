@@ -91,13 +91,12 @@ function Find-Oscdimg {
 function New-IsoWithOscdimg {
     param([string] $Exe, [string] $SourceDir, [string] $IsoPath, [string] $Label)
 
-    # -u1 writes both an ISO 9660 file system with 8.3 names and a UDF one with the real names.
-    # Long names matter: 'autounattend.xml' does not survive 8.3, and a Setup that cannot see
-    # that name behaves exactly as though no answer file were attached.
+    # -u1 writes both an ISO 9660 file system with 8.3 names and a UDF one with the real names. The
+    # real names are needed: 'autounattend.xml' does not survive 8.3, and a Setup that cannot see
+    # that name behaves as though no answer file were attached.
     $logPath = [System.IO.Path]::ChangeExtension($IsoPath, '.oscdimg.log')
-    # oscdimg prints its progress ("0% complete") on stderr, so under Windows PowerShell 5.1 this
-    # line died on the tool's own first progress report until it went through Invoke-NativeCommand.
-    # Everything it prints still lands in the log, stdout and stderr together, as it did with *>.
+    # oscdimg prints its progress ("0% complete") on stderr, hence Invoke-NativeCommand: under Windows
+    # PowerShell 5.1 that first line would end this script. The log holds stdout and stderr together.
     Invoke-NativeCommand { & $Exe '-u1' '-udfver102' ('-l' + $Label) $SourceDir $IsoPath 2>&1 } |
         Out-File -LiteralPath $logPath
     if ($LASTEXITCODE -ne 0) {
@@ -109,9 +108,8 @@ function New-IsoWithImapi {
     param([string] $SourceDir, [string] $IsoPath, [string] $Label)
 
     if (-not ('OutlookAI.Testbed.IsoStreamWriter' -as [type])) {
-        # Deliberately not /unsafe: the block count comes back through an unmanaged int that a
-        # pinned pointer would normally supply, and Marshal does the same job without needing a
-        # compiler option that Windows PowerShell and PowerShell 7 spell differently.
+        # No /unsafe: the block count comes back through an unmanaged int, and Marshal holds it
+        # without a compiler option that Windows PowerShell and PowerShell 7 spell differently.
         Add-Type -TypeDefinition @'
 using System;
 using System.IO;

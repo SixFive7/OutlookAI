@@ -2,54 +2,38 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    WRITTEN AND FIRST RUN 2026-10-04 (Q125), ON THE MAINTAINER'S WORKSTATION, .NET SDK 10.0.401.
-    ============================================================================================
-
-    The six projects under McpServer\: clean, in 26 seconds. The same script pointed at a scratch
-    repository whose one project took Newtonsoft.Json 12.0.1: exit 1, naming GHSA-5crp-9r3c-p9vr
-    (High) - and `dotnet list package` itself exited 0 on that, which is why only the JSON counts.
-    A project whose only source could not be reached: `dotnet list` exit 1 and plain-text errors,
-    no JSON - read here as not checked.
-
 .SYNOPSIS
     Fails when a NuGet package the MCP server's projects use - directly or through another package -
-    has a known vulnerability: `dotnet list package --vulnerable --include-transitive` for every
-    project under McpServer\, read as JSON. And when Microsoft has released a security update of the
-    .NET runtime that setup fetches for the mail server since the version this checkout pins.
+    has a known vulnerability, or when Microsoft has released a security update of .NET after the
+    runtime this checkout pins for the mail server.
 
 .DESCRIPTION
-    WHY THIS EXISTS. Until 2026-10-03 GitHub's dependency review flagged a pull request that brought
-    in a known-vulnerable package. It went with the CI ("No CI pipelines on github"), and the
-    maintainer's answer to Q125 leaned towards this check as a release gate in its place.
     Tools/Publish-Release.ps1 runs it before every release and refuses to release on anything but
-    exit 0.
+    exit 0. It needs the internet and the .NET SDK.
 
-    WHAT IT CHECKS. Every *.csproj under McpServer\ - the server, the COM host and Core that ship,
-    and the test and tool projects that run on the test VMs against real mailboxes, as the review
-    it replaces read every manifest. The add-in is not in it because it has no package of its own: an
-    old-style project whose references are the .NET Framework's, Office's, and OutlookAI.Core's
-    (Q167 (a)) - and the two packages it ships beside itself are Core's, checked here as Core's.
-    `dotnet list package` restores a project before it lists it, so nothing needs
-    building first; the advisories come from nuget.org, which serves the GitHub Advisory Database.
+    The packages: `dotnet list package --vulnerable --include-transitive`, read as JSON, for every
+    *.csproj under McpServer\ - what ships, and the test and tool projects, which run on the test VMs
+    against real mailboxes. The command restores a project before it lists it, so nothing needs
+    building first. The advisories come from nuget.org, which serves the GitHub Advisory Database. The
+    add-in is not in it: its project names no package of its own, and the two it ships come through
+    OutlookAI.Core, which is checked here.
 
-    THE PINNED .NET RUNTIME (2026-12-28). Setup and the add-in fetch one version of Microsoft's
-    runtime, the one McpServer/OutlookAI.Core/AddIn/ServerDotnetRuntime.cs pins, and Windows Update
-    never touches that private copy: a security release of .NET reaches nobody until the pin moves
-    and OutlookAI is released. Nothing said so. Microsoft's release metadata for the channel names
-    every release, its runtime and whether it is a security release; one newer than the pin is a
-    finding like a vulnerable package. The three values to move are in PrivateRuntime.cs and there.
+    The runtime: setup and the add-in put one version of Microsoft's .NET runtime beside the mail
+    server, and Windows Update never touches that private copy. So a security release of .NET reaches
+    nobody until the pinned version moves and OutlookAI is released. Microsoft's release metadata for
+    the channel names every release, its runtime and whether it is a security release; one newer than
+    the pinned one is a finding. To move the pin, change the version in
+    McpServer/OutlookAI.Core/AddIn/ServerDotnetRuntime.cs and the package's length and SHA-512 in
+    McpServer/OutlookAI.RuntimeSetup/PrivateRuntime.cs.
 
-    A RUN THAT COULD NOT ASK IS NOT A PASS. The command exits 0 when it finds a vulnerable package -
-    the JSON is the only verdict - and it says nothing at all when no source it asked publishes
+    A run that could not ask is not a pass. `dotnet list package` exits 0 when it finds a vulnerable
+    package, so only its JSON counts, and it says nothing at all when no source it asked publishes
     advisories. So a non-zero exit, output that is not its JSON, a project missing from it, or a
     source list without nuget.org is "not checked", never "clean".
 
-    EXIT CODES: 0 no known vulnerability; 1 at least one vulnerable package, or a security release
-    of the runtime after the pinned one; 3 not checked - the network, the restore, no nuget.org, or
-    no answer about the runtime; 4 refused.
-
-    WINDOWS POWERSHELL 5.1 AND POWERSHELL 7 BOTH. No ternary, no `??`, ASCII only.
+    Exit codes: 0 no known vulnerability; 1 at least one vulnerable package, or a security release of
+    the runtime after the pinned one; 3 not checked - the network, the restore, no nuget.org, or no
+    answer about the runtime; 4 refused.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to the folder above this script's.
@@ -77,8 +61,8 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
 
-# Defaults that need $PSScriptRoot are set HERE, not in param(): Windows PowerShell 5.1 leaves it
-# empty while param() defaults are evaluated (Q78).
+# Here, not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while param() defaults are
+# evaluated under -File.
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 
 # The one source here that publishes advisories. Without it in the list, silence means nothing.
@@ -86,21 +70,20 @@ $AdvisorySource = 'https://api.nuget.org/v3/index.json'
 $ProjectRoot = 'McpServer'
 $ListTimeoutMinutes = 10
 
-# The .NET runtime setup fetches for the mail server, and Microsoft's list of the releases of its channel.
+# The .NET runtime setup installs for the mail server, and Microsoft's list of the releases of its channel.
 $RuntimePinFile = 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs'
 $RuntimeReleases = 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/{0}/releases.json'
 
-# A program with its output going STRAIGHT TO FILES and a deadline: Invoke-Logged, one of the helpers
-# the scripts share, dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)).
+# Invoke-Logged runs a program with its output going straight to files, and a deadline.
 . (Join-Path $PSScriptRoot '..\Testbed\guest\ScriptHelpers.ps1')
 
 # =============================================================================================
-# PURE DECISIONS - everything -SelfTest checks
+# Pure decisions: what -SelfTest checks.
 # =============================================================================================
 
-# One project's `dotnet list package --vulnerable --include-transitive --format json`, read.
-# Problem is set when the output cannot be trusted as an answer; Findings lists every vulnerable
-# package, top-level and transitive, once per framework and advisory.
+# One project's answer of `dotnet list package`, read. Problem is set when the output cannot be trusted
+# as an answer; Findings lists every vulnerable package, top-level and transitive, once per framework
+# and advisory.
 function Read-VulnerabilityReport {
     param([string] $Json, [string] $ExpectedSource)
     $result = [pscustomobject]@{ Findings = @(); Problem = $null; Projects = 0 }
@@ -171,14 +154,12 @@ function Read-RuntimeReleases([string] $Json, [string] $Pinned) {
 }
 
 # =============================================================================================
-# THE RUN'S FOLDER
+# The run's folder.
 # =============================================================================================
 
 # Where a run writes when no -OutDir names a folder: .work\vulnerable-packages\<time> under the
-# repository, claimed through New-RunDirectory (Testbed/guest/ScriptHelpers.ps1), so that two checks
-# started in the same second get a folder each, <time> and then <time>-2. Until 2026-11-20 the folder was
-# named for the second and made with New-Item -Force, which hands a second check the first one's folder
-# and logs: the bug the test runners' results folders had until 2026-11-18. Returns the folder's path.
+# repository. New-RunDirectory claims it, so that a second check started in the same second gets
+# <time>-2 and never the first one's folder and logs. Returns the folder's path.
 function New-DefaultOutDir {
     param([Parameter(Mandatory = $true)] [string] $Root, [Parameter(Mandatory = $true)] [DateTime] $When)
     $runId = $When.ToString('yyyyMMdd-HHmmss', [System.Globalization.CultureInfo]::InvariantCulture)
@@ -195,8 +176,8 @@ function Invoke-SelfTest {
     Write-Host "Tools/Test-VulnerablePackages.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)). No network, no dotnet."
     Write-Host ''
     Write-Host '== the report, read =='
-    # The shape SDK 10.0.401 printed on 2026-10-04 for a scratch project on Newtonsoft.Json 12.0.1,
-    # with a made-up transitive package added in the same shape.
+    # The shape the .NET SDK prints for a project on Newtonsoft.Json 12.0.1, with a made-up transitive
+    # package added in the same shape.
     $vulnerable = @'
 {"version":1,"parameters":"--vulnerable --include-transitive","sources":["https://api.nuget.org/v3/index.json","C:/Program Files (x86)/Microsoft SDKs/NuGetPackages/"],
  "projects":[{"path":"C:/r/McpServer/A/A.csproj","frameworks":[{"framework":"net10.0",
@@ -242,7 +223,7 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host '== the pinned .NET runtime =='
-    # The shape of Microsoft's list on 2026-12-28, with releases made up after the real ones.
+    # The shape of Microsoft's release metadata, with made-up releases.
     $releases = @'
 {"channel-version":"11.0","latest-release":"11.0.3","releases":[
  {"release-date":"2027-02-09","release-version":"11.0.3","security":true,"cve-list":[{"cve-id":"CVE-2027-0003"},{"cve-id":"CVE-2027-0004"}],"runtime":{"version":"11.0.3"}},
@@ -272,7 +253,7 @@ function Invoke-SelfTest {
 }
 
 # =============================================================================================
-# MAIN
+# The run.
 # =============================================================================================
 if ($SelfTest) { exit (Invoke-SelfTest) }
 

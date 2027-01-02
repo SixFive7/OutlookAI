@@ -3,69 +3,64 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Pre-release gate: compares this run's performance and coverage numbers against THIS
-    MACHINE'S OWN history, and fails when anything moved - in either direction.
+    Compares this run's performance and coverage numbers with this machine's own history, and fails
+    when one of them moved, in either direction.
 
 .DESCRIPTION
-    Every number this project derives a constant from was measured once, on one machine, under
-    conditions nobody wrote down. That has already gone wrong here: `SweepBudgetMs` was set to
-    180 s from a measurement taken while `Table.Sort` was silently failing, so the number
-    described broken behaviour and nothing recorded that. This script is the mechanism that
-    stops it recurring - not by re-deriving the constants, but by refusing to let a number move
-    quietly between releases.
+    Many limits in the code rest on a number measured on one machine. This script keeps such
+    numbers, with the conditions they were taken under, and does not let one move unseen between
+    two releases.
 
-    THREE THINGS IT DOES, AND WHY EACH IS THE WAY IT IS.
+    1. Movement in either direction is a signal. A sweep that got 40% faster is not good news by
+       itself: the usual cause is that something is not done any more (a sort that fails, a folder
+       set that shrank, a filter that matches nothing). So most metrics have the same tolerance
+       both ways, and the report says which way a number moved.
 
-    1. MOVEMENT IN EITHER DIRECTION IS A SIGNAL. A sweep that got 40% faster is not good news
-       by default; the most common cause in this codebase is that something stopped being done
-       (a sort that started failing, a folder set that shrank, a filter that stopped matching).
-       So the default verdict class is symmetric and a FASTER number fails exactly as a slower
-       one does. The report says which direction it moved and does not congratulate.
+    2. In doubt it fails. A metric that has history and is missing from this run fails. A first run
+       has nothing to compare with: it exits 2, and a person has to accept it (-AcceptNewBaseline).
 
-    2. THE BIAS IS TO FAIL. The maintainer's words: "fail aggressively over leaking slow
-       performance degradations". A borderline call fails. A metric that has history and is
-       missing from this run fails. A cold start does not silently pass - it exits 2 and has to
-       be accepted by hand.
+    3. The numbers never reach the repository. They say something about one person's PC, mean
+       something only beside older numbers from that same PC, and the repository is public. So the
+       store lives under %LOCALAPPDATA%, this script refuses to write inside any git working tree,
+       and its comparing modes refuse to run where the output is a build server's log.
+       Tools/Checks/check-measurement-privacy.ps1 is the other half: it proves that nothing shaped
+       like a measurement is tracked.
 
-    3. THE NUMBERS NEVER REACH THE REPOSITORY. They are statistics about one person's machine,
-       meaningful only against older values from that same machine, and the maintainer does not
-       want them published. So the store lives under %LOCALAPPDATA%, this script REFUSES to
-       write anywhere inside a git working tree, and it REFUSES to run its comparing modes at
-       all under CI (where stdout is a public build log). `Tools/Checks/check-measurement-privacy.ps1`
-       is the CI-side half that proves nothing measurement-shaped ever got committed.
+    Every run stores the commit, the branch, whether the tree was dirty, the machine, the OS and the
+    SDK, and the conditions: which profile (production / vm), whether the stores were indexed, which
+    corpus, and what the set of stores looked like. Runs are compared only with runs of the same
+    profile and corpus. A change of the `indexed` condition fails outright, because an indexed sweep
+    and an unindexed one run different code.
 
-    PROVENANCE IS PART OF THE RECORD, NOT A NICETY. Every run stores the commit, the branch,
-    whether the tree was dirty, the machine, the OS, the SDK, and the CONDITIONS: which profile
-    (production / vm), whether the stores were indexed, which corpus, what the store set looked
-    like. Comparison is scoped by profile and corpus, because a VM number and a production
-    number are not the same measurement, and a change of the `indexed` condition fails outright
-    rather than being compared - an indexed sweep and an unindexed sweep run different code.
+    Exit codes: 0 pass, 1 something moved beyond its limit or went missing, 2 no baseline to compare
+    with, 3 the run could not be made. Docs/measurement-gate.md lists every parameter.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to two levels above this script.
 
 .PARAMETER StoreRoot
-    Baseline store. Defaults to %LOCALAPPDATA%\OutlookAI\Measurements. Refused if it resolves
-    inside any git working tree.
+    The folder the history is kept in. Default: %LOCALAPPDATA%\OutlookAI\Measurements. Refused when
+    it lies inside any git working tree.
 
 .PARAMETER Run
-    A measurement-run JSON to ingest. See Docs/measurement-gate.md for the shape, or run
-    -Template to print one.
+    A measurement-run JSON to read in. Docs/measurement-gate.md describes its shape, and -Template
+    prints an empty one.
 
 .PARAMETER Collect
     Also collect the metrics that need no mailbox: the pinned-constant invariant counts, the
     budget constants read out of the sources, and (with -TestLog) the suite numbers.
 
 .PARAMETER TestLog
-    Output of `dotnet test` (or a .trx) to read the suite numbers from.
+    What `dotnet test` printed, to read the suite numbers from. Of a run on the build VM: its
+    test.out.txt.
 
 .PARAMETER Require
-    Present (default) compares whatever the run carries, and fails on any metric that has
-    history but is missing now. All demands every catalogued metric - this is the pre-release
-    invocation, and the one that stops a partial run passing as a full one.
+    Present (default) compares whatever the run carries, and fails on a metric that has history and
+    is missing now. All demands every metric in the catalogue: use it before a release, so that a
+    partial run does not pass as a full one.
 
 .PARAMETER Tolerance
-    Default symmetric tolerance for `both`-class metrics, as a fraction. Default 0.10.
+    The tolerance, as a fraction, of every metric that has none of its own. Default 0.10.
 
 .EXAMPLE
     pwsh -File Tools/Checks/measurement-gate.ps1 -Collect -TestLog .work/test.log -ProfileKind production
@@ -117,62 +112,49 @@ param(
     [switch] $ReleaseNoteSummary,
     [switch] $AllowCi
 )
-# Defaults that need $PSScriptRoot are set HERE, not in param(). Windows PowerShell 5.1 leaves
-# $PSScriptRoot empty while param() defaults are evaluated under -File, so a default built from
-# it threw before the script ran. Measured 2026-09-24; this repository targets 5.1 (Q78).
+# Defaults that need $PSScriptRoot are set here: Windows PowerShell 5.1 leaves it empty while param()
+# defaults are evaluated under -File.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 
 $ErrorActionPreference = 'Stop'
 
-# EVERY number in this script is formatted and parsed in the invariant culture, deliberately.
-# This machine is Dutch-locale, where "180.000" means one hundred and eighty thousand and
-# "10,0%" means ten percent - so a report read by anyone else, or by an agent, says something
-# other than what was measured, and [double]"1.5" parses as fifteen. This repository has already
-# lost a measurement to exactly this class of bug: a DASL date literal in MM/dd/yyyy form was
-# parsed in the machine locale and silently selected the wrong rows in both directions, which is
-# what made a seven-day sweep report four folders swept and nothing found.
+# Every number here is formatted and parsed in the invariant culture. In a Dutch one "180.000" means a
+# hundred and eighty thousand and [double]::Parse("1.5") is fifteen, so a report would say something
+# other than what was measured.
 [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
 [System.Threading.Thread]::CurrentThread.CurrentUICulture = [System.Globalization.CultureInfo]::InvariantCulture
 
-# PowerShell 7.4+ turns a non-zero exit from a native command into a terminating error when
-# $ErrorActionPreference is Stop. This script deliberately RUNS things that are allowed to fail
-# (check-pinned-constants.ps1, git in a directory that is not a repo) and reads their output, so
-# that behaviour is switched off here and every such call checks $LASTEXITCODE for itself.
+# From PowerShell 7.4 on, a program's non-zero exit can end the script when $ErrorActionPreference is
+# Stop. Some programs run here may fail (check-pinned-constants.ps1, or git outside a repository) and
+# their output is read all the same, so that is switched off and every call checks $LASTEXITCODE.
 if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
 
-# The marker every stored record carries. Written as two halves ON PURPOSE: assembled it is
-# "OUTLOOKAI" + "-MEASUREMENT-RECORD-V1", and because that string never appears contiguously in
-# any repository file, check-measurement-privacy.ps1 can grep the tracked tree for it and know
-# that ANY hit is a real measurement record - whatever the file is called and wherever it
-# landed. Spelling it out here as one literal would give that check a permanent false positive
-# and force an allowlist, and an allowlist is a hole.
+# The marker every stored record carries, written in two halves. Because the whole string stands in no
+# file of the repository, check-measurement-privacy.ps1 can search the tracked files for it and take
+# every hit for a real record, whatever the file is called. Spelled out here it would be a hit too.
 $script:RecordMarker = 'OUTLOOKAI' + '-MEASUREMENT-RECORD-V1'
 $script:SchemaVersion = 1
 
 # =====================================================================================
-# The catalogue.
+# The catalogue: ids, units, verdict classes and tolerances, and never a measured value. That is what
+# makes it safe to commit.
 #
-# Repo-side policy, and deliberately carries NO measured values - only ids, units, verdict
-# classes and tolerances. That is what makes it safe to commit while the numbers are not.
+# The verdict classes:
+#   both       - beyond tolerance in either direction fails. The default, and the one that catches
+#                "it got faster because it stopped doing something".
+#   coverage   - a decrease of any size fails; an increase is reported and passes. Test counts,
+#                folders scanned, samples taken.
+#   noIncrease - an increase of any size fails. Counters of things that went wrong.
+#   mustBeZero - anything but zero fails, with or without a baseline. Claims the code makes about
+#                itself that a run can check.
+#   pinned     - any change fails. For values read out of the sources: a constant is no noisy
+#                measurement, and a budget that moved between two releases is what this gate is for.
+#                -Annotate records why one was moved.
 #
-# Direction classes, each of which exists because the others get it wrong somewhere:
-#   both       - symmetric. Beyond tolerance in EITHER direction fails. The default, and the
-#                one that catches "it got faster because it stopped doing something".
-#   coverage   - a DECREASE of any size fails; an increase is reported and passes. Test counts,
-#                folders scanned, samples taken: less coverage is never acceptable, more is
-#                never the alarm.
-#   noIncrease - an INCREASE of any size fails. Counters of things that went wrong.
-#   mustBeZero - any non-zero fails, with or without a baseline. Claims the codebase makes
-#                about itself that a run can check.
-#   pinned     - any change at all fails. For values read out of the SOURCES: a constant is not
-#                a noisy measurement, it either moved or it did not, and a budget constant
-#                moving between releases is precisely the "course correction" this gate is for.
-#                Move one legitimately with -Annotate.
-#
-# Source: 'machine' = measured here, privacy-sensitive.  'repo' = read out of the sources,
-# not sensitive on its own - but it is stored in the same file, so the whole store is local.
+# Source: 'machine' = measured on this PC.  'repo' = read out of the sources, so not private by
+# itself, but it is kept in the same local file.
 # =====================================================================================
 
 function New-Metric {
@@ -226,9 +208,7 @@ $InboxArrival = 'McpServer/OutlookAI.McpServer.Tests/T2/LiveInboxArrival.cs'
 
 $script:Catalogue = @(
     # ------------------------------------------------------------------ freshness sweep ----
-    # Docs/vm-coverage-analysis.md 6.4(2): "whole-store 7-day sweep elapsed and per-store
-    # breakdown". 36.6 s on the five-store profile is what OperationDeadlineMs is calibrated
-    # against, so this is the single most load-bearing number in the set.
+    # A whole-store seven-day sweep, and its parts per store. OperationDeadlineMs rests on it.
     (New-Metric -Id 'sweep.wholeStore7Day.elapsedMs' -Unit 'ms' -Group 'freshness sweep' `
         -Description 'search payload sweep.elapsedMs for a whole-profile 7-day sweep, COM host already warm (a cold host adds the 90 s connect floor and is not comparable).'),
     (New-Metric -Id 'sweep.wholeStore7Day.itemsSeen' -Unit 'items' -Group 'freshness sweep' `
@@ -247,7 +227,7 @@ $script:Catalogue = @(
         -Description 'items whose body was cut at SweepBodyCharsCap. Moves with the correspondents, not with the code, which is why it is reported rather than pinned.'),
 
     # ------------------------------------------------------------------ tripwire census ----
-    # 6.4(2): "the census elapsed per store and folders fell back to counting".
+    # The census that the live tests take of every store, before and after a run.
     (New-Metric -Id 'census.elapsedMs.total' -Unit 'ms' -Group 'tripwire census' `
         -Description 'whole-profile baseline census wall clock. The 2026-08-20 table-read rewrite put this at 16.9 s for 5 stores / about 160 folders / about 2,000 items; before it, one store alone exceeded the 3-minute STA budget.'),
     (New-Metric -Id 'census.elapsedMs.maxStore' -Unit 'ms' -Group 'tripwire census' `
@@ -262,8 +242,7 @@ $script:Catalogue = @(
         -Description 'folders the plan chose to walk and could not, so identity was lost for them. A table missing its columns on every folder would disable half the tripwire, and it must not do that quietly.'),
 
     # ------------------------------------------------------------------ search index -------
-    # 6.4(2): "index frontier age sampled N times". StaleIndexNoticeMinutes is the p90 of this
-    # over 177 probes; the whole staleness ladder is a statistic about one live mailbox.
+    # StaleIndexNoticeMinutes is the 90th percentile of the frontier age.
     (New-Metric -Id 'index.frontierAgeMinutes.median' -Unit 'min' -Group 'search index' -Tolerance 0.50 `
         -Description 'median index frontier age over the sampled probes. Measured ~6 min. Tolerance is deliberately wide: this is a race between an indexer and arriving mail, not a code path.'),
     (New-Metric -Id 'index.frontierAgeMinutes.p90' -Unit 'min' -Group 'search index' -Tolerance 0.50 `
@@ -320,9 +299,8 @@ $script:Catalogue = @(
         -Collector @{ Kind = 'PinnedConstants'; Field = 'FilesScanned' }),
 
     # ------------------------------------------------------------------ source constants ---
-    # Every one of these is a value SOMEBODY DERIVED FROM A MEASUREMENT. Pinned, so a change
-    # fails until it is annotated with the measurement that justified it - which is exactly the
-    # record that did not exist when 180 s was chosen.
+    # Each of these is a value somebody derived from a measurement. Pinned, so that a change fails until
+    # -Annotate records the measurement that justifies it.
     (New-SourceConstant -Id 'source.OperationDeadlineMs' -File $Budgets -Pattern 'OperationDeadlineMs\s*=\s*([0-9_]+)' `
         -Description 'shared COM operation deadline; 4.5x the slowest healthy operation measured.'),
     (New-SourceConstant -Id 'source.ConnectDeadlineMs' -File $Budgets -Pattern 'ConnectDeadlineMs\s*=\s*([0-9_]+)' `
@@ -410,9 +388,8 @@ function Test-PathUnder([string] $child, [string] $parent) {
     return $c.StartsWith($p, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
-# Walks up from a directory looking for .git - a directory (ordinary clone) or a FILE (a
-# worktree, which is what this repo uses for agent branches, and which a naive Test-Path -Type
-# Container check would walk straight past).
+# Walks up from a folder looking for .git: a folder in an ordinary clone, a file in a worktree. A test
+# for a folder only would walk past a worktree.
 function Find-GitWorkTree([string] $start) {
     $dir = Resolve-FullPath $start
     while ($dir) {
@@ -432,8 +409,8 @@ function Assert-StoreOutsideRepository([string] $store, [string] $repo) {
         throw "REFUSING TO WRITE: the baseline store resolves to '$full', which is inside the repository at '$repo'. These numbers are statistics about one machine and must never become repository content. Point -StoreRoot somewhere outside the repo, or leave it at the default under %LOCALAPPDATA%."
     }
 
-    # Broader than the repo check on purpose: a store under ANY working tree is one `git add`
-    # from being published, including a repo this script has never heard of.
+    # Any working tree, not only this repository's: a store inside one is a single `git add` away from
+    # being published.
     $tree = Find-GitWorkTree $full
     if ($tree) {
         throw "REFUSING TO WRITE: the baseline store resolves to '$full', which is inside the git working tree at '$tree'. The store must live outside every working tree - the default is %LOCALAPPDATA%\OutlookAI\Measurements."
@@ -453,8 +430,7 @@ function Get-DefaultStoreRoot {
     return (Join-Path (Join-Path $localAppData 'OutlookAI') 'Measurements')
 }
 
-# Single funnel for every write. Nothing in this script writes a file except through here, so
-# the "outside the repository" guarantee is one function rather than a habit.
+# Every write goes through here, so that "outside the repository" is checked in one place.
 function Write-StoreFile {
     param(
         [Parameter(Mandatory)][string] $Path,
@@ -528,8 +504,8 @@ function Read-JsonLines([string] $path) {
         try {
             $null = $out.Add(($line | ConvertFrom-Json))
         } catch {
-            # Never skip silently: a record we cannot parse is a record we cannot compare
-            # against, and pretending it is not there is how a baseline quietly narrows.
+            # Never skipped: a record that cannot be read cannot be compared with, and leaving it out
+            # would make the baseline narrower without a word.
             throw "Corrupt record at line $lineNo of '$path': $($_.Exception.Message). Fix or remove the line; the file is append-only plain JSON Lines and every line stands alone."
         }
     }
@@ -540,9 +516,8 @@ function Read-JsonLines([string] $path) {
 # Collectors. All of them offline: no Outlook, no mailbox, no network.
 # =====================================================================================
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
+# Every program call goes through Invoke-NativeCommand (ScriptHelpers.ps1), so that Windows PowerShell
+# 5.1 cannot end the script on a program's first stderr line.
 . (Join-Path $PSScriptRoot '..\..\Testbed\guest\ScriptHelpers.ps1')
 
 function Invoke-SourceConstantCollector([pscustomobject] $metric) {
@@ -550,17 +525,15 @@ function Invoke-SourceConstantCollector([pscustomobject] $metric) {
     catch { return @{ Ok = $false; Detail = $_.Exception.Message } }
     $found = [regex]::Match($text, $metric.Collector.Pattern)
     if (-not $found.Success) {
-        # Same discipline as check-pinned-constants.ps1: a collector whose regex stopped
-        # matching is a collector that has switched itself off, and that is worse than absent.
+        # A pattern that matches nothing would switch this collector off without a word.
         return @{ Ok = $false; Detail = "pattern did not match in $($metric.Collector.File): $($metric.Collector.Pattern)" }
     }
     $raw = $found.Groups[1].Value -replace '_', ''
     return @{ Ok = $true; Value = ([double]$raw * $metric.Collector.Scale) }
 }
 
-# Reads the shape both `dotnet test` and a .trx use. Asserts it found what it was looking for
-# rather than defaulting to zero, because "0 failed" from a log that was never parsed is the
-# most reassuring wrong answer available.
+# Reads the summary line that `dotnet test` prints, and throws when there is none: "0 failed" out of a
+# log that could not be read would be the worst answer.
 function Read-TestSummary([string] $text, [string] $path) {
     $summary = [regex]::Match($text,
         'Failed:\s*(?<failed>\d+),\s*Passed:\s*(?<passed>\d+),\s*Skipped:\s*(?<skipped>\d+),\s*Total:\s*(?<total>\d+),\s*Duration:\s*(?<dur>[0-9.]+)\s*(?<unit>ms|s|m)\b')
@@ -585,16 +558,15 @@ function Read-TestSummary([string] $text, [string] $path) {
     }
 }
 
-# The logs of one suite. The build VM runs the whole suite as two test runs side by side (2026-12-28,
-# Testbed/guest/Invoke-BuildVmRun.ps1's Get-SuiteHalves), test.out.txt and test-t3.out.txt: one of them
-# alone would say "0 failed" over a failure in the other. So test.out.txt brings whatever test-*.out.txt
-# lies beside it. Pure, on names.
+# The logs of one suite. The build VM runs the suite as two test runs side by side (Get-SuiteHalves in
+# Testbed/guest/Invoke-BuildVmRun.ps1), and one log alone would say "0 failed" over a failure in the
+# other. So test.out.txt brings every test-*.out.txt that lies beside it. Pure, on names.
 function Get-TestLogNames([string] $leaf, [string[]] $beside) {
     if ($leaf -ne 'test.out.txt') { return @($leaf) }
     return @($leaf) + @($beside | Where-Object { $_ -like 'test-*.out.txt' } | Sort-Object)
 }
 
-# Test runs that went side by side, as the one suite they are: every count added, the longest one's time.
+# Test runs that went side by side, as the one suite they are: the counts added, and the longest time.
 function Join-TestSummaries([object[]] $parts) {
     $all = @{ Failed = 0.0; Passed = 0.0; Skipped = 0.0; Total = 0.0; DurationMs = 0.0 }
     foreach ($part in $parts) {
@@ -623,8 +595,7 @@ function Invoke-PinnedConstantsCollector {
         return @{ Ok = $false; Detail = 'check-pinned-constants.ps1 is missing.' }
     }
 
-    # Under the SAME PowerShell that is running the gate, not pwsh by name, so the gate needs
-    # nothing installed beyond the PowerShell Windows ships with (Q78).
+    # Under the same PowerShell that runs the gate, so that the gate needs no other one installed.
     $shellExe = if ($PSVersionTable.PSEdition -eq 'Core') { Join-Path $PSHOME 'pwsh.exe' } else { Join-Path $PSHOME 'powershell.exe' }
     $output = ''
     $exit = -1
@@ -702,11 +673,9 @@ function New-RunRecord {
             profile       = $script:RunConditions.profile
             indexed       = $script:RunConditions.indexed
             corpusId      = $script:RunConditions.corpusId
-            # The corpus ANCHOR, not the build date. corpus-build is deterministic from
-            # (corpusId, seed, anchor), and every date band in it is relative to the anchor -
-            # so an anchor plus the run date is the only thing that says whether the 1/7/30/60
-            # day windows still select anything. A corpus that has aged past its own windows
-            # measures an EMPTY selection and reports a healthy, stable, very fast number.
+            # The corpus's anchor, not the day it was built: every date in a corpus is relative to the
+            # anchor. Only the anchor and the day of the run say whether the 1/7/30/60-day windows still
+            # select anything. A corpus that aged past them gives a stable, very fast number of nothing.
             corpusAnchor  = $script:RunConditions.corpusAnchor
             corpusAgeDays = $script:CorpusAgeDays
             storeSet      = $script:RunConditions.storeSet
@@ -760,11 +729,9 @@ function Get-BaselineFor {
     $values = New-Object System.Collections.ArrayList
     $samples = New-Object System.Collections.ArrayList
 
-    # Newest first, take at most $BaselineRuns. The median of a handful resists one noisy run
-    # without letting an old value anchor the comparison forever. The individual samples are
-    # kept as well as the median: the reader needs the spread, and a median alone hides both
-    # "these three runs are wildly apart" and "these three runs are byte-identical", which are
-    # the two shapes a tolerance is blind to.
+    # Newest first, at most $BaselineRuns. The median of a handful resists one noisy run, and does not
+    # let an old value hold the comparison for ever. The values themselves are kept beside it: a median
+    # hides both "these runs lie far apart" and "these runs are exactly equal".
     for ($i = $History.Count - 1; $i -ge 0; $i--) {
         $rec = $History[$i]
         if ((Get-ScopeKey $rec.conditions) -ne $ScopeKey) { continue }
@@ -777,9 +744,8 @@ function Get-BaselineFor {
                 $null = $values.Add([double]$m.value)
                 $sampleConditions = $rec.conditions
                 if ($m.PSObject.Properties['conditions'] -and $m.conditions) {
-                    # A per-metric conditions block overrides the run's, because some numbers
-                    # are taken under conditions of their own (a frame high-water read after
-                    # the sweep is not the same reading as one taken before it).
+                    # A metric's own conditions go before the run's: some numbers are taken under
+                    # conditions of their own, such as a largest frame that is read after the sweep.
                     $sampleConditions = $m.conditions
                 }
                 $null = $samples.Add([pscustomobject]@{
@@ -864,8 +830,8 @@ function Compare-Metric {
         return @{ Verdict = 'OK'; Detail = 'unchanged' }
     }
 
-    # 'both' - symmetric, and the direction is named in the message because a number that got
-    # FASTER is the one a reader is most likely to wave through.
+    # 'both'. The direction is named, because a number that got faster is the one a reader is most
+    # likely to let pass.
     if ($base -eq 0) {
         if ($Now -ne 0) {
             return @{ Verdict = 'FAIL'; Detail = "moved off zero to $(Format-Value $Now $Metric.Unit). The baseline was zero, so there is no percentage to compare - any movement is the whole signal." }
@@ -951,8 +917,8 @@ function Show-Template {
 }
 
 function Invoke-SelfTest {
-    # Touches no store and prints no measured value; check-measurement-privacy.ps1 calls it to prove that the
-    # catalogue and the document still describe the same set.
+    # Writes nothing to the store and prints no measured value. check-measurement-privacy.ps1 runs it to
+    # prove that the catalogue and the document describe the same set.
     Start-SelfTest
 
     $ids = @($script:Catalogue | ForEach-Object { $_.Id })
@@ -960,7 +926,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'every metric has a direction the gate knows' '' (@($script:Catalogue | Where-Object { $_.Direction -notin @('both', 'coverage', 'noIncrease', 'mustBeZero', 'pinned') } | ForEach-Object { "$($_.Id) '$($_.Direction)'" }) -join ', ')
     Assert-SelfTestEqual 'and a tolerance between 0 and 3, where it has one' '' (@($script:Catalogue | Where-Object { $null -ne $_.Tolerance -and ([double]$_.Tolerance -le 0 -or [double]$_.Tolerance -ge 3) } | ForEach-Object { "$($_.Id) $($_.Tolerance)" }) -join ', ')
 
-    # A collector whose pattern stopped matching is a gate entry that has quietly switched itself off.
+    # A collector whose pattern matches nothing has switched itself off without a word.
     $broken = @()
     foreach ($m in $script:Catalogue) {
         if ($m.Collector -and $m.Collector.Kind -eq 'SourceConstant') {
@@ -987,7 +953,7 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'the document names metrics in the form this reads' ($documented.Count -gt 0)
     Assert-SelfTestEqual 'and none the gate does not hold' '' (@($documented | Where-Object { -not $script:CatalogueById.ContainsKey($_) }) -join ', ')
 
-    # The suite's numbers are the whole suite's, whichever of its logs is named (2026-12-28).
+    # The suite's numbers are the whole suite's, whichever of its logs is named.
     $half = "Passed!  - Failed:     0, Passed:  5330, Skipped:     0, Total:  5330, Duration: 3 m 2 s - x.dll (net11.0)"
     $other = "Failed!  - Failed:     1, Passed:   191, Skipped:     1, Total:   193, Duration: 1 m 50 s - x.dll (net11.0)"
     $suite = Join-TestSummaries @((Read-TestSummary $half 'a'), (Read-TestSummary $other 'b'))
@@ -1015,9 +981,8 @@ function Show-History([int] $count) {
     for ($i = $start; $i -lt $history.Count; $i++) {
         $r = $history[$i]
         $dirty = if ($r.provenance.gitDirty) { ' +dirty' } else { '' }
-        # ConvertFrom-Json turns the ISO timestamp back into a DateTime, and letting it render
-        # itself gives MM/dd/yyyy - which reads as a different day to half the world. Always
-        # round-trip it.
+        # ConvertFrom-Json turns the ISO time back into a DateTime, and printed as it is that gives
+        # MM/dd/yyyy, which reads as another day to half the world.
         $when = $r.recordedAtUtc
         if ($when -is [DateTime]) { $when = $when.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
         Write-Host ("{0}  {1}  {2}{3}  [{4}]  {5} metrics  {6}" -f `
@@ -1070,13 +1035,12 @@ function Add-Annotation([string] $metricId, [string] $why) {
 
 $RepoRoot = Resolve-FullPath $RepoRoot
 
-# ---- modes that never touch the store, and are therefore CI-safe -----------------------
+# ---- modes that never touch the store ---------------------------------------------------
 if ($Template) { Show-Template; exit 0 }
 if ($SelfTest) { exit (Invoke-SelfTest) }
 if ($ListMetrics) {
-    # Markdown rows for Docs/measurement-gate.md. The document has to name every metric (the
-    # self-test insists on it in both directions), so adding one means editing the document -
-    # this is how you get the row without retyping it and introducing the drift by hand.
+    # Markdown rows for Docs/measurement-gate.md, which has to name every metric: the self-test checks
+    # it both ways. This gives the row for a new one.
     $lastGroup = ''
     foreach ($m in ($script:Catalogue | Sort-Object Group, Id)) {
         if ($m.Group -ne $lastGroup) {
@@ -1096,9 +1060,8 @@ if ($ListMetrics) {
 }
 
 # ---- everything below reads or writes measurements -------------------------------------
-# The gate prints real measured values. Under CI stdout is a build log, and on this repo that
-# log is public - so the comparing modes refuse to run there at all rather than relying on
-# nobody having wired them up. -AllowCi exists for a private runner and says so out loud.
+# The gate prints measured values, and a build server's log may be public. So the comparing modes
+# refuse to run there. -AllowCi is for a private build server.
 if (-not $AllowCi -and ($env:CI -or $env:GITHUB_ACTIONS -or $env:TF_BUILD)) {
     Write-Host "::error::measurement-gate.ps1 refuses to run under CI. It prints measurements taken on the maintainer's machine, and a CI log is not a machine-local place to put them. Run it locally before a release. (-AllowCi overrides, for a private runner.)"
     exit 3
@@ -1155,7 +1118,7 @@ if ($Run) {
     }
 }
 
-# Command-line conditions win over the file, so a run can be re-labelled without editing it.
+# Conditions on the command line go before those in the file, so a run can be labelled again without editing it.
 if ($ProfileKind) { $script:RunConditions.profile = $ProfileKind }
 if ($Indexed) { $script:RunConditions.indexed = $Indexed }
 if ($PSBoundParameters.ContainsKey('CorpusId')) { $script:RunConditions.corpusId = $CorpusId }
@@ -1163,12 +1126,8 @@ if ($CorpusAnchor) { $script:RunConditions.corpusAnchor = $CorpusAnchor }
 if ($StoreSet) { $script:RunConditions.storeSet = $StoreSet }
 if ($Notes) { $script:RunConditions.notes = $Notes }
 
-# How far past its own anchor the corpus has drifted, recorded on every run. corpus-build is
-# deterministic from (corpusId, seed, anchor) and every date band in it is relative to the
-# ANCHOR, not to the clock - which is the point of forbidding a defaulted anchor. So the anchor
-# plus the run date is the only thing that says whether the 1/7/30/60-day windows still select
-# anything at all, and it is what tells "this got faster" apart from "this measured a corpus
-# that no longer selects anything".
+# How many days past its anchor the corpus is. Every date in it is relative to the anchor, so this tells
+# "it got faster" apart from "it measured a corpus whose windows select nothing any more".
 if ($script:RunConditions.corpusAnchor) {
     try {
         $anchorDate = [DateTime]::Parse(
@@ -1251,11 +1210,9 @@ $failures = New-Object System.Collections.ArrayList
 $coldStarts = New-Object System.Collections.ArrayList
 $notices = New-Object System.Collections.ArrayList
 
-# Windows the corpus's date bands have to still cover for a measurement over them to mean
-# anything. corpus-build anchors every band on --anchor, so once the run date is more than a
-# window past the anchor, that window selects zero items - and a sweep over zero items is fast,
-# stable and completely healthy-looking. That is the stable-but-wrong shape, and it is why this
-# is a hard failure rather than a notice.
+# The window, in days, that each metric over a corpus is measured in. Once the run is later than the
+# anchor plus that window, the window selects nothing, and a sweep over nothing is fast and stable. So
+# that fails; a notice would be read past.
 $corpusWindowMetrics = @{
     'sweep.wholeStore7Day.elapsedMs'      = 7
     'sweep.wholeStore7Day.itemsSeen'      = 7
@@ -1272,8 +1229,7 @@ foreach ($m in $script:Catalogue) {
 
     if (-not $present) {
         if ($baseline.HasBaseline) {
-            # The important one. A run that quietly stops carrying a metric is a gate that
-            # quietly stopped covering it, and it would otherwise pass.
+            # A run that stops carrying a metric means the gate stopped covering it, and it would pass.
             $null = $failures.Add("$($m.Id): MISSING from this run but present in $($baseline.Runs) earlier run(s) in this scope. Coverage cannot be dropped silently - collect it, or retire it from the catalogue on purpose.")
             $null = $rows.Add([pscustomobject]@{ Id = $m.Id; Metric = $m; Base = $baseline.Value; Now = $null; Verdict = 'MISSING'; Detail = 'had history, not collected now'; Baseline = $baseline })
         } elseif ($Require -eq 'All') {
@@ -1313,13 +1269,10 @@ foreach ($m in $script:Catalogue) {
 }
 
 # ---- suspicious stability -------------------------------------------------------------------
-# Tolerances cannot see this shape and never will: a number bounded by another defect does not
-# drift, so it passes forever. The 432 KB frame high-water was exactly that - bounded by a
-# timeout, read as 152x headroom, stable across every run that measured it. What CAN be
-# surfaced mechanically is the fact of the stability, so a reader is pointed at it.
-# Restricted to CONTINUOUS metrics - wall clock, byte counts, rates. A count of folders or of
-# tests can legitimately be identical run after run and flagging those would bury the signal in
-# noise; a millisecond figure that repeats exactly is telling you something.
+# A number that another defect holds in place does not drift, so no tolerance sees it: a frame size that
+# a timeout bounds is the same in every run. That it repeats exactly can be seen, and a reader is
+# pointed at it. Only for continuous metrics, such as wall clock and byte counts: a count of folders or
+# of tests may well be the same run after run.
 $continuousUnits = @('ms', 's', 'min', 'bytes', 'items/s')
 foreach ($row in $rows) {
     if ($row.Verdict -notin @('OK', 'FAIL')) { continue }
@@ -1341,10 +1294,8 @@ for ($i = $history.Count - 1; $i -ge 0; $i--) {
     if ((Get-ScopeKey $history[$i].conditions) -eq $scopeKey) { $previousInScope = $history[$i]; break }
 }
 if ($previousInScope) {
-    # 'indexed' is decisive rather than advisory: an indexed store takes the index path and an
-    # unindexed one takes the seven-day sweep fallback. Comparing those two is comparing
-    # different code, and it is exactly the mistake that makes a measurement describe something
-    # other than what the reader thinks.
+    # An indexed store takes the index path, and an unindexed one falls back to the seven-day sweep. That
+    # is different code, so the two are not compared.
     if ($previousInScope.conditions.indexed -ne $record.conditions.indexed) {
         $null = $failures.Add("conditions: 'indexed' changed '$($previousInScope.conditions.indexed)' -> '$($record.conditions.indexed)'. An indexed store and an unindexed one run different code, so these two runs are not comparable at all. Re-take the run under the previous condition, or reset the baseline with -ResetBaseline and say why.")
     }
@@ -1373,12 +1324,12 @@ if ($null -ne $script:CorpusAgeDays) {
 foreach ($p in $collectorProblems) { $null = $notices.Add("collector: $p") }
 
 # ---- report ----------------------------------------------------------------------------------
-# Everything printed is also kept, so the run's own verdict outlives the terminal scrollback.
+# Everything printed is also kept, so that the verdict outlives the terminal.
 $script:ReportLines = New-Object System.Collections.ArrayList
 $verdictOrder = @{ 'FAIL' = 0; 'MISSING' = 1; 'ABSENT' = 2; 'NEW' = 3; 'OK' = 4; '-' = 5 }
 
 if ($ReleaseNoteSummary) {
-    # A summary carrying no measurements at all, for the one place the numbers may not go.
+    # A summary without any measurement, for a place the numbers may not go to.
     $status = if ($failures.Count -gt 0) { 'FAIL' } elseif ($coldStarts.Count -gt 0) { 'NO BASELINE' } else { 'PASS' }
     $compared = @($rows | Where-Object { $_.Verdict -in @('OK', 'FAIL') }).Count
     Write-ReportLine "Measurement gate: $status - $compared of $($script:Catalogue.Count) metrics compared against this machine's history, $($failures.Count) problem(s). Values are machine-local and deliberately not published; read the full table on the console or in the run report."
@@ -1404,8 +1355,8 @@ if ($ReleaseNoteSummary) {
     Write-ReportLine (" require    : {0}" -f $Require)
     Write-ReportLine ''
 
-    # The FULL table, every catalogued metric, pass or fail. This is the guarantee that the raw
-    # numbers are in front of whoever triggered the release even if nobody runs the reader.
+    # The full table, every metric in the catalogue, pass or fail, so that the numbers themselves are in
+    # front of whoever makes the release.
     Write-ReportLine ('{0,-42} {1,13} {2,13} {3,9} {4,5}  {5}' -f 'METRIC', 'BASELINE', 'NOW', 'DELTA', 'RUNS', 'VERDICT')
     Write-ReportLine ('-' * 98)
 
@@ -1442,9 +1393,9 @@ if ($ReleaseNoteSummary) {
 }
 
 # ---- artifacts -------------------------------------------------------------------------------
-# Two files, both under the store root, both machine-local:
-#   reports\<runId>.txt              the transcript above, so the verdict outlives the scrollback
-#   reports\<runId>.comparison.json  the same comparison in a shape an agent can be handed
+# Two files, both under the store root:
+#   reports\<runId>.txt              the report above
+#   reports\<runId>.comparison.json  the same comparison, for a program or an agent to read
 $comparisonPath = $null
 $reportPath = $null
 if (-not $DryRun) {
@@ -1517,8 +1468,7 @@ Write-Host ''
 $exitCode = 0
 
 if ($failures.Count -gt 0) {
-    # -ReleaseNoteSummary withholds the detail rather than the verdict, because the detail IS
-    # measurements and that mode exists for the one place they may not go.
+    # -ReleaseNoteSummary holds back the detail and not the verdict, because the detail holds measurements.
     Write-Host " GATE FAILED - $($failures.Count) problem(s)$(if ($ReleaseNoteSummary) { '. Re-run without -ReleaseNoteSummary to see which.' } else { ':' })"
     if (-not $ReleaseNoteSummary) {
         foreach ($f in $failures) { Write-Host "   * $f" }

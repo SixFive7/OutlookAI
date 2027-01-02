@@ -3,82 +3,59 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    The testbed's VM POOLS: which VMs are copies of which, and whether the host has the memory to
-    start one more. Dot-sourced by the two runners, the clone maker and the idle-saver, so that
-    they cannot disagree.
+    The testbed's VM pools: which VMs are copies of which, the queue for them, and the narrow
+    questions asked of Hyper-V. Dot-sourced by the two runners, the clone maker and the idle-saver,
+    so that they cannot disagree.
 
 .DESCRIPTION
-    A POOL IS A SOURCE VM AND ITS CLONES (2026-11-17). The maintainer, that day: "try to
-    parallelize as much as possible. Even create extra virtual machines if you think that can speed
-    things up." Eight agents were queueing on one build VM and two Outlook guests. A clone is a
-    whole copy of its source made by Testbed/host/New-TestbedClone.ps1 from the checkpoint the
-    source's runner restores: the same disk, the same memory and clock, the same computer name,
-    account, stores and settings, and that checkpoint under the same name. So any member of a pool
-    can take any run meant for the pool: a run that names a pool takes whichever member is free,
-    and a run that names a VM takes that VM.
+    A pool is a source VM and its clones, so that several runs can go at once. A clone is a whole copy
+    of its source, made by Testbed/host/New-TestbedClone.ps1 from the checkpoint the source's runner
+    restores: the same disk, memory, clock, computer name, account, stores and settings, and that
+    checkpoint under the same name. So any member can take any run meant for the pool: a run that
+    names a pool takes whichever member is free, and a run that names a VM takes that VM.
 
-    THE MEMBERS ARE LISTED HERE, ONCE. Testbed/testbed.json's vmPools block records each clone -
-    which checkpoint it was made from, when, and the run that proved it - and
-    Invoke-TestsOnBuildVm.ps1 -SelfTest fails while the two disagree. A clone joins its pool here
-    only after a run on it passed: a run that names it with -VMName proves it first.
+    The members are listed here. Testbed/testbed.json's vmPools block records each clone - which
+    checkpoint it was made from, when, and the run that proved it - and Invoke-TestsOnBuildVm.ps1
+    -SelfTest fails while the two disagree. A clone is added here only after a run on it passed: a run
+    that names it with -VMName proves it first.
 
-    NEVER OutlookAI-Exchange. It holds a real Microsoft 365 sign-in and the device state that goes
-    with it (Q108, Q111): a copy would be a second device signed in to the maintainer's tenant, with
-    the same identity. It is in no pool, and New-TestbedClone.ps1 refuses it by name.
+    Never add OutlookAI-Exchange. It holds a real Microsoft 365 sign-in and the device state that goes
+    with it: a copy would be a second device signed in to the tenant, with the same identity.
+    New-TestbedClone.ps1 refuses it by name.
 
-    ONE MORE VM ONLY WHEN THE HOST HAS THE MEMORY FOR IT, AND SOME TO SPARE. The maintainer works
-    on this PC. Since 2026-12-15 every VM, a pool's first member and the Exchange VM included, is started
-    only through the gate's memory budget (TestbedLoad.ps1, 236 (d)): the host's available memory must
+    One more VM starts only when the host has the memory for it and some to spare, because a person
+    works on this PC. TestbedLoad.ps1 holds every start to that: the host's available memory must
     cover the VM's realistic size and what the VMs in use will still take, plus
-    $TestbedHostReserveBytes, 16 GB. Until then only a pool's other members were checked, at their startup
-    memory, as each turn found them. Available memory is read from kernel32's GlobalMemoryStatusEx, which is what
-    Windows calls available, free and standby together, and costs no WMI call (2026-11-18: 28.0 GB
-    there where Win32_OperatingSystem.FreePhysicalMemory, read until then, said 28.1 GB - and that
-    read took about 2 s, stream W measured). A run that finds no member it may take waits, as
-    runs waited for the one VM before.
+    $TestbedHostReserveBytes. Available memory comes from kernel32's GlobalMemoryStatusEx - what
+    Windows calls available, free and standby together. It costs no WMI call, where a read of
+    Win32_OperatingSystem took about 2 s.
 
-    WAITING ASKS HYPER-V NOTHING (2026-11-18, the maintainer's PC lagging). Every queued run asked
-    Hyper-V about every member every 5 s - Get-VM, which reads each VM's summary, settings and their
-    associations through WMI, served inside vmms.exe and the WMI service at normal priority whatever
-    the caller's: a WMI-Activity trace at 04:09 that night counted 32 operations a second, 91 % of
-    them those, all from waiting runners - about 0.2 to 0.6 of a logical processor in vmms and the
-    WMI service, stream W measured. (WmiPrvSE's 3.4 to 3.8 processors that night were mostly other
-    programs listing processes; the runners' share of them was their memory read, about 0.3 of a
-    processor for each waiting run - Docs/live-tier-on-the-vm.md section 4.10.) So a run that waits now:
-      - joins a QUEUE, a ticket file in %SystemDrive%\OutlookAI-Testbed\queue\ naming the VMs it
-        can use (Join-TestbedQueue). It tries a VM only while no run that queued before it wants
-        that VM (Get-TestbedQueueTurn): one run at a time tries each VM, first come first served,
-        and every other run waits on the queue's files only. A run of a checkout from before the
-        queue takes no ticket and takes a free VM as it always did;
+    Waiting asks Hyper-V nothing. Hyper-V answers questions through WMI, in vmms.exe and the WMI
+    service, at normal priority whatever the caller's, so several waiting runs that poll it slow the
+    whole PC. A run that waits:
+      - joins a queue, a ticket file in %SystemDrive%\OutlookAI-Testbed\queue\ naming the VMs it can
+        use (Join-TestbedQueue). It tries a VM only while no run that queued before it wants that VM
+        (Get-TestbedQueueTurn): one run at a time tries each VM, first come first served;
       - lets a run that queued before it, whatever machine that one wants, have its share of the test
-        VMs' processor budget first, and passes one that cannot start yet only where that costs
-        that one nothing (TestbedLoad.ps1's Select-TestbedFirstStarts, 2026-12-28);
-      - asks whether a VM is free of FILES only - a build VM's lock, a lease, the queue - and the
-        host's memory of GlobalMemoryStatusEx; what Hyper-V must tell it - whether its VMs exist,
-        their ids, their startup memory - it asks once, before it starts waiting;
-      - sleeps until a file of the testbed's state changes - a lock's owner file, a lease, a ticket -
-        or 30 s pass (Wait-TestbedChange): no poll in between, and none more often than that;
-      - and a run that runs reads its VM's state and heartbeat with one narrow CIM query each, by
-        the VM's id, on a session kept for the process (Get-TestbedVms, Get-TestbedVmStateById,
-        Test-TestbedHeartbeat) - never Get-VM or Get-VMIntegrationService, which cost 4 and 23 WMI
-        operations a call (stream W, 2026-11-18). The live runner and the trust-removal probe ask
-        them by the guest's name (Get-TestbedVmId, Get-TestbedVmState, Wait-TestbedHeartbeat), and
-        restore a checkpoint over a guest the one way, saving a running guest first
-        (Restore-TestbedCheckpoint).
+        VMs' processor budget first, and passes one that cannot start yet only where that costs that
+        one nothing (TestbedLoad.ps1's Select-TestbedFirstStarts);
+      - learns whether a VM is free from files only - a build VM's lock, a lease, the queue. What
+        Hyper-V must tell it - whether its VMs exist, their ids, their startup memory - it asks once,
+        before it starts waiting;
+      - sleeps until one of those files changes or $TestbedWaitSeconds pass (Wait-TestbedChange).
+    A run that runs reads its VM's state and heartbeat with one narrow CIM query each, by the VM's id,
+    on a session kept for the process (Get-TestbedVms, Get-TestbedVmStateById, Test-TestbedHeartbeat).
+    Do not use Get-VM or Get-VMIntegrationService in its place: they cost 4 and 23 WMI operations a call.
 #>
 
-# The pools, the source first: the member every run tried first before there were clones. The
-# Outlook guests' clones are OutlookAI-Indexed3 and OutlookAI-Unindexed3 since the move to .NET 11
-# (Q172, 2026-11-18): copies of the frozen checkpoints that hold the .NET 11 SDK, which a clone
-# cannot make for itself. The two before them, OutlookAI-Indexed2 and OutlookAI-Unindexed2, were
-# deleted on 2026-12-28 (question 279 (a)).
+# The pools, the source first: a run tries the members in this order.
 $TestbedPools = [ordered]@{
     build     = @('OutlookAI-Build', 'OutlookAI-Build2', 'OutlookAI-Build3')
     indexed   = @('OutlookAI-Indexed', 'OutlookAI-Indexed3')
     unindexed = @('OutlookAI-Unindexed', 'OutlookAI-Unindexed3')
 }
 
-# What a pool member must leave free for the maintainer: see the banner.
+# The memory a start must leave free for whoever works on this PC.
 $TestbedHostReserveBytes = 16GB
 
 # The pool a VM is a member of - 'build', 'indexed' or 'unindexed' - or '' for any other name.
@@ -102,8 +79,8 @@ function Get-TestbedPoolSource {
     return $TestbedPools[$pool][0]
 }
 
-# The checkpoint an Outlook guest rests on: its pool source's frozen checkpoint as testbed.json - parsed,
-# -Testbed - records it, which a clone carries under the same name (vmPools). '' when there is none.
+# The checkpoint an Outlook guest rests on: its pool source's frozen checkpoint, as the parsed testbed.json
+# in -Testbed records it. A clone carries it under the same name. '' when there is none.
 function Get-RestingCheckpoint {
     param([string] $Name, [object] $Testbed)
     $source = Get-TestbedPoolSource $Name
@@ -120,9 +97,8 @@ function Get-TestbedPoolMembers {
     return $all
 }
 
-# Every testbed VM: every pool's members, then OutlookAI-Exchange, which is in no pool (the banner) - what
-# the idle-saver watches, what the pause switch's status lists, and what the gate's processor budget
-# counts (TestbedLoad.ps1, 237 (a)).
+# Every testbed VM: every pool's members, then OutlookAI-Exchange, which is in no pool. The idle-saver
+# watches these, the pause switch's status lists them and the gate's processor budget counts them.
 $TestbedExchangeVmName = 'OutlookAI-Exchange'
 function Get-TestbedVmNames {
     return @(@(Get-TestbedPoolMembers) + @($TestbedExchangeVmName))
@@ -134,10 +110,9 @@ function Test-HostHasRoom {
     return ($AvailableBytes -ge ($NeedBytes + $ReserveBytes))
 }
 
-# The host's available memory, in bytes, or -1 when it cannot be read - which Test-HostHasRoom
-# reads as no room: an extra VM is never started on a guess. kernel32's GlobalMemoryStatusEx, no WMI
-# (the banner), compiled once a process by Add-Type - on Windows PowerShell 5.1 the .NET Framework's
-# own csc.exe, so nothing is installed for it (AGENTS.md, Dependencies). C# 5.
+# The host's available memory, in bytes, or -1 when it cannot be read - which Test-HostHasRoom reads as
+# no room, so that a VM is never started on a guess. Compiled once a process by Add-Type, which under
+# Windows PowerShell 5.1 is the .NET Framework's own compiler, so the C# is C# 5.
 function Get-HostAvailableBytes {
     try {
         if (-not ('OutlookAI.Testbed.HostMemory' -as [type])) {
@@ -183,8 +158,8 @@ namespace OutlookAI.Testbed
     catch { return -1 }
 }
 
-# Where the build runner keeps its locks, owner files, runs.log and janitor.log: machine-wide,
-# beside the leases (TestbedLeasePath.ps1), so that every checkout's runner, its janitors and
+# Where the build runner keeps its locks, owner files, runs.log and janitor.log: one place on the
+# machine, beside the leases (TestbedLeasePath.ps1), so that every checkout's runner, its janitors and
 # New-TestbedClone.ps1 see the same files.
 function Get-BuildRunnerDirectory {
     $dir = Join-Path $env:SystemDrive 'OutlookAI-Testbed\build-vm'
@@ -192,10 +167,9 @@ function Get-BuildRunnerDirectory {
     return $dir
 }
 
-# The build runner's lock and owner file for a build VM, by name, in the runner's directory
-# (Get-BuildRunnerDirectory). OutlookAI-Build keeps the names every runner before
-# the pool used, runner.lock and runner.owner.json, so that a run from an older checkout - each
-# branch runs its own copy of the runner - and a run of this one still exclude each other on it.
+# The build runner's lock and owner file for a build VM, by name, in Get-BuildRunnerDirectory. The names
+# for OutlookAI-Build do not follow the others' pattern: a runner in a checkout from before the pools uses
+# these two, and only with the same names do the two runners exclude each other on that VM.
 function Get-BuildRunnerLockNames {
     param([string] $VmName)
     if ([string]::Equals($VmName, $TestbedPools['build'][0], [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -205,13 +179,12 @@ function Get-BuildRunnerLockNames {
 }
 
 # =============================================================================================
-# WAITING ASKS HYPER-V NOTHING (2026-11-18) - the banner. The build runner's -SelfTest pins the pure
-# parts and the queue's files.
+# Waiting, by files only. The build runner's -SelfTest holds the pure parts and the queue's files.
 # =============================================================================================
 
-# How long a waiting run sleeps at most before it looks again, and how often a running one asks its
-# guest how far it got: the maintainer's ceilings on polling, 2026-11-18. A heartbeat is one narrow
-# query (Test-TestbedHeartbeat), asked every 2 s while a VM comes up, as stream W measured cheap.
+# The longest a waiting run sleeps before it looks again, and how often a running one asks its guest how
+# far it got. Shorter would load the host while a person works on it. The heartbeat is one cheap query
+# and is asked more often, while a VM comes up.
 $TestbedWaitSeconds = 30
 $TestbedGuestPollSeconds = 15
 $TestbedHeartbeatSeconds = 2
@@ -242,9 +215,9 @@ function ConvertFrom-TestbedEnabledState {
     return "EnabledState $EnabledState"
 }
 
-# Which of $Candidates a queued run may NOT try yet, each with the run ahead of it that wants it: a
-# run tries a VM only while no live ticket before its own names that VM. $Tickets are the live
-# tickets with Name - the file name, which sorts them in queue order - Run and Candidates. Pure.
+# Which of $Candidates a queued run may not try yet, each with the run ahead of it that wants it.
+# $Tickets are the live tickets, with Name - the file name, which sorts them in queue order - Run and
+# Candidates. Pure.
 function Select-TestbedQueueTurn {
     param([object[]] $Tickets, [string] $Mine, [string[]] $Candidates)
     $ahead = @{}
@@ -259,7 +232,7 @@ function Select-TestbedQueueTurn {
     return $ahead
 }
 
-# Where waiting runs queue: machine-wide, beside the build runner's directory and the leases.
+# Where waiting runs queue: one place on the machine, beside the build runner's directory and the leases.
 function Get-TestbedQueueDirectory {
     $dir = [string]$TestbedQueueDirectoryOverride
     if (-not $dir) { $dir = Join-Path (Split-Path -Parent (Get-BuildRunnerDirectory)) 'queue' }
@@ -268,9 +241,9 @@ function Get-TestbedQueueDirectory {
 }
 
 # A run joins the queue for the VMs it can use: a ticket named for when it joined, so that the names
-# sort in queue order, holding what it is and which VMs it wants. -Ahead puts it before every run
-# already waiting: New-TestbedClone.ps1, whose export holds its source for half a minute and ends the
-# queue it jumps. Returns the ticket: Path, Name and the Json it was written with.
+# sort in queue order. -Ahead puts it before every run already waiting, for New-TestbedClone.ps1: its
+# export holds the source for only half a minute and gives the queue one VM more. Returns the ticket:
+# Path, Name and the Json it was written with.
 function Join-TestbedQueue {
     param([string] $Run, [string] $What, [string[]] $Candidates, [switch] $Ahead)
     $ticks = [DateTime]::UtcNow.Ticks
@@ -290,20 +263,17 @@ function Join-TestbedQueue {
     return [pscustomobject]@{ Path = $path; Name = $name; Json = $json }
 }
 
-# THE TESTBED'S SHARED FILES - the queue's tickets, the gate's waiting records and its switch - are
-# written and deleted by several runs at once: eight runs were queued at 09:58 on 2026-11-18. A file
-# listed a moment ago can be gone when it is read, and two runs can find the same ended run's ticket and
-# delete it in the same instant. So these files are listed by name alone (Get-TestbedStateFiles), a
-# file that cannot be read counts as gone (Read-TestbedLiveRecords), and a delete goes through
-# Remove-TestbedStateFile - never Remove-Item, which throws for a file that goes between its own look
-# and its delete, "An object at the specified path ... does not exist" or, under Windows PowerShell
-# 5.1, "Access is denied" for a file already pending delete, whatever -ErrorAction says. That ended
-# stream M's build run 20261118-092047 before it started; on a scratch queue whose tickets came and
-# went, 183 of 600 turns threw under PowerShell 7.7 and 150 of 600 under 5.1.
+# The testbed's shared files - the queue's tickets, the gate's waiting records and its switch - are
+# written and deleted by several runs at once: a file listed a moment ago can be gone when it is read,
+# and two runs can delete an ended run's ticket in the same instant. So these files are listed by name
+# alone (Get-TestbedStateFiles), a file that cannot be read counts as gone (Read-TestbedLiveRecords), and
+# a delete goes through Remove-TestbedStateFile. Never Remove-Item: it throws for a file that goes
+# between its own look and its delete, whatever -ErrorAction says ("An object at the specified path ...
+# does not exist", or "Access is denied" under Windows PowerShell 5.1), and that ends the run.
 
 # The .json files of one of the testbed's state directories: full paths, in ordinal order of their
-# names - for the queue, its order. Names only, so nothing is asked of a file that has gone since. None
-# when the directory cannot be listed.
+# names, which for the queue is its order. Nothing is asked of the files themselves. None when the
+# directory cannot be listed.
 function Get-TestbedStateFiles {
     param([string] $Directory)
     [string[]] $paths = @()
@@ -313,7 +283,7 @@ function Get-TestbedStateFiles {
 }
 
 # Deletes one of those files: $true when this call deleted it, $false when it had gone already or
-# could not be deleted - another run deleting it at the same instant. Never throws.
+# another run was deleting it at the same instant. Never throws.
 function Remove-TestbedStateFile {
     param([string] $Path)
     try {
@@ -330,12 +300,10 @@ function Exit-TestbedQueue {
     try { if ($null -ne $Ticket) { [void](Remove-TestbedStateFile ([string]$Ticket.Path)) } } catch { }
 }
 
-# Whether a record's run still lives - a ticket's, a waiting record's, or a lease's holder
-# (Set-TestbedLease.ps1): its process, started when the record says - not another that took its id
-# since. A record that does not say when its process started - a lease written before 2026-11-20 -
-# lives while a process of its id runs. Asked for that one process by its id (238 (b)): Get-Process -Id
-# took 21 ms a call under Windows PowerShell 5.1 on the testbed host, where this takes 0.4 ms (2026-12-15),
-# and the gate asks it for every live lease at every start.
+# Whether the run of a record still lives - a ticket, a waiting record or a lease: its process, started
+# when the record says, and not another that took its id since. A record that does not say when its process
+# started lives while a process of its id runs. GetProcessById and not Get-Process -Id: 0.4 ms against
+# 21 ms a call under Windows PowerShell 5.1, and the gate asks it for every live lease at every start.
 function Test-TestbedTicketAlive {
     param([object] $Record)
     $p = $null
@@ -348,10 +316,10 @@ function Test-TestbedTicketAlive {
     finally { $p.Dispose() }
 }
 
-# The records of $Paths - tickets, waiting records - in their order, up to the one named $Until: each
-# read, and Name, Path and Record given back for every one whose run still lives. One that cannot be
-# read is passed over as gone - another run may have deleted it since the list was made, or still be
-# writing it - and one whose run has ended is deleted. Never throws for a file that goes meanwhile.
+# The records of $Paths - tickets, waiting records - in their order, up to the one named $Until: Name, Path
+# and Record of every one whose run still lives. One that cannot be read is passed over - another run may
+# have deleted it, or still be writing it - and one whose run has ended is deleted. Never throws for a file
+# that goes meanwhile.
 function Read-TestbedLiveRecords {
     param([string[]] $Paths, [string] $Until = '')
     $live = @()
@@ -375,14 +343,11 @@ function Get-TestbedQueueBefore {
     return @(Read-TestbedLiveRecords -Paths @(Get-TestbedStateFiles (Get-TestbedQueueDirectory)) -Until $Ticket.Name | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Run = [string]$_.Record.run; Candidates = @($_.Record.candidates) } })
 }
 
-# This run's turn in the queue: the tickets ahead of its own are read, those of runs that have ended -
-# stopped while they waited - deleted, and Select-TestbedQueueTurn says which of $Candidates it may
-# not try yet. A ticket of its own that has gone is written again under its name, so the run keeps
-# its place; a write that cannot be made now - the old file still pending delete, which Windows
-# PowerShell 5.1 answered with "Access is denied" in 5 of 3,000 turns over a queue whose files came
-# and went (2026-11-18) - is tried again on the next turn, and never stops this one. No other run
-# deletes a ticket whose run lives (Read-TestbedLiveRecords), so only a person can take it away. Files
-# only.
+# This run's turn in the queue: reads the tickets ahead of its own, deletes those of runs that have ended,
+# and answers which of $Candidates it may not try yet (Select-TestbedQueueTurn). When its own ticket has gone
+# it is written again under the same name, so the run keeps its place. That write can fail for a moment,
+# while the old file is still being deleted ("Access is denied" under Windows PowerShell 5.1); the next
+# turn tries it again. Files only.
 function Get-TestbedQueueTurn {
     param([object] $Ticket, [string] $Run, [string[]] $Candidates)
     try { if (-not [System.IO.File]::Exists($Ticket.Path)) { [System.IO.File]::WriteAllText($Ticket.Path, $Ticket.Json, (New-Object System.Text.UTF8Encoding($false))) } } catch { }
@@ -391,10 +356,9 @@ function Get-TestbedQueueTurn {
     return (Select-TestbedQueueTurn -Tickets $live -Mine $Ticket.Name -Candidates $Candidates)
 }
 
-# Sleeps until a .json file under the testbed's state directory changes - a build VM's owner file
-# as a run lets its lock go, a lease, a ticket - or $Seconds pass. A FileSystemWatcher: no poll at
-# all in between. After a change it gives the writer a second to finish - a run removes its owner
-# file just before it lets go of its lock. $true when something changed.
+# Sleeps until a .json file under the testbed's state directory changes - a build VM's owner file, a
+# lease, a ticket - or $Seconds pass. $true when something changed. After a change it gives the writer a
+# second to finish, because a run removes its owner file just before it lets go of its lock.
 function Wait-TestbedChange {
     param([int] $Seconds = $TestbedWaitSeconds)
     $root = Split-Path -Parent (Get-BuildRunnerDirectory)
@@ -410,20 +374,18 @@ function Wait-TestbedChange {
     return $true
 }
 
-# THE NARROW QUERIES (stream W, 2026-11-18): one DCOM CIM session for the process - a new session a
-# call costs three WMI operations where a kept one costs one - and every query naming the properties
-# it reads: Get-VM starts with an enumeration of Msvm_SummaryInformation that cost vmms 810 ms of processor when
-# asked for everything, and Get-VMIntegrationService costs 23 operations a call.
+# One DCOM CIM session for the process: a new session a call costs three WMI operations, a kept one costs
+# one. Every query names the properties it reads: Hyper-V's summary of a VM, asked for with everything,
+# cost vmms 810 ms of processor.
 function Get-TestbedCimSession {
     if ($null -eq $script:TestbedCimSession) { $script:TestbedCimSession = New-CimSession -SessionOption (New-CimSessionOption -Protocol Dcom) }
     return $script:TestbedCimSession
 }
 
-# A QUESTION THAT FAILS IS NOT A "NO" (2026-12-28). That night a live run asked once whether its two guests exist,
-# with the host's processors all busy. Both were there and the question failed; its -ErrorAction SilentlyContinue made
-# "Hyper-V has no VM named ..." of that, and the run kept it: it could never take a guest, stood first in the queue,
-# and every run behind it waited too, until it was ended by hand. So nothing here silences a question: one that fails
-# is asked twice more, over a new CIM session, 2 and 4 s later, and then throws what Hyper-V said.
+# A question that fails is not a "no". On a busy host a query about a VM that exists can fail, and a run that
+# takes that for "Hyper-V has no such VM" never gets a VM and holds up every run queued behind it. So
+# nothing here silences an error: a question that fails is asked twice more, over a new CIM session, 2 and
+# 4 s later, and then throws what Hyper-V said.
 $TestbedAskPauseSeconds = 2
 function Invoke-TestbedQuestion {
     param([scriptblock] $Ask)
@@ -437,8 +399,8 @@ function Invoke-TestbedQuestion {
     }
 }
 
-# The rows of one narrow query. $Proof names a row every true answer holds, where there is one: an answer without it
-# is a question that failed, however empty it looks.
+# The rows of one narrow query. $Proof names a row every true answer holds, where there is one: an answer
+# without it is a question that failed, however empty it looks.
 function Get-TestbedHyperVRows {
     param([string] $Query, [scriptblock] $Proof = $null)
     return (Invoke-TestbedQuestion {
@@ -448,12 +410,11 @@ function Get-TestbedHyperVRows {
         })
 }
 
-# VMs by name, in ONE query for all of them: each one's Hyper-V id - Msvm_ComputerSystem.Name, which
-# the other narrow queries ask by - and its state. Asked once a run, before it waits: whether its VMs
-# exist. A name that is no plain VM name is refused before anything is asked. One row per VM found -
-# a name Hyper-V has twice gives two - with Name, Id and State. A name with no row is looked for in the
-# whole list too, which always holds this PC itself, under its name where a VM has its id: only a list
-# that holds that row and not the name says that there is no such VM (2026-12-28).
+# VMs by name, in one query for all of them: a row for each VM found, with Name, Id and State. The id is
+# Msvm_ComputerSystem.Name, which the other queries ask by. A name Hyper-V has twice gives two rows. A name
+# that is no plain VM name is refused before anything is asked. A name with no row is looked for in the
+# whole list too, which always holds this PC itself: only a list that holds that row and not the name says
+# that there is no such VM.
 function Get-TestbedVms {
     param([string[]] $Name)
     $names = @($Name | Where-Object { $_ })
@@ -476,8 +437,8 @@ function Assert-TestbedVmId {
     if ($Id -notmatch $TestbedVmIdPattern) { throw "'$Id' is not a VM id; refusing to ask Hyper-V about it." }
 }
 
-# A VM's state by its id - Running, Saved, Off, Paused, or on its way to one: Msvm_ComputerSystem's
-# EnabledState, one keyed query. '' when Hyper-V has no VM of that id.
+# A VM's state by its id - Running, Saved, Off, Paused, or on its way to one - by one keyed query. '' when
+# Hyper-V has no VM of that id.
 function Get-TestbedVmStateById {
     param([string] $Id)
     Assert-TestbedVmId $Id
@@ -486,8 +447,8 @@ function Get-TestbedVmStateById {
     return (ConvertFrom-TestbedEnabledState ([int]$rows[0].EnabledState))
 }
 
-# Whether a VM's heartbeat reads OK, by its id: Msvm_HeartbeatComponent's OperationalStatus, whose
-# first value is 2 for OK - one narrow query, where Get-VMIntegrationService costs 23 operations.
+# Whether a VM's heartbeat reads OK, by its id: Msvm_HeartbeatComponent's OperationalStatus, whose first
+# value is 2 for OK.
 function Test-TestbedHeartbeat {
     param([string] $Id)
     Assert-TestbedVmId $Id
@@ -497,9 +458,9 @@ function Test-TestbedHeartbeat {
     return ($status.Count -gt 0 -and [int]$status[0] -eq 2)
 }
 
-# The names of a VM's checkpoints, by its id: the settings Hyper-V keeps for the VM and for each of its checkpoints.
-# The VM's own are in every answer. Measured on the full host, 2026-12-28: 0.1 s for a guest's 32 checkpoints, the
-# names Get-VMSnapshot gave in 1.3 to 5 s.
+# The names of a VM's checkpoints, by its id: the settings Hyper-V keeps for the VM and for each of its
+# checkpoints. The VM's own are in every answer. 0.1 s for a guest's 32 checkpoints on a busy host, where
+# Get-VMSnapshot took 1.3 to 5 s.
 function Get-TestbedCheckpointNames {
     param([string] $Id)
     Assert-TestbedVmId $Id
@@ -507,10 +468,9 @@ function Get-TestbedCheckpointNames {
     return @($rows | Where-Object { [string]$_.VirtualSystemType -like 'Microsoft:Hyper-V:Snapshot:*' } | ForEach-Object { [string]$_.ElementName })
 }
 
-# A VM's Hyper-V id by its name: Get-TestbedVms the first time a script asks, and the answer kept for
-# the rest of it - an id does not change while the VM exists. Throws unless exactly one VM has the
-# name. The build-VM runner keeps its own, Get-BuildVmId: it asks only through its pool's allowlist,
-# and is handed the id as it takes a VM.
+# A VM's Hyper-V id by its name, kept for the rest of the script: an id does not change while the VM
+# exists. Throws unless exactly one VM has the name. The build-VM runner has its own, Get-BuildVmId, which
+# asks only for VMs on its pool's list.
 function Get-TestbedVmId {
     param([string] $Name)
     if ($null -eq $script:TestbedVmIds) { $script:TestbedVmIds = @{} }
@@ -522,8 +482,8 @@ function Get-TestbedVmId {
     return $script:TestbedVmIds[$Name]
 }
 
-# A VM's state by its name - Running, Saved, Off, Paused, or on its way - by one keyed query on its id,
-# never Get-VM. Throws when Hyper-V no longer has the VM.
+# A VM's state by its name - Running, Saved, Off, Paused, or on its way to one - by one keyed query on its
+# id. Throws when Hyper-V no longer has the VM.
 function Get-TestbedVmState {
     param([string] $Name)
     $state = Get-TestbedVmStateById (Get-TestbedVmId $Name)
@@ -531,9 +491,8 @@ function Get-TestbedVmState {
     return [string]$state
 }
 
-# Waits until a VM's heartbeat reads OK, asking Test-TestbedHeartbeat every $TestbedHeartbeatSeconds,
-# and throws once -Minutes have passed without it. Get-VMIntegrationService, asked every 1 to 3 s until
-# 2026-11-18, cost 23 WMI operations a look (stream W).
+# Waits until a VM's heartbeat reads OK, asking every $TestbedHeartbeatSeconds, and throws once -Minutes
+# have passed without it.
 function Wait-TestbedHeartbeat {
     param([string] $Id, [int] $Minutes, [string] $What)
     $deadline = (Get-Date).AddMinutes($Minutes)
@@ -543,11 +502,10 @@ function Wait-TestbedHeartbeat {
     }
 }
 
-# A checkpoint restored over a test guest, by the guest's name. A guest that runs - or is paused - is
-# SAVED first (2026-11-18): a restore over a running guest left it out of PowerShell Direct's reach for
-# six minutes in stream R1's runs, where saved first and then restored it answered in seconds. -Start
-# starts a guest the restore left stopped or saved, and waits up to 5 minutes for its heartbeat.
-# Returns the state the restore left the guest in, before any start.
+# Restores a checkpoint over a test guest, by the guest's name. A guest that runs or is paused is saved
+# first: a restore over a running guest can leave it out of PowerShell Direct's reach for minutes, where
+# one saved first answers in seconds. -Start starts a guest the restore left stopped or saved, and waits
+# up to 5 minutes for its heartbeat. Returns the state the restore left the guest in, before any start.
 function Restore-TestbedCheckpoint {
     param([string] $Name, [string] $Checkpoint, [switch] $Start)
     $state = Get-TestbedVmState $Name
@@ -561,15 +519,13 @@ function Restore-TestbedCheckpoint {
     return $after
 }
 
-# EVERY POWERSHELL DIRECT SESSION OPENS HERE (2026-12-28). That night two live runs were lost to one opening that
-# failed - "Opening the remote session failed with an unexpected state. State Broken." - one with its tests done, one
-# half an hour in, both with the host's processors 99 % busy. In the first the next opening, a second later, worked.
-# So an opening that fails is tried again, over a new connection, until -Minutes have passed: three, which the
-# build-VM runner and the trust probe gave it already. Then it throws, and the run is not tested, as before.
-# -Minutes 0 is one try, for a caller that asks again itself. Only the opening is repeated, never a command, since one
-# that was sent may have run in the guest. Two failures no time heals: a VM that does not run or is not there ends it
-# at once; and a refused password ends it at the third refusal, 30 s apart, because each is a failed logon in the
-# guest, whose tenth in ten minutes locks the account (Invoke-ExchangeSignIn.ps1's banner).
+# Every PowerShell Direct session opens here. On a busy host an opening can fail - "Opening the remote
+# session failed with an unexpected state. State Broken." - and the next one works, so an opening that fails
+# is tried again, over a new connection, until -Minutes have passed; then it throws. -Minutes 0 is one try,
+# for a caller that asks again itself. Only the opening is repeated, never a command: one that was sent may
+# have run in the guest. Two failures no time heals. A VM that does not run or is not there ends it at
+# once. A refused password ends it at the third refusal, 30 s apart: each is a failed logon in the guest,
+# and the tenth in ten minutes locks the account.
 $TestbedConnectMinutes = 3
 $TestbedConnectPauseSeconds = 2
 $TestbedRefusedPauseSeconds = 30
@@ -593,9 +549,10 @@ function Open-TestbedSession {
     }
 }
 
-# A guest's clock beside this host's, over a session of its own: this host's read on both sides of one short call,
-# their middle taken for the instant the guest answered. The session is open and the guest's zone read before the
-# first of the two, so that neither a second try at the opening nor the guest loading a module comes between them.
+# A guest's clock beside this host's, over a session of its own. The host's clock is read on both sides of
+# one short call, and their middle is taken for the instant the guest answered. The session is open and the
+# guest's zone read before the first of the two, so that neither a second try at the opening nor the guest
+# loading a module comes between them.
 function Read-TestbedGuestClock {
     param([string] $VMName, [pscredential] $Credential, [double] $Minutes = $TestbedConnectMinutes, [scriptblock] $Say = $null)
     $session = Open-TestbedSession -VMName $VMName -Credential $Credential -Minutes $Minutes -Say $Say
@@ -611,13 +568,12 @@ function Read-TestbedGuestClock {
     return [pscustomobject]@{ GuestUtc = $guestUtc; HostUtc = $hostUtc; Skew = ($guestUtc - $hostUtc); Zone = [string]$zone.Id; OffsetMinutes = [int]$zone.OffsetMinutes }
 }
 
-# WHAT A RUN BRINGS BACK FROM ITS VM, TRIED AGAIN OVER A NEW CONNECTION (2026-12-28). That night a live run's
-# tests had ended with exit 0, the connection their results were to come back over did not open - "Opening the
-# remote session failed with an unexpected state. State Broken." - and the runner put the guest back: a finished
-# run lost. The next connection, a second later, opened. So $Work, which opens its own connection, runs again
-# after a failure, each time after a longer pause, until the lease the run held on the VM when it began would
-# end - a renewal inside $Work does not move that - or is the run's no more. Then the last failure is thrown, and
-# the run is not tested, as before. $Say gets a line for every failure that is tried again; $Reason is the lease's.
+# Brings back what a run left on its VM, tried again over a new connection. The connection a finished run's
+# results come back over can fail to open on a busy host, and the next one works; without this a finished
+# run is lost. $Work opens its own connection. It runs again after a failure, after a longer pause each
+# time, until the lease the run held on the VM when it began would end - a renewal inside $Work does not move
+# that - or is no longer the run's. Then the last failure is thrown. $Say gets a line for every failure that
+# is tried again; $Reason is the lease's.
 function Invoke-WhileLeased {
     param([string] $VMName, [string] $Reason, [string] $What, [scriptblock] $Work, [scriptblock] $Say, [int] $PauseSeconds = 2)
     $leaseEnds = 0L

@@ -2,143 +2,75 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    WRITTEN AND RUN 2026-09-27 ON THE MAINTAINER'S WORKSTATION, FOR Q81. -Restore -Execute HAS
-    RUN ONCE THERE (Q90); -Commit <rev> -Execute, WHICH PUTS A DEV BUILD ON, HAS NEVER RUN.
-    ============================================================================================
-
-    Every run below was wrapped in a `reg export` of the add-in registration and of the VSTO trust
-    list (plus VSTO\SolutionMetadata, every Outlook add-in, FormRegions, Software\OutlookAI, the
-    slow-add-in exemption and six certificate stores) before and after; every run left them
-    byte-identical.
-
-      * -SelfTest: 121 assertions, 0 failures, under Windows PowerShell 5.1.26100 and PowerShell
-        7.6.6. Every registry write this script can make ran against a scratch key under
-        HKCU\Software\OutlookAI-SelfTest\<run id>, which it then deleted; the real registration,
-        trust, uninstall and exemption keys (46 lines) were identical before and after.
-      * -Status, and the dry runs of -Restore (with and without -RemoveBuildTrust) and of the
-        default mode. They only read. -Status found Outlook registered at the main checkout's
-        bin\Release, a build of 2026-08-24, not at the installed 3.0.1.321.
-      * -BuildOnly from 5c62be5, a commit from BEFORE the project's own Q81 guard - so this
-        script's guards alone stood between a registering build and the host: built in 3 s, both
-        scheduled stand-ins logged, the throwaway certificate removed from My and from CA, 358
-        host lines identical. The first two attempts refused before building, both correctly and
-        both now fixed: 5.1 started by Start-Process from PowerShell 7 had no Cert: drive, and a
-        plain Import-Module of the Security module failed there too (see the Import-Module below).
-      * -BuildOnly from 668aa7b, which has the guard: this script's Override stand-ins took over
-        from the project's own ("Created an override using task"), with no conflict; 358 lines
-        identical.
-      * 2026-09-27, later: a -WorkRoot holding ',' or ';' is refused before anything runs, the dry
-        run included (Get-MSBuildPathProblem says how each breaks MSBuild). Established first on the
-        unchanged script, -BuildOnly from 2d5e9d9 under 5.1 from 7 and under 7: a ',' stopped guard
-        1's evaluation on MSB1006 after the throwaway certificate was made and the source archived;
-        a ';' built cleanly but sent the detailed log to a file cut off at the ';', so the log
-        checks FAILed a good build; the dry run passed both. Now refused in about a second under
-        5.1 from 7, 5.1 from a 7 prompt and 7 - ',', ';' and both with -BuildOnly, ',' in the dry
-        run - with no directory and no certificate made; -BuildOnly with an ordinary -WorkRoot
-        still built, guard 3 UNCHANGED over 358 lines. Every one of those runs sat between two reg
-        exports of the add-in registration and the VSTO trust list, byte-identical each time.
-        -SelfTest 125/0 in all three launch modes.
-
-    -Restore -Execute, ONCE: 2026-09-27 04:17 local, on the workstation, on the maintainer's
-    decision Q90 (a) - "point Outlook back at the installed copy" - and NOT with -RemoveBuildTrust,
-    which is still an open question (Q97-1). Unlike the runs above it was meant to change the
-    registration, and -Status, run before and after, says what Outlook loads at its next start:
-      * before: a BUILD FOLDER - the main checkout's bin\Release, version 99.99.99.0;
-      * after:  THE INSTALLED RELEASE, 3.0.1.321.
-    Its audit record is %LOCALAPPDATA%\OutlookAI\DevBuilds\restore-20260927-041728.json.
-
-    NOT RUN: -Commit <rev> -Execute - the maintainer decides when a dev build goes on his Outlook -
-    so no dev build from this script has yet been loaded by Outlook. Record here what the first one
-    did, and whether Outlook then loaded the build with no trust prompt.
-
 .SYNOPSIS
-    Puts a development build of the OutlookAI add-in on THIS machine's Outlook when the maintainer
-    asks for one, takes it off again, and says which build Outlook will load.
+    Puts a development build of the OutlookAI add-in on this PC's Outlook, takes it off again, and says
+    which build Outlook will load.
 
 .DESCRIPTION
-    WHY THIS EXISTS. Decided by the maintainer 2026-09-27 (Q81), in his words: "I want to be able
-    to ask you to put the dev build on my machine if I want to test it for a release. I do not want
-    it on my machine whilst agents are still actively building it." Until then any plain build of
-    the add-in registered ITSELF with the Outlook on the machine that built it (see the comment in
-    OutlookAI.csproj), so the maintainer's Outlook loaded whatever build folder had been built last.
-    This script is the one sanctioned way to change what his Outlook loads - AGENTS.md, "The add-in
-    on the maintainer's workstation".
+    Outlook on a PC that somebody works on loads the add-in only from a folder no build writes into.
+    This script is the one way to change which build that is. An agent runs it with -Execute only when
+    the person whose PC it is asks for that in the current message (AGENTS.md, "The add-in on the
+    maintainer's workstation").
 
-    FIVE MODES. Dry run by default: nothing changes without -Execute.
+    Dry run by default: without -Execute nothing changes. The modes:
 
-      (default) -Commit <rev>   Put a dev build on. HEAD when -Commit is not given.
-          1. Builds the add-in AT THAT COMMIT - a `git archive`, never the working tree - with the
-             build Testbed/host/Publish-AddInPayload.ps1 measured: the release's Publish,
-             signed with a throwaway certificate whose private key is deleted before the script
-             goes on, the VSTO tasks that write the registry stood in, and the host's watched
-             registry keys and certificate stores snapshotted before and after. Any trace of the
-             build on the host is a failure, and a changed add-in registration is put back first.
-             These guards do not rely on the commit's own OutlookAI.csproj, so a commit from
-             before Q81 builds just as safely. The build restores first (/restore): the add-in
-             references OutlookAI.Core (Q167 (a)), whose packages the restore brings, and the
-             flattened output carries OutlookAI.Core.dll and System.Reflection.DispatchProxy.dll.
-          2. Copies the flattened publish output into a NEW folder,
+      (default) -Commit <rev>   Puts a dev build on. HEAD when -Commit is not given.
+          1. Builds the add-in at that commit, from a `git archive` and never from the working tree,
+             through the guards of Testbed/host/AddInBuild.ps1: signed with a throwaway certificate
+             whose private key is deleted before the script goes on, the VSTO tasks that write the
+             registry replaced by stand-ins that only log, and the host's watched registry keys and
+             certificate stores compared before and after. Any trace of the build on the host is a
+             failure, and a changed add-in registration is put back first. The guards do not rely on
+             the commit's own OutlookAI.csproj, so an older commit that registers itself when it is
+             built is as safe to build.
+          2. Copies the flattened publish output into a new folder,
              %LOCALAPPDATA%\OutlookAI\DevBuilds\<yyyyMMdd-HHmmss>-<commit>, which no build ever
-             writes into - the name the build's own folder under -WorkRoot got, with -2, -3 ... when
-             a build of the same commit took it in the same second (New-RunDirectory).
+             writes into. It has the name of the build's own folder under -WorkRoot, with -2, -3 ...
+             when a build of the same commit took that name in the same second.
           3. Records the registration it is about to replace in dev-build.json in that folder.
-          4. Trusts it: one VSTO inclusion entry, the one the trust prompt itself would write -
-             HKCU\Software\Microsoft\VSTO\Security\Inclusion\<new guid> with Url = the manifest's
-             file:/// URL and PublicKey = the build's signing key as <RSAKeyValue>. How the VSTO
-             runtime forms, finds and compares these entries was read in its own IL; the entry is
-             written exactly as Testbed/guest/Install-OutlookAIAddIn.ps1 writes it, which a guest
-             run proved loads with no prompt.
+          4. Trusts it: one VSTO inclusion entry, as Office's own trust prompt writes it, under
+             HKCU\Software\Microsoft\VSTO\Security\Inclusion\<new guid>, with Url = the manifest's
+             file:/// URL and PublicKey = the build's signing key as <RSAKeyValue>.
           5. Registers it the way the installer registers a release: every value Installer.iss
              writes under HKCU\Software\Microsoft\Office\Outlook\Addins\OutlookAI (Manifest =
              file:///<folder>\OutlookAI.vsto|vstolocal, LoadBehavior 3, FriendlyName,
-             Description), and the Resiliency\DoNotDisableAddinList values. They are READ OUT OF
-             Installer.iss at run time rather than restated here, so the two cannot drift.
-      -Restore      Puts the installed release back: the same Installer.iss values with {app} =
+             Description), and the Resiliency\DoNotDisableAddinList values. They are read out of
+             Installer.iss when the script runs, so the two cannot drift apart.
+      -Restore      Puts the installed release back: the same Installer.iss values, with {app} =
                     the InstallLocation of the release's uninstall entry, whatever is registered
-                    now and whether or not this script registered it. Then removes the trust
-                    entries of every folder under DevBuilds. -RemoveBuildTrust also removes the
-                    trust entries of every OTHER OutlookAI.vsto - build folders such as
-                    bin\Release and bin\Debug - keeping only the installed release's.
+                    now and whoever registered it. Then removes the trust entries of every folder
+                    under DevBuilds. With -RemoveBuildTrust also those of every other OutlookAI.vsto,
+                    such as in bin\Release and bin\Debug; only the installed release's stays.
       -Status       Read-only: which build Outlook will load at its next start, its version and
                     path, whether it will load without a trust prompt, the installed release,
                     the dev builds and the OutlookAI trust entries.
       -BuildOnly    Step 1 alone, into .work. Registers nothing, copies nothing to DevBuilds, and
-                    needs no -Execute: the build's own snapshot proves the host unchanged. For
-                    anyone who only needs to know that a commit builds.
-      -SelfTest     Every decision against synthetic inputs, and every registry write against a
-                    scratch key it then deletes.
+                    needs no -Execute. For anyone who only needs to know that a commit builds.
+      -SelfTest     Every decision on made-up inputs, and every registry write against a scratch key
+                    that it then deletes. It runs on the build VM.
       -CompareInstalledTargets
-                    Read-only, and the one part of the self-test that runs on the maintainer's
-                    workstation: the stand-ins against the VSTO targets of every Visual Studio
-                    here with the Office workload. The self-test skips that comparison where
-                    there is no Visual Studio, as on the build VM, and a Visual Studio update can
-                    change the targets under the stand-ins without a word - so
-                    Tools/Publish-Release.ps1 runs this before every release and refuses to
-                    release unless it passes (D7 (c), decided by the maintainer 2026-10-03). Exit 0
-                    when every targets file passes; 1 when one fails or there is none at all.
+                    Read-only: compares the stand-ins with the VSTO targets of every Visual Studio
+                    here that has the Office workload. The build VM has no Visual Studio, and an
+                    update of Visual Studio can change the targets under the stand-ins, so
+                    Tools/Publish-Release.ps1 runs this before every release. Exit 0 when every
+                    targets file passes; 1 when one fails or there is none.
 
-    WHAT IT NEVER DOES.
-      * Never runs elevated: an elevated process can carry another account's HKCU.
-      * Never starts, quits or kills Outlook. Outlook reads its add-in list when it starts, so a
-        change here takes effect at the next Outlook restart - and the script says so.
-      * Never touches the MCP server, the installed release's folder, or the server executable
-        that is deliberately disabled there. A dev build carries no server, and this script
-        refuses a build output that does.
-      * Never writes HKCU\Software\OutlookAI. The installer's InstallDir value there is how the
-        add-in finds the installed server, so it keeps naming the installed release. The add-in
-        looks for a server under InstallDir and then up to four folders above itself; neither
-        finds one for a dev build today, so its Claude Code reconcile stands down exactly as the
-        installed release's does while the server is disabled.
-      * Never adds a certificate to a trust store. The installer imports the release certificate
-        into TrustedPublisher; a dev build is signed by a throwaway key and is trusted through its
-        own inclusion entry, which names one URL and one key.
+    What it never does:
+      * Run elevated: an elevated process can carry another account's HKCU.
+      * Start, quit or kill Outlook. Outlook reads its add-in list when it starts, so a change here
+        takes effect at the next Outlook restart, and the script says so.
+      * Touch the MCP server or the installed release's folder. A dev build carries no server, and
+        this script refuses a build output that does.
+      * Write HKCU\Software\OutlookAI. The installer's InstallDir value there is how the add-in finds
+        the installed mail server, so it keeps naming the installed release.
+      * Add a certificate to a trust store. A dev build is signed by a throwaway key and is trusted
+        through its own inclusion entry, which names one URL and one key.
 
-    VERSION 99.99.99.0, what every developer build of this repository carries. It is higher than
-    any release, so the add-in's own updater never decides a release is newer and replaces the
-    build under test. The commit is the identity; dev-build.json records it.
+    A dev build carries version 99.99.99.0, as every developer build here does. That is higher than any
+    release, so the add-in's updater does not replace the build under test. Its commit says which build
+    it is, and dev-build.json records it.
 
-    WINDOWS POWERSHELL 5.1 AND POWERSHELL 7 BOTH. No ternary, no `??`, ASCII only.
+    Runs under Windows PowerShell 5.1 and PowerShell 7.
 
 .PARAMETER Commit
     The commit to build. HEAD by default. Uncommitted edits are never in the build.
@@ -156,7 +88,7 @@
     Run the self-test and exit.
 
 .PARAMETER CompareInstalledTargets
-    Compare the stand-ins with the installed VSTO targets and exit (see the modes above).
+    Compare the stand-ins with the installed VSTO targets and exit (see above).
 
 .PARAMETER Execute
     Without it the default mode and -Restore are dry runs that only read and report.
@@ -172,9 +104,9 @@
     Where dev builds are copied. Default %LOCALAPPDATA%\OutlookAI\DevBuilds.
 
 .PARAMETER WorkRoot
-    Where builds happen. Default .work\switch-addin-build under the repository root (gitignored).
-    Refused when its full path contains ',' or ';', which MSBuild's command line splits on (see
-    Get-MSBuildPathProblem) - before anything is built, and by the dry run as well.
+    Where builds happen. Default .work\switch-addin-build under the repository root, which git ignores.
+    Refused, also by the dry run, when its full path contains ',' or ';', which MSBuild's command line
+    splits on.
 
 .PARAMETER MSBuildPath
     MSBuild.exe. Default: found with vswhere, from a Visual Studio with the Office workload.
@@ -208,17 +140,14 @@ $ErrorActionPreference = 'Stop'
 if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
-# The Cert: drive belongs to the Security module, and nothing here loads it on its own. Measured
-# 2026-09-27, this script's first -BuildOnly: Windows PowerShell 5.1 started by Start-Process from
-# PowerShell 7 inherits 7's PSModulePath, so autoloading picked 7's copy of the module, which 5.1
-# cannot load - New-SelfSignedCertificate then failed on "A drive with the name 'Cert' does not
-# exist", and a plain Import-Module on "the member AuditToString is already present". So the
-# running edition's OWN copies of it and of the Utility module are imported, by path, by the file
-# every host and Tools/ script dot-sources for that (Q154).
+# The Cert: drive belongs to the Security module. Windows PowerShell 5.1 started from PowerShell 7
+# inherits 7's PSModulePath, and would then load 7's copy of that module, which it cannot use: there is no
+# Cert: drive and New-SelfSignedCertificate fails. OwnEditionModules.ps1 imports the running edition's own
+# copies of it and of the Utility module, by path.
 . (Join-Path $PSScriptRoot '..\Testbed\host\OwnEditionModules.ps1')
 
-# Defaults that need $PSScriptRoot or the environment are set HERE, not in param(): Windows
-# PowerShell 5.1 leaves $PSScriptRoot empty while param() defaults are evaluated (Q78).
+# Defaults that need $PSScriptRoot or the environment are set here: Windows PowerShell 5.1 leaves
+# $PSScriptRoot empty while param() defaults are evaluated under -File.
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 if (-not $DevBuildsRoot) { $DevBuildsRoot = Join-Path $env:LOCALAPPDATA 'OutlookAI\DevBuilds' }
 if (-not $WorkRoot) { $WorkRoot = Join-Path $RepoRoot '.work\switch-addin-build' }
@@ -226,7 +155,7 @@ $CommitGiven = [bool]$Commit
 if (-not $Commit) { $Commit = 'HEAD' }
 
 # ---------------------------------------------------------------------------------------------
-# Everything this script names, in one place.
+# What this script names.
 # ---------------------------------------------------------------------------------------------
 $AddinKeyRel      = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI'
 $InclusionKeyRel  = 'Software\Microsoft\VSTO\Security\Inclusion'
@@ -240,17 +169,16 @@ $StandInSentinel  = 'DEVBUILD-NO-HOST-WRITE'
 
 $script:SelfTestActive = $false
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
+# Every program call goes through Invoke-NativeCommand (ScriptHelpers.ps1), so that Windows PowerShell
+# 5.1 cannot end the script on a program's first stderr line.
 . (Join-Path $PSScriptRoot '..\Testbed\guest\ScriptHelpers.ps1')
-# The add-in build's three guards and their helpers, and the values they rest on, in one copy for this
-# script and Testbed/host/Publish-AddInPayload.ps1, the two that may build the add-in (Q81 rule 2; Q154, P07).
+# The add-in build's three guards, their helpers and the values they rest on, in one copy for this script
+# and Testbed/host/Publish-AddInPayload.ps1, the only two that may build the add-in.
 . (Join-Path $PSScriptRoot '..\Testbed\host\AddInBuild.ps1')
 
 # =============================================================================================
-# THE REGISTRY, THROUGH ONE DOOR. Every path is relative to HKCU. The self-test points a layout at
-# a scratch key, and while it runs Assert-WritableKey refuses any write outside that key.
+# The registry, through one door. Every path is relative to HKCU. The self-test points a layout at a
+# scratch key, and while it runs Assert-WritableKey refuses any write outside that key.
 # =============================================================================================
 
 function New-Layout {
@@ -324,15 +252,14 @@ function Format-RegValue {
 }
 
 # =============================================================================================
-# WHAT THE INSTALLER WRITES, READ OUT OF Installer.iss. Pure.
+# What the installer writes, read out of Installer.iss. Pure.
 # =============================================================================================
 
-# The [Registry] entries for the add-in key and for Resiliency\DoNotDisableAddinList, and the
-# AppId that names the uninstall entry. Every other [Registry] line is SKIPPED ON PURPOSE and
-# reported as such: today that is HKCU\Software\OutlookAI\InstallDir, which must keep naming the
-# installed release (see WHAT IT NEVER DOES). A line that only takes a value of OutlookAI's own key
-# away writes nothing and is passed over. A line this parser cannot read is a refusal, never a
-# silent skip - a spec that quietly lost a value would register a different add-in.
+# The [Registry] entries for the add-in key and for Resiliency\DoNotDisableAddinList, and the AppId that
+# names the uninstall entry. Every other [Registry] line is skipped and reported as skipped, such as
+# HKCU\Software\OutlookAI\InstallDir, which must keep naming the installed release. A line that only takes
+# a value of OutlookAI's own key away writes nothing and is passed over. A line this parser cannot read
+# is a refusal: without one of its values a different add-in would be registered.
 function Get-InstallerSpec {
     param([string] $IssText)
     if (-not $IssText) { throw 'Installer.iss is empty or missing.' }
@@ -397,7 +324,7 @@ function Expand-SpecData {
     return $v
 }
 
-# name -> Kind/Data: exactly what the installer would write for a payload in $AppDir.
+# name -> Kind/Data: what the installer would write for a payload in $AppDir.
 function Get-TargetRegistration {
     param($Spec, [string] $AppDir)
     $t = [ordered]@{}
@@ -445,11 +372,10 @@ function Get-DoNotDisableChanges {
 }
 
 # =============================================================================================
-# PATHS, URLS AND KEYS. Pure. The URL and key rules are Testbed/guest/Install-OutlookAIAddIn.ps1's,
-# which read them in the VSTO runtime's IL and proved them on a guest, and since 2026-11-20 one copy
-# that both scripts call from ScriptHelpers.ps1 (Q154, P08): an entry's Url is Uri.ToString() of the
-# manifest location - forward slashes, file:///, spaces literal - entries are found by comparing Url
-# AS A URI (case-insensitive on a DOS path), and keys are compared as numbers, so the XML shape is free.
+# Paths, URLs and keys. Pure. The URL and key rules are the VSTO runtime's, and ScriptHelpers.ps1 holds
+# them for this script and Testbed/guest/Install-OutlookAIAddIn.ps1: an entry's Url is Uri.ToString() of
+# the manifest's location (forward slashes, file:///, spaces as they are), entries are found by comparing
+# Url as a URI (without case on a DOS path), and keys are compared as numbers, so the XML's shape is free.
 # =============================================================================================
 
 function ConvertFrom-ManifestValue {
@@ -506,15 +432,15 @@ function Get-LoadBehaviorMeaning {
     return 'unusual value'
 }
 
-# The name a build's folder and its dev build's folder start from: unique per second and commit only, so
-# both are claimed with New-RunDirectory, which adds -2, -3 ... to a taken name.
+# The name a build's folder and its dev build's folder start from. It is unique per second and commit only,
+# so both are claimed with New-RunDirectory, which adds -2, -3 ... to a taken name.
 function New-DevBuildFolderName {
     param([string] $CommitSha, [DateTime] $When)
     return ('{0:yyyyMMdd-HHmmss}-{1}' -f $When, $CommitSha.Substring(0, 12))
 }
 
 # =============================================================================================
-# READING THE MACHINE. Read-only.
+# Reading the machine. Read-only.
 # =============================================================================================
 
 function Get-InstalledRelease {
@@ -561,7 +487,7 @@ function Write-DevRecord {
     [System.IO.File]::WriteAllText($Path, $json, (New-Object System.Text.UTF8Encoding($false)))
 }
 
-# Whether a manifest will load without the trust prompt: an inclusion entry for its URL AND its key.
+# Whether a manifest will load without the trust prompt: that takes an inclusion entry for its URL and its key.
 function Get-TrustState {
     param([string] $VstoPath, $Entries)
     if (-not $VstoPath -or -not (Test-Path -LiteralPath $VstoPath -PathType Leaf)) { return [pscustomobject]@{ Trusted = $false; Entry = $null; Text = 'no manifest to trust' } }
@@ -719,11 +645,11 @@ function Write-StatusReport {
 }
 
 # =============================================================================================
-# WRITING THE MACHINE. Only ever called with -Execute, or by -SelfTest against a scratch layout.
+# Writing the machine. Called only with -Execute, or by -SelfTest against a scratch layout.
 # =============================================================================================
 
-# The entry the trust prompt writes. Any other entry for the same URL goes first - what the VSTO
-# runtime's own UserInclusionList.Add does.
+# The entry the trust prompt writes. Any other entry for the same URL goes first, as in the VSTO runtime's
+# own UserInclusionList.Add.
 function Add-InclusionEntry {
     param([string] $InclusionKey, [string] $Url, [string] $PublicKey)
     Assert-WritableKey $InclusionKey
@@ -764,7 +690,7 @@ function Assert-RegistrationIs {
     }
 }
 
-# Copy a flattened publish folder into DevBuilds, record what it replaces, trust it, register it.
+# Copies a flattened publish folder into DevBuilds, records what it replaces, trusts it and registers it.
 function Install-DevBuild {
     param($Layout, $Spec, [string] $PublishDir, [string] $SigningKeyXml, [string] $DevRoot, [string] $FolderName, $Provenance, [string] $ExpectedDllVersion)
     $folder = Join-Path $DevRoot $FolderName
@@ -782,8 +708,8 @@ function Install-DevBuild {
     }
 
     $vsto = Join-Path $folder $ManifestFileName
-    # Claimed, not made: a folder another run made since the check above refuses this one
-    # (New-RunDirectory with no second name to try), where New-Item -Force would have copied into it.
+    # Claimed, with no second name to try: a folder that another run made since the check above refuses
+    # this one, where New-Item -Force would copy into it.
     [void](New-RunDirectory -Parent $DevRoot -RunId $FolderName -MaxTries 1)
     try {
         Copy-Item -Path (Join-Path $PublishDir '*') -Destination $folder -Recurse -Force
@@ -791,7 +717,7 @@ function Install-DevBuild {
         if (-not (Test-SameRsaKey $copied $key)) { throw 'REFUSING: the copied manifest is not the one that was built.' }
     }
     catch {
-        # Nothing is registered yet, so a half-copied folder is simply removed.
+        # Nothing is registered yet, so a half-copied folder is removed.
         Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
         throw
     }
@@ -829,7 +755,7 @@ function Install-DevBuild {
     Write-DevRecord $recordPath $record
 
     # Trust first, registration second: if this stops between the two, a trust entry with nothing
-    # registered is harmless; a registration with no trust would put up a prompt.
+    # registered is harmless, and a registration without trust would put up a prompt.
     $trust = Add-InclusionEntry $Layout.InclusionKey $url $key
     $record.trust.entry = $trust.Name
     Write-DevRecord $recordPath $record
@@ -842,7 +768,7 @@ function Install-DevBuild {
     return [pscustomobject]@{ Folder = $folder; Vsto = $vsto; Record = $recordPath; TrustEntry = $trust.Name; TrustRemoved = $trust.Removed; Changes = $changes; DoNotDisable = $dnd }
 }
 
-# The -Restore plan, and with -Apply the writes. Works from the uninstall entry alone.
+# The plan of -Restore, and with -Apply the writes. Works from the uninstall entry alone.
 function Invoke-Restore {
     param($Layout, $Spec, [string] $DevRoot, [switch] $RemoveBuildTrustEntries, [switch] $Apply)
     $installed = Get-InstalledRelease $Layout $Spec
@@ -877,16 +803,16 @@ function Invoke-Restore {
     }
     if (-not $Apply) { return $plan }
 
-    # Registration first, trust second: if this stops between the two, a dev build that is no
-    # longer registered but still trusted is harmless.
+    # Registration first, trust second: if this stops between the two, a dev build that is trusted and
+    # not registered is harmless.
     Set-RegistrationValues $Layout.AddinKey $changes
     foreach ($r in $remove) { Remove-KeyTree ($Layout.InclusionKey + '\' + $r.Name) }
     Set-DoNotDisableValues $dnd
     Assert-RegistrationIs $Layout.AddinKey $target
     $plan.Applied = $true
 
-    # An audit line of what was replaced: beside the dev build when it was one, and always as a
-    # restore-<time>.json in DevBuilds. Best effort - the registry is already right.
+    # A record of what was replaced: beside the dev build when it was one, and always as
+    # restore-<time>.json in DevBuilds. Best effort, because the registry is right already.
     try {
         New-Item -ItemType Directory -Force -Path $DevRoot | Out-Null
         $audit = Join-Path $DevRoot ('restore-{0:yyyyMMdd-HHmmss}.json' -f (Get-Date))
@@ -934,12 +860,10 @@ function Write-RestorePlan {
 }
 
 # =============================================================================================
-# THE BUILD - Testbed/host/Publish-AddInPayload.ps1's mechanism, through the guards both scripts share from
-# Testbed/host/AddInBuild.ps1 (Q154, P07). Guard 1: RegisterOfficeAddin
-# off PrepareForRun by a GLOBAL property. Guard 2: the three registry-writing tasks replaced by
-# Override="true" stand-ins that only log. Guard 3: the host snapshotted before and after, any
-# trace a failure, a changed registration put back. None of them depends on the commit's own
-# OutlookAI.csproj.
+# The build, through the guards of Testbed/host/AddInBuild.ps1. Guard 1: RegisterOfficeAddin taken off
+# PrepareForRun by a global property. Guard 2: the three tasks that write the registry replaced by
+# Override="true" stand-ins that only log. Guard 3: the host compared before and after, any trace a
+# failure, a changed registration put back. None of them depends on the commit's own OutlookAI.csproj.
 # =============================================================================================
 
 function Compare-Lines {
@@ -953,8 +877,8 @@ function Compare-Lines {
     return [pscustomobject]@{ Added = @($added | Sort-Object); Removed = @($removed | Sort-Object); Same = ($added.Count -eq 0 -and $removed.Count -eq 0) }
 }
 
-# Only ever called when guard 3 found the registration changed: puts back exactly the key's own
-# values the snapshot recorded (a key that did not exist is deleted), and says so.
+# Called only when guard 3 found the registration changed: puts back the key's own values as the snapshot
+# recorded them (a key that did not exist is deleted), and says so.
 function Restore-KeyFromLines {
     param([string[]] $BeforeLines, [string] $KeyPath)
     $own = 'HKCU\' + $KeyPath + '|'
@@ -984,7 +908,7 @@ function Restore-KeyFromLines {
     }
 }
 
-# Only ever called when guard 3 found an inclusion entry naming this build's own directory.
+# Called only when guard 3 found an inclusion entry that names this build's own folder.
 function Remove-BuildTrustFootprints {
     param([string] $InclusionKey, [string] $BuildDirectory)
     $removed = @()
@@ -1007,8 +931,8 @@ function Resolve-Commit {
     return [pscustomobject]@{ Sha = $sha; Subject = $subject; Ref = $Ref }
 }
 
-# Build one commit with all three guards into $BuildDir. Returns the flattened publish folder
-# and the signing key; throws on anything else.
+# Builds one commit with all three guards, in a folder of its own under $WorkRoot. Returns the flattened
+# publish folder and the signing key; throws on anything else.
 function Invoke-GuardedBuild {
     param($CommitInfo, [string] $WorkRoot, [string] $FolderName)
     $msbuild = Resolve-MSBuild
@@ -1017,9 +941,8 @@ function Invoke-GuardedBuild {
     $msbuildVersion = (@(Invoke-NativeCommand { & $msbuild -version -nologo 2>$null }) | Select-Object -Last 1)
     Say "  MSBuild  $msbuild ($msbuildVersion)"
     Say "  VSTO     $($vstoTargets[0])"
-    # The build's own folder, claimed once the refusals above have passed: a build of the same commit
-    # started in the same second gets -2, -3 ... (New-RunDirectory, shared from ScriptHelpers.ps1) where
-    # it used to be handed the first one's folder, and the dev build's DevBuilds folder takes that name.
+    # The build's own folder, claimed once the refusals above have passed. New-RunDirectory gives a build of
+    # the same commit in the same second -2, -3 ..., and the dev build's folder takes that name.
     $claimed = New-RunDirectory -Parent $WorkRoot -RunId $FolderName
     $BuildDir = $claimed.Path
     Say "  folder   $BuildDir"
@@ -1030,8 +953,8 @@ function Invoke-GuardedBuild {
 
     Invoke-NativeCommand { & git -C $RepoRoot archive --format=zip -o $sourceZip $CommitInfo.Sha }
     if ($LASTEXITCODE -ne 0) { throw "git archive failed (exit $LASTEXITCODE)." }
-    # The framework's own unzip rather than Expand-Archive, whose module is exactly the kind a
-    # mixed PSModulePath (see the Import-Module at the top) can hand to the wrong edition.
+    # Not Expand-Archive: a Windows PowerShell 5.1 that was started from PowerShell 7 can get that module
+    # from the wrong edition.
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::ExtractToDirectory($sourceZip, $sourceDir)
     $project = Join-Path $sourceDir 'OutlookAI.csproj'
@@ -1079,7 +1002,7 @@ function Invoke-GuardedBuild {
             foreach ($n in $sentinels.Notes) { Say "  NOTE $n" }
             if (-not $sentinels.Ok) { $problems += $sentinels.Problems }
             else { Say '  guard 2  both scheduled stand-ins logged; the registration target was not scheduled' }
-            # The release's "Flatten VSTO payload next to the manifest (|vstolocal)".
+            # The payload goes beside the manifest, which a |vstolocal registration needs.
             $appFiles = Join-Path $publish 'Application Files'
             $verDirs = @(Get-ChildItem -LiteralPath $appFiles -Directory -ErrorAction SilentlyContinue)
             if ($verDirs.Count -ne 1) { $problems += "Expected exactly one versioned folder under $appFiles, found $($verDirs.Count)." }
@@ -1095,7 +1018,7 @@ function Invoke-GuardedBuild {
         }
     }
     catch {
-        # Recorded, not rethrown: guard 3 below must look at the host whatever stopped the build.
+        # Recorded, and not thrown again: guard 3 below must look at the host whatever stopped the build.
         $problems += "the build stopped: $($_.Exception.Message)"
     }
     finally {
@@ -1143,7 +1066,7 @@ function Invoke-GuardedBuild {
 }
 
 # =============================================================================================
-# SELF-TEST
+# Self-test.
 # =============================================================================================
 function Invoke-SelfTest {
     Start-SelfTest
@@ -1233,15 +1156,14 @@ function Invoke-SelfTest {
         $code = $t.SelectSingleNode('m:Task/m:Code', $ns).InnerText
         Assert-SelfTestEqual "$name only logs its sentinel" $true ($code.Contains("$StandInSentinel`: $name did not run") -and -not $code.Contains('Registry') -and -not $code.Contains('File.'))
     }
-    # The same comparison -CompareInstalledTargets makes - which FAILS where this skips (D7 (c)).
+    # The comparison that -CompareInstalledTargets makes too. There, no Visual Studio is a failure; here it is a skip.
     $installedTargets = @(Find-InstalledVstoTargets)
     if ($installedTargets.Count -gt 0) {
         foreach ($r in @(Compare-StandInsWithTargets -TargetsText (Get-Content -LiteralPath $installedTargets[0] -Raw))) { Assert-SelfTestEqual $r.What $r.Expected $r.Actual }
         Write-Host "       (read: $($installedTargets[0]))"
     }
     else { Write-Host '  SKIP the installed-targets comparison: no Visual Studio with the Office workload here.' }
-    # The payload builder's synthetic targets: the chain and every writing task's call, which the shared
-    # comparison checks (Testbed/host/AddInBuild.ps1, Q154 P07).
+    # Made-up targets with the chain and every writing task's call, which the shared comparison checks.
     $synthetic = '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><PropertyGroup><PrepareForRunDependsOn>CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild;RegisterOfficeAddin;</PrepareForRunDependsOn></PropertyGroup><Target Name="RegisterOfficeAddin"><SetOffice2007AddInRegistration Url="u" AddInName="n" Condition="c" /></Target><Target Name="T"><SetInclusionListEntry DeploymentManifestFullPath="d" CertificateThumbprint="t" Condition="c" /><RegisterFormRegions AddInName="n" AssemblyName="a" /></Target></Project>'
     $r = @(Compare-StandInsWithTargets -TargetsText $synthetic)
     Assert-SelfTestEqual 'D7 (c) on synthetic targets: covered parameters pass' 0 @($r | Where-Object { [string]$_.Expected -cne [string]$_.Actual }).Count
@@ -1323,8 +1245,8 @@ function Invoke-SelfTest {
         New-Item -ItemType Directory -Force -Path (Join-Path $publish 'Application Files\OutlookAI_99_99_99_0') | Out-Null
         [System.IO.File]::WriteAllText((Join-Path $publish 'Application Files\OutlookAI_99_99_99_0\OutlookAI.dll.deploy'), 'x')
 
-        # Today's workstation, in miniature: registered at a build folder, the installed release
-        # and two build folders trusted, another add-in's entry, no exemption.
+        # A PC in miniature: registered at a build folder, the installed release and two build folders
+        # trusted, another add-in's entry, no exemption.
         $uninstall = $L.UninstallRoot + '\' + $spec.UninstallKeyName
         Set-KeyValue $uninstall 'InstallLocation' 'String' ($setup + '\')
         Set-KeyValue $uninstall 'DisplayVersion' 'String' '3.0.1.321'
@@ -1347,7 +1269,7 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual 'status: the installed release loads without a prompt' $true $s0.InstalledTrust.Trusted
         Assert-SelfTestEqual 'status: another add-in''s entry is counted, not listed' 1 $s0.OtherAddinEntries
 
-        # Guard 3's repair path: a build that repointed the registration and trusted itself.
+        # Guard 3's repair: a build that pointed the registration at itself and trusted itself.
         $beforeBuild = Get-RegistryLines -Keys @($L.AddinKey)
         Set-KeyValue $L.AddinKey 'Manifest' 'String' 'file:///C:/w/.work/switch-addin-build/x/source/bin/Release/OutlookAI.vsto|vstolocal'
         Set-KeyValue $L.AddinKey 'Extra' 'String' 'added by a build'
@@ -1387,7 +1309,7 @@ function Invoke-SelfTest {
         Assert-SelfTestThrows 'install: a build that carries the MCP server is refused' { Install-DevBuild -Layout $L -Spec $spec -PublishDir $publish -SigningKeyXml $k2 -DevRoot $devRoot -FolderName 'selftest-mcp' -Provenance $prov -ExpectedDllVersion '' } 'McpServer'
         Remove-Item -LiteralPath (Join-Path $publish 'McpServer') -Recurse -Force
 
-        # Restore: dry run first, which must write nothing.
+        # Restore: the dry run first, which must write nothing.
         $scratchBefore = Get-RegistryLines -Keys @($scratchKey)
         $plan = Invoke-Restore -Layout $L -Spec $spec -DevRoot $devRoot
         Assert-SelfTestEqual 'restore dry run: writes nothing' (($scratchBefore) -join ';') ((Get-RegistryLines -Keys @($scratchKey)) -join ';')
@@ -1444,7 +1366,7 @@ function Invoke-SelfTest {
 }
 
 # =============================================================================================
-# MAIN
+# The run.
 # =============================================================================================
 $modes = @()
 if ($Restore) { $modes += '-Restore' }
@@ -1496,7 +1418,7 @@ if ($Restore) {
 }
 
 # ---- Putting a dev build on, or -BuildOnly -----------------------------------------------------
-# First, and for the dry run too: a -WorkRoot MSBuild's command line would cut in pieces.
+# First, and for the dry run too: a -WorkRoot that MSBuild's command line would cut in pieces.
 $workRootProblem = Get-MSBuildPathProblem (Get-NormalPath $WorkRoot) -ParameterName '-WorkRoot' -Where ', which defaults to .work\switch-addin-build under the repository'
 if ($workRootProblem) { throw "REFUSING: $workRootProblem. Nothing was built, copied, trusted or registered." }
 $commitInfo = Resolve-Commit $Commit

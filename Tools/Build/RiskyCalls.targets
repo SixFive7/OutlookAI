@@ -1,10 +1,8 @@
 <Project>
   <!--
-    RISKY CALLS ONLY INSIDE VETTED WRAPPERS, CHECKED ON EVERY BUILD. Decided by the maintainer
-    2026-11-18 (Q173 (b)), when OutlookAI moved to its FSL-based licence and CodeQL, whose licence
-    covers only open-source code, left the release checks. CodeQL followed untrusted input to the
-    calls where it could do harm; this check makes the build hold those calls to a short list of
-    classes instead, each of which checks what it is given.
+    Risky calls only inside vetted wrappers, checked on every build. Each class listed below checks
+    what it is given before it makes its call, and everywhere else the call fails the build. So input
+    from outside, a mail or an agent's request, cannot reach such a call unchecked.
 
     A risky call is one of three kinds, named in Calls below:
       file     a file or folder written, created, copied, moved or deleted, or its attributes or
@@ -16,7 +14,7 @@
     the compiled assembly, and says what it cannot see. A file opened only to read - FileMode.Open
     with FileAccess.Read, both constants - is not risky, nor a CreateFile that only asks questions.
 
-    WHAT HAPPENS. Every project under the repository imports this file through the repository's
+    Every project under the repository imports this file through the repository's
     Directory.Build.targets: the MCP server's SDK-style projects, and the add-in's old-style
     OutlookAI.csproj, whose Microsoft.Common.targets imports it the same way. After the compiler
     writes the assembly, CheckRiskyCalls reads it, and the build fails on
@@ -29,17 +27,14 @@
     It runs again when the assembly, this file or RiskyCalls.cs changes. There is no switch to turn
     it off: a project leaves the check only by being added to _RiskyCallsUnchecked below.
 
-    THE PROJECTS IT DOES NOT CHECK: the three that never ship, whose risky calls reach nobody's
-    machine but a developer's or a test VM's - the test suite, which writes scratch files all the
-    time; the corpus console OutlookAI.RemediationTools, an operator's tool for the test VMs; and
-    OutlookAI.AuditLogStress, the audit log's stress writer. Everything the installer carries is
-    checked: the add-in, OutlookAI.Core, OutlookAI.McpServer, OutlookAI.ComHost and
-    OutlookAI.RuntimeSetup, which sets up the mail server's private .NET runtime. A scratch
-    project under .work, which is not the repository's and never ships, leaves the check the way
-    any project leaves a Directory.Build.targets: ImportDirectoryBuildTargets false in its own
-    project file. A tracked project never does.
+    Three projects are not checked. They never ship, so their risky calls reach nobody's machine but
+    a developer's or a test VM's: the test suite, which writes scratch files all the time; the corpus
+    console OutlookAI.RemediationTools, a tool for the test VMs; and OutlookAI.AuditLogStress, the
+    audit log's stress writer. Everything the installer carries is checked. A scratch project under
+    .work leaves the check the way any project leaves a Directory.Build.targets:
+    ImportDirectoryBuildTargets false in its own project file. A tracked project never does.
 
-    ADDING A WRAPPER, when new code has to make a risky call:
+    To add a wrapper, when new code has to make a risky call:
       1. Put the call in a class whose job it is, and make that class check what it is given before
          it calls: a path inside one folder it owns, a name with no folder in it, a command built
          only from checked parts. Keep the class small - its whole body is vetted - and prefer
@@ -56,11 +51,10 @@
     <_RiskyCallsChecked>true</_RiskyCallsChecked>
     <_RiskyCallsChecked Condition="$(_RiskyCallsUnchecked.Contains(';$(MSBuildProjectName);'))">false</_RiskyCallsChecked>
     <!--
-      The task is compiled by MSBuild itself, against the System.Reflection.Metadata that ships with
-      it: Visual Studio's MSBuild carries the .NET Framework build in its own folder, and the .NET
-      SDK, whose own copy is part of the runtime, carries that same build for Visual Studio in
-      Sdks\Microsoft.NET.Sdk\tools\net472. Measured 2026-11-18 with Visual Studio 18.12.2 and SDK
-      11.0.100: both compile the task, and each runs it on its own runtime's copy.
+      MSBuild compiles the task itself, against the .NET Framework build of System.Reflection.Metadata,
+      and runs it on its own runtime's copy. Visual Studio's MSBuild carries that build in its own
+      folder; the .NET SDK carries it in Sdks\Microsoft.NET.Sdk\tools\net472, because the copy the SDK
+      runs on is part of its runtime.
     -->
     <_RiskyCallsMetadataDirectory Condition="'$(MSBuildRuntimeType)' == 'Core'">$(MSBuildToolsPath)\Sdks\Microsoft.NET.Sdk\tools\net472</_RiskyCallsMetadataDirectory>
     <_RiskyCallsMetadataDirectory Condition="'$(MSBuildRuntimeType)' != 'Core'">$(MSBuildToolsPath)</_RiskyCallsMetadataDirectory>

@@ -7,42 +7,35 @@
     stopped describing what it gates.
 
 .DESCRIPTION
-    The numbers `measurement-gate.ps1` records are statistics about one person's machine. They
-    are meaningful only against older values from that same machine, they are not representative
-    of anyone else's system, and this repository is public. So the rule is absolute: they live
-    under %LOCALAPPDATA%, they never get committed, and they never appear in release notes.
+    The numbers `measurement-gate.ps1` records are statistics about one person's machine, and this
+    repository is public. They mean something only against older values from that same machine. So
+    they live under %LOCALAPPDATA%, are never committed and never appear in release notes.
 
-    `measurement-gate.ps1` enforces its half structurally - it refuses to write inside any git
-    working tree and refuses to run its comparing modes under CI at all. This script is the
-    other half: the one that runs WHERE THE COMMIT LANDS and can say that nothing measurement-
-    shaped is tracked. It needs no measurements of its own, touches no store and prints no
-    values, so it is safe in a public build log.
+    `measurement-gate.ps1` refuses to write inside any git working tree. This script looks at the
+    other side: it says that nothing measurement-shaped is tracked. It needs no measurements of its
+    own and prints no values, so its output can go into any log.
 
-    THREE CHECKS.
+    Three checks:
 
-    1. NOTHING MEASUREMENT-SHAPED IS TRACKED. Every record the gate writes carries a marker
-       string, and that string is assembled from two halves in both scripts SO THAT IT NEVER
-       APPEARS CONTIGUOUSLY IN ANY REPOSITORY FILE. That is what makes this check exact rather
-       than heuristic: any tracked file containing the assembled marker is a real measurement
-       record, whatever it was named and wherever it landed, and there is no allowlist to poke
-       a hole in. Path shapes are checked too, for a record that was truncated or reformatted
-       past the marker.
+    1. Nothing measurement-shaped is tracked. Every record the gate writes carries a marker string,
+       which both scripts put together from two halves, so that the whole string stands in no
+       repository file. Any tracked file that holds it is therefore a real measurement record,
+       whatever it was named, and this check needs no exceptions. Path shapes are checked too, for a
+       record that was cut off or reformatted past the marker.
 
-    2. THE .gitignore STILL COVERS THE SHAPES. An ignore rule that gets deleted is silent until
-       the day something lands.
+    2. The .gitignore still covers the shapes. An ignore rule that gets deleted is silent until the
+       day a record lands.
 
-    3. THE GATE STILL DESCRIBES ITSELF. Delegated to `measurement-gate.ps1 -SelfTest`, which
-       checks that its catalogue is internally consistent, that every collector still matches
-       its source, and that the catalogue and `Docs/measurement-gate.md` describe the same set
-       of metrics. A metric added to the gate and left out of the document is a gate nobody can
-       read; a metric documented but not gated is a promise the gate does not keep.
+    3. The gate still describes itself: `measurement-gate.ps1 -SelfTest`, which checks that its list
+       of metrics is consistent, that every collector still matches its source, and that the list and
+       `Docs/measurement-gate.md` name the same metrics.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to two levels above this script.
 
 .PARAMETER IncludeWorkingTree
-    Also scan untracked, non-ignored files. Off by default (a release checks what is committed); worth
-    passing locally before a commit, which is the moment the mistake is still cheap.
+    Also scan untracked files that are not ignored. Off by default, because a release checks what is
+    committed; pass it before a commit.
 
 .EXAMPLE
     pwsh -File Tools/Checks/check-measurement-privacy.ps1
@@ -52,9 +45,8 @@ param(
     [string] $RepoRoot,
     [switch] $IncludeWorkingTree
 )
-# Defaults that need $PSScriptRoot are set HERE, not in param(). Windows PowerShell 5.1 leaves
-# $PSScriptRoot empty while param() defaults are evaluated under -File, so a default built from
-# it threw before the script ran. Measured 2026-09-24; this repository targets 5.1 (Q78).
+# Defaults that need $PSScriptRoot are set here: Windows PowerShell 5.1 leaves it empty while param()
+# defaults are evaluated under -File.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 
 $ErrorActionPreference = 'Stop'
@@ -62,7 +54,7 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
 
-# Assembled, never written out whole. See the header: this is what makes check 1 exact.
+# Put together here, never written out whole: that is what makes check 1 exact.
 $marker = 'OUTLOOKAI' + '-MEASUREMENT-RECORD-V1'
 
 $failures = @()
@@ -75,9 +67,8 @@ function Pass([string] $invariant, [string] $detail) {
     Write-Host "  OK   $invariant - $detail"
 }
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
+# Every program call goes through Invoke-NativeCommand (ScriptHelpers.ps1), so that Windows PowerShell
+# 5.1 cannot end the script on a program's first stderr line.
 . (Join-Path $PSScriptRoot '..\..\Testbed\guest\ScriptHelpers.ps1')
 
 Write-Host "Checking that no measurement data has reached $RepoRoot"
@@ -127,8 +118,7 @@ if ($files.Count -eq 0) {
         }
     }
 
-    # Content: the decisive check. Text files only - a binary is not a JSON Lines record, and
-    # reading every asset in the tree would make this slow for nothing.
+    # The content decides. Text files only: a binary is not a JSON Lines record.
     $skipExtensions = @('.png', '.jpg', '.jpeg', '.gif', '.ico', '.exe', '.dll', '.pdb', '.zip', '.snk', '.pfx', '.msi', '.cab')
     $scanned = 0
     foreach ($file in $files) {
@@ -183,9 +173,8 @@ $gate = Join-Path $RepoRoot 'Tools/Checks/measurement-gate.ps1'
 if (-not (Test-Path -LiteralPath $gate)) {
     Fail 'measurement gate self-test' 'measurement-gate.ps1 is missing - the checks above now protect nothing.'
 } else {
-    # Under the SAME PowerShell that is running this check, not pwsh by name: that is what makes
-    # the release's Windows PowerShell 5.1 pass run the gate under 5.1 as well, and what lets this check
-    # run on a machine that has only the PowerShell Windows ships with (Q78).
+    # Under the PowerShell that runs this check, not pwsh by name: so a run under Windows PowerShell 5.1
+    # tests the gate under 5.1, and a machine without PowerShell 7 can run this check.
     $shellExe = if ($PSVersionTable.PSEdition -eq 'Core') { Join-Path $PSHOME 'pwsh.exe' } else { Join-Path $PSHOME 'powershell.exe' }
     $output = Invoke-NativeCommand { & $shellExe -NoProfile -File $gate -SelfTest 2>&1 } | Out-String
     if ($LASTEXITCODE -ne 0) {

@@ -3,36 +3,30 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Installs, shows or removes the git hooks that keep personal data out of every commit and push
-    (Q190 (b)): pre-commit, commit-msg and pre-push, each running Tools/Checks/check-personal-data.ps1.
+    Installs, shows or removes the git hooks that keep personal data out of every commit and push:
+    pre-commit, commit-msg and pre-push, each running Tools/Checks/check-personal-data.ps1.
 
 .DESCRIPTION
-    DECIDED BY THE MAINTAINER 2026-11-17 (Q190 (b), QUESTIONS.md). Most of the personal data an audit
-    found in this public repository came in through agents' commits, commit messages included. The
-    hooks check each commit before it is made and each push before it leaves, on the machine where the
-    private list of the real values is: the maintainer's.
+    This repository is public. The hooks check each commit before it is made and each push before it
+    leaves, on the machine that has the private list of the real values.
 
-    WHERE THEY GO. Into git's common directory, <repository>\.git\hooks, which every worktree of the
-    repository uses: one install covers the maintainer's checkout and every agent's worktree, whatever
-    branch it has out. Each hook is a three-line sh script - Git for Windows runs hooks in its own sh -
-    that hands over to Windows PowerShell 5.1, which every Windows has, running a COPY of the check
-    and of its committed baseline that this script puts in <repository>\.git\hooks\outlookai-personal-data\.
-    A copy, so that a worktree checked out at an older commit, which has no check at all, is checked
-    all the same. Run this again after either file changes; without -Execute it says whether the
-    installed copy is current. The private list stays where it is, in the main checkout's
-    .work\personal-data\, where the check finds it from any worktree.
+    They go into git's common directory, <repository>\.git\hooks, which every worktree of the
+    repository uses, so one install covers them all. Each hook is a three-line sh script - Git for
+    Windows runs hooks in its own sh - that starts Windows PowerShell 5.1, which every Windows has, on
+    a copy of the check and of its committed baseline. This script puts that copy in
+    <repository>\.git\hooks\outlookai-personal-data\, so that a worktree at an older commit, which
+    may have no check at all, is checked all the same. Run this again after either file changes;
+    without -Execute it says whether the installed copy is current. The private list stays in the main
+    checkout's .work\personal-data\, where the check finds it from any worktree.
 
-    WHAT A HOOK DOES. pre-commit fails a commit that adds an occurrence of personal data to a file;
-    commit-msg fails a message that holds any; pre-push fails a push of a commit that did either.
-    Each names the file, line and rule, never the value. `--no-verify` skips them, and AGENTS.md
-    (Personal data) forbids it.
+    What a hook does: pre-commit fails a commit that adds personal data to a file; commit-msg fails a
+    message that holds any; pre-push fails a push of a commit that did either. Each names the file,
+    line and rule, never the value. `--no-verify` skips them, and AGENTS.md (Personal data) forbids it.
 
-    WHAT IT REFUSES. A hook of the same name that this script did not write: it would be replaced, so
-    it is named and left alone. And core.hooksPath set: git would then run no hook from .git\hooks.
+    What it refuses: a hook of the same name that this script did not write, which it would replace;
+    and core.hooksPath set, because git would then run no hook from .git\hooks.
 
-    EXIT CODES: 0 done, or nothing to do; 4 refused; 3 not a git repository, or git failed.
-
-    WINDOWS POWERSHELL 5.1 AND POWERSHELL 7 BOTH. No ternary, no ??, ASCII only.
+    Exit codes: 0 done, or nothing to do; 4 refused; 3 not a git repository, or git failed.
 
 .PARAMETER RepoRoot
     A checkout of the repository: the main one or any worktree. Defaults to the folder above this
@@ -59,7 +53,8 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $Uninstall,
     [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')] [switch] $SelfTest
 )
-# Defaults that need $PSScriptRoot are set in the body (Tools/Checks/check-powershell-51.ps1, 1).
+# Here, not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while param() defaults are
+# evaluated under -File.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 
 $ErrorActionPreference = 'Stop'
@@ -68,14 +63,14 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 }
 
 $HookNames = @('pre-commit', 'commit-msg', 'pre-push')
-# The line every hook this script writes carries: how it tells its own from somebody else's.
+# The line every hook this script writes carries, by which it tells its own from somebody else's. With
+# another text here it would take the hooks it installed before for somebody else's, and refuse them.
 $Marker = '# outlookai-personal-data: written by Tools/Install-GitHooks.ps1 (Q190 (b)); run it again to change this hook.'
 $CopyFolder = 'outlookai-personal-data'
 $CheckFiles = @('Tools\Checks\check-personal-data.ps1', 'Tools\Checks\personal-data.json')
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
+# Every program call goes through Invoke-NativeCommand (ScriptHelpers.ps1), so that Windows PowerShell
+# 5.1 cannot end the script on a program's first stderr line.
 . (Join-Path $PSScriptRoot '..\Testbed\guest\ScriptHelpers.ps1')
 
 # ---------------------------------------------------------------------------------------------
@@ -229,8 +224,8 @@ function Invoke-SelfTest {
     $repo = Split-Path -Parent $PSScriptRoot
     foreach ($rel in $CheckFiles) { Assert-SelfTestEqual "$($rel.Replace('\', '/')) exists" $true (Test-Path -LiteralPath (Join-Path $repo $rel) -PathType Leaf) }
 
-    # The shared assertions this self-test and the others make (Q232 (1)): what they decide is pinned here, in the
-    # first self-test that used them, through the parts that decide and count nothing.
+    # The shared assertions of ScriptHelpers.ps1, which every self-test makes: that they are strict, through
+    # the parts that decide and count nothing.
     Write-Host ''
     Write-Host '== the shared assertions are strict (Testbed/guest/ScriptHelpers.ps1) =='
     $list = New-Object 'System.Collections.Generic.List[string]'

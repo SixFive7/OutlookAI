@@ -4,16 +4,15 @@
 <#
 .SYNOPSIS
     Fails when a WMI query that lists every process, or reads every property of the operating system,
-    reaches OutlookAI's code or scripts beyond the few its baseline allows (238 (a), decided 2026-11-30).
+    reaches OutlookAI's code or scripts beyond the few its baseline allows.
 
 .DESCRIPTION
-    WHY. On the maintainer's PC, with about 19,000 threads running, one Win32_Process query to Windows'
-    management service costs 0.6 to 0.8 s of processor in the WMI service whatever it asks for - a filter
-    on one process id included - and a Win32_OperatingSystem query asking for every property costs about
-    as much; the load investigation of 2026-11-20 measured both (runbook section 4.13). The testbed's
-    runners stopped polling with them on 2026-11-18, and this guard keeps them from creeping back.
+    On a PC with about 19,000 threads, one Win32_Process query costs the WMI service 0.6 to 0.8 s of
+    processor whatever it asks for - a filter on one process id included - and a Win32_OperatingSystem
+    query for every property costs about as much (runbook section 4.13). The testbed's runners wait
+    beside a person's own work, so one that polls with either slows the whole PC.
 
-    TWO RULES, per line of code, comments and help text left out:
+    Two rules, per line of code, comments and help text left out:
       process  Win32_Process named in a query - Get-CimInstance, Get-WmiObject, a WQL text or a C#
                searcher. Win32_Process.Create, which starts a process and lists none, and the class
                Win32_ProcessStartup are no query.
@@ -21,11 +20,12 @@
                -Property, or SELECT * FROM it. Naming the properties - -Property FreePhysicalMemory, or
                SELECT LastBootUpTime FROM - keeps it narrow, and passes.
 
-    THE BASELINE, Tools/Checks/wmi-queries.json: per file and rule, the findings the tree may still hold,
-    and not one more - each with why it was let stand. A finding beyond it fails; a file below it passes
-    and says the baseline can drop.
+    The baseline, Tools/Checks/wmi-queries.json, holds per file and rule the findings the tree may still
+    hold, each with why it may stand. A finding beyond it fails; a file below it passes and says the
+    baseline can drop.
 
-      -SelfTest  Pins both rules on sample lines, and that the baseline reads. No repository scan.
+.PARAMETER SelfTest
+    Test both rules on sample lines, and that the baseline reads. No repository scan.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to two levels above this script.
@@ -38,8 +38,8 @@ param(
     [string] $RepoRoot,
     [switch] $SelfTest
 )
-# Defaults that need $PSScriptRoot are set HERE, not in param(): Windows PowerShell 5.1 leaves
-# $PSScriptRoot empty while param() defaults are evaluated under -File (check-measurement-privacy.ps1).
+# Defaults that need $PSScriptRoot are set here: Windows PowerShell 5.1 leaves it empty while param()
+# defaults are evaluated under -File.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 
 $ErrorActionPreference = 'Stop'
@@ -52,7 +52,7 @@ $CodeExtensions = @('.ps1', '.psm1', '.psd1', '.cs', '.iss', '.vbs', '.cmd', '.b
 $BaselineFile = 'Tools/Checks/wmi-queries.json'
 
 # =============================================================================================
-# PURE. -SelfTest pins every one.
+# Pure: what -SelfTest checks.
 # =============================================================================================
 
 # The rules one line of code breaks: 'process', 'osAll', both or none.
@@ -70,8 +70,8 @@ function Get-WmiQueryFindings {
     return $found
 }
 
-# Whether a line is a comment, by the file's kind - help text inside a PowerShell <# #> block is
-# judged by the caller, which follows the block.
+# Whether a line is a comment, by the file's kind. Help text inside a PowerShell <# #> block is the
+# caller's, which follows the block.
 function Test-CommentLine {
     param([string] $Line, [string] $Extension)
     $t = $Line.TrimStart()
@@ -89,8 +89,9 @@ function Test-CommentLine {
 function Get-FileFindings {
     param([string] $Text, [string] $Extension)
     $findings = @()
-    # Both rules are about a class whose name begins with Win32_, so a file without that, and below a line without it,
-    # is passed over. Judging every line of 771 files took 69 s under Windows PowerShell, and this takes 2 (2026-12-28).
+    # Both rules are about a class whose name begins with Win32_, so a file without that, and below a line
+    # without it, is passed over: judging every line of the tree takes over a minute under Windows
+    # PowerShell, and this takes 2 s.
     if (([string]$Text).IndexOf('Win32_', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { return $findings }
     $inHelp = $false
     $n = 0
@@ -115,7 +116,7 @@ function Get-FileFindings {
     return $findings
 }
 
-# The baseline's verdict on the findings, per file and rule: Over - each beyond what the baseline lets
+# The findings against the baseline, per file and rule: Over - each beyond what the baseline lets
 # stand - and Under - each file and rule below it, whose baseline can drop.
 function Compare-WmiBaseline {
     param([hashtable] $Counts, [object] $Baseline)
@@ -143,9 +144,8 @@ function Compare-WmiBaseline {
     return [pscustomobject]@{ Over = $over; Under = $under }
 }
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end the
-# script on a program's first stderr line (Q78), and the self-test asserts through the shared assertions
-# (Q232 (1)) - both Testbed/guest/ScriptHelpers.ps1's.
+# Every program call goes through Invoke-NativeCommand (ScriptHelpers.ps1), so that Windows PowerShell
+# 5.1 cannot end the script on a program's first stderr line.
 . (Join-Path $PSScriptRoot '..\..\Testbed\guest\ScriptHelpers.ps1')
 
 function Invoke-SelfTest {
@@ -177,7 +177,7 @@ function Invoke-SelfTest {
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # =============================================================================================
-# THE TREE.
+# The tree.
 # =============================================================================================
 
 Write-Host "Checking that no expensive WMI query has reached $RepoRoot"

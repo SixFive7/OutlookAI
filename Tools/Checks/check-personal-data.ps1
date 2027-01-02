@@ -7,71 +7,57 @@
     maintainer or of anybody else that has to stay out of this public repository.
 
 .DESCRIPTION
-    DECIDED BY THE MAINTAINER 2026-11-17 (Q185 and Q190, QUESTIONS.md). An audit of the whole history
-    found a third party's shared mailbox and mail domain, a delegate's name, a colleague's first name,
-    and the maintainer's own user name, computer name and mailbox details in documents, tests, TODO
-    items and commit messages of this public repository - nearly all of them written by agents.
-    Q185 (b) takes them out of the history. Q190 keeps them out: this check (a), git hooks that run it
-    on every commit and push (b, installed by Tools/Install-GitHooks.ps1), the AGENTS.md rule that only
-    placeholders are ever committed (c), and the key and certificate patterns in .gitignore (e).
-
-    WHAT IT FINDS
-      1. KNOWN IDENTIFIERS, FROM THE PRIVATE LIST ONLY. The values, each with the placeholder to write
+    What it finds:
+      1. Known identifiers, from the private list only. The values, each with the placeholder to write
          instead, live in one place: the maintainer's checkout, .work\personal-data\identifiers.json,
-         which git ignores (Q190 (c)). Nothing about them is committed - no value and no fingerprint
-         of one (Q196 (c)): a committed hash of a short word is found again by hashing a dictionary.
-         The list is read where the check runs: in the git hooks and in a release, from the checkout
-         or the main checkout an agent's worktree belongs to; on the build VM, from the copy
-         Testbed/host/Invoke-TestsOnBuildVm.ps1 stages into each run of a VM that has no network and
-         is reverted after every run. A word is a run of letters and digits, compared in lower case,
-         so an address matches whatever punctuation joins its words, and a match never starts or
-         ends inside a longer word ("majority" holds no name). The values are hashed in memory and
-         every word of a file is looked up by its hash; an identifier of several words is looked for
-         only where its first word stands. An identifier may be allowed in named files: the
-         maintainer's name in LICENSE (Q186).
-      2. GENERIC SHAPES, which need no list: an e-mail address outside the reserved domains (RFC 2606
+         which git ignores. Nothing about them is committed - no value, and no hash of one, because a
+         hash of a short word is found again by hashing a dictionary. The list is read where the check
+         runs: in the git hooks and in a release, from the checkout, or from the main checkout an
+         agent's worktree belongs to; on the build VM, from the copy
+         Testbed/host/Invoke-TestsOnBuildVm.ps1 puts into each run of a VM that has no network and is
+         reverted after every run.
+         A word is a run of letters and digits, compared in lower case. So an address matches whatever
+         punctuation joins its words, and a match never starts or ends inside a longer word
+         ("majority" holds no name). An identifier may be allowed in named files: the maintainer's
+         name in LICENSE.
+      2. Generic shapes, which need no list: an e-mail address outside the reserved domains (RFC 2606
          and RFC 6761); a Windows profile path or a Claude project folder with a real-looking user
          name; a private key block; a key or certificate file (.pfx, .p12, .snk, .pem, .key); a
          Windows default computer name (DESKTOP-, LAPTOP-, WIN- and its random suffix).
-      3. THE NAMES OF THE MACHINE IT RUNS ON: its user name, its computer name and its account SID,
+      3. The names of the machine it runs on: its user name, its computer name and its account SID,
          except a testbed VM's (OAI-*) and that VM's own account.
-      4. AND .gitignore STILL COVERS the key and certificate files.
+      4. A .gitignore that does not cover the key and certificate files.
 
-    WITHOUT THE PRIVATE LIST it cannot check the known identifiers, and says so instead of passing:
+    Without the private list it cannot check the known identifiers, and says so instead of passing:
     the tree check exits 3 (not checked), the -SelfTest prints NOT CHECKED beside its real-tree pass
     and the build-VM runner's summary names the missing list, and a hook still checks the generic
     shapes and this machine's names and says what it left out.
 
-    THE BASELINE, UNTIL Q189 IS DONE. HEAD still carries values that tests and testbed files need until
-    they read them from somewhere else (Q189). personal-data.json's baseline says, per file and per
-    rule, how many there are: more fails, fewer is reported so that the ceiling comes down. Every
-    ceiling reaches zero before the history is rewritten (Q191), and the baseline is then empty. The
-    hooks need no baseline: they fail a commit that ADDS an occurrence to a file, and only that.
+    The baseline, personal-data.json, says per file and per rule how many findings the tree may still
+    hold: more fails, fewer is reported so that the number can come down. The hooks need no baseline:
+    they fail a commit that adds an occurrence to a file, and only that.
 
-    MODES
+    Modes:
       (default)            Every tracked file - git ls-files, or every file on disk under -RepoRoot
                            but build output where there is no git, as on the build VM. The release
-                           runs it as a guard (Tools/Publish-Release.ps1 step 5), in both shells.
-      -Hook pre-commit     What `git diff --cached` adds, per file. Run by the pre-commit hook.
+                           runs it as a guard (Tools/Publish-Release.ps1), in both shells.
+      -Hook pre-commit     What `git diff --cached` adds, per file.
       -Hook commit-msg F   The commit message in file F, up to git's scissors line.
       -Hook pre-push R U   Every commit the push sends to remote R that R does not have yet: its
                            message and what it adds, per file. Git's ref lines arrive on stdin.
       -SelfTest            Synthetic cases for every rule, then the commit's own files against the
-                           staged private list and the baseline. Runs on the build VM.
+                           private list and the baseline. Runs on the build VM.
 
-    IT PRINTS NO VALUE. A finding names the file, the line and column, and the identifier's id and
-    kind; a generic finding shows its value masked. Its output can end up in a log, a TODO item or a
-    commit message, and must not undo what it guards.
+    It prints no value. A finding names the file, the line and column, and the identifier's id and
+    kind; a generic finding shows its value masked. Keep it that way: its output can end up in a log or
+    a commit message.
 
-    WHAT IT CANNOT SEE, stated rather than implied. A value glued into a longer word ("xyzSmith"), a
-    name the list does not hold, a fact about a mailbox that is no name at all (an item count), and
-    binary files: a file with a NUL byte in its first 8 KB is skipped, except that a key or certificate
-    file is found by its name.
+    What it cannot see: a value glued into a longer word ("xyzSmith"); a name the list does not hold; a
+    fact about a mailbox that is no name at all (an item count); and binary files, those with a NUL
+    byte in their first 8 KB, except that a key or certificate file is found by its name.
 
-    EXIT CODES: 0 clean; 1 personal data found; 3 not checked - no private list, nothing could be
-    read, or git failed; 4 refused - a malformed list or an unusable argument.
-
-    WINDOWS POWERSHELL 5.1 AND POWERSHELL 7 BOTH. No ternary, no ??, ASCII only.
+    Exit codes: 0 clean; 1 personal data found; 3 not checked - no private list, nothing could be read,
+    or git failed; 4 refused - a malformed list or an unusable argument.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to two levels above this script; in a hook, to the working tree git
@@ -88,8 +74,8 @@
     Also check untracked files git does not ignore - worth passing before a commit.
 
 .PARAMETER ReportPath
-    Also write every finding, baselined or not, as JSON to this file: per file and rule, the count
-    and the lines. For tracking Q189's work; holds no value.
+    Also write every finding, those the baseline allows included, as JSON to this file: per file and
+    rule, the count and the lines. It holds no value.
 
 .PARAMETER Hook
     Run as the named git hook. Tools/Install-GitHooks.ps1 installs the hooks that pass it.
@@ -99,7 +85,7 @@
     pre-push.
 
 .PARAMETER SelfTest
-    Synthetic cases, then this commit's own files against the staged private list. Build VM only.
+    Synthetic cases, then this commit's own files against the private list. Build VM only.
 
 .EXAMPLE
     pwsh -File Tools/Checks/check-personal-data.ps1
@@ -116,8 +102,8 @@ param(
     [Parameter(ParameterSetName = 'Hook', ValueFromRemainingArguments = $true)] [string[]] $HookArguments = @(),
     [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')] [switch] $SelfTest
 )
-# Defaults that need $PSScriptRoot are set in the body, not in param(): Windows PowerShell 5.1
-# leaves it empty while param() defaults are evaluated (Tools/Checks/check-powershell-51.ps1, 1).
+# Here, not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while param() defaults are
+# evaluated under -File.
 if (-not $PSBoundParameters.ContainsKey('ListPath')) { $ListPath = Join-Path $PSScriptRoot 'personal-data.json' }
 
 $ErrorActionPreference = 'Stop'
@@ -126,11 +112,11 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Constants. -SelfTest pins each of them.
+# Constants.
 # ---------------------------------------------------------------------------------------------
 
-# Hashed in front of every value and every word the matcher looks up. Nothing hashed is kept or
-# committed (Q196 (c)); the salt only has to be the same on both sides of one run.
+# Hashed in front of every value and every word the matcher looks up. No hash is kept or committed, so
+# the salt only has to be the same on both sides of one run.
 $Salt = 'OutlookAI personal data v1|'
 
 # Where the private list lives, relative to a checkout.
@@ -139,7 +125,7 @@ $PrivateListRelative = '.work\personal-data\identifiers.json'
 # Reserved for documentation and testing (RFC 2606, RFC 6761): any address under them is fine.
 $ReservedEmailDomains = @('example.com', 'example.net', 'example.org')
 $ReservedTopLevelDomains = @('example', 'invalid', 'test', 'localhost')
-# Real addresses that are public by design: git's own SSH user at GitHub, and the address agents'
+# Real addresses that are public on purpose: git's own SSH user at GitHub, and the address agents'
 # Co-Authored-By lines carry.
 $AllowedEmailAddresses = @('git@github.com', 'noreply@anthropic.com')
 $AllowedEmailDomainSuffixes = @('users.noreply.github.com')
@@ -147,24 +133,24 @@ $AllowedEmailDomainSuffixes = @('users.noreply.github.com')
 $FileExtensionLabels = @('ost', 'pst', 'nst', 'vsto', 'xml', 'json', 'txt', 'log', 'md', 'cs', 'ps1', 'dll', 'exe', 'msg', 'eml', 'zip', 'png')
 
 # User names in a profile path that name nobody: placeholders, Windows' own profiles, the testbed
-# VMs' account, and the stand-ins tests use. Anything else - and a name of three or more letters is
-# a name - fails, so a test writes <user> or one of these.
+# VMs' account, and the stand-ins tests use. Any other name of three or more letters fails, so a test
+# writes <user> or one of these.
 $PlaceholderUserNames = @(
     'public', 'default', 'default user', 'all users', 'administrator', 'vmadmin', 'runneradmin',
     'me', 'you', 'user', 'username', 'someone', 'somebody', 'tester', 'test', 'testuser', 'example',
     'alice', 'bob', 'carol', 'dave', 'eve', 'mallory', 'trent'
 )
-# The testbed VMs' computer names (Testbed/testbed.json): public by design.
+# The testbed VMs' computer names (Testbed/testbed.json), which are no secret.
 $TestbedComputerNamePrefix = 'OAI-'
 
-# Key and certificate files: never tracked (Q190 (e)), and .gitignore must say so.
+# Key and certificate files: never tracked, and .gitignore must say so.
 $KeyFileExtensions = @('.pfx', '.p12', '.snk', '.pem', '.key')
 $KeyFileIgnoreRules = @('*.pfx', '*.p12', '*.snk', '*.pem', '*.key')
 
 # A file is text unless it has a NUL byte in its first 8 KB (git's own test), or one of these.
 $BinaryExtensions = @('.png', '.jpg', '.jpeg', '.gif', '.ico', '.bmp', '.exe', '.dll', '.pdb', '.zip', '.7z', '.msi', '.cab', '.nupkg', '.snk', '.pfx', '.p12', '.der', '.cer')
 
-# Directories a walk without git never enters: build output and scratch, never tracked here.
+# Directories a walk without git never enters: build output and scratch.
 $WalkSkipDirectories = @('.git', 'bin', 'obj', '.vs', '.work', 'TestResults', 'node_modules', 'packages')
 
 # The generic shapes, as .NET regular expressions.
@@ -177,8 +163,7 @@ $ClaudeSlugPattern = '(?i)(?<![A-Za-z0-9])[A-Z]--Users-(?<user>[A-Za-z0-9._]+?)(
 $PrivateKeyPattern = '-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----'
 $DefaultComputerNamePattern = '(?<![A-Za-z0-9-])(?:DESKTOP-[A-Z0-9]{7}|LAPTOP-[A-Z0-9]{7}|WIN-[A-Z0-9]{11})(?![A-Za-z0-9-])'
 
-# Compiled for a whole tree, where it pays for itself many times over; interpreted for a hook's few
-# lines, where compiling would be most of the wait.
+# Compiled for a whole tree, interpreted for a hook's few lines, where compiling would be most of the wait.
 $RegexOptions = [System.Text.RegularExpressions.RegexOptions]::None
 if ($PSCmdlet.ParameterSetName -eq 'Tree' -or $PSCmdlet.ParameterSetName -eq 'SelfTest') { $RegexOptions = [System.Text.RegularExpressions.RegexOptions]::Compiled }
 $EmailRegex = New-Object System.Text.RegularExpressions.Regex($EmailPattern, $RegexOptions)
@@ -187,8 +172,8 @@ $ClaudeSlugRegex = New-Object System.Text.RegularExpressions.Regex($ClaudeSlugPa
 $PrivateKeyRegex = New-Object System.Text.RegularExpressions.Regex($PrivateKeyPattern, $RegexOptions)
 $DefaultComputerNameRegex = New-Object System.Text.RegularExpressions.Regex($DefaultComputerNamePattern, $RegexOptions)
 
-# Each shape runs only on a text that holds what it must contain: most files hold none of these,
-# and a regular expression tried at every position of 14 MB is most of a release's wait.
+# Each shape runs only on a text that holds what it must contain: most files hold none of these, and a
+# regular expression tried at every position of the whole tree takes most of the check's time.
 function Test-Holds([string] $Text, [string[]] $Needles) {
     foreach ($n in $Needles) { if ($Text.IndexOf($n, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }
     return $false
@@ -200,8 +185,8 @@ $ExitNotChecked = 3
 $ExitRefused = 4
 
 # ---------------------------------------------------------------------------------------------
-# The matcher. C# because a release hashes about two million word runs; Windows PowerShell 5.1's
-# Add-Type compiles it with the .NET Framework's own csc (C# 5: no interpolation, no =>).
+# The matcher. C# for speed: a whole tree is about two million word runs to look up. Windows PowerShell
+# 5.1's Add-Type compiles it with the .NET Framework's own compiler, so it is C# 5: no interpolation, no =>.
 # ---------------------------------------------------------------------------------------------
 $MatcherSource = @'
 using System;
@@ -447,7 +432,7 @@ function Initialize-Matcher {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Pure helpers. No file, no git: -SelfTest pins every one of them.
+# Pure helpers: no file, no git. -SelfTest checks them.
 # ---------------------------------------------------------------------------------------------
 
 function ConvertTo-NormalizedIdentifier([string] $Value) {
@@ -557,8 +542,7 @@ function Get-MachineEntries([string] $UserName, [string] $ComputerName, [string]
     if ($ComputerName -and -not $ComputerName.ToUpperInvariant().StartsWith($TestbedComputerNamePrefix)) {
         $entries += New-EntryFromValue 'this-machine-name' 'the computer name of the machine running this check' $ComputerName @() 'machine'
     }
-    # S-1-5-21-<a>-<b>-<c>-<rid>: <a> names the machine (or the domain) every local account of it
-    # shares. Ten digits nothing else in this repository carries.
+    # S-1-5-21-<a>-<b>-<c>-<rid>: <a> names the machine, or the domain, and every account of it has it.
     if ($UserSid -match '^S-1-5-21-(\d{6,10})-\d+-\d+-\d+$') {
         $entries += New-EntryFromValue 'this-machine-sid' 'the account SID of the machine running this check' $Matches[1] @() 'machine'
     }
@@ -726,8 +710,8 @@ function ConvertFrom-UnifiedDiff([string] $DiffText) {
             $current = [pscustomobject]@{ Path = ''; IsNew = $false; Added = New-Object System.Collections.ArrayList; Removed = New-Object System.Collections.ArrayList }
             [void]$files.Add($current)
             $inHunk = $false
-            # "a/<p> b/<p>": the one path a file that is not renamed has - and the only place a
-            # binary file, which has no --- and +++ lines, says it.
+            # "a/<p> b/<p>": the path of a file that is not renamed, and the only place a binary file,
+            # which has no --- and +++ lines, says it.
             $pair = $line.Substring(11)
             if ($pair.Length -ge 7 -and (($pair.Length - 5) % 2) -eq 0) {
                 $half = ($pair.Length - 5) / 2
@@ -749,7 +733,7 @@ function ConvertFrom-UnifiedDiff([string] $DiffText) {
                 continue
             }
             if ($line.StartsWith('--- ')) {
-                # A deletion's only path: kept so that what it removes is counted.
+                # A deleted file's only path: kept so that what the deletion removes is counted.
                 $p = $line.Substring(4)
                 if ($p.StartsWith('"') -and $p.EndsWith('"')) { $p = $p.Substring(1, $p.Length - 2) }
                 if ($p.StartsWith('a/') -and -not $current.Path) { $current.Path = $p.Substring(2) }
@@ -776,9 +760,9 @@ function ConvertFrom-UnifiedDiff([string] $DiffText) {
     return @($files)
 }
 
-# What a diff ADDS: per file and rule, the occurrences added minus those removed. Anything above
-# zero fails - a line moved within a file, or edited around its value, adds nothing. A new key file,
-# and a file whose name holds an identifier, fail by their name alone.
+# What a diff adds: per file and rule, the occurrences added minus those removed. Anything above zero
+# fails; a line moved within a file, or edited around its value, adds nothing. A new key file, and a new
+# file whose name holds an identifier, fail by their name alone.
 function Get-DiffFindings($Files, $Catalog) {
     $failures = @()
     foreach ($f in @($Files)) {
@@ -799,7 +783,7 @@ function Get-DiffFindings($Files, $Catalog) {
             $gone = 0
             if ($removed.ContainsKey($rule)) { $gone = $removed[$rule].Count }
             if ($g.Count -le $gone) { continue }
-            # Lines of the added text are 1-based positions in Added: map them to the file's lines.
+            # A line of the added text is a 1-based position in Added: map it to the file's line.
             $fileLines = New-Object System.Collections.ArrayList
             foreach ($l in $g.Lines) { [void]$fileLines.Add($f.Added[$l - 1].Line) }
             $g.Lines = $fileLines
@@ -846,7 +830,7 @@ function ConvertFrom-PrePushInput([string] $Text) {
 function Read-CommittedList([string] $Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "the committed baseline $Path does not exist" }
     $text = [System.IO.File]::ReadAllText($Path)
-    # Q196 (c): nothing about an identifier is committed, its fingerprint included.
+    # Nothing about an identifier is committed, a hash of it included.
     if ($text -match '"(identifiers|sha256|first)"\s*:') { throw "$Path carries identifiers or their hashes; Q196 (c) keeps every one of them in the private list only" }
     $json = $text | ConvertFrom-Json
     return [pscustomobject]@{ Baseline = @($json.baseline | Where-Object { $null -ne $_ }); Raw = $json }
@@ -895,10 +879,9 @@ function Get-CurrentMachine {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Git, through System.Diagnostics.Process: UTF-8 both ways whatever the console's code page, stdin
-# when a command reads it, and no window (AGENTS.md: no console window from a background process).
-# Not through PowerShell's own native call, which decodes git's output in the console's code page
-# under Windows PowerShell 5.1 and would mangle a path or a value that is not ASCII.
+# Git, through System.Diagnostics.Process: UTF-8 both ways whatever the console's code page, and no
+# window. PowerShell's own call decodes git's output in the console's code page under Windows PowerShell
+# 5.1, which would garble a path or a value that is not ASCII.
 # ---------------------------------------------------------------------------------------------
 
 function ConvertTo-ArgumentString([string[]] $Arguments) {
@@ -926,12 +909,12 @@ function Invoke-Git([string[]] $Arguments, [string] $WorkingDirectory, [string] 
     $psi.RedirectStandardInput = $true
     $psi.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
     $psi.StandardErrorEncoding = New-Object System.Text.UTF8Encoding($false)
-    # In a console set to UTF-8, Windows PowerShell's .NET puts a byte-order mark before the first commit git reads.
+    # With a console set to UTF-8, .NET Framework would put a byte order mark before the first line git reads.
     if ([Console]::InputEncoding.GetPreamble().Length -gt 0) { [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false) }
     $p = [System.Diagnostics.Process]::Start($psi)
     $errTask = $p.StandardError.ReadToEndAsync()
     # Written whole and closed before the output is read: the one command given input here, git log
-    # --stdin, reads all of it before it writes anything, and waits for the end of it to begin.
+    # --stdin, reads all of it before it writes anything.
     $stdin = New-Object System.IO.StreamWriter($p.StandardInput.BaseStream, (New-Object System.Text.UTF8Encoding($false)))
     if ($InputText) { $stdin.Write($InputText) }
     $stdin.Close()
@@ -1038,11 +1021,11 @@ function Invoke-TreeCheck([string] $Root, $Catalog, $Baseline, [bool] $WithUntra
 }
 
 # ---------------------------------------------------------------------------------------------
-# SELF-TEST
+# Self-test.
 # ---------------------------------------------------------------------------------------------
 function Invoke-SelfTest {
-    # The shared assertions (Q232 (1)) are in Testbed/guest/ScriptHelpers.ps1, dot-sourced here and only here: the
-    # git hooks run a copy of this file from .git\hooks, where that file is not, and never with -SelfTest.
+    # Dot-sourced here and only here: the git hooks run a copy of this file from .git\hooks, where
+    # ScriptHelpers.ps1 is not, and never with -SelfTest.
     . (Join-Path $PSScriptRoot '..\..\Testbed\guest\ScriptHelpers.ps1')
     Start-SelfTest
     $script:PrivateListState = 'identifiers not reached'
@@ -1051,8 +1034,8 @@ function Invoke-SelfTest {
     Write-Host ''
     Initialize-Matcher
 
-    # Every synthetic value that would trip a generic rule is assembled here, from parts, so that this
-    # file itself never holds one: the tree check at the end reads this file too.
+    # Every synthetic value that would trip a generic rule is put together here from parts, so that this
+    # file never holds one: the tree check at the end reads this file too.
     $at = '@'
     $realDomain = 'zqx' + 'corp' + '.nl'
     $realAddress = 'p.someone' + $at + $realDomain
@@ -1206,8 +1189,8 @@ function Invoke-SelfTest {
         $realCatalog = New-Catalog $private (Get-MachineEntries $vm.UserName $vm.ComputerName $vm.UserSid)
         $baseline = @($list.Baseline)
         if (-not $privatePath) {
-            # Without the list the identifier rules cannot be measured: hold the tree to the generic
-            # shapes alone, and say so where the run's log and its summary read it.
+            # Without the list the known identifiers cannot be checked: hold the tree to the generic shapes
+            # alone, and say so where the run's log and its summary read it.
             Write-Host '  NOT CHECKED: the known identifiers - no private list was staged for this run (Testbed/host/Invoke-TestsOnBuildVm.ps1)'
             $baseline = @($baseline | Where-Object { $generic -contains [string]$_.rule })
         }
