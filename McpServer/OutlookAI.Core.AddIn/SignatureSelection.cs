@@ -165,8 +165,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// The decision for one draft. <paramref name="sendingAccount"/> is null for mail in a store no account delivers to and
         /// for which Outlook names no account either, <paramref name="runningProfile"/> when the profile Outlook runs on is not
-        /// known, and <paramref name="replyOrForward"/> for a draft that was there already: the default is then the one for new
-        /// mail.
+        /// known, and <paramref name="replyOrForward"/> for a draft that was there already: the account's default is then suggested
+        /// only when it is the same for new mail and for replies.
         /// </summary>
         public static SignatureDecision Decide(
             SignatureEnvironment environment,
@@ -205,6 +205,8 @@ namespace OutlookAI.Core.AddIn
             }
 
             Effective effective = EffectiveDefault(environment, policy, entry, sendingAccount, replyOrForward, profile, profileNote, entryNote);
+            bool canSuggest = replyOrForward != null || entry == null
+                || string.Equals(entry.NewSignature, entry.ReplyForwardSignature, StringComparison.OrdinalIgnoreCase);
 
             switch (request.Kind)
             {
@@ -224,7 +226,7 @@ namespace OutlookAI.Core.AddIn
                             + ListOf(environment, Usable(environment, sendingAccount), sendingAccount), profile);
                     }
 
-                    (string? suggestion, string? why) = Suggest(effective, signature.Name);
+                    (string? suggestion, string? why) = canSuggest ? Suggest(effective, signature.Name) : (null, null);
                     return new SignatureDecision(
                         request.Kind, signature.Name, signature.PreferredFilePath, SignatureDecision.SourceRequested,
                         "signature '" + signature.Name + "' was asked for", profile, suggestion, why, null, false);
@@ -232,7 +234,7 @@ namespace OutlookAI.Core.AddIn
 
                 case SignatureRequestKind.None:
                 {
-                    (string? suggestion, string? why) = Suggest(effective, null);
+                    (string? suggestion, string? why) = canSuggest ? Suggest(effective, null) : (null, null);
                     return None(request, "signature=\"none\" was asked for", profile, suggestion, why);
                 }
 
