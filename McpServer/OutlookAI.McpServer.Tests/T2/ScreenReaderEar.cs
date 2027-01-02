@@ -12,13 +12,13 @@ internal sealed class ScreenReaderEar : IDisposable
     private const string Program = """
         $ErrorActionPreference = 'Stop'
         Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition @'
-        using System; using System.Collections.Generic; using System.IO; using System.Threading; using System.Windows.Automation;
+        using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Threading; using System.Windows.Automation;
         public static class Ear
         {
             public static string[] Listen(long window, string up, string done)
             {
                 List<string> heard = new List<string>();
-                DateTime last = DateTime.MinValue;
+                Stopwatch quiet = new Stopwatch();
                 Thread listener = new Thread(delegate()
                 {
                     AutomationElement element = AutomationElement.FromHandle(new IntPtr(window));
@@ -27,16 +27,17 @@ internal sealed class ScreenReaderEar : IDisposable
                         string said;
                         try { said = ((AutomationElement)sender).Current.Name; }
                         catch (Exception ex) { said = "(" + ex.GetType().Name + ")"; }
-                        lock (heard) { heard.Add(said); last = DateTime.UtcNow; }
+                        lock (heard) { heard.Add(said); quiet.Restart(); }
                     };
                     Automation.AddAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent, element, TreeScope.Subtree, hear);
                     File.WriteAllText(up, "");
                     while (!File.Exists(done)) Thread.Sleep(100);
-                    DateTime asked = DateTime.UtcNow;
-                    for (bool quiet = false; !quiet && DateTime.UtcNow - asked < TimeSpan.FromSeconds(10); )
+                    lock (heard) quiet.Restart();
+                    Stopwatch asked = Stopwatch.StartNew();
+                    for (bool ended = false; !ended && asked.Elapsed < TimeSpan.FromSeconds(10); )
                     {
                         Thread.Sleep(100);
-                        lock (heard) quiet = DateTime.UtcNow - (last > asked ? last : asked) > TimeSpan.FromSeconds(1);
+                        lock (heard) ended = quiet.Elapsed > TimeSpan.FromSeconds(1);
                     }
                     Automation.RemoveAllEventHandlers();
                 });

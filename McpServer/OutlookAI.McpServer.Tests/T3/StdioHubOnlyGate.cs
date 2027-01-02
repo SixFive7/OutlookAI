@@ -471,7 +471,7 @@ public sealed class StdioHubOnlyGate : IDisposable
         }
 
         return tool == "send"
-            ? _check.RefusalForSend(session, entryId, null)
+            ? _check.RefusalForSend(session, entryId, null, tool)
             : _check.RefusalForItem(session, entryId, null, tool, addressesMail);
     }
 

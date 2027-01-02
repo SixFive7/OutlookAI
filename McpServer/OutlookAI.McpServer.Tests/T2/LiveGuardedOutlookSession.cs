@@ -143,10 +143,9 @@ public sealed class LiveRunItemCheck
     /// The refusal for sending the draft <paramref name="entryId"/>, or null. Read as the product reads it when it sends, so the
     /// draft's own recipients decide and not what a test once asked for.
     /// </summary>
-    public string? RefusalForSend(IOutlookSession session, string entryId, string? storeId)
+    public string? RefusalForSend(IOutlookSession session, string entryId, string? storeId, string operation)
     {
         ArgumentNullException.ThrowIfNull(session);
-        const string operation = "send";
         ComSendableDraftState? draft = Read(
             session, storeId, (string? store, out string? why) => session.TryGetSendableDraftState(entryId, store, out why), out string? error);
         return draft == null
@@ -706,7 +705,7 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     public ComSendResult? TrySendDraft(string entryIdHex, string? storeId, string expectedContentHash, string? sentOnBehalfOfName, out string? error)
     {
         // The draft as it is now, the moment before it goes.
-        Refuse(_check.RefusalForSend(_inner, entryIdHex, storeId));
+        Refuse(_check.RefusalForSend(_inner, entryIdHex, storeId, "send"));
         if (sentOnBehalfOfName != null && !_check.Recipients.IsAllowed(sentOnBehalfOfName))
         {
             Refuse(RecipientAllowlist.Refused + ": send on behalf of '" + sentOnBehalfOfName + "' - on this machine mail goes from the hub alone.");
