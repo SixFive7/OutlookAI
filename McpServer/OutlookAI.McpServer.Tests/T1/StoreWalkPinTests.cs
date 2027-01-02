@@ -28,6 +28,8 @@ public sealed class StoreWalkPinTests
         @"\b(?<var>[A-Za-z_]\w*)\s*=\s*(?:\(\s*(?:object|dynamic)\s*\)\s*)?" + StoresRead + @"\s*;",
         RegexOptions.CultureInvariant);
 
+    private static readonly Regex Text = new Regex(@"'(?:[^'\\]|\\.)'|""(?:[^""\\]|\\.)*""", RegexOptions.CultureInvariant);
+
     [Fact]
     public void NoCodeWalksOutlooksStoreList_ButTheStoreWalker()
     {
@@ -127,6 +129,15 @@ public sealed class StoreWalkPinTests
         Assert.DoesNotMatch(new Regex(@"\bstores\b"), WithoutAllowedUses(line, "stores"));
     }
 
+    [Theory]
+    [InlineData("throw new InvalidOperationException(\"Two stores are called so.\"); // stores", false)]
+    [InlineData("Write(\"a\" + stores.Count + \"b\");", true)]
+    [InlineData("Write($\"{stores.Count} of them\");", true)]
+    public void AWordInATextOrAComment_IsNoUseOfTheList(string line, bool isUse)
+    {
+        Assert.Equal(isUse, Regex.IsMatch(CodeOf(line), @"\bstores\b"));
+    }
+
     /// <summary>The line with every allowed use of <paramref name="variable"/> taken out.</summary>
     private static string WithoutAllowedUses(string code, string variable)
     {
@@ -153,9 +164,13 @@ public sealed class StoreWalkPinTests
         return rest;
     }
 
-    /// <summary>A line without its comment: whole-line comments go, and so does the rest of a line after <c>//</c>.</summary>
+    /// <summary>
+    /// A line without its comment, which is the whole line or its rest after <c>//</c>, and without the words of its texts. A text with
+    /// a brace in it stays, because it can be an interpolated one, which holds code.
+    /// </summary>
     private static string CodeOf(string line)
     {
+        line = Text.Replace(line, text => text.Value.Contains('{', StringComparison.Ordinal) ? text.Value : "\"\"");
         string trimmed = line.TrimStart();
         if (trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith("*", StringComparison.Ordinal))
         {
