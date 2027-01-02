@@ -1,8 +1,8 @@
 # Windows Search and Outlook's search box: what was measured
 
-`search` asks the index of Windows Search, and answers only when that index can be shown to hold every mail. This
-document has what was measured of Windows Search and of Outlook's own search box, and which part of the code rests on
-it. [`McpServer/README.md`](../README.md#search) says what the code does with it.
+`search` asks the index of Windows Search and reads the newest mail from Outlook, and answers only when the two together
+have as many mails as Outlook. This document has what was measured of Windows Search and of Outlook's own search box,
+and which part of the code rests on it. [`McpServer/README.md`](../README.md#search) says what the code does with it.
 
 Measured on the indexed test guest unless another place is named: Windows 11 25H2 (build 26200), Outlook LTSC 2024
 (16.0.17932), 181,000 items in the index, mail in data files, system language English, regional format Dutch. "The

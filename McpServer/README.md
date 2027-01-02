@@ -30,9 +30,8 @@ OutlookAI.McpServer.exe          net11.0-windows x64 console host - NEVER touche
 ```
 
 **Why two processes.** A COM call that Outlook does not answer cannot be cancelled, and its references cannot be
-released either. Only the end of the process that made the call takes it back. With one process, an Outlook that hung
-meant silence in every tool that needs it, up to the 1800 s after which an app gives up.
-[Docs/com-host.md](Docs/com-host.md) has the design.
+released either. Only the end of the process that made the call takes it back. With one process, an Outlook that hangs
+would silence every tool until the app gives up. [Docs/com-host.md](Docs/com-host.md) has the design.
 
 | Project | Target | What it is |
 |---|---|---|
@@ -56,12 +55,12 @@ Design rules, binding:
 - **Every COM call has a deadline, and at the deadline the child process is ended** (`Process.Kill`): 300 s for most,
   600 s for the new-mail check and for `thread`, 5 s for the question whether Outlook answers (`ComOperationBudgets`).
   The caller gets the error `Timeout`, and the next call a new child. Outlook gets one request at a time, and the
-  others wait in the server for their turn. After two such ends in a row every COM request is refused for 30 s. The
-  child itself puts no limit on a call: it need not survive an Outlook that hangs. All of this is in [The COM
-  host](Docs/com-host.md).
+  others wait in the server for their turn. After two in a row that say that Outlook hangs, every COM request is refused
+  for 30 s; an end at a caller's own limit, such as the 600 s and the 5 s, does not say that. The child itself puts no
+  limit on a call: it need not survive an Outlook that hangs. All of this is in [The COM host](Docs/com-host.md).
 - **`outlook_health` never joins the failure it reports.** It is asked when Outlook hangs, so each of its questions to
-  Outlook has 5 s, and what does not answer costs its own block and not the report. The lists it shares with the other tools
-  are locked only while one is stored, never while Outlook or the index is asked for one ([Health &
+  Outlook has 5 s, and what does not answer costs its own block and not the report. The lists it shares with the other
+  tools are locked only while one is stored, never while Outlook or the index is asked for one ([Health &
   diagnostics](#health--diagnostics)).
 - **Nothing outlives its parent.** The COM host is in a Windows job object with `KILL_ON_JOB_CLOSE` and also watches
   the server's process ID, because a server that is killed runs no clean-up.
@@ -79,8 +78,8 @@ Design rules, binding:
   with others it is a place in another list. `search` and `thread` have no pages.
 - **Of mail, the server changes only unsent drafts, and deletes only those of its own session.** `update_draft` takes
   any draft in a Drafts folder, the user's own too. `discard_draft` takes only one that this server process made or
-  revised, and moves it to Deleted Items. Nothing is deleted for good and Deleted Items is never emptied. Other mail
-  can only be moved, within its mailbox, and every move can be undone, by the user in Outlook where it was out of Deleted
+  revised, and moves it to Deleted Items. Nothing is deleted for good and Deleted Items is never emptied. Other mail can
+  only be moved, within its mailbox, and every move can be undone, by the user in Outlook where it was out of Deleted
   Items. Of a signature or a contact a copy is kept before it changes.
 
 ### Before you change the code
@@ -158,11 +157,12 @@ What OutlookAI does beyond the contract:
 The four tools read and write contacts, and nothing more: they find no doubles and merge nothing, because the agent
 has every value and does that better.
 
-- **A page of `list_contacts` ends at 50,000 characters, and the pages after the first ask Outlook nothing**: they come from the
-  contacts the first one read. `KeptForPages` keeps such a list until no page of it was asked for in five minutes, contacts are
-  changed or Outlook ends, and it keeps those of four questions, so that agents that read in turns each go on in their own. A
-  page whose list is gone comes from a new one, and `advice` says to start again. Where the lines of the folders alone would fill
-  half a page, it names only the folders of its contacts and counts the others in `foldersNotNamed`.
+- **A page of `list_contacts` ends at 50,000 characters, and the pages after the first ask Outlook nothing**: they come
+  from the contacts the first one read. `KeptForPages` keeps such a list until no page of it was asked for in five
+  minutes, contacts are changed or Outlook ends, and it keeps those of four questions, so that agents that read in turns
+  each go on in their own. A page whose list is gone comes from a new one, and `advice` says to start again. Where the
+  lines of the folders alone would fill half a page, it names only the folders of its contacts and counts the others in
+  `foldersNotNamed`.
 - **One list of fields** (`Core/Contacts/ContactFields.cs`), with the names of Outlook's own properties, serves the
   listing, the reading, the writing, the check of what is asked, and the undo. A field that Outlook works out from
   another, a city from an address, is put back with it (`ContactField.Family`). `InternetFreeBusyAddress` can only be
@@ -188,16 +188,16 @@ has every value and does that better.
   (`ContactCopies`, `ContactJournal`), and an uninstall takes them all away. An undo is a run too. A line in the
   journal before a write, without one after it, means that nobody knows what happened, and then the contact itself is
   looked at.
-- **An undo writes only where it knows what is there** (`StepBack` and `MakeAgain` in `MailService.ContactChanges.cs`), and
-  an entry it leaves says why and can be tried again.
+- **An undo writes only where it knows what is there** (`StepBack` and `MakeAgain` in `MailService.ContactChanges.cs`),
+  and an entry it leaves says why and can be tried again.
     - A contact goes back only when it still is what the run left. A field that did not read is not known: it counts
       neither as unchanged nor as changed, and the contact is left.
-    - Each move gives a contact another id. So one whose id opens nothing is first followed through the journals to where
-      later runs put it. It is gone only when its mailbox says that it has no such item (`SaysItIsGone`); any other
-      failure is not that.
+    - Each move gives a contact another id. So one whose id opens nothing is first followed through the journals to
+      where later runs put it. It is gone only when its mailbox says that it has no such item (`SaysItIsGone`); any
+      other failure is not that.
     - One that is gone is made again from its copy, unless it can still be somewhere: a contact of its name stands in a
-      contacts folder, its mailbox was not read whole, or a journal did not read. Then the answer names the place and the
-      file of the copy. Deleted Items is not looked through, and the answer says so.
+      contacts folder, its mailbox was not read whole, or a journal did not read. Then the answer names the place and
+      the file of the copy. Deleted Items is not looked through, and the answer says so.
 - **The audit log has a line per write**, with ids, folders and the names of the fields, never a value.
 
 `cutOff`, `notesHaveFormatting` and `leftOut` say what an answer could not hold. [Fact 19](#load-bearing-facts) has
@@ -216,11 +216,11 @@ other name is left alone. The folder all of this stands in is the one Outlook re
 `%APPDATA%\Microsoft\Signatures` only where it records none: always ask `SignatureFolderLocation`.
 
 `list_signatures` (`SignatureListing`) and `manage_signature` (`SignatureManager`) work on files and the registry and
-never start Outlook; `list_signatures` asks an Outlook that runs which profile is open. Their descriptions say what they take and give, the comment on `SignatureManager` what
-is refused. It checks the request; `SignatureContentPlan` works out what the files will hold, `SignatureFiles` copies,
-writes and deletes them, and `SignatureDefaults` has the accounts' default signatures. An `update` never makes one
-format from another, because that would cost the pictures and the layout; a `create` has to. A `delete` also clears the
-signature as a default, in every profile.
+never start Outlook; `list_signatures` asks an Outlook that runs which profile is open. Their descriptions say what they
+take and give, the comment on `SignatureManager` what is refused. It checks the request; `SignatureContentPlan` works
+out what the files will hold, `SignatureFiles` copies, writes and deletes them, and `SignatureDefaults` has the
+accounts' default signatures. An `update` never makes one format from another, because that would cost the pictures and
+the layout; a `create` has to. A `delete` also clears the signature as a default, in every profile.
 
 An `update` changes the content in two ways:
 
@@ -240,9 +240,9 @@ nothing. In the RTF that `list_signatures` gives, a picture is a token,
 becomes a new one (`SignatureRtf`).
 
 A picture the HTML refers to has to be in the folder, for the references the call itself adds; what was broken before
-does not stand in the way of another change. Nor may a call add anything that Outlook would get by itself with every mail
-the signature goes into, but for pictures on the web (`SignatureFetches`): a file on another computer, which is offered
-the person's sign-in, and Word's fields and objects that bring in files.
+does not stand in the way of another change. Nor may a call add anything that Outlook would get by itself with every
+mail the signature goes into, but for pictures on the web (`SignatureFetches`): a file on another computer, which is
+offered the person's sign-in, and Word's fields and objects that bring in files.
 
 Every refusal is decided before anything is written. A setting that Windows does not let be read refuses every change:
 what it forbids is not known. Before an `update` or a `delete` the files are copied to a folder
@@ -256,19 +256,19 @@ nothing written. It does not hold back Outlook, nor an OutlookAI on another PC t
 is not what it was when it was read refuses the change too.
 
 A new name is at most 128 characters, does not end in a dot and is not `none`, which the draft tools read as no
-signature. One that exists is taken as it is, with the spaces it may begin with. Where Outlook's own copies decide whether
-signatures roam (below), a new name may not look like one.
+signature. One that exists is taken as it is, with the spaces it may begin with. Where Outlook's own copies decide
+whether signatures roam (below), a new name may not look like one.
 
 ### Accounts and their default signatures
 
 Outlook keeps an account's two defaults per profile, in a registry key that also lists the profile's data files and
-address books. A POP3 or IMAP data file can have the account's address as its name, so `ProfileAccountEntries` goes by the
-class of the entry, and its comment has the table. An entry of a class it
-does not know, an Exchange ActiveSync account for one, is never written and never shown as an account.
+address books. A POP3 or IMAP data file can have the account's address as its name, so `ProfileAccountEntries` goes by
+the class of the entry, and its comment has the table. An entry of a class it does not know, an Exchange ActiveSync
+account for one, is never written and never shown as an account.
 
-Two profiles are never merged. An address must match exactly one account in full, or nothing is written. Right before the
-write the entry is read again, and it has to be the same account with the same default. After it the default is read back,
-and one that does not read back fails the call with `outcome: applied`.
+Two profiles are never merged. An address must match exactly one account in full, or nothing is written. Right before
+the write the entry is read again, and it has to be the same account with the same default. After it the default is read
+back, and one that does not read back fails the call with `outcome: applied`.
 
 ### Which signature a draft gets
 
@@ -281,8 +281,8 @@ known, before anything is saved or changed.
 | `"none"` | no signature | the draft's signature goes |
 | a name | that signature | it replaces the draft's, or is added where there is none |
 
-A name must be one the account can use: a signature of this computer, or a roaming copy of that same account. A default that
-is none of these is not put in either. The pane's button and its automatic choice take theirs from the same list
+A name must be one the account can use: a signature of this computer, or a roaming copy of that same account. A default
+that is none of these is not put in either. The pane's button and its automatic choice take theirs from the same list
 (`SignatureCandidates`), and read it again right before they put one in.
 
 A reply or a forward in a delegate or shared mailbox gets what Outlook itself puts in there: the own default of the
@@ -300,8 +300,8 @@ account's own default only when it is the same for new mail and for replies.
 **Policy** (`SignaturePolicy`) is read and never written: Cloud Policy, then Group Policy, then the deployed
 `Common\MailSettings`.
 
-- `DisableSignatures`, which counts only in the two policies, and by the first of them that has it, means no signature in any draft and no write by
-  `manage_signature`.
+- `DisableSignatures`, which counts only in the two policies, and by the first of them that has it, means no signature
+  in any draft and no write by `manage_signature`.
 - A default signature that a setting names does not change what a draft gets: Outlook goes on using the account's own
   (measured on Office LTSC 2024, `Docs/live-tier-on-the-vm.md` section 4.14). One message may still get another
   signature, or none.
@@ -319,9 +319,9 @@ here and the defaults are Outlook's to change. The signature data in the mailbox
 ### Folders
 
 `list_folders`, `find_folder` and `create_folder` say in their descriptions what they give and what they refuse. Every
-call walks the folders again, but the pages of `list_folders` after the first come from the walk of the first, as those of
-[`list_contacts`](#contacts) do, and end at as many characters. A folder that `create_folder` made has its line in the
-audit log, also one that Outlook did not give back afterwards.
+call walks the folders again, but the pages of `list_folders` after the first come from the walk of the first, as those
+of [`list_contacts`](#contacts) do, and end at as many characters. A folder that `create_folder` made has its line in
+the audit log, also one that Outlook did not give back afterwards.
 
 `truncated` in `list_folders` has two causes. There are more pages, and `nextOffset` is there. Or not everything was
 read, and `folderTotal` is only a lower bound: the walk stopped at 10,000 folders (`walkCapReached`), or
@@ -348,15 +348,15 @@ cuts its window from that same copy. `BodyCache` keeps the copies of the last ei
 and until `update_draft` is asked to change the draft; after that, and with `include_html`, the text is read anew. Its
 `folder` is written as every tool writes one: the names from the top of the store down, joined by `/`.
 
-**`fromName` and `fromAddress` are a mail's From**, in every tool, as the index has it. Somebody who sent it for that one,
-the mail's Sender, stands in `sentBy`. A false mail can have a known name there, so it is never given as who a mail is
-from.
+**`fromName` and `fromAddress` are a mail's From**, in every tool, as the index has it. Somebody who sent it for that
+one, the mail's Sender, stands in `sentBy`. A false mail can have a known name there, so it is never given as who a mail
+is from.
 
 **A value Outlook does not give costs its own field and nothing else**, and a text it does not give is
-`bodyOrigin: "unreadable"`, with an `advice` that says so. HTML that was asked for and not given is left out, and
-where the text is there the `advice` says so. An Outlook that goes away in the middle of a read, or is too busy with a window of its own to
-answer, is an error, and never a mail without a sender. `ComObjects.TryRead` knows the difference (`IsRefusal`, `IsBusy`), so
-write no `try` of your own around one value.
+`bodyOrigin: "unreadable"`, with an `advice` that says so. HTML that was asked for and not given is left out, and where
+the text is there the `advice` says so. An Outlook that goes away in the middle of a read, or is too busy with a window
+of its own to answer, is an error, and never a mail without a sender. `ComObjects.TryRead` knows the difference
+(`IsRefusal`, `IsBusy`), so write no `try` of your own around one value.
 
 ### How a draft is composed
 
@@ -387,8 +387,8 @@ driven by `ComposeReopened` and `ReviseHeldDocument` in `OutlookComSession`:
 - **Plain text above a signature gets Word's Normal style.** Without that it takes the format of the signature's first
   paragraph.
 
-**What of `body_html` goes in** (`HtmlFragmentNormalizer`, `InlineStyle`). A person checks the draft by looking at it, so
-no word of it may hide, and nothing may load:
+**What of `body_html` goes in** (`HtmlFragmentNormalizer`, `InlineStyle`). A person checks the draft by looking at it,
+so no word of it may hide, and nothing may load:
 
 - **An inline style keeps the properties that are on a list**, those that only change how a text looks. The list is of
   what stays, not of what goes: Word reads styles of its own, such as `mso-field-code`, `mso-themecolor` and
@@ -396,9 +396,9 @@ no word of it may hide, and nothing may load:
   indent that together put it beside the window, or an exact line height, which cuts taller letters off, and the text
   then shows.
 - **Text in the colour of its background, smaller than 5 points, or more than three letters in a font of signs such as
-  Wingdings, gets a colour, a size or a font that can be read** (`TextLook`). That is decided where the text stands, from
-  all elements around it: white on a dark cell stays, and so does a cell of 1 pixel with only a space in it. A cell gets the colour of its row as its own, because white text on
-  it is gone where Word paints the cell and not the row.
+  Wingdings, gets a colour, a size or a font that can be read** (`TextLook`). That is decided where the text stands,
+  from all elements around it: white on a dark cell stays, and so does a cell of 1 pixel with only a space in it. A cell
+  gets the colour of its row as its own, because white text on it is gone where Word paints the cell and not the row.
 - **Text never goes without a word about it.** `htmlAdjustments` names each kind of change. A tag, a comment or a quote
   that is not closed goes alone, without the text behind it.
 
@@ -408,19 +408,17 @@ into `HTMLBody` instead. `composeSurfaceError` then says why, and the draft has 
 was activated and hidden again) or `htmlFallback`. A failure after the document was saved is an error and no reason to
 fall back: the text would go in twice.
 
-**Ways that were measured and are not used** (Office LTSC 2024):
+**Why it goes this way** (measured on Office LTSC 2024). Every other way is worse, and two of them are kept only for
+when this one fails:
 
-- **HTML written through the object model alone** shows no window and takes 50 to 151 ms. It looks the same only when
-  the code writes all that Word writes: the head, the styles, the block of the signature with its bookmark, the place
-  of the quoted mail. That took some 450 lines in a prototype, and plain HTML without it looked different in every
-  pair.
-- **A Word of our own**, WINWORD.EXE over COM. Every document the user opened while it ran opened in it, visible and
-  in front (6 of 6), and it went on running after a server that was ended (3 of 3).
-- **Activating the compose window** gives the editor, puts the window on the screen for 130 to 646 ms and can take the
-  keyboard. It is only the second way of `ComposeSurface`.
-- **The "Message" page kept in the draft**: the mail leaves as plain text with a `winmail.dat` (fact 9).
-- **Showing the window through Windows alone, waiting for it, or saving in another format** does not give the editor,
-  and a message of activation sent to Word's hidden windows crashes Outlook (5 of 5).
+- **Activating the compose window** gives the editor too, but puts the window on the screen for 130 to 646 ms and can
+  take the keyboard. It is the second way of `ComposeSurface`.
+- **HTML written through the object model** shows no window, but the mail looks different unless the code writes all
+  that Word writes: the head, the styles, the block of the signature with its bookmark, the place of the quoted mail. It
+  is `htmlFallback`, without all that.
+- **A Word of our own**, WINWORD.EXE over COM, is never used: every document the user opened while it ran opened in it
+  (6 of 6), and it went on running after a server that was ended (3 of 3).
+- **A message of activation sent to Word's hidden windows** crashes Outlook (5 of 5).
 
 ### Recipients, subject and options of a draft
 
@@ -594,13 +592,13 @@ without it 0 of 6.
 ### Every draft is read back
 
 After its last save a draft is opened again by its EntryID and compared with what was asked (`DraftReadBack`): the
-letters and digits of its text, whether the signature and the quoted mail are there, the subject, the importance and
-the read receipt that were asked for, and the numbers of recipients of each kind, of attachments and of those that are
-surely files (`DraftBefore.FilesIn`). What does not read is passed over where nothing of it was asked, and differs
-where recipients were replaced or an option was set. An update also has to have left what it did not replace. That is read in
-the open document right before the first write (`DraftAsOpened`), because a window can hold what is stored nowhere. In
-a draft without marks the parts are told by their words, and what Outlook adds to such a text by itself, a link's
-address for one, may be there or not (`OutlookText`).
+letters and digits of its text, in whatever order, whether the signature and the quoted mail are there, the subject, the
+importance and the read receipt that were asked for, and the numbers of recipients of each kind, of attachments and of
+those that are surely files (`DraftBefore.FilesIn`). What does not read is passed over where nothing of it was asked,
+and differs where recipients were replaced or an option was set. An update also has to have left what it did not
+replace. That is read in the open document right before the first write (`DraftAsOpened`), because a window can hold
+what is stored nowhere. In a draft without marks the parts are told by their words, and what Outlook adds to such a text
+by itself, a link's address for one, may be there or not (`OutlookText`).
 
 A draft that differs is read three times more over about two seconds. Then it is an error with the outcome `applied`:
 the four tools that make a draft give its entryId, and `update_draft` the reason `draft_not_as_asked`. The log gets
@@ -714,10 +712,10 @@ attachments by name, size and content, and the HTML, because a link can be point
 plain text (`SendContentHash`). It also covers how the mail goes: the account, who stands in From, where the answers
 go, its delivery time, the two receipts and the importance (`ComDraftDelivery`).
 
-The code also covers two things the preview warns of that are not in the draft: that it lies in Deleted Items, and that a
-window of Outlook did not say which mail it shows. A code from before such a warning does not fit any more, so the user
-hears of it before the mail goes. A code from a preview that had the warning fits with it and without it. Both are looked
-at again in the call that sends.
+The code also covers two things the preview warns of that are not in the draft: that it lies in Deleted Items, and that
+a window of Outlook did not say which mail it shows. A code from before such a warning does not fit any more, so the
+user hears of it before the mail goes. A code from a preview that had the warning fits with it and without it. Both are
+looked at again in the call that sends.
 
 **What a person easily passes over gets a sentence in the preview, and only when the mail has it** (`SendNotices`): that
 it takes files along, goes out on behalf of somebody, waits for a delivery time or asks for a receipt. The preview only
@@ -750,8 +748,8 @@ at `user_direction` as a way around the question it has just put.
 
 **A call for a draft that went out is answered from the audit log, and Outlook is not asked** (`already_sent`). The mail
 can wait in the Outbox, and a program that opens it there can keep it from being sent. For the same reason a draft that
-turns out to wait there is not read further. The server also keeps what it sent itself, for when the line of a send could
-not be written.
+turns out to wait there is not read further. The server also keeps what it sent itself, for when the line of a send
+could not be written.
 
 **One call at a time sends a draft**, over all servers on the PC (`ProcessClaim`): two AI apps can have the same draft
 and the same yes. The call that has the claim looks at the record once more before it sends, and holds the claim until
@@ -805,8 +803,8 @@ waiting for another call count too; the mails left are answered as not attempted
 on to its own deadline of 300 seconds, so one that hangs can take the batch past the 240. That mail is answered with
 `outcome: unknown`.
 
-**The target is checked before anything moves**, and again with each mail. `create_folder` checks its parent the same way
-(`SpecialFolderGuards`). Refused are the top of a mailbox, a folder that is not for mail, the Outbox, and Deleted
+**The target is checked before anything moves**, and again with each mail. `create_folder` checks its parent the same
+way (`SpecialFolderGuards`). Refused are the top of a mailbox, a folder that is not for mail, the Outbox, and Deleted
 Items with all below it, because moving there is deleting. Where Outlook does not say which folders those are, or does
 not give every folder above the target, the move is refused too (`TargetGuardUnreadable`, `TargetPathUnreadable`).
 `move_mail` never makes a folder.
@@ -821,13 +819,13 @@ stop from being sent. Only the answer of a search that finds one warns the agent
 
 **The Archive folder is the one that Outlook's own Archive button uses**, never one with a fitting name
 (`ArchiveFolderResolution`). `Store.GetDefaultFolder(39)`, a number Microsoft does not document, gives it, and **makes
-it in a mailbox that has none** (measured on a POP3 data file). Only `archive_mail` may do that. It names what was
-made in `createdFolders` and writes a `create_folder` line for it in the audit log; without that line it moves
-nothing. It goes by the id of the mail's own mailbox, never by a name that two mailboxes have (fact 3). Every other
-lookup goes by what the mailbox itself has recorded (`SpecialFolders.ResolveByDesignation`), and tells "there is none"
-(`NoDesignatedArchiveFolder`) from "it could not be read" (`ArchiveDesignationUnreadable`). An Archive folder that stands
-in Deleted Items is refused, as by `move_mail`. One that the user moved into another folder is used, and is not said to
-have been made.
+it in a mailbox that has none** (measured on a POP3 data file). Only `archive_mail` may do that. It names what was made
+in `createdFolders` and writes a `create_folder` line for it in the audit log; without that line it moves nothing. It
+goes by the id of the mail's own mailbox, never by a name that two mailboxes have (fact 3). Every other lookup goes by
+what the mailbox itself has recorded (`SpecialFolders.ResolveByDesignation`), and tells "there is none"
+(`NoDesignatedArchiveFolder`) from "it could not be read" (`ArchiveDesignationUnreadable`). An Archive folder that
+stands in Deleted Items is refused, as by `move_mail`. One that the user moved into another folder is used, and is not
+said to have been made.
 
 ### Folders a draft tool may create
 
@@ -856,7 +854,8 @@ the right side of it.
 
 A search that misses a mail without saying so makes an agent, and then its user, believe that the mail does not exist.
 So there is no answer in between, such as one that says it may be short, and no mode for it. `search` and `thread`
-share all of it.
+share all of it. It rests on numbers of mails: [What no number shows](#what-no-number-shows) has what it cannot see, and
+`advice` what one answer could not search, such as the whole text of a mail in the Outbox.
 
 ### How a search runs
 
@@ -955,7 +954,7 @@ than a refusal can name (10): its mails are never called unreadable.
 - **None starts without the user's yes.** The first call is held back once ("A call that is held back once", below)
   and says what would happen; the same call with the code of that answer carries it out. The key is the repair, its
   target and what the look found, so when that changed it is held back anew, with another code. With the user's own
-  words in `user_direction` it is done at once, but for a move of more than 10 mails.
+  words in `user_direction` it is done at once, but for a move of more than 10 mails. An `undo` is never held back.
 - **The audit log has a line before it starts** (`fix_search_started`, with what approved it). Without that line there
   is no repair. One repair runs at a time.
 - **When it cannot be done** the error is `FixRefused`, nothing was changed, and `instead` has the repair that can be
@@ -986,16 +985,15 @@ A server that gave no answer is left alone for five minutes, and the answer says
 every mailbox where Outlook is a 32-bit program, because its MAPI library does not load in the helper, a 64-bit one; the
 answer then names that reason.
 
-**The offline period**, where the server does not answer. When it becomes All, Outlook fetches the older mail only
-after a restart, and not always then. In one run of `T2/LiveOlderMailTests` all 12 older mails were here 155 seconds
-after the restart; in two others none was after 15 and after 45 minutes, with Outlook connected, and the server's
-number said so all the time. Once their folder was shown in Outlook all twelve came within 11 seconds, so the refusal
-and `keep_all_mail` say that. That mail comes in while both sides agree on what is here, so no number shows that it is
-missing.
-`OutlookAI.Core.AddIn/OfflinePeriodHistory` keeps notes in the registry for that: which Outlook ran while the period was shorter.
-While that Outlook runs, searches refuse (`outlookNotRestarted`). For three days after a check first sees another
-Outlook, and for the first three days of a data file, every answer says that older mail may still be missing. So
-**note first, then write the period**, as `keep_all_mail` and OutlookAI Settings do.
+**The offline period**, where the server does not answer. When it becomes All, Outlook fetches the older mail only after
+a restart, and not always then. In one run of `T2/LiveOlderMailTests` all 12 older mails were here 155 seconds after the
+restart; in two others none was after 15 and after 45 minutes, with Outlook connected, and the server's number said so
+all the time. Once their folder was shown in Outlook all twelve came within 11 seconds, so the refusal and
+`keep_all_mail` say that. That mail comes in while both sides agree on what is here, so no number shows that it is
+missing. `OutlookAI.Core.AddIn/OfflinePeriodHistory` keeps notes in the registry for that: which Outlook ran while the
+period was shorter. While that Outlook runs, searches refuse (`outlookNotRestarted`). For three days after a check first
+sees another Outlook, and for the first three days of a data file, every answer says that older mail may still be
+missing. So **note first, then write the period**, as `keep_all_mail` and OutlookAI Settings do.
 
 **A gap** (`MailboxReadiness.IsGap`): Outlook is not connected to the mailbox's server, the account is IMAP or
 Outlook.com, of which Outlook does not say how much is here, or the server holds more. The mail that is here is
@@ -1096,9 +1094,9 @@ stop it from being sent. Its numbers are not compared, and what the index holds 
 from the folder's table, which gives 255 characters of the text, people by name and no names of attachments. `advice`
 says so. Where Outlook does not say which folder it is, a search with `folder_id` reads no new mail in that mailbox.
 
-**Drafts are read from the table too**, because no number shows an edit. A draft never came in, so `after`, `before`, the
-order and `receivedUtc` go by when it was made, which is the date the index has of it. When a word may stand in what the table does
-not give (`MailService.SettleDrafts`):
+**Drafts are read from the table too**, because no number shows an edit. A draft never came in, so `after`, `before`,
+the order and `receivedUtc` go by when it was made, which is the date the index has of it. When a word may stand in what
+the table does not give (`MailService.SettleDrafts`):
 
 - the index has searched the draft when it holds one with the same subject, size and last change
   (`MissingMails.Unchanged`);
@@ -1112,8 +1110,8 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
 
 - **A mailbox the user left out** (`Services/MailService.LeftOut.cs`): `notSearched` names it. Every search that would
   cover it looks whether it can be searched again, and then it takes part at once. All servers and OutlookAI Settings
-  share one list in the registry (`OutlookAI.Core.AddIn/LeftOutMailboxesRegistry`). A mailbox Outlook does not open has no id, and
-  goes by its place and its error (`OutlookAI.Core.AddIn/UnopenedMailbox`).
+  share one list in the registry (`OutlookAI.Core.AddIn/LeftOutMailboxesRegistry`). A mailbox Outlook does not open has
+  no id, and goes by its place and its error (`OutlookAI.Core.AddIn/UnopenedMailbox`).
 - **The folder "Not searchable"** is searched like any other, because a move can make Windows Search read a mail after
   all (4 of 4). What the index lacks there refuses no search; `advice` says how many.
 - **"Sync Issues" and the folders below it** are searched only with their own `folder_id`, as in Outlook's own box.
@@ -1219,9 +1217,11 @@ by Outlook's own list.
 
 ### What the words mean
 
-**A search finds what Outlook's own search box finds.** The rule was read out of the statements the box sends for 82
-queries ([Docs/windows-search.md](Docs/windows-search.md)). `IndexSearch/SearchWords` holds it for both ways a mail is
-found, the index and the new-mail check. Written twice, a mail would come and go with the index.
+**A search goes by the rule of Outlook's own search box**, read out of the statements the box sends for 82 queries
+([Docs/windows-search.md](Docs/windows-search.md)). The two lists can still differ: the box misses mail by the language
+it sends (below), and it may ask the mail server and not the index (`uiSearchBackend`). `IndexSearch/SearchWords` holds
+the rule for both ways a mail is found, the index and the new-mail check. Written twice, a mail would come and go with
+the index.
 
 - Every word is required, in any order and in any field searched. `search_in` is `everywhere` (the box's 17
   properties, `WsSqlBuilder.SearchedColumns`), `subject`, or `body` with the text of attachments.
@@ -1268,8 +1268,8 @@ ORDER BY System.Message.DateReceived DESC
 - **Rows that are no hits are dropped before `top` counts.** A statement that comes back full with too few hits is
   asked again for eight times as many rows, up to 5,000.
 
-**There is no full scan.** `RetiredArguments` refuses a call that still passes `exhaustive` or `resume_token`, because
-the MCP SDK drops an argument it does not know without a word.
+**There is no full scan.** A call that still passes `exhaustive` or `resume_token` is refused, and told what does its
+work now (`RetiredArguments`).
 
 ### `thread`
 
@@ -1283,8 +1283,8 @@ the mail stands in, also where the index is not complete, with three limits:
 - **Outlook leaves Deleted Items out of a conversation**, says nothing of Drafts, and a mail in the Outbox is never
   opened. So those three folders are judged as in a search (`ComConversation.FoldersApart`). The list of the Outbox is
   read first, and where it does not read, nothing in that mailbox is opened (`T1/WaitingMailIsNotOpenedTests`). A
-  waiting mail without an ID in the list is left out, and `advice` says so. Reading the property that says how an ID was made crashed Outlook
-  (`T1/ConversationTrackingReadTests`).
+  waiting mail without an ID in the list is left out, and `advice` says so. Reading the property that says how an ID was
+  made crashed Outlook (`T1/ConversationTrackingReadTests`).
 - **Where Outlook's conversation can lack a member**, the mailbox has to be complete in the index like any other:
   Outlook gave no conversation, a member did not open, or the index holds one that Outlook did not give.
 - **The ID has to mean the same conversation to both.** When the index holds one of Outlook's members and nothing it
@@ -1427,15 +1427,16 @@ Setup writes `{app}` to `InstallDir` under `HKCU\Software\OutlookAI`, and the re
 value alone.
 
 **One version for everything.** A release build stamps the same version into `Properties/AssemblyInfo.cs`, the server,
-its COM host and setup's helper. It fails when the `FileVersion` of one of them, or of `OutlookAI.Core.AddIn.dll` beside the add-in, is
-another. A local build keeps `99.99.99.0`: major 99 is what `UpdateService` knows a developer build by, and it does
-not update one.
+its COM host and setup's helper. It fails when the `FileVersion` of one of them, or of `OutlookAI.Core.AddIn.dll` beside
+the add-in, is another. A local build keeps `99.99.99.0`: major 99 is what `UpdateService` knows a developer build by,
+and it does not update one.
 
 ### The server's .NET runtime
 
 The server runs on the base .NET 11 runtime (`Microsoft.NETCore.App`, not the Desktop one) and has a copy of its own.
 The installer does not carry it: a self-contained server is about 70 MB larger, and the updater of version 3.1.0.325
-takes no installer over 50 MB. Later ones take 200 MB (`MaxDownloadBytes` in `McpServer/OutlookAI.Core.AddIn/UpdateCheck.cs`).
+takes no installer over 50 MB. Later ones take 200 MB (`MaxDownloadBytes` in
+`McpServer/OutlookAI.Core.AddIn/UpdateCheck.cs`).
 
 At every install and update setup runs its helper, `OutlookAI.RuntimeSetup.exe`
 ([`OutlookAI.RuntimeSetup/`](OutlookAI.RuntimeSetup/), .NET Framework 4.8). It puts Microsoft's package of
@@ -1443,9 +1444,11 @@ At every install and update setup runs its helper, `OutlookAI.RuntimeSetup.exe`
 holds it to a pinned length and SHA-512. `PrivateRuntime` is the one class that downloads, writes and deletes there.
 
 - The installed server looks there first and, only when that folder is not there, for a machine-wide .NET 11. It starts
-  its COM host with `DOTNET_ROOT` naming the runtime it runs on itself. `McpServer/Directory.Build.props` has the reasons.
+  its COM host with `DOTNET_ROOT` naming the runtime it runs on itself. `McpServer/Directory.Build.props` has the
+  reasons.
 - `ServerDotnetRuntime.IsAvailable()` says whether the server can start: some 11.x is there with all its files, or the
-  folder is not and there is a machine-wide one. `IsInstalled()` says whether setup's work is done: the pinned version is there.
+  folder is not and there is a machine-wide one. `IsInstalled()` says whether setup's work is done: the pinned version
+  is there.
 - **An Outlook start runs the helper too**, before it registers, while the pinned version is not there
   (`McpClientReconciler.SetUpMissingRuntime`). A silent update replaces the server before it sets up the runtime, so
   without this an update without a network leaves no server until the next release.
@@ -1609,8 +1612,9 @@ refused, 21 failed, 22 not attempted, 23 settings not set.
   switch in OutlookAI Settings covers this entry too, `send` included.
 - Nothing looks at the file again later, an uninstall included.
 
-The file says `${LOCALAPPDATA}/...`, which Claude Code expands when it reads it. The command that **Copy CLI command**
-gives names the real path, because in double quotes PowerShell would expand `${...}` itself, to nothing.
+Where OutlookAI stands in its usual folder the file says `${LOCALAPPDATA}/...`, which Claude Code expands when it reads
+it, so it works on a colleague's PC too; elsewhere it names the real path. The command that **Copy CLI command** gives
+always does, because in double quotes PowerShell would expand `${...}` itself, to nothing.
 
 ### A server you built yourself
 
@@ -1636,8 +1640,8 @@ costs every session, so keep it short and full of the words a tool search looks 
 
 **It carries the rule that the user is asked before a mail is sent.** Where an app runs every tool without asking,
 only this and the text of `send` stand before a send. The rule has to end within the first 512 characters
-(`LeadCharacters`), which Codex reads when it decides how to use the server, and it ends 5 characters before: put
-nothing more in front of it. T1 holds that and the limit of 1,000 characters for the whole text, T3 the exact text.
+(`LeadCharacters`), which Codex reads when it decides how to use the server, and it just does: put nothing more in front
+of it. T1 holds that and the limit of 1,000 characters for the whole text, T3 the exact text.
 
 **Nothing a user wrote goes into it or into a tool's description.** Both are fixed when the server is built, and
 Claude Code cuts either past 2048 UTF-16 code units (measured, version 2.1.234). Descriptions of parameters are not
@@ -1701,12 +1705,15 @@ the other. One name differs: the argument that takes the code of a held-back cal
 ### A call that takes long
 
 1. **A call that takes longer than 45 seconds answers `still_running`** with a `call` value: 128 random bits as 32 hexadecimal characters, which only that caller knows. The result is fetched with that value, once, and is gone an hour after it was ready. BrowserAI holds at most 256 MiB of results that nobody has fetched; OutlookAI has no such limit, because its answers are small text.
-2. **What the program can wait for itself, it waits for inside the call.** No tool says "not ready yet, call again" of something that comes by itself. After the shared words a program may add one or two sentences: what it waits for, and how far that is.
+2. **What the program can wait for itself, it waits for inside the call.** No tool says "not ready yet, call again" of
+   something that comes by itself. After the shared words a program may add one or two sentences: what it waits for, and
+   how far that is.
 3. **The same call sent again joins the first.** It is the same when the tool and the arguments that decide what it does are the same. After a `still_running` answer, a repeat runs nothing while the first still runs, and also when the first has ended, its result was not fetched and the caller made no other call since. It gets the first one's result, with one sentence that says so and that sending it once more runs it anew. Two equal calls that do not follow a `still_running` answer both run, because both can be meant.
 
 ### A call that is held back once
 
-4. **It is for a valid call that a person could regret.** It steers and does not block: a program that means it goes on by itself.
+4. **It is for a valid call that a person could regret.** It steers and does not block: a program that means it goes on
+   by itself.
 5. **It opens with "Held back once, and the call is valid: "**, then what the call would do and why it is held back, then the safe other call, written out, where there is one, and it ends with **"If you meant it, send the same call again with this code in 'held_back_code', and it will go through: "** and the code. Every reason that applies stands in the one answer, above one code. `isError` is true, and the log says that it was held back and not that it failed.
 6. **The code belongs to that one call**: 128 random bits as 32 hexadecimal characters, made as the `call` value of point 1 is. It is in memory for as long as the program runs, without a time limit, until the call has gone through. Then it is used up, and the same call is held back anew, with another code. Equal calls sent side by side get the same code, and a call in between changes nothing. The code is no secret and no proof of a person's yes, so it may stand in a log.
 7. **A repeat goes through with that code, and with nothing else.** White space around it does not count. Without it, or with another one, the call is held back again, in the same words and with the same code. One repeat goes through on a code: it takes the code when it starts, so that a second one beside it is held back, and gives it back when it fails for another reason.
@@ -1719,7 +1726,8 @@ the other. One name differs: the argument that takes the code of a held-back cal
 
 ### A real refusal
 
-11. **It says what has to change first** and never "held back". Where it waits for something outside the program, it names that thing, and it gives a time only where one was measured.
+11. **It says what has to change first** and never "held back". Where it waits for something outside the program, it
+    names that thing, and it gives a time only where one was measured.
 
 ## What stays written twice, and why
 
@@ -1756,7 +1764,7 @@ The rule is one copy (`AGENTS.md`, "Shared code"). These copies stay, each for i
 
 ## Load-bearing facts
 
-Code comments, the runbook and `QUESTIONS.md` name these by number, so a number never moves. "The runbook" is
+The chapters above, a test and `QUESTIONS.md` name these by number, so a number never moves. "The runbook" is
 `Docs/live-tier-on-the-vm.md`. The measurements are of Office LTSC 2024 (16.0.17932) and Office LTSC 2021
 (16.0.14334), with .NET 11.
 
@@ -1795,9 +1803,9 @@ Code comments, the runbook and `QUESTIONS.md` name these by number, so a number 
    `System.Message.FromAddress` or `ToAddress` read every row: 1 to 10 s against some 60 ms (`WsSqlBuilder`). A
    `SCOPE` needs the exact `name($hash)` of the store, which the store map finds (fact 16).
 5. **A failed late-bound call is often no `COMException`.** E_INVALIDARG arrives as an `ArgumentException`, and a
-   failure of the binder as a `RuntimeBinderException`. Use the tests in `OutlookAI.Core.AddIn/ComObjects`: `IsRefusal` for a call
-   that Outlook refused and that is passed over, `IsCallFailure` where an Outlook that went away has to be caught too,
-   as after a change.
+   failure of the binder as a `RuntimeBinderException`. Use the tests in `OutlookAI.Core.AddIn/ComObjects`: `IsRefusal`
+   for a call that Outlook refused and that is passed over, `IsCallFailure` where an Outlook that went away has to be
+   caught too, as after a change.
 6. **A busy Outlook rejects calls** (`RPC_E_CALL_REJECTED`), for example right after `Explorer.Search`. The STA thread
    registers an `IMessageFilter` that tries again every 250 ms for up to 30 s (`PumpedStaRunner`), so every call of
    the gateway has that. **An STA thread never waits in `Thread.Join`:** under .NET 11 it serves no calls to its own
@@ -1897,7 +1905,7 @@ Code comments, the runbook and `QUESTIONS.md` name these by number, so a number 
     - **The file name after `/at=` is NOT encoded** (item 29), so never decode it. It runs to the end of the address,
       a `/` in it included.
     - **A folder of a shared mailbox is found by its display path**, because the index has no nested address for it
-      (fact 3, `ForDelegateStoreSegments`). How such names are spelled was not measured.
+      (fact 3, `FolderScopeResolver.ForDelegateStore`). How such names are spelled was not measured.
 18. **Folders and stores are addressed by ID; names and paths are only shown.** An ID is Outlook's own entry id,
     written shorter and with a check character that catches a typing error (`Mapi/OutlookIds`). Nothing is stored, and
     no map from IDs to paths is ever learned. The entry id outlives a rename, a move within the store, a soft delete
@@ -1989,10 +1997,10 @@ fields are about the hidden window that keeps Outlook up ([The COM host](Docs/co
 
 A tool that needs Outlook starts it when it is closed, and opens no mailbox until Outlook has settled. Its call waits
 for that by itself, and for its turn behind an earlier call too. A start that fails ends the wait with its reason,
-`OutlookUnavailable`. So does an Outlook that ends during the wait, also when another has started since. `outlook_health`
-does not wait: it says that Outlook is starting, and a closed one it leaves closed. [The COM host](Docs/com-host.md),
-"Starting Outlook without racing its add-ins", has when Outlook counts as settled, and the Outlook that locked up for
-good before that rule.
+`OutlookUnavailable`. So does an Outlook that ends during the wait, also when another has started since.
+`outlook_health` does not wait: it says that Outlook is starting, and a closed one it leaves closed. [The COM
+host](Docs/com-host.md), "Starting Outlook without racing its add-ins", has when Outlook counts as settled, and the
+Outlook that locked up for good before that rule.
 
 Outlook is reported as stuck, `OutlookUnresponsive`, in four cases (`OutlookStartPolicy.Decide`):
 
@@ -2117,8 +2125,8 @@ which it was:
   was moved or made anew, or another profile's store. `index.storesNotInProfile` has every index store that belongs to
   no store of this profile. No search reads any of them, and one by the ID of such a store is refused.
 - When the 8 seconds for these rows are used up the rest is left out, and `advice` says so.
-- Without an answer from Outlook the rows are the index's own list, without `matchedBy`: every store it holds something of,
-  also of this Windows user's other Outlook profiles.
+- Without an answer from Outlook the rows are the index's own list, without `matchedBy`: every store it holds something
+  of, also of this Windows user's other Outlook profiles.
 
 ### The search check
 
@@ -2210,11 +2218,11 @@ elsewhere and is not supported: `problems` says so by the version of Outlook's o
 one there than `resolvesTo` in the rows of `clients` below. Health only reports: keeping the apps right is the work of
 the reconcile ("Registration follows OutlookAI Settings" above).
 
-**`registration.registerAi` never waits for RegisterAI** (`HealthReporting.ReadRegisterAi`): agents call `outlook_health`
-often, and a reading starts each app's own program and can take 30 s. The block shows the last reading, which all
-processes of the user share in the registry, while that is at most 10 minutes old (`McpClientStatusCache.MaxAge`).
-Otherwise the call starts a new reading in the background and says so, and a later call shows it. A pass ends with a
-new reading, and a switch used in Settings drops the old one.
+**`registration.registerAi` never waits for RegisterAI** (`HealthReporting.ReadRegisterAi`): agents call
+`outlook_health` often, and a reading starts each app's own program and can take 30 s. The block shows the last reading,
+which all processes of the user share in the registry, while that is at most 10 minutes old
+(`McpClientStatusCache.MaxAge`). Otherwise the call starts a new reading in the background and says so, and a later call
+shows it. A pass ends with a new reading, and a switch used in Settings drops the old one.
 
 Easily misread (`RegisterAiHealthView` explains the fields):
 
@@ -2239,5 +2247,6 @@ where the add-in has never tuned. Easily misread:
   turn on the Search tuning.
 
 `OfficeSettingKeys` has the order in which a policy and the user's own setting decide, and what is not known of a
-cloud policy there. The user can switch the Search tuning off, and that has to stay so: it is the way out when replies
-stay in the Outbox, a known side effect of searching on this PC.
+cloud policy there. The user can switch the Search tuning off, and that has to stay so: replies that stay in the Outbox
+are a known side effect of searching on this PC. Switched off, the add-in leaves the value as it stands, so the user
+also has to take `DisableServerAssistedSearch` out of the registry and restart Outlook.

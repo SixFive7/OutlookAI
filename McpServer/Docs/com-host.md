@@ -111,7 +111,8 @@ At a deadline the parent calls `Kill(entireProcessTree: true)` on the child. In 
 takes the whole address space at once, and Windows tears down Outlook's references to the dead client with it.
 
 **OUTLOOK.EXE is never in the killed tree.** The only `Process.Start` on this path starts the COM host. Outlook is
-started by COM, so its parent is `svchost.exe`, and the child itself starts no process. No store is left half-written.
+started by COM, so its parent is `svchost.exe`, and the child itself starts no process. A change that takes several
+calls can be half done: a draft with its text and without its files.
 
 What the kill does cost is the caller's certainty:
 
@@ -119,8 +120,8 @@ What the kill does cost is the caller's certainty:
   above. A read may. After a change the outcome is UNKNOWN and the caller has to look first: "retry it" over a killed
   `TrySendDraft` would be advice to send twice.
 - **A killed send** says that the mail may be in the Outbox and writes a `send_outcome_unknown` audit line. A `send`
-  repeated with the same id reads that line and the draft's state, and answers `already_sent` for a mail that went
-  out.
+  repeated with the same id reads that line and the draft's state. For a mail that went out it answers `already_sent`;
+  when the draft is gone and the log does not say that it went, it sends nothing and says where to look.
 
 **There is no polite stop request, because a child that hangs could not read it.** `ComHostServer.ServeAsync` calls
 `Invoke` inside its read loop. A child that is not hung is let go in order: the parent closes the pipe and waits
@@ -186,9 +187,10 @@ the event log, not proven.
 
 **The trap** (`Docs/research/outlook-start-hang-2026-11-15.md`). A server that starts Outlook over COM and reads every
 store within its first second can lock Outlook up for good. In a COM start Outlook loads its add-ins at once and opens
-stores only when asked. While it opened an Exchange store for such a call, the Teams Meeting add-in called back into
-it from another thread, and Outlook's main thread deadlocked on itself. Its every window was hidden: the user could
-not see or close it, and every start of Outlook was handed to it.
+stores only when asked. By its stacks and wait chains, that Outlook was opening an Exchange store for such a call when
+the Teams Meeting add-in called back into it from another thread, and its main thread then waited for itself. It was
+never made to happen again. Its every window was hidden: the user could not see or close it, and every start of Outlook
+was handed to it.
 
 **Settle before a mailbox is opened.** A connection opens nothing in an Outlook until it has settled
 (`OutlookStartGuard.AwaitSettled`):
@@ -326,34 +328,18 @@ meanwhile. And what Outlook's own "Exit Now" on the tray icon does while a pin i
 
 ### Pins left behind, measured
 
-The numbers behind those rules (Office LTSC 2024, 16.0.17932.20996). They show what happens without a shared registry:
-each session here made a pin of its own at connect when it found no Explorer, and closed it only if it had started
-Outlook.
+Why the sessions share a registry (Office LTSC 2024, with sessions that each made a pin of their own when they connected
+and found no Explorer):
 
-| Outlook when the sessions connected | Pins made | Pins left after every session had ended |
-| --- | --- | --- |
-| the user's visible window, 11 sessions | 0 | 0 |
-| not running; one session starts it | 1 | 0 - its normal exit closed it, and OUTLOOK.EXE left at once |
-| not running; a second session attaches during the start | 2 - both found no Explorer | **1** - the second had not started Outlook and kept its own |
-| not running; the starter's COM host is killed after it pinned | 1 | **1** |
-| without a window, started by a plain COM client; three sessions at once | 3 | **3** |
-
-What a pin left behind does:
-
-| | No pin left | A pin left |
-| --- | --- | --- |
-| Outlook on its own | exits the moment the starter's pin closes | **stays up**, without a window, with nothing attached |
-| `Application.Quit()`, no window open | - | **still running 120 s later** (3 of 3) |
-| the user opens a window, then File > Exit | exits in 0.3 s (2 of 2) | exits in 0.3 s (2 of 2) |
-| the user opens a window, then `Application.Quit()` | exits in 0-0.3 s (3 of 3) | exits in 0.3 s (1 of 1) |
-| the user opens a window, then its close button | exits in 0.2 s (1 of 1) | **still running 120 s later**, invisible (2 of 2) |
-
-Closing the hidden Explorers ended each such Outlook within 0.3 s (4 of 4). And one session ended another's Outlook:
-with A the starter and B attached, A's normal exit closed A's pin, and OUTLOOK.EXE left at once under B.
-
-**`ActiveExplorer()` can return a pin.** It did once the user had opened a window over a pin and closed it (2 of 2).
-The two calls `EnsureVisibleExplorer` makes on an Explorer, un-minimise and `Activate()`, then made the pin's window
-visible, and the user's close of it ended OUTLOOK.EXE in 0.5 s.
+- **A second session that connects while Outlook starts makes a second pin**, and a starter that is killed leaves its
+  own. With three sessions at once three stayed.
+- **A pin left behind keeps Outlook up**, without a window and with nothing attached. `Application.Quit()` with no
+  window open does not end it (3 of 3, still there after 120 s), and neither does the close button of a window the user
+  opened (2 of 2). File > Exit does, in 0.3 s, and so does closing the hidden Explorers (4 of 4).
+- **One session could end another's Outlook**: when the starter left and closed its pin, Outlook went at once under the
+  session that was still there.
+- **`ActiveExplorer()` can return a pin.** It did once the user had opened a window over a pin and closed it (2 of 2).
+  Activating it made the pin's window visible, and the user's close of it ended Outlook in 0.5 s.
 
 ## Error contract
 

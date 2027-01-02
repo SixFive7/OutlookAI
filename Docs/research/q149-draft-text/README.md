@@ -78,8 +78,7 @@ The same text and signature, written by the product and as HTML with the product
 replies, forwards, updates, and as received. **None looked the same** (rule D4): 4 to 7 differences in a new mail and
 21 in a reply or a forward, in the better of two ways of styling. A new item without an inspector holds 241 bytes of
 HTML and no stylesheet at all. What it would take to copy Word in full is in
-[`McpServer/README.md`](../../../McpServer/README.md#how-a-draft-is-composed), "Ways that were measured and are not
-used".
+[`McpServer/README.md`](../../../McpServer/README.md#how-a-draft-is-composed), "Why it goes this way".
 
 Text typed by a person in Outlook's own compose window (cell Q211) is a paragraph for each line, in the style
 "Normal", with no space before or after. In a reply and a forward one empty paragraph stands between it and the block
