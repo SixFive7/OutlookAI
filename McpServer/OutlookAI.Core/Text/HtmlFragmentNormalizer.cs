@@ -103,12 +103,6 @@ namespace OutlookAI.Core.Text
             "embed", "frame", "link", "meta", "base", "area", "source", "track",
         };
 
-        // Of these the tag goes and what is in it stays, as of any element that is not known.
-        private static readonly HashSet<string> DropElementOnly = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "img", "input", "button", "select", "option", "textarea", "picture", "wbr",
-        };
-
         private static readonly HashSet<string> VoidElements = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "br", "hr", "col",
@@ -251,15 +245,6 @@ namespace OutlookAI.Core.Text
                     continue;
                 }
 
-                if (DropElementOnly.Contains(name))
-                {
-                    notes.Add(name == "img"
-                        ? "removed <img> (images are not accepted in body_html)"
-                        : "removed <" + name + "> (its text, if any, was kept)");
-                    i = afterTag;
-                    continue;
-                }
-
                 if (Renamed.TryGetValue(name, out string? renamed))
                 {
                     notes.Add("turned <" + name + "> into <" + renamed + ">");
@@ -268,7 +253,9 @@ namespace OutlookAI.Core.Text
 
                 if (!Allowed.Contains(name))
                 {
-                    if (name == "html" || name == "body")
+                    if (name == "img")
+                        notes.Add("removed <img> (images are not accepted in body_html)");
+                    else if (name == "html" || name == "body")
                         notes.Add("removed the <" + name + "> wrapper");
                     else
                         notes.Add("unwrapped unsupported <" + name + "> (its text was kept)");

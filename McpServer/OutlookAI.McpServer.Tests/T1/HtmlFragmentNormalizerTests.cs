@@ -116,9 +116,10 @@ public sealed class HtmlFragmentNormalizerTests
     [Fact]
     public void UnsupportedTags_AreUnwrapped_ContentIsNeverLost()
     {
-        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize("<font size=\"3\">kept text</font><marquee>also kept</marquee>");
+        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize("<font size=\"3\">kept text</font><marquee>also kept</marquee><button>and this</button>");
 
-        Assert.Equal("kept text also kept".Replace(" ", string.Empty), result.Html.Replace(" ", string.Empty));
+        Assert.Equal("keptTextAlsoKeptAndThis", result.Html.Replace(" ", string.Empty), ignoreCase: true);
+        Assert.Contains(result.Adjustments, a => a.Contains("unwrapped unsupported <button>", StringComparison.Ordinal));
         Assert.Contains(result.Adjustments, a => a.Contains("unwrapped unsupported <font>", StringComparison.Ordinal));
         Assert.Contains(result.Adjustments, a => a.Contains("unwrapped unsupported <marquee>", StringComparison.Ordinal));
     }
