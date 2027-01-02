@@ -559,8 +559,9 @@ function Get-Verdict {
         return 'SETTLING'
     }
 
-    $mapiFirst = ($First.Mapi.RowCount -gt 0)
-    $mapiSecond = ($Second.Mapi.RowCount -gt 0)
+    # The count of every row is a question of its own, a moment later: either one that sees a row has seen Outlook.
+    $mapiFirst = ($First.Mapi.RowCount -gt 0 -or $First.Count.Total -gt 0)
+    $mapiSecond = ($Second.Mapi.RowCount -gt 0 -or $Second.Count.Total -gt 0)
     $mailFirst = ($First.Mail.RowCount -gt 0)
     $mailSecond = ($Second.Mail.RowCount -gt 0)
     if ($mapiFirst -ne $mapiSecond -or $mailFirst -ne $mailSecond) { return 'SETTLING' }
@@ -614,6 +615,9 @@ function Invoke-SelfTest {
     $cases = @(
         @('no rule, no policy, no rows', (New-Reading), (New-Reading), $noRule, $null, $ok, 1, 'NOT-IN-SCOPE'),
         @('no rule, policy=1, no rows (the unindexed guest)', (New-Reading), (New-Reading), $noRule, 1, $ok, 1, 'UNINDEXED'),
+        @('policy=1, and the count sees a row that the probe a moment before it did not', (New-Reading), (New-Reading 1 0 0 $true 1), $outPolicy, 1, $ok, 1, 'SETTLING'),
+        @('the same in both readings', (New-Reading 1 0 0 $true 1), (New-Reading 1 0 0 $true 1), $outPolicy, 1, $ok, 1, 'SETTLING'),
+        @('no rule and no policy, and the count sees a row', (New-Reading), (New-Reading 1 0 0 $true 1), $noRule, $null, $ok, 1, 'SETTLING'),
         @('user exclude rule, no policy, no rows', (New-Reading), (New-Reading), $outUser, $null, $ok, 1, 'UNINDEXED'),
         @('policy exclusion reported by the service, no rows', (New-Reading), (New-Reading), $outPolicy, 1, $ok, 1, 'UNINDEXED'),
         @('included, no rows yet', (New-Reading), (New-Reading), $inUser, $null, $ok, 1, 'SETTLING'),

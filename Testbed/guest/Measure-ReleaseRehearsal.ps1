@@ -1011,7 +1011,6 @@ function Open-Settings {
 # outlook_health waits for nothing: until an Outlook that has just been opened is 20 s old, it says that Outlook is still
 # starting, and does not connect. So it is asked again until that is over.
 function Get-ServerHealth([string] $Label) {
-    . (Join-Path $PSScriptRoot 'McpStdioClient.ps1')
     $server = $null
     try {
         $server = Start-McpStdioServer -ServerExe $ServerExe -ClientName 'release-rehearsal' -TimeoutSeconds 120
@@ -1329,7 +1328,6 @@ try {
     if ($Phase -eq 'Update') {
         $agent = $null
         if ($config.withServer) {
-            . (Join-Path $PSScriptRoot 'McpStdioClient.ps1')
             try {
                 $agent = Start-McpStdioServer -ServerExe $ServerExe -ClientName 'release-rehearsal' -TimeoutSeconds 120
                 # On a busy PC Outlook can turn the first question down, and 3.1.0.325 marks no answer as an error.
@@ -1454,7 +1452,6 @@ try {
     }
 
     if ($Phase -eq 'LeftAlone') {
-        . (Join-Path $PSScriptRoot 'McpStdioClient.ps1')
         # An agent's question that needs Outlook, which is closed.
         function Get-MailAnswer {
             $s = Start-McpStdioServer -ServerExe $ServerExe -ClientName 'release-rehearsal' -TimeoutSeconds 120

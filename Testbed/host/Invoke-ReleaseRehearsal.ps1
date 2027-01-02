@@ -242,11 +242,21 @@ function Get-RuntimePin([string] $RuntimeClass, [string] $PackageClass) {
 }
 
 # The verdict, from the phases that ran and whether the run came to its end. A check that did not hold is a FAIL, also
-# when the run stopped after it.
+# when the run stopped after it. A run with no phase at all showed nothing.
 function Get-RehearsalVerdict([object[]] $Done, [bool] $Ended) {
-    if (@($Done | Where-Object { $null -ne $_ -and -not $_.Ok }).Count -gt 0) { return 'FAIL' }
-    if ($Ended) { return 'PASS' }
+    $phases = @($Done | Where-Object { $null -ne $_ })
+    if (@($phases | Where-Object { -not $_.Ok }).Count -gt 0) { return 'FAIL' }
+    if ($Ended -and $phases.Count -gt 0) { return 'PASS' }
     return 'INFRA'
+}
+
+# Why these cases cannot be run, or ''. Each has its own folder of results, so one named twice would find the first's there.
+function Get-CasesRefusal([string[]] $Names) {
+    if (@($Names).Count -eq 0) { return '-Cases names no case.' }
+    foreach ($c in $Names) { if (-not $AllCases.Contains($c)) { return "-Cases knows $($AllCases.Keys -join ', '), not '$c'." } }
+    $twice = @($Names | Group-Object | Where-Object { $_.Count -gt 1 })
+    if ($twice.Count -gt 0) { return "-Cases names $($twice[0].Name) more than once." }
+    return ''
 }
 
 # What a release reads of a run (Tools/Publish-Release.ps1). Narrowed: a case of an ordinary run was left out.
@@ -308,6 +318,13 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'every check held and the run came to its end' 'PASS' (Get-RehearsalVerdict @($held, $held) $true)
     Assert-SelfTestEqual 'one did not, and it came to its end or stopped after that' 'FAIL FAIL' "$(Get-RehearsalVerdict @($held, $failed) $true) $(Get-RehearsalVerdict @($held, $failed) $false)"
     Assert-SelfTestEqual 'it stopped with no check failed, or before the first' 'INFRA INFRA' "$(Get-RehearsalVerdict @($held) $false) $(Get-RehearsalVerdict @() $false)"
+    Assert-SelfTestEqual 'and one that came to its end with no phase at all is no PASS' 'INFRA' (Get-RehearsalVerdict @() $true)
+    Assert-SelfTestEqual 'no case, one this does not know and one named twice are refused, in any case of letters' '-Cases names no case.|True|-Cases names FreshInstall more than once.|' "$(Get-CasesRefusal @())|$((Get-CasesRefusal @('FreshInstal')).EndsWith("not 'FreshInstal'."))|$(Get-CasesRefusal @('FreshInstall', 'Update', 'freshinstall'))|$(Get-CasesRefusal @('FreshInstall', 'Update'))"
+    $ownText = [System.IO.File]::ReadAllText($PSCommandPath)
+    $restText = $ownText.Substring($ownText.LastIndexOf("`nfinally {"))
+    $heldAt = $restText.IndexOf('Set-TestbedLease.ps1'') -VMName $guest -Minutes 30 -Reason $reason')
+    $restAt = $restText.IndexOf('if ($mine -and $touched) {')
+    Assert-SelfTestTrue 'the guest is put at rest, and its lease given back, only while this run still has it' ($heldAt -gt 0 -and $restAt -gt $heldAt -and $restText.IndexOf('Restore-TestbedCheckpoint') -gt $restAt -and $restText.IndexOf('if ($mine) { & (Join-Path $PSScriptRoot ''Set-TestbedLease.ps1'') -VMName $guest -Release') -gt $restAt)
 
     $ordinary = @($AllCases.Keys | Where-Object { -not $AllCases[$_].Extra })
     $installer = [pscustomobject]@{ Version = '3.2.0.9'; Commit = 'c' * 40; Sha256 = 'AB' }
@@ -369,7 +386,8 @@ if (-not $Cases) {
 }
 $missing = "$($leftOut -join ', '): without -Next nothing shows that the candidate's own updater installs a later release"
 $Cases = @(Split-CommaList $Cases)
-foreach ($c in $Cases) { if (-not $AllCases.Contains($c)) { Stop-Refused "-Cases knows $($AllCases.Keys -join ', '), not '$c'." } }
+$refusal = Get-CasesRefusal $Cases
+if ($refusal) { Stop-Refused $refusal }
 $new = Get-CheckedInstaller $Candidate 'Candidate'
 $version = $new.Version
 $tree = $new.Tree
@@ -578,15 +596,23 @@ try {
 catch { $verdict = Get-RehearsalVerdict $done $false; $why = $_.Exception.Message; Say "STOPPED: $why" }
 finally {
     if ($null -ne $session) { Remove-PSSession $session -ErrorAction SilentlyContinue }
-    if ($touched) {
+    # A run that stood still for longer than its lease no longer has the guest, and leaves it to whoever has.
+    $mine = $false
+    if ($guest) {
+        try { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $guest -Minutes 30 -Reason $reason | Out-Null; $mine = $true }
+        catch { Say "NOT RESTING $guest, which this run no longer has: $($_.Exception.Message)"; if ($verdict -eq 'PASS') { $verdict = 'INFRA'; $why = "$guest was taken over before it was at rest" } }
+    }
+    if ($mine -and $touched) {
         try {
             $after = Restore-TestbedCheckpoint -Name $guest -Checkpoint $checkpoint
             if ($after -eq 'Running') { Save-VM -Name $guest }
-            Say "rested: $checkpoint restored, $guest $(Get-TestbedVmState $guest)"
+            $after = Get-TestbedVmState $guest
+            if (@('Saved', 'Off') -notcontains $after) { throw "$guest is $after" }
+            Say "rested: $checkpoint restored, $guest $after"
         }
         catch { Say "REST FAILED - restore $checkpoint on $guest and save it by hand: $($_.Exception.Message)"; if ($verdict -eq 'PASS') { $verdict = 'INFRA'; $why = "$guest is not at rest" } }
     }
-    if ($guest) { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $guest -Release -Reason $reason | Out-Null; Say "released the lease on $guest" }
+    if ($mine) { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $guest -Release -Reason $reason | Out-Null; Say "released the lease on $guest" }
 }
 $summary = @("$verdict - an installed $released updating itself to $version on ${guest}, $(if ($apps.Count) { "Claude Code and Codex there, the released version registered in Claude Code: $claudeCode" } else { 'no AI app there' }), $(Get-Date -Format 'yyyy-MM-dd HH:mm')$(if ($why) { " - $why" })", "candidate sha256 $($new.Sha256)$(if ($later) { "; next v$($later.Version) sha256 $($later.Sha256)" })")
 if ($leftOut) { $summary += "LEFT OUT - $missing" }
