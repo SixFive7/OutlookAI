@@ -38,6 +38,23 @@ public sealed class FolderIdSearchRouteTests
         Assert.Equal(inbox.Mailbox.IndexPrefix + "/0/Projects/2026", IndexRows.ScopeOf(Assert.Single(world.Searched)));
     }
 
+    /// <summary>A quote stands twice in a statement: in the place of the folder, and in the address of a mail in it.</summary>
+    [Fact]
+    public void AFolderWithAQuoteInItsName_IsSearchedAlone_AndAnAttachmentInItLeadsToItsMail()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder folder = inbox.Mailbox.Holding(world, "Q'4", 0);
+        Folder filed = inbox.Mailbox.Holding(world, "Filed", 0);
+        world.PutIndexed(inbox.Mailbox.Holding(world, "Quarter", 0), "invoice elsewhere", Noon.AddDays(-2));
+        Mail mail = world.PutIndexed(folder, "the numbers", Noon.AddDays(-2));
+        folder.AttachmentsInIndex.Add(new AttachmentText(mail, "invoice.txt", "document"));
+        using MailService service = world.Service();
+
+        HitSummary hit = Assert.Single(service.Search(Request(folderId: folder.Id)).Hits);
+        Assert.Equal("invoice.txt", hit.AttachmentFileName);
+        Assert.Equal(mail.EntryId, Assert.Single(service.MoveMail(new[] { hit.Id }, filed.Id).Items).OldEntryId, ignoreCase: true);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

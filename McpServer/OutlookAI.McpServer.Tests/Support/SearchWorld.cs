@@ -31,13 +31,9 @@ internal sealed class SearchWorld
     /// <summary>When the scene starts. <see cref="Now"/> moves; the mail in it does not.</summary>
     internal static readonly DateTime Noon = new(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);
 
-    private static readonly Regex Paths = new("System\\.ItemFolderPathDisplay='((?:[^']|'')*)'", RegexOptions.CultureInvariant);
-    private static readonly Regex Conversations = new("System\\.Message\\.ConversationID='([^']*)'", RegexOptions.CultureInvariant);
-
     /// <summary>The folders Outlook leaves out of a conversation, and the Outbox, whose mail the session does not open.</summary>
     private static readonly string[] OutsideAConversation = { "Deleted Items", "Drafts", "Outbox" };
 
-    private static readonly Regex Addresses = new("System\\.ItemUrl='([^']*)'", RegexOptions.CultureInvariant);
     private static readonly Regex Limits = new("System\\.Message\\.DateReceived (>=|<) '([^']*)'", RegexOptions.CultureInvariant);
 
     /// <summary>Two limits in brackets of their own: one of the times a part of a folder is asked for by.</summary>
@@ -1085,21 +1081,21 @@ internal sealed class SearchWorld
                 return Held(scope, sql).Take(maxRows).Select(e => Row(("System.ItemUrl", UrlOf(e.Folder, e.Mail)))).ToList();
             }
 
-            Match address = Addresses.Match(sql);
-            if (!address.Success)
+            string? address = IndexRows.TextsBehind(sql, "System.ItemUrl=").FirstOrDefault();
+            if (address == null)
             {
                 _world.Searched.Add(sql);
                 _world.Step("search");
             }
 
             bool everything = !sql.Contains(Word, StringComparison.OrdinalIgnoreCase);
-            Match conversation = Conversations.Match(sql);
+            string? conversation = IndexRows.TextsBehind(sql, "System.Message.ConversationID=").FirstOrDefault();
             return Held(scope, sql).Where(e => everything || (e.Mail.Subject + " " + e.Mail.Whole).Contains(Word, StringComparison.OrdinalIgnoreCase))
-                .Where(e => !conversation.Success || e.Mail.Conversation == conversation.Groups[1].Value)
+                .Where(e => conversation == null || e.Mail.Conversation == conversation)
                 .Select(e => (e.Mail.ReceivedUtc, Url: UrlOf(e.Folder, e.Mail), e.Mail, Kind: (string?)(e.Folder.ForMail ? "email" : "contact")))
                 .Concat(Folders(scope, sql).SelectMany(f => f.AttachmentsInIndex.Select(a => (
                     a.Of.ReceivedUtc, Url: UrlOf(f, a.Of) + "/at=" + EntryIdCodec.EncodeBytes(new byte[] { 1 }) + ":" + a.FileName, Mail: a.Of, a.Kind))))
-                .Where(r => !address.Success || r.Url == address.Groups[1].Value)
+                .Where(r => address == null || r.Url == address)
                 .OrderByDescending(r => r.ReceivedUtc)
                 .Take(maxRows)
                 .Select(r => Row(
@@ -1111,7 +1107,7 @@ internal sealed class SearchWorld
 
         private IEnumerable<Folder> Folders(string? scope, string sql)
         {
-            List<string> paths = Paths.Matches(sql).Select(m => m.Groups[1].Value.Replace("''", "'", StringComparison.Ordinal)).ToList();
+            List<string> paths = IndexRows.TextsBehind(sql, "System.ItemFolderPathDisplay=").ToList();
             return _world._mailboxes.Concat(_world._onlyInTheIndex)
                 .Where(m => m.IndexPrefix != null)
                 .SelectMany(m => m.Folders)

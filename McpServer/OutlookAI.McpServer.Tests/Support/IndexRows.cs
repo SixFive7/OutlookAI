@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Text.RegularExpressions;
 using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.McpServer.Tests;
@@ -50,16 +51,15 @@ internal static class IndexRows
     public static bool IsAttachment(string? url) => MapiItemUrl.TryParse(url, out MapiItemUrl? parsed) && parsed!.IsAttachment;
 
     /// <summary>The scope a statement's first <c>SCOPE='...'</c> clause names, or null when it names none.</summary>
-    public static string? ScopeOf(string sql)
-    {
-        int start = sql.IndexOf("SCOPE='", StringComparison.Ordinal);
-        if (start < 0)
-        {
-            return null;
-        }
+    public static string? ScopeOf(string sql) => TextsBehind(sql, "SCOPE=").FirstOrDefault();
 
-        start += "SCOPE='".Length;
-        int end = sql.IndexOf('\'', start);
-        return end < 0 ? sql.Substring(start) : sql.Substring(start, end - start);
+    /// <summary>
+    /// The texts between quotes that stand right behind <paramref name="clause"/> in a statement, in order. A quote in such a text
+    /// stands there twice, and once in what this gives.
+    /// </summary>
+    public static IEnumerable<string> TextsBehind(string sql, string clause)
+    {
+        return Regex.Matches(sql, Regex.Escape(clause) + "'((?:[^']|'')*)'", RegexOptions.CultureInvariant)
+            .Select(m => m.Groups[1].Value.Replace("''", "'", StringComparison.Ordinal));
     }
 }
