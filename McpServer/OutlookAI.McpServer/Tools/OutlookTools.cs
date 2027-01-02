@@ -214,7 +214,7 @@ public static partial class OutlookTools
             + "yet; advice says so.")]
         bool include_attachment_hits = true,
         [Description("Max hits (1-100, default 25), attachment hits counted in. truncated=true means that more match, "
-            + "older ones: narrow the search, or move before back.")]
+            + "older ones: narrow the search, or ask again with the before that advice gives.")]
         int top = 25,
         [Description("Snippet length per hit (0-1000, default 200; 0 = no snippets).")] int snippet_chars = 200,
         [Description(HeldBackCodeRule)] string? held_back_code = null,

@@ -419,6 +419,9 @@ namespace OutlookAI.Core.Services
                     .Append(SearchRefusalTexts.ServerDidNotSay(
                         asked.Mailboxes.Select(m => m.Compared.Mailbox).Where(m => m.ServerDidNotSay && m.StillComing == null).Select(m => m.Name).ToList()))
                     .Append(SyncIssuesNotSearched(asked))
+                    .Append(request.ScopeFolderEntryId != null && asked.Mailboxes.All(m => m.Compared.Mailbox.Folders.All(f => !f.IsMailFolder))
+                        ? SearchRefusalTexts.FolderNotForMail
+                        : null)
                     .Append(SearchRefusalTexts.PublicFoldersNotCovered(asked.Judgement.PublicFolders, "searched"))
                     .OfType<string>()
                     .ToList(),

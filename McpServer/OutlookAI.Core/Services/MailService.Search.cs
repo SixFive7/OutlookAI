@@ -163,9 +163,7 @@ namespace OutlookAI.Core.Services
 
             if (truncated)
             {
-                advice.Add("These are the newest " + top.ToString(CultureInfo.InvariantCulture)
-                    + " hits (top, at most " + SearchTopCap.ToString(CultureInfo.InvariantCulture)
-                    + "), and more match. Narrow with store_id, folder_id, from or after, or move before back for older ones.");
+                advice.Add(HowToGetTheRest(summaries, top));
             }
 
             AddTopClampAdvice(advice, request.Top, top);
@@ -282,6 +280,27 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// How to get the hits that did not fit behind the <paramref name="newest"/>. <c>before</c> leaves out the moment it
+        /// names, and mails often come in several in one second, of which the last places can hold some. So the next page
+        /// begins with that second once more.
+        /// </summary>
+        private static string HowToGetTheRest(IReadOnlyList<HitSummary> newest, int top)
+        {
+            static DateTime? SecondOf(HitSummary hit) =>
+                hit.ReceivedUtc is DateTime at ? new DateTime(at.Ticks - (at.Ticks % TimeSpan.TicksPerSecond), DateTimeKind.Utc) : (DateTime?)null;
+
+            DateTime? last = SecondOf(newest[newest.Count - 1]);
+            string most = SearchTopCap.ToString(CultureInfo.InvariantCulture);
+            return "These are the newest " + top.ToString(CultureInfo.InvariantCulture) + " hits (top, at most " + most + "), and more match. "
+                + (last == null || last == SecondOf(newest[0])
+                    ? "before does not reach the rest, which can have the same moment as these, or none: raise top, or narrow with more words, "
+                        + "store_id, folder_id or from."
+                    : "For the older ones pass before=" + last.Value.AddSeconds(1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
+                        + ". That gives the hits of the last second again, because not all of them may have fitted: pass over the ones you have. "
+                        + "Or narrow with store_id, folder_id, from or after.");
+        }
+
+        /// <summary>
         /// A <c>top</c> above <see cref="SearchTopCap"/> is lowered, and the answer says so: who asked for 500 hits and
         /// got 100 would take them for all.
         /// </summary>
@@ -293,9 +312,7 @@ namespace OutlookAI.Core.Services
             }
 
             advice.Add("top=" + requestedTop.ToString(CultureInfo.InvariantCulture) + " was reduced to "
-                + effectiveTop.ToString(CultureInfo.InvariantCulture) + " (the hard cap): search returns at most "
-                + SearchTopCap.ToString(CultureInfo.InvariantCulture)
-                + " hits per call. Narrow with store_id, folder_id, from or after, or move before back for older ones.");
+                + effectiveTop.ToString(CultureInfo.InvariantCulture) + ", the most hits that one search gives.");
         }
 
         /// <summary>

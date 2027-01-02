@@ -333,6 +333,10 @@ namespace OutlookAI.Core.SearchCheck
                 + ", where Outlook keeps its own logs and copies of conflicts; a search with that folder's folder_id covers " + (items == 1 ? "it." : "them.");
         }
 
+        /// <summary>What a search of a calendar, of contacts or of tasks says: nothing of such a folder is compared.</summary>
+        internal const string FolderNotForMail = "This folder is not for mail. Windows Search was asked what it has of it, and whether that is everything in "
+            + "the folder was not checked: an item that was made or changed just now can be missing.";
+
         /// <summary>
         /// What is said of public folders beside what was <paramref name="done"/> over everything, "searched" or "counted"; null when there are none.
         /// </summary>

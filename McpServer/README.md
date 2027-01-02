@@ -1037,8 +1037,8 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
   Windows Search leaves out"). On a working PC some 180 mails had an entry and no words, all but two of them delivery
   notices. No cheap sign of it is known.
 - Outside Drafts, a mail that was changed in place is found by its old text for some seconds.
-- A folder that is not for mail, such as a calendar with its own `folder_id`, is searched without any of these checks,
-  and the answer does not say so.
+- A folder that is not for mail, such as a calendar with its own `folder_id`, is searched without any of these checks.
+  `advice` says so.
 
 ### Which limit shows where
 
@@ -1047,7 +1047,7 @@ whoever looks for the cause.
 
 | Limit | Value | What the answer says |
 |---|---|---|
-| hits of `search`, members of `thread`, lines of `audit_log` | 25, 50 and 25; at most 100, 200 and 100 | `truncated`, in `audit_log` with `nextToken` |
+| hits of `search`, members of `thread`, lines of `audit_log` | 25, 50 and 25; at most 100, 200 and 100 | `truncated`, in `audit_log` with `nextToken`; `advice` of `search` gives the `before` for the next page |
 | characters of a hit's text (`snippet_chars`) | 200, at most 1,000 | a sentence in `advice` when another number was asked |
 | the text, the HTML and the headers of `read` | 20,000, 100,000 and 8,192 characters; at most 500,000, 500,000 and 65,536 | `bodyTruncated` with `bodyTotalChars`, `bodyHtmlTruncated` with `bodyHtmlTotalChars`, `headersTruncated` |
 | recipients and attachments in an answer | 100 of each | `recipientsTruncated` with `recipientsTotal`, `attachmentsTruncated` with `attachmentsTotal`. Without a total Outlook did not give them all |

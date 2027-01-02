@@ -4,6 +4,7 @@ using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tools;
 using Xunit;
 using static OutlookAI.McpServer.Tests.SearchWorld;
 
@@ -84,6 +85,60 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.All(said, text => Assert.Contains(text, refused.Message, StringComparison.Ordinal));
         Assert.Null(refused.ParamName);
         Assert.Equal((0, 0), (world.Times("sweep"), world.Times("search")));
+    }
+
+    [Fact]
+    public void TheNextPage_BeginsWithTheSecondThePageBeforeEndedIn_SoNoMailIsOnNeither()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        for (int i = 0; i < 7; i++)
+        {
+            // The third, the fourth and the fifth came in in one second.
+            world.PutIndexed(inbox, "invoice " + i, Noon.AddDays(-2).AddSeconds(-Math.Clamp(i, 0, 2) - Math.Max(0, i - 4)));
+        }
+
+        using MailService service = world.Service();
+        SearchOutcome page = service.Search(Request(top: 4));
+        HashSet<string?> found = new(Subjects(page));
+        int pages = 1;
+        while (page.Truncated)
+        {
+            SearchRequest next = Request(top: 4);
+            next.BeforeUtc = ToolDates.ToUtc(
+                System.Text.RegularExpressions.Regex.Match(Assert.Single(page.Advice!), "before=(\\S+Z)").Groups[1].Value, "before", TimeZoneInfo.Utc);
+            page = service.Search(next);
+            found.UnionWith(Subjects(page));
+            Assert.True(++pages <= 3, "Each page ends in an older second than the one before.");
+        }
+
+        Assert.Equal(7, found.Count);
+    }
+
+    [Fact]
+    public void HitsOfOneSecondThatDoNotFit_AreNotSaidToBeReachedWithBefore()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        for (int i = 0; i < 4; i++)
+        {
+            world.PutIndexed(inbox, "invoice " + i, Noon.AddDays(-2));
+        }
+
+        using MailService service = world.Service();
+        string advice = Assert.Single(service.Search(Request(top: 3)).Advice!);
+        Assert.DoesNotContain("before=", advice, StringComparison.Ordinal);
+        Assert.Contains("raise top, or narrow", advice, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFolderThatIsNotForMail_IsSearched_AndTheAnswerSaysThatItWasNotChecked()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder calendar = inbox.Mailbox.Holding(world, "Calendar", 3, forMail: false);
+        world.Put(calendar, "invoice to discuss");
+        using MailService service = world.Service();
+
+        Assert.Contains("was not checked", Assert.Single(service.Search(Request(folderId: calendar.Id)).Advice!), StringComparison.Ordinal);
+        Assert.Null(service.Search(Request(folderId: inbox.Id)).Advice);
     }
 
     [Fact]
