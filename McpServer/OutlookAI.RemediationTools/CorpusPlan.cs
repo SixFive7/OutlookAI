@@ -136,7 +136,7 @@ public sealed record CorpusPlanOptions(string CorpusId, long Seed, DateTime Anch
     /// NOT part of <see cref="ShapeKey"/>, on purpose. The undated items are a population's LAST
     /// ordinals and every item's description is the same either way, so a population without them is
     /// a prefix of one with them - the same relation the key already allows between a corpus and its
-    /// extension. A hub built without them can be torn down, re-anchored or extended by a tool that
+    /// extension. A hub built without them can be torn down or extended by a tool that
     /// has the switch on, and T1 holds the prefix.
     /// </para>
     /// </summary>

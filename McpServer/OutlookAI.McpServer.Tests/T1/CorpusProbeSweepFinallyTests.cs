@@ -25,8 +25,8 @@ public sealed class CorpusProbeSweepFinallyTests
         string source = Source();
         List<int> sites = Sites(source, AfterCall);
 
-        // probe, build, reanchor: a fourth site is a new verb, and it needs the same guarantee.
-        Assert.Equal(3, sites.Count);
+        // probe and build: a third site is a new verb, and it needs the same guarantee.
+        Assert.Equal(2, sites.Count);
         foreach (int site in sites)
         {
             Assert.True(
@@ -43,7 +43,7 @@ public sealed class CorpusProbeSweepFinallyTests
         // statement of a finally, the test above would prove nothing.
         string source = Source();
         List<int> sites = Sites(source, BeforeCall);
-        Assert.Equal(3, sites.Count);
+        Assert.Equal(2, sites.Count);
         foreach (int site in sites)
         {
             Assert.False(OpensAFinally(source, site), "line " + LineOf(source, site));

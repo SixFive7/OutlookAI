@@ -77,12 +77,9 @@ public class CorpusFreshnessTests
         (bool proceed, string message) = CorpusFreshness.Decide(report);
         Assert.False(proceed);
         Assert.Contains("STALE", message, StringComparison.Ordinal);
-        // The remedy is a REBUILD, not a re-anchor (decided 2026-08-25). This is the message an
-        // operator meets at the moment a corpus goes stale, so it is the one place where naming
-        // the wrong remedy costs a corpus rather than a paragraph.
+        // The remedy is a rebuild, and this message is where an operator meets it.
         Assert.Contains("REBUILD", message, StringComparison.Ordinal);
         Assert.Contains("corpus-build", message, StringComparison.Ordinal);
-        Assert.Contains("Do NOT use 'corpus-reanchor'", message, StringComparison.Ordinal);
         // The refusal must state the consequence as a count, never as prose: the date guard's
         // prose refusal is what once invited an operator to override it and lose a build.
         Assert.Contains("select 0 items", message, StringComparison.Ordinal);
@@ -105,7 +102,7 @@ public class CorpusFreshnessTests
     [Fact]
     public void Freshness_AnAppliedShiftIsWhatKeepsItFresh()
     {
-        // The re-anchor's whole promise: the same corpus, six weeks later, still answering.
+        // What counts is the date the store carries, not the one the plan gave.
         DateTime now = Anchor.AddDays(42);
         CorpusFreshnessReport report =
             CorpusFreshness.Evaluate(Plan(), 4_000, TimeSpan.FromDays(42), now);
@@ -192,7 +189,7 @@ public class CorpusFreshnessTests
     {
         CorpusPlan plan = Plan();
         TimeSpan applied = TimeSpan.FromDays(42);
-        (TimeSpan shift, bool provable) = CorpusReanchor.DeriveAppliedShift(
+        (TimeSpan shift, bool provable) = CorpusFreshness.DeriveAppliedShift(
             plan, ManifestFor(plan, 500, applied), out int agreeing, out int dated);
 
         Assert.True(provable);
@@ -215,7 +212,7 @@ public class CorpusFreshnessTests
         }
 
         (TimeSpan shift, bool provable) =
-            CorpusReanchor.DeriveAppliedShift(plan, manifest, out int agreeing, out _);
+            CorpusFreshness.DeriveAppliedShift(plan, manifest, out int agreeing, out _);
         Assert.True(provable);
         Assert.Equal(TimeSpan.FromDays(42), shift);
         Assert.Equal(480, agreeing);
@@ -236,7 +233,7 @@ public class CorpusFreshnessTests
                 CorpusManifest.FormatUtc(plan.Describe(ordinal).ReceivedUtc.AddDays(ordinal))));
         }
 
-        (_, bool provable) = CorpusReanchor.DeriveAppliedShift(plan, manifest, out _, out _);
+        (_, bool provable) = CorpusFreshness.DeriveAppliedShift(plan, manifest, out _, out _);
         Assert.False(provable);
     }
 
@@ -245,131 +242,16 @@ public class CorpusFreshnessTests
     {
         CorpusPlan plan = Plan();
         CorpusManifest manifest = ManifestFor(plan, 100, TimeSpan.Zero, undatedEvery: 1);
-        (TimeSpan shift, bool provable) = CorpusReanchor.DeriveAppliedShift(plan, manifest, out _, out int dated);
+        (TimeSpan shift, bool provable) = CorpusFreshness.DeriveAppliedShift(plan, manifest, out _, out int dated);
         Assert.False(provable);
         Assert.Equal(0, dated);
         Assert.Equal(TimeSpan.Zero, shift);
     }
 
-    // ------------------------------------------------------------------ re-anchor
-
     [Fact]
-    public void Reanchor_TargetsAnAbsoluteShiftSoRunningItTwiceIsANoOp()
+    public void Manifest_TakesTheLastLineForAnOrdinal()
     {
-        CorpusPlan plan = Plan();
-        DateTime target = Anchor.AddDays(42);
-
-        CorpusReanchorPlan first = CorpusReanchor.Build(plan, ManifestFor(plan, 300, TimeSpan.Zero), 300, target);
-        Assert.Equal(300, first.Todo.Count);
-        Assert.Equal(0, first.AlreadyCorrect);
-
-        // The manifest a completed run would leave.
-        CorpusReanchorPlan second =
-            CorpusReanchor.Build(plan, ManifestFor(plan, 300, TimeSpan.FromDays(42)), 300, target);
-        Assert.Empty(second.Todo);
-        Assert.Equal(300, second.AlreadyCorrect);
-    }
-
-    [Fact]
-    public void Reanchor_ResumesAnInterruptedRunFromTheManifestRatherThanACursor()
-    {
-        CorpusPlan plan = Plan();
-        DateTime target = Anchor.AddDays(42);
-        CorpusManifest manifest = ManifestFor(plan, 300, TimeSpan.Zero);
-        for (int ordinal = 1; ordinal <= 120; ordinal++)
-        {
-            manifest.Add(new CorpusManifestItem(
-                ordinal,
-                "SYNTH",
-                6,
-                100,
-                CorpusManifest.FormatUtc(plan.Describe(ordinal).ReceivedUtc.AddDays(42))));
-        }
-
-        CorpusReanchorPlan work = CorpusReanchor.Build(plan, manifest, 300, target);
-        Assert.Equal(180, work.Todo.Count);
-        Assert.Equal(120, work.AlreadyCorrect);
-        Assert.DoesNotContain(work.Todo, i => i.Ordinal <= 120);
-    }
-
-    [Fact]
-    public void Reanchor_KeepsEachItemsSubmitToDeliveryGap()
-    {
-        CorpusPlan plan = Plan();
-        CorpusReanchorPlan work =
-            CorpusReanchor.Build(plan, ManifestFor(plan, 200, TimeSpan.Zero), 200, Anchor.AddDays(42));
-        foreach (CorpusReanchorItem item in work.Todo)
-        {
-            CorpusItemSpec spec = plan.Describe(item.Ordinal);
-            Assert.Equal(spec.ReceivedUtc - spec.SentUtc, item.ReceivedUtc - item.SentUtc);
-        }
-    }
-
-    [Fact]
-    public void Reanchor_RefusesToMoveACorpusBackwardsUnlessToldTo()
-    {
-        CorpusPlan plan = Plan();
-        CorpusManifest manifest = ManifestFor(plan, 100, TimeSpan.FromDays(42));
-        CorpusReanchorPlan work = CorpusReanchor.Build(plan, manifest, 100, Anchor.AddDays(10));
-
-        (bool proceed, string message) = CorpusReanchor.Decide(work, TimeSpan.FromDays(42), allowBackwards: false);
-        Assert.False(proceed);
-        Assert.Contains("BACKWARDS", message, StringComparison.Ordinal);
-        Assert.True(CorpusReanchor.Decide(work, TimeSpan.FromDays(42), allowBackwards: true).Proceed);
-    }
-
-    [Fact]
-    public void Reanchor_RefusesWhenTheManifestDoesNotCoverTheWholeCorpus()
-    {
-        CorpusPlan plan = Plan();
-        CorpusReanchorPlan work =
-            CorpusReanchor.Build(plan, ManifestFor(plan, 90, TimeSpan.Zero), 100, Anchor.AddDays(42));
-        Assert.Equal(10, work.Unrecorded);
-
-        (bool proceed, string message) = CorpusReanchor.Decide(work, TimeSpan.Zero, allowBackwards: false);
-        Assert.False(proceed);
-        Assert.Contains("corpus-reindex", message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Reanchor_WritesAnItemWhoseCurrentInstantIsUnknown()
-    {
-        CorpusPlan plan = Plan();
-        CorpusReanchorPlan work = CorpusReanchor.Build(
-            plan, ManifestFor(plan, 100, TimeSpan.Zero, undatedEvery: 10), 100, Anchor.AddDays(42));
-        Assert.Equal(10, work.Undated);
-        Assert.Equal(100, work.Todo.Count);
-    }
-
-    [Fact]
-    public void Reanchor_AndFreshnessComposeIntoARepair()
-    {
-        // The pair, end to end: stale at six weeks, re-anchored to now, fresh again - with
-        // the plan, the seed and the shape untouched throughout.
-        CorpusPlan plan = Plan();
-        DateTime now = Anchor.AddDays(42);
-        CorpusManifest before = ManifestFor(plan, 2_000, TimeSpan.Zero);
-
-        (TimeSpan applied, bool provable) = CorpusReanchor.DeriveAppliedShift(plan, before, out _, out _);
-        Assert.False(CorpusFreshness.Decide(
-            CorpusFreshness.Evaluate(plan, 2_000, applied, now, null, provable)).Proceed);
-
-        CorpusReanchorPlan work = CorpusReanchor.Build(plan, before, 2_000, now);
-        Assert.True(CorpusReanchor.Decide(work, applied, allowBackwards: false).Proceed);
-
-        CorpusManifest after = ManifestFor(plan, 2_000, work.TargetShift);
-        (TimeSpan appliedAfter, bool provableAfter) =
-            CorpusReanchor.DeriveAppliedShift(plan, after, out _, out _);
-        Assert.True(CorpusFreshness.Decide(
-            CorpusFreshness.Evaluate(plan, 2_000, appliedAfter, now, null, provableAfter)).Proceed);
-    }
-
-    [Fact]
-    public void Manifest_TakesTheLastLineForAnOrdinal_WhichIsWhatMakesAReanchorAppendOnly()
-    {
-        // Load-bearing: a re-anchor records its work by APPENDING a replacement line per
-        // item. If the parser preferred the first line instead, an interrupted run would be
-        // unresumable and a completed one would still read as un-re-anchored.
+        // The manifest is append-only: a later line about an item replaces the earlier one.
         string header = CorpusManifest.RenderLine(new CorpusManifestHeader(
             CorpusManifest.CurrentVersion, "vm1", 4242, CorpusManifest.FormatUtc(Anchor),
             "shape", "Synthetic Data File", null, "PropertyAccessor", "InPlaceWithSentFlag"));
@@ -530,31 +412,6 @@ public class CorpusFreshnessTests
         string subject = new CorpusPlan(new CorpusPlanOptions("vm1", 4242, Anchor)).BuildSubject(1234);
         Assert.Contains(CorpusPlan.DaslSubjectFragment("vm1", 1234), subject, StringComparison.Ordinal);
         Assert.DoesNotContain(CorpusPlan.DaslSubjectFragment("vm1", 1235), subject, StringComparison.Ordinal);
-    }
-
-    // ------------------------------------------------------------------ rewrite guard
-
-    [Fact]
-    public void Rewrite_NeedsTheEntryIdTheTagsAndTheRightOrdinal()
-    {
-        HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(new[] { "ID-1" });
-        string subject = new CorpusPlan(new CorpusPlanOptions("vm1", 4242, Anchor)).BuildSubject(42);
-
-        Assert.True(CorpusSafety.MayRewrite("ID-1", subject, allowlist, "vm1", 42));
-        Assert.False(CorpusSafety.MayRewrite("ID-2", subject, allowlist, "vm1", 42));
-        Assert.False(CorpusSafety.MayRewrite("ID-1", subject, allowlist, "vm1", 43));
-        Assert.False(CorpusSafety.MayRewrite("ID-1", subject, allowlist, "other", 42));
-        Assert.False(CorpusSafety.MayRewrite("ID-1", "an ordinary mail about invoices", allowlist, "vm1", 42));
-        Assert.False(CorpusSafety.MayRewrite("ID-1", null, allowlist, "vm1", 42));
-
-        // The tag half is the CURRENT corpus tag, not the live tier's artifact tag and not the
-        // one corpora carried before 2026-08-25. A rewrite writes a delivery time onto an item;
-        // getting the tag wrong here would write it onto somebody's mail, which no manifest can
-        // undo and which would not even look like damage.
-        string legacy = CorpusPlan.LegacySubjectTag + CorpusPlan.CorpusTagOpen + "vm1#0000042] renewal invoice";
-        Assert.False(CorpusSafety.MayRewrite("ID-1", legacy, allowlist, "vm1", 42));
-        Assert.False(CorpusSafety.MayRewrite(
-            "ID-1", LiveOutlookTestMailer.SubjectTag + " r7-draft-seed", allowlist, "vm1", 42));
     }
 
     // ------------------------------------------------------------------ live settings block

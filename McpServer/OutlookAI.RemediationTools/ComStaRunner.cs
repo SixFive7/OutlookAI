@@ -53,7 +53,7 @@ public enum ComStaPhase
 /// </param>
 /// <param name="Work">
 /// How long the run may go without reporting a step once Outlook has answered. Null is
-/// unbounded, which is what the corpus BUILD, RE-ANCHOR, TEARDOWN and SCAN use: a build of
+/// unbounded, which is what the corpus BUILD, TEARDOWN and SCAN use: a build of
 /// tens of thousands of items runs for hours on purpose, and abandoning one mid-write is the
 /// thing that leaves a store no manifest describes.
 /// </param>

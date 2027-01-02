@@ -188,7 +188,6 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.AddIn.ComObjects.DescribeFailure"] = "words an exception",
         ["OutlookAI.Core.Com.HitLocator.Locate"] = "finds the item an index row describes by reading folders and items",
         ["OutlookAI.Core.Com.HitLocator.PathsTo"] = "picks the folders of one name out of a list of folders",
-        ["OutlookAI.RemediationTools.CorpusReanchor.DeriveAppliedShift"] = "computes a time shift from two dates; the re-anchor that writes is elsewhere",
 
         ["OutlookAI.Core.Services.MailService.CreateDefault"] = "builds the service and its gateway; attaches to nothing yet",
         ["OutlookAI.Core.Services.MailService..ctor"] = "builds the service over the gateway it is handed; attaches to nothing yet",

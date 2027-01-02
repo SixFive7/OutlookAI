@@ -45,28 +45,6 @@ public sealed class CorpusOptions
     public int ProgressEvery { get; private set; } = 250;
 
     /// <summary>
-    /// Where <c>corpus-reanchor</c> should move the corpus's newest edge to. <c>now</c> is
-    /// accepted and is what an operator wants after restoring a checkpoint; a literal date is
-    /// accepted so a re-anchor can be reproduced exactly.
-    /// </summary>
-    public DateTime? ToUtc { get; private set; }
-
-    /// <summary>Whether a re-anchor may move the corpus BACKWARDS in time.</summary>
-    public bool AllowBackwards { get; private set; }
-
-    /// <summary>
-    /// Runs the RETIRED <c>corpus-reanchor</c> anyway, for the one purpose it is still kept
-    /// for: diagnosing why its date writes do not land on already-delivered items.
-    /// <para>
-    /// It is deliberately not called <c>--force</c> or <c>--yes</c>. A flag whose name is a
-    /// reason means any use of it is self-declaring in a console log, and there is no reading
-    /// of "diagnose write path" under which somebody is doing routine maintenance. The
-    /// retirement notice is printed either way.
-    /// </para>
-    /// </summary>
-    public bool DiagnoseWritePath { get; private set; }
-
-    /// <summary>
     /// The windows a freshness check judges the corpus against, in days. Repeatable, and
     /// empty means <see cref="CorpusPlan.MeasurementWindowDays"/> - a caller that names its
     /// own set is saying which questions it actually asks.
@@ -231,12 +209,6 @@ public sealed class CorpusOptions
             case "allow-drafts-placement":
                 AllowDraftsPlacement = true;
                 break;
-            case "allow-backwards":
-                AllowBackwards = true;
-                break;
-            case "diagnose-write-path":
-                DiagnoseWritePath = true;
-                break;
             case "execute":
                 Execute = true;
                 break;
@@ -273,11 +245,6 @@ public sealed class CorpusOptions
                 break;
             case "progress-every":
                 ProgressEvery = Math.Max(1, int.Parse(value, CultureInfo.InvariantCulture));
-                break;
-            case "to":
-                ToUtc = string.Equals(value, "now", StringComparison.OrdinalIgnoreCase)
-                    ? DateTime.UtcNow
-                    : ParseAnchor(value);
                 break;
             case "window":
                 Windows.Add(int.Parse(value, CultureInfo.InvariantCulture));
@@ -979,7 +946,7 @@ public static class CorpusCommands
             ?? throw new ArgumentException($"Manifest not found: {options.ManifestPath}");
 
         (TimeSpan applied, bool provable) =
-            CorpusReanchor.DeriveAppliedShift(plan, manifest, out int agreeing, out int dated);
+            CorpusFreshness.DeriveAppliedShift(plan, manifest, out int agreeing, out int dated);
         output.WriteLine($"Manifest records {manifest.Items.Count:N0} item(s), {dated:N0} of them dated; "
             + $"{agreeing:N0} agree on the shift now applied.");
 
@@ -993,181 +960,6 @@ public static class CorpusCommands
         (bool proceed, string message) = CorpusFreshness.Decide(report);
         output.WriteLine(message);
         return proceed ? 0 : 1;
-    }
-
-    /// <summary>
-    /// The notice <c>corpus-reanchor</c> prints instead of running. Retired on the
-    /// maintainer's decision, 2026-08-25: <b>rebuilding is the supported way to deal with a
-    /// stale corpus</b>, and a re-anchor is not to be used until its write path is diagnosed.
-    /// <para>
-    /// The evidence: a run over 20 000 items reported "rewritten 20,000, refused 0, failed 0"
-    /// and left every item dated inside the six minutes the tool had been running - the whole
-    /// age-band structure replaced, and the manifest overwritten with the read-back values as
-    /// though they had been the intention. The per-item <see cref="CorpusReanchor.WriteLanded"/>
-    /// check added afterwards now refuses on the FIRST item instead, because the date-write
-    /// method is chosen by a probe that creates THROWAWAY items and is then reused, unverified,
-    /// on already-delivered ones. That refusal is why the command is kept rather than deleted.
-    /// </para>
-    /// <para>
-    /// A rebuild is deterministic and the recorded one was 20 000 items in 13m25s, which is
-    /// less time than diagnosing a write path that has already destroyed a corpus once.
-    /// </para>
-    /// </summary>
-    public static string ReanchorRetiredNotice =>
-        "REFUSING: corpus-reanchor is RETIRED (2026-08-25). Rebuilding is the supported way to deal with a stale "
-        + "corpus - it is deterministic, and the recorded build was 20,000 items in 13m25s. Do not re-anchor until "
-        + "the write path is diagnosed: the date-write method is chosen by a probe that CREATES THROWAWAY ITEMS "
-        + "and is then reused, unverified, on already-delivered ones, and a run over 20,000 items once reported "
-        + "'rewritten 20,000, refused 0, failed 0' while dating every item inside the six minutes the tool had "
-        + "been running. The command is kept, not deleted, because its per-item write-landed guard is what stops "
-        + "that repeating. To rebuild: corpus-teardown --execute (or delete the .pst), then corpus-build. To "
-        + "diagnose the write path, and for nothing else, pass --diagnose-write-path.";
-
-    /// <summary>
-    /// <c>corpus-reanchor</c>: RETIRED. It moved every item's received and submit instants
-    /// forward so the corpus's newest edge landed where <c>--to</c> said, without regenerating
-    /// anything. It now prints <see cref="ReanchorRetiredNotice"/> and refuses unless
-    /// <c>--diagnose-write-path</c> is given; see that notice for why.
-    /// </summary>
-    public static int RunReanchor(CorpusOptions options, TextWriter output)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(output);
-
-        // FIRST, before every argument check and long before COM: the notice is the whole
-        // point of keeping the command, and an operator who mistyped an argument must still
-        // be told that re-anchoring is not the maintenance path.
-        if (!options.DiagnoseWritePath)
-        {
-            output.WriteLine(ReanchorRetiredNotice);
-            return 1;
-        }
-
-        output.WriteLine("--diagnose-write-path given: proceeding for DIAGNOSIS ONLY. This is not a maintenance "
-            + "path. Rebuilding is. " + ReanchorRetiredNotice);
-        if (options.Count < 1)
-        {
-            throw new ArgumentException("--count <n> is required.");
-        }
-
-        if (string.IsNullOrWhiteSpace(options.ManifestPath))
-        {
-            throw new ArgumentException(
-                "--manifest <path> is required. A re-anchor addresses items by the EntryIDs the manifest records, "
-                + "and there is no other way for it to know what it is allowed to write to.");
-        }
-
-        if (options.ToUtc == null)
-        {
-            throw new ArgumentException("--to <now|yyyy-MM-dd|yyyy-MM-ddTHH:mm:ssZ> is required.");
-        }
-
-        CorpusPlanOptions planOptions = options.ToPlanOptions();
-        var plan = new CorpusPlan(planOptions);
-        if (!Vet(options, output, out _))
-        {
-            return 1;
-        }
-
-        CorpusManifest manifest = LoadManifest(options.ManifestPath!, output)
-            ?? throw new ArgumentException($"Manifest not found: {options.ManifestPath}");
-        CorpusManifestMismatch mismatch = manifest.CheckCompatible(planOptions, options.Store!);
-        if (mismatch != CorpusManifestMismatch.None)
-        {
-            output.WriteLine($"REFUSING to re-anchor: {CorpusManifest.Explain(mismatch)}.");
-            return 1;
-        }
-
-        (TimeSpan applied, bool provable) =
-            CorpusReanchor.DeriveAppliedShift(plan, manifest, out int agreeing, out int dated);
-        output.WriteLine($"Manifest records {manifest.Items.Count:N0} item(s), {dated:N0} dated, "
-            + $"{agreeing:N0} agreeing on the shift now applied.");
-        if (!provable)
-        {
-            output.WriteLine("REFUSING: the manifest cannot say what shift the store already carries, so this run "
-                + "could not tell an item it has already moved from one it has not. Rebuild the manifest with "
-                + "corpus-reindex first.");
-            return 1;
-        }
-
-        CorpusReanchorPlan work = CorpusReanchor.Build(plan, manifest, options.Count, options.ToUtc.Value);
-        (bool proceed, string message) = CorpusReanchor.Decide(work, applied, options.AllowBackwards);
-        output.WriteLine(message);
-        if (!proceed)
-        {
-            return 1;
-        }
-
-        if (!options.Execute)
-        {
-            output.WriteLine("Dry-run complete; nothing written, and the date probe was not run (it creates items). "
-                + "Re-run with --execute.");
-            return 0;
-        }
-
-        // The same two probes the build runs, and for the same reason: a re-anchor writes the
-        // same two date properties through the same PropertyAccessor, so it needs the rung
-        // this store verified AND the local-time compensation that rung required. Skipping
-        // them would move the whole corpus by the machine's UTC offset. Both write throwaway
-        // items, so every other store is swept of this corpus's probe items around them.
-        SweepOtherStores(options, planOptions.CorpusId, output, "before the probes");
-        IReadOnlyList<CorpusDateProbe> probes;
-        try
-        {
-            CorpusPlacementSurvey survey = ComCorpusMailbox.ProbePlacement(options.Store!, planOptions.CorpusId);
-            CorpusPlacementMethod placement = ReportPlacementProbes(survey, output);
-            DateTime probeInstant = work.TargetAnchorUtc.AddDays(-30);
-            probes = ComCorpusMailbox.ProbeDateFidelity(options.Store!, planOptions.CorpusId, probeInstant, placement);
-        }
-        finally
-        {
-            SweepOtherStores(options, planOptions.CorpusId, output, "after the probes");
-        }
-
-        CorpusDateWriteMethod chosen = ReportProbes(probes, output);
-        (bool dateOk, string dateMessage) = CorpusDateFidelity.Decide(chosen, options.AllowUndated, options.Count);
-        output.WriteLine(dateMessage);
-        if (!dateOk)
-        {
-            return 1;
-        }
-
-        TimeSpan writeShift = ShiftFrom(probes, chosen);
-        if (writeShift != TimeSpan.Zero)
-        {
-            output.WriteLine($"Applying a write shift of {writeShift} so the stored date lands on the requested one.");
-        }
-
-        using StreamWriter writer = OpenManifest(options.ManifestPath!, writeHeader: false, manifest.Header);
-        ComCorpusMailbox.ReanchorOutcome outcome = ComCorpusMailbox.Reanchor(
-            work,
-            options.Store!,
-            planOptions.CorpusId,
-            chosen,
-            writeShift,
-            CorpusSafety.BuildEntryIdAllowlist(manifest.EntryIds),
-            item =>
-            {
-                // Flushed per item, exactly as the build does: the run is long, it will be
-                // interrupted, and an unflushed line is an item the next run would rewrite
-                // for no reason.
-                writer.WriteLine(CorpusManifest.RenderLine(item));
-                writer.Flush();
-            },
-            p => output.WriteLine(
-                $"  progress: rewritten {p.Created:N0}, remaining {p.Remaining:N0}, failed {p.Failed:N0}, "
-                + $"{p.Elapsed:hh\\:mm\\:ss} elapsed"),
-            options.ProgressEvery);
-
-        output.WriteLine($"Re-anchor finished: rewritten {outcome.Rewritten:N0}, already correct "
-            + $"{outcome.AlreadyCorrect:N0}, refused by rule {outcome.Refused:N0}, already gone {outcome.Gone:N0}, "
-            + $"failed {outcome.Failed:N0}, in {outcome.Elapsed:hh\\:mm\\:ss}.");
-        if (outcome.FirstError != null)
-        {
-            output.WriteLine($"  first failure: {outcome.FirstError}");
-        }
-
-        return outcome.Failed == 0 && outcome.Refused == 0 && outcome.Gone == 0 ? 0 : 1;
     }
 
     /// <summary>

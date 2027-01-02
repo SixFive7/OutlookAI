@@ -55,15 +55,6 @@ using OutlookAI.RemediationTools;
 ///       measurement windows within weeks, and every test asking about them keeps passing,
 ///       because selecting nothing is a valid answer about an empty window.
 ///
-///   corpus-reanchor RETIRED (2026-08-25) - prints why and refuses.
-///       REBUILDING is the supported way to deal with a stale corpus: it is deterministic, and
-///       the recorded build was 20 000 items in 13m25s. Re-anchoring is not to be used until
-///       its write path is diagnosed - the date-write method is chosen by a probe that CREATES
-///       THROWAWAY items and is then reused, unverified, on already-delivered ones, and a run
-///       over 20 000 items once reported total success while dating every one of them inside
-///       the six minutes it had been running. The command is kept, not deleted, because its
-///       per-item write-landed guard is the thing that stops that repeating.
-///
 ///   corpus-indexed  --population ... --store ... --corpus-id ... --seed N --anchor ...
 ///                   [--manifest ...] [--wait-seconds N]
 ///       READ-ONLY, no Outlook: asks the Windows Search index whether every item of a population
@@ -130,7 +121,6 @@ internal static class Program
                 "corpus-build" => CorpusCommands.RunBuild(corpus, Console.Out),
                 "corpus-census" => CorpusCommands.RunCensus(corpus, Console.Out),
                 "corpus-verify" => CorpusCommands.RunVerify(corpus, Console.Out),
-                "corpus-reanchor" => CorpusCommands.RunReanchor(corpus, Console.Out),
                 "corpus-teardown" => CorpusCommands.RunTeardown(corpus, Console.Out),
                 "corpus-reindex" => CorpusCommands.RunReindex(corpus, Console.Out),
                 "corpus-indexed" => CorpusCommands.RunIndexed(corpus, Console.Out),
@@ -167,7 +157,6 @@ internal static class Program
         Console.WriteLine("OutlookAI.RemediationTools - the measurement corpus and the test guests' fixture populations (see Program.cs).");
         Console.WriteLine("Measurement corpus: corpus-plan | corpus-probe | corpus-build | corpus-census");
         Console.WriteLine("                    corpus-verify | corpus-teardown | corpus-reindex | corpus-indexed");
-        Console.WriteLine("                    corpus-reanchor is RETIRED - rebuild instead; run it to see why");
         Console.WriteLine("Common:   --corpus-id <id> --seed <n> --anchor <yyyy-MM-dd>   [--execute]");
         Console.WriteLine("Target:   --store <display name> --allow-store <display name> (repeatable; a local .pst only)");
         Console.WriteLine("Target:   the profile must have NO mail accounts (no override - see Program.cs)");

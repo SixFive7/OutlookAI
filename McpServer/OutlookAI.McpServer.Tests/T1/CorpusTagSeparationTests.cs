@@ -106,7 +106,7 @@ public sealed class CorpusTagSeparationTests
     // ------------------------------------------------------------------ what deletes, counts and probes
 
     [Fact]
-    public void TheDeleteAndRewriteGuardsFollowTheNewTag()
+    public void TheDeleteGuardFollowsTheTag()
     {
         // A teardown deletes an item only when its EntryID is on the list and its subject carries the tag. Both keys
         // are tried with the tag that the tool writes: a key that looks for another tag protects nothing.
@@ -114,16 +114,13 @@ public sealed class CorpusTagSeparationTests
         string subject = Plan().BuildSubject(42);
 
         Assert.True(CorpusSafety.MayDelete("ID-1", subject, allowlist, CorpusId));
-        Assert.True(CorpusSafety.MayRewrite("ID-1", subject, allowlist, CorpusId, 42));
 
-        // Same item, old tag: both refuse.
+        // Same item, old tag: refused.
         string legacy = LegacySubject(42);
         Assert.False(CorpusSafety.MayDelete("ID-1", legacy, allowlist, CorpusId));
-        Assert.False(CorpusSafety.MayRewrite("ID-1", legacy, allowlist, CorpusId, 42));
 
         // And the artifact tag on its own is not a corpus key at all.
         Assert.False(CorpusSafety.MayDelete("ID-1", LiveOutlookTestMailer.SubjectTag + " x", allowlist, CorpusId));
-        Assert.False(CorpusSafety.MayRewrite("ID-1", LiveOutlookTestMailer.SubjectTag + " x", allowlist, CorpusId, 42));
     }
 
     [Fact]
@@ -213,61 +210,6 @@ public sealed class CorpusTagSeparationTests
         Assert.Contains(CorpusPlan.SubjectTag, refusal, StringComparison.Ordinal);
         Assert.Contains("20,000", refusal, StringComparison.Ordinal);
         Assert.Contains(".pst", refusal, StringComparison.Ordinal);
-    }
-
-    // ------------------------------------------------------------------ re-anchoring is retired
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void ReanchorRefusesAndSaysRebuildingIsTheMaintenancePath()
-    {
-        // Decision 2, 2026-08-25. The notice is in the TOOL, not only in the docs - and it is
-        // printed before every argument check, so an operator who also mistyped an argument is
-        // still told the command is retired rather than being sent to fix the typo.
-        using var writer = new StringWriter();
-        int exit = CorpusCommands.RunReanchor(CorpusOptions.Parse(Array.Empty<string>()), writer);
-
-        Assert.Equal(1, exit);
-        string printed = writer.ToString();
-        Assert.Contains("RETIRED", printed, StringComparison.Ordinal);
-        Assert.Contains("Rebuilding is the supported way", printed, StringComparison.Ordinal);
-        Assert.Contains("13m25s", printed, StringComparison.Ordinal);
-        Assert.Contains("THROWAWAY ITEMS", printed, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void ReanchorRefusesEvenWhenEveryArgumentIsPresent()
-    {
-        // No COM is reached: the refusal is ahead of Vet(), which is what makes this testable
-        // from CI at all.
-        using var writer = new StringWriter();
-        int exit = CorpusCommands.RunReanchor(
-            CorpusOptions.Parse(new[]
-            {
-                "--store", "Corpus A", "--allow-store", "Corpus A", "--corpus-id", CorpusId,
-                "--seed", "4242", "--anchor", "2026-08-01", "--count", "20000",
-                "--manifest", @"D:\corpus\vm1.jsonl", "--to", "now", "--execute",
-            }),
-            writer);
-
-        Assert.Equal(1, exit);
-        Assert.Contains("RETIRED", writer.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void TheDiagnosticEscapeHatchStillPrintsTheNotice()
-    {
-        // Kept so the write path can be diagnosed, which is the stated condition for
-        // un-retiring the command. It fails on --count long before COM, which is enough to
-        // prove the notice is printed on the way past.
-        CorpusOptions options = CorpusOptions.Parse(new[] { "--diagnose-write-path" });
-        Assert.True(options.DiagnoseWritePath);
-
-        using var writer = new StringWriter();
-        Assert.Throws<ArgumentException>(() => CorpusCommands.RunReanchor(options, writer));
-        Assert.Contains("DIAGNOSIS ONLY", writer.ToString(), StringComparison.Ordinal);
     }
 
     private static string LegacySubject(int ordinal, string corpusId = CorpusId)

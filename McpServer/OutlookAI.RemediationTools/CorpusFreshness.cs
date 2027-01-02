@@ -39,7 +39,7 @@ public sealed record CorpusWindowFreshness(int Days, int PlannedCount, int Still
 
 /// <summary>Everything the freshness check found, so a failure names its own remedy.</summary>
 /// <param name="PlanAnchorUtc">The anchor the corpus was generated against. Never changes; it is half of the seed's identity.</param>
-/// <param name="AppliedShiftSeconds">The shift already applied to the store by earlier re-anchors, in seconds.</param>
+/// <param name="AppliedShiftSeconds">How far the store's dates are from the plan's, in seconds.</param>
 /// <param name="EffectiveAnchorUtc">Where the corpus's newest edge actually sits now: the plan anchor plus the applied shift.</param>
 /// <param name="AsOfUtc">The instant the check was made against.</param>
 /// <param name="AgeSeconds">How far the effective anchor has fallen behind <paramref name="AsOfUtc"/>.</param>
@@ -78,10 +78,8 @@ public sealed record CorpusFreshnessReport(
 /// </para>
 /// <para>
 /// <b>What it does about it.</b> Nothing here repairs anything - it converts the silence
-/// into a failure that names the remedy. The repair is <see cref="CorpusReanchor"/>, which
-/// shifts every item forward by the elapsed offset. Regenerating instead was considered and
-/// rejected: the corpus is a snapshot that measurements are held against, and a regenerated
-/// one would be a different population wearing the same numbers.
+/// into a failure that names the remedy, which is to build the corpus again against a new anchor.
+/// The same seed gives the same population, so only the anchor moves.
 /// </para>
 /// <para>
 /// <b>Why it is stricter than "older than the widest window".</b> A corpus whose newest item
@@ -95,14 +93,78 @@ public sealed record CorpusFreshnessReport(
 public static class CorpusFreshness
 {
     /// <summary>
+    /// The share of dated manifest entries that must agree on one shift before the answer is
+    /// trusted. Below it the corpus is not one corpus with one shift - it is a store whose
+    /// dates nobody can account for, and guessing a shift there would produce a freshness
+    /// verdict about a corpus that does not exist.
+    /// </summary>
+    public const double ShiftAgreementFloor = 0.90;
+
+    /// <summary>
+    /// What shift the store is already carrying, derived from the manifest rather than
+    /// recorded anywhere. For each dated entry it compares the instant Outlook reported
+    /// after the write against the instant the plan asked for; the MODE of those differences
+    /// is the answer, because a handful of items whose date write failed must not drag it.
+    /// </summary>
+    /// <param name="plan">The corpus shape.</param>
+    /// <param name="manifest">What the build recorded.</param>
+    /// <param name="agreeing">How many dated entries carry the returned shift.</param>
+    /// <param name="dated">How many entries carried a received instant at all.</param>
+    /// <returns>
+    /// The shift, and whether it is provable - false when nothing is dated, or when fewer
+    /// than <see cref="ShiftAgreementFloor"/> of the dated entries agree.
+    /// </returns>
+    public static (TimeSpan Shift, bool Provable) DeriveAppliedShift(
+        CorpusPlan plan, CorpusManifest manifest, out int agreeing, out int dated)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(manifest);
+
+        var tally = new Dictionary<long, int>();
+        dated = 0;
+        foreach (CorpusManifestItem item in manifest.Items.Values)
+        {
+            DateTime? recorded = CorpusManifest.ParseUtc(item.ReceivedUtc);
+            if (recorded == null || item.Ordinal < 1)
+            {
+                continue;
+            }
+
+            dated++;
+            long seconds = (long)Math.Round((recorded.Value - plan.Describe(item.Ordinal).ReceivedUtc).TotalSeconds);
+            tally[seconds] = tally.TryGetValue(seconds, out int n) ? n + 1 : 1;
+        }
+
+        if (dated == 0)
+        {
+            agreeing = 0;
+            return (TimeSpan.Zero, false);
+        }
+
+        long mode = 0;
+        int best = 0;
+        foreach (KeyValuePair<long, int> pair in tally)
+        {
+            // A tie goes to the smaller shift, so the answer does not depend on the order of the entries.
+            if (pair.Value > best || (pair.Value == best && pair.Key < mode))
+            {
+                mode = pair.Key;
+                best = pair.Value;
+            }
+        }
+
+        agreeing = best;
+        return (TimeSpan.FromSeconds(mode), (double)best / dated >= ShiftAgreementFloor);
+    }
+
+    /// <summary>
     /// Evaluates a corpus against the clock.
     /// </summary>
     /// <param name="plan">The corpus shape - the source of every item's intended received instant.</param>
     /// <param name="itemCount">How many ordinals the corpus holds.</param>
     /// <param name="appliedShift">
-    /// The shift already applied to the store by earlier re-anchors, as derived from the
-    /// manifest by <see cref="CorpusReanchor.DeriveAppliedShift"/>. <see cref="TimeSpan.Zero"/>
-    /// for a corpus that has never been re-anchored.
+    /// How far the store's dates are from the plan's, as <see cref="DeriveAppliedShift"/> derives it
+    /// from the manifest. <see cref="TimeSpan.Zero"/> for a corpus that carries the dates of its plan.
     /// </param>
     /// <param name="asOfUtc">The instant to measure against - the caller's clock, never taken here.</param>
     /// <param name="windowDays">
@@ -218,7 +280,7 @@ public static class CorpusFreshness
         CultureInfo invariant = CultureInfo.InvariantCulture;
         string anchors = $"anchor {CorpusManifest.FormatUtc(report.PlanAnchorUtc)}"
             + (report.AppliedShiftSeconds == 0
-                ? " (never re-anchored)"
+                ? " (the store carries the planned dates)"
                 : $" shifted by {FormatAge(report.AppliedShift)} to {CorpusManifest.FormatUtc(report.EffectiveAnchorUtc)}")
             + $", {FormatAge(report.Age)} behind the clock";
 
@@ -250,10 +312,7 @@ public static class CorpusFreshness
             + "'corpus-teardown --execute' (or delete the .pst), then 'corpus-build' with the same seed and count "
             + "and an --anchor at or near today. That is deterministic, and the recorded build was 20,000 items in "
             + "13m25s. A rebuild from the same seed is the same population - the plan is a pure function of the "
-            + "seed and the ordinal, with no clock in it, so only the anchor moves. Do NOT use 'corpus-reanchor': "
-            + "it is retired, its date writes do not land on already-delivered items, and it once reported "
-            + "rewriting 20,000 items successfully while dating every one of them inside the six minutes it had "
-            + "been running.");
+            + "seed and the ordinal, with no clock in it, so only the anchor moves.");
     }
 
     /// <summary>Renders a span as days and hours, which is the resolution this decision is made at.</summary>

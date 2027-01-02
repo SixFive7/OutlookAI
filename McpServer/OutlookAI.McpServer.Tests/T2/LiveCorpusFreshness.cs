@@ -130,7 +130,7 @@ public static class LiveCorpusFreshness
         var plan = new CorpusPlan(new CorpusPlanOptions(corpus.CorpusId, corpus.Seed, anchor));
         CorpusManifest manifest = CorpusManifest.Parse(File.ReadLines(corpus.ManifestPath));
         (TimeSpan applied, bool provable) =
-            CorpusReanchor.DeriveAppliedShift(plan, manifest, out int agreeing, out int dated);
+            CorpusFreshness.DeriveAppliedShift(plan, manifest, out int agreeing, out int dated);
         Console.WriteLine(string.Format(
             CultureInfo.InvariantCulture,
             "[corpus] manifest '{0}': {1:N0} item(s), {2:N0} dated, {3:N0} agreeing on the applied shift.",
