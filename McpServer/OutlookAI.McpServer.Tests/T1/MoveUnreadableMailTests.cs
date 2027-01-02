@@ -152,7 +152,8 @@ public sealed class MoveUnreadableMailTests
         Assert.Equal((10, 11), (refused.Refusal.Mails!.Count, refused.Refusal.MailsInAll));
         Assert.Contains(Warning, refused.Message, StringComparison.Ordinal);
 
-        string would = HeldBack(service, Move(inbox, Words));
+        SearchFixRequest request = Move(inbox, Words);
+        string would = HeldBack(service, request);
 
         Assert.StartsWith("11 mails in 'Inbox' of 'alice@example.com'", would, StringComparison.Ordinal);
         Assert.Contains("; and 1 more.", would, StringComparison.Ordinal);
@@ -160,7 +161,7 @@ public sealed class MoveUnreadableMailTests
         Assert.EndsWith(" " + MailService.FixAskAllTheSame, would, StringComparison.Ordinal);
         Assert.Equal((0, 16), (world.Times("move"), inbox.InOutlook.Count));
 
-        Assert.Equal(("done", 11), (service.FixSearch(Move(inbox, Words)).Status, Aside(inbox).InOutlook.Count));
+        Assert.Equal(("done", 11), (service.FixSearch(request).Status, Aside(inbox).InOutlook.Count));
     }
 
     [Fact]
@@ -184,9 +185,10 @@ public sealed class MoveUnreadableMailTests
         SearchWorld world = WithUnreadable(out Folder inbox, "Damaged offer");
         world.Put(inbox, "Undeliverable: offer", Noon.AddDays(-8), noMail: true);
         using MailService service = Refusing(world);
-        Assert.Contains("A bounce, a receipt or a meeting request goes back by hand: the user drags it in Outlook.", HeldBack(service, Move(inbox)), StringComparison.Ordinal);
+        SearchFixRequest request = Move(inbox);
+        Assert.Contains("A bounce, a receipt or a meeting request goes back by hand: the user drags it in Outlook.", HeldBack(service, request), StringComparison.Ordinal);
 
-        SearchFixOutcome done = service.FixSearch(Move(inbox));
+        SearchFixOutcome done = service.FixSearch(request);
 
         Assert.Equal(("done", 2), (done.Status, done.Moved!.Count));
         Assert.All(done.Moved, m => Assert.Null(m.Error));
@@ -216,9 +218,10 @@ public sealed class MoveUnreadableMailTests
         Assert.Equal("behind", NotMoved(service, Move(inbox)).Reason);
         world.StaysOut(service);
 
-        HeldBack(service, Move(inbox));
+        SearchFixRequest request = Move(inbox);
+        HeldBack(service, request);
         Assert.Equal(1, world.Times("move"));
-        Assert.Equal("done", service.FixSearch(Move(inbox)).Status);
+        Assert.Equal("done", service.FixSearch(request).Status);
     }
 
     // ================================================================ a mail that is not one of them
@@ -250,10 +253,11 @@ public sealed class MoveUnreadableMailTests
     {
         SearchWorld world = WithUnreadable(out Folder inbox, "Damaged offer");
         using MailService service = Refusing(world);
-        HeldBack(service, Move(inbox));
+        SearchFixRequest request = Move(inbox);
+        HeldBack(service, request);
         world.Put(inbox, "A mail that has just come in", Noon.AddDays(-8));
 
-        SearchFixRefusedException refused = NotMoved(service, Move(inbox));
+        SearchFixRefusedException refused = NotMoved(service, request);
 
         NothingHappened(world, inbox, refused, "behind");
         Assert.Contains("this repair does not help with what is wrong now: mail in 'Inbox' of 'alice@example.com' has just changed", refused.Message, StringComparison.Ordinal);
@@ -266,15 +270,16 @@ public sealed class MoveUnreadableMailTests
     {
         SearchWorld world = WithUnreadable(out Folder inbox, "Damaged offer");
         using MailService service = Refusing(world);
-        HeldBack(service, Move(inbox));
+        SearchFixRequest request = Move(inbox);
+        HeldBack(service, request);
         world.Put(inbox, "Another one", Noon.AddDays(-8));
-        Assert.Equal("behind", NotMoved(service, Move(inbox)).Reason);
+        Assert.Equal("behind", NotMoved(service, request).Reason);
         world.StaysOut(service);
 
-        Assert.StartsWith("2 mails in 'Inbox'", HeldBack(service, Move(inbox)), StringComparison.Ordinal);
+        Assert.StartsWith("2 mails in 'Inbox'", HeldBack(service, request), StringComparison.Ordinal);
         Assert.Equal(0, world.Times("move"));
         Assert.False(AsideExists(inbox));
-        Assert.Equal(("done", 2), (service.FixSearch(Move(inbox)).Status, Aside(inbox).InOutlook.Count));
+        Assert.Equal(("done", 2), (service.FixSearch(request).Status, Aside(inbox).InOutlook.Count));
     }
 
     /// <summary>The user may answer late, and what the yes was given for is still as it was.</summary>
@@ -283,9 +288,10 @@ public sealed class MoveUnreadableMailTests
     {
         SearchWorld world = WithUnreadable(out Folder inbox, "Damaged offer");
         using MailService service = Refusing(world);
-        HeldBack(service, Move(inbox));
+        SearchFixRequest request = Move(inbox);
+        HeldBack(service, request);
         world.Now += TimeSpan.FromHours(1);
-        Assert.Equal("done", service.FixSearch(Move(inbox)).Status);
+        Assert.Equal("done", service.FixSearch(request).Status);
         Assert.Equal(new[] { "Damaged offer" }, InOutlook(Aside(inbox)));
     }
 
@@ -310,10 +316,11 @@ public sealed class MoveUnreadableMailTests
     {
         SearchWorld world = WithUnreadable(out Folder inbox, "Damaged offer");
         using MailService service = Refusing(world);
-        HeldBack(service, Move(inbox));
+        SearchFixRequest request = Move(inbox);
+        HeldBack(service, request);
         world.Index(inbox, inbox.InOutlook.Single(m => m.Subject == "Damaged offer"));
 
-        SearchFixRefusedException refused = NotMoved(service, Move(inbox));
+        SearchFixRefusedException refused = NotMoved(service, request);
 
         NothingHappened(world, inbox, refused, SearchFixTexts.NothingToRepair);
         Assert.Equal(
@@ -660,11 +667,12 @@ public sealed class MoveUnreadableMailTests
         Assert.Equal(12, refused.Refusal.MailsInAll);
         Assert.Contains(warning, refused.Message, StringComparison.Ordinal);
 
-        string would = HeldBack(service, Move(first, words: Words));
+        SearchFixRequest request = Move(first, words: Words);
+        string would = HeldBack(service, request);
 
         Assert.StartsWith("6 mails in ", would, StringComparison.Ordinal);
         Assert.Contains(warning, would, StringComparison.Ordinal);
         Assert.Equal(0, world.Times("move"));
-        Assert.Equal(("done", 6), (service.FixSearch(Move(first, words: Words)).Status, sales["Not searchable"].InOutlook.Count));
+        Assert.Equal(("done", 6), (service.FixSearch(request).Status, sales["Not searchable"].InOutlook.Count));
     }
 }

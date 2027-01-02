@@ -22,6 +22,9 @@ namespace OutlookAI.Core.Services.SearchFixes
         /// <summary>The user's own words, when they told the agent up front to repair without asking.</summary>
         public string? UserDirection { get; set; }
 
+        /// <summary>The code the answer gave that held this call back once (<see cref="HeldBackOnce"/>).</summary>
+        public string? HeldBackCode { get; set; }
+
         /// <summary>That another repair exists and the user refused it, or it could not be done.</summary>
         public bool OtherFixRefused { get; set; }
 

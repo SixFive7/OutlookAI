@@ -361,9 +361,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// The search of mailboxes with a gap, held back once (<see cref="MailboxReadiness.IsGap"/>): every gap of it in one refusal, so that one
-        /// repeat is enough. <paramref name="notOnThisPc"/> is what the answer will say first.
+        /// repeat with one <paramref name="code"/> is enough. <paramref name="notOnThisPc"/> is what the answer will say first.
         /// </summary>
-        internal static SearchRefusedException HeldBack(IReadOnlyList<MailboxToJudge> withGaps, string notOnThisPc)
+        internal static SearchRefusedException HeldBack(IReadOnlyList<MailboxToJudge> withGaps, string notOnThisPc, string code)
         {
             MailboxToJudge first = withGaps[0];
             string help = Join(withGaps.SelectMany(m => m.Gaps.Select(g =>
@@ -377,7 +377,7 @@ namespace OutlookAI.Core.SearchCheck
                     Store = first.Name,
                     StoreId = first.StoreId,
                 },
-                Services.HeldBackException.Say(Join(notOnThisPc, help), "The answer will be without that mail."));
+                Services.HeldBackException.Say(Join(notOnThisPc, help), code, "The answer will be without that mail."));
         }
 
         /// <summary>

@@ -103,5 +103,7 @@ public sealed class HexTests
     public void ARandomToken_IsLowercase_TwoDigitsAByte()
     {
         Assert.Matches("^[0-9a-f]{32}$", Hex.NewRandom(16));
+        Assert.Matches("^[0-9a-f]{32}$", Hex.NewCode());
+        Assert.NotEqual(Hex.NewCode(), Hex.NewCode());
     }
 }

@@ -11,13 +11,14 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// How the live tests ask search again (<see cref="LiveSearches"/>): a few times, while a refusal says that time helps or
-/// that the same call goes through. Then the test fails with the refusal's words, without the subject of a mail that is
+/// gives the code the same call goes through with. Then the test fails with the refusal's words, without the subject of a mail that is
 /// not the test's own. The output of the run has every refusal met on the way.
 /// </summary>
 public sealed class LiveSearchesTests
 {
     private readonly List<double> _waited = new();
     private readonly List<string> _written = new();
+    private readonly List<string?> _codes = new();
     private int _asked;
 
     [Fact]
@@ -36,17 +37,25 @@ public sealed class LiveSearchesTests
     }
 
     [Fact]
-    public void ASearchHeldBackOnce_IsSentAgainAtOnce_AndIsWritten()
+    public void ASearchHeldBackOnce_IsSentAgainAtOnceWithItsCode_AndIsWritten()
     {
-        Assert.Equal("the answer", Ask(refusals: 1, () => Refusal(HeldBackException.Say("2 mails are not here."), "notAllHereYet")));
+        Assert.Equal("the answer", Ask(refusals: 1, () => Refusal(HeldBackException.Say("2 mails are not here.", Code), "notAllHereYet")));
         Assert.Equal((2, 0d), (_asked, Assert.Single(_waited)));
+        Assert.Equal(new[] { null, Code }, _codes);
         Assert.Equal("[search] refused: notAllHereYet 1 time(s) and 0 s waited", Assert.Single(_written));
+    }
+
+    [Fact]
+    public void ARefusalAfterThat_DoesNotCostTheCode()
+    {
+        Assert.Equal("the answer", Ask(refusals: 2, () => Refusal(_asked == 1 ? HeldBackException.Say("2 mails are not here.", Code) : Changing)));
+        Assert.Equal(new[] { null, Code, Code }, _codes);
     }
 
     [Fact]
     public void ASearchThatIsHeldBackEachTime_FailsAfterTheLastAsk()
     {
-        Assert.Throws<FailException>(() => Ask(refusals: int.MaxValue, () => Refusal(HeldBackException.Say("2 mails are not here."))));
+        Assert.Throws<FailException>(() => Ask(refusals: int.MaxValue, () => Refusal(HeldBackException.Say("2 mails are not here.", Code))));
         Assert.Equal(LiveSearches.MostAsks, _asked);
     }
 
@@ -98,10 +107,16 @@ public sealed class LiveSearchesTests
     private string Ask(int refusals, Func<SearchRefusedException> refusal)
     {
         return LiveSearches.WhenReady(
-            () => ++_asked <= refusals ? throw refusal() : "the answer",
+            code =>
+            {
+                _codes.Add(code);
+                return ++_asked <= refusals ? throw refusal() : "the answer";
+            },
             wait => _waited.Add(wait.TotalSeconds),
             _written.Add);
     }
+
+    private const string Code = "5f0c2a9be1d34786a0b1c2d3e4f50617";
 
     private const string Changing = "mail has just changed. " + SearchRefusalTexts.Later;
 

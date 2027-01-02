@@ -124,7 +124,7 @@ public sealed class LiveHeadlessGuaranteeTests
             if (conversations.Count > 0)
             {
                 AssertNoNewWindow(baseline, "thread", () => LiveSearches.WhenReady(
-                    () => service.Thread(conversations[0], id: null, storeId: LiveIds.StoreId(service, hub), top: 5), Thread.Sleep));
+                    code => service.Thread(conversations[0], id: null, storeId: LiveIds.StoreId(service, hub), top: 5, heldBackCode: code), Thread.Sleep));
             }
         }
 

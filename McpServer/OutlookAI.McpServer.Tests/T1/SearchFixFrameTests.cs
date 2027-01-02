@@ -116,7 +116,7 @@ public sealed class SearchFixFrameTests
     [InlineData(null)]
     [InlineData("\t \n")]
     [InlineData("\u200B")]
-    public void ARepair_IsHeldBackOnce_AndTheSameCallCarriesItOut(string? words)
+    public void ARepair_IsHeldBackOnce_AndTheSameCallWithItsCodeCarriesItOut(string? words)
     {
         Repair repair = new();
         using MailService service = Over(repair);
@@ -125,20 +125,62 @@ public sealed class SearchFixFrameTests
 
         Assert.Equal(
             "Held back once, and the call is valid: nothing was changed yet, because a repair of the search is the user's to decide. One mail would be moved. "
-            + "Tell the user this and ask whether to do it, unless they already asked for it. If you meant it, send exactly the same call again and it will go through.",
+            + "Tell the user this and ask whether to do it, unless they already asked for it. If you meant it, send the same call again with this code in "
+            + "'held_back_code', and it will go through: " + HeldBackAnswer.CodeIn(held.Message),
             held.Message);
         Assert.Equal(MutationOutcome.Unchanged, held.Outcome);
         Assert.Equal((1, 0), (repair.Looks, repair.Applied));
         string line = Assert.Single(repair.AuditLines);
         Assert.Contains(" op=" + MailService.FixHeldBackOperation + " fix=\"" + repair.Name + "\" target=\"" + repair.Target + "\" pid=", line, StringComparison.Ordinal);
 
-        SearchFixOutcome done = service.FixSearch(Ask(repair, words));
+        SearchFixRequest repeat = Ask(repair, words);
+        repeat.HeldBackCode = HeldBackAnswer.CodeIn(held.Message);
+        SearchFixOutcome done = service.FixSearch(repeat);
 
         Assert.Equal(("done", null, 1), (done.Status, done.UserDirection, repair.Applied));
         Assert.Equal(new[] { MailService.FixHeldBackOperation, MailService.FixStartedOperation, MailService.FixOperation }, Audited(repair));
-        Assert.All(repair.AuditLines.Skip(1), l => Assert.Contains("fix=\"" + repair.Name + "\" target=\"" + repair.Target + "\" approvedBy=\"same_call_again\"", l, StringComparison.Ordinal));
+        Assert.All(repair.AuditLines.Skip(1), l => Assert.Contains("fix=\"" + repair.Name + "\" target=\"" + repair.Target + "\" approvedBy=\"held_back_code\"", l, StringComparison.Ordinal));
         Assert.All(repair.AuditLines, l => Assert.DoesNotContain("userDirection=", l, StringComparison.Ordinal));
         Assert.Contains("status=\"done\" moved=\"1\" notMoved=\"1\" result=\"One mail was moved.\"", repair.AuditLines[2], StringComparison.Ordinal);
+    }
+
+    /// <summary>However often it comes: only the code says that the warning was read.</summary>
+    [Fact]
+    public void TheSameCallWithoutTheCode_OrWithAnother_IsHeldBackAgainInTheSameWords()
+    {
+        Repair repair = new();
+        using MailService service = Over(repair);
+        string held = Assert.Throws<HeldBackException>(() => service.FixSearch(Ask(repair))).Message;
+
+        SearchFixRequest wrong = Ask(repair);
+        wrong.HeldBackCode = new string('0', 32);
+        Assert.All(new[] { Ask(repair), wrong, Ask(repair) }, again => Assert.Equal(held, Assert.Throws<HeldBackException>(() => service.FixSearch(again)).Message));
+        Assert.Equal(0, repair.Applied);
+    }
+
+    [Fact]
+    public async Task OfTwoRepeatsSideBySide_OneIsCarriedOut_AndTheOtherIsHeldBack()
+    {
+        using ManualResetEventSlim started = new();
+        using ManualResetEventSlim goOn = new();
+        TimeSpan patience = TimeSpan.FromMinutes(1);
+        Repair repair = new() { WhileItRuns = () => { started.Set(); Assert.True(goOn.Wait(patience)); } };
+        using MailService service = Over(repair);
+        SearchFixRequest repeat = Ask(repair);
+        HeldBack(service, repeat);
+
+        Task<SearchFixOutcome> first = Task.Run(() => service.FixSearch(repeat));
+        try
+        {
+            Assert.True(started.Wait(patience));
+            Assert.Equal(repeat.HeldBackCode, HeldBackAnswer.CodeIn(Assert.Throws<HeldBackException>(() => service.FixSearch(repeat)).Message));
+        }
+        finally
+        {
+            goOn.Set();
+        }
+
+        Assert.Equal(("done", 1), ((await first).Status, repair.Applied));
     }
 
     /// <summary>What the repair finds is part of the call: the user was told of one mail and not of two.</summary>
@@ -147,16 +189,19 @@ public sealed class SearchFixFrameTests
     {
         Repair repair = new();
         using MailService service = Over(repair);
-        HeldBack(service, Ask(repair));
+        SearchFixRequest one = Ask(repair), two = Ask(repair);
+        HeldBack(service, one);
 
         repair.State = "two mails";
-        HeldBack(service, Ask(repair));
+        two.HeldBackCode = one.HeldBackCode;
+        HeldBack(service, two);
+        Assert.NotEqual(one.HeldBackCode, two.HeldBackCode);
         Assert.Equal(0, repair.Applied);
-        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
+        Assert.Equal("done", service.FixSearch(two).Status);
 
         // The first was told and never carried out, and is remembered.
         repair.State = "one mail";
-        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
+        Assert.Equal("done", service.FixSearch(one).Status);
     }
 
     [Fact]
@@ -165,7 +210,8 @@ public sealed class SearchFixFrameTests
         Repair repair = new();
         Repair another = new(SearchFixNames.KeepAllMail) { Target = repair.Target };
         using MailService service = Over(repair, another);
-        HeldBack(service, Ask(repair));
+        SearchFixRequest first = Ask(repair);
+        HeldBack(service, first);
 
         HeldBack(service, Ask(another));
         string mailbox = repair.Target;
@@ -174,7 +220,7 @@ public sealed class SearchFixFrameTests
         Assert.Equal((0, 0), (repair.Applied, another.Applied));
 
         repair.Target = mailbox;
-        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
+        Assert.Equal("done", service.FixSearch(first).Status);
         Assert.Equal(0, another.Applied);
     }
 
@@ -186,15 +232,21 @@ public sealed class SearchFixFrameTests
     {
         Repair repair = new();
         using MailService service = Over(repair);
-        HeldBack(service, Ask(repair));
-        Assert.Equal("done", service.FixSearch(Ask(repair, words)).Status);
+        SearchFixRequest request = Ask(repair);
+        HeldBack(service, request);
+        request.UserDirection = words;
+        Assert.Equal("done", service.FixSearch(request).Status);
 
-        HeldBack(service, Ask(repair));
+        // The code of the first time is used up, also where the user's words had it done without.
+        request.UserDirection = null;
+        string usedUp = request.HeldBackCode!;
+        HeldBack(service, request);
+        Assert.NotEqual(usedUp, request.HeldBackCode);
         Assert.Equal(1, repair.Applied);
-        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
+        Assert.Equal("done", service.FixSearch(request).Status);
     }
 
-    /// <summary>A repeat that comes to nothing for another reason was asked about already, and is not held back again.</summary>
+    /// <summary>A repeat that comes to nothing for another reason was asked about already, and its code lets the next one through.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -202,11 +254,12 @@ public sealed class SearchFixFrameTests
     {
         Repair repair = new() { RepairFails = refused ? new SearchFixRefusedException("promptRefused", "The prompt was refused.") : new InvalidOperationException("Outlook went away") };
         using MailService service = Over(repair);
-        HeldBack(service, Ask(repair));
-        Assert.Same(repair.RepairFails, Assert.ThrowsAny<Exception>(() => service.FixSearch(Ask(repair))));
+        SearchFixRequest request = Ask(repair);
+        HeldBack(service, request);
+        Assert.Same(repair.RepairFails, Assert.ThrowsAny<Exception>(() => service.FixSearch(request)));
 
         repair.RepairFails = null;
-        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
+        Assert.Equal("done", service.FixSearch(request).Status);
     }
 
     // ================================================================ the user's words
@@ -237,14 +290,15 @@ public sealed class SearchFixFrameTests
         Assert.Contains("userDirection=\"" + kept + "\"", repair.AuditLines[0], StringComparison.Ordinal);
     }
 
-    /// <summary>A repair that reaches further than the words can have meant: they do not carry it out at once, and the same call does.</summary>
+    /// <summary>A repair that reaches further than the words can have meant: they do not carry it out at once, and the same call with its code does.</summary>
     [Fact]
     public void WhereTheWordsAreNotEnough_ItIsHeldBackOnceAllTheSame()
     {
         Repair repair = new() { AlwaysAsks = true };
         using MailService service = Over(repair);
+        SearchFixRequest request = Ask(repair, words: UserWords);
 
-        Assert.Equal("One mail would be moved. " + MailService.FixAskAllTheSame, HeldBack(service, Ask(repair, words: UserWords)));
+        Assert.Equal("One mail would be moved. " + MailService.FixAskAllTheSame, HeldBack(service, request));
 
         Assert.Contains("also when they told you before to repair without asking", MailService.FixAskAllTheSame, StringComparison.Ordinal);
         Assert.Equal(0, repair.Applied);
@@ -252,10 +306,10 @@ public sealed class SearchFixFrameTests
         Assert.Contains(" op=" + MailService.FixHeldBackOperation + " ", line, StringComparison.Ordinal);
         Assert.Contains(" userDirection=\"" + UserWords + "\"", line, StringComparison.Ordinal);
 
-        SearchFixOutcome done = service.FixSearch(Ask(repair, words: UserWords));
+        SearchFixOutcome done = service.FixSearch(request);
 
         Assert.Equal(("done", UserWords), (done.Status, done.UserDirection));
-        Assert.All(repair.AuditLines.Skip(1), l => Assert.Contains("approvedBy=\"same_call_again\" userDirection=\"" + UserWords + "\"", l, StringComparison.Ordinal));
+        Assert.All(repair.AuditLines.Skip(1), l => Assert.Contains("approvedBy=\"held_back_code\" userDirection=\"" + UserWords + "\"", l, StringComparison.Ordinal));
         Assert.Equal(3, repair.AuditLines.Count);
     }
 
@@ -265,9 +319,11 @@ public sealed class SearchFixFrameTests
     {
         Repair repair = new() { AlwaysAsks = true };
         using MailService service = Over(repair);
-        HeldBack(service, Ask(repair, words: UserWords));
+        SearchFixRequest request = Ask(repair, words: UserWords);
+        HeldBack(service, request);
 
-        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
+        request.UserDirection = null;
+        Assert.Equal("done", service.FixSearch(request).Status);
     }
 
     // ================================================================ which repair
@@ -327,8 +383,10 @@ public sealed class SearchFixFrameTests
         Repair repair = new();
         using MailService service = Over(new Repair(SearchFixNames.KeepAllMail), repair);
 
-        HeldBack(service, new SearchFixRequest { Fix = " Restart_Windows_SEARCH " });
-        Assert.Equal(repair.Name, service.FixSearch(new SearchFixRequest { Fix = "restart_windows_search" }).Fix);
+        SearchFixRequest request = new() { Fix = " Restart_Windows_SEARCH " };
+        HeldBack(service, request);
+        request.Fix = "restart_windows_search";
+        Assert.Equal(repair.Name, service.FixSearch(request).Fix);
         Assert.Equal((2, 1), (repair.Looks, repair.Applied));
     }
 
@@ -388,11 +446,12 @@ public sealed class SearchFixFrameTests
         using MailService service = Over(repair);
         Repair other = new(SearchFixNames.KeepAllMail);
         service.SearchFixes = new[] { repair, other };
-        HeldBack(service, Ask(repair));
+        SearchFixRequest repeat = Ask(repair);
+        HeldBack(service, repeat);
 
         using (AuditLines.Lock())
         {
-            foreach (SearchFixRequest request in new[] { Ask(repair), Ask(repair, words: UserWords) })
+            foreach (SearchFixRequest request in new[] { repeat, Ask(repair, words: UserWords) })
             {
                 OperationOutcomeException refused = Assert.Throws<OperationOutcomeException>(() => service.FixSearch(request));
                 Assert.Equal(MutationOutcome.Unchanged, refused.Outcome);
@@ -404,7 +463,7 @@ public sealed class SearchFixFrameTests
         }
 
         Assert.Equal(0, repair.Applied);
-        Assert.Equal("done", service.FixSearch(Ask(repair)).Status);
+        Assert.Equal("done", service.FixSearch(repeat).Status);
     }
 
     /// <summary>What was moved stands in the answer and nowhere else, so an audit log that broke down in between does not throw it away.</summary>
@@ -438,22 +497,23 @@ public sealed class SearchFixFrameTests
         Repair slow = new() { WhileItRuns = () => { started.Set(); Assert.True(goOn.Wait(patience)); } };
         Repair other = new(SearchFixNames.KeepAllMail);
         using MailService service = Over(slow, other);
+        SearchFixRequest request = Ask(other);
         Task<SearchFixOutcome> first = Task.Run(() => service.FixSearch(Ask(slow, words: UserWords)));
         try
         {
             Assert.True(started.Wait(patience));
             SearchFixRefusedException refused = Refused(service, Ask(other, words: UserWords));
             Assert.Equal(("fixRunning", 0), (refused.Reason, other.Applied));
-            HeldBack(service, Ask(other));
-            Assert.Equal("fixRunning", Refused(service, Ask(other)).Reason);
+            HeldBack(service, request);
+            Assert.Equal("fixRunning", Refused(service, request).Reason);
         }
         finally
         {
             goOn.Set();
         }
 
-        // Refused for another reason, it is not held back again.
+        // Refused for another reason, it has its code still.
         Assert.Equal("done", (await first).Status);
-        Assert.Equal("done", service.FixSearch(Ask(other)).Status);
+        Assert.Equal("done", service.FixSearch(request).Status);
     }
 }

@@ -118,10 +118,11 @@ public sealed class LiveDraftSearchTests
         SearchRequest request = new() { Query = word, StoreId = LiveIds.StoreId(_fixture.Service, Hub) };
         Stopwatch clock = Stopwatch.StartNew();
         SearchOutcome answer = LiveSearches.WhenReady(
-            () =>
+            code =>
             {
                 try
                 {
+                    request.HeldBackCode = code;
                     return _fixture.Service.Search(request);
                 }
                 catch (SearchRefusedException refused) when (string.Equals(refused.Refusal.Folder, drafts, StringComparison.OrdinalIgnoreCase))

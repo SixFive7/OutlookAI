@@ -601,8 +601,10 @@ When the user has said up front to send without asking, one call with his own wo
 sends, and the audit log keeps the words. Either way the account that sends is checked right before.
 
 A draft in Deleted Items, or in a folder below it, was thrown away once. The preview says so and, from the
-audit log, whether `discard_draft` did it and when. With `user_direction` such a send is held back once
-(277). A folder that cannot be read holds nothing back.
+audit log, whether `discard_draft` did it and when. Its `confirm_token` sends as ever. With `user_direction`
+alone such a send is held back once, also after a preview, and goes through with the code of that answer. The
+preview gives no such code, because it must not point at `user_direction` as a way around the question it
+has just put. A folder that cannot be read holds nothing back.
 
 ### The writing rules
 
@@ -610,9 +612,10 @@ The user can edit the rules for how his mail is written, the `Preamble` section 
 between two calls. No tool description can carry them, since those are fixed when the server is
 built. So they travel in the answer that [holds a call back once](#when-a-call-takes-long-and-when-a-call-is-held-back)
 (`WritingRulesGate`): a call of a draft tool with `body` or `body_html` gets the error `HeldBack`, with
-`error.reason` `writing_rules` and the rules word for word in `error.writingRules`. The agent writes
-its text again and the next call goes through. That happens once in each server process, and again
-after the rules were edited. Calls sent side by side all get the rules, not the first alone.
+`error.reason` `writing_rules` and the rules word for word in `error.writingRules`. It has no code to send
+back: the agent writes its text again, so the next call is another one, and it goes through. That happens
+once in each server process, and again after the rules were edited. Calls sent side by side all get the
+rules, not the first alone.
 
 A call without a text is never held back for them, and neither is one when the rules are empty or
 cannot be read: losing the rules must never cost the draft. The check comes before any COM work, so it
@@ -766,7 +769,7 @@ time helps, the message says "Search again later." without a number of seconds.
 | `notOpened`, `notKeptOnThisPc`, `headersOnly`, `leftOutOfWindowsSearch`, `sharesItsIndexStore`, `sharedNotInTheIndex` | what the names say | the steps in `byHand`, or leave out |
 | `publicFolders` | the search is only about public folders | searching one of them in Outlook |
 | `notInTheIndex`, `indexedAtAnotherPlace` | the index holds nothing of the mailbox, or only a place of its name with another hash: a data file that was moved, an .ost made anew | time; once Windows Search is done, a restart of Outlook, or else a rebuild and a restart, in `byHand`; or leave out |
-| `notConnected`, `syncedWithItsServer`, `notAllHereYet` | mail can be on the server alone | held back once: the same call again is answered (below) |
+| `notConnected`, `syncedWithItsServer`, `notAllHereYet` | mail can be on the server alone | held back once: the same call with the code of that answer is answered (below) |
 | `foldersNotAllRead`, `notChecked` | something the verdict needs could not be asked or read | time, or what `outlook_health` says |
 | `outlookDoesNotAnswer` | Outlook is closed and did not start, is starting, is busy, or hangs | the message tells these apart |
 | `indexChanging`, `newMailNotRead` | the index changed in all three rounds; new mail was not read, or only the index can say whether it matches | waited for, then time |
@@ -791,9 +794,9 @@ missing than it holds and than a refusal can name (10): its mails are never call
 
 - **A repair looks for itself what is wrong**, and does nothing it does not find. So an agent cannot aim it.
 - **None starts without the user's yes.** The first call is held back once ("A call that is held back once",
-  below) and says what would happen. The key is the repair, its target and what the look found, so when that
-  changed it is held back anew. With the user's own words in `user_direction` it is done at once, but for a
-  move of more than 10 mails.
+  below) and says what would happen; the same call with the code of that answer carries it out. The key is the
+  repair, its target and what the look found, so when that changed it is held back anew, with another code.
+  With the user's own words in `user_direction` it is done at once, but for a move of more than 10 mails.
 - **The audit log has a line before it starts** (`fix_search_started`, with what approved it). Without that
   line there is no repair. One repair runs at a time.
 - **When it cannot be done** the error is `FixRefused`, nothing was changed, and `instead` has the repair
@@ -835,9 +838,9 @@ period**, as `keep_all_mail` and OutlookAI Settings do.
 **A gap** (`MailboxReadiness.IsGap`; 275, 284 and 287, decided by the maintainer on 2026-12-28): Outlook is
 not connected to the mailbox's server, the account is IMAP or Outlook.com, of which Outlook does not say how
 much is here, or the server holds more. The mail that is here is compared as ever. The search is then held
-back once, as the last step before its answer or before it waits. The same call again answers, and
-`notOnThisPc`, the first field, says which mail is not in it. `MailService.Gaps.cs` has what counts as the
-same search.
+back once, as the last step before its answer or before it waits, with one code however many mailboxes have
+a gap. The same call with that code is answered, and `notOnThisPc`, the first field, says which mail is not
+in it. `MailService.Gaps.cs` has what counts as the same search.
 
 **A folder can be on the server and not in Outlook at all.** Measured 2026-12-29 in a shared mailbox: Outlook
 listed 31 of the server's 39 folders for five hours, and none of `goto_folder` on the folder above, Send/Receive,
@@ -1401,35 +1404,45 @@ the work was done and only the answer was lost. Then add the next step yourself,
 it change something. Until then it counts as a change, and `T1/SessionRetryClassificationTests` fails.
 `T1/AtomicityClaimsTests` reads `advice` as well as `message`.
 
-**A call that is held back once** (277, decided by the maintainer 2026-12-28: "the goal is to steer the ai
-not hard block it") is in points 4 to 9 of the contract below. `HeldBackException` has the shared words and
-the error type `HeldBack`; a search keeps its own type, `SearchRefused`. `HeldBackOnce` remembers the calls,
-each by a key that its tool makes from what decides what the call does. `ServedCall`, set by `RunningCalls`
-around every tool, knows whether a repeat came in after the answer had gone out. The audit log calls it held
-back and not refused (`send_held_back`).
+**A call that is held back once** is in points 4 to 9 of the contract below. `search`, `thread`, `send` and
+`fix_search` hold back, and take the code in `held_back_code`. `HeldBackException` has the shared words, the
+argument's name and the error type `HeldBack`; a search keeps its own type, `SearchRefused`. `HeldBackOnce`
+has the codes, each by a key that its tool makes from what decides what the call does. One call at work is a
+`HeldBackOnce.Attempt`: it says whether to hold back, takes the code, and gives it back unless the call went
+through. Two things the contract leaves out:
+
+- A call with more to warn of than the answer with its code said is held back with another code: a second
+  mailbox that lost its server, say. With less, the code it has still counts.
+- A repeated search whose caller has left keeps the code from nobody, so an app that gave up on a slow one can
+  send it again. A send and a repair keep it until they are over, because Outlook can still be at work on them;
+  the same call sent again waits for that and gets its result, or does the work itself when it was stopped.
+
+The writing rules (point 9) are `HandedOutOnce`, and go by the order of the messages: `ServedCall`, set by
+`RunningCalls` around every tool, knows whether a call came in after an answer had gone out. The audit log
+calls a call held back and not refused (`send_held_back`, `fix_search_held_back`).
 
 ## When a call takes long, and when a call is held back
 
-*BrowserAI and OutlookAI do this the same way and in the same words, decided by their maintainer on 2026-12-28. Neither changes a word or a number of it without the other.*
+*BrowserAI and OutlookAI do this the same way and in the same words, as their maintainer decided. Neither changes a word or a number of it without the other. One name differs: the argument that takes the code of a held-back call is `held_back_code` in OutlookAI and `why` in BrowserAI.*
 
 ### A call that takes long
 
-1. **A call that takes longer than 45 seconds answers `still_running`** with a `call` value: 128 random bits as 32 hexadecimal characters, which only that caller knows. The result is fetched with that value, once, and is gone an hour after it was ready.
+1. **A call that takes longer than 45 seconds answers `still_running`** with a `call` value: 128 random bits as 32 hexadecimal characters, which only that caller knows. The result is fetched with that value, once, and is gone an hour after it was ready. BrowserAI holds at most 256 MiB of results that nobody has fetched; OutlookAI has no such limit, because its answers are small text.
 2. **What the program can wait for itself, it waits for inside the call.** No tool says "not ready yet, call again" of something that comes by itself. After the shared words a program may add one or two sentences: what it waits for, and how far that is.
 3. **The same call sent again joins the first.** It is the same when the tool and the arguments that decide what it does are the same. After a `still_running` answer, a repeat runs nothing while the first still runs, and also when the first has ended, its result was not fetched and the caller made no other call since. It gets the first one's result, with one sentence that says so and that sending it once more runs it anew. Two equal calls that do not follow a `still_running` answer both run, because both can be meant.
 
 ### A call that is held back once
 
 4. **It is for a valid call that a person could regret.** It steers and does not block: a program that means it goes on by itself.
-5. **It opens with "Held back once, and the call is valid: "**, then what the call would do and why it is held back, then the safe other call, written out, where there is one, and it ends with **"If you meant it, send exactly the same call again and it will go through."** Every reason that applies stands in the one answer. `isError` is true, and the log says that it was held back and not that it failed.
-6. **A held-back call is remembered for each connection, in memory and without a time limit.** Every one is remembered and not only the last, and another call in between resets nothing.
-7. **A repeat counts only when it came in after the answer had gone out**, so two equal calls sent side by side are both held back. The hold-back is used up when the call has gone through, and not when it was repeated: a repeat that fails for another reason is not held back again.
-8. **"The same call" is the tool and the arguments that decide what it does.** A page, a length or the words that say why it is made are not part of it. When the thing it acts on can change in between, its content is part of it.
-9. **When something has to be read before the work is done**, the opening is the same and the end is its own: "Held back once, and the call is valid: nothing was changed, because ... Then make the call again: it goes through." The second call may then differ from the first.
+5. **It opens with "Held back once, and the call is valid: "**, then what the call would do and why it is held back, then the safe other call, written out, where there is one, and it ends with **"If you meant it, send the same call again with this code in 'held_back_code', and it will go through: "** and the code. Every reason that applies stands in the one answer, above one code. `isError` is true, and the log says that it was held back and not that it failed.
+6. **The code belongs to that one call**: 128 random bits as 32 hexadecimal characters, made as the `call` value of point 1 is. It is in memory for as long as the program runs, without a time limit, until the call has gone through. Then it is used up, and the same call is held back anew, with another code. Equal calls sent side by side get the same code, and a call in between changes nothing. The code is no secret and no proof of a person's yes, so it may stand in a log.
+7. **A repeat goes through with that code, and with nothing else.** White space around it does not count. Without it, or with another one, the call is held back again, in the same words and with the same code. One repeat goes through on a code: it takes the code when it starts, so that a second one beside it is held back, and gives it back when it fails for another reason.
+8. **"The same call" is the tool and the arguments that decide what it does.** A page, a length, the words that say why it is made and the code itself are not part of it. When the thing it acts on can change in between, its content is part of it. For point 3 the code does count, so a repeat that brings it never gets the first call's warning as its result.
+9. **When something has to be read before the work is done**, the opening is the same and the end is its own: "Held back once, and the call is valid: nothing was changed, because ... Then make the call again: it goes through." That answer has no code, because the second call may differ from the first. The second counts when it came in after that answer had gone out, so of two sent side by side both are held back.
 
-### A code in the call
+### A code for a person's yes
 
-10. **Only where a person's yes belongs to one exact content that cannot be taken back.** The code ties the yes to that content, days later and after a restart too. There is one such call: sending a mail in OutlookAI. A mail the person already ordered goes out without it.
+10. **Only where a person's yes belongs to one exact content that cannot be taken back.** This is another code than that of point 6: it ties the yes to that content, days later and after a restart too. There is one such call: sending a mail in OutlookAI, with its `confirm_token`. A mail the person already ordered goes out without it.
 
 ### A real refusal
 

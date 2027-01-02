@@ -4,6 +4,7 @@ using System.Data.OleDb;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
@@ -122,8 +123,10 @@ public sealed class LiveSearchRepairTests
         Assert.Equal(HeldBackException.ErrorType, held.GetProperty("type").GetString());
         Assert.Equal("stopped", CatalogAsks.Read(askCatalog: false).Service);
 
-        JsonElement done = await client.CallToolAsync(tool, repair.GetProperty("arguments"));
-        Say("fix_search, the same call again: " + done.GetProperty("message").GetString());
+        JsonObject withTheCode = JsonObject.Create(repair.GetProperty("arguments"))!;
+        withTheCode[HeldBackException.CodeArgument] = HeldBackAnswer.CodeIn(held.GetProperty("message").GetString()!);
+        JsonElement done = await client.CallToolAsync(tool, withTheCode);
+        Say("fix_search, the same call again with its code: " + done.GetProperty("message").GetString());
         Assert.Equal("done", done.GetProperty("status").GetString());
         Assert.Equal("running", OnceStarted());
 

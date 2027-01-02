@@ -195,7 +195,7 @@ public sealed class KeepAllMailTests
 
     /// <summary>
     /// What is on the server alone is named with its number and the folder most of it stands in, a folder this PC does not have among them.
-    /// Such a search is held back once, like one of a mailbox Outlook is not connected for, and the same one again is answered.
+    /// Such a search is held back once, like one of a mailbox Outlook is not connected for, and answered when it comes again with its code.
     /// </summary>
     [Fact]
     public void WhileItsServerHoldsMore_TheSearchSaysHowManyMailsThatAre_UntilTheyAreHere()
@@ -216,7 +216,9 @@ public sealed class KeepAllMailTests
 
         // Some of it came in between the two calls: it is the same search all the same.
         scene.World.Servers[Alice]["Inbox"] = here + 1_000;
-        SearchOutcome answer = scene.Service.Search(Request());
+        SearchRequest again = Request();
+        again.HeldBackCode = HeldBackAnswer.CodeIn(held.Message);
+        SearchOutcome answer = scene.Service.Search(again);
         Assert.Equal(new[] { "invoice one" }, Subjects(answer));
         Assert.Equal("Mail that is on the server and not on this PC is not searched: 1,020 mails of 'alice@example.com', most of them in 'Inbox'.", answer.NotOnThisPc);
         Assert.Null(answer.Advice);
@@ -587,14 +589,15 @@ public sealed class KeepAllMailTests
     public void AYes_IsForThePeriodThatWasSetThen_AndForOnce()
     {
         using Scene scene = new();
-        HeldBack(scene.Service, scene.Ask());
+        SearchFixRequest request = scene.Ask();
+        HeldBack(scene.Service, request);
         scene.SetByHand(3);
-        HeldBack(scene.Service, scene.Ask());
+        HeldBack(scene.Service, request);
         scene.NothingHappened();
 
-        Assert.Equal("done", scene.Fix().Status);
+        Assert.Equal("done", scene.Service.FixSearch(request).Status);
         scene.SetByHand(3);
-        HeldBack(scene.Service, scene.Ask());
+        HeldBack(scene.Service, request);
         Assert.Single(scene.World.WrittenProfiles);
     }
 

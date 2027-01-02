@@ -471,7 +471,7 @@ public sealed class LiveMailServiceTests
         ThreadOutcome? byHit = null;
         foreach (HitSummary candidate in candidates.Take(5))
         {
-            byHit = LiveSearches.WhenReady(() => Service.Thread(candidate.ConversationId, candidate.Id, candidate.StoreId), Thread.Sleep);
+            byHit = LiveSearches.WhenReady(code => Service.Thread(candidate.ConversationId, candidate.Id, candidate.StoreId, heldBackCode: code), Thread.Sleep);
             _output.WriteLine($"thread(hit) source={byHit.Source} members={byHit.Hits.Count} walked={byHit.Live!.MembersWalked} notWhole={byHit.Live.Error} ms={byHit.ElapsedMs}");
             if (byHit.Live.Performed && byHit.Source == "index")
             {
@@ -492,7 +492,7 @@ public sealed class LiveMailServiceTests
         // By the mail's own EntryID the conversation ID is the one Outlook gives, and the index is asked by it: that
         // finds the same conversation only while Outlook and the index write the ID alike.
         string entryId = Service.Read(seed!.Id, maxBodyChars: 0).EntryId;
-        ThreadOutcome byMail = LiveSearches.WhenReady(() => Service.Thread(null, entryId, seed.StoreId), Thread.Sleep);
+        ThreadOutcome byMail = LiveSearches.WhenReady(code => Service.Thread(null, entryId, seed.StoreId, heldBackCode: code), Thread.Sleep);
         _output.WriteLine($"thread(EntryID) source={byMail.Source} members={byMail.Hits.Count} ms={byMail.ElapsedMs}");
         Assert.Equal(seed.ConversationId, byMail.ConversationId, ignoreCase: true);
         Assert.Equal(byHit.Hits.Count, byMail.Hits.Count);

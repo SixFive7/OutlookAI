@@ -147,7 +147,8 @@ under the MIT License.
   keep all its mail, which takes effect after you restart Outlook. Or a mailbox that nothing helps
   is left out of searches: every answer then names it as not searched, it takes part again once all
   its mail can be searched, and "Search again" on the Outlook tab of OutlookAI Settings takes it
-  back at once. The first call changes nothing: the AI gets what would happen, tells you and asks.
+  back at once. The first call changes nothing: the AI gets what would happen and a code, tells you
+  and asks, and the same call with that code does it.
   When you have told it up front to repair without asking, it does so at once, except for a move of
   more than 10 mails. Each repair is in the audit log, and the next search shows whether it helped.
 
@@ -272,11 +273,11 @@ under the MIT License.
   index have, and reads new mail, drafts and mail in the Outbox from Outlook. When the numbers do
   not come out it names the mailbox, what is wrong and what helps. In an IMAP or Outlook.com
   mailbox, one Outlook is not connected to, or an Exchange mailbox that is still downloading, some
-  mail can be on the server alone: the first search there says so without hits, and the same search
-  sent again answers from the mail on your PC. Only numbers are compared, so an attachment that
-  Windows filed without its text goes unnoticed. Outlook's own folder "Sync Issues" is left out. A
-  search that matches more than 5,000 entries can be refused; a folder, a period or one more word
-  helps. No IMAP or Outlook.com mailbox has been searched this way yet.
+  mail can be on the server alone: the first search there says so without hits and gives the AI a
+  code, and the same search with that code answers from the mail on your PC. Only numbers are
+  compared, so an attachment that Windows filed without its text goes unnoticed. Outlook's own folder
+  "Sync Issues" is left out. A search that matches more than 5,000 entries can be refused; a folder,
+  a period or one more word helps. No IMAP or Outlook.com mailbox has been searched this way yet.
 
 - 💥 **The mail tools address folders and mailboxes by ID, and refuse a name or a path.**
   A folder keeps its ID when it is renamed or moved, and two folders of one name each have their
@@ -306,6 +307,13 @@ under the MIT License.
   count as yours. A draft goes out once: a repeated call answers `already_sent`. Of a draft in
   Deleted Items the AI is told that it was thrown away, and is to find out why first. It is the AI
   that has to ask: OutlookAI cannot see whether it did.
+
+- 🔧 **A call that OutlookAI holds back once goes through only with the code in that answer.**
+  It holds back a `search` or a `thread` over a mailbox of which mail can be on the server alone, a
+  repair with `fix_search`, and a `send` of a draft in Deleted Items on your words alone. The answer
+  says why, and ends with a code for the new argument `held_back_code`. An AI app that sends the
+  same call twice by itself gets that answer twice. The code works once, and lasts until then or
+  until the AI app closes the mail server. It is not the code of `send` for your yes.
 
 - 🔧 **`thread` gives the whole conversation in every mailbox, or says which mailbox is not complete.**
   3.1.0.325 gave what the index held, looked in the mail's own account alone, and said nothing of

@@ -7631,7 +7631,7 @@ of 2026-12-29 without it. Outlook runs only half a minute there after the accoun
 have been cut off. The runner now sets that first data file aside as well.
 
 OutlookAI tells the truth meanwhile. A search is held back once with the number of mails on the server alone and the
-folder most of them are in, and the same call then answers and says it first; `find_folder` finds no such folder. A test
+folder most of them are in, and the same call with the code of that answer then answers and says it first; `find_folder` finds no such folder. A test
 of the shared mailbox waits two minutes for it, once in a run (`T2/LiveSharedMailboxArrival`), and then holds a search to
 one of the two answers: all of it, or held back with the server's own number.
 `T2/LiveStaleIndexRowTests.DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName` proves nothing where the nested
@@ -7991,8 +7991,8 @@ the event log none of Windows' own updates began and Windows did not restart; on
 were green, no artifact was left, and the mail of the run that was cut off was swept with it. The six red ones:
 
 - Four met a search or a conversation that was held back once, for mail on the server that is not on this PC yet: a draft
-  or a folder that a test had just deleted here was still on the server. The answer says that the same call goes through, and
-  the tests took it for final. They send the call again now (`T2/LiveSearches.cs`).
+  or a folder that a test had just deleted here was still on the server. The answer says how the same call goes through, and
+  the tests took it for final. They send the call again now, with the code of that answer (`T2/LiveSearches.cs`).
 - `LiveDeliveryReportTests` handed its reports to the mail server that only the test guests have. Here it reads the report
   made on this PC alone, and says so.
 - `LiveFolderNameEncodingTests` moved a mail out of a folder, and Outlook answered with an error of its own, `0x80040119`

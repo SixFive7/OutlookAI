@@ -210,6 +210,7 @@ internal sealed record AskedSearch(SearchOutcome? Answer, SearchRefusedException
         }
     }
 
+    /// <summary>Asks once. A question that is held back has its code from then on, so the same one asked again is the repeat.</summary>
     public static AskedSearch Of(MailService service, SearchRequest question)
     {
         try
@@ -218,6 +219,7 @@ internal sealed record AskedSearch(SearchOutcome? Answer, SearchRefusedException
         }
         catch (SearchRefusedException refused)
         {
+            question.HeldBackCode = HeldBackAnswer.Is(refused.Message) ? HeldBackAnswer.CodeIn(refused.Message) : question.HeldBackCode;
             return new AskedSearch(null, refused);
         }
     }

@@ -158,7 +158,8 @@ public sealed class SearchSchemaCiTests
         Assert.DoesNotContain("Allowed characters", description, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("kind=document", description, StringComparison.OrdinalIgnoreCase);
 
-        // What an answer rests on, why a call can take minutes, what to do with a refusal, and what the user has to hear:
+        // What an answer rests on, why a call can take minutes, what to do with a refusal and with a call
+        // held back once, and what the user has to hear:
         // that something is not on this PC or was left out.
         string[] rules =
         {
@@ -167,7 +168,7 @@ public sealed class SearchSchemaCiTests
             "Mail that came in just now is read from Outlook",
             "It waits for what comes soon, which can take minutes",
             "Otherwise it is refused and says why: relay that",
-            "held back once is answered when called again",
+            "held back once is answered when you send it again with the code it gives",
             "except what is not on this PC",
             "notOnThisPc or advice names that, and you pass it on",
             "only after the user's yes",

@@ -14,11 +14,9 @@ namespace OutlookAI.Core.Services
 {
     // Mailboxes of which mail can be on the server alone, and that are searched by what is on this PC (MailboxReadiness.IsGap).
     //
-    // Such a search is held back once, and the same one again is answered. Decided by the maintainer 2026-12-28 (284), in his words: "one
-    // refusal resetted imemdiately on any call directly after it other than the call the agrees for the same search". Unlike his words, a
-    // call in between wipes nothing: an AI app often sends several searches at once, and with one remembered each repeat would be held
-    // back without end. An answer ends it, and the same search later is held back again, but not one that goes on where the answer
-    // ended, with a larger top or an earlier before.
+    // Such a search is held back once, and the same one is answered when it brings the code of that refusal (HeldBackOnce). However many
+    // mailboxes have a gap, it is one call with one code. Each search has its own, since an AI app often sends several at once. An answer ends it, and the same
+    // search later is held back again, but not one that goes on where the answer ended, with a larger top or an earlier before.
     public sealed partial class MailService
     {
         /// <summary>By gap, mailbox and search: how far the last answer went that said it.</summary>
@@ -55,12 +53,13 @@ namespace OutlookAI.Core.Services
 
         private static string GapOf(MailboxToJudge mailbox, MailboxObstacle gap) => gap + " " + mailbox.StoreEntryId + " ";
 
-        private static IEnumerable<string> GapsOf(SearchRequest request, IEnumerable<MailboxToJudge> withGaps)
-        {
-            return withGaps.SelectMany(m => m.Gaps.Select(g => GapOf(m, g) + request.HeldBackAs));
-        }
+        private static IEnumerable<string> GapsOf(IEnumerable<MailboxToJudge> withGaps) => withGaps.SelectMany(m => m.Gaps.Select(g => GapOf(m, g)));
 
-        private static string ToldOf(string gap, SearchRequest request) => gap + " " + Before(request).Ticks.ToString(CultureInfo.InvariantCulture);
+        /// <summary>
+        /// What <see cref="HeldBackOnce"/> knows this call by. Where it begins is part of it, unlike in <see cref="_answered"/>: of several that go further back,
+        /// sent at once, each is held back.
+        /// </summary>
+        private static string HeldBackAs(SearchRequest request) => request.HeldBackAs + " " + Before(request).Ticks.ToString(CultureInfo.InvariantCulture);
 
         private static DateTime Before(SearchRequest request) => request.BeforeUtc ?? DateTime.MaxValue;
 
@@ -91,18 +90,19 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Holds a search over mailboxes with a gap back, unless the caller was told of each of them. It stands before whatever makes the
-        /// caller wait, and else right before the answer, so that every other refusal comes first. <paramref name="notOnThisPc"/> is what the
-        /// answer says first.
+        /// Holds a search over mailboxes with a gap back, unless it brought the code of the refusal that told of each of them. It stands before whatever makes
+        /// the caller wait, and else right before the answer, so that every other refusal comes first. <paramref name="notOnThisPc"/> is what
+        /// the answer says first.
         /// </summary>
         private void HoldBackOnce(SearchRequest request, IReadOnlyList<MailboxToJudge> withGaps, Func<string?> notOnThisPc)
         {
-            bool GoesOn(string gap) => _answered.TryGetValue(gap, out (int Top, DateTime Before) last) && (request.Top > last.Top || Before(request) < last.Before);
+            bool GoesOn(string gap) => _answered.TryGetValue(gap + request.HeldBackAs, out (int Top, DateTime Before) last)
+                && (request.Top > last.Top || Before(request) < last.Before);
 
-            // Each is asked about, so that one repeat is enough for all of them.
-            if (GapsOf(request, withGaps).Count(gap => !GoesOn(gap) && !_heldBack.WasTold(ToldOf(gap, request))) > 0)
+            string[] toTell = GapsOf(withGaps).Where(gap => !GoesOn(gap)).ToArray();
+            if (toTell.Length > 0 && request.Attempt.HoldBack(HeldBackAs(request), toTell) is string code)
             {
-                throw SearchRefusalTexts.HeldBack(withGaps, notOnThisPc()!);
+                throw SearchRefusalTexts.HeldBack(withGaps, notOnThisPc()!, code);
             }
         }
 
@@ -113,10 +113,13 @@ namespace OutlookAI.Core.Services
         private string? GoThrough(SearchRequest request, ProvenSearch proven)
         {
             HoldBackOnce(request, proven.WithGaps, () => proven.NotOnThisPc);
-            foreach (string gap in GapsOf(request, proven.WithGaps))
+
+            // An answer that nobody waits for any more is none: the same call sent again still has its code.
+            RequestToken().ThrowIfCancellationRequested();
+            request.Attempt.WentThrough(HeldBackAs(request));
+            foreach (string gap in GapsOf(proven.WithGaps))
             {
-                _heldBack.WentThrough(ToldOf(gap, request));
-                _answered[gap] = (request.Top, Before(request));
+                _answered[gap + request.HeldBackAs] = (request.Top, Before(request));
             }
 
             // Of several servers that find a mailbox searchable at the same moment, the one that takes the mark away says so.

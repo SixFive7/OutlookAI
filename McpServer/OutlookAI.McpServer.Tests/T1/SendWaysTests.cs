@@ -765,7 +765,7 @@ public sealed class SendWaysTests
     }
 
     [Fact]
-    public async Task TheUsersWords_ForADraftInDeletedItems_AreHeldBackOnce_AndTheSameCallSends()
+    public async Task TheUsersWords_ForADraftInDeletedItems_AreHeldBackOnce_AndTheSameCallWithTheCodeSends()
     {
         // No discard_draft line names it, so it was somebody else; and it lies in a folder below Deleted Items.
         Draft draft = new Draft { ThrownAwayIn = "Old orders" };
@@ -775,23 +775,31 @@ public sealed class SendWaysTests
 
         Assert.Equal("HeldBack", error.GetProperty("type").GetString());
         Assert.Equal("unchanged", error.GetProperty("outcome").GetString());
+        string held = error.GetProperty("message").GetString()!;
+        string code = HeldBackAnswer.CodeIn(held);
         Assert.Equal(
             "Held back once, and the call is valid: the mail was not sent, because the draft lies in Deleted Items (folder "
             + "'Old orders'), and OutlookAI has no record of putting it there: most probably the user or another program did. "
             + "Find out why it was thrown away, and ask the user if their words do not clearly mean this mail. "
-            + "If you meant it, send exactly the same call again and it will go through.",
-            error.GetProperty("message").GetString());
+            + "If you meant it, send the same call again with this code in 'held_back_code', and it will go through: " + code,
+            held);
         Assert.Equal(0, draft.SendCalls);
         string line = Assert.Single(AuditLines.Of(draft.EntryId));
         Assert.Contains(" op=send_held_back ", line, StringComparison.Ordinal);
         Assert.Contains("reason=\"in_deleted_items\"", line, StringComparison.Ordinal);
         Assert.Contains("userDirection=\"" + UserWords + "\"", line, StringComparison.Ordinal);
 
+        // Without the code, or with a wrong one, nobody has read that.
+        Assert.All(
+            new[] { null, "abc", code[1..] },
+            wrong => Assert.Equal(held, Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, userDirection: UserWords, heldBackCode: wrong)).Message));
+        Assert.Equal(0, draft.SendCalls);
+
         // A repeat that fails for another reason has not gone through, and is not held back a second time.
         draft.SendThrows = () => NotReadyFailures.Create(nameof(OutlookBusyException));
-        Assert.Throws<OutlookBusyException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+        Assert.Throws<OutlookBusyException>(() => service.Send(draft.EntryId, userDirection: UserWords, heldBackCode: code));
         draft.SendThrows = null;
-        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords).Status);
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords, heldBackCode: code).Status);
         Assert.Equal(2, draft.SendCalls);
     }
 
@@ -800,14 +808,15 @@ public sealed class SendWaysTests
     {
         Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
         using MailService service = draft.Service();
-        Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+        string code = HeldBack(service, draft);
 
         draft.Body += " And one more line.";
-        Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+        string ofTheChangedOne = HeldBack(service, draft, code);
+        Assert.NotEqual(code, ofTheChangedOne);
         Assert.Equal(0, draft.SendCalls);
 
         // The user was asked, and answered: their new words are about this mail as it is now.
-        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: "Yes, send that one after all.").Status);
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: "Yes, send that one after all.", heldBackCode: ofTheChangedOne).Status);
         Assert.Equal(1, draft.SendCalls);
     }
 
@@ -817,34 +826,79 @@ public sealed class SendWaysTests
         Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
         using MailService service = draft.Service();
         AuditLog.Append("send_test");
+        string code;
         using (AuditIsolation.HoldTheLog())
         {
-            // The same call goes through next time, so an error about the log here would send the mail unwarned.
+            // An error about the log here would keep the code from the one who has to send it back.
             HeldBackException held = Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, userDirection: UserWords));
             Assert.Contains("lies in Deleted Items", held.Message, StringComparison.Ordinal);
+            code = HeldBackAnswer.CodeIn(held.Message);
             SendRefusedException refused = Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, "WRONG1"));
             Assert.Equal("wrong_confirm_token", refused.Reason);
         }
 
         Assert.Equal(0, draft.SendCalls);
-        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords).Status);
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords, heldBackCode: code).Status);
     }
 
+    /// <summary>
+    /// The preview tells of Deleted Items too, and its own code sends the draft. It gives none for the user's words: it must not point at them as a
+    /// way around the question it has just put.
+    /// </summary>
     [Fact]
-    public void ThePreviewOfADraftInDeletedItems_CountsAsTheMomentToThink_SoTheUsersWordsAfterItSend()
+    public void AfterThePreviewOfADraftInDeletedItems_TheUsersWordsAloneAreStillHeldBackOnce()
     {
         Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
         using MailService service = draft.Service();
-        string code = service.Send(draft.EntryId).ConfirmToken!;
-
-        // The code of a draft that changed since is set aside, and nobody was told about the draft as it is now.
-        draft.Subject = "Order 4712";
-        Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, code, userDirection: UserWords));
-
-        service.Send(draft.EntryId);
-        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords).Status);
+        SendOutcome preview = service.Send(draft.EntryId);
+        Assert.DoesNotContain(HeldBackException.CodeArgument, preview.Warning, StringComparison.Ordinal);
+        string code = HeldBack(service, draft);
+        Assert.Equal(0, draft.SendCalls);
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords, heldBackCode: code).Status);
         Assert.Equal(1, draft.SendCalls);
     }
+
+    [Fact]
+    public void WhenADraftInDeletedItemsChangedAfterItsPreview_ThatCodeIsSetAside_AndTheUsersWordsAreHeldBackOnce()
+    {
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
+        using MailService service = draft.Service();
+        string token = service.Send(draft.EntryId).ConfirmToken!;
+        draft.Subject = "Order 4712";
+
+        string code = HeldBackAnswer.CodeIn(
+            Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, token, userDirection: UserWords)).Message);
+        Assert.Equal("sent", service.Send(draft.EntryId, token, userDirection: UserWords, heldBackCode: code).Status);
+        Assert.Equal(1, draft.SendCalls);
+    }
+
+    /// <summary>Outlook can still be at work on it, so another call with the same code is no second send.</summary>
+    [Fact]
+    public void ASendWhoseCallerLeft_KeepsTheCodeUntilItIsOver()
+    {
+        Draft draft = new Draft { ThrownAwayIn = "Deleted Items" };
+        using MailService service = draft.Service();
+        string code = HeldBack(service, draft);
+        using CancellationTokenSource left = new();
+        service.RequestToken = () => left.Token;
+        string? beside = null;
+        draft.SendThrows = () =>
+        {
+            left.Cancel();
+            beside ??= HeldBack(service, draft, code);
+            return NotReadyFailures.Create(nameof(OutlookBusyException));
+        };
+
+        Assert.Throws<OutlookBusyException>(() => service.Send(draft.EntryId, userDirection: UserWords, heldBackCode: code));
+        Assert.Equal((code, 1), (beside, draft.SendCalls));
+
+        draft.SendThrows = null;
+        Assert.Equal("sent", service.Send(draft.EntryId, userDirection: UserWords, heldBackCode: code).Status);
+    }
+
+    /// <summary>The code of a send that is held back. It comes with the user's words alone.</summary>
+    private static string HeldBack(MailService service, Draft draft, string? code = null) =>
+        HeldBackAnswer.CodeIn(Assert.Throws<HeldBackException>(() => service.Send(draft.EntryId, userDirection: UserWords, heldBackCode: code)).Message);
 
     // ---------------------------------------------------------------- the history the repeats read
 

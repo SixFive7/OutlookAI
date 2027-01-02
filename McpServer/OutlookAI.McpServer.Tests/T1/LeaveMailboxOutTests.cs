@@ -340,26 +340,27 @@ public sealed class LeaveMailboxOutTests
             Fix = (string)offer.Arguments["fix"], StoreId = (string)offer.Arguments["store_id"], OtherFixRefused = (bool)offer.Arguments["other_fix_refused"],
             UserDirection = words,
         };
+        SearchFixRequest request = Offered();
 
         Assert.StartsWith(
-            "'Archive' would be left out of searches, because Windows Search cannot read some of its mails.", HeldBack(service, Offered()), StringComparison.Ordinal);
+            "'Archive' would be left out of searches, because Windows Search cannot read some of its mails.", HeldBack(service, request), StringComparison.Ordinal);
         Assert.Empty(service.LeftOut.Read());
 
         // One more mail that cannot be read: the user said yes to a mailbox with one.
         world.Put(mailbox["Inbox"], "Another damaged offer", Noon.AddDays(-8));
         world.StaysOut(service);
-        HeldBack(service, Offered());
+        HeldBack(service, request);
         Assert.Empty(service.LeftOut.Read());
 
-        Assert.Equal("done", service.FixSearch(Offered()).Status);
+        Assert.Equal("done", service.FixSearch(request).Status);
         Assert.Equal((mailbox.StoreEntryId, "unreadableMails"), (Assert.Single(service.LeftOut.Read()).StoreEntryId, service.LeftOut.Read()[0].Reason));
         Assert.Equal(mailbox.Name, Assert.Single(service.Search(Request()).NotSearched!).Store);
-        Assert.Equal("alreadyLeftOut", Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(Offered())).Reason);
+        Assert.Equal("alreadyLeftOut", Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(request)).Reason);
 
         // Taken back at once. The yes from before is used up, and the user's own words need none.
         Assert.Equal("done", service.FixSearch(Asked(mailbox, undo: true)).Status);
         Assert.Empty(service.LeftOut.Read());
-        HeldBack(service, Offered());
+        HeldBack(service, request);
         Assert.Empty(service.LeftOut.Read());
         SearchFixOutcome done = service.FixSearch(Offered(words: "  Leave the archive out. "));
         Assert.Equal(("done", "Leave the archive out."), (done.Status, done.UserDirection));

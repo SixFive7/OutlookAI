@@ -177,8 +177,8 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// For which obstacles a search answers all the same. Then only what is on the server alone is not known, and the mail on this PC is
-        /// held against the index as ever. The first such search is held back with that, and the same one again answers and says it
-        /// first (<c>MailService.Gaps.cs</c>).
+        /// held against the index as ever. The first such search is held back with that, and the same one with the code of that refusal
+        /// answers and says it first (<c>MailService.Gaps.cs</c>).
         /// </summary>
         internal static bool IsGap(MailboxObstacle obstacle) =>
             obstacle is MailboxObstacle.NotConnected or MailboxObstacle.SyncedWithItsServer or MailboxObstacle.NotAllHereYet;

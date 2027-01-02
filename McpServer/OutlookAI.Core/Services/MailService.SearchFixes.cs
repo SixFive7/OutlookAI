@@ -27,7 +27,7 @@ namespace OutlookAI.Core.Services
         /// <summary>The audit line of a call that was refused: nothing was changed.</summary>
         internal const string FixRefusedOperation = "fix_search_refused";
 
-        /// <summary>The audit line of a call that was held back once: nothing was changed, and the same call goes through.</summary>
+        /// <summary>The audit line of a call that was held back once: nothing was changed, and with its code the same call goes through.</summary>
         internal const string FixHeldBackOperation = "fix_search_held_back";
 
         /// <summary>What a repair is held back with, after what it would do.</summary>
@@ -60,8 +60,8 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Carries out one repair of the search. The first call is held back once (<see cref="HeldBackOnce"/>): nothing is changed,
         /// and the answer says what would happen, to how many mails and where they go, so that the user can be asked. The same call
-        /// sent again carries it out. The repair looks for itself at every call, and what it finds is part of the call: when that
-        /// has changed since, the call is held back anew.
+        /// sent again with the code of that answer carries it out. The repair looks for itself at every call, and what it finds is part of
+        /// the call: when that has changed since, the call is held back anew, with another code.
         /// <para>
         /// With the user's own words, telling the AI to repair without asking, one call carries it out and the words go into the
         /// audit log. A repair that reaches further than such words can have meant (<see cref="SearchFixPlan.AlwaysAsks"/>) is held
@@ -78,16 +78,17 @@ namespace OutlookAI.Core.Services
 
             ISearchFix fix = FixNamed(request);
             string? direction = SendApproval.NormaliseUserDirection(request.UserDirection);
+            using HeldBackOnce.Attempt attempt = _heldBack.Begin(request.HeldBackCode);
             try
             {
                 SearchFixPlan plan = WaitingForWhatComes(() => fix.Plan(request));
                 string call = Key(SearchFixNames.Tool, fix.Name, plan.Target, plan.State);
                 string approvedBy = !plan.NeedsYes ? "not_needed"
                     : direction != null && !plan.AlwaysAsks ? "user_direction"
-                    : _heldBack.WasTold(call) ? "same_call_again"
-                    : throw HoldBack(fix, plan, direction);
+                    : attempt.HoldBack(call) is string code ? throw HoldBack(fix, plan, direction, code)
+                    : HeldBackException.CodeArgument;
                 SearchFixOutcome outcome = CarryOut(fix, request, new FixApproval(plan, approvedBy, direction));
-                _heldBack.WentThrough(call);
+                attempt.WentThrough(call);
                 return outcome;
             }
             catch (SearchFixRefusedException ex)
@@ -97,12 +98,12 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        private static HeldBackException HoldBack(ISearchFix fix, SearchFixPlan plan, string? direction)
+        private static HeldBackException HoldBack(ISearchFix fix, SearchFixPlan plan, string? direction, string code)
         {
             AuditFixNotDone(FixHeldBackOperation, fix, plan.Target, null, direction);
             return new HeldBackException(
                 "nothing was changed yet, because a repair of the search is the user's to decide. " + plan.WhatHappens + " "
-                + (plan.AlwaysAsks ? FixAskAllTheSame : FixAskFirst));
+                + (plan.AlwaysAsks ? FixAskAllTheSame : FixAskFirst), code);
         }
 
         private ISearchFix FixNamed(SearchFixRequest request)

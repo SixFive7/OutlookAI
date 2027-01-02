@@ -188,15 +188,16 @@ public sealed class LiveOlderMailTests
 
     /// <summary>
     /// While older mail is on the server alone, a search says so: it is held back once with the number of mails, and
-    /// the same search again answers beside that number. Asked until the mail is here. An answer that says nothing of
+    /// the same search again, with the code of that answer, answers beside that number. Asked until the mail is here. An answer that says nothing of
     /// it fails only when mail is still missing after it.
     /// </summary>
     private void NoSilentAnswerWhileMailIsMissing(MailService service)
     {
         int seen = 0;
+        SearchRequest question = Question(service);
         while (InboxOf(Hub) < Mails && seen < 4)
         {
-            AskedSearch asked = Ask(service, _ => true);
+            AskedSearch asked = AskedSearch.Until(service, question, _ => true, TimeSpan.FromMinutes(10), Say);
             int here = InboxOf(Hub);
             Say("with " + here + " of " + Mails + " older mails here: " + (asked.Answer?.NotOnThisPc ?? asked.Reason ?? "answered without a word about the server")
                 + (asked.Answer == null ? string.Empty : " The hits: " + ByPlace(asked.Answer)));
@@ -315,8 +316,9 @@ public sealed class LiveOlderMailTests
         work(service);
     }
 
-    private AskedSearch Ask(MailService service, Predicate<AskedSearch> enough) => AskedSearch.Until(
-        service, new SearchRequest { Query = _fixture.RunMarker, StoreId = LiveIds.StoreId(service, Hub), Top = 50 }, enough, TimeSpan.FromMinutes(10), Say);
+    private SearchRequest Question(MailService service) => new() { Query = _fixture.RunMarker, StoreId = LiveIds.StoreId(service, Hub), Top = 50 };
+
+    private AskedSearch Ask(MailService service, Predicate<AskedSearch> enough) => AskedSearch.Until(service, Question(service), enough, TimeSpan.FromMinutes(10), Say);
 
     private static bool Until(TimeSpan atMost, Func<bool> so)
     {

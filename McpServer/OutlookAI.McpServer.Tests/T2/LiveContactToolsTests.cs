@@ -421,7 +421,7 @@ public sealed partial class LiveContactToolsTests : IDisposable
             // The test account on the Exchange machine keeps part of its mail there, for which every search of it is refused.
             if (_fixture.Settings.MachineProfile == LiveMachineProfile.Portable)
             {
-                _ = LiveSearches.WhenReady(() => Service.Search(question), Thread.Sleep, _output.WriteLine);
+                _ = Service.SearchWhenReady(question, _output.WriteLine);
             }
 
             // A search answers at once, because it reads from Outlook what has just come in. Later ones go by the index, which has to take it in too.

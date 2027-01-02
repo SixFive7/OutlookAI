@@ -65,9 +65,8 @@ internal static class LiveSharedMailboxArrival
     }
 
     /// <summary>
-    /// What a search of the mailbox answers. While its server holds mail that is not here, the call is held back once with the
-    /// number of those mails, and the same call again answers and says so too. Otherwise it answers at once and says nothing of
-    /// the kind.
+    /// What a search of the mailbox answers. While its server holds mail that is not here the call is held back once with the number of
+    /// those mails, and the same call again with the code of that answer is answered and says so too; else it answers at once and says nothing of the kind.
     /// </summary>
     internal static SearchOutcome Search(ITestOutputHelper output, MailService service, string store, SearchRequest request)
     {

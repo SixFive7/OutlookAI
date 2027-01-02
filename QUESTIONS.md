@@ -309,6 +309,21 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2027-01-02 - question 298: a call that was held back once goes through only with the code of its warning
+
+He chose (a), for OutlookAI and for BrowserAI, which builds the same.
+
+- **298 (a): the answer that holds a valid call back once ends with a code, and the same call goes through only when it brings that code.** It replaces
+  "no code to pass" of questions 275 and 277, and "the same search again is answered" of question 284. An AI app sends equal calls side by side, and
+  sends one again by itself when the answer was late, so that a call came twice never showed that anybody had read the warning. The code stands in that
+  answer alone. `search`, `thread`, `send` and `fix_search` take it in `held_back_code`; BrowserAI takes it in `why`. The code of `send` for the user's
+  yes, `confirm_token`, is another one and stays as it is. The writing rules get no code, because the call after them has another text, and keep to the
+  order of the messages.
+- **On his behalf, because the choice left it open:** the preview of a draft in Deleted Items gives no such code. Until now it counted as the moment to
+  think, and the user's words sent the draft after it; now its own code sends, and the user's words alone are held back once. A preview with a code for the
+  user's words would show the AI a way around the question it has just put. A call with more to warn of than its code stood below gets another code. A
+  repeated search whose app has left keeps the code from nobody. And in the audit log a repair that went through this way is approved by `held_back_code`.
+
 ### 2026-12-31 - question 294: the rules for agents say what was decided and built
 
 His answer: *"294*"*, which is (a).

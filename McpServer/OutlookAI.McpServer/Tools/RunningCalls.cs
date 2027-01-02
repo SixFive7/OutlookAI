@@ -2,11 +2,11 @@
 
 using System.Collections.Frozen;
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 
@@ -33,6 +33,11 @@ namespace OutlookAI.McpServer.Tools;
 /// was not fetched and no other call came in after the first one did, since that may have changed what the first had
 /// read. The answer says so (<see cref="OutlookTools.OfAnEarlierCall"/>). Two equal calls that do not follow a
 /// still_running answer both run, because both can be meant (question 267).
+/// </para>
+/// <para>
+/// THE CODE OF A CALL HELD BACK ONCE (<see cref="HeldBackOnce"/>) is an argument like any other. So the repeat that brings it is
+/// another call than the one that was held back, and never gets that one's warning for its result; and the repeat itself, when it is slow
+/// and sent again, joins itself.
 /// </para>
 /// <para>
 /// AN APP THAT SENDS A CALL AGAIN BY ITSELF, after it gave up on the first, must not make two drafts or two moves of
@@ -296,7 +301,7 @@ internal sealed class RunningCalls
             {
                 if (value == null)
                 {
-                    value = RandomNumberGenerator.GetHexString(32, lowercase: true);
+                    value = Hex.NewCode();
                     _byValue.Add(value, (call, joined));
                     call.Values.Add(value);
                     Keep(call);

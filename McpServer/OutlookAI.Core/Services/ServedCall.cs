@@ -5,7 +5,7 @@ using System.Threading;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// One tool call as <see cref="HeldBackOnce"/> sees it: when it came in, and when its answer went out. An AI app can send
+    /// One tool call as <see cref="HandedOutOnce"/> sees it: when it came in, and when its answer went out. An AI app can send
     /// several calls side by side, and then it has not read the answer to one of them when the next one runs.
     /// </summary>
     public sealed class ServedCall

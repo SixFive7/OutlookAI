@@ -591,7 +591,14 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public SearchOutcome Search(SearchRequest request)
         {
-            return request == null ? throw new ArgumentNullException(nameof(request)) : WaitingForWhatComes(() => SearchNow(request));
+            if (request == null)
+            {
+                throw new ArgumentNullException(nameof(request));
+            }
+
+            using HeldBackOnce.Attempt attempt = _heldBack.Begin(request.HeldBackCode, RequestToken());
+            request.Attempt = attempt;
+            return WaitingForWhatComes(() => SearchNow(request));
         }
 
         private SearchOutcome SearchNow(SearchRequest request)
@@ -3609,12 +3616,15 @@ namespace OutlookAI.Core.Services
         /// answer that never came back finds the draft gone or reading as sent, and says so: it never sends
         /// twice. Refusals throw <see cref="SendRefusedException"/>.
         /// <para>
-        /// A draft in Deleted Items was thrown away once (277, 2026-12-28). The preview says so and who did it, and a
-        /// call with the user's words is held back once (<see cref="HeldBackOnce"/>), so that the AI finds out why
-        /// before the mail goes.
+        /// A draft in Deleted Items was thrown away once. The preview says so and who did it, and a call with the user's words is
+        /// held back once (<see cref="HeldBackOnce"/>), so that the AI finds out why before the mail goes, and goes through with
+        /// <paramref name="heldBackCode"/>, the code of that answer. A confirm code that fits needs no other: the preview it comes from said the
+        /// same, and the person's yes came after it. The preview does not give the held-back code, because it would then name the
+        /// way past its own question.
         /// </para>
         /// </summary>
-        public SendOutcome Send(string id, string? confirmToken = null, string? sentOnBehalfOf = null, string? userDirection = null)
+        public SendOutcome Send(
+            string id, string? confirmToken = null, string? sentOnBehalfOf = null, string? userDirection = null, string? heldBackCode = null)
         {
             if (string.IsNullOrWhiteSpace(id))
             {
@@ -3759,7 +3769,8 @@ namespace OutlookAI.Core.Services
 
             bool codeApproved = code != null && codeSetAside == null;
             string heldBackAs = HeldBackAs(state, contentHash);
-            if (thrownAway != null && !codeApproved && !_heldBack.WasTold(heldBackAs))
+            using HeldBackOnce.Attempt attempt = _heldBack.Begin(heldBackCode);
+            if (thrownAway != null && !codeApproved && attempt.HoldBack(heldBackAs) is string codeNeeded)
             {
                 try
                 {
@@ -3774,12 +3785,12 @@ namespace OutlookAI.Core.Services
                 }
                 catch (InvalidOperationException)
                 {
-                    // Nothing was sent, and the same call goes through next time: this answer must reach the agent.
+                    // Nothing was sent, and the code to go on with stands in this answer alone: it must reach the agent.
                 }
 
                 throw new HeldBackException(
                     "the mail was not sent, because the draft " + thrownAway + " Find out why it was thrown away, and ask "
-                    + "the user if their words do not clearly mean this mail.");
+                    + "the user if their words do not clearly mean this mail.", codeNeeded);
             }
 
             string approvedBy = codeApproved && direction != null ? "confirm_token+user_direction"
@@ -3821,7 +3832,7 @@ namespace OutlookAI.Core.Services
                 throw MapSendFailure(sendError, state, hitId);
             }
 
-            _heldBack.WentThrough(heldBackAs);
+            attempt.WentThrough(heldBackAs);
             AuditSend(sent, hitId, approvedBy, direction, codeSetAside);
             IReadOnlyList<RecipientView> sentRecipients = CapRecipients(sent.Recipients, out int sentTotal, out bool sentTruncated);
             return new SendOutcome
@@ -3927,8 +3938,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// What <see cref="HeldBackOnce"/> knows the send of a draft in Deleted Items by: the draft and its content as it is
-        /// now. The preview counts as the telling too. The user's words are not part of it, so new words the user gave when
-        /// asked go through.
+        /// now. The user's words are not part of it, so new words the user gave when asked go through with the same code.
         /// </summary>
         private static string HeldBackAs(ComSendableDraftState state, string contentHash) => "send " + state.EntryId + " " + contentHash;
 
@@ -3965,7 +3975,6 @@ namespace OutlookAI.Core.Services
 
             if (thrownAway != null)
             {
-                _ = _heldBack.WasTold(HeldBackAs(state, contentHash));
                 warning += " This draft " + thrownAway + " Find out why it was thrown away, and tell the user when you ask.";
             }
 

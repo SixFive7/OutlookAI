@@ -51,8 +51,14 @@ namespace OutlookAI.Core.Services
         /// <summary>The scoped folder's entry id (hex) - set by the search from <see cref="FolderId"/>; what the sweep opens.</summary>
         internal string? ScopeFolderEntryId { get; set; }
 
+        /// <summary>The code the answer gave that held this search back once (<see cref="HeldBackOnce"/>).</summary>
+        public string? HeldBackCode { get; set; }
+
         /// <summary>What says that a later call is the same search - set by search and thread.</summary>
         internal string? HeldBackAs { get; set; }
+
+        /// <summary>This call as <see cref="HeldBackOnce"/> sees it, over all its looks - set by search and thread.</summary>
+        internal HeldBackOnce.Attempt Attempt { get; set; } = null!;
 
         /// <summary>True when Outlook reports another folder with the scoped folder's names path - set by the search.</summary>
         internal bool ScopeFolderPathShared { get; set; }

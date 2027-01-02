@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
@@ -13,8 +14,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// How a live test asks search and thread. Windows Search takes a mail into the index some time after Outlook filed, moved
 /// or deleted it, and a search that could miss it waits for that by itself. A live run changes mail all the time, so a
 /// search can be refused all the same, with "Search again later.". Then a test asks again, a few times, and fails with the
-/// words of the last refusal. A search that was held back once says that the same call goes through, and is sent again at
-/// once: a server started for the test counts mail that is on the mail server and not on this PC, and a mail deleted here a
+/// words of the last refusal. A search that was held back once gives the code the same call goes through with, and is sent
+/// again with it at once: a server started for the test counts mail that is on the mail server and not on this PC, and a mail deleted here a
 /// moment ago is one of those. Any other refusal is final.
 /// </summary>
 internal static class LiveSearches
@@ -33,20 +34,29 @@ internal static class LiveSearches
     private static readonly string[] ReasonsWithoutAnIndex = { "notInTheIndex", "leftOutOfWindowsSearch" };
 
     /// <summary><see cref="MailService.Search"/>, asked again while time is what helps.</summary>
-    internal static SearchOutcome SearchWhenReady(this MailService service, SearchRequest request)
+    internal static SearchOutcome SearchWhenReady(this MailService service, SearchRequest request, Action<string>? write = null)
     {
-        return WhenReady(() => service.Search(request), Thread.Sleep);
+        return WhenReady(
+            code =>
+            {
+                request.HeldBackCode = code;
+                return service.Search(request);
+            },
+            Thread.Sleep, write);
     }
 
-    /// <summary>What <paramref name="ask"/> answers, asked again while it is refused and time is what helps.</summary>
-    internal static T WhenReady<T>(Func<T> ask, Action<TimeSpan> wait, Action<string>? write = null)
+    /// <summary>
+    /// What <paramref name="ask"/> answers, asked again while it is refused and time is what helps. It is given the code to ask with,
+    /// which is null until it was held back.
+    /// </summary>
+    internal static T WhenReady<T>(Func<string?, T> ask, Action<TimeSpan> wait, Action<string>? write = null)
     {
         using Question question = new(write);
         while (true)
         {
             try
             {
-                return ask();
+                return ask(question.Code);
             }
             catch (SearchRefusedException refused)
             {
@@ -59,9 +69,15 @@ internal static class LiveSearches
     internal static async Task<JsonElement> CallWhenReadyAsync(this McpStdioClient client, string tool, object arguments)
     {
         using Question question = new(write: null);
+        JsonObject withCode = JsonSerializer.SerializeToNode(arguments)!.AsObject();
         while (true)
         {
-            JsonElement answer = await client.CallToolAsync(tool, arguments);
+            if (question.Code != null)
+            {
+                withCode[HeldBackException.CodeArgument] = question.Code;
+            }
+
+            JsonElement answer = await client.CallToolAsync(tool, withCode);
             if (!answer.TryGetProperty("refused", out JsonElement refused))
             {
                 return answer;
@@ -146,10 +162,14 @@ internal static class LiveSearches
             _write = write ?? Console.WriteLine;
         }
 
+        /// <summary>What the last answer that held this question back gave, and null before the first.</summary>
+        internal string? Code { get; private set; }
+
         /// <summary>How long to wait after this refusal, or the end of the test where asking again does not help.</summary>
         internal TimeSpan WaitOrFail(string reason, string refusal, IEnumerable<string?>? subjects)
         {
-            bool goesThroughNow = refusal.StartsWith(HeldBackException.Opening, StringComparison.Ordinal);
+            bool goesThroughNow = HeldBackAnswer.Is(refusal);
+            Code = goesThroughNow ? HeldBackAnswer.CodeIn(refusal) : Code;
             bool last = (!goesThroughNow && !refusal.Contains(SearchRefusalTexts.Later, StringComparison.Ordinal)) || _refusals.Count + 1 >= MostAsks;
             double seconds = last || goesThroughNow ? 0 : SecondsBetween;
             _refusals.Add((reason, seconds));

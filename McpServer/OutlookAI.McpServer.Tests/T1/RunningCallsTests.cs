@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ModelContextProtocol.Protocol;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
@@ -643,42 +644,186 @@ public sealed class RunningCallsTests
         Assert.Equal(0, work.Runs);
     }
 
-    // ------------------------------------------------------------------ a call held back once (HeldBackOnce)
+    // ------------------------------------------------------------------ a call held back once, and its code (HeldBackOnce)
+
+    /// <summary>The warning is the result of the first call, and its repeat has an argument more, so that it never gets that warning as a result.</summary>
+    [Theory]
+    [InlineData("search")]
+    [InlineData("send")]
+    public async Task ASlowCallThatWasHeldBack_GivesItsCodeWhenItIsFetched_AndTheRepeatWithTheCodeRuns(string tool)
+    {
+        var calls = new HeldBackOnce();
+        var work = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<CallToolResult> first = Once(tool, calls, work: work.Task);
+        string value = await StillRunning(first, tool);
+        work.SetResult();
+        string held = Text((await Ends(_calls.WaitAsync(value, default)))!);
+
+        Assert.Equal("done", Text(await Ends(Once(tool, calls, HeldBackAnswer.CodeIn(held)))));
+    }
+
+    [Theory]
+    [InlineData("search")]
+    [InlineData("send")]
+    public async Task ASlowCallThatWasHeldBack_AndIsSentAgainInsteadOfFetched_GivesItsCodeThen(string tool)
+    {
+        var calls = new HeldBackOnce();
+        var work = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await StillRunning(Once(tool, calls, work: work.Task), tool);
+        work.SetResult();
+        await Until(() => _time.Counts(RunningCalls.KeptFor));
+
+        string again = string.Concat((await Ends(Once(tool, calls))).Content.Select(part => Assert.IsType<TextContentBlock>(part).Text));
+        Assert.Equal("done", Text(await Ends(Once(tool, calls, CodeAtTheEndOf(again)))));
+    }
+
+    /// <summary>The work of a slow repeat takes the code once: whoever sends the repeat again gets the result of the one that runs.</summary>
+    [Theory]
+    [InlineData("search", false)]
+    [InlineData("search", true)]
+    [InlineData("send", false)]
+    [InlineData("send", true)]
+    public async Task ASlowRepeatWithTheCode_ThatIsSentAgain_RunsOnce_AndGivesItsOwnResult(string tool, bool ended)
+    {
+        var calls = new HeldBackOnce();
+        string code = HeldBackAnswer.CodeIn(Text(await Ends(Once(tool, calls))));
+        var work = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await StillRunning(Once(tool, calls, code, work.Task), tool);
+        if (ended)
+        {
+            work.SetResult();
+            await Until(() => _time.Counts(RunningCalls.KeptFor));
+        }
+
+        Task<CallToolResult> again = Once(tool, calls, code);
+        work.TrySetResult();
+        Assert.Contains((await Ends(again)).Content, part => Assert.IsType<TextContentBlock>(part).Text.Contains("done", StringComparison.Ordinal));
+        Assert.Equal(1, _wentThrough);
+
+        // And now it is used up.
+        Assert.NotEqual(code, HeldBackAnswer.CodeIn(Text(await Ends(Once(tool, calls, code)))));
+    }
+
+    /// <summary>
+    /// The same one sent again waits for it. It gets the result of a change that Outlook had already, and does one itself that was stopped
+    /// before that, with the code it gave back.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARepeatedChangeWhoseAppLeft_IsDoneOnce_WhenItIsSentAgain(bool goesOn)
+    {
+        var calls = new HeldBackOnce();
+        string code = HeldBackAnswer.CodeIn(Text(await Ends(Once("send", calls))));
+        using var left = new CancellationTokenSource();
+        var work = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<CallToolResult> repeat = Once("send", calls, code, work.Task, left.Token, goesOn);
+        await Until(() => Volatile.Read(ref _atWork) == 2);
+        await left.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Ends(repeat));
+
+        Task<CallToolResult> again = Once("send", calls, code);
+        work.SetResult();
+        Assert.Contains((await Ends(again)).Content, part => Assert.IsType<TextContentBlock>(part).Text.Contains("done", StringComparison.Ordinal));
+        Assert.Equal(1, _wentThrough);
+        Assert.NotEqual(code, HeldBackAnswer.CodeIn(Text(await Ends(Once("send", calls, code)))));
+    }
+
+    /// <summary>A read whose app left is stopped, and leaves the code to the same one sent again, also while it has not ended yet.</summary>
+    [Fact]
+    public async Task ARepeatedSearchWhoseAppLeft_LeavesTheCodeToTheSameOneSentAgain()
+    {
+        var calls = new HeldBackOnce();
+        string code = HeldBackAnswer.CodeIn(Text(await Ends(Once("search", calls))));
+        using var left = new CancellationTokenSource();
+        var work = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<CallToolResult> repeat = Once("search", calls, code, work.Task, left.Token);
+        await Until(() => Volatile.Read(ref _atWork) == 2);
+        await left.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Ends(repeat));
+
+        Assert.Equal("done", Text(await Ends(Once("search", calls, code))));
+        work.SetResult();
+    }
+
+    private int _atWork;
+    private int _wentThrough;
+
+    /// <summary>A call as the tools that hold back work: it looks, then the work itself, and then it has gone through.</summary>
+    private Task<CallToolResult> Once(
+        string tool, HeldBackOnce calls, string? code = null, Task? work = null, CancellationToken cancellationToken = default, bool goesOn = false)
+    {
+        object arguments = code == null ? new { id = "1" } : new { id = "1", held_back_code = code };
+        return _calls.AnswerAsync(
+            tool,
+            Arguments(arguments),
+            async stop =>
+            {
+                using HeldBackOnce.Attempt attempt = calls.Begin(code, RunningCalls.Reads.Contains(tool) ? stop : default);
+                string? needed = attempt.HoldBack("the call");
+                Interlocked.Increment(ref _atWork);
+                await (work ?? Task.CompletedTask);
+                if (needed != null)
+                {
+                    return Result(HeldBackException.Say("it was not done.", needed));
+                }
+
+                if (!goesOn)
+                {
+                    stop.ThrowIfCancellationRequested();
+                }
+
+                attempt.WentThrough("the call");
+                Interlocked.Increment(ref _wentThrough);
+                return Result("done");
+            },
+            cancellationToken).AsTask();
+    }
+
+    private async Task<string> StillRunning(Task<CallToolResult> call, string tool)
+    {
+        _time.Advance(AnswerWithin);
+        return ValueIn(await Ends(call), tool, 45);
+    }
+
+    private static string CodeAtTheEndOf(string text) => Regex.Match(text, "[0-9a-f]{32}", RegexOptions.RightToLeft | RegexOptions.CultureInvariant).Value;
+
+    // ------------------------------------------------------------------ a text an app has to read before its call is done (HandedOutOnce)
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ACallSentBesideOneThatIsHeldBack_IsHeldBackToo_UntilThatAnswerHasGoneOut(bool afterStillRunning)
+    public async Task ACallSentBesideOneThatGetsAText_GetsItToo_UntilThatAnswerHasGoneOut(bool afterStillRunning)
     {
-        var held = new HeldBackOnce();
+        var held = new HandedOutOnce();
         var firstAsks = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondAsks = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         Task<CallToolResult> first = Draft("a", held, firstAsks.Task);
         if (afterStillRunning)
         {
-            // still_running is not the answer that says why it was held back: that one goes out when it is fetched.
+            // still_running is not the answer with the text: that one goes out when it is fetched.
             await Until(() => _time.Counts(AnswerWithin));
             _time.Advance(AnswerWithin);
             string value = ValueIn(await Ends(first), "new_draft", 45);
             firstAsks.SetResult();
             await Until(() => _time.Counts(RunningCalls.KeptFor));
-            Assert.Equal("held back", Text(await Ends(Draft("b", held, Task.CompletedTask))));
-            Assert.Equal("held back", Text((await Ends(_calls.WaitAsync(value, default)))!));
+            Assert.Equal("the text", Text(await Ends(Draft("b", held, Task.CompletedTask))));
+            Assert.Equal("the text", Text((await Ends(_calls.WaitAsync(value, default)))!));
         }
         else
         {
             Task<CallToolResult> second = Draft("b", held, secondAsks.Task);
             firstAsks.SetResult();
-            Assert.Equal("held back", Text(await Ends(first)));
+            Assert.Equal("the text", Text(await Ends(first)));
             secondAsks.SetResult();
-            Assert.Equal("held back", Text(await Ends(second)));
+            Assert.Equal("the text", Text(await Ends(second)));
         }
 
         Assert.Equal("done", Text(await Ends(Draft("c", held, Task.CompletedTask))));
     }
 
-    private Task<CallToolResult> Draft(string body, HeldBackOnce held, Task asks)
+    private Task<CallToolResult> Draft(string body, HandedOutOnce held, Task asks)
     {
         return _calls.AnswerAsync(
             "new_draft",
@@ -686,7 +831,7 @@ public sealed class RunningCallsTests
             async _ =>
             {
                 await asks;
-                return Result(held.WasTold("the rules") ? "done" : "held back");
+                return Result(held.BeforeThisCall("the rules") ? "done" : "the text");
             },
             default).AsTask();
     }

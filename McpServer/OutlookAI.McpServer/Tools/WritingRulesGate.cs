@@ -33,8 +33,8 @@ namespace OutlookAI.McpServer.Tools;
 /// tool error carries actionable feedback the model can self-correct from. The first drafting
 /// call of a server process is refused with the rules attached and an instruction to compose
 /// again; the retry goes through. It is the second form of the answer that holds a valid call back once
-/// (<see cref="HeldBackException"/>): the same type and opening, and an ending of its own, because the second
-/// call has another body. The user accepted that cost explicitly. It is paid once per
+/// (<see cref="HeldBackException"/>): the same type and opening, and an ending of its own without a code, because the second
+/// call has another body (<see cref="HandedOutOnce"/>). The user accepted that cost explicitly. It is paid once per
 /// session, and once more each time the rules change - the gate re-arms on the text itself,
 /// so an edit mid-session costs exactly one more rejection and nothing has to be restarted.
 /// </para>
@@ -78,7 +78,7 @@ public sealed class WritingRulesGate
     /// The rules text handed out last, by its hash. Calls that came in before it had gone out get it too: an agent
     /// can send three replies side by side, and has then written all three without the rules.
     /// </summary>
-    private readonly HeldBackOnce _delivered = new();
+    private readonly HandedOutOnce _delivered = new();
 
     /// <param name="readRules">
     /// Reads the current rules text. Called on every gated tool call rather than cached, for
@@ -138,9 +138,7 @@ public sealed class WritingRulesGate
             return false;
         }
 
-        string hash = HashOf(current);
-        _delivered.Forget(earlier => earlier != hash);
-        if (_delivered.WasTold(hash))
+        if (_delivered.BeforeThisCall(HashOf(current)))
         {
             return false;
         }

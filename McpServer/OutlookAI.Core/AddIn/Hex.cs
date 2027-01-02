@@ -114,6 +114,12 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// A code that an answer gives and a later call brings back: 128 random bits, as 32 characters. What fetches the
+        /// result of a slow call, and what lets a call through that was held back.
+        /// </summary>
+        public static string NewCode() => NewRandom(16);
+
+        /// <summary>
         /// <paramref name="byteCount"/> random bytes from Windows' cryptographic generator, as lowercase hexadecimal.
         /// </summary>
         public static string NewRandom(int byteCount)

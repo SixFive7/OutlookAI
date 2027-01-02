@@ -21,7 +21,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// A mailbox of which mail can be on its server alone (<see cref="MailboxReadiness.IsGap"/>). It is searched by the mail on this PC, which has to
-/// be complete in the index as ever. The first asking is held back with what is not here, and the same one again answers and says it first.
+/// be complete in the index as ever. The first asking is held back with what is not here and with a code, and the same one again with that code
+/// answers and says it first.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class SearchHeldBackTests
@@ -59,18 +60,21 @@ public sealed class SearchHeldBackTests
 
     private static SearchRequest Before(DateTime? moment, int top = 25) => new() { Query = Word, BeforeUtc = moment, Top = top };
 
-    private static void HeldBack(MailService service, SearchRequest? request = null)
+    /// <summary>The code of a search that is held back.</summary>
+    private static string HeldBack(MailService service, SearchRequest? request = null) => HeldBackAnswer.CodeIn(Refused(service, request).Message);
+
+    private static string HeldBack(Func<ThreadOutcome> thread) => HeldBackAnswer.CodeIn(Assert.Throws<SearchRefusedException>(thread).Message);
+
+    /// <summary>The same search again, with a code.</summary>
+    private static SearchRequest With(string? code, SearchRequest? request = null)
     {
-        SearchRefusedException held = Refused(service, request);
-        Assert.StartsWith("Held back once, and the call is valid: ", held.Message, StringComparison.Ordinal);
+        request ??= Request();
+        request.HeldBackCode = code;
+        return request;
     }
 
     /// <summary>The answer to a search that is held back first.</summary>
-    private static SearchOutcome Again(MailService service, SearchRequest? request = null)
-    {
-        HeldBack(service, request);
-        return service.Search(request ?? Request());
-    }
+    private static SearchOutcome Again(MailService service, SearchRequest? request = null) => service.Search(With(HeldBack(service, request), request));
 
     // ==================================================================== held back once, then answered
 
@@ -79,20 +83,22 @@ public sealed class SearchHeldBackTests
     [InlineData(200)]
     [InlineData(300)]
     [InlineData(400)]
-    public void ASearch_IsHeldBackWithWhatIsNotHere_AndTheSameOneAnswersAndSaysItFirst(int mode)
+    public void ASearch_IsHeldBackWithWhatIsNotHere_AndTheSameOneWithItsCodeAnswersAndSaysItFirst(int mode)
     {
         SearchWorld world = One(out Folder inbox, mode);
         using MailService service = world.Service();
 
         SearchRefusedException held = Refused(service);
+        string code = HeldBackAnswer.CodeIn(held.Message);
         Assert.Equal(
             "Held back once, and the call is valid: " + OfAlice + " That does not change by waiting: the PC needs a connection, and \"Work Offline\" in Outlook's "
-            + "Send/Receive tab has to be off. The answer will be without that mail. If you meant it, send exactly the same call again and it will go through.",
+            + "Send/Receive tab has to be off. The answer will be without that mail. If you meant it, send the same call again with this code in 'held_back_code', "
+            + "and it will go through: " + code,
             held.Message);
         Assert.Equal(("notConnected", Alice, inbox.Mailbox.Id), (held.Refusal.Reason, held.Refusal.Store, held.Refusal.StoreId));
         Assert.Equal(("nothing", null, null), (WaitsFor(held.Refusal), held.Refusal.LeaveOut, held.Refusal.Repair));
 
-        SearchOutcome answer = service.Search(Request());
+        SearchOutcome answer = service.Search(With(code));
         Assert.Equal(new[] { "invoice one" }, Subjects(answer));
         Assert.Equal((OfAlice, null), (answer.NotOnThisPc, answer.Advice));
         Assert.StartsWith("{\"notOnThisPc\":\"Outlook is not connected for", JsonSerializer.Serialize(answer, OutlookTools.Json), StringComparison.Ordinal);
@@ -127,18 +133,76 @@ public sealed class SearchHeldBackTests
         SearchRequest[] three = { Request(), Request(folderId: inbox.Id), new() { Query = Word, From = "carol" } };
         foreach (SearchRequest request in three)
         {
-            HeldBack(service, request);
+            request.HeldBackCode = HeldBack(service, request);
         }
 
         Assert.All(new[] { three[1], three[2], three[0] }, request => Assert.StartsWith("Outlook is not connected", service.Search(request).NotOnThisPc, StringComparison.Ordinal));
     }
 
     [Fact]
-    public void AnAnswerEndsIt_SoTheSameSearchLaterIsHeldBackAgain()
+    public void WithoutItsCode_OrWithAnother_TheSameSearchIsHeldBackAgain_InTheSameWordsWithTheSameCode()
+    {
+        using MailService service = One(out Folder inbox).Service();
+        string held = Refused(service).Message;
+        string ofAnotherSearch = HeldBack(service, Request(folderId: inbox.Id));
+        Assert.All(new[] { null, string.Empty, "abc", ofAnotherSearch }, code => Assert.Equal(held, Refused(service, With(code)).Message));
+
+        Assert.NotNull(service.Search(With("  " + HeldBackAnswer.CodeIn(held) + "\n")).NotOnThisPc);
+    }
+
+    [Fact]
+    public void AnAnswerUsesTheCodeUp_SoTheSameSearchLaterIsHeldBackAgainWithAnother()
     {
         using MailService service = One(out _).Service();
-        Again(service);
-        Again(service);
+        string code = HeldBack(service);
+        service.Search(With(code));
+        string next = HeldBack(service, With(code));
+        Assert.NotEqual(code, next);
+        Assert.NotNull(service.Search(With(next)).NotOnThisPc);
+    }
+
+    /// <summary>The first of two is still at work when the second comes, so that one finds the code taken.</summary>
+    [Fact]
+    public void OfTwoRepeatsSideBySide_OneIsAnswered_AndTheOtherHeldBack()
+    {
+        SearchWorld world = One(out Folder inbox);
+        Folder projects = LacksAMail(world, inbox.Mailbox);
+        using MailService service = world.Service();
+        string code = HeldBack(service);
+        string? second = null;
+        world.DuringAPause = () =>
+        {
+            second = HeldBack(service, With(code));
+            world.Index(projects, projects.InOutlook[^1]);
+        };
+
+        Assert.NotNull(service.Search(With(code)).NotOnThisPc);
+        Assert.Equal(code, second);
+
+        // Gone through once: the other one is a new asking by now.
+        Assert.NotEqual(code, HeldBack(service, With(code)));
+    }
+
+    /// <summary>An app that gave up on a slow repeat sends it again, with the code it has.</summary>
+    [Fact]
+    public void ARepeatNobodyWaitsForAnyMore_LeavesItsCodeToTheNextOne()
+    {
+        SearchWorld world = One(out Folder inbox);
+        Folder projects = LacksAMail(world, inbox.Mailbox);
+        using MailService service = world.Service();
+        string code = HeldBack(service);
+
+        using CancellationTokenSource gaveUp = new();
+        service.RequestToken = () => gaveUp.Token;
+        world.DuringAPause = () =>
+        {
+            gaveUp.Cancel();
+            world.Index(projects, projects.InOutlook[^1]);
+        };
+        Assert.Throws<OperationCanceledException>(() => service.Search(With(code)));
+
+        service.RequestToken = () => CancellationToken.None;
+        Assert.NotNull(service.Search(With(code)).NotOnThisPc);
     }
 
     /// <summary>A larger top or an earlier before asks for more of what was answered. The same again, or less, is a new asking.</summary>
@@ -148,10 +212,10 @@ public sealed class SearchHeldBackTests
         using MailService service = One(out _).Service();
         Again(service);
         Assert.Equal(OfAlice, service.Search(Request(top: 100)).NotOnThisPc);
-        HeldBack(service, Request(top: 100));
+        string code = HeldBack(service, Request(top: 100));
 
         // Held back with one top, and answered with whichever.
-        Assert.NotNull(service.Search(Request()).NotOnThisPc);
+        Assert.NotNull(service.Search(With(code)).NotOnThisPc);
 
         Assert.NotNull(service.Search(Before(Noon.AddDays(-1))).NotOnThisPc);
         Assert.NotNull(service.Search(Before(Noon.AddDays(-2))).NotOnThisPc);
@@ -169,13 +233,13 @@ public sealed class SearchHeldBackTests
     {
         SearchWorld world = One(out Folder inbox);
         using MailService service = world.Service();
-        HeldBack(service);
+        string code = HeldBack(service);
 
         Mail late = LacksAMail(world, inbox.Mailbox).InOutlook[^1];
-        Assert.Equal("behind", Refused(service).Refusal.Reason);
-        Assert.Equal("behind", Refused(service, Request(top: 3)).Refusal.Reason);
+        Assert.Equal("behind", Refused(service, With(code)).Refusal.Reason);
+        Assert.Equal("behind", Refused(service, With(code, Request(top: 3))).Refusal.Reason);
         world.Index(inbox.Mailbox["Projects"], late);
-        Assert.NotNull(service.Search(Request()).NotOnThisPc);
+        Assert.NotNull(service.Search(With(code)).NotOnThisPc);
 
         // The other way round: refused for what nothing waits for first, then held back like any.
         world.InWindowsSearchScope = _ => false;
@@ -194,9 +258,9 @@ public sealed class SearchHeldBackTests
         world.DuringAPause = () => world.Index(projects, projects.InOutlook[^1]);
         using MailService service = world.Service();
 
-        HeldBack(service);
+        string code = HeldBack(service);
         Assert.Empty(world.Pauses);
-        Assert.Equal(OfAlice, service.Search(Request()).NotOnThisPc);
+        Assert.Equal(OfAlice, service.Search(With(code)).NotOnThisPc);
         Assert.Single(world.Pauses);
 
         // Answered, so the same search later is a new asking, and is told anew before anything is waited for.
@@ -219,12 +283,13 @@ public sealed class SearchHeldBackTests
         };
         using MailService service = world.Service();
 
-        Assert.Equal("notAllHereYet", Refused(service).Refusal.Reason);
+        SearchRefusedException held = Refused(service);
+        Assert.Equal("notAllHereYet", held.Refusal.Reason);
         Assert.Equal((0, 1), (world.Pauses.Count, world.ServersAsked));
 
         Assert.Equal(
             "Mail that is on the server and not on this PC is not searched: 3 mails of 'alice@example.com', in 'Inbox'.",
-            service.Search(Request()).NotOnThisPc);
+            service.Search(With(HeldBackAnswer.CodeIn(held.Message))).NotOnThisPc);
         Assert.Equal((1, 3), (world.Pauses.Count, world.ServersAsked));
     }
 
@@ -235,17 +300,17 @@ public sealed class SearchHeldBackTests
     {
         SearchWorld world = One(out _);
         using MailService service = world.Service();
-        HeldBack(service);
+        string code = HeldBack(service);
         if (answeredBefore)
         {
-            service.Search(Request());
+            service.Search(With(code));
         }
 
         // Whoever looks: any check of the mailbox sees it.
         world.Connect(Connected);
         service.CheckSearch();
         world.Connect(NotConnected);
-        HeldBack(service, Request(top: 100));
+        Assert.NotEqual(code, HeldBack(service, With(code, Request(top: 100))));
     }
 
     /// <summary>A mode that says nothing is not a connection.</summary>
@@ -254,11 +319,11 @@ public sealed class SearchHeldBackTests
     {
         SearchWorld world = One(out _);
         using MailService service = world.Service();
-        HeldBack(service);
+        string code = HeldBack(service);
         world.Connect(0);
-        Assert.Equal("notChecked", Refused(service).Refusal.Reason);
+        Assert.Equal("notChecked", Refused(service, With(code)).Refusal.Reason);
         world.Connect(NotConnected);
-        Assert.NotNull(service.Search(Request()).NotOnThisPc);
+        Assert.NotNull(service.Search(With(code)).NotOnThisPc);
     }
 
     [Fact]
@@ -267,10 +332,10 @@ public sealed class SearchHeldBackTests
         SearchWorld world = One(out _);
         using MailService one = world.Service();
         using MailService other = world.Service();
-        HeldBack(one);
-        HeldBack(other);
-        Assert.NotNull(one.Search(Request()).NotOnThisPc);
-        Assert.NotNull(other.Search(Request()).NotOnThisPc);
+        string ofOne = HeldBack(one);
+        string ofTheOther = HeldBack(other, With(ofOne));
+        Assert.NotNull(one.Search(With(ofOne)).NotOnThisPc);
+        Assert.NotNull(other.Search(With(ofTheOther)).NotOnThisPc);
     }
 
     // ==================================================================== until when
@@ -323,7 +388,7 @@ public sealed class SearchHeldBackTests
     // ==================================================================== several mailboxes
 
     [Fact]
-    public void SeveralMailboxes_AreOneRefusalAndOneSentence_AndOneThatIsConnectedIsNotInIt()
+    public void SeveralMailboxes_AreOneRefusalWithOneCode_AndOneSentence_AndOneThatIsConnectedIsNotInIt()
     {
         SearchWorld world = One(out _);
         world.PutIndexed(AndBob(world), "a mail to Bob", Noon.AddMinutes(-90));
@@ -332,8 +397,9 @@ public sealed class SearchHeldBackTests
 
         const string Both = "Outlook is not connected for 'alice@example.com' (newest mail searched: 2026-07-01 12:05 UTC) and 'bob@example.com' (newest mail "
             + "searched: 2026-07-01 10:30 UTC), so mail that came in later is not here and is not searched.";
-        Assert.Contains(Both, Refused(service).Message, StringComparison.Ordinal);
-        Assert.Equal(Both, service.Search(Request()).NotOnThisPc);
+        string held = Refused(service).Message;
+        Assert.Contains(Both, held, StringComparison.Ordinal);
+        Assert.Equal(Both, service.Search(With(HeldBackAnswer.CodeIn(held))).NotOnThisPc);
 
         ConnectOnly(world, Bob);
         Assert.Equal(OfAlice, Again(service).NotOnThisPc);
@@ -341,22 +407,26 @@ public sealed class SearchHeldBackTests
 
     /// <summary>The repeat goes through for what the caller was told of, and for no more than that.</summary>
     [Fact]
-    public void AMailboxThatIsLostBeforeTheRepeat_IsToldOfToo()
+    public void AMailboxThatIsLostBeforeTheRepeat_IsToldOfToo_WithACodeOfItsOwn()
     {
         SearchWorld world = One(out _);
         AndBob(world);
         ConnectOnly(world, Bob);
         using MailService service = world.Service();
-        HeldBack(service);
+        string code = HeldBack(service);
 
         world.Connect(NotConnected);
-        SearchRefusedException held = Refused(service);
+        SearchRefusedException held = Refused(service, With(code));
         Assert.Contains("'alice@example.com' (", held.Message, StringComparison.Ordinal);
         Assert.Contains("'bob@example.com' (", held.Message, StringComparison.Ordinal);
 
+        // The code of the first warning says nothing of the second mailbox.
+        string ofBoth = HeldBackAnswer.CodeIn(held.Message);
+        Assert.NotEqual(code, ofBoth);
+
         // One of the two that comes back is no reason to ask again.
         ConnectOnly(world, Bob);
-        Assert.Equal(OfAlice, service.Search(Request()).NotOnThisPc);
+        Assert.Equal(OfAlice, service.Search(With(ofBoth)).NotOnThisPc);
     }
 
     [Fact]
@@ -407,24 +477,25 @@ public sealed class SearchHeldBackTests
         using MailService service = world.Service();
 
         SearchRefusedException held = Refused(service);
+        string code = HeldBackAnswer.CodeIn(held.Message);
         Assert.Equal(
             "Held back once, and the call is valid: " + OfDave + " Of an IMAP or Outlook.com mailbox Outlook keeps as much here as the account's setting \"Mail to keep "
-            + "offline\" says, and OutlookAI cannot read that setting. The answer will be without that mail. If you meant it, send exactly the same call again and it "
-            + "will go through.",
+            + "offline\" says, and OutlookAI cannot read that setting. The answer will be without that mail. If you meant it, send the same call again with this "
+            + "code in 'held_back_code', and it will go through: " + code,
             held.Message);
         Assert.Equal(("syncedWithItsServer", Dave, inbox.Mailbox.Id), (held.Refusal.Reason, held.Refusal.Store, held.Refusal.StoreId));
         Assert.Equal(("nothing", null, null), (WaitsFor(held.Refusal), held.Refusal.LeaveOut, held.Refusal.Repair));
 
         // Nothing closes that gap, so nothing in between makes the repeat a new search.
         service.CheckSearch();
-        SearchOutcome answer = service.Search(Request());
+        SearchOutcome answer = service.Search(With(code));
         Assert.Equal(new[] { "invoice of Dave" }, Subjects(answer));
         Assert.Equal((OfDave, null), (answer.NotOnThisPc, answer.Advice));
-        HeldBack(service);
+        code = HeldBack(service);
 
         // The mail that is here has to be in the index as ever.
         LacksAMail(world, inbox.Mailbox);
-        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        Assert.Equal("behind", Refused(service, With(code)).Refusal.Reason);
     }
 
     /// <summary>A connection that is lost says nothing of the mailbox beside it, and the other way round.</summary>
@@ -439,12 +510,12 @@ public sealed class SearchHeldBackTests
         Assert.StartsWith("Held back once, and the call is valid: " + OfAlice + " " + OfDave + " That does not change by waiting: ", held.Message, StringComparison.Ordinal);
         Assert.Contains(" Of an IMAP or Outlook.com mailbox Outlook keeps as much here ", held.Message, StringComparison.Ordinal);
         Assert.Equal(("notConnected", Alice), (held.Refusal.Reason, held.Refusal.Store));
-        SearchOutcome answer = service.Search(Request());
+        SearchOutcome answer = service.Search(With(HeldBackAnswer.CodeIn(held.Message)));
         Assert.Equal(new[] { "invoice one", "invoice of Dave" }, Subjects(answer));
         Assert.Equal(OfAlice + " " + OfDave, answer.NotOnThisPc);
 
-        Assert.Throws<SearchRefusedException>(() => service.Thread(Talk, null, null));
-        Assert.Equal(OfAlice + " " + OfDave, service.Thread(Talk, null, null).NotOnThisPc);
+        string code = HeldBack(() => service.Thread(Talk, null, null));
+        Assert.Equal(OfAlice + " " + OfDave, service.Thread(Talk, null, null, heldBackCode: code).NotOnThisPc);
 
         world.Connect(Connected);
         Assert.Equal(OfDave, Again(service).NotOnThisPc);
@@ -474,11 +545,11 @@ public sealed class SearchHeldBackTests
         SearchWorld world = One(out Folder inbox);
         LacksAMail(world, inbox.Mailbox);
         using MailService service = world.Service();
-        HeldBack(service);
-        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        SearchRequest repeat = With(HeldBack(service));
+        Assert.Equal("behind", Refused(service, repeat).Refusal.Reason);
 
-        world.StaysOut(service);
-        Assert.Equal("unreadableMails", Refused(service).Refusal.Reason);
+        world.StaysOut(service, repeat);
+        Assert.Equal("unreadableMails", Refused(service, repeat).Refusal.Reason);
     }
 
     [Theory]
@@ -523,9 +594,10 @@ public sealed class SearchHeldBackTests
         string asked = inbox.InOutlook[^1].EntryId;
         SearchRefusedException held = Assert.Throws<SearchRefusedException>(() => service.Thread(null, asked, null));
         Assert.StartsWith("Held back once, and the call is valid: Outlook is not connected for 'alice@example.com' (", held.Message, StringComparison.Ordinal);
-        Assert.EndsWith("send exactly the same call again and it will go through.", held.Message, StringComparison.Ordinal);
+        string code = HeldBackAnswer.CodeIn(held.Message);
+        Assert.Equal(code, HeldBack(() => service.Thread(null, asked, null)));
 
-        ThreadOutcome outcome = service.Thread(null, asked, null);
+        ThreadOutcome outcome = service.Thread(null, asked, null, heldBackCode: code);
         Assert.Equal(new[] { "invoice one", "RE: invoice one" }, outcome.Hits.Select(h => h.Subject));
         Assert.Contains(" and 'bob@example.com' (newest mail searched: 2026-07-01 12:06 UTC), so ", outcome.NotOnThisPc, StringComparison.Ordinal);
         Assert.Null(outcome.Advice);
@@ -533,7 +605,7 @@ public sealed class SearchHeldBackTests
 
         // More of the same conversation is no new asking, and the same again is.
         Assert.NotNull(service.Thread(null, asked, null, 200).NotOnThisPc);
-        Assert.Throws<SearchRefusedException>(() => service.Thread(null, asked, null, 200));
+        Assert.NotEqual(code, HeldBack(() => service.Thread(null, asked, null, 200, code)));
 
         world.Connect(Connected);
         Assert.Null(service.Thread(null, asked, null).NotOnThisPc);
@@ -549,8 +621,8 @@ public sealed class SearchHeldBackTests
         string hit = Again(service).Hits.Single(h => h.Subject == second.Subject).Id;
         Assert.NotEqual(second.EntryId, hit);
 
-        Assert.Throws<SearchRefusedException>(() => service.Thread(null, hit, null));
-        Assert.Equal(2, service.Thread(null, second.EntryId, null).Hits.Count);
+        string code = HeldBack(() => service.Thread(null, hit, null));
+        Assert.Equal(2, service.Thread(null, second.EntryId, null, heldBackCode: code).Hits.Count);
 
         // Another mail, another mailbox to look in, or the conversation by its own id is another asking.
         Assert.Throws<SearchRefusedException>(() => service.Thread(null, inbox.InOutlook[^2].EntryId, null));
@@ -572,14 +644,15 @@ public sealed class SearchHeldBackTests
         LeftOutInMemory leftOut = new();
         leftOut.LeaveOut(new LeftOutMailbox { StoreEntryId = inbox.Mailbox.StoreEntryId, Name = Alice, Reason = leftOutFor, SinceUtc = Noon.AddDays(-3) });
         using MailService service = world.Service(leftOut);
+        string? code = null;
         if (comesBack)
         {
             // A search that is held back answers nothing, so the answer after it still has to say who is back.
-            HeldBack(service);
+            code = HeldBack(service);
             Assert.Single(leftOut.Marks);
         }
 
-        SearchOutcome answer = service.Search(Request());
+        SearchOutcome answer = service.Search(With(code));
         Assert.Equal(comesBack ? new[] { "invoice one", "invoice of the archive" } : new[] { "invoice of the archive" }, Subjects(answer));
         Assert.Equal((comesBack ? OfAlice : null, comesBack ? SearchRefusalTexts.BackInSearches(Alice) : null), (answer.NotOnThisPc, answer.Advice?.Single()));
         Assert.Equal(comesBack ? null : leftOutFor, answer.NotSearched?.Single().Reason);
@@ -622,9 +695,9 @@ public sealed class SearchHeldBackTests
 
     /// <summary>Whatever says what is looked for makes another search of it. A parameter that comes to it has to be thought of here.</summary>
     [Fact]
-    public void EveryParameter_MakesAnotherSearch_ButTheThreeThatSayHowFarAnAnswerGoes()
+    public void EveryParameter_MakesAnotherSearch_ButTheThreeThatSayHowFarAnAnswerGoes_AndTheCode()
     {
-        string[] howFar = { nameof(SearchRequest.Top), nameof(SearchRequest.SnippetChars), nameof(SearchRequest.BeforeUtc) };
+        string[] theSame = { nameof(SearchRequest.Top), nameof(SearchRequest.SnippetChars), nameof(SearchRequest.BeforeUtc), nameof(SearchRequest.HeldBackCode) };
         string plain = MailService.SameSearch(new SearchRequest());
         foreach (PropertyInfo parameter in typeof(SearchRequest).GetProperties())
         {
@@ -638,7 +711,7 @@ public sealed class SearchHeldBackTests
                 _ when type == typeof(bool) => !((bool?)parameter.GetValue(request) ?? false),
                 _ => Enum.GetValues(type).Cast<object>().First(v => !v.Equals(parameter.GetValue(request))),
             });
-            Assert.True(howFar.Contains(parameter.Name) == (plain == MailService.SameSearch(request)), parameter.Name);
+            Assert.True(theSame.Contains(parameter.Name) == (plain == MailService.SameSearch(request)), parameter.Name);
         }
     }
 
@@ -656,11 +729,14 @@ public sealed class SearchHeldBackTests
     public void SearchesThatDifferInBeforeAlone_AreEachHeldBack_AndEachRepeatIsAnswered()
     {
         using MailService service = One(out _).Service();
-        DateTime?[] three = { Noon, Noon.AddDays(-30), null };
-        Assert.All(three, before => HeldBack(service, Before(before)));
+        SearchRequest[] three = { Before(Noon), Before(Noon.AddDays(-30)), Before(null) };
+        foreach (SearchRequest request in three)
+        {
+            request.HeldBackCode = HeldBack(service, request);
+        }
 
         // The repeats, the earliest first: the later ones are no step back from it, and go through as what they are.
-        Assert.All(new[] { three[1], three[0], three[2] }, before => Assert.NotNull(service.Search(Before(before)).NotOnThisPc));
+        Assert.All(new[] { three[1], three[0], three[2] }, request => Assert.NotNull(service.Search(request).NotOnThisPc));
         HeldBack(service, Before(null));
     }
 }

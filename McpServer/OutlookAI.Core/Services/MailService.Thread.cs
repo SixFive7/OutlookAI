@@ -32,10 +32,10 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Resolves a conversation by its id, by one of its mails, or both. <paramref name="storeId"/> has the index asked
-        /// about that mailbox alone.
+        /// about that mailbox alone. <paramref name="heldBackCode"/> is the code of the answer that held this call back once.
         /// </summary>
         /// <exception cref="SearchRefusedException">A member could be missing: the index is not complete for a mailbox, and Outlook did not make up for it.</exception>
-        public ThreadOutcome Thread(string? conversationId, string? id, string? storeId, int top = ThreadTopDefault)
+        public ThreadOutcome Thread(string? conversationId, string? id, string? storeId, int top = ThreadTopDefault, string? heldBackCode = null)
         {
             top = Clamp(top, 1, ThreadTopCap);
             if (conversationId == null && id == null)
@@ -44,12 +44,13 @@ namespace OutlookAI.Core.Services
             }
 
             Stopwatch stopwatch = Stopwatch.StartNew();
-            ThreadOutcome answer = WaitingForWhatComes(() => ThreadNow(conversationId, id, storeId, top));
+            using HeldBackOnce.Attempt attempt = _heldBack.Begin(heldBackCode, RequestToken());
+            ThreadOutcome answer = WaitingForWhatComes(() => ThreadNow(conversationId, id, storeId, top, attempt));
             answer.ElapsedMs = stopwatch.ElapsedMilliseconds;
             return answer;
         }
 
-        private ThreadOutcome ThreadNow(string? conversationId, string? id, string? storeId, int top)
+        private ThreadOutcome ThreadNow(string? conversationId, string? id, string? storeId, int top, HeldBackOnce.Attempt attempt)
         {
             CachedHit? referenced = null;
             bool waits = id != null && _hits.TryGetValue(id, out referenced) && referenced.WaitsToBeSent;
@@ -62,7 +63,7 @@ namespace OutlookAI.Core.Services
                     + "being sent. Pass the id of another mail of the conversation.", nameof(id));
             }
 
-            SearchRequest request = new SearchRequest { StoreId = storeId, Top = top };
+            SearchRequest request = new SearchRequest { StoreId = storeId, Top = top, Attempt = attempt };
             SearchGround ground = FindGround(request);
 
             // Outlook before the index: what comes in after it is in the index's answer, or in the check of new mail.
