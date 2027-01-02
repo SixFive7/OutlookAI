@@ -4,7 +4,6 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Text;
-using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Services
@@ -46,18 +45,7 @@ namespace OutlookAI.Services
         /// </summary>
         private static void WriteStartupMarker(DateTime utc)
         {
-            try
-            {
-                using (var key = Registry.CurrentUser.CreateSubKey(AddInServerContract.McpKeyPath))
-                {
-                    if (key != null)
-                        key.SetValue(AddInServerContract.McpLastReconcileUtcValueName, utc.ToString("o", CultureInfo.InvariantCulture), RegistryValueKind.String);
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine("MCP startup marker: " + ex.Message);
-            }
+            WindowsRegistry.Live.TryWrite(AddInServerContract.McpKeyPath, AddInServerContract.McpLastReconcileUtcValueName, utc.ToString("o", CultureInfo.InvariantCulture));
         }
 
         /// <summary>

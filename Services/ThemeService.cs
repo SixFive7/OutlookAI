@@ -224,31 +224,13 @@ namespace OutlookAI.Services
         /// <summary>Null also when the key is not there or does not read.</summary>
         private static object ReadUiTheme()
         {
-            try
-            {
-                using (var key = Registry.CurrentUser.OpenSubKey(OfficeCommonKeyPath))
-                {
-                    return key == null ? null : key.GetValue(UiThemeValueName);
-                }
-            }
-            catch { return null; }
+            return WindowsRegistry.Live.TryRead(OfficeCommonKeyPath, UiThemeValueName);
         }
 
         /// <summary>Light where Windows does not say.</summary>
         private static bool WindowsAppsAreDark()
         {
-            try
-            {
-                using (var key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                {
-                    var value = key?.GetValue("AppsUseLightTheme");
-                    if (value is int lightTheme)
-                        return lightTheme == 0;
-                }
-            }
-            catch { }
-
-            return false;
+            return WindowsRegistry.Live.TryReadNumber(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme") == 0;
         }
 
         // ===== Office's theme, changed while Outlook runs =====

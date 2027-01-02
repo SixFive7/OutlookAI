@@ -68,23 +68,8 @@ namespace OutlookAI.Services
             if (!clearing && trimmed != ClaudeCommand.ClaudeCodeDecides && !ModelCatalog.IsWellFormedModelId(trimmed))
                 return false;
 
-            try
-            {
-                using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(AppKeyPath))
-                {
-                    if (key == null)
-                        return false;
-                    if (clearing)
-                        key.DeleteValue(ModelValueName, false);
-                    else
-                        key.SetValue(ModelValueName, trimmed, Microsoft.Win32.RegistryValueKind.String);
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("Model preference: " + ex.Message);
+            if (!(clearing ? WindowsRegistry.Live.TryDelete(AppKeyPath, ModelValueName) : WindowsRegistry.Live.TryWrite(AppKeyPath, ModelValueName, trimmed)))
                 return false;
-            }
 
             // What Claude Code says about another model is new, also when it reads the same.
             lock (_noticeLock)
@@ -131,41 +116,17 @@ namespace OutlookAI.Services
 
         private static bool WriteSwitch(string valueName, bool on)
         {
-            try
-            {
-                using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(AppKeyPath))
-                {
-                    if (key == null)
-                        return false;
-                    key.SetValue(valueName, on ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
-                }
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine(valueName + ": " + ex.Message);
-                return false;
-            }
+            return WindowsRegistry.Live.TryWrite(AppKeyPath, valueName, on ? 1 : 0);
         }
 
         private static string ReadAppString(string valueName)
         {
-            try
-            {
-                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AppKeyPath))
-                    return key?.GetValue(valueName) as string;
-            }
-            catch { return null; }
+            return WindowsRegistry.Live.TryReadText(AppKeyPath, valueName);
         }
 
         private static int? ReadAppDword(string valueName)
         {
-            try
-            {
-                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AppKeyPath))
-                    return key?.GetValue(valueName) as int?;
-            }
-            catch { return null; }
+            return WindowsRegistry.Live.TryReadNumber(AppKeyPath, valueName);
         }
 
         // ===== A model Claude Code could not use =====

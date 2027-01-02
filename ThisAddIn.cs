@@ -242,19 +242,12 @@ namespace OutlookAI
         {
             try
             {
-                using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(AddInServerContract.AddInKeyPath))
-                {
-                    if (key == null)
-                        return;
-                    int processId;
-                    using (var self = System.Diagnostics.Process.GetCurrentProcess())
-                        processId = self.Id;
-                    key.SetValue(AddInServerContract.AddInStartupProcessIdValueName, processId, Microsoft.Win32.RegistryValueKind.DWord);
-                    key.SetValue(
-                        AddInServerContract.AddInStartupCompleteUtcValueName,
-                        DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
-                        Microsoft.Win32.RegistryValueKind.String);
-                }
+                int processId;
+                using (var self = System.Diagnostics.Process.GetCurrentProcess())
+                    processId = self.Id;
+                WindowsRegistry.Live.Write(AddInServerContract.AddInKeyPath, AddInServerContract.AddInStartupProcessIdValueName, processId);
+                WindowsRegistry.Live.Write(AddInServerContract.AddInKeyPath, AddInServerContract.AddInStartupCompleteUtcValueName,
+                    DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
             }
             catch (Exception ex)
             {
