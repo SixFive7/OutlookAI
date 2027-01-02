@@ -485,6 +485,7 @@ namespace OutlookAI.ComHost.Supervision
                 CancellationToken stopsTheWait = readsOnly ? cancellationToken : CancellationToken.None;
 
                 long id = Interlocked.Increment(ref _nextId);
+                byte[] frame = FrameOf(id, operation, arguments);
                 PendingRequest pending = new PendingRequest(
                     operation,
                     deadline,
@@ -498,21 +499,20 @@ namespace OutlookAI.ComHost.Supervision
 
                 ArmDeadline(pending);
 
+                string outcome = MutationOutcome.Unchanged;
                 try
                 {
-                    JsonElement? argumentElement = arguments == null
-                        ? null
-                        : JsonSerializer.SerializeToElement(arguments, ComHostProtocol.Json);
-
-                    await SendAsync(new ComHostRequest { Id = id, Operation = operation, Arguments = argumentElement })
-                        .ConfigureAwait(false);
+                    NamedPipeServerStream pipe = ConnectedPipe();
+                    outcome = MutationOutcome.ForInterrupted(operation);
+                    await pipe.WriteAsync(frame).ConfigureAwait(false);
+                    await pipe.FlushAsync().ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
                     _ = _pending.TryRemove(id, out _);
                     pending.Dispose();
                     throw new ComHostUnavailableException(
-                        "The request could not be sent to the helper process that drives Outlook.", MutationOutcome.ForInterrupted(operation), ex);
+                        "The request could not be sent to the helper process that drives Outlook.", outcome, ex);
                 }
 
                 Task<ComHostResponse> answer = pending.Completion.Task;
@@ -786,6 +786,7 @@ namespace OutlookAI.ComHost.Supervision
             TaskCompletionSource<bool> ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             int generation;
+            bool disposed;
             lock (_stateLock)
             {
                 _pipe = pipe;
@@ -795,6 +796,14 @@ namespace OutlookAI.ComHost.Supervision
                 _ready = ready;
                 _state = ComHostState.Starting;
                 generation = ++_generation;
+                disposed = _disposed;
+            }
+
+            if (disposed)
+            {
+                // This supervisor was disposed while the child started, and found none to end.
+                TearDownChild();
+                throw new ObjectDisposedException(nameof(ComHostSupervisor));
             }
 
             DrainStandardError(child);
@@ -1022,22 +1031,36 @@ namespace OutlookAI.ComHost.Supervision
                     + "first (read the item, or search for it) and decide from what you find.";
         }
 
-        private async Task SendAsync(ComHostRequest request)
+        /// <summary>The request as it goes over the pipe.</summary>
+        /// <exception cref="ArgumentException">It is too large to send.</exception>
+        private static byte[] FrameOf(long id, string operation, object? arguments)
         {
-            NamedPipeServerStream? pipe;
+            try
+            {
+                return ComHostProtocol.EncodeFrame(new ComHostRequest
+                {
+                    Id = id,
+                    Operation = operation,
+                    Arguments = arguments == null ? null : JsonSerializer.SerializeToElement(arguments, ComHostProtocol.Json),
+                });
+            }
+            catch (ComHostProtocolException ex)
+            {
+                throw new ArgumentException(
+                    $"What this call hands to Outlook is larger than the {ComHostProtocol.MaxFrameBytes / (1024 * 1024)} MB that go in one request. "
+                    + "Nothing was sent, so nothing was changed.",
+                    ex);
+            }
+        }
+
+        private NamedPipeServerStream ConnectedPipe()
+        {
             lock (_stateLock)
             {
-                pipe = _pipe;
+                return _pipe is { IsConnected: true }
+                    ? _pipe
+                    : throw new ComHostUnavailableException("The helper process that drives Outlook is not connected.");
             }
-
-            if (pipe == null || !pipe.IsConnected)
-            {
-                throw new ComHostUnavailableException("The helper process that drives Outlook is not connected.");
-            }
-
-            byte[] frame = ComHostProtocol.EncodeFrame(request);
-            await pipe.WriteAsync(frame).ConfigureAwait(false);
-            await pipe.FlushAsync().ConfigureAwait(false);
         }
 
         /// <summary>
@@ -1058,7 +1081,7 @@ namespace OutlookAI.ComHost.Supervision
         /// (Docs/magic-numbers.md). There has to be a limit, because against an Outlook that hangs that dispose never ends.
         /// </para>
         /// </summary>
-        private const int ShutdownExitGraceMilliseconds = 2000;
+        internal const int ShutdownExitGraceMilliseconds = 2000;
 
         /// <summary>Whether the child of <paramref name="generation"/> is still the current one and running.</summary>
         private bool IsChildAlive(int generation)
@@ -1318,12 +1341,18 @@ namespace OutlookAI.ComHost.Supervision
         /// </summary>
         public void Dispose()
         {
-            if (_disposed)
+            lock (_stateLock)
             {
-                return;
+                // Under the lock that puts a new child in place: a start that is under way either has done that, and the
+                // child is ended here, or sees this and ends the child itself.
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
             }
 
-            _disposed = true;
             TearDownChild(graceMilliseconds: ShutdownExitGraceMilliseconds);
         }
     }

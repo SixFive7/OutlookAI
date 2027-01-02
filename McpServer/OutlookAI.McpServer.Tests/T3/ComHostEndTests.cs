@@ -222,4 +222,89 @@ public sealed class ComHostEndTests
         supervisor.BeginReplacement(supervisor.CurrentGeneration(), "it ended");
         Assert.Equal((ComHostState.Faulted, 2), (supervisor.State, supervisor.RestartCount));
     }
+
+    /// <summary>A draft can be made larger than what goes over the pipe. It never left, so it cannot have taken effect.</summary>
+    [Fact]
+    public async Task ARequestThatIsTooLarge_IsSaidToBe_AndThatNothingWasSent()
+    {
+        using ComHostSupervisor supervisor = Supervisor("crash:" + nameof(IOutlookSession.TryDiscardDraft) + ";" + Answers);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName));
+        int? helper = supervisor.ChildProcessId;
+        Dictionary<string, object?> arguments = new(StringComparer.Ordinal) { ["entryIdHex"] = new string('A', ComHostProtocol.MaxFrameBytes) };
+
+        ArgumentException told = await Assert.ThrowsAsync<ArgumentException>(() => supervisor.InvokeAsync(
+            nameof(IOutlookSession.TryDiscardDraft), arguments, ComHostOperationClass.Operation, Ample, allowConnectFloor: false, CancellationToken.None));
+        Assert.Contains("64 MB", told.Message, StringComparison.Ordinal);
+        Assert.Contains("Nothing was sent", told.Message, StringComparison.Ordinal);
+
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName));
+        Assert.Equal((helper, 0), (supervisor.ChildProcessId, supervisor.RestartCount));
+    }
+
+    /// <summary>The chat closes while its helper starts: that helper ends too, and not only when the whole server does.</summary>
+    [Fact]
+    public async Task AServerThatEndsWhileItsHelperStarts_LeavesNoHelper()
+    {
+        ComHostSupervisor? supervisor = null;
+        EnvironmentOfTheHelper readAtItsStart = new(() => supervisor!.Dispose()) { [ComHostFaultInjection.Variable] = Answers };
+        supervisor = new ComHostSupervisor(readAtItsStart, OutlookLivenessState.Responsive);
+
+        _ = await Assert.ThrowsAsync<ObjectDisposedException>(() => Ask(supervisor, nameof(IOutlookSession.GetProfileName)));
+        Assert.Null(supervisor.ChildProcessId);
+    }
+
+    /// <summary>
+    /// Windows ends the helper with its server by a job object. Where none could be made the helper watches its server, and a
+    /// call that hangs must not keep it there, with what it holds of Outlook.
+    /// </summary>
+    [Fact]
+    public async Task AHelperThatHangs_EndsWhenItsServerIsGone()
+    {
+        using Process server = Process.Start(
+            new ProcessStartInfo("ping.exe", "-n 120 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
+        string pipeName = ComHostProtocol.NewPipeName();
+        using NamedPipeServerStream pipe = ComHostProtocol.ListenOn(pipeName);
+        ProcessStartInfo start = new(Path.Combine(AppContext.BaseDirectory, "OutlookAI.ComHost.exe")) { UseShellExecute = false, CreateNoWindow = true };
+        foreach (KeyValuePair<string, string> variable in ComHostSupervisor.OwnRuntimeVariables())
+        {
+            start.Environment[variable.Key] = variable.Value;
+        }
+
+        start.Environment[ComHostProtocol.PipeNameVariable] = pipeName;
+        start.Environment[ComHostProtocol.ParentPidVariable] = server.Id.ToString(CultureInfo.InvariantCulture);
+        start.Environment[ComHostFaultInjection.Variable] = "hang:*";
+        using Process helper = Process.Start(start)!;
+        try
+        {
+            using CancellationTokenSource tooLong = new(TimeSpan.FromSeconds(60));
+            await pipe.WaitForConnectionAsync(tooLong.Token);
+            Assert.Equal(ComHostEvents.Ready, (await ComHostProtocol.ReadFrameAsync<ComHostResponse>(pipe, tooLong.Token))?.Event);
+            await pipe.WriteAsync(ComHostProtocol.EncodeFrame(new ComHostRequest { Id = 1, Operation = nameof(IOutlookSession.GetProfileName) }), tooLong.Token);
+            await Task.Delay(1_000, tooLong.Token);
+            Assert.False(helper.HasExited, "it should hang in the call; without that this test proves nothing");
+
+            server.Kill();
+            await helper.WaitForExitAsync(tooLong.Token);
+        }
+        finally
+        {
+            foreach (Process left in new[] { server, helper })
+            {
+                if (!left.HasExited)
+                {
+                    left.Kill();
+                }
+            }
+        }
+    }
+
+    /// <summary>Variables for the helper that say when they are read, which is right before it is started.</summary>
+    private sealed class EnvironmentOfTheHelper(Action read) : Dictionary<string, string>(StringComparer.Ordinal), IEnumerable<KeyValuePair<string, string>>
+    {
+        IEnumerator<KeyValuePair<string, string>> IEnumerable<KeyValuePair<string, string>>.GetEnumerator()
+        {
+            read();
+            return GetEnumerator();
+        }
+    }
 }

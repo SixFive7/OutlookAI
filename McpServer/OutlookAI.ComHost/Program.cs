@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using OutlookAI.ComHost.Host;
 using OutlookAI.ComHost.Protocol;
+using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Com;
 
 namespace OutlookAI.ComHost
@@ -80,46 +81,44 @@ namespace OutlookAI.ComHost
         private const int ConnectTimeoutMs = ComOperationBudgets.HandshakeBudgetMs;
 
         /// <summary>
-        /// Lets the child end when its parent is gone, for when the job object that does it could not be made. It is
-        /// noticed between two calls: a child that is inside a call that hangs is ended by the job object alone.
+        /// Ends the child when its parent is gone, for when the job object that does it could not be made. It gets the time
+        /// that the parent would have given it to let go of Outlook. A call that hangs in Outlook does not end within that,
+        /// and then the process does.
         /// </summary>
         private static void WatchParent(CancellationTokenSource shutdown)
         {
-            string? raw = Environment.GetEnvironmentVariable(ComHostProtocol.ParentPidVariable);
-            if (!int.TryParse(raw, out int parentPid))
+            if (!int.TryParse(Environment.GetEnvironmentVariable(ComHostProtocol.ParentPidVariable), out int parentPid))
             {
                 return;
             }
 
-            try
+            new Thread(() =>
             {
-                Process parent = Process.GetProcessById(parentPid);
-                parent.EnableRaisingEvents = true;
-                parent.Exited += (_, _) =>
+                try
                 {
-                    try
-                    {
-                        shutdown.Cancel();
-                    }
-                    catch (ObjectDisposedException)
-                    {
-                        // Already shutting down.
-                    }
-                };
+                    using Process parent = Process.GetProcessById(parentPid);
+                    parent.WaitForExit();
+                }
+                catch (ArgumentException)
+                {
+                    // It ended before this began.
+                }
 
-                if (parent.HasExited)
+                try
                 {
                     shutdown.Cancel();
                 }
-            }
-            catch (ArgumentException)
+                catch (ObjectDisposedException)
+                {
+                    // The child is ending already.
+                }
+
+                Thread.Sleep(ComHostSupervisor.ShutdownExitGraceMilliseconds);
+                Process.GetCurrentProcess().Kill();
+            })
             {
-                shutdown.Cancel();
-            }
-            catch (InvalidOperationException)
-            {
-                shutdown.Cancel();
-            }
+                IsBackground = true,
+            }.Start();
         }
     }
 }
