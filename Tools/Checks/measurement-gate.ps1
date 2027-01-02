@@ -64,9 +64,9 @@
     The tolerance, as a fraction, of every metric that has none of its own. Default 0.10.
 
 .EXAMPLE
-    pwsh -File Tools/Checks/measurement-gate.ps1 -Collect -TestLog .work/test.log -ProfileKind production
+    pwsh -File Tools/Checks/measurement-gate.ps1 -Collect -TestLog .work/build-vm-runs/<run>/vm/test.out.txt -ProfileKind vm
 .EXAMPLE
-    pwsh -File Tools/Checks/measurement-gate.ps1 -Run .work/live-run.json -Collect -TestLog .work/test.log -Require All
+    pwsh -File Tools/Checks/measurement-gate.ps1 -Run .work/live-run.json -Collect -TestLog .work/build-vm-runs/<run>/vm/test.out.txt -Require All
 #>
 [CmdletBinding()]
 param(
@@ -211,7 +211,7 @@ $script:Catalogue = @(
     # ------------------------------------------------------------------ freshness sweep ----
     # A whole-store seven-day sweep, and its parts per store. OperationDeadlineMs rests on it.
     (New-Metric -Id 'sweep.wholeStore7Day.elapsedMs' -Unit 'ms' -Group 'freshness sweep' `
-        -Description 'search payload sweep.elapsedMs for a whole-profile 7-day sweep, COM host already warm (a cold host adds the 90 s connect floor and is not comparable).'),
+        -Description 'sweep.elapsedMs in the answer of a search over the last seven days of every store. The COM host is connected already: a cold one also pays for the connection, and the two do not compare.'),
     (New-Metric -Id 'sweep.wholeStore7Day.itemsSeen' -Unit 'items' -Group 'freshness sweep' `
         -Description 'sweep.itemsSeen for the same sweep. The denominator every elapsed figure above is a rate over; a drop here with elapsed flat means the sweep got slower per item.'),
     (New-Metric -Id 'sweep.perStore.elapsedMs.max' -Unit 'ms' -Group 'freshness sweep' `
@@ -221,18 +221,18 @@ $script:Catalogue = @(
     (New-Metric -Id 'sweep.foldersSwept' -Unit 'folders' -Group 'freshness sweep' -Direction 'coverage' `
         -Description 'sweep.foldersSwept. Fewer folders swept is lost coverage however fast the sweep got.'),
     (New-Metric -Id 'sweep.sortRefusedFolders' -Unit 'folders' -Group 'freshness sweep' -Direction 'mustBeZero' `
-        -Description 'sweep.sortRefusedFolders. 234ccff made the claim "the received-date sort applies" checkable and nothing has checked it on a real profile since. Non-zero means capped folders kept an ARBITRARY slice of the window, which is the exact shape that produced a wrong 180 s budget.'),
+        -Description 'sweep.sortRefusedFolders: folders that refused the sort by received date. A capped folder among them kept an arbitrary part of the window.'),
     (New-Metric -Id 'sweep.itemCappedFolders' -Unit 'folders' -Group 'freshness sweep' `
-        -Description 'count of folders truncated by SweepPerFolderCap. Documented as "never fires in steady state" on a real profile; movement off zero is that claim breaking.'),
+        -Description 'count of folders truncated by SweepPerFolderCap. The cap is set so that it is not reached; anything above zero says that it is.'),
     (New-Metric -Id 'sweep.itemsBodyCapped' -Unit 'items' -Group 'freshness sweep' `
         -Description 'items whose body was cut at SweepBodyCharsCap. Moves with the correspondents, not with the code, which is why it is reported rather than pinned.'),
 
     # ------------------------------------------------------------------ tripwire census ----
     # The census that the live tests take of every store, before and after a run.
     (New-Metric -Id 'census.elapsedMs.total' -Unit 'ms' -Group 'tripwire census' `
-        -Description 'whole-profile baseline census wall clock. The 2026-08-20 table-read rewrite put this at 16.9 s for 5 stores / about 160 folders / about 2,000 items; before it, one store alone exceeded the 3-minute STA budget.'),
+        -Description 'wall clock of the baseline census of every store. Above LiveOutlookTestMailer.CensusStaBudget no live test starts.'),
     (New-Metric -Id 'census.elapsedMs.maxStore' -Unit 'ms' -Group 'tripwire census' `
-        -Description 'slowest single store. This is what the 3-minute STA join in LiveOutlookTestMailer actually bounds, and the number a live run refuses to start on.'),
+        -Description 'slowest single store.'),
     (New-Metric -Id 'census.storesWalked' -Unit 'stores' -Group 'tripwire census' -Direction 'coverage' `
         -Description 'stores the census reached. Recorded as a metric and not only as a condition, so a shrinking profile shows up in the diff instead of silently making every elapsed figure look better.'),
     (New-Metric -Id 'census.foldersWalked' -Unit 'folders' -Group 'tripwire census' -Direction 'coverage' `
@@ -245,35 +245,35 @@ $script:Catalogue = @(
     # ------------------------------------------------------------------ search index -------
     # StaleIndexNoticeMinutes is the 90th percentile of the frontier age.
     (New-Metric -Id 'index.frontierAgeMinutes.median' -Unit 'min' -Group 'search index' -Tolerance 0.50 `
-        -Description 'median index frontier age over the sampled probes. Measured ~6 min. Tolerance is deliberately wide: this is a race between an indexer and arriving mail, not a code path.'),
+        -Description 'median index frontier age over the sampled probes. Tolerance is deliberately wide: this is a race between an indexer and arriving mail, not a code path.'),
     (New-Metric -Id 'index.frontierAgeMinutes.p90' -Unit 'min' -Group 'search index' -Tolerance 0.50 `
         -Description 'p90 of the same samples. StaleIndexNoticeMinutes (30) IS this number; if it has moved, the constant is stale.'),
     (New-Metric -Id 'index.frontierSampleCount' -Unit 'samples' -Group 'search index' -Direction 'coverage' `
         -Description 'how many probes the two figures above are computed from. A p90 over 5 samples is not a p90; fewer samples than last time is a weaker statistic and fails.'),
     (New-Metric -Id 'search.indexQueryMs.median' -Unit 'ms' -Group 'search index' `
-        -Description 'median wall clock of the index query alone. Measured healthy at 60-550 ms, which is the whole justification for SearchIndexTimeoutSeconds = 60.'),
+        -Description 'median wall clock of the index query alone. SearchIndexTimeoutSeconds rests on it: a healthy query takes 60 to 550 ms.'),
     (New-Metric -Id 'storeIndexProbe.delegateMissMs' -Unit 'ms' -Group 'search index' -MinAbsolute 5 `
-        -Description 'per-store index probe, delegate-subtree miss. Measured 9-10 ms. Absolute floor of 5 ms so single-millisecond jitter cannot fail it.'),
+        -Description 'per-store index probe, delegate-subtree miss. Absolute floor of 5 ms so single-millisecond jitter cannot fail it.'),
     (New-Metric -Id 'storeIndexProbe.discoveryMissMs' -Unit 'ms' -Group 'search index' -MinAbsolute 5 `
-        -Description 'per-store index probe, @-discovery miss. Measured 27-30 ms.'),
+        -Description 'per-store index probe, @-discovery miss.'),
 
     # ------------------------------------------------------------------ COM host -----------
     (New-Metric -Id 'comHost.largestFrameBytes' -Unit 'bytes' -Group 'COM host' `
-        -Description 'outlook_health comHost.largestFrameBytes high-water. THE cautionary tale: 432 KB read as 152x headroom was really a number bounded by a timeout, and the VM corpus later produced 10,734,599 bytes. Take it after the sweep, never before.'),
+        -Description 'outlook_health comHost.largestFrameBytes high-water, against MaxFrameBytes. Take it after the sweep, never before.'),
     (New-Metric -Id 'connect.attachAndHealthMs' -Unit 'ms' -Group 'COM host' `
-        -Description 'attach to a running Outlook plus one health probe. Measured 1.0 s; ConnectDeadlineMs is 180 s against it.'),
+        -Description 'attach to a running Outlook plus one health probe. Compare against ConnectDeadlineMs.'),
     (New-Metric -Id 'connect.coldSearchMs' -Unit 'ms' -Group 'COM host' `
-        -Description 'first search after a cold COM host start. Measured 6.2 s. Not comparable to any warm figure and must never be recorded as one.'),
+        -Description 'first search after a cold COM host start. Not comparable to any warm figure and must never be recorded as one.'),
 
     # ------------------------------------------------------------------ write paths --------
     (New-Metric -Id 'move.batch50.elapsedMs' -Unit 'ms' -Group 'write paths' `
-        -Description 'the hub-only 50-item move/archive batch (6.4(3)). A PST move is a local file operation and an Exchange move is a server round trip; MoveBatchBudgetMs (240 s) has never been measured against the second.'),
+        -Description 'a batch of 50 mails moved or archived in the hub. In a data file a move is a local file operation, on Exchange a server round trip. Compare against MoveBatchBudgetMs.'),
     (New-Metric -Id 'transport.inboxArrivalSeconds' -Unit 's' -Group 'write paths' -Tolerance 0.50 `
-        -Description 'send-to-self round trip. LiveInboxArrival.DeadlineSeconds is 180 because a real round trip once exceeded 120 s and failed a 17-minute run. Wide tolerance: this is the mail system, not the code.'),
+        -Description 'send-to-self round trip. Compare against LiveInboxArrival.DeadlineSecondsHere. Wide tolerance: this is the mail system, not the code.'),
 
     # ------------------------------------------------------------------ suite --------------
     (New-Metric -Id 'suite.testsPassed' -Unit 'tests' -Group 'suite' -Direction 'coverage' -Source 'repo' `
-        -Description 'passing tests under the standing verification filter. Baseline 1,936.' `
+        -Description 'passing tests under the standing verification filter.' `
         -Collector @{ Kind = 'TestLog'; Field = 'Passed' }),
     (New-Metric -Id 'suite.testsTotal' -Unit 'tests' -Group 'suite' -Direction 'coverage' -Source 'repo' `
         -Description 'total discovered under the same filter.' `
@@ -285,12 +285,12 @@ $script:Catalogue = @(
         -Description 'skips. A test that starts skipping is coverage lost without the count dropping, which is the quiet version of the same failure.' `
         -Collector @{ Kind = 'TestLog'; Field = 'Skipped' }),
     (New-Metric -Id 'suite.durationMs' -Unit 'ms' -Group 'suite' -Tolerance 0.35 -Source 'machine' `
-        -Description 'suite wall clock. Tolerance 0.35 rather than the default 0.10 because this shares a machine with whatever else is running; tighter produced false failures in trial.' `
+        -Description 'suite wall clock. Wide tolerance: it shares a machine with whatever else runs there.' `
         -Collector @{ Kind = 'TestLog'; Field = 'DurationMs' }),
 
     # ------------------------------------------------------------------ invariants ---------
     (New-Metric -Id 'invariants.pinnedConstantChecks' -Unit 'checks' -Group 'invariants' -Direction 'coverage' -Source 'repo' `
-        -Description 'cross-file invariants check-pinned-constants.ps1 asserted. Baseline 11. A check deleted is a check that stops proving anything, and nothing else notices.' `
+        -Description 'cross-file invariants check-pinned-constants.ps1 asserted. A check deleted is a check that stops proving anything, and nothing else notices.' `
         -Collector @{ Kind = 'PinnedConstants'; Field = 'Checks' }),
     (New-Metric -Id 'invariants.comHostThrownTypes' -Unit 'types' -Group 'invariants' -Direction 'coverage' -Source 'repo' `
         -Description 'exception types raised behind the IOutlookSession contract, all of which must be modelled by ComHostErrorMapper.' `
@@ -313,7 +313,7 @@ $script:Catalogue = @(
     (New-SourceConstant -Id 'source.ResultReturnHeadroomMs' -File $Budgets -Pattern 'ResultReturnHeadroomMs\s*=\s*([0-9_]+)' `
         -Description 'reserved for handing the result back rather than for doing work.'),
     (New-SourceConstant -Id 'source.SweepBudgetMs' -File $Budgets -Pattern 'FreshnessSweepBudgetMs\s*=\s*([0-9_]+)' `
-        -Description 'freshness sweep budget. The one that was derived from a measurement taken while the sort was failing; 600 s since 2026-08-24 is a CEILING awaiting that re-measurement, and it moved to ComOperationBudgets with the sweep''s own deadline class.'),
+        -Description 'budget of the check of recent mail: a ceiling, not a measured need.'),
     (New-SourceConstant -Id 'source.FreshnessSweepDeadlineMs' -File $Budgets -Pattern 'FreshnessSweepDeadlineMs\s*=\s*([0-9_]+)' `
         -Description 'freshness class hard deadline - the threshold the sweep budget is judged against. Derived as SearchBudgetMs + ResultReturnHeadroomMs; narrowing the sweep budget must move it too.'),
     (New-SourceConstant -Id 'source.SweepPerFolderCap' -File $MailService -Pattern 'SweepPerFolderCap\s*=\s*([0-9_]+)' -Unit 'items' `
@@ -321,7 +321,7 @@ $script:Catalogue = @(
     (New-SourceConstant -Id 'source.SweepBodyCharsCap' -File $Session -Pattern 'SweepBodyCharsCap\s*=\s*([0-9_]+)' -Unit 'chars' `
         -Description 'per-body character cut in the sweep.'),
     (New-SourceConstant -Id 'source.SweepBodyBytesBudgetMiB' -File $Session -Pattern 'SweepBodyBytesBudget\s*=\s*([0-9_]+)L?\s*\*\s*1024\s*\*\s*1024' -Unit 'MiB' `
-        -Description 'accumulated body bytes one sweep may return. Load-bearing since the 10,734,599-byte corpus high-water.'),
+        -Description 'accumulated body bytes one sweep may return. Keeps its answer under MaxFrameBytes.'),
     (New-SourceConstant -Id 'source.SearchIndexTimeoutSeconds' -File $MailService -Pattern 'SearchIndexTimeoutSeconds\s*=\s*([0-9_]+)' -Unit 's' `
         -Description 'index half of the search budget.'),
     (New-SourceConstant -Id 'source.HealthIndexTimeoutSeconds' -File $MailService -Pattern 'HealthIndexTimeoutSeconds\s*=\s*([0-9_]+)' -Unit 's' `
@@ -329,7 +329,7 @@ $script:Catalogue = @(
     (New-SourceConstant -Id 'source.HealthPerStoreIndexBudgetMs' -File $MailService -Pattern 'HealthPerStoreIndexBudgetMs\s*=\s*([0-9_]+)' `
         -Description 'per-store index probe budget inside outlook_health.'),
     (New-SourceConstant -Id 'source.StaleIndexNoticeMinutes' -File $MailService -Pattern 'StaleIndexNoticeMinutes\s*=\s*([0-9_.]+)' -Unit 'min' `
-        -Description 'p90 of the dev profile index frontier age over 177 probes. Compare against index.frontierAgeMinutes.p90.'),
+        -Description 'how old the newest indexed mail may be before outlook_health says that the index is behind. Compare against index.frontierAgeMinutes.p90.'),
     (New-SourceConstant -Id 'source.MoveBatchBudgetMs' -File $MailService -Pattern 'MoveBatchBudgetMs\s*=\s*([0-9_]+)' `
         -Description 'whole move/archive batch. Compare against move.batch50.elapsedMs.'),
     (New-SourceConstant -Id 'source.MinimumItemBudgetMs' -File $MailService -Pattern 'MinimumItemBudgetMs\s*=\s*([0-9_]+)' `
