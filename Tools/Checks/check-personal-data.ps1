@@ -28,6 +28,7 @@
       3. The names of the machine it runs on: its user name, its computer name and its account SID,
          except a testbed VM's (OAI-*) and that VM's own account.
       4. A .gitignore that does not cover the key and certificate files.
+    1 to 3 are looked for in a file's text, in its name and in a commit message.
 
     Without the private list it cannot check the known identifiers, and says so instead of passing:
     the tree check exits 3 (not checked), the -SelfTest prints NOT CHECKED beside its real-tree pass
@@ -49,16 +50,18 @@
       -SelfTest            Synthetic cases for every rule, then the commit's own files against the
                            private list and the baseline. Runs on the build VM.
 
-    It prints no value. A finding names the file, the line and column, and the identifier's id and
-    kind; a generic finding shows its value masked. Keep it that way: its output can end up in a log or
-    a commit message.
+    It prints no value. A finding names the file or the message, up to eight of its lines, the
+    identifier's id and kind; a generic finding shows its value masked, and a file whose own name holds
+    a value is named with stars in its place. Keep it that way: its output can end up in a log or a
+    commit message.
 
     What it cannot see: a value glued into a longer word ("xyzSmith"); a name the list does not hold; a
     fact about a mailbox that is no name at all (an item count); and binary files, those with a NUL
     byte in their first 8 KB, except that a key or certificate file is found by its name.
 
     Exit codes: 0 clean; 1 personal data found; 3 not checked - no private list, nothing could be read,
-    or git failed; 4 refused - a malformed list or an unusable argument.
+    or git failed; 4 refused - a list that holds no identifier, or a row without one, or an unusable
+    argument.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to two levels above this script; in a hook, to the working tree git
@@ -587,7 +590,7 @@ function Get-TextPosition([int[]] $LineStarts, [int] $Offset) {
 }
 
 # Every finding in one text. $Path is repository-relative, or '' for a commit message. Each finding:
-# Rule (an identifier's id or a generic rule), Kind, Line, Column, Shown (masked, or '') and Value: the
+# Rule (an identifier's id or a generic rule), Kind, Line, Column, Length, Shown (masked, or '') and Value: the
 # value itself in lower case, for the rules that take any value of a shape, so that one can be told from
 # another. Value is compared and never printed. Findings an allowance covers are not returned.
 function Find-PersonalData([string] $Text, [string] $Path, $Catalog) {
@@ -598,7 +601,7 @@ function Find-PersonalData([string] $Text, [string] $Path, $Catalog) {
         $entry = $Catalog.Entries[$h.Entry]
         [void]$spans.Add(@($h.Start, ($h.Start + $h.Length)))
         if (Test-PathAllowed $entry $Path) { continue }
-        [void]$findings.Add([pscustomobject]@{ Rule = $entry.Id; Kind = $entry.Kind; Line = $h.Line; Column = $h.Column; Shown = '' })
+        [void]$findings.Add([pscustomobject]@{ Rule = $entry.Id; Kind = $entry.Kind; Line = $h.Line; Column = $h.Column; Length = $h.Length; Shown = '' })
     }
     $lineStarts = $null
 
@@ -609,7 +612,7 @@ function Find-PersonalData([string] $Text, [string] $Path, $Catalog) {
         if (Test-AllowedEmail $m.Value $domain) { continue }
         if ($null -eq $lineStarts) { $lineStarts = [OutlookAIPersonalData.TextShape]::LineStarts($Text) }
         $pos = Get-TextPosition $lineStarts $m.Index
-        [void]$findings.Add([pscustomobject]@{ Rule = 'email'; Kind = 'an e-mail address outside the reserved domains'; Line = $pos[0]; Column = $pos[1]; Shown = (Get-MaskedValue $m.Value); Value = $m.Value.ToLowerInvariant() })
+        [void]$findings.Add([pscustomobject]@{ Rule = 'email'; Kind = 'an e-mail address outside the reserved domains'; Line = $pos[0]; Column = $pos[1]; Length = $m.Length; Shown = (Get-MaskedValue $m.Value); Value = $m.Value.ToLowerInvariant() })
     }
     $paths = @()
     if (Test-Holds $Text @('users', 'documents and settings')) { $paths = $UserPathRegex.Matches($Text) }
@@ -619,7 +622,7 @@ function Find-PersonalData([string] $Text, [string] $Path, $Catalog) {
         if (Test-PlaceholderUserName $user $last) { continue }
         if ($null -eq $lineStarts) { $lineStarts = [OutlookAIPersonalData.TextShape]::LineStarts($Text) }
         $pos = Get-TextPosition $lineStarts $m.Groups['user'].Index
-        [void]$findings.Add([pscustomobject]@{ Rule = 'user-path'; Kind = 'a user profile path with a real-looking user name'; Line = $pos[0]; Column = $pos[1]; Shown = (Get-MaskedValue $user); Value = $user.ToLowerInvariant() })
+        [void]$findings.Add([pscustomobject]@{ Rule = 'user-path'; Kind = 'a user profile path with a real-looking user name'; Line = $pos[0]; Column = $pos[1]; Length = $user.Length; Shown = (Get-MaskedValue $user); Value = $user.ToLowerInvariant() })
     }
     $slugs = @()
     if (Test-Holds $Text @('--users-')) { $slugs = $ClaudeSlugRegex.Matches($Text) }
@@ -628,14 +631,14 @@ function Find-PersonalData([string] $Text, [string] $Path, $Catalog) {
         if (Test-PlaceholderUserName $user $false) { continue }
         if ($null -eq $lineStarts) { $lineStarts = [OutlookAIPersonalData.TextShape]::LineStarts($Text) }
         $pos = Get-TextPosition $lineStarts $m.Groups['user'].Index
-        [void]$findings.Add([pscustomobject]@{ Rule = 'user-path'; Kind = 'a user profile path with a real-looking user name'; Line = $pos[0]; Column = $pos[1]; Shown = (Get-MaskedValue $user); Value = $user.ToLowerInvariant() })
+        [void]$findings.Add([pscustomobject]@{ Rule = 'user-path'; Kind = 'a user profile path with a real-looking user name'; Line = $pos[0]; Column = $pos[1]; Length = $user.Length; Shown = (Get-MaskedValue $user); Value = $user.ToLowerInvariant() })
     }
     $keys = @()
     if ($Text.IndexOf('PRIVATE KEY', [System.StringComparison]::Ordinal) -ge 0) { $keys = $PrivateKeyRegex.Matches($Text) }
     foreach ($m in $keys) {
         if ($null -eq $lineStarts) { $lineStarts = [OutlookAIPersonalData.TextShape]::LineStarts($Text) }
         $pos = Get-TextPosition $lineStarts $m.Index
-        [void]$findings.Add([pscustomobject]@{ Rule = 'private-key'; Kind = 'a private key block'; Line = $pos[0]; Column = $pos[1]; Shown = '' })
+        [void]$findings.Add([pscustomobject]@{ Rule = 'private-key'; Kind = 'a private key block'; Line = $pos[0]; Column = $pos[1]; Length = $m.Length; Shown = '' })
     }
     $pcs = @()
     if (Test-Holds $Text @('DESKTOP-', 'LAPTOP-', 'WIN-')) { $pcs = $DefaultComputerNameRegex.Matches($Text) }
@@ -646,9 +649,27 @@ function Find-PersonalData([string] $Text, [string] $Path, $Catalog) {
         if ($covered) { continue }
         if ($null -eq $lineStarts) { $lineStarts = [OutlookAIPersonalData.TextShape]::LineStarts($Text) }
         $pos = Get-TextPosition $lineStarts $m.Index
-        [void]$findings.Add([pscustomobject]@{ Rule = 'machine-name'; Kind = 'a Windows default computer name'; Line = $pos[0]; Column = $pos[1]; Shown = (Get-MaskedValue $m.Value); Value = $m.Value.ToLowerInvariant() })
+        [void]$findings.Add([pscustomobject]@{ Rule = 'machine-name'; Kind = 'a Windows default computer name'; Line = $pos[0]; Column = $pos[1]; Length = $m.Length; Shown = (Get-MaskedValue $m.Value); Value = $m.Value.ToLowerInvariant() })
     }
     return @($findings)
+}
+
+# A file's name as it may be printed: a star for every character of what its name itself holds. -Findings is
+# what Find-PersonalData finds in the name, which is one line.
+function Get-PathLabel([string] $Path, $Findings) {
+    $shown = $Path.ToCharArray()
+    foreach ($f in @($Findings)) {
+        if ($null -eq $f) { continue }
+        for ($i = $f.Column - 1; $i -lt $f.Column - 1 + $f.Length; $i++) { $shown[$i] = [char]'*' }
+    }
+    return (-join $shown)
+}
+
+# What is wrong with a file's name alone: a key file, and personal data in the name, a binary file's too.
+function Get-NameFailures([string] $Path, [string] $Label, $Findings) {
+    if (Test-KeyFilePath $Path) { "$Label  key-file - a key or certificate file; .gitignore keeps these out" }
+    $groups = Group-Findings $Findings
+    foreach ($rule in @($groups.Keys | Sort-Object)) { "$Label  the file's own name holds $rule - $($groups[$rule].Kind)" }
 }
 
 # Findings counted per rule: rule -> @{ Rule; Count; Lines; Kind; Shown }. With -ByValue per rule and value,
@@ -702,8 +723,10 @@ function Compare-Baseline([string] $Path, $Groups, $Baseline) {
     return [pscustomobject]@{ Over = @($over); Under = @($under) }
 }
 
-# A unified diff (git diff -U0, git log -p) as files: Path, Added (line, text), Removed (text), and
-# whether the file is new. Renamed files are their new path.
+# A unified diff as files: Path, Added (line, text), Removed (text), and whether the file is new. Renamed
+# files are their new path. The unchanged lines around a change stand in both Added and Removed, so a value
+# whose first half stood there already is found with its second half. Each hunk starts with one word of its
+# own, so that the last word of one and the first of the next are not read as one value.
 function ConvertFrom-UnifiedDiff([string] $DiffText) {
     $files = New-Object System.Collections.ArrayList
     $current = $null
@@ -747,7 +770,12 @@ function ConvertFrom-UnifiedDiff([string] $DiffText) {
         }
         if ($line.StartsWith('@@')) {
             $m = [regex]::Match($line, '^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@')
-            if ($m.Success) { $newLine = [int]$m.Groups[1].Value; $inHunk = $true }
+            if ($m.Success) {
+                $newLine = [int]$m.Groups[1].Value
+                $inHunk = $true
+                [void]$current.Added.Add([pscustomobject]@{ Line = $newLine; Text = 'oaihunk' })
+                [void]$current.Removed.Add('oaihunk')
+            }
             continue
         }
         if (-not $inHunk) { continue }
@@ -760,26 +788,25 @@ function ConvertFrom-UnifiedDiff([string] $DiffText) {
             [void]$current.Removed.Add($line.Substring(1))
             continue
         }
-        if ($line.StartsWith(' ')) { $newLine++ }
+        if ($line.StartsWith(' ')) {
+            [void]$current.Added.Add([pscustomobject]@{ Line = $newLine; Text = $line.Substring(1) })
+            [void]$current.Removed.Add($line.Substring(1))
+            $newLine++
+        }
     }
     return @($files)
 }
 
 # What a diff adds: per file, rule and value, the occurrences added minus those removed. Anything above
 # zero fails; a line moved within a file, or edited around its value, adds nothing, and one real address in
-# the place of another does. A new key file, and a new file whose name holds an identifier, fail by their
-# name alone.
+# the place of another does. A new file can fail by its name alone.
 function Get-DiffFindings($Files, $Catalog) {
     $failures = @()
     foreach ($f in @($Files)) {
         if (-not $f.Path) { continue }
-        if ($f.IsNew -and (Test-KeyFilePath $f.Path)) {
-            $failures += "$($f.Path)  key-file - a key or certificate file; .gitignore keeps these out"
-        }
-        $nameFindings = @(Find-PersonalData $f.Path.Replace('/', ' / ') '' $Catalog | Where-Object { $_.Rule -notin @('email', 'user-path', 'machine-name', 'private-key') })
-        if ($f.IsNew -and $nameFindings.Count -gt 0) {
-            $failures += "$($f.Path)  the file's own name holds $($nameFindings[0].Rule) - $($nameFindings[0].Kind)"
-        }
+        $nameFindings = @(Find-PersonalData $f.Path '' $Catalog)
+        $label = Get-PathLabel $f.Path $nameFindings
+        if ($f.IsNew) { $failures += @(Get-NameFailures $f.Path $label $nameFindings) }
         $addedText = (@($f.Added | ForEach-Object { $_.Text }) -join "`n")
         $removedText = (@($f.Removed) -join "`n")
         $added = Group-Findings (Find-PersonalData $addedText $f.Path $Catalog) -ByValue
@@ -793,7 +820,7 @@ function Get-DiffFindings($Files, $Catalog) {
             $fileLines = New-Object System.Collections.ArrayList
             foreach ($l in $g.Lines) { [void]$fileLines.Add($f.Added[$l - 1].Line) }
             $g.Lines = $fileLines
-            $failures += (Format-Finding $f.Path $g "  (+$($g.Count - $gone))")
+            $failures += (Format-Finding $label $g "  (+$($g.Count - $gone))")
         }
     }
     return @($failures)
@@ -842,11 +869,16 @@ function Read-CommittedList([string] $Path) {
     return [pscustomobject]@{ Baseline = @($json.baseline | Where-Object { $null -ne $_ }); Raw = $json }
 }
 
+# Every row counts or the list is refused: a check with part of the list, or none of it, would pass. A refusal
+# names the row, and not what stands in it - as Windows PowerShell's own message about bad JSON does.
 function Read-PrivateList([string] $Path) {
-    $json = [System.IO.File]::ReadAllText($Path) | ConvertFrom-Json
+    $text = [System.IO.File]::ReadAllText($Path)
+    try { $json = $text | ConvertFrom-Json } catch { throw 'it is not JSON' }
+    $rows = @($json.identifiers | Where-Object { $null -ne $_ })
+    if ($rows.Count -eq 0) { throw 'it has no row under "identifiers"' }
     $entries = @()
-    foreach ($i in @($json.identifiers)) {
-        if ($null -eq $i -or -not $i.value) { continue }
+    foreach ($i in $rows) {
+        if (-not (ConvertTo-NormalizedIdentifier ([string]$i.value))) { throw "row $($entries.Count + 1) of $($rows.Count) has no value with a letter or a digit in it" }
         $id = [string]$i.id
         if (-not $id) { $id = 'private' }
         $kind = [string]$i.kind
@@ -933,17 +965,14 @@ function Invoke-Git([string[]] $Arguments, [string] $WorkingDirectory, [string] 
 # The tree.
 # ---------------------------------------------------------------------------------------------
 
-# Repository-relative paths, forward slashes: what git tracks, or - with no git, as on the build VM,
-# where the commit arrives as a `git archive` - every file but build output and scratch.
+# Repository-relative paths, forward slashes: what git tracks, or - when git lists nothing, as on the build
+# VM, where the commit arrives as a `git archive` - every file but build output and scratch.
 function Get-TreeFiles([string] $Root, [bool] $WithUntracked) {
-    $r = Invoke-Git -Arguments @('ls-files', '-z') -WorkingDirectory $Root
+    $listing = @('ls-files', '-z')
+    if ($WithUntracked) { $listing += @('--cached', '--others', '--exclude-standard') }
+    $r = Invoke-Git -Arguments $listing -WorkingDirectory $Root
     if ($null -ne $r -and $r.ExitCode -eq 0) {
-        $files = @($r.Out.Split([char]0) | Where-Object { $_ })
-        if ($WithUntracked) {
-            $u = Invoke-Git -Arguments @('ls-files', '-z', '--others', '--exclude-standard') -WorkingDirectory $Root
-            if ($null -ne $u -and $u.ExitCode -eq 0) { $files += @($u.Out.Split([char]0) | Where-Object { $_ }) }
-        }
-        return [pscustomobject]@{ Files = $files; Source = 'git ls-files' }
+        return [pscustomobject]@{ Files = @($r.Out.Split([char]0) | Where-Object { $_ }); Source = 'git ls-files' }
     }
     $rootFull = (Resolve-Path -LiteralPath $Root).ProviderPath.TrimEnd('\')
     $files = New-Object System.Collections.ArrayList
@@ -959,7 +988,7 @@ function Get-TreeFiles([string] $Root, [bool] $WithUntracked) {
             [void]$files.Add($f.Substring($rootFull.Length + 1).Replace('\', '/'))
         }
     }
-    return [pscustomobject]@{ Files = @($files | Sort-Object); Source = 'a walk of the folder (no git repository)' }
+    return [pscustomobject]@{ Files = @($files | Sort-Object); Source = 'a walk of the folder (git lists nothing)' }
 }
 
 # A file's text, or $null for a binary one.
@@ -992,24 +1021,24 @@ function Invoke-TreeCheck([string] $Root, $Catalog, $Baseline, [bool] $WithUntra
     foreach ($rel in @($tree.Files)) {
         $full = Join-Path $Root $rel
         if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
-        if (Test-KeyFilePath $rel) {
-            [void]$failures.Add("$rel  key-file - a key or certificate file is tracked; .gitignore keeps these out")
-        }
+        $nameFindings = @(Find-PersonalData $rel '' $Catalog)
+        $label = Get-PathLabel $rel $nameFindings
+        $failures.AddRange(@(Get-NameFailures $rel $label $nameFindings))
         $text = Read-TextFile $full
         if ($null -eq $text) { continue }
         $scanned++
         $groups = Group-Findings (Find-PersonalData $text $rel $Catalog)
         foreach ($rule in @($groups.Keys | Sort-Object)) {
-            [void]$report.Add([ordered]@{ path = $rel; rule = $rule; count = $groups[$rule].Count; lines = @($groups[$rule].Lines) })
+            [void]$report.Add([ordered]@{ path = $label; rule = $rule; count = $groups[$rule].Count; lines = @($groups[$rule].Lines) })
         }
         $verdict = Compare-Baseline $rel $groups $Baseline
         foreach ($o in $verdict.Over) {
             $extra = ''
             if ($o.Ceiling -gt 0) { $extra = "  ($($o.Group.Count), baseline $($o.Ceiling))" }
-            [void]$failures.Add((Format-Finding $rel $o.Group $extra))
+            [void]$failures.Add((Format-Finding $label $o.Group $extra))
         }
         foreach ($u in $verdict.Under) {
-            [void]$notices.Add("${rel}: $($u.Rule) $($u.Count), below its baseline of $($u.Ceiling) - lower the ceiling in personal-data.json")
+            [void]$notices.Add("${label}: $($u.Rule) $($u.Count), below its baseline of $($u.Ceiling) - lower the ceiling in personal-data.json")
         }
     }
     # Baseline entries naming a file the tree no longer has.
@@ -1017,7 +1046,7 @@ function Invoke-TreeCheck([string] $Root, $Catalog, $Baseline, [bool] $WithUntra
     foreach ($rel in @($tree.Files)) { $present[$rel.ToLowerInvariant()] = $true }
     foreach ($b in @($Baseline)) {
         if ($null -eq $b) { continue }
-        if (-not $present.ContainsKey(([string]$b.path).ToLowerInvariant())) { [void]$notices.Add("$($b.path): not in the tree any more - delete its baseline entry") }
+        if (-not $present.ContainsKey(([string]$b.path).ToLowerInvariant())) { [void]$notices.Add("$(Get-PathLabel ([string]$b.path) (Find-PersonalData ([string]$b.path) '' $Catalog)): not in the tree any more - delete its baseline entry") }
     }
     $missingRules = @(Test-GitIgnoreCoversKeys $Root)
     if ($missingRules.Count -gt 0) {
@@ -1145,12 +1174,25 @@ function Invoke-SelfTest {
     ) -join "`n"
     $files = @(ConvertFrom-UnifiedDiff $diff)
     Assert-SelfTestEqual 'a diff is its files' @('T/a.cs', 'K/new.pfx', 'D/zebrafinch-notes.md') (@($files | ForEach-Object { $_.Path }))
-    Assert-SelfTestEqual 'with the new-file lines numbered' '10 21 22' (@($files[0].Added | ForEach-Object { $_.Line }) -join ' ')
+    Assert-SelfTestEqual 'with the new-file lines numbered' '10 21 22' (@($files[0].Added | Where-Object { $_.Text -cne 'oaihunk' } | ForEach-Object { $_.Line }) -join ' ')
     $diffFailures = @(Get-DiffFindings $files $catalog)
     Assert-SelfTestEqual 'an edited line that keeps its value adds nothing; a new pair does' 1 @($diffFailures | Where-Object { $_.StartsWith('T/a.cs:22  pdx2') }).Count
     Assert-SelfTestEqual 'and nothing else in that file' 1 @($diffFailures | Where-Object { $_.StartsWith('T/a.cs') }).Count
     Assert-SelfTestEqual 'a new key file fails by its name' 1 @($diffFailures | Where-Object { $_.StartsWith('K/new.pfx  key-file') }).Count
-    Assert-SelfTestEqual 'a new file whose name holds an identifier fails' 1 @($diffFailures | Where-Object { $_.StartsWith('D/zebrafinch-notes.md  the file''s own name') }).Count
+    Assert-SelfTestEqual 'a new file whose name holds an identifier fails, and is named without it' 1 @($diffFailures | Where-Object { $_.StartsWith('D/**********-notes.md  the file''s own name holds pdx1') }).Count
+    $named = @(
+        'diff --git a/D/zebrafinch-notes.md b/D/zebrafinch-notes.md', 'new file mode 100644', '--- /dev/null', '+++ b/D/zebrafinch-notes.md', '@@ -0,0 +1 @@', '+lorem ipsum',
+        "diff --git a/D/$realAddress.txt b/D/$realAddress.txt", 'new file mode 100644', '--- /dev/null', "+++ b/D/$realAddress.txt", '@@ -0,0 +1 @@', '+nothing personal',
+        "diff --git a/D/$defaultPc.png b/D/$defaultPc.png", 'new file mode 100644', 'index 0000000..3333333', "Binary files /dev/null and b/D/$defaultPc.png differ",
+        'diff --git a/K/zebrafinch.pfx b/K/zebrafinch.pfx', 'new file mode 100644', 'index 0000000..3333333', 'Binary files /dev/null and b/K/zebrafinch.pfx differ'
+    ) -join "`n"
+    $namedFailures = @(Get-DiffFindings @(ConvertFrom-UnifiedDiff $named) $catalog)
+    Assert-SelfTestEqual 'no finding prints what a file''s name holds: not one on the name, on what stands in the file, or on a key file' 0 @($namedFailures | Where-Object { $_ -match ('zebrafinch|zqx' + 'corp|AB12' + 'CD3') }).Count
+    Assert-SelfTestEqual 'and each says which' 'pdx1 pdx2 email machine-name key-file pdx1' (@($namedFailures | ForEach-Object { [regex]::Match($_, 'pdx\d|email|machine-name|key-file').Value }) -join ' ')
+    $context = { param($lines) @(Get-DiffFindings @(ConvertFrom-UnifiedDiff ((@('diff --git a/T/e.md b/T/e.md', '--- a/T/e.md', '+++ b/T/e.md') + $lines) -join "`n")) $catalog) }
+    Assert-SelfTestEqual 'the second half of a value written under its first half is found' 'T/e.md:9  pdx2 - a synthetic pair  (+1)' (@(& $context @('@@ -8,3 +8,4 @@', ' x', ' lorem', '+ipsum and more', ' y')) -join ' | ')
+    Assert-SelfTestEqual 'halves that two places of a file got are no value' '' (@(& $context @('@@ -3,1 +3,2 @@', ' x', '+lorem', '@@ -20,1 +21,2 @@', '+ipsum', ' y')) -join ' | ')
+    Assert-SelfTestEqual 'and a value that stood beside a change already adds nothing' '' (@(& $context @('@@ -3,2 +3,3 @@', ' zebrafinch', '+new words', ' lorem ipsum')) -join ' | ')
     $moved = @(
         'diff --git a/T/b.cs b/T/b.cs', '--- a/T/b.cs', '+++ b/T/b.cs',
         '@@ -3,1 +2,0 @@', '-x zebrafinch', '@@ -9,0 +9,1 @@', '+x zebrafinch'
@@ -1183,6 +1225,49 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual 'a committed list that carries an identifier hash is refused' $true $refused
     }
     finally { Remove-Item -LiteralPath $fingerprint.FullName -Force }
+    $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-pd-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path (Join-Path $scratch 'D'), (Join-Path $scratch 'obj') | Out-Null
+    try {
+        $listFile = Join-Path $scratch 'obj\list.json'   # where the tree check below does not look
+        foreach ($case in @(
+                @('a list with no identifier in it', '{ "identifiers": [] }', 'it has no row under "identifiers"'),
+                @('a list under another name', '{ "identifier": [ { "id": "a", "value": "zebrafinch" } ] }', 'it has no row under "identifiers"'),
+                @('a row with no value', '{ "identifiers": [ { "id": "a", "value": "zebrafinch" }, { "id": "b", "valeu": "zebrafinch" } ] }', 'row 2 of 2 has no value with a letter or a digit in it'),
+                @('a row whose value is punctuation', '{ "identifiers": [ { "id": "a", "value": " - " } ] }', 'row 1 of 1 has no value with a letter or a digit in it'),
+                @('a list that is no JSON, whose text is not printed', '{ "identifiers": [ { "id": "a", "value": "zebrafinch" ] }', 'it is not JSON'))) {
+            [System.IO.File]::WriteAllText($listFile, $case[1])
+            $said = 'read'
+            try { [void](Read-PrivateList $listFile) } catch { $said = $_.Exception.Message }
+            Assert-SelfTestEqual "refused: $($case[0])" $case[2] $said
+        }
+        [System.IO.File]::WriteAllText($listFile, '{ "identifiers": [ { "id": "a", "value": "zebrafinch" }, { "id": "b", "value": "lorem ipsum" } ] }')
+        Assert-SelfTestEqual 'a list whose every row has a value is read' 'a b' (@(Read-PrivateList $listFile | ForEach-Object { $_.Id }) -join ' ')
+
+        foreach ($file in @(@('D\zebrafinch-notes.md', 'lorem ipsum'), @("D\$realAddress.txt", 'nothing personal'), @("D\$defaultPc.png", 'a picture'), @('.gitignore', ($KeyFileIgnoreRules -join "`n")))) {
+            [System.IO.File]::WriteAllText((Join-Path $scratch $file[0]), $file[1])
+        }
+        $tree = Invoke-TreeCheck $scratch $catalog @([pscustomobject]@{ path = 'D/zebrafinch-old.md'; rule = 'pdx1'; count = 1 }, [pscustomobject]@{ path = 'D/zebrafinch-notes.md'; rule = 'pdx2'; count = 2 }) $false
+        Assert-SelfTestEqual 'the tree check reads every file''s name as well, a picture''s too' 'email machine-name pdx1' (@($tree.Failures | ForEach-Object { [regex]::Match($_, 'pdx\d|email|machine-name').Value } | Sort-Object) -join ' ')
+        Assert-SelfTestEqual 'and prints no name with a value in it: in no finding, no notice and no report' '3 2 1 False' ('{0} {1} {2} {3}' -f $tree.Failures.Count, $tree.Notices.Count, $tree.Report.Count, ((ConvertTo-Json @($tree.Failures, $tree.Notices, $tree.Report) -Depth 5) -match ('zebrafinch|zqx' + 'corp|AB12' + 'CD3')))
+        & {
+            # Git lists the tracked files and fails on the others: the folder is walked, which finds them.
+            function Invoke-Git([string[]] $Arguments, [string] $WorkingDirectory, [string] $InputText) {
+                if ($Arguments -contains '--others') { return [pscustomobject]@{ ExitCode = 128; Out = ''; Err = 'fatal' } }
+                return [pscustomobject]@{ ExitCode = 0; Out = ".gitignore`0"; Err = '' }
+            }
+            Assert-SelfTestEqual 'tracked files alone are git''s listing' 1 @((Get-TreeFiles $scratch $false).Files).Count
+            Assert-SelfTestEqual 'and the untracked ones are read although git fails to list them' $true ((Get-TreeFiles $scratch $true).Files -contains 'D/zebrafinch-notes.md')
+        }
+
+        $message = Join-Path $scratch 'message.txt'
+        [System.IO.File]::WriteAllText($message, 'Nothing personal')
+        $shell = (Get-Process -Id $PID).Path
+        $said = @(Invoke-NativeCommand { & $shell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Hook commit-msg -RepoRoot $scratch $message 2>&1 }) -join ' '
+        Assert-SelfTestEqual 'a hook without the private list passes a clean message, and says what it left out' '0 True' "$LASTEXITCODE $($said.Contains('only the generic shapes'))"
+        $said = @(Invoke-NativeCommand { & $shell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -RepoRoot $scratch 2>&1 }) -join ' '
+        Assert-SelfTestEqual 'and the tree check is not checked' '3 True' "$LASTEXITCODE $($said.Contains('NOT CHECKED'))"
+    }
+    finally { Remove-Item -LiteralPath $scratch -Recurse -Force }
     if ($listOk) {
         Assert-SelfTestEqual 'personal-data.json reads, and carries no identifier' $true $true
         $privatePath = Resolve-PrivateListPath $repoRoot
@@ -1264,7 +1349,7 @@ if ($Hook) {
         $failures = @(Get-MessageFindings (Get-MessageText $text) $catalog '(commit message)')
     }
     elseif ($Hook -eq 'pre-commit') {
-        $d = Invoke-Git -Arguments @('diff', '--cached', '-U0', '--no-color', '--no-ext-diff', '-M', '--diff-filter=ACDMRT') -WorkingDirectory $RepoRoot
+        $d = Invoke-Git -Arguments @('diff', '--cached', '-U3', '--no-color', '--no-ext-diff', '-M', '--diff-filter=ACDMRT') -WorkingDirectory $RepoRoot
         if ($null -eq $d -or $d.ExitCode -ne 0) { Write-Host "${label}: git diff --cached failed - not checked."; exit $ExitNotChecked }
         $failures = @(Get-DiffFindings (ConvertFrom-UnifiedDiff $d.Out) $catalog)
     }
@@ -1273,24 +1358,25 @@ if ($Hook) {
         if ($HookArguments.Count -ge 1) { $remote = $HookArguments[0] }
         $stdinText = [Console]::In.ReadToEnd()
         foreach ($ref in @(ConvertFrom-PrePushInput $stdinText)) {
+            $refLabel = Get-PathLabel $ref.LocalRef (Find-PersonalData $ref.LocalRef '' $catalog)
             $kind = Invoke-Git -Arguments @('cat-file', '-t', $ref.LocalOid) -WorkingDirectory $RepoRoot
-            if ($null -eq $kind -or $kind.ExitCode -ne 0) { Write-Host "${label}: git cat-file failed on $($ref.LocalRef) - not checked."; exit $ExitNotChecked }
+            if ($null -eq $kind -or $kind.ExitCode -ne 0) { Write-Host "${label}: git cat-file failed on $refLabel - not checked."; exit $ExitNotChecked }
             if ($kind.Out.Trim() -eq 'tag') {
                 $tag = Invoke-Git -Arguments @('cat-file', 'tag', $ref.LocalOid) -WorkingDirectory $RepoRoot
                 $body = ''
                 $blank = $tag.Out.IndexOf("`n`n")
                 if ($blank -ge 0) { $body = $tag.Out.Substring($blank + 2) }
-                $failures += @(Get-MessageFindings $body $catalog "(tag $($ref.LocalRef))")
+                $failures += @(Get-MessageFindings $body $catalog "(tag $refLabel)")
             }
             $exclude = @('--not', '--remotes')
             if ($remote -and $remote -notmatch '[:/\\]') { $exclude = @('--not', "--remotes=$remote") }
             $list = Invoke-Git -Arguments (@('rev-list', "$($ref.LocalOid)^{}") + $exclude) -WorkingDirectory $RepoRoot
-            if ($null -eq $list -or $list.ExitCode -ne 0) { Write-Host "${label}: git rev-list failed on $($ref.LocalRef) - not checked."; exit $ExitNotChecked }
+            if ($null -eq $list -or $list.ExitCode -ne 0) { Write-Host "${label}: git rev-list failed on $refLabel - not checked."; exit $ExitNotChecked }
             $commits = @($list.Out -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
             if ($commits.Count -eq 0) { continue }
             $marker = 'OUTLOOKAI-PD-COMMIT '
-            $log = Invoke-Git -Arguments @('log', '--no-walk=unsorted', '--stdin', '-p', '-U0', '--no-color', '--no-ext-diff', '-M', '--diff-merges=first-parent', "--format=$marker%H%n%B") -WorkingDirectory $RepoRoot -InputText (($commits -join "`n") + "`n")
-            if ($null -eq $log -or $log.ExitCode -ne 0) { Write-Host "${label}: git log failed on $($ref.LocalRef) - not checked."; exit $ExitNotChecked }
+            $log = Invoke-Git -Arguments @('log', '--no-walk=unsorted', '--stdin', '-p', '-U3', '--no-color', '--no-ext-diff', '-M', '--diff-merges=first-parent', "--format=$marker%H%n%B") -WorkingDirectory $RepoRoot -InputText (($commits -join "`n") + "`n")
+            if ($null -eq $log -or $log.ExitCode -ne 0) { Write-Host "${label}: git log failed on $refLabel - not checked."; exit $ExitNotChecked }
             $chunks = @($log.Out -split "(?m)^$marker")
             foreach ($chunk in $chunks) {
                 if (-not $chunk.Trim()) { continue }
@@ -1308,6 +1394,7 @@ if ($Hook) {
             }
         }
     }
+    if (-not $privatePath) { Write-Host "${label}: NOTE no private list under $PrivateListRelative here or in the main checkout: only the generic shapes and this machine's names were checked." }
     if ($failures.Count -eq 0) { exit $ExitClean }
     Write-Host ''
     Write-Host "${label}: REFUSED - this would publish personal data (AGENTS.md, Personal data):"
@@ -1316,7 +1403,6 @@ if ($Hook) {
     Write-Host '  Write a placeholder instead: a reserved domain (example.com, *.invalid, *.test), <user>, or the'
     Write-Host '  placeholder the private list names for that identifier. The value itself belongs only in'
     Write-Host "  $PrivateListRelative. Never bypass this with --no-verify."
-    if (-not $privatePath) { Write-Host "  (No private list was found under $PrivateListRelative here or in the main checkout: only the generic shapes and this machine's names were checked.)" }
     exit $ExitFound
 }
 
