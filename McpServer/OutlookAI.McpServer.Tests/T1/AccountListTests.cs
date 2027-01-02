@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Runtime.InteropServices;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using Xunit;
@@ -61,6 +62,53 @@ public sealed class AccountListTests
         Assert.Equal(new[] { "ana@example.com", null }, accounts.Select(a => a.SmtpAddress));
         Assert.Null(accounts[0].OpenFailure);
         Assert.Equal("Outlook did not open this account (COMException 0x80004005)", accounts[1].OpenFailure);
+    }
+
+    /// <summary>
+    /// Outlook does not end while somebody holds an object of it, so a search that breaks off gives back what it took. A
+    /// dictionary of Windows stands in for the account, because only a real COM object can be given back.
+    /// </summary>
+    [Fact]
+    public void AnAccountTaken_IsGivenBack_AlsoWhenTheSearchBreaksOff()
+    {
+        object account = ComObject();
+        AccountList accounts = new(new StandInContacts.ListOf<object>(account));
+        _ = Assert.Throws<COMException>(() => OutlookComSession.FindIn(accounts, _ => throw StandInContacts.NoOutlook()));
+        Assert.True(IsGivenBack(account));
+
+        account = ComObject();
+        accounts = new AccountList(new GoneAfterTheFirst(account));
+        _ = Assert.Throws<COMException>(() => OutlookComSession.FindDelivering(accounts, "AA40", "Work", _ => true));
+        Assert.True(IsGivenBack(account));
+
+        account = ComObject();
+        accounts = new AccountList(new StandInContacts.ListOf<object>(ComObject(), account));
+        Assert.Same(account, OutlookComSession.FindIn(accounts, each => each == account));
+        Assert.False(IsGivenBack(account));
+        ComObjects.Release(account);
+    }
+
+    private static object ComObject() => Activator.CreateInstance(Type.GetTypeFromProgID("Scripting.Dictionary", throwOnError: true)!)!;
+
+    private static bool IsGivenBack(object comObject)
+    {
+        try
+        {
+            _ = Marshal.Release(Marshal.GetIUnknownForObject(comObject));
+            return false;
+        }
+        catch (InvalidComObjectException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Two accounts of an Outlook that ends after the first was read.</summary>
+    public sealed class GoneAfterTheFirst(object first)
+    {
+        public int Count => 2;
+
+        public object this[int place] => place == 1 ? first : throw StandInContacts.NoOutlook();
     }
 
     /// <summary>Accounts of an Outlook that has ended.</summary>

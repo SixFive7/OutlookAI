@@ -29,6 +29,35 @@ public sealed class MapiQuestionTests
         Assert.NotEqual(Environment.CurrentManagedThreadId, thread);
     }
 
+    /// <summary>The line lives as long as its mailbox does, and the answers to one search can be all its folders.</summary>
+    [Fact]
+    public void WhatAQuestionWorkedWith_IsLetGoOf_WhenItIsAnswered()
+    {
+        WaitingLine line = new("test");
+
+        WeakReference answers = Ask(line);
+
+        Assert.True(
+            SpinWait.SpinUntil(
+                () =>
+                {
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    return !answers.IsAlive;
+                },
+                Patiently),
+            "the line still holds what the last question worked with");
+        GC.KeepAlive(line);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference Ask(WaitingLine line)
+        {
+            List<int> held = new();
+            Assert.Null(line.Ask(Patiently, _ => held.Add(1)));
+            return new WeakReference(held);
+        }
+    }
+
     [Fact]
     public void AQuestionAskedWhileAnotherIsAnswered_IsAnsweredAfterIt()
     {

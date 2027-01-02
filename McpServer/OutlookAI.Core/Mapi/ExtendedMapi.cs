@@ -222,6 +222,14 @@ namespace OutlookAI.Core.Mapi
             FreeBuffer = FunctionOf<FreeBufferCall>(library, "MAPIFreeBuffer");
         }
 
+        /// <summary>One that only gives buffers back, for T1: nothing of Outlook is loaded.</summary>
+        internal OutlookMapiLibrary(FreeBufferCall freeBuffer)
+        {
+            Initialize = _ => throw new NotSupportedException();
+            LogonEx = (IntPtr _, string _, string? _, uint _, out IMapiSession? _) => throw new NotSupportedException();
+            FreeBuffer = freeBuffer;
+        }
+
         internal delegate int InitializeCall([In, MarshalAs(UnmanagedType.LPArray)] uint[] init);
 
         internal delegate int LogonExCall(
@@ -318,14 +326,16 @@ namespace OutlookAI.Core.Mapi
         {
             Check("GetProps", ask(Tags(tags), 0, out uint given, out IntPtr values));
             object?[] taken = new object?[tags.Length];
-            if (values != IntPtr.Zero)
+            try
             {
-                for (int i = 0; i < taken.Length && i < given; i++)
+                for (int i = 0; values != IntPtr.Zero && i < taken.Length && i < given; i++)
                 {
                     taken[i] = ValueAt(values, i);
                 }
-
-                _ = mapi.FreeBuffer(values);
+            }
+            finally
+            {
+                Free(values, mapi);
             }
 
             return taken;
@@ -340,10 +350,16 @@ namespace OutlookAI.Core.Mapi
                 return result == SpecialFolders.MapiENotFound ? PropertyRead.Missing() : PropertyRead.Failure();
             }
 
-            object? value = given == 0 ? null : ValueAt(values, 0);
-            bool missing = given > 0 && (Marshal.ReadInt32(values) & 0xFFFF) == ErrorType && Marshal.ReadInt32(values + 8) == SpecialFolders.MapiENotFound;
-            _ = mapi.FreeBuffer(values);
-            return value != null ? PropertyRead.Found(value) : missing ? PropertyRead.Missing() : PropertyRead.Failure();
+            try
+            {
+                object? value = given == 0 ? null : ValueAt(values, 0);
+                bool missing = given > 0 && (Marshal.ReadInt32(values) & 0xFFFF) == ErrorType && Marshal.ReadInt32(values + 8) == SpecialFolders.MapiENotFound;
+                return value != null ? PropertyRead.Found(value) : missing ? PropertyRead.Missing() : PropertyRead.Failure();
+            }
+            finally
+            {
+                Free(values, mapi);
+            }
         }
 
         /// <summary>The bytes of a buffer MAPI made, which is freed; null for none.</summary>
@@ -354,10 +370,25 @@ namespace OutlookAI.Core.Mapi
                 return null;
             }
 
-            byte[] bytes = new byte[length];
-            Marshal.Copy(buffer, bytes, 0, bytes.Length);
-            _ = mapi.FreeBuffer(buffer);
-            return bytes;
+            try
+            {
+                byte[] bytes = new byte[length];
+                Marshal.Copy(buffer, bytes, 0, bytes.Length);
+                return bytes;
+            }
+            finally
+            {
+                Free(buffer, mapi);
+            }
+        }
+
+        /// <summary>Gives back what MAPI allocated. No session and no object frees it, so each reader does it also when a value does not read.</summary>
+        private static void Free(IntPtr buffer, OutlookMapiLibrary mapi)
+        {
+            if (buffer != IntPtr.Zero)
+            {
+                _ = mapi.FreeBuffer(buffer);
+            }
         }
 
         /// <summary>All rows, each with its values in the order of <paramref name="columns"/>; null for one a row does not have.</summary>
@@ -399,25 +430,31 @@ namespace OutlookAI.Core.Mapi
             }
 
             int count = Marshal.ReadInt32(set);
-            for (int r = 0; r < count; r++)
+            IntPtr RowAt(int r) => set + IntPtr.Size + (r * (8 + IntPtr.Size));
+            try
             {
-                IntPtr row = set + IntPtr.Size + (r * (8 + IntPtr.Size));
-                int given = Marshal.ReadInt32(row + 4);
-                IntPtr values = Marshal.ReadIntPtr(row + 8);
-                object?[] taken = new object?[columns];
-                for (int c = 0; c < columns && c < given; c++)
+                for (int r = 0; r < count; r++)
                 {
-                    taken[c] = ValueAt(values, c);
-                }
+                    int given = Marshal.ReadInt32(RowAt(r) + 4);
+                    IntPtr values = Marshal.ReadIntPtr(RowAt(r) + 8);
+                    object?[] taken = new object?[columns];
+                    for (int c = 0; c < columns && c < given; c++)
+                    {
+                        taken[c] = ValueAt(values, c);
+                    }
 
-                rows.Add(taken);
-                if (values != IntPtr.Zero)
-                {
-                    _ = mapi.FreeBuffer(values);
+                    rows.Add(taken);
                 }
             }
+            finally
+            {
+                for (int r = 0; r < count; r++)
+                {
+                    Free(Marshal.ReadIntPtr(RowAt(r) + 8), mapi);
+                }
 
-            _ = mapi.FreeBuffer(set);
+                Free(set, mapi);
+            }
         }
 
         /// <summary>SPropValue: the tag, a pad, and a union that holds the value, or its length and a pointer to it.</summary>

@@ -17,71 +17,57 @@ namespace OutlookAI.Core.Com
         public IReadOnlyList<ComAccountInfo> GetAccounts()
         {
             EnsureNotDisposed();
-            return _runner.Run(() =>
+            return _runner.Run(() => WithAccounts(collection =>
             {
-                dynamic ns = _namespace!;
                 List<ComAccountInfo> result = new List<ComAccountInfo>();
-                object? session = null;
-                object? accounts = null;
-                try
+                int count = collection.Count;
+                for (int i = 1; i <= count; i++)
                 {
-                    session = ns.Session;
-                    accounts = ((dynamic)session!).Accounts;
-                    AccountList collection = new AccountList(accounts!);
-                    int count = collection.Count;
-                    for (int i = 1; i <= count; i++)
+                    object? account = null;
+                    object? deliveryStore = null;
+                    try
                     {
-                        object? account = null;
-                        object? deliveryStore = null;
+                        account = collection[i];
+                        if (account == null)
+                        {
+                            result.Add(new ComAccountInfo(null, null, null, deliveryStoreOpenFailure: collection.Refusal));
+                            continue;
+                        }
+
+                        dynamic acc = account;
+                        string? smtp = TryGetString(() => (string?)acc.SmtpAddress);
+                        string? display = TryGetString(() => (string?)acc.DisplayName);
+                        string? deliveryName = null;
+                        string? deliveryStoreId = null;
+                        string? deliveryOpenFailure = null;
                         try
                         {
-                            account = collection[i];
-                            if (account == null)
-                            {
-                                result.Add(new ComAccountInfo(null, null, null, deliveryStoreOpenFailure: collection.Refusal));
-                                continue;
-                            }
-
-                            dynamic acc = account;
-                            string? smtp = TryGetString(() => (string?)acc.SmtpAddress);
-                            string? display = TryGetString(() => (string?)acc.DisplayName);
-                            string? deliveryName = null;
-                            string? deliveryStoreId = null;
-                            string? deliveryOpenFailure = null;
-                            try
-                            {
-                                deliveryStore = acc.DeliveryStore;
-                            }
-                            catch (Exception ex) when (IsRefusal(ex))
-                            {
-                                // Recorded, because it can name a store that does not open (StoreOpenFailures).
-                                deliveryOpenFailure = DescribeComFailure(ex);
-                            }
-
-                            if (deliveryStore != null)
-                            {
-                                object delivery = deliveryStore;
-                                deliveryName = TryGetString(() => (string?)((dynamic)delivery).DisplayName);
-                                deliveryStoreId = TryGetString(() => (string?)((dynamic)delivery).StoreID);
-                            }
-
-                            result.Add(new ComAccountInfo(smtp, display, deliveryName, deliveryStoreId, deliveryOpenFailure));
+                            deliveryStore = acc.DeliveryStore;
                         }
-                        finally
+                        catch (Exception ex) when (IsRefusal(ex))
                         {
-                            Release(deliveryStore);
-                            Release(account);
+                            // Recorded, because it can name a store that does not open (StoreOpenFailures).
+                            deliveryOpenFailure = DescribeComFailure(ex);
                         }
+
+                        if (deliveryStore != null)
+                        {
+                            object delivery = deliveryStore;
+                            deliveryName = TryGetString(() => (string?)((dynamic)delivery).DisplayName);
+                            deliveryStoreId = TryGetString(() => (string?)((dynamic)delivery).StoreID);
+                        }
+
+                        result.Add(new ComAccountInfo(smtp, display, deliveryName, deliveryStoreId, deliveryOpenFailure));
                     }
-                }
-                finally
-                {
-                    Release(accounts);
-                    Release(session);
+                    finally
+                    {
+                        Release(deliveryStore);
+                        Release(account);
+                    }
                 }
 
                 return (IReadOnlyList<ComAccountInfo>)result;
-            });
+            }));
         }
 
         /// <summary>
@@ -232,15 +218,14 @@ namespace OutlookAI.Core.Com
                         continue;
                     }
 
-                    object probe = slot.Take();
+                    // Taken once it is read: until then the walk releases it.
                     try
                     {
-                        entries.Add(ReadStoreDetail(probe, i, connectionMode, forIndex));
-                        objects.Add(probe);
+                        entries.Add(ReadStoreDetail(slot.Store!, i, connectionMode, forIndex));
+                        objects.Add(slot.Take());
                     }
                     catch (Exception ex) when (IsRefusal(ex))
                     {
-                        Release(probe);
                         entries.Add(UnopenedStoreDetail(i, DescribeComFailure(ex)));
                         objects.Add(null);
                     }
@@ -314,30 +299,47 @@ namespace OutlookAI.Core.Com
         /// The first account of the profile that <paramref name="isIt"/> picks, which the caller releases; null when it
         /// picks none. Runs on the STA thread.
         /// </summary>
-        private object? FindAccount(Func<object, bool> isIt)
+        private object? FindAccount(Func<object, bool> isIt) => WithAccounts(accounts => FindIn(accounts, isIt));
+
+        /// <summary><see cref="FindAccount"/> in the accounts it was given.</summary>
+        internal static object? FindIn(AccountList accounts, Func<object, bool> isIt)
         {
-            dynamic ns = _namespace!;
+            int count = accounts.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                object? account = accounts[i];
+                bool found = false;
+                try
+                {
+                    found = account != null && isIt(account);
+                    if (found)
+                    {
+                        return account;
+                    }
+                }
+                finally
+                {
+                    if (!found)
+                    {
+                        Release(account);
+                    }
+                }
+            }
+
+            accounts.ThrowIfOneWasRefused();
+            return null;
+        }
+
+        /// <summary>Runs <paramref name="read"/> over the accounts of the profile, whose list it holds for that long. Runs on the STA thread.</summary>
+        private T WithAccounts<T>(Func<AccountList, T> read)
+        {
             object? session = null;
             object? accounts = null;
             try
             {
-                session = ns.Session;
+                session = ((dynamic)_namespace!).Session;
                 accounts = ((dynamic)session!).Accounts;
-                AccountList collection = new AccountList(accounts!);
-                int count = collection.Count;
-                for (int i = 1; i <= count; i++)
-                {
-                    object? account = collection[i];
-                    if (account != null && isIt(account))
-                    {
-                        return account;
-                    }
-
-                    Release(account);
-                }
-
-                collection.ThrowIfOneWasRefused();
-                return null;
+                return read(new AccountList(accounts!));
             }
             finally
             {
@@ -356,39 +358,44 @@ namespace OutlookAI.Core.Com
         /// </param>
         private List<object> FindAccountsByDeliveryStore(string? storeId, string? storeDisplayName, out string? notOpened)
         {
-            dynamic ns = _namespace!;
-            object? session = null;
-            object? accounts = null;
+            string? refusal = null;
+            List<object> delivering = WithAccounts(accounts =>
+            {
+                List<object> found = FindDelivering(accounts, storeId, storeDisplayName, IsOneMailboxesName);
+                refusal = found.Count == 0 ? accounts.Refusal : null;
+                return found;
+            });
+            notOpened = refusal;
+            return delivering;
+        }
+
+        /// <summary>The accounts of <see cref="FindAccountsByDeliveryStore"/> in the ones it was given.</summary>
+        internal static List<object> FindDelivering(AccountList accounts, string? storeId, string? storeDisplayName, Func<string, bool> isOneMailboxesName)
+        {
             List<object?> found = new List<object?>();
             List<(string? StoreId, string? Name)> deliveryStores = new List<(string?, string?)>();
             try
             {
-                session = ns.Session;
-                accounts = ((dynamic)session!).Accounts;
-                AccountList collection = new AccountList(accounts!);
-                int count = collection.Count;
+                int count = accounts.Count;
                 for (int i = 1; i <= count; i++)
                 {
-                    object? account = collection[i];
+                    object? account = accounts[i];
                     found.Add(account);
                     deliveryStores.Add(DeliveryStoreOf(account));
                 }
 
                 List<object> delivering = new List<object>();
-                foreach (int at in AccountsDeliveringInto(storeId, storeDisplayName, deliveryStores, IsOneMailboxesName))
+                foreach (int at in AccountsDeliveringInto(storeId, storeDisplayName, deliveryStores, isOneMailboxesName))
                 {
                     delivering.Add(found[at]!);
                     found[at] = null;
                 }
 
-                notOpened = delivering.Count == 0 ? collection.Refusal : null;
                 return delivering;
             }
             finally
             {
                 found.ForEach(Release);
-                Release(accounts);
-                Release(session);
             }
         }
 
@@ -399,11 +406,16 @@ namespace OutlookAI.Core.Com
         private static (string? StoreId, string? Name) DeliveryStoreOf(object? account)
         {
             object? store = ComObjects.TryRead(() => (object?)((dynamic)account!).DeliveryStore, out object? read) ? read : null;
-            (string?, string?) itsOwn = store == null
-                ? (null, null)
-                : (TryGetString(() => (string?)((dynamic)store).StoreID), TryGetString(() => (string?)((dynamic)store).DisplayName));
-            Release(store);
-            return itsOwn;
+            try
+            {
+                return store == null
+                    ? (null, null)
+                    : (TryGetString(() => (string?)((dynamic)store).StoreID), TryGetString(() => (string?)((dynamic)store).DisplayName));
+            }
+            finally
+            {
+                Release(store);
+            }
         }
 
         /// <summary>Whether exactly one store of the profile has this name. Runs on the STA thread.</summary>

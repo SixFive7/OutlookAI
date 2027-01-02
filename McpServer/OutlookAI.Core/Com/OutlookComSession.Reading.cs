@@ -603,9 +603,12 @@ namespace OutlookAI.Core.Com
 
             string? sendUsingSmtp = null;
             object? sendUsingAccount = TryGetSendUsingAccount(itemObject);
-            if (sendUsingAccount != null)
+            try
             {
-                sendUsingSmtp = TryGetString(() => (string?)((dynamic)sendUsingAccount).SmtpAddress);
+                sendUsingSmtp = sendUsingAccount == null ? null : TryGetString(() => (string?)((dynamic)sendUsingAccount).SmtpAddress);
+            }
+            finally
+            {
                 Release(sendUsingAccount);
             }
 

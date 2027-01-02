@@ -30,14 +30,15 @@ namespace OutlookAI.Core.Mapi
     /// To begin a session and open the mailboxes takes many times as long as what is asked of them, and a search asks twice. So a
     /// mailbox on this PC stays open until it was not asked anything for <see cref="KeptForMs"/>, and then goes, at the latest at
     /// the end of the next question to another: an open mailbox holds its data file, which a user can want to move. A server is
-    /// let go of at once, and so is everything the thread holds after an answer that did not come.
+    /// let go of at once, and so is all that the thread holds once a mailbox could not be read. One that only answered too late stays
+    /// open as the others do.
     /// </para>
     /// </summary>
     internal static class MapiQuestions
     {
         /// <summary>
-        /// How long one question may take for all mailboxes together. The Outlook helper does nothing else meanwhile. One mailbox
-        /// took 0.8 s on its server.
+        /// How long one question may take for all mailboxes together, because the Outlook helper waits for all their answers and
+        /// does nothing else meanwhile.
         /// </summary>
         internal const int TimeLimitMs = 20_000;
 
@@ -389,7 +390,8 @@ namespace OutlookAI.Core.Mapi
 
         private sealed class Turn
         {
-            private readonly Action<Func<bool>> _work;
+            /// <summary>Null once it is done: it holds the answers of every mailbox of its question, and the line holds on to the turn.</summary>
+            private Action<Func<bool>>? _work;
             private readonly int _timeLimitMs;
             private readonly Stopwatch _since = Stopwatch.StartNew();
             private readonly ManualResetEventSlim _over = new ManualResetEventSlim();
@@ -423,7 +425,7 @@ namespace OutlookAI.Core.Mapi
                 {
                     if (!_givenUp)
                     {
-                        _work(() => _givenUp);
+                        _work!(() => _givenUp);
                     }
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -432,6 +434,7 @@ namespace OutlookAI.Core.Mapi
                 }
                 finally
                 {
+                    _work = null;
                     _over.Set();
                 }
             }
