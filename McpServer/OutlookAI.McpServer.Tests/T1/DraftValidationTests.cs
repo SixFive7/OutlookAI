@@ -186,6 +186,30 @@ public sealed class DraftValidationTests : IDisposable
         Assert.Contains("must not be blank", ex.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A blank body is refused: whether the text is to go or to stay cannot be told from it.</summary>
+    [Theory]
+    [InlineData("", null)]
+    [InlineData(" \n", null)]
+    [InlineData(null, "")]
+    [InlineData("", " ")]
+    public void UpdateDraft_BlankBody_IsRejected_AlsoBesideAnotherChange(string? body, string? bodyHtml)
+    {
+        ArgumentException ex = Assert.Throws<ArgumentException>(
+            () => _service.UpdateDraft("h424242", body: body, bodyHtml: bodyHtml, subject: "New subject", display: false));
+        Assert.Contains("must not be blank", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("omit them to keep the draft's text", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>An object is named by its whole marker, because the numbers change with the draft.</summary>
+    [Fact]
+    public void UpdateDraft_AnEmptyNameOfAnObject_IsRejected_WithAWholeMarkerAsTheExample()
+    {
+        ArgumentException ex = Assert.Throws<ArgumentException>(
+            () => _service.UpdateDraft("h424242", removeObjects: new[] { " " }, display: false));
+        Assert.Contains("\"[[table:2 holding: Item | Cost]]\"", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("[[table:2 holding: Item | Cost]]", BudgetCompositionTests.ParameterDescription(nameof(Tools.OutlookTools.UpdateDraft), "remove_objects"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void UpdateDraft_OverlongSubject_IsRejected()
     {

@@ -94,6 +94,9 @@ public sealed class UnresolvedRecipientReportingTests
         // How many are not in the list.
         Assert.Contains("7", advice, StringComparison.Ordinal);
         Assert.Contains("NOT listed", advice, StringComparison.Ordinal);
+
+        // update_draft replaces the whole list, so a call with a part of it takes the others off the draft.
+        Assert.DoesNotContain("update_draft", advice, StringComparison.Ordinal);
     }
 
     [Fact]

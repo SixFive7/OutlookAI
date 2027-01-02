@@ -769,14 +769,23 @@ namespace OutlookAI.Core.Services
             if (objectsToRemove.Any(string.IsNullOrWhiteSpace))
             {
                 throw new ArgumentException(
-                    "remove_objects holds an empty name. Name each object as the draft tools do, such as \"table:1\".", nameof(removeObjects));
+                    "remove_objects holds an empty name. Give each object's whole marker from objectsKept, such as "
+                    + "\"[[table:2 holding: Item | Cost]]\".",
+                    nameof(removeObjects));
             }
 
-            // A body is not needed here, but never both.
+            // A body is not needed here, but never both, and a blank one does not say whether the text is to go or to stay.
             ComDraftBody? draftBody = null;
             IReadOnlyList<string> htmlAdjustments = Array.Empty<string>();
-            if (!string.IsNullOrWhiteSpace(body) || !string.IsNullOrWhiteSpace(bodyHtml))
+            if (body != null || bodyHtml != null)
             {
+                if (string.IsNullOrWhiteSpace(body) && string.IsNullOrWhiteSpace(bodyHtml))
+                {
+                    throw new ArgumentException(
+                        "body and body_html must not be blank - omit them to keep the draft's text, or give the new text.",
+                        body != null ? nameof(body) : nameof(bodyHtml));
+                }
+
                 draftBody = ResolveDraftBody(body, bodyHtml, "the signature", out htmlAdjustments);
             }
 
@@ -1514,9 +1523,7 @@ namespace OutlookAI.Core.Services
                 + (total - UnresolvedRecipientsCap).ToString(CultureInfo.InvariantCulture)
                 + " are on the draft and are NOT listed here. Do not tell the user this list is all of them. "
                 + "Every one of them stays on the draft and will fail on send; open_in_outlook shows the user "
-                + "the whole recipient line, and re-setting the recipients with update_draft in batches of "
-                + UnresolvedRecipientsCap.ToString(CultureInfo.InvariantCulture)
-                + " or fewer names each batch's failures in full.";
+                + "the whole recipient line.";
         }
     }
 }
