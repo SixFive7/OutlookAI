@@ -235,12 +235,12 @@ public sealed class OneUndoStepTests
     {
         string source = SourceText.CodeOnly(SourceText.OfType("TaskPane/AITaskPane"));
 
-        foreach (string write in new[] { "ComposeDocument.WriteDraftText(", "selection.Replace(", "ComposeDocument.ApplySignatureAsOneStep(" })
+        foreach (string write in new[] { "read.PutIn(", "ComposeDocument.ApplySignatureAsOneStep(" })
         {
             Assert.Equal(2, source.Split(write).Length);
         }
 
-        foreach (string other in new[] { "ComposeDocument.ApplySignature(", "ComposeDocument.WriteDraftHtml(", "ComposeDocument.RemoveSignature(" })
+        foreach (string other in new[] { "ComposeDocument.ApplySignature(", "ComposeDocument.WriteDraft", "selection.Replace(", "ComposeDocument.RemoveSignature(" })
         {
             Assert.DoesNotContain(other, source, StringComparison.Ordinal);
         }

@@ -433,20 +433,16 @@ namespace OutlookAI.TaskPane
                 }
 
                 DebugLog("WriteDraft BEFORE", doc);
-                DraftWriteReport report;
-                var written = selection != null
-                    ? selection.Replace(doc, read.Text, read.Options, out report)
-                    : ComposeDocument.WriteDraftText(
-                        doc, read.Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, read.Options, out report);
+                (bool written, string error) = read.PutIn(doc, selection, out DraftWriteReport report);
                 DebugLog("WriteDraft AFTER", doc);
-                if (written.Item1)
+                if (written)
                 {
                     done = read.Done(report, PutTitle(round.Draft.Title, read.Title));
                     return true;
                 }
 
-                Debug.WriteLine("WriteAnswerToDocument: " + written.Item2);
-                ShowStatus(report.Explain(written.Item2), true);
+                Debug.WriteLine("WriteAnswerToDocument: " + error);
+                ShowStatus(report.Explain(error), true);
                 return false;
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex) || ex is InvalidOperationException)

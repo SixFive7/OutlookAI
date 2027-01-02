@@ -66,6 +66,18 @@ namespace OutlookAI.Core.AddIn
             : new DraftWriteOptions(Remove, Array.Empty<string>(), _asRead);
 
         /// <summary>
+        /// Puts the answer in the draft of <paramref name="document"/>: in the place of <paramref name="selection"/>, or without
+        /// one in the place of all the text above the signature and the quoted mail. One undo step, taken back when it fails.
+        /// </summary>
+        public (bool Written, string? Error) PutIn(object document, DraftSelection? selection, out DraftWriteReport report)
+        {
+            return selection != null
+                ? selection.Replace(document, Text, Options, out report)
+                : ComposeDocument.WriteDraftText(
+                    document, Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, Options, out report);
+        }
+
+        /// <summary>
         /// Reads an answer to a request that carried <paramref name="sent"/>: the draft, or the part of it that was selected. A
         /// link to an address that is neither there nor in what the person asked for (<paramref name="request"/>) gets its
         /// address in the text: the quoted mail can have talked the AI into it, and behind other words nobody would see it.
