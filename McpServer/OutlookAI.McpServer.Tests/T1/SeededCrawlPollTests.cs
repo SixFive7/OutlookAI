@@ -45,7 +45,7 @@ public sealed class SeededCrawlPollTests
         // On the client's own default one slow statement takes two thirds of the wait.
         Assert.True(
             SeededCrawlPoll.StatementTimeoutSeconds < OleDbIndexClient.DefaultCommandTimeoutSeconds,
-            "passing a bound equal to the client's own default changes nothing - that IS the defect");
+            "a bound equal to the client's own default changes nothing: one slow statement would still take most of the wait");
     }
 
     [Fact]

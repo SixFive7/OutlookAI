@@ -122,7 +122,7 @@ public sealed class SearchCrawlScopeInteropTests
         Iface expected = Find(name);
         Assert.True(expected.Type.GUID == new Guid(expected.Iid),
             $"{name} carries IID {expected.Type.GUID:D}; SearchAPI.h:{expected.IidLine} declares {expected.Iid}. "
-            + "A wrong IID is exactly the IProfAdmin bug (Testbed/guest/OutlookMapiInterop.ps1): the QueryInterface fails, and the failure reads as the component's.");
+            + "With a wrong IID the QueryInterface fails, and that reads as a fault of Windows Search.");
     }
 
     [Theory]
