@@ -8,20 +8,17 @@ using OutlookAI.Core.IndexSearch;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The product's own index client with a clock on it: what each question to Windows Search took, so that a
-/// step that stood still says which question it was.
+/// The product's own index client with a clock on it: how long each question to Windows Search took, so that a step that stood
+/// still says which question it waited for. Windows Search now and then takes most of a minute over a question it mostly
+/// answers within a second.
 /// <para>
-/// On 2026-12-26 a search with Outlook closed took 47 and 53 s in two whole runs, and under a second in
-/// almost every other. The runs' logs show that Windows Search took the time and not which question waited.
-/// </para>
-/// <para>
-/// A question is printed by its shape: everything between quotes goes, because that is where the mailbox
-/// names, the addresses and the words searched for stand (S4).
+/// A question is printed without anything that stands between quotes: the names of mailboxes, the addresses and the words searched
+/// for stand there.
 /// </para>
 /// </summary>
 internal sealed class TimedIndexClient : IIndexClient
 {
-    /// <summary>A question at least this long is named; the shorter ones are only counted.</summary>
+    /// <summary>A question that takes this long or longer is named; the others are only counted.</summary>
     internal const int WorthNamingMs = 500;
 
     private readonly Lazy<IIndexClient> _inner;

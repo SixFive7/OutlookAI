@@ -5,7 +5,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <summary>What a test intends to do to a store. Used by <see cref="StoreWriteAllowlist"/>.</summary>
 public enum StoreWriteKind
 {
-    /// <summary>Transport: sending a mail from that store.</summary>
+    /// <summary>Sending a mail from that store.</summary>
     Send = 0,
 
     /// <summary>Creating or editing a draft item in that store.</summary>
@@ -31,43 +31,30 @@ public enum StoreWriteKind
 }
 
 /// <summary>
-/// Code-enforced answer to "which mailbox may a test write to". Every mailbox-mutating
-/// helper asks this first; a store outside the allowlist throws instead of running, so a
-/// write to a delegate/shared or business mailbox is not a policy the agent must remember
-/// but a state the process cannot reach.
+/// Which mailbox a test may write to. Every helper that changes a mailbox asks here first, and for any other mailbox this throws
+/// before anything is written. So the rule that nobody's own or shared mailbox is written to does not rest on somebody
+/// remembering it.
 /// <para>
-/// The tiers, and nothing wider:
+/// What may be done in each:
 /// <list type="bullet">
-/// <item><b>hub</b> - the designated test mailbox from the gitignored live-test settings:
-/// every kind of write.</item>
-/// <item><b>bystander stores</b> - stores DECLARED as watched-and-never-written: nothing,
-/// ever, and the declaration beats the identity-draft grant rather than losing to it. The
-/// count tripwire's whole value rests on there being a store whose contents no test can
-/// explain, so the guarantee has to come from a declaration rather than from a store
-/// happening not to appear in another list.</item>
-/// <item><b>identity-draft stores</b> - the other configured primary accounts, granted ONLY
-/// so the identity tests can create one tagged, never-displayed draft each and clean it
-/// up: <see cref="StoreWriteKind.Draft"/> and <see cref="StoreWriteKind.Delete"/> only, no
-/// send, no move, no folder work. On the two offline guests, whose mailboxes are made-up data
-/// files, also <see cref="StoreWriteKind.Contact"/> and <see cref="StoreWriteKind.Folder"/>, for
-/// contacts and a contacts folder of a test's own (question 291 (a), decided by the maintainer 2026-12-31).</item>
-/// <item><b>everything else</b> - delegate/shared mailboxes and any store not in the
-/// settings: nothing, ever.</item>
+/// <item><b>The hub</b>, the test mailbox that the live-test settings name: everything.</item>
+/// <item><b>Bystanders</b>, which the settings declare watched and never written to: nothing, also when they stand among the
+/// identity stores. The count of <see cref="LiveStoreCountTripwire"/> means something only for a mailbox that no test
+/// changes, and it takes a declaration to know which one that is.</item>
+/// <item><b>Identity stores</b>, the other configured accounts: <see cref="StoreWriteKind.Draft"/> and
+/// <see cref="StoreWriteKind.Delete"/>, so that a test can make one tagged draft there, which is never shown, and delete it. On the
+/// two offline test machines, whose mailboxes are made-up data files, also <see cref="StoreWriteKind.Contact"/> and
+/// <see cref="StoreWriteKind.Folder"/>, for contacts and a contacts folder of a test's own.</item>
+/// <item><b>Everything else</b>, so shared mailboxes and every mailbox that the settings do not name: nothing.</item>
 /// </list>
 /// </para>
 /// <para>
-/// <b>Above all four tiers: a READ-ONLY MACHINE (Q74, 2026-10-03).</b> An allowlist built by
-/// <see cref="RefusingEveryWrite"/> refuses every kind of write to every store - the hub too, and
-/// ahead of the hub check, because the hub is the one store the tiers above would otherwise let
-/// through. <see cref="LiveStoreWriteGuard.Build"/> builds one whenever the settings' machine
-/// profile is read-only (<see cref="LiveWriteAccess.RefusesEveryWrite"/>), which since Q72 is the
-/// maintainer's workstation: there, an in-process write throws instead of reaching his mailbox,
-/// and the identity grant that used to open draft+delete on his other primary mailboxes is gone
-/// with it.
+/// <b>On a read-only machine</b> none of that counts: an allowlist made by <see cref="RefusingEveryWrite"/> refuses everything,
+/// in the hub too. <see cref="LiveStoreWriteGuard.Build"/> makes one when the machine's profile allows no write
+/// (<see cref="LiveWriteAccess.RefusesEveryWrite"/>), as on the maintainer's workstation, whose mailboxes are real.
 /// </para>
 /// <para>
-/// Pure and CI-testable: it holds names, not COM handles, so T1 pins its behaviour without
-/// Outlook and without any real store name reaching this PUBLIC repo (S6).
+/// It knows names alone, so T1 tests it without Outlook and without the name of a real mailbox in this public repository.
 /// </para>
 /// </summary>
 public sealed class StoreWriteAllowlist
@@ -87,20 +74,12 @@ public sealed class StoreWriteAllowlist
     /// <param name="hubStoreDisplayName">The designated test mailbox; the only store with full write rights.</param>
     /// <param name="identityDraftStores">Stores granted draft+delete for the identity tests. May be null.</param>
     /// <param name="knownReadOnlyStores">
-    /// Stores known to be off limits (delegate/shared mailboxes). Purely for a louder error
-    /// message - a store absent from every list is refused just as hard.
+    /// Shared mailboxes. They are named here for a clearer refusal: a store in none of the lists is refused just the same.
     /// </param>
     /// <param name="bystanderStores">
-    /// Stores DECLARED watched-and-never-written, denied every kind of write.
-    /// <para>
-    /// These are NOT rejected when they also appear in <paramref name="identityDraftStores"/>,
-    /// and that is the point: the runbook has the bystander listed in
-    /// <c>expectedStoreDisplayNames</c> - it has to be, or the census never visits it and
-    /// <c>list_accounts</c> exactness never counts it - which is exactly how it ended up inside
-    /// the identity grant. The overlap is the ordinary configuration, so the declaration wins
-    /// and nothing is said about it. A read-only store in the grant stays a hard refusal below:
-    /// that one has no legitimate shape.
-    /// </para>
+    /// Stores that are watched and never written to. One may stand in <paramref name="identityDraftStores"/> as well, because the
+    /// settings list a bystander among the accounts; it is a bystander then. A store that is both read only and an identity store
+    /// is refused below: that is a mistake in the settings.
     /// </param>
     /// <param name="contactsInIdentityStores">
     /// Whether the identity-draft stores take contacts and a test's own folder too: a data-file guest alone, where
@@ -144,8 +123,7 @@ public sealed class StoreWriteAllowlist
 
             if (_denied.Contains(store))
             {
-                // A store cannot be both granted and read-only; refuse to build a
-                // contradictory allowlist rather than resolve it silently.
+                // The settings contradict themselves here, and no allowlist is made from them.
                 throw new ArgumentException(
                     "A read-only store may not appear in the identity-draft grant.", nameof(identityDraftStores));
             }
@@ -155,10 +133,9 @@ public sealed class StoreWriteAllowlist
     }
 
     /// <summary>
-    /// An allowlist for a READ-ONLY MACHINE: the same declarations as the public constructor -
-    /// so <see cref="IsHub"/>, <see cref="IsBystander"/> and <see cref="IsKnownReadOnly"/> still
-    /// answer, and a contradictory configuration is still refused - but every kind of write to
-    /// every store is refused, the hub included, with <paramref name="reason"/> as the explanation.
+    /// An allowlist for a read-only machine. It takes the same lists as the public constructor, so <see cref="IsHub"/>,
+    /// <see cref="IsBystander"/> and <see cref="IsKnownReadOnly"/> still answer, and lists that contradict each other are still
+    /// refused. But it refuses every write to every store, the hub too, and gives <paramref name="reason"/> for it.
     /// </summary>
     /// <param name="reason">Why nothing may be written here - normally <see cref="LiveWriteAccess.ReadOnlyReason"/>.</param>
     /// <param name="hubStoreDisplayName">The designated test mailbox. Named, and refused like the rest.</param>
@@ -201,15 +178,8 @@ public sealed class StoreWriteAllowlist
     }
 
     /// <summary>
-    /// True when <paramref name="storeDisplayName"/> was declared a delegate/shared mailbox -
-    /// read-only for tests, per mailbox-safety rule 3.
-    /// <para>
-    /// Exposed for the same reason <see cref="IsBystander"/> is: a store the sweep may not delete
-    /// from has to be able to say WHICH kind of off-limits it is, and "a delegate mailbox" and
-    /// "a store nobody granted anything" read very differently to whoever hits the refusal.
-    /// <see cref="Explain"/> already made that distinction inside a message; this makes it
-    /// available to a caller deciding what to say.
-    /// </para>
+    /// True when <paramref name="storeDisplayName"/> was declared a shared mailbox, which tests only read. So whoever leaves a
+    /// store alone can say why: a shared mailbox is something else than a store that nobody named.
     /// </summary>
     public bool IsKnownReadOnly(string? storeDisplayName)
     {
@@ -217,16 +187,9 @@ public sealed class StoreWriteAllowlist
     }
 
     /// <summary>
-    /// Which of <paramref name="candidateStores"/> the identity tests may actually draft in:
-    /// everything this allowlist grants <see cref="StoreWriteKind.Draft"/> to, minus the hub,
-    /// in the order given and without repeats.
-    /// <para>
-    /// The two identity tests iterate this rather than "the configured stores that are not the
-    /// hub", so the list of stores they write to and the list of stores they are PERMITTED to
-    /// write to are one answer from one place. Derived the other way they can disagree, and a
-    /// disagreement is a live test throwing at the guard halfway through - or, before the
-    /// bystander tier existed, not throwing at all.
-    /// </para>
+    /// Which of <paramref name="candidateStores"/> the identity tests may make a draft in: those that allow
+    /// <see cref="StoreWriteKind.Draft"/>, without the hub, in the order given and each once. Those tests go through this list, so
+    /// that the stores they write to and the stores they may write to cannot differ.
     /// </summary>
     public IReadOnlyList<string> IdentityAccountsAmong(IEnumerable<string>? candidateStores)
     {
@@ -258,8 +221,7 @@ public sealed class StoreWriteAllowlist
             return false;
         }
 
-        // A read-only machine, ahead of the hub check: the hub is the one store every tier below
-        // lets through, and on the maintainer's workstation it is his real mailbox too.
+        // Before the check for the hub: on the maintainer's workstation the hub is a real mailbox too.
         if (RefusesEveryWrite)
         {
             return false;
@@ -267,16 +229,12 @@ public sealed class StoreWriteAllowlist
 
         if (IsHub(storeDisplayName))
         {
-            // The hub wins even over a bystander declaration, and the count tripwire refuses
-            // the run when the two collide (TripwireWatchSoundness). Resolving it the other
-            // way would deny every write in the suite and fail 100-odd tests far from the
-            // mistake; resolving it this way produces one refusal that names it.
+            // Also when it is declared a bystander. TripwireWatchSoundness then refuses the run and names the mistake. Refusing
+            // every write here would fail about a hundred tests, and none of them would say what is wrong.
             return true;
         }
 
-        // Ahead of the identity grant, not after it. A bystander is normally IN that grant -
-        // the runbook lists it in expectedStoreDisplayNames - so a declaration checked second
-        // is a declaration that never applies to the one store it was written for.
+        // Before the identity stores, because the settings list a bystander among them too, and the declaration has to win.
         if (_bystanders.Contains(storeDisplayName))
         {
             return false;
@@ -292,9 +250,9 @@ public sealed class StoreWriteAllowlist
     }
 
     /// <summary>
-    /// Whether the run's own contacts may stand in this store: the hub, and any store granted
-    /// <see cref="StoreWriteKind.Contact"/>. The sweep takes contacts and calendars there, and the count guard leaves a
-    /// change in them to the sweep.
+    /// Whether the run's own contacts may stand in this store: the hub, and any store that allows
+    /// <see cref="StoreWriteKind.Contact"/>. The clean-up takes contacts and calendars there, and
+    /// <see cref="LiveStoreCountTripwire"/> leaves a change in them to the clean-up.
     /// </summary>
     public bool HoldsTestContacts(string? storeDisplayName)
     {
@@ -312,14 +270,13 @@ public sealed class StoreWriteAllowlist
         throw new InvalidOperationException(Explain(storeDisplayName, kind, operation));
     }
 
-    /// <summary>The refusal message. Content-free: it names no mailbox but the offending one.</summary>
+    /// <summary>The text of the refusal. It names no mailbox but the one that was asked for.</summary>
     public string Explain(string? storeDisplayName, StoreWriteKind kind, string operation)
     {
         string target = string.IsNullOrWhiteSpace(storeDisplayName) ? "(no store)" : storeDisplayName!;
         if (RefusesEveryWrite)
         {
-            // Not "widen the live-test settings": on a read-only machine that advice is exactly the
-            // edit that must never be made.
+            // The advice further down, to change the settings, must never be given on a read-only machine.
             return "REFUSING '" + operation + "' (" + kind.ToString().ToLowerInvariant() + ") on store '" + target
                 + "': " + _everyWriteRefusedBecause + " Do NOT change machineProfile to make this pass - run the test on a "
                 + "test guest.";

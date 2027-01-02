@@ -5,12 +5,10 @@ using Microsoft.Win32;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Some HKCU values exactly as they stand - kind and data, or absent - so a live test that changes
-/// a signature setting can put back exactly what was there. Writing back through the product would
-/// not: it writes REG_SZ where Outlook wrote REG_BINARY, and clears a value Outlook left present but
-/// empty, and the signature registry snapshot (<see cref="SignatureRegistrySnapshot"/>) fails the run
-/// on either. A key the capture did not find is removed again on restore, once it is empty. The one
-/// copy (Q154) of the live tier's HKCU reads and writes: a value read raw, a value set, a capture put back.
+/// Some values under HKCU exactly as they stand - kind and data, or absent - so that a live test that changes a signature
+/// setting can put back what was there. The product cannot do that: it writes REG_SZ where Outlook wrote REG_BINARY, and clears
+/// a value that Outlook left there empty, and <see cref="SignatureRegistrySnapshot"/> fails the run on either. A key that was
+/// not there is removed again once it is empty.
 /// </summary>
 internal sealed class RawRegistryValues
 {

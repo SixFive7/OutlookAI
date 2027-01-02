@@ -8,15 +8,13 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Thrown when a screenshot could NOT be taken safely - specifically when Outlook did
-/// not actually reach the foreground, so the screen rectangle would have contained
-/// whatever unrelated windows sat on top of it. Callers treat this as "S5 evidence
-/// skipped", never as a test failure: the evidence is a nice-to-have, capturing an
-/// unrelated application's window is not.
+/// Thrown when no picture could be taken safely: Outlook did not come to the front, so its place on the screen would have shown
+/// whatever window stood over it. The caller goes on without a picture and does not fail the test. A picture is useful; one of
+/// somebody else's window must not exist.
 /// </summary>
 internal sealed class ScreenCaptureSkippedException : Exception
 {
-    /// <summary>Creates the skip signal.</summary>
+    /// <summary>Says why there is no picture.</summary>
     public ScreenCaptureSkippedException(string message)
         : base(message)
     {
@@ -24,41 +22,29 @@ internal sealed class ScreenCaptureSkippedException : Exception
 }
 
 /// <summary>
-/// Screenshot evidence helper for the S5 cases: captures ONLY the
-/// Outlook main window's screen rectangle - never the full desktop, so no other
-/// application's content can leak into the image. Callers are responsible for the S5
-/// content rules (view scoped to the test-hub store, navigation pane hidden) and for
-/// saving into the gitignored screenshots directory (S6).
+/// Takes a picture of an Outlook window, never of the whole desktop, so that no other program's content gets into it. The
+/// caller sees to it that the window shows the test mailbox alone, and saves it in the screenshots folder that git ignores.
 /// <para>
-/// ⚠ THE RECT PROBLEM AND ITS FIX (soak fix 18 found it, soak fix 19 fixed it): this
-/// grabs a SCREEN RECTANGLE, so it captures whatever pixels sit at those coordinates -
-/// not Outlook's own bitmap. <c>SetForegroundWindow</c> is a REQUEST Windows routinely
-/// denies (the caller must already own the foreground or have input focus), and it lost
-/// that race repeatedly during the batch-B run: two captures contained an unrelated file
-/// manager and editor. Every capture now VERIFIES through <c>GetForegroundWindow</c>
-/// that the target really is frontmost - BEFORE and AFTER the grab, since a notification
-/// can steal focus mid-capture - retries a few times, and throws
-/// <see cref="ScreenCaptureSkippedException"/> (deleting any partial file) instead of
-/// writing a polluted PNG. No image at all is strictly better than an image of something
-/// that was never ours to capture.
+/// It copies the part of the screen where the window stands, so it takes whatever is drawn there. Windows often refuses
+/// <c>SetForegroundWindow</c> to a program that is not in front itself, and a picture can then show another program. So it asks
+/// <c>GetForegroundWindow</c> before the copy and after it, because a notification can come up in between. It tries a few times,
+/// and then throws <see cref="ScreenCaptureSkippedException"/> and writes no file.
 /// </para>
 /// </summary>
 internal static class ScreenCapture
 {
     private const string OutlookExplorerWindowClass = "rctrl_renwnd32";
 
-    /// <summary>How many times the foreground is requested before giving up.</summary>
+    /// <summary>How often the window is asked to the front before this gives up.</summary>
     private const int ForegroundAttempts = 4;
 
-    /// <summary>Settle time after a z-order change, per attempt (ms).</summary>
+    /// <summary>How long the window gets to draw itself after it came to the front, per attempt (ms).</summary>
     private const int RepaintDelayMs = 500;
 
     /// <summary>
-    /// Finds the Outlook Explorer window (by caption when possible, else the largest
-    /// visible window of Outlook's Explorer class), brings it to the foreground and
-    /// captures its rectangle to a PNG. Returns the absolute file path. Throws
-    /// <see cref="ScreenCaptureSkippedException"/> when Outlook could not be made
-    /// frontmost.
+    /// Saves a picture of Outlook's main window: the one with this caption, else the largest visible window of its class.
+    /// Returns the full path of the file, a PNG. Throws <see cref="ScreenCaptureSkippedException"/> when Outlook does not come
+    /// to the front.
     /// </summary>
     public static string CaptureOutlookWindow(string? caption, string targetDirectory, string fileName)
     {
@@ -72,11 +58,9 @@ internal static class ScreenCapture
     }
 
     /// <summary>
-    /// Captures the visible Outlook window whose caption CONTAINS
-    /// <paramref name="captionFragment"/> (Inspector windows share Outlook's window
-    /// class with Explorers, so the Phase-4 draft screenshot targets the compose window
-    /// by its unique tagged subject). Throws when no such window is on screen, and
-    /// <see cref="ScreenCaptureSkippedException"/> when it will not come forward.
+    /// Saves a picture of the visible Outlook window whose caption holds <paramref name="captionFragment"/>. A compose window
+    /// has the same window class as the main window, so a test finds its own by its subject, which no other window has. Throws
+    /// when there is no such window, and <see cref="ScreenCaptureSkippedException"/> when it does not come to the front.
     /// </summary>
     public static string CaptureOutlookWindowByCaptionFragment(string captionFragment, string targetDirectory, string fileName)
     {
@@ -95,8 +79,8 @@ internal static class ScreenCapture
     }
 
     /// <summary>
-    /// True when any VISIBLE Outlook-class window's caption contains the fragment -
-    /// the never-displayed assert for the identity drafts (Q-it2-3a).
+    /// True when a visible Outlook window has the fragment in its caption: how a test sees that a draft it made elsewhere was
+    /// never shown.
     /// </summary>
     public static bool AnyVisibleOutlookWindowWithCaptionFragment(string captionFragment)
     {
@@ -104,16 +88,14 @@ internal static class ScreenCapture
     }
 
     /// <summary>
-    /// Captures a part of an Outlook window, given in screen coordinates: what else the window shows is not in the file.
+    /// Saves a picture of a part of an Outlook window, given in screen coordinates. What else the window shows is not in the file.
     /// </summary>
     public static string CapturePart(IntPtr window, Rectangle part, string targetDirectory, string fileName) =>
         CaptureVerifiedForeground(window, targetDirectory, fileName, part);
 
     /// <summary>
-    /// The single capture path, shared by the entry points: request the foreground,
-    /// PROVE the window got it, grab its rectangle, then prove it still had the
-    /// foreground afterwards. Any failure of that proof means the pixels may belong to
-    /// another application, so no file is left behind.
+    /// Every picture is taken here: ask the window to the front, check that it is there, copy its place on the screen, and
+    /// check again that it was still in front. Only then is a file written, because otherwise it could show another program.
     /// </summary>
     private static string CaptureVerifiedForeground(IntPtr window, string targetDirectory, string fileName, Rectangle? part = null)
     {
@@ -127,9 +109,8 @@ internal static class ScreenCapture
                 continue;
             }
 
-            // Prefer the DWM extended frame bounds: GetWindowRect includes the invisible
-            // resize border, whose pixels belong to whatever window lies BEHIND Outlook -
-            // the frame bounds keep foreign content out of the capture entirely.
+            // The frame that DWM gives, where it gives one: GetWindowRect counts the invisible border for resizing too, and what
+            // shows there belongs to the window behind Outlook.
             NativeWindows.RECT rect;
             int hr = TestWin32.DwmGetWindowAttribute(
                 window, TestWin32.DWMWA_EXTENDED_FRAME_BOUNDS, out rect, Marshal.SizeOf<NativeWindows.RECT>());
@@ -159,9 +140,8 @@ internal static class ScreenCapture
                     graphics.CopyFromScreen(rect.Left, rect.Top, 0, 0, new Size(width, height));
                 }
 
-                // Re-verify BEFORE writing: a toast or an installer dialog can appear
-                // between the foreground check and CopyFromScreen, and that is exactly
-                // what would land in the image.
+                // Before anything is written: a notification or a dialog can come up between the first check and the copy, and
+                // it would be in the picture.
                 if (TestWin32.GetForegroundWindow() != window)
                 {
                     continue;
@@ -220,8 +200,7 @@ internal static class ScreenCapture
             }
         }
 
-        // Fallback: the largest visible window of Outlook's Explorer window class
-        // (captions can change asynchronously while a search is populating).
+        // Else the largest visible window of Outlook's own class: a caption can change while a search fills its list.
         IntPtr best = IntPtr.Zero;
         long bestArea = 0;
         NativeWindows.EnumWindows((hwnd, _) =>

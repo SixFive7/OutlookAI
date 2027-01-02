@@ -8,31 +8,25 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// D35 (soak fix 5) live acceptance: flipping the user-hive DisableServerAssistedSearch
-/// value exercises BOTH states of the show_search_results advice and health's
-/// tuning.uiSearchBackend. The flip touches a PRODUCT-OWNED tuning value (the D24 Search
-/// group writes this exact value; in-test modification is within the D24 scope) and the
-/// original value is restored in a finally - and even if that failed, the add-in's
-/// startup reconcile would re-write the desired value on the next Outlook boot. The UI
-/// the show calls drive is parked on the test-hub store with a no-match query (S2/S5:
-/// nothing but an empty result list ever appears).
+/// Whether the person's own search box in Outlook asks the server or the index on this PC: show_search_results gives advice on
+/// it, and outlook_health reports it as <c>tuning.uiSearchBackend</c>. Both are tried with both values of the person's
+/// <c>DisableServerAssistedSearch</c>, a value OutlookAI sets itself. The test puts back what was there. Should that fail, the
+/// add-in writes its value again when Outlook starts. The window shows a search in the test mailbox for a word that no mail has,
+/// so no mail is ever on the screen.
 /// <para>
-/// <b>A policy value no longer passes it (Q101, 2026-10-03).</b> Where a policy-hive value
-/// exists, the user-hive flip cannot reach both states, and the test used to print <c>SKIP:</c>
-/// and return GREEN. It goes through <see cref="LivePopulationCoverage"/> now: a refusal on a
-/// Production profile, a <c>PROVED NOTHING:</c> line on a Portable one. Pinned by
-/// <c>T1/LiveEarlyReturnGuardTests</c>.
+/// A value set by policy goes before the person's own, so with one the test cannot try both. It then fails on a Production profile
+/// and prints <c>PROVED NOTHING:</c> on a Portable one.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase3)]
 [Trait("Category", "Live")]
 public sealed class LiveUiSearchBackendTests
 {
-    /// <summary>What the two-state flip needs, named as the Production refusal wraps it.</summary>
+    /// <summary>What the test needs, as the failure on a Production profile names it.</summary>
     internal const string UserHiveInControlPopulation =
         "a user-hive DisableServerAssistedSearch that no policy-hive value overrides";
 
-    /// <summary>What a reader of a PROVED NOTHING line here is to do about it.</summary>
+    /// <summary>What somebody who reads a PROVED NOTHING line of this test can do about it.</summary>
     internal const string UserHiveInControlRemedy =
         "A DisableServerAssistedSearch value under the Outlook Search key in the POLICY hive "
         + "(HKCU\\Software\\Policies\\Microsoft\\Office\\<version>\\Outlook\\Search) is authoritative over the user-hive "
@@ -55,10 +49,7 @@ public sealed class LiveUiSearchBackendTests
     [Trait("Requires", "AddInRegistry")]
     public void FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates()
     {
-        // The user-hive flip only controls the EFFECTIVE state while no policy-hive
-        // value exists (policy is authoritative by design). A policy value used to turn this
-        // into a SKIP line and a green result; it is the Q57 pattern now (Q101): a refusal on a
-        // Production profile, a PROVED NOTHING line on a Portable one.
+        // A value set by policy goes before the one this test changes.
         int? policyValue = HealthReporting.OutlookSearchKeys.ByPolicy((key, name) => ReadDword(key), HealthReporting.DisableServerAssistedSearchValueName);
         if (policyValue.HasValue)
         {
@@ -77,8 +68,7 @@ public sealed class LiveUiSearchBackendTests
             return;
         }
 
-        // Park the Explorer on the hub store first so the driven search UI shows hub
-        // content only (an empty list for the no-match query).
+        // The test mailbox first, so that the window that shows the search has no mail of another mailbox in it.
         _fixture.Service.GotoFolder(storeId: LiveIds.StoreId(_fixture.Service, _fixture.Settings.TestHubStoreDisplayName));
 
         int? original = ReadDword(HealthReporting.OutlookSearchKeys.User);
@@ -87,7 +77,7 @@ public sealed class LiveUiSearchBackendTests
         _output.WriteLine($"original user-hive DisableServerAssistedSearch: {(original.HasValue ? original.Value.ToString() : "(absent)")}");
         try
         {
-            // --- State 1: server-assisted (value 0) -> advice present, health reports it.
+            // 0: Outlook asks the server, so there is advice.
             WriteDword(HealthReporting.OutlookSearchKeys.User, 0);
             Assert.Equal(
                 HealthReporting.UiSearchBackendServerAssisted,
@@ -106,7 +96,7 @@ public sealed class LiveUiSearchBackendTests
 
             _fixture.VerifySession.TryClearSearch(out _);
 
-            // --- State 2: local (value 1) -> no advice, health reports local.
+            // 1: Outlook asks the index on this PC, so there is none.
             WriteDword(HealthReporting.OutlookSearchKeys.User, 1);
             Assert.Equal(
                 HealthReporting.UiSearchBackendLocal,

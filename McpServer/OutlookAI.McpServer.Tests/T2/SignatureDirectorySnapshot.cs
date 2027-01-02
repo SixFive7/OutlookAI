@@ -7,14 +7,10 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The D38 signature-suite guard (user-ordered, ABSOLUTE): a full snapshot of the
-/// Outlook Signatures directory (recursive file list + SHA-256 hashes) taken BEFORE
-/// any signature-touching live suite runs, and verified byte-identical AFTER it -
-/// except entries carrying the "OutlookAI-McpTest-" prefix, the only names live tests
-/// may create/update/delete. The user's real signatures are untouchable: any
-/// non-test-prefixed difference (changed, added or removed) fails the run loudly.
-/// A snapshot that cannot be taken REFUSES the suite (the capturing fixture throws,
-/// failing every test in its collection).
+/// Guards the person's own signatures: the length and SHA-256 of every file under Outlook's Signatures folder, taken before any
+/// test that can touch a signature and compared after. Nothing may differ but names with the prefix "OutlookAI-McpTest-", the
+/// only ones a live test may make, change or delete. Any other file that changed, came or went fails the run. When the folder
+/// cannot be read, the fixture that asks for it throws, and none of its tests runs.
 /// </summary>
 public sealed class SignatureDirectorySnapshot
 {
@@ -24,16 +20,15 @@ public sealed class SignatureDirectorySnapshot
         HashesByRelativePath = hashesByRelativePath;
     }
 
-    /// <summary>The snapshotted directory.</summary>
+    /// <summary>The folder it was taken of.</summary>
     public string Root { get; }
 
-    /// <summary>Relative path (OrdinalIgnoreCase) -> "length:sha256hex" of every file, recursive.</summary>
+    /// <summary>"length:sha256hex" of every file, subfolders too, by its path below that folder, without regard to case.</summary>
     public IReadOnlyDictionary<string, string> HashesByRelativePath { get; }
 
     /// <summary>
-    /// Captures the directory state. A missing directory is a VALID (empty) snapshot -
-    /// machines without signatures stay testable; any read/hash failure throws
-    /// (= the guard refuses to run the suite).
+    /// Takes it. A folder that is not there gives an empty one, so a machine without signatures can be tested. Any file that
+    /// cannot be read throws, and the tests are refused.
     /// </summary>
     public static SignatureDirectorySnapshot Capture(string? directory = null)
     {
@@ -64,9 +59,8 @@ public sealed class SignatureDirectorySnapshot
     }
 
     /// <summary>
-    /// Compares a fresh capture against this snapshot and returns every difference
-    /// that does NOT carry the test prefix (empty list = the user's real signatures
-    /// are bit-identical). Differences are reported by relative path only.
+    /// Every difference with a later one that does not carry the test prefix, by path only. An empty list means that the
+    /// person's own signatures are the same byte for byte.
     /// </summary>
     public IReadOnlyList<string> DiffIgnoringTestEntries(SignatureDirectorySnapshot after)
     {
@@ -102,8 +96,8 @@ public sealed class SignatureDirectorySnapshot
     }
 
     /// <summary>
-    /// Verifies the directory is unchanged outside test-prefixed entries; throws with
-    /// the full difference list otherwise. Call AFTER the suite (fixture disposal).
+    /// Throws with the whole list of differences when anything without the test prefix changed. Called after the tests, when
+    /// the fixture is disposed.
     /// </summary>
     public void VerifyRealSignaturesUntouched()
     {
@@ -117,7 +111,7 @@ public sealed class SignatureDirectorySnapshot
         }
     }
 
-    /// <summary>An entry is test-owned when ANY path segment starts with the test prefix.</summary>
+    /// <summary>True when any part of the path starts with the test prefix.</summary>
     public static bool IsTestEntry(string relativePath)
     {
         foreach (string segment in relativePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))

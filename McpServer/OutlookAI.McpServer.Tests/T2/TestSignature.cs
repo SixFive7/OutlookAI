@@ -6,15 +6,13 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The ONE granted temporary test signature: .htm (with a small PNG resource in its
-/// _files directory, exercising Word's native image handling) + .txt (excerpt source).
-/// Disposal deletes every file/directory it created. Shared by the signature-steering
-/// and signature-placement live suites (D38 test regime: only names prefixed
-/// <see cref="SignatureCatalog.TestSignaturePrefix"/> may ever be written).
+/// A signature for a test: the .htm, with a small picture in its _files folder so that Word handles one, and the .txt. Every
+/// file and folder it made is deleted when it is disposed. Live tests may write no signature but one whose name starts with
+/// <see cref="SignatureCatalog.TestSignaturePrefix"/>; the others are the person's own.
 /// </summary>
 internal sealed class TestSignature : IDisposable
 {
-    // Minimal valid 1x1 transparent PNG.
+    // The smallest PNG there is: one transparent pixel.
     private static readonly byte[] TinyPng =
     {
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
@@ -28,7 +26,7 @@ internal sealed class TestSignature : IDisposable
     private readonly string _resourceDir;
     private readonly string _txtPath;
 
-    /// <summary>The font, size and colour the styled signature's first line carries (<see cref="Create"/>, <c>styled</c>).</summary>
+    /// <summary>The font of the first line of a signature made with <c>styled</c> (<see cref="Create"/>).</summary>
     public const string StyledFirstLineFont = "Courier New";
 
     /// <summary>The link a signature made with <c>withLink</c> carries, to a reserved domain, as Word shows it.</summary>
@@ -61,26 +59,24 @@ internal sealed class TestSignature : IDisposable
 
     public string Name { get; }
 
-    /// <summary>Distinctive text the signature places into a draft body (order asserts).</summary>
+    /// <summary>Text that only this signature puts in a draft, so that a test can find where it stands.</summary>
     public string BodyMarker { get; }
 
-    /// <summary>The .htm path (what the override inserts).</summary>
+    /// <summary>The path of the .htm.</summary>
     public string FilePath { get; }
 
     /// <summary>The picture file its <c>withPicture</c> gives it: one pixel, for a test that wants a picture in a draft too.</summary>
     public string PicturePath => Path.Combine(_resourceDir, "sigimg.png");
 
     /// <summary>
-    /// The run's test signature, in the folder Outlook uses now. <paramref name="label"/> makes a
-    /// SECOND one with its own name and its own body marker - what a test swapping one signature for
-    /// another needs, since swapping a signature for itself proves nothing. <paramref name="styled"/>
-    /// gives its first line a font, size and colour of its own (<see cref="StyledFirstLineFont"/>, 9 pt,
-    /// red), as a person's signature often has: what Q222 (a)'s check needs to see whether the text
-    /// written above a signature takes the signature's font. <paramref name="withPicture"/> false leaves the
-    /// picture out: no <c>_files</c> folder, no <c>img</c>.
-    /// <paramref name="withLink"/> adds a line with a link (<see cref="LinkText"/>), as real signatures often have, and
-    /// Word holds as a field once the signature is in a draft. <paramref name="pictureSide"/> is the width and height of its
-    /// picture in pixels: a logo a person can see, where one pixel could be taken for a tracking picture.
+    /// The run's test signature, in the folder Outlook uses now. <paramref name="label"/> makes a second one with a name and a
+    /// text of its own, for a test that changes one signature for another: changing one for itself would show nothing.
+    /// <paramref name="styled"/> gives its first line a font, size and colour of its own (<see cref="StyledFirstLineFont"/>, 9
+    /// pt, red), as a person's signature often has, so that a test sees whether text written above it takes them.
+    /// <paramref name="withPicture"/> false leaves the picture out: no <c>_files</c> folder, no <c>img</c>.
+    /// <paramref name="withLink"/> adds a line with a link (<see cref="LinkText"/>), as real signatures often have, and Word
+    /// holds as a field once the signature is in a draft. <paramref name="pictureSide"/> is the width and height of its picture
+    /// in pixels: a logo a person can see, where one pixel could be taken for a tracking picture.
     /// </summary>
     public static TestSignature Create(
         string runMarker, string? label = null, bool styled = false, bool withPicture = true, bool withLink = false, int pictureSide = 1)
@@ -95,7 +91,7 @@ internal sealed class TestSignature : IDisposable
         TryDelete(() => File.Delete(_txtPath));
         TryDelete(() => Directory.Delete(_resourceDir, recursive: true));
 
-        // Belt: nothing with the test prefix may survive this instance (S3).
+        // To be sure: nothing with this signature's name may stay behind among the person's own.
         foreach (string leftover in Directory.GetFileSystemEntries(_directory, Name + "*"))
         {
             TryDelete(() =>

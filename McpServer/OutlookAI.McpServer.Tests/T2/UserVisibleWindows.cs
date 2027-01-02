@@ -13,14 +13,12 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// What <see cref="ComposeSurface.CountUserVisibleWindows"/> counted, window by window, so that a test names
-/// the windows it found on screen as it started and those it left: each one's class (rctrl_renwnd32 is
-/// Outlook's own - an Explorer or an Inspector, a compose window among them), its title with anything but
-/// the window's kind reduced to the test tag and a hash - never a subject - its process, its rectangle,
-/// whether DWM cloaks it or it is minimised, and when it was read. The windows come from
-/// <see cref="ComposeSurface.UserVisibleWindowHandles"/>, the count's own filter; each listing says when
-/// the count taken a moment before and the list disagree, and names beside them Outlook's visible tooltips
-/// and their shadows, which the count skips (Q230 (a)), so that a run shows the skip at work.
+/// The windows that <see cref="ComposeSurface.CountUserVisibleWindows"/> counted, one by one, so that a test can name those it
+/// found on the screen and those it left. Of each it gives the class (rctrl_renwnd32 is Outlook's own, for its main window and
+/// its compose windows), the kind in its title with the rest reduced to the test tag and a hash and never a subject, the
+/// process, the place, whether it is cloaked or minimised, and when it was read. They come from
+/// <see cref="ComposeSurface.UserVisibleWindowHandles"/>, as the count does. Each list says so when the count taken a moment
+/// before differs from it, and also names Outlook's visible tooltips and their shadows, which the count leaves out.
 /// </summary>
 internal static class UserVisibleWindows
 {
@@ -52,8 +50,8 @@ internal static class UserVisibleWindows
     }
 
     /// <summary>
-    /// Outlook's visible windows the count skips by their class - a tooltip or its shadow
-    /// (<see cref="NativeWindows.IsTooltipOrItsShadow"/>) - each read at once, wherever it stands.
+    /// Outlook's visible windows that the count leaves out for their class, a tooltip or its shadow
+    /// (<see cref="NativeWindows.IsTooltipOrItsShadow"/>), wherever they stand.
     /// </summary>
     internal static IReadOnlyList<Window> SkippedByClass()
     {
@@ -71,10 +69,9 @@ internal static class UserVisibleWindows
     }
 
     /// <summary>
-    /// The windows at one moment, one line each, with the count taken just before them: what a test found
-    /// on screen as it started. Windows an earlier test left can already be showing then, and a test whose
-    /// count goes from 3 to 3 passes without naming them. Starts with a line break, as
-    /// <see cref="Describe"/> does.
+    /// The windows at one moment, one line each, with the count taken just before: what a test found on the screen as it
+    /// started. An earlier test can have left some, and a test whose count goes from 3 to 3 passes without naming them. It
+    /// starts with a line break, like <see cref="Describe"/>.
     /// </summary>
     internal static string List(string moment, IReadOnlyList<Window> windows, int counted)
     {
@@ -97,9 +94,8 @@ internal static class UserVisibleWindows
     }
 
     /// <summary>
-    /// The windows after a step, one line each, those whose handle was not there before marked NEW - with
-    /// the two counts beside them and a note when a count and its list disagree. Starts with a line break,
-    /// to follow an assertion's own message.
+    /// The windows after a step, one line each, the new ones marked NEW, with both counts and a note when a count differs from
+    /// its list. It starts with a line break, to follow the message of a failed assertion.
     /// </summary>
     internal static string Describe(IReadOnlyList<Window> before, IReadOnlyList<Window> after, int countBefore, int countAfter)
     {
@@ -129,7 +125,7 @@ internal static class UserVisibleWindows
         return text.ToString();
     }
 
-    /// <summary>The windows the count skipped as tooltips or their shadows, read as the listing was made.</summary>
+    /// <summary>The windows that the count left out as tooltips or their shadows, read as the list was made.</summary>
     private static void AppendSkipped(StringBuilder text, IReadOnlyList<Window> skipped)
     {
         text.Append(CultureInfo.InvariantCulture, $"{Environment.NewLine}  skipped as a tooltip or its shadow, not counted: {skipped.Count}");
@@ -142,9 +138,9 @@ internal static class UserVisibleWindows
     }
 
     /// <summary>
-    /// A title with nothing but its window's kind left readable: Outlook ends a title with the kind after
-    /// the last " - " ("Message (HTML)", "Outlook"); the rest - a subject, a folder, a store - becomes the
-    /// test tag when it carries one, and a hash of it either way.
+    /// A title of which only the kind of window can be read: what stands after the last " - " ("Message (HTML)", "Outlook").
+    /// The rest, which can be a subject, a folder or a mailbox, becomes a hash, with the test tag in front when it carries
+    /// that.
     /// </summary>
     internal static string RedactTitle(string title)
     {

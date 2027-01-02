@@ -5,23 +5,20 @@ using System.Globalization;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// One item as the census sees it. Deliberately content-free (S3): an opaque
-/// <see cref="Id"/>, a move-stable <see cref="Fingerprint"/> built from metadata, and a
-/// flag saying whether the SUBJECT carried the live-tier tag. The subject itself is read
-/// in-process to compute that flag and is never stored, never logged and never printed -
-/// only the boolean leaves the census.
+/// One item as the count sees it, without content: its <see cref="Id"/>, a <see cref="Fingerprint"/> made of metadata that stays
+/// the same when it moves, and whether its subject carries the test tag. The subject is read in this process to answer that, and is
+/// never kept, logged or printed.
 /// </summary>
 public readonly struct CensusItem
 {
     /// <summary>Builds one census entry.</summary>
-    /// <param name="id">The item's EntryID at census time. Opaque, and unique within a folder.</param>
+    /// <param name="id">The item's EntryID when it was counted. Opaque, and unique within a folder.</param>
     /// <param name="fingerprint">
-    /// A key that survives a move between folders, or null when the item had no usable one.
-    /// EntryIDs do NOT survive a move - Outlook reissues them - so a moved item can only be
-    /// recognised at its destination by something derived from the message itself.
+    /// A key that stays the same when the item moves to another folder, or null when none could be read. Outlook gives a moved item
+    /// a new EntryID, so only something taken from the message itself recognises it where it went.
     /// </param>
     /// <param name="tagged">True when the subject carried <see cref="LiveOutlookTestMailer.SubjectTag"/>.</param>
-    /// <param name="state">A contact's last change and size, which move when it changes; null for everything else.</param>
+    /// <param name="state">A contact's last change and size, which differ once it changes; null for everything else.</param>
     public CensusItem(string id, string? fingerprint, bool tagged, string? state = null)
     {
         Id = id;
@@ -30,13 +27,13 @@ public readonly struct CensusItem
         State = state;
     }
 
-    /// <summary>The item's EntryID when the census ran. Opaque; safe to print.</summary>
+    /// <summary>The item's EntryID when it was counted. Opaque; safe to print.</summary>
     public string Id { get; }
 
-    /// <summary>Move-stable key, or null when none could be read.</summary>
+    /// <summary>The key that stays the same when the item moves, or null when none could be read.</summary>
     public string? Fingerprint { get; }
 
-    /// <summary>True when this item was created by the live tier.</summary>
+    /// <summary>True when a live test made this item.</summary>
     public bool Tagged { get; }
 
     /// <summary>A contact's last change and size, or null for mail and appointments.</summary>
@@ -57,11 +54,9 @@ public enum CensusFolderKind
 }
 
 /// <summary>
-/// One folder's census: how many items it held, and - when the identity budget stretched
-/// that far - WHICH items. A count alone is blind in both directions: it cannot tell a
-/// deletion from a move, and it cannot see one item removed while another arrives. The
-/// item list is what removes both blind spots, and it is optional because capturing it
-/// over a real profile's Archive and Deleted Items would cost more than the run.
+/// What one folder held: how many items, and which ones when there was time to list them. A count alone cannot tell a deletion
+/// from a move, and cannot see one item go while another arrives. The list shows both. It is optional, because listing a real
+/// profile's Archive and Deleted Items would take longer than the run.
 /// </summary>
 public sealed class FolderCensus
 {
@@ -76,32 +71,27 @@ public sealed class FolderCensus
     /// <summary>What the folder holds.</summary>
     public CensusFolderKind Kind { get; }
 
-    /// <summary>Items the folder held. Equals <c>Items.Count</c> whenever identities were captured.</summary>
+    /// <summary>How many items the folder held. Equals <c>Items.Count</c> when they were listed.</summary>
     public int Count { get; }
 
-    /// <summary>The items, or null when only the count was affordable.</summary>
+    /// <summary>The items, or null when there was only time to count them.</summary>
     public IReadOnlyList<CensusItem>? Items { get; }
 
     /// <summary>
-    /// Why this folder was counted rather than walked, or <see cref="CensusCountReason.Walked"/>
-    /// when it was walked. Recorded rather than inferred: the verdict text used to name ONE of the
-    /// six possible causes unconditionally, and named the wrong one whenever the cause was the
-    /// clock, an unusable table or a repeat pass with no baseline reading to match. See
-    /// <see cref="CensusReadingStrength"/>.
+    /// Why this folder was counted and not listed, or <see cref="CensusCountReason.Walked"/> when it was listed. It is
+    /// recorded, because there are several causes and the message of a failure has to name the right one
+    /// (<see cref="CensusReadingStrength"/>).
     /// </summary>
     public CensusCountReason CountReason { get; }
 
-    /// <summary>True when this folder can be compared item by item rather than by count.</summary>
+    /// <summary>True when this folder can be compared item by item, and not by its count alone.</summary>
     public bool HasIdentities => Items != null;
 
-    /// <summary>
-    /// A folder measured by <c>Folder.Items.Count</c> alone, with the reason it was not walked.
-    /// </summary>
+    /// <summary>A folder measured by <c>Folder.Items.Count</c> alone, with the reason why it was not listed.</summary>
     /// <param name="count">What the folder held.</param>
     /// <param name="reason">
-    /// Why the walk did not happen. <see cref="CensusCountReason.Walked"/> is refused: a count-only
-    /// reading whose reason says it was walked is a contradiction, and leaving it constructible is
-    /// how "reason not recorded" would quietly become the commonest answer.
+    /// Why it was not listed. <see cref="CensusCountReason.Walked"/> is refused: it contradicts itself here, and the cause would go
+    /// unrecorded.
     /// </param>
     /// <param name="kind">What the folder holds.</param>
     public static FolderCensus CountOnly(int count, CensusCountReason reason, CensusFolderKind kind = CensusFolderKind.Mail)
@@ -116,7 +106,7 @@ public sealed class FolderCensus
         return new FolderCensus(count, null, reason, kind);
     }
 
-    /// <summary>A folder walked item by item. The count IS the walk, so the two cannot disagree.</summary>
+    /// <summary>A folder listed item by item. Its count is the length of the list, so the two cannot differ.</summary>
     public static FolderCensus WithItems(IReadOnlyList<CensusItem> items, CensusFolderKind kind = CensusFolderKind.Mail)
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -125,36 +115,32 @@ public sealed class FolderCensus
 }
 
 /// <summary>
-/// One failure, as a stable SUBJECT and a human message about it.
+/// One failure: a key that says what failed, and a message for a person.
 /// <para>
-/// The two are separate because they are compared for different purposes. The message
-/// carries the tallies a reader needs - what the folder held before, what it holds now, how
-/// many items arrived - and every one of those moves when a mail lands. The key names only
-/// the thing that failed: this kind of failure, in this store, in this folder. Confirming a
-/// suspected loss means asking whether the SAME thing failed twice, and asking that of the
-/// rendered message instead would mean one arriving mail could dismiss a real deletion as
-/// enumeration noise.
+/// A suspected loss is confirmed by a second count that finds the same failure again, and that compares the keys: the kind of
+/// failure, the store and the folder. The message has the counts as well, and those change whenever a mail arrives. Comparing
+/// messages would let one arriving mail dismiss a real deletion as a misreading.
 /// </para>
 /// </summary>
 public readonly struct TripwireFailure
 {
     /// <summary>Builds one failure.</summary>
-    /// <param name="key">Stable subject: kind, store and folder. Never a count.</param>
-    /// <param name="message">The reportable line, tallies included.</param>
+    /// <param name="key">What failed: kind, store and folder. Never a count.</param>
+    /// <param name="message">The line to report, with the counts.</param>
     public TripwireFailure(string key, string message)
     {
         Key = key;
         Message = message;
     }
 
-    /// <summary>What failed, in terms that do not move between two censuses seconds apart.</summary>
+    /// <summary>What failed, in words that do not change between two counts seconds apart.</summary>
     public string Key { get; }
 
-    /// <summary>The line a human reads.</summary>
+    /// <summary>The line a person reads.</summary>
     public string Message { get; }
 }
 
-/// <summary>Verdict of one before/after comparison. Failures fail the suite; notes are informational.</summary>
+/// <summary>The verdict of one comparison of before and after. A failure fails the run; a note only informs.</summary>
 public sealed class TripwireVerdict
 {
     internal TripwireVerdict(
@@ -166,29 +152,27 @@ public sealed class TripwireVerdict
         Attribution = attribution;
     }
 
-    /// <summary>Losses: items or folders that left a mailbox the suite may not write to.</summary>
+    /// <summary>Losses: items or folders that left a mailbox the tests may not write to.</summary>
     public IReadOnlyList<string> Failures { get; }
 
-    /// <summary>
-    /// The same failures with their stable keys attached, for the confirmation census.
-    /// Materialised once alongside <see cref="Failures"/> so the two can never disagree.
-    /// </summary>
+    /// <summary>The same failures with their keys, for the count that confirms them.</summary>
     public IReadOnlyList<TripwireFailure> FailureRecords { get; }
 
-    /// <summary>Benign observations (mail arriving elsewhere during the run, filing, hub churn).</summary>
+    /// <summary>
+    /// Harmless changes: mail that arrived elsewhere during the run, mail filed in another folder, changes in the hub.
+    /// </summary>
     public IReadOnlyList<string> Notes { get; }
 
     /// <summary>
-    /// What the evidence says about WHO did it, or null when nothing failed. Never guesses:
-    /// it says "the suite" only when a departed item carried the live-tier tag, and otherwise
-    /// says the question is undecidable from a before/after census - which it is.
+    /// What the evidence says about who did it, or null when nothing failed. It names the suite only when an item that went
+    /// carried the test tag. Otherwise it says that two counts cannot tell.
     /// </summary>
     public string? Attribution { get; }
 
-    /// <summary>True when anything must fail the suite.</summary>
+    /// <summary>True when the run must fail.</summary>
     public bool Failed => Failures.Count > 0;
 
-    /// <summary>One multi-line message naming every store/folder/item, ending in the attribution.</summary>
+    /// <summary>One message of several lines that names every store, folder and item, and ends with who did it.</summary>
     public string Describe()
     {
         string body = "STORE COUNT TRIPWIRE: the live tier changed mailboxes it may not touch."
@@ -198,28 +182,21 @@ public sealed class TripwireVerdict
 }
 
 /// <summary>
-/// What the census is entitled to conclude from the stores it watches, worked out before it
-/// reads a single folder.
+/// What the count can conclude from the stores it watches, worked out before it reads a folder.
 /// <para>
-/// Three populations, because the tripwire treats them differently and only one of them can
-/// actually make it fire:
+/// There are three groups:
 /// <list type="bullet">
-/// <item><b>bystanders</b> - declared watched-and-never-written. Every change in one is
-/// evidence of a fault, because no test may produce one.</item>
-/// <item><b>writable</b> - watched, not the hub, and the write allowlist lets something
-/// through. The census still polices these, but "nothing but the suite changes a mailbox
-/// here" is not true of them, so a firing there could be the suite's own doing.</item>
-/// <item><b>policed</b> - watched, not the hub, and denied every kind of write. The stores
-/// the guard can speak about, whether or not anybody declared them.</item>
+/// <item><b>bystanders</b>: declared watched and never written to. Every loss in one is evidence of a fault, because no test may
+/// cause one.</item>
+/// <item><b>writable</b>: watched, not the hub, and the write allowlist allows some kind of write there. They are judged too, but a
+/// failure there can be a test's own doing.</item>
+/// <item><b>policed</b>: watched, not the hub, and refused every kind of write, declared or not. These are the stores the guard can
+/// speak about.</item>
 /// </list>
 /// </para>
 /// <para>
-/// <b>An empty <see cref="Policed"/> set refuses the tier.</b> It used to warn and proceed, on
-/// the argument that a run over one PST that is also the hub is a legitimate smoke test. The
-/// argument fails on what such a run then REPORTS: the census visits every folder, identifies
-/// nothing, and prints <c>0 failure(s)</c> - a sentence that reads as coverage and is produced
-/// by arithmetic that could not have reached any other answer. A guard that cannot fail is
-/// worse than no guard, because no guard at least leaves a hole somebody can see.
+/// <b>Without a policed store the live tests are refused.</b> The count would then visit every folder and report
+/// <c>0 failure(s)</c>, which reads as proof although it could not have said anything else.
 /// </para>
 /// </summary>
 public sealed class TripwireWatchReport
@@ -238,40 +215,37 @@ public sealed class TripwireWatchReport
         Violations = violations;
     }
 
-    /// <summary>The designated test hub, which the census exempts. Named by the refusals.</summary>
+    /// <summary>The test mailbox, which the count leaves out. The refusals name it.</summary>
     public string Hub { get; }
 
     /// <summary>The declared bystanders, in the order declared.</summary>
     public IReadOnlyList<string> Bystanders { get; }
 
-    /// <summary>Watched non-hub stores the allowlist denies outright - what a firing can be about.</summary>
+    /// <summary>Watched stores, without the hub, that the allowlist refuses every write: what a failure can be about.</summary>
     public IReadOnlyList<string> Policed { get; }
 
-    /// <summary>Watched non-hub stores the allowlist still lets something through on.</summary>
+    /// <summary>Watched stores, without the hub, that the allowlist allows some kind of write in.</summary>
     public IReadOnlyList<string> Writable { get; }
 
-    /// <summary>Declarations the rest of the configuration contradicts. Empty is the only acceptable value.</summary>
+    /// <summary>Declarations that the other settings contradict. Anything in this list refuses the run.</summary>
     public IReadOnlyList<string> Violations { get; }
 
-    /// <summary>True when nothing declared a bystander is writable, and every one of them is watched.</summary>
+    /// <summary>True when no declared bystander may be written to, and every one of them is watched.</summary>
     public bool Sound => Violations.Count == 0;
 
     /// <summary>
-    /// True when the census could not fail on any store whatever happened: nothing it watches
-    /// is both non-hub and unwritable. <b>A refusal</b> - see the class remarks for why it stopped
-    /// being a warning.
+    /// True when the count could not fail on any store, whatever happened: of the stores it watches, none is both another than
+    /// the hub and closed to writes. The run is refused then.
     /// </summary>
     public bool ProvesNothing => Policed.Count == 0;
 
     /// <summary>
-    /// True when the live tier may run: every declaration holds, AND the census has at least one
-    /// store it could fail on. Exactly the condition <see cref="Refusal"/> returns null for, and
-    /// the reason both halves are asked in one place - a caller that checked only one of them
-    /// would let the other configuration through.
+    /// True when the live tests may run: every declaration holds, and the count has at least one store it could fail on. That
+    /// is exactly when <see cref="Refusal"/> gives null.
     /// </summary>
     public bool Usable => Sound && !ProvesNothing;
 
-    /// <summary>The one-line summary printed at the top of a live run.</summary>
+    /// <summary>The one line at the top of a live run.</summary>
     public string Describe()
     {
         string line = "watch soundness: " + Bystanders.Count + " declared bystander(s), "
@@ -283,9 +257,8 @@ public sealed class TripwireWatchReport
     }
 
     /// <summary>
-    /// The refusal text, or null when the configuration holds together. Every reason is reported
-    /// in one message rather than one per run: a machine being configured has both faults at once
-    /// often enough, and finding the second one only after fixing the first costs another live run.
+    /// The text of the refusal, or null when the settings hold together. It gives every reason at once, because a machine that
+    /// is being set up often has both faults, and finding the second one costs another live run.
     /// </summary>
     public string? Refusal()
     {
@@ -303,7 +276,7 @@ public sealed class TripwireWatchReport
         return reasons.Count == 0 ? null : string.Join(Environment.NewLine, reasons);
     }
 
-    /// <summary>The phrase to grep a run log for. Kept in one place because the docs quote it.</summary>
+    /// <summary>The phrase to search a run's log for. The documents quote it.</summary>
     internal const string NoFailableStore = "NO STORE THIS CENSUS WATCHES CAN PRODUCE A FAILURE";
 
     private string ContradictedDeclaration()
@@ -318,9 +291,8 @@ public sealed class TripwireWatchReport
     }
 
     /// <summary>
-    /// The refusal for a census that cannot fail. Written for whoever hits it, who is configuring
-    /// a machine and has not read this file: it says which stores were considered, why none of them
-    /// counts, and the exact settings keys that fix it.
+    /// The refusal of a count that cannot fail. It is written for somebody who is setting up a machine: which stores were
+    /// looked at, why none of them counts, and which settings repair it.
     /// </summary>
     private string NothingToFailOn()
     {
@@ -361,31 +333,23 @@ public sealed class TripwireWatchReport
 }
 
 /// <summary>
-/// Proves, before any COM call, that the stores the census watches and the stores the write
-/// allowlist permits still agree with the bystander declaration.
+/// Checks, before any call to Outlook, that the stores the count watches and the stores the allowlist lets tests write to agree
+/// with the declared bystanders.
 /// <para>
-/// The three answers are derived independently - <see cref="LiveStoreCountTripwire.WatchedStores"/>
-/// from the settings' store lists, <see cref="StoreWriteAllowlist"/> from the same file's grant
-/// and deny lists, and the declaration from <c>bystanderStoreDisplayNames</c> - so this is a
-/// comparison rather than a restatement. It catches, among others, the hub named as its own
-/// bystander (<see cref="StoreWriteAllowlist.IsAllowed"/> answers for the hub first and cannot
-/// be told otherwise), a bystander the census stopped visiting, and any future reordering that
-/// lets the identity-draft grant outrank the declaration.
+/// Each of the three is worked out on its own: <see cref="LiveStoreCountTripwire.WatchedStores"/> from the settings' lists of
+/// stores, <see cref="StoreWriteAllowlist"/> from what the settings grant and refuse, and the declaration from
+/// <c>bystanderStoreDisplayNames</c>. So comparing them finds, among other things, a hub that is named as its own bystander
+/// (<see cref="StoreWriteAllowlist.IsAllowed"/> looks at the hub before the bystanders), a bystander that the count does not
+/// visit, and a later change that lets the identity stores' permission win from the declaration.
 /// </para>
 /// <para>
-/// It also refuses the configuration the census can conclude NOTHING from - no watched store that
-/// is both non-hub and unwritable - which since 2026-08-24 is a refusal rather than the warning it
-/// used to be. See <see cref="TripwireWatchReport"/>.
-/// </para>
-/// <para>
-/// Pure, so CI drives every branch: the caller is behind a COM census no test on a runner can
-/// execute, which is why the decision lives here and <see cref="Require"/> throws for it rather
-/// than handing back a condition for the call site to get wrong.
+/// Settings from which the count could conclude nothing are refused too; see <see cref="TripwireWatchReport"/>. It needs no
+/// Outlook, so T1 tests every branch, and <see cref="Require"/> throws, which leaves its caller nothing to decide.
 /// </para>
 /// </summary>
 public static class TripwireWatchSoundness
 {
-    /// <summary>Classifies the watched set against the allowlist and the declaration.</summary>
+    /// <summary>Sorts the watched stores by what the allowlist and the declaration say of them.</summary>
     public static TripwireWatchReport Assess(
         IEnumerable<string>? watchedStores,
         StoreWriteAllowlist allowlist,
@@ -401,10 +365,9 @@ public static class TripwireWatchSoundness
         List<string> writable = new();
         foreach (string store in watched)
         {
-            // The hub is exempt only where the suite may write in it. On a read-only machine
-            // (LiveWriteAccess.RefusesEveryWrite) nothing may be written anywhere, the hub included,
-            // so the hub is a store the census can fail on like any other - which is what lets the
-            // Exchange VM, whose one mailbox is also its hub, run at all (2026-10-03, Q108).
+            // The hub is left out only where tests may write in it. On a read-only machine (LiveWriteAccess.RefusesEveryWrite)
+            // nothing may be written anywhere, so the hub is then a store the count can fail on like any other. That lets a machine
+            // run whose only mailbox is also its hub.
             if (allowlist.IsHub(store) && !allowlist.RefusesEveryWrite)
             {
                 continue;
@@ -436,10 +399,8 @@ public static class TripwireWatchSoundness
             }
             else if (allowlist.IsHub(store))
             {
-                // Asked on its own since Q74: on a read-only machine the allowlist permits nothing on
-                // ANY store, so the line above can no longer catch a hub named as its own bystander -
-                // and the contradiction is still there. The census exempts the hub from every
-                // comparison, so a bystander that is the hub is a bystander nothing ever checks.
+                // A check of its own: on a read-only machine the allowlist permits nothing in any store, so the line above does not
+                // catch a hub that is named as its own bystander.
                 violations.Add(
                     "  store '" + store + "' is declared a BYSTANDER and it is also the designated test hub, which "
                     + "the census exempts from every comparison - so nothing would ever check that it went untouched.");
@@ -458,9 +419,8 @@ public static class TripwireWatchSoundness
     }
 
     /// <summary>
-    /// Assesses and refuses the live tier when the configuration contradicts itself, or when it
-    /// leaves the census no store it could fail on, returning the report so the caller has
-    /// nothing left to decide.
+    /// Refuses the live tests when the settings contradict each other, or when they leave the count no store it could fail on.
+    /// Otherwise gives the report.
     /// </summary>
     public static TripwireWatchReport Require(
         IEnumerable<string>? watchedStores,
@@ -494,60 +454,46 @@ public static class TripwireWatchSoundness
 }
 
 /// <summary>
-/// Pure comparison behind the per-store tripwire: a live run may add nothing and remove
-/// nothing outside the designated test mailbox.
+/// The comparison behind the count tripwire: outside the hub a live run may add no folder and remove nothing.
 /// <para>
-/// <b>What it can and cannot decide.</b> No before/after reading of a mailbox can name the
-/// actor - Outlook records that an item is gone, never who removed it. So the guard stays
-/// fail-closed on every removal it cannot explain, and spends its effort on making a firing
-/// CHECKABLE instead: which items left, where they went, and whether any of them was the
-/// suite's own. A guard nobody can check is a guard that gets waved through, and this one
-/// stands between the suite and the incident that once destroyed real mail.
+/// Two counts of a mailbox cannot say who did something: Outlook records that an item is gone, never who removed it. So every
+/// removal that cannot be explained fails the run, and the message helps to check it: which items went, where to, and whether
+/// one of them was a test's own.
 /// </para>
 /// <para>
-/// Tuned for low false positives, because a 27-minute run happens while real mail arrives
-/// and a real person works:
+/// Real mail arrives and a person works during a live run, so the rules leave room for that:
 /// <list type="bullet">
-/// <item>item ARRIVALS outside the hub are normal (mail arriving, a rule filing it)
-/// - noted, never failed;</item>
-/// <item>an item that left one folder and turned up in ANOTHER ORDINARY FOLDER of the same
-/// store was FILED, not lost - noted, never failed. This is the one exoneration the census
-/// can actually prove, and it needs the identity capture: a count cannot see it;</item>
-/// <item>item DEPARTURES that are not accounted for that way FAIL - including a departure
-/// masked by an arrival, which a count tripwire cannot see at all;</item>
-/// <item>a folder ADDED or REMOVED outside the hub FAILS - the suite creates folders only
-/// in the hub, and removes only its own;</item>
-/// <item>a CONTACT outside the hub that is gone or CHANGED FAILS, and so does an APPOINTMENT that
-/// is gone; ones that arrive are noted. These say how many, never which;</item>
-/// <item>a store besides the hub that a test may write contacts in is exempt in its contacts folders
-/// and calendars, which the sweep polices there too, and in nothing else;</item>
-/// <item>the hub is exempt here: its churn is tagged, and the zero-tagged-artifact sweep
-/// plus the move/archive reconciliation already police it.</item>
+/// <item>items that <b>arrive</b> outside the hub are normal, and noted;</item>
+/// <item>an item that left one folder and is now in <b>another ordinary folder</b> of the same store was filed, and is noted. Only
+/// a list of the items can show that, a count cannot;</item>
+/// <item>every other item that <b>left</b> fails the run, also when another one arrived and the count stayed the same;</item>
+/// <item>a folder <b>added or removed</b> outside the hub fails the run: tests make and remove folders only where the clean-up
+/// looks;</item>
+/// <item>a <b>contact</b> outside the hub that is gone or changed fails the run, and so does an <b>appointment</b> that is gone;
+/// ones that arrive are noted. The message says how many, never which;</item>
+/// <item>a store besides the hub in which a test may write contacts is left out for its contacts folders and calendars, which the
+/// clean-up checks there, and for nothing else;</item>
+/// <item>the hub is left out: what tests do there carries the tag, and the clean-up and the checks on moved and archived mail
+/// cover it.</item>
 /// </list>
 /// </para>
 /// </summary>
 public static class StoreCountTripwire
 {
     /// <summary>
-    /// Marks a census entry the SYSTEM prunes on its own (Deleted Items ages out, junk mail
-    /// expires, and Outlook writes and removes sync-issue reports unprompted). Shrinking
-    /// there is not evidence of anything, so it is noted rather than failed - a tripwire
-    /// that cries wolf gets ignored, which is the one outcome that must not happen.
-    /// <para>
-    /// It is NOT a benign DESTINATION, though: an item that left an ordinary folder and
-    /// turned up in one of these was deleted or junked, and that still fails.
-    /// </para>
+    /// Marks a folder that Outlook empties by itself: Deleted Items ages out, junk mail expires, and sync-issue reports come
+    /// and go. Fewer items there prove nothing, so that is noted and does not fail. An item that left an ordinary folder and is
+    /// now in one of these was deleted or junked, and that does fail.
     /// </summary>
     public const string VolatilePrefix = "~";
 
     /// <summary>
-    /// How many departed items one failure line names before it summarises the rest. Five
-    /// is enough to recognise an afternoon's mail and short enough that a mass deletion does
-    /// not bury its own headline under a thousand EntryIDs.
+    /// How many items that went one failure names before it counts the rest: enough to recognise them, few enough that a mass
+    /// deletion does not bury its own headline.
     /// </summary>
     public const int MaxReportedDepartures = 5;
 
-    /// <summary>True when a census key names a self-pruning folder.</summary>
+    /// <summary>True when the key names a folder that Outlook empties by itself.</summary>
     public static bool IsVolatile(string folderKey)
     {
         return folderKey != null && folderKey.StartsWith(VolatilePrefix, StringComparison.Ordinal);
@@ -558,20 +504,21 @@ public static class StoreCountTripwire
         return IsVolatile(folderKey) ? folderKey[VolatilePrefix.Length..] + " (self-pruning)" : folderKey;
     }
 
-    /// <summary>Compares two per-store, per-folder censuses.</summary>
-    /// <param name="before">The baseline census, by store and folder.</param>
-    /// <param name="after">The census after the run.</param>
-    /// <param name="hubStoreDisplayName">The store exempt as the hub, or the empty string.</param>
-    /// <param name="lazyHierarchyStores">Stores whose folder hierarchy syncs lazily (delegate stores).</param>
+    /// <summary>Compares two counts, by store and folder.</summary>
+    /// <param name="before">The count before the run.</param>
+    /// <param name="after">The count after the run.</param>
+    /// <param name="hubStoreDisplayName">The hub, which is left out, or the empty string.</param>
+    /// <param name="lazyHierarchyStores">Stores whose folder list Outlook fills in bit by bit (shared mailboxes).</param>
     /// <param name="confirmedRemovals">
-    /// Items the run removed as the maintainer confirmed them, by EntryID (<see cref="ConfirmedRemovals"/>,
-    /// Q138): such an item's departure is noted, not failed - but only from a folder identified item by item,
-    /// only from the store named with it, only once, and only when the census found the item TAGGED. A folder
-    /// read only as a count gets no such exoneration: its decrease fails as before. Null or empty: none.
+    /// Test items of an earlier run that this run removed on purpose, by EntryID (<see cref="ConfirmedRemovals"/>). That one is
+    /// gone is noted and does not fail: once, from the store named with it, from a folder whose items were listed, and only
+    /// when the count found the test tag on it. Fewer items in a folder that was only counted fail all the same. Null or empty
+    /// for none.
     /// </param>
     /// <param name="testContactStores">
-    /// Stores besides the hub whose contacts and calendars are exempt as the hub's are, because a test may write contacts there
-    /// and the sweep takes them (<see cref="StoreWriteAllowlist.HoldsTestContacts"/>). Their mail is judged like any other store's.
+    /// Stores besides the hub whose contacts and calendars are left out like the hub's, because a test may write contacts there
+    /// and the clean-up removes them (<see cref="StoreWriteAllowlist.HoldsTestContacts"/>). Their mail is judged like any other
+    /// store's.
     /// </param>
     public static TripwireVerdict Evaluate(
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, FolderCensus>> before,
@@ -585,13 +532,10 @@ public static class StoreCountTripwire
         ArgumentNullException.ThrowIfNull(after);
         ConfirmedRemovalIndex confirmed = new(confirmedRemovals);
 
-        // MEASURED on this profile: a delegate/shared store's folder HIERARCHY is synced
-        // lazily - the same mailbox enumerated some 160 folders in one census and six fewer
-        // minutes later, with a real 450-item subfolder simply absent from the second walk (and
-        // present again afterwards). A folder appearing or disappearing there is therefore
-        // evidence about the hierarchy cache, not about deletion. Item loss inside a folder
-        // seen in BOTH censuses stays a hard failure everywhere - that is the shape mass
-        // deletion actually has.
+        // Outlook fills in the folder list of a shared mailbox bit by bit. Measured: one count found some 160 folders, and minutes
+        // later six fewer, one of them with 450 items, which were all there again afterwards. So a folder that comes or goes there
+        // says something about Outlook's copy of the list, and nothing about a deletion. An item gone from a folder that both
+        // counts saw still fails, in every store: that is what a mass deletion looks like.
         HashSet<string> lazyStores = new(lazyHierarchyStores ?? [], StringComparer.OrdinalIgnoreCase);
         HashSet<string> contactStores = new(testContactStores ?? [], StringComparer.OrdinalIgnoreCase);
 
@@ -610,17 +554,15 @@ public static class StoreCountTripwire
 
             if (!after.TryGetValue(store.Key, out IReadOnlyDictionary<string, FolderCensus>? now))
             {
-                // A store present at the start and gone at the end is never benign.
+                // A store that is there before the run and gone after it is never harmless.
                 failures.Add(new TripwireFailure(
                     "store-missing|" + store.Key,
                     "  store '" + store.Key + "' could not be re-counted after the run (store missing)."));
                 continue;
             }
 
-            // Everything that ARRIVED anywhere in this store, keyed so a departure can be
-            // matched against it. Built from arrivals only - an item that was already
-            // sitting in Deleted Items must never be mistaken for the one that just left
-            // the Inbox.
+            // Everything that arrived anywhere in this store, to match what left against. Only arrivals: an item that was in
+            // Deleted Items before the run must not be taken for the one that just left the Inbox.
             RelocationIndex relocations = isHub ? RelocationIndex.Empty : RelocationIndex.Build(store.Value, now);
 
             foreach (KeyValuePair<string, FolderCensus> folder in store.Value)
@@ -698,17 +640,8 @@ public static class StoreCountTripwire
     }
 
     /// <summary>
-    /// The count rule, for folders the identity budget did not reach: a DECREASE outside the
-    /// hub fails, an increase is noted. It cannot see a departure masked by an arrival, which
-    /// is exactly why the identity path exists and why this one says so when it fires.
-    /// <para>
-    /// <b>It no longer guesses why the folder was counted.</b> The text said
-    /// <c>(folder above the identity budget)</c> whatever the cause, which is wrong whenever the
-    /// cause was the identity clock, an unusable table, or a repeat pass with no baseline reading
-    /// to match - and it said nothing at all about the case that matters most, where the baseline
-    /// DID identify the folder and this pass could not. <see cref="CensusReadingStrength"/> holds
-    /// that decision; this method only asks it.
-    /// </para>
+    /// The rule for a folder that was not listed: fewer items outside the hub fails, more is noted. It cannot see an item go
+    /// while another arrives, and its message says that it only counted. <see cref="CensusReadingStrength"/> words why.
     /// </summary>
     private static void EvaluateByCount(
         string store, string folderKey, FolderCensus was, FolderCensus now, bool exempt, bool isHub,
@@ -718,10 +651,8 @@ public static class StoreCountTripwire
         bool degraded = CensusReadingStrength.Degraded(was, now);
         if (delta == 0)
         {
-            // A degraded pair whose count did not move is the quietest way this guard gets weaker:
-            // the baseline could have told a filing from a deletion here and this pass cannot, so
-            // a departure masked by an arrival is now invisible in this folder. Noted, never
-            // failed - nothing was observed to leave.
+            // Listed before the run and only counted after it, with the same count: an item that went while another arrived is
+            // invisible here. That is noted and does not fail, because nothing was seen to leave.
             if (degraded && !exempt)
             {
                 notes.Add("  weaker reading: store '" + store + "' folder '" + Display(folderKey)
@@ -752,10 +683,9 @@ public static class StoreCountTripwire
     }
 
     /// <summary>
-    /// The identity rule: every item that was here at the baseline must still be here, OR be
-    /// somewhere else in the same store. Anything else is a removal and fails, whether or not
-    /// the folder's COUNT moved - a run that deletes one item while one arrives leaves the
-    /// count untouched and is invisible to the count rule.
+    /// The rule for a folder whose items were listed: every item that was here before the run is still here, or somewhere else
+    /// in the same store. Anything else is a removal and fails, also when the count stayed the same because another item
+    /// arrived.
     /// </summary>
     private static void EvaluateByIdentity(
         string store, string folderKey, FolderCensus was, FolderCensus now, bool exempt,
@@ -783,8 +713,7 @@ public static class StoreCountTripwire
         List<string> confirmedHere = new();
         foreach (CensusItem item in departed)
         {
-            // The one removal the maintainer confirmed by EntryID (Q138), and only when the census saw the
-            // tag on it: it neither fails nor counts as the suite's tagged departure.
+            // Removed on purpose, and with the test tag on it: it does not fail, and does not count as a test's doing.
             if (confirmed.TryConsume(store, item))
             {
                 confirmedHere.Add("[" + item.Id + "]");
@@ -836,8 +765,8 @@ public static class StoreCountTripwire
     }
 
     /// <summary>
-    /// The rule for contacts and calendars: nothing may be gone, and no contact may be changed. A contact
-    /// that moved to another folder counts as gone. How many is said, never which.
+    /// The rule for contacts and calendars: nothing may be gone, and no contact may be changed. A contact that moved to another
+    /// folder counts as gone. The message says how many, never which.
     /// </summary>
     private static void EvaluateContactsOrCalendar(
         string store, string folderKey, FolderCensus was, FolderCensus now, bool exempt, bool isHub,
@@ -914,9 +843,8 @@ public static class StoreCountTripwire
     }
 
     /// <summary>
-    /// One departed item, in terms nobody's mailbox leaks through: its baseline EntryID, its
-    /// move-stable fingerprint (a received instant and a size, never a subject or a body),
-    /// and where it ended up if the census could find it.
+    /// One item that went, with nothing of its content: its EntryID before the run, its fingerprint (when it was received and
+    /// its size, never a subject or a text), and where it is now if the count found it.
     /// </summary>
     private static string DescribeDeparture(CensusItem item, string? volatileDestination)
     {
@@ -928,11 +856,9 @@ public static class StoreCountTripwire
     }
 
     /// <summary>
-    /// Who did it, said only as far as the evidence goes. A tagged item leaving a store the
-    /// suite may not write to is the suite and nothing else. Everything else is undecidable
-    /// from a before/after census, and saying so plainly is the point: the maintainer
-    /// deleting his own mail during a 27-minute run produces the same reading as a runaway
-    /// test doing it, so the guard fails either way and hands over what it saw.
+    /// Who did it, as far as the evidence goes. An item with the test tag that left a store tests may not write to is a test's
+    /// doing. Anything else cannot be decided: a person who deletes their own mail during the run gives the same reading as a
+    /// test gone wrong. So it fails either way and shows what it saw.
     /// </summary>
     private static string? Attribute(IReadOnlyList<TripwireFailure> failures, int taggedDepartures, bool sawDepartures)
     {
@@ -961,8 +887,8 @@ public static class StoreCountTripwire
     }
 
     /// <summary>
-    /// The confirmed removals a verdict may accept, each at most once: a departure matches one only when its
-    /// store and EntryID are the removal's and the census found the item tagged.
+    /// The removals on purpose, each of which explains one departure: the store and the EntryID have to be the same, and the
+    /// count has to have found the test tag on the item.
     /// </summary>
     private sealed class ConfirmedRemovalIndex
     {
@@ -995,24 +921,20 @@ public static class StoreCountTripwire
     }
 
     /// <summary>
-    /// Where an item that left one folder could have gone: everything that ARRIVED elsewhere
-    /// in the same store, matched by the move-stable fingerprint first and by EntryID second.
-    /// <para>
-    /// Built from arrivals rather than from the whole after-census, so an item that was
-    /// already sitting in Deleted Items cannot be mistaken for the one that just left the
-    /// Inbox; and each arrival is CONSUMED by at most one departure, so two deletions cannot
-    /// both be explained away by one unrelated move.
-    /// </para>
+    /// Where an item that left a folder can have gone: everything that arrived elsewhere in the same store, matched by
+    /// fingerprint and then by EntryID. Only arrivals count, so an item that was in Deleted Items before the run is not taken
+    /// for the one that just left the Inbox. Each arrival explains one departure at most, so one move cannot explain two
+    /// deletions.
     /// </summary>
     private sealed class RelocationIndex
     {
         private readonly Dictionary<string, List<string>> _byFingerprint = new(StringComparer.Ordinal);
         private readonly Dictionary<string, List<string>> _byId = new(StringComparer.Ordinal);
 
-        /// <summary>An index that explains nothing - used for the hub, which this guard exempts.</summary>
+        /// <summary>An index that explains nothing, for the hub, which this guard leaves out.</summary>
         public static RelocationIndex Empty { get; } = new RelocationIndex();
 
-        /// <summary>Indexes every item present after the run that was not in the same folder before it.</summary>
+        /// <summary>Indexes every item that is there after the run and was not in the same folder before it.</summary>
         public static RelocationIndex Build(
             IReadOnlyDictionary<string, FolderCensus> before,
             IReadOnlyDictionary<string, FolderCensus> after)
@@ -1048,8 +970,8 @@ public static class StoreCountTripwire
         }
 
         /// <summary>
-        /// Claims one arrival for <paramref name="departed"/> and returns the folder it landed
-        /// in, or false when nothing in this store can account for it.
+        /// Takes one arrival for <paramref name="departed"/> and gives the folder it is in, or false when nothing in this store
+        /// explains the departure.
         /// </summary>
         public bool TryConsume(CensusItem departed, out string? folderKey)
         {
@@ -1058,8 +980,7 @@ public static class StoreCountTripwire
                 return true;
             }
 
-            // Second chance: some stores DO keep an EntryID across a move. Cheap to check,
-            // and its unreliability is what makes the fingerprint necessary rather than optional.
+            // Some stores keep an EntryID when an item moves, so this can still find it.
             return Take(_byId, departed.Id, out folderKey);
         }
 

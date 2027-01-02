@@ -8,36 +8,28 @@ using System.Text;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// What the child run's OWN store-count tripwire decided, handed back to the parent through a
-/// file rather than inferred from an exit code.
-/// <para>
-/// The exit code alone cannot carry this. A child that exits non-zero may have reproduced the
-/// delta, or it may have failed an assertion about paging, or it may have refused to start
-/// because Outlook was wedged - and the sentence the parent prints for the first of those is
-/// "THIS IS THE SUITE REMOVING MAIL. Stop and investigate.", which is the loudest claim in this
-/// repository and must not be made about the other two.
-/// </para>
+/// What the second run's own count tripwire decided. It reaches the first run in a file, because an exit code cannot carry it:
+/// that run can end with an error because the loss came back, because some other test failed, or because Outlook was not there
+/// at all. Only the first of those may be reported as the tests removing mail.
 /// </summary>
 public enum TripwireReRunMarker
 {
     /// <summary>
-    /// The child never got as far as verifying itself: it could not start, it was killed, or
-    /// its own baseline census refused the tier. Deliberately the ZERO value - a child that
-    /// wrote nothing has answered nothing.
+    /// The second run never came to its own verdict: it did not start, was ended, or its first count refused it. The zero
+    /// value, because a run that wrote nothing has answered nothing.
     /// </summary>
     Absent = 0,
 
-    /// <summary>The child ran its own before/after census and found nothing to report.</summary>
+    /// <summary>It counted before and after, and found nothing wrong.</summary>
     Clean = 1,
 
-    /// <summary>The child's own tripwire fired. The delta came back.</summary>
+    /// <summary>Its own tripwire failed it: the loss came back.</summary>
     TripwireFailed = 2,
 }
 
 /// <summary>
-/// The exact command that re-runs the implicated collections IN ANOTHER PROCESS, worked out
-/// without starting anything - so CI can pin what the driver would do on a machine that has no
-/// Outlook, no mailbox and no live tier.
+/// The command that runs the collections once more in another process, worked out without starting anything, so that T1 can
+/// check it without Outlook.
 /// </summary>
 public sealed class TripwireReRunPlan
 {
@@ -48,16 +40,16 @@ public sealed class TripwireReRunPlan
         MarkerPath = markerPath;
     }
 
-    /// <summary>The dotnet host that will run the child. Never this process.</summary>
+    /// <summary>The dotnet program that runs it. Never this process.</summary>
     public string FileName { get; }
 
-    /// <summary>The child's argument list, one element per argument (never a joined string).</summary>
+    /// <summary>Its arguments, each one by itself.</summary>
     public IReadOnlyList<string> Arguments { get; }
 
-    /// <summary>Where the child will write <see cref="TripwireReRunMarker"/>.</summary>
+    /// <summary>Where the second run writes its <see cref="TripwireReRunMarker"/>.</summary>
     public string MarkerPath { get; }
 
-    /// <summary>One line naming the command, for the run's own output.</summary>
+    /// <summary>The command on one line, for the run's output.</summary>
     public string Describe()
     {
         return FileName + " " + string.Join(" ", Arguments.Select(Quote));
@@ -70,78 +62,45 @@ public sealed class TripwireReRunPlan
 }
 
 /// <summary>
-/// The third rung of <see cref="TripwireRetryLadder"/>, made real: a bounded re-run of the
-/// plausibly-implicated collections IN A SEPARATE PROCESS.
+/// The third step of <see cref="TripwireRetryLadder"/>: runs the collections that ran once more, in a process of its own.
 /// <para>
-/// <b>Reached by no declared machine profile since Q74 A1 (2026-10-03).</b> The rung was a
-/// Production accommodation, and the only Production machine is the maintainer's workstation,
-/// which is read-only for live tests: <see cref="TripwireRetryPolicy.For(LiveMachineProfile)"/>
-/// gives it the re-censuses and no re-run, and a Portable guest never had one. Two reasons, both
-/// visible below: <see cref="Run"/> re-runs every class of every collection that ran, not the
-/// run's own filter - writing classes included - under the inherited opt-in; and
-/// <see cref="Classify"/> can at best clear a delta to
-/// <see cref="TripwireRunOutcome.PassedWithASurvivedDelta"/>, which still fails the run. The code
-/// stays, unit-tested, for the day a profile that may write wants it back - which is a decision.
+/// No machine profile takes this step (<see cref="TripwireRetryPolicy.For(LiveMachineProfile)"/>). It selects every class of
+/// every collection that ran, those that write in a mailbox among them and not only what the run's filter chose, and at best it
+/// clears a loss to <see cref="TripwireRunOutcome.PassedWithASurvivedDelta"/>, which fails the run all the same.
 /// </para>
 /// <para>
-/// <b>Out of process is what makes the rung safe at all, and it is the whole design.</b>
-/// Starting a second xunit run inside the first one's teardown would re-enter fixtures that are
-/// currently disposing, re-take a baseline over a profile mid-teardown, and write to a mailbox
-/// at the one moment when nothing is left to sweep the artifacts away. A child process shares
-/// none of that: it is an ordinary, fully guarded live run - its own preflight, its own
-/// baseline census, its own write allowlist, its own zero-artifact sweep, its own verification -
-/// which is exactly the run a maintainer would perform by hand, and the run this rung used to
-/// print instructions for instead of performing.
+/// <b>It has to be another process.</b> A second run inside the first one's end would meet fixtures that are being disposed,
+/// take its first count in the middle of that, and write in a mailbox after everything that cleans up has run. Another process
+/// is an ordinary live run with every guard of its own.
 /// </para>
 /// <para>
-/// <b>The child's own tripwire is the oracle.</b> The parent does not compare censuses across
-/// processes and does not try to; it asks the child what its own guard decided. That is why the
-/// answer arrives as a <see cref="TripwireReRunMarker"/> file rather than as an exit code: an
-/// exit code cannot tell "the delta came back" from "an unrelated test failed", and only the
-/// first of those may be reported as the suite removing mail.
+/// <b>Its own tripwire gives the answer</b>, in a file (<see cref="TripwireReRunMarker"/>). The two runs' counts are not compared.
 /// </para>
 /// <para>
-/// <b>Recursion is impossible by construction.</b> The child is started with
-/// <see cref="MarkerVariable"/> set, and a process that sees that variable takes
-/// <see cref="TripwireRetryPolicy.WithoutReRuns"/> - so the third rung exists in exactly one
-/// process, the one at the top.
+/// <b>It starts no run of its own.</b> It is started with <see cref="MarkerVariable"/> set, and a process that sees that
+/// variable takes <see cref="TripwireRetryPolicy.WithoutReRuns"/>.
 /// </para>
 /// <para>
-/// <b>Every way this can fail is <see cref="TripwireReRunOutcome.Inconclusive"/>, which FAILS
-/// the run.</b> No dotnet host, no project file, a process that will not start, a budget that
-/// expires, a marker that is not there: an experiment nobody could carry out exonerates
-/// nothing, and the ladder is written so that only <see cref="TripwireReRunOutcome.NotReproduced"/>
-/// can clear anything - and even that reports
-/// <see cref="TripwireRunOutcome.PassedWithASurvivedDelta"/>, which still exits non-zero.
+/// <b>Whatever goes wrong here is <see cref="TripwireReRunOutcome.Inconclusive"/>, which fails the run:</b> no dotnet, no
+/// project file, a process that does not start or does not end in time, a file that is not there.
 /// </para>
 /// </summary>
 public static class TripwireReRunDriver
 {
     /// <summary>
-    /// Set on the CHILD, and on nothing else. Its presence says two things at once, which is
-    /// why it is one variable rather than two: this process is a bounded re-run (so it may not
-    /// start one of its own), and this is where it writes what its tripwire decided. Two
-    /// variables could disagree; one cannot.
+    /// Set for the second run alone. It says that this process is one, so it starts none of its own, and where it writes what
+    /// its tripwire decided. One variable for both, because two could disagree.
     /// </summary>
     public const string MarkerVariable = "OUTLOOKAI_TRIPWIRE_RERUN_MARKER";
 
     /// <summary>
-    /// How long the parent waits for the child before giving up on it.
+    /// How long the first run waits for the second. That one can be the whole live tier, which took 26.8 minutes when it was
+    /// measured, and it counts every mailbox before and after as well (16.9 s each). So this is a little over twice that: too
+    /// short would fail a run that works, and too long costs nothing when it ends early.
     /// <para>
-    /// DERIVED, and generous on purpose. The re-run covers the guarded collections this run
-    /// executed, which on a whole-tier run is the whole tier; the only measured tier run is
-    /// 26.8 minutes (2026-08-18), and the child additionally pays its own baseline and post-run
-    /// censuses (16.9 s each) and its own re-census bounds. Sixty minutes is a little over
-    /// twice the measured run - a CEILING, not a target, and the risk is asymmetric: too low
-    /// turns a working experiment into a failure, too high costs nothing at all when the child
-    /// finishes early.
-    /// </para>
-    /// <para>
-    /// <b>Expiry does not kill the child.</b> Killing a live run mid-flight leaves tagged
-    /// artifacts in a real mailbox with nothing left to sweep them - the very hazard that kept
-    /// this rung unimplemented. An abandoned child finishes its own teardown and sweeps itself;
-    /// the parent simply stops waiting, reports Inconclusive (which fails), and prints the PID
-    /// and the log so the maintainer can watch it out.
+    /// <b>When the time is up it is not ended.</b> A live run that is killed leaves test mail in a real mailbox, with nothing
+    /// left to clean it up; one that is left alone cleans up after itself. The first run stops waiting, fails, and prints its
+    /// process id and its log.
     /// </para>
     /// </summary>
     public const int ReRunBudgetMinutes = 60;
@@ -149,10 +108,10 @@ public static class TripwireReRunDriver
     /// <summary>The budget as a <see cref="TimeSpan"/>.</summary>
     public static TimeSpan ReRunBudget => TimeSpan.FromMinutes(ReRunBudgetMinutes);
 
-    /// <summary>True when THIS process is the bounded re-run started by another one.</summary>
+    /// <summary>True when this process is a second run that another one started.</summary>
     public static bool IsReRunChild => MarkerPathForThisProcess() != null;
 
-    /// <summary>Where this process must record its own tripwire verdict, or null when it is not a child.</summary>
+    /// <summary>Where this process writes its tripwire's verdict, or null when it is not a second run.</summary>
     public static string? MarkerPathForThisProcess()
     {
         string? path = Environment.GetEnvironmentVariable(MarkerVariable);
@@ -160,11 +119,9 @@ public static class TripwireReRunDriver
     }
 
     /// <summary>
-    /// Records what this process's own tripwire decided, for the parent that started it. A
-    /// no-op in an ordinary run. Never throws: a marker that cannot be written leaves the
-    /// parent reading <see cref="TripwireReRunMarker.Absent"/>, which fails, so the failure
-    /// direction is already the safe one and a throw here would only replace a clear verdict
-    /// with a confusing teardown error.
+    /// Writes what this process's tripwire decided, for the run that started it; nothing in an ordinary run. It never throws:
+    /// when the file cannot be written the other run reads <see cref="TripwireReRunMarker.Absent"/> and fails, which is the
+    /// safe side already.
     /// </summary>
     public static void RecordOwnVerdict(bool tripwireFailed)
     {
@@ -191,9 +148,8 @@ public static class TripwireReRunDriver
     }
 
     /// <summary>
-    /// Reads a marker file. Anything that is not one of the two written spellings reads as
-    /// <see cref="TripwireReRunMarker.Absent"/> - a half-written or corrupt marker is not an
-    /// answer, and the fail-closed reading is the one that does not exonerate.
+    /// Reads what the second run wrote. Anything but one of the two words is <see cref="TripwireReRunMarker.Absent"/>: a file
+    /// that is half written is no answer, and no answer clears nothing.
     /// </summary>
     public static TripwireReRunMarker ReadMarker(string? text)
     {
@@ -208,51 +164,38 @@ public static class TripwireReRunDriver
             : TripwireReRunMarker.Absent;
     }
 
-    /// <summary>
-    /// The whole verdict rule, pure, so CI drives every combination without starting a process.
-    /// </summary>
-    /// <param name="exitCode">
-    /// The child's exit code, or null when it never started or never finished inside the budget.
-    /// </param>
-    /// <param name="marker">What the child's own tripwire recorded.</param>
+    /// <summary>The verdict, from the exit code and what the second run wrote.</summary>
+    /// <param name="exitCode">Its exit code, or null when it never started or did not end in time.</param>
+    /// <param name="marker">What its own tripwire wrote.</param>
     public static TripwireReRunOutcome Classify(int? exitCode, TripwireReRunMarker marker)
     {
         if (exitCode == null)
         {
-            // Never started, or still running past the budget. No experiment, no answer.
+            // It never started, or it still runs: no answer.
             return TripwireReRunOutcome.Inconclusive;
         }
 
         if (marker == TripwireReRunMarker.TripwireFailed)
         {
-            // The child's own before/after census fired. That is the delta coming back, and it
-            // is the ONLY reading that earns the sentence about the suite removing mail.
+            // Its own count before and after differs: the loss came back. Only this may be reported as the tests removing mail.
             return TripwireReRunOutcome.Reproduced;
         }
 
         if (marker == TripwireReRunMarker.Absent)
         {
-            // The child ran and never reached its own verification - a refused preflight, a
-            // crash, a collection that threw before the census. It proves nothing either way.
+            // It ran and never came to its own verdict: refused at its start, crashed, or a collection threw before the count.
             return TripwireReRunOutcome.Inconclusive;
         }
 
-        // The child's census was clean. A zero exit means the whole child run agreed; a
-        // non-zero one means something ELSE in it failed, which is not an exoneration - the
-        // experiment did not complete under the conditions it was supposed to.
+        // Its count was clean. With exit code zero the whole run agrees. With another one, something else in it failed, so it
+        // did not run as it had to, and that clears nothing.
         return exitCode == 0 ? TripwireReRunOutcome.NotReproduced : TripwireReRunOutcome.Inconclusive;
     }
 
     /// <summary>
-    /// Every environment variable the child must be started with.
-    /// <para>
-    /// Pure, and separate from the launch, because what is IN it is the recursion guard: the
-    /// child recognises itself by <see cref="MarkerVariable"/> being present and therefore
-    /// refuses to start a re-run of its own. Spelling that key wrong - or writing it to a
-    /// different name - silently re-arms recursion AND leaves the parent with no marker to
-    /// read, and the launch itself is behind a process start no CI test can perform. So the
-    /// content is decided here, where it is pinned by value, and the launch only applies it.
-    /// </para>
+    /// The environment variables the second run is started with. They keep it from starting a third: it knows itself by
+    /// <see cref="MarkerVariable"/>. A wrong name there would take that guard away and leave the first run without an answer,
+    /// so what goes in stands here, where T1 checks it, and the start only applies it.
     /// </summary>
     public static IReadOnlyDictionary<string, string> ChildEnvironment(TripwireReRunPlan plan)
     {
@@ -264,12 +207,9 @@ public static class TripwireReRunDriver
     }
 
     /// <summary>
-    /// The VSTest filter selecting exactly the given test classes, or null when there are none.
-    /// <para>
-    /// Classes rather than collections, because a collection is an xunit concept the VSTest
-    /// filter language cannot express. The translation is by reflection over this same
-    /// assembly, so it cannot drift from the <c>[Collection]</c> attributes it reads.
-    /// </para>
+    /// The test filter that selects exactly these test classes, or null when there are none. Classes and not collections,
+    /// because that filter has no word for a collection; <see cref="ClassesIn"/> reads them off the <c>[Collection]</c>
+    /// attributes.
     /// </summary>
     public static string? FilterFor(IReadOnlyList<string> testClassFullNames)
     {
@@ -284,8 +224,8 @@ public static class TripwireReRunDriver
     }
 
     /// <summary>
-    /// Every test class in <paramref name="assembly"/> belonging to one of
-    /// <paramref name="collectionNames"/>, by its <c>[Collection]</c> attribute.
+    /// Every test class in <paramref name="assembly"/> that belongs to one of <paramref name="collectionNames"/>, by its
+    /// <c>[Collection]</c> attribute.
     /// </summary>
     public static IReadOnlyList<string> ClassesIn(Assembly assembly, IReadOnlyList<string> collectionNames)
     {
@@ -300,18 +240,15 @@ public static class TripwireReRunDriver
             .ToList();
     }
 
-    /// <summary>
-    /// Builds the command, or throws naming what is missing. Split from
-    /// <see cref="Run"/> so that everything decidable without a process is decidable in CI.
-    /// </summary>
+    /// <summary>Works out the command, or throws and says what is missing. T1 tests it without starting anything.</summary>
     /// <param name="dotnetHostPath">
-    /// The dotnet muxer, normally from <c>DOTNET_HOST_PATH</c> (the SDK sets it for anything it
-    /// launches). Null or blank falls back to <c>dotnet</c> on PATH.
+    /// The dotnet program, normally from <c>DOTNET_HOST_PATH</c>, which the SDK sets for what it starts. Without one,
+    /// <c>dotnet</c> from PATH.
     /// </param>
-    /// <param name="projectPath">The test project to re-run.</param>
-    /// <param name="filter">The VSTest filter selecting the implicated classes.</param>
-    /// <param name="configuration">Build configuration the parent was built in.</param>
-    /// <param name="markerPath">Where the child writes its verdict.</param>
+    /// <param name="projectPath">The test project to run.</param>
+    /// <param name="filter">The test filter that selects the classes.</param>
+    /// <param name="configuration">The build configuration of this run.</param>
+    /// <param name="markerPath">Where the second run writes its verdict.</param>
     public static TripwireReRunPlan PlanFor(
         string? dotnetHostPath, string projectPath, string filter, string configuration, string markerPath)
     {
@@ -337,9 +274,8 @@ public static class TripwireReRunDriver
                 nameof(markerPath));
         }
 
-        // --no-build on purpose: the parent's own assembly is what is being re-run, a rebuild
-        // in the middle of a teardown is a second way for the experiment to fail, and rebuilding
-        // could quietly test different code from the code that produced the delta.
+        // --no-build, because this run's own assembly has to run again: a build in the middle of the run's end is one more thing
+        // that can fail, and it could test other code than the code under which the loss was seen.
         List<string> arguments = new()
         {
             "test",
@@ -362,12 +298,8 @@ public static class TripwireReRunDriver
     }
 
     /// <summary>
-    /// Performs the re-run: builds the plan from this machine, starts the child, waits for it
-    /// inside <see cref="ReRunBudget"/>, and classifies what came back.
-    /// <para>
-    /// The only method here that touches a process. Every decision it makes is delegated to a
-    /// pure one above, so what is left is the launch itself.
-    /// </para>
+    /// Starts the second run, waits for it at most <see cref="ReRunBudget"/>, and says what came of it. The only method here
+    /// that touches a process; T1 tests the ones it gets its decisions from.
     /// </summary>
     public static TripwireReRunOutcome Run(IReadOnlyList<string> implicatedCollections, int attempt)
     {
@@ -423,10 +355,7 @@ public static class TripwireReRunDriver
         return Classify(exitCode, marker);
     }
 
-    /// <summary>
-    /// Starts the child and waits for it. Returns its exit code, or null when it could not be
-    /// started or outlived the budget.
-    /// </summary>
+    /// <summary>Starts it and waits. Returns its exit code, or null when it could not be started or did not end in time.</summary>
     private static int? Launch(TripwireReRunPlan plan, string logPath)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
@@ -436,8 +365,7 @@ public static class TripwireReRunDriver
             RedirectStandardError = true,
             UseShellExecute = false,
 
-            // Never a window and never the foreground: this runs unattended on a machine
-            // somebody may be using, and a console appearing mid-teardown steals focus.
+            // No window: somebody may be at work on this machine, and a console that comes up takes the keyboard.
             CreateNoWindow = true,
         };
         foreach (string argument in plan.Arguments)
@@ -462,9 +390,8 @@ public static class TripwireReRunDriver
                 return null;
             }
 
-            // Pumped through events rather than read to the end here: a child that fills a
-            // redirected pipe while the parent blocks in WaitForExit deadlocks, which would
-            // wedge the teardown with no timeout able to fire.
+            // Read while it runs, and not to the end here: a program that fills a redirected pipe waits for its reader, and
+            // with this one waiting for its end neither would go on, and no time limit would help.
             object gate = new();
             child.OutputDataReceived += (_, e) => Append(log, gate, e.Data);
             child.ErrorDataReceived += (_, e) => Append(log, gate, e.Data);
@@ -473,14 +400,12 @@ public static class TripwireReRunDriver
 
             if (child.WaitForExit((int)ReRunBudget.TotalMilliseconds))
             {
-                // The overload with no arguments, AFTER the timed one returned true: it is what
-                // waits for the redirected streams to be drained, so the log is complete.
+                // After the call with a time limit: this one waits until all output is read, so the log is whole.
                 child.WaitForExit();
                 return child.ExitCode;
             }
 
-            // NOT killed. See ReRunBudgetMinutes: an abandoned live run sweeps its own
-            // artifacts, a killed one leaves them in a real mailbox.
+            // Not ended; see ReRunBudgetMinutes. A live run that is killed leaves its test mail in a real mailbox.
             Console.WriteLine(
                 "[tripwire] the re-run child (pid " + child.Id.ToString(CultureInfo.InvariantCulture)
                 + ") is still running after " + ReRunBudgetMinutes
@@ -515,9 +440,8 @@ public static class TripwireReRunDriver
     }
 
     /// <summary>
-    /// The test project to re-run, found beside this assembly's source rather than named. It
-    /// must be exactly one: a directory with two project files cannot say which one produced
-    /// this assembly, and guessing is how the wrong tier gets re-run.
+    /// The test project, found beside this assembly's source. There must be one: with two, nobody can say which one made this
+    /// assembly, and a wrong guess runs other tests.
     /// </summary>
     private static string LocateTestProject()
     {
@@ -532,8 +456,7 @@ public static class TripwireReRunDriver
     }
 
     /// <summary>
-    /// The configuration this assembly was built in, so the child re-runs the same binaries
-    /// under <c>--no-build</c> rather than whichever configuration is the default.
+    /// The configuration this assembly was built in, so that <c>--no-build</c> runs the same files and not the default ones.
     /// </summary>
     private static string BuildConfiguration()
     {

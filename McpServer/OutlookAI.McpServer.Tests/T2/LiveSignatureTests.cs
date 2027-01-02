@@ -11,16 +11,9 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Soak fix D37 (signature steering) and Q147/Q157/Q159 live acceptance on the test hub (S2):
-/// temporary test signatures (prefix "OutlookAI-McpTest-", with an image resource, per the granted
-/// live-test scope) are created in the real Signatures folder and DELETED in finally - the S3
-/// cleanup discipline extended to the signature file set, with a zero-leftover verification.
-/// Coverage: list_signatures sees one (name, excerpt, formats, picture) and reads it in full; the
-/// signature parameter applies one on new and reply drafts of the hub account (no default there -
-/// the INSERT branch: above the quote for replies, document end for new mail); update_draft then
-/// SWAPS it for a second, different signature (the REPLACE branch - the old region gone, the new one
-/// once) and finally REMOVES it with "none"; threading, quoted content and body-above-signature stay
-/// intact throughout. All draft artifacts tagged + deleted (S3, stable zero).
+/// The signature tools against the test mailbox: a signature is listed and read, put on a new mail, a reply and a forward, and
+/// then exchanged, taken out and added again. The signatures are the tests' own. They stand in the person's real Signatures
+/// folder under names that begin with "OutlookAI-McpTest-", and each test deletes its own, as it does its drafts.
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
@@ -57,10 +50,8 @@ public sealed class LiveSignatureTests
         Assert.Equal(1, listed.Pictures);
         Assert.Equal(SignatureCatalog.DefaultSignatureDirectory, outcome.Folder.Path, ignoreCase: true);
 
-        // Every profile is named (Q155 (c)). Shape-only (content-free, S4): every account row is a mail
-        // account. TOLERANT IS NOT THE SAME AS VACUOUS: an EMPTY account list satisfies Assert.All with
-        // no element ever examined, so it is refused on a Production profile (this machine HAS mail
-        // accounts) and announced on a Portable one.
+        // Every row is a mail account. An empty list would pass Assert.All with nothing looked at, so it fails the test on a
+        // Production profile and is announced on a Portable one.
         Assert.NotEmpty(outcome.Profiles);
         IReadOnlyList<SignatureAccountView> rows = LivePopulationCoverage.Require(
             _fixture.Settings,
@@ -72,7 +63,7 @@ public sealed class LiveSignatureTests
             _output.WriteLine);
         Assert.All(rows, a => Assert.Contains("@", a.Account, StringComparison.Ordinal));
 
-        // Outlook runs on the guest, so the profile it has open is named, and it is one of the list.
+        // The profile Outlook has open is in the list and marked as running.
         if (outcome.RunningProfile != null)
         {
             Assert.Single(outcome.Profiles, p => p.Running == true && p.Name == outcome.RunningProfile);
@@ -81,7 +72,7 @@ public sealed class LiveSignatureTests
         _output.WriteLine($"signatures={outcome.Signatures.Count} profiles={outcome.Profiles.Count} running={outcome.RunningProfile ?? "-"} "
             + $"default={outcome.DefaultProfile ?? "-"} accounts={rows.Count} folder={outcome.Folder.Source} roaming={outcome.Roaming.State}");
 
-        // Q159: read in full - every rendition and its picture, by path.
+        // Read in full: each format of it, and its picture by path.
         SignatureDetailView detail = Service.ListSignatures(sig.Name).Signature!;
         Assert.Contains(sig.BodyMarker, detail.Html, StringComparison.Ordinal);
         Assert.Contains(sig.BodyMarker, detail.Text, StringComparison.Ordinal);
@@ -123,13 +114,11 @@ public sealed class LiveSignatureTests
             Assert.Equal("requested", reply.SignatureSource);
             Assert.NotNull(reply.SignatureProfile);
 
-            // Stream K2, question 8 (b), decided by the coordinator on 2026-12-16: between the product's calls the draft is
-            // read only through the product (its read tool), never opened by this test. A second open of a signed draft
-            // between OutlookAI's calls set off the Outlook crash in 8 of 8 hunts, in OutlookAI's own update_draft, while
-            // the agent's pattern without it made 14,519 calls with none (runbook 4.15). So the threading, the layout of the
-            // drafts and their Normal style are read once, after the product's last call on both drafts, at the end.
+            // Until the product's last call on both drafts, the test reads them through the product's read tool only. A second
+            // program that opened a signed draft between OutlookAI's calls crashed Outlook, in the middle of update_draft (Office
+            // LTSC 2024). So what only Outlook itself can say about the drafts is read at the end.
 
-            // Body contract: agent text ABOVE the signature ABOVE the quoted seed.
+            // The text stands above the signature, and the signature above the quoted mail.
             ReadOutcome read = Service.Read(reply.EntryId);
             int agentAt = read.Body.IndexOf(agentText, StringComparison.Ordinal);
             int sigAt = read.Body.IndexOf(sig.BodyMarker, StringComparison.Ordinal);
@@ -139,16 +128,13 @@ public sealed class LiveSignatureTests
             Assert.True(quoteAt > sigAt, $"quoted seed must follow the signature (sig@{sigAt} quote@{quoteAt})");
             _output.WriteLine($"insert branch: agent@{agentAt} sig@{sigAt} quote@{quoteAt} (ordered ok)");
 
-            // ... and a forward, which Forward() lays out the same way; its layout is read at the end.
+            // A forward is laid out the same way; its layout is read at the end.
             string forwardText = "Signature-steered forward " + Marker;
             DraftOutcome forward = Service.ForwardDraft(seed.EntryId, forwardText, to: Hub, display: false, signature: sig.Name);
             forwardId = forward.EntryId;
             Assert.True(forward.SignatureApplied, $"the forward's signature must apply (error: {forward.SignatureError ?? "-"})");
 
-            // REPLACE branch, through the product's own path: the draft carries a _MailAutoSig
-            // region from the first signature, and update_draft swaps a DIFFERENT one in. Applying the
-            // same signature again - what this test used to do, through a test-only path whose commit
-            // shape keeps nothing - would pass whether or not anything happened.
+            // Another signature takes the place of the first one. Putting in the same one again would pass when nothing happened.
             UpdateDraftOutcome swapped = Service.UpdateDraft(reply.EntryId, signature: second.Name, display: false);
             draftId = swapped.EntryId;
             Assert.Equal(second.Name, swapped.Signature);
@@ -166,7 +152,7 @@ public sealed class LiveSignatureTests
             Assert.True(quoteAt2 > newSig, "quote must stay below the signature");
             _output.WriteLine($"replace branch: the first signature gone, the second once (sig@{newSig}), agent+quote intact");
 
-            // "none" (Q157 (a)): the signature region goes; the text and the quote stay.
+            // "none" takes the signature out; the text and the quote stay.
             UpdateDraftOutcome removed = Service.UpdateDraft(swapped.EntryId, signature: "none", display: false);
             draftId = removed.EntryId;
             Assert.True(removed.SignatureRemoved, "signature=\"none\" must remove the draft's signature region");
@@ -177,8 +163,7 @@ public sealed class LiveSignatureTests
             Assert.Contains(quoteToken, after.Body, StringComparison.Ordinal);
             _output.WriteLine("none: signature region removed, agent text and quote intact");
 
-            // ADD branch (Q226): a draft with no signature gets one through update_draft, between the agent's text
-            // and the quote, as the draft tools place it.
+            // A draft without a signature gets one between the text and the quote, where the draft tools put it.
             UpdateDraftOutcome added = Service.UpdateDraft(removed.EntryId, signature: second.Name, display: false);
             draftId = added.EntryId;
             Assert.Equal(second.Name, added.Signature);
@@ -194,20 +179,19 @@ public sealed class LiveSignatureTests
             Assert.True(quoteAt3 > addedAt, $"the quote must stay below the added signature (sig@{addedAt} quote@{quoteAt3})");
             _output.WriteLine($"add branch: the signature added to a draft with none (sig@{addedAt}), agent+quote intact");
 
-            // THE PRODUCT'S LAST CALL ON EITHER DRAFT IS DONE: from here on the test reads them directly (question 8 (b)).
-            // Threading preserved: the reply's ConversationIndex EXTENDS the seed's - after the swap, the removal and the add.
+            // The product has made its last call on both drafts, so from here on the test opens them itself.
+            // The reply still belongs to its conversation: its ConversationIndex begins with that of the mail it answers.
             ComDraftInfo draftInfo = RequireMailInfo(added.EntryId, hubStoreId);
             Assert.NotNull(draftInfo.ConversationIndex);
             Assert.StartsWith(seedInfo.ConversationIndex!, draftInfo.ConversationIndex!, StringComparison.OrdinalIgnoreCase);
 
-            // Q222 (a): the text in the draft's own Normal style, as typed text is - not the signature's "Normal (Web)" -
-            // after the swap and the add, neither of which writes text, so neither may restyle it.
+            // The text has the draft's own Normal style, as typed text has, and not the signature's "Normal (Web)". Exchanging and
+            // adding a signature write no text, so they may not change its style.
             (IReadOnlyList<WordParagraphLook> addedLook, WordStyleFacts addedNormal) = LiveOutlookTestMailer.ReadDraftLayout(Hub, added.EntryId, Marker);
             QuotedDraftLayout.AssertTextInTheNormalStyle(addedLook, addedNormal, agentText, second.BodyMarker, "reply after its signature was swapped, removed and added", _output.WriteLine);
 
-            // Q209 (a): the forward's text and signature in the paragraphs above the quoted header block - before the fix
-            // all 12 measured replies and forwards had them under the block's separator line, the first paragraph with its
-            // top border - and Q222 (a), its text in the Normal style. Read off Word's layout of the stored draft.
+            // The forward's text and signature stand above the header block of the quoted mail, and not under that block's
+            // line; the text is in the Normal style. Read from Word's layout of the stored draft.
             (IReadOnlyList<WordParagraphLook> forwardLook, WordStyleFacts forwardNormal) = LiveOutlookTestMailer.ReadDraftLayout(Hub, forward.EntryId, Marker);
             QuotedDraftLayout.AssertTextAboveTheHeaderBlock(forwardLook, forwardText, sig.BodyMarker, "forward with a signature", _output.WriteLine);
             QuotedDraftLayout.AssertTextInTheNormalStyle(forwardLook, forwardNormal, forwardText, sig.BodyMarker, "forward with a signature", _output.WriteLine);
@@ -255,26 +239,16 @@ public sealed class LiveSignatureTests
             Assert.True(agentAt >= 0, "agent text must be present");
             Assert.True(sigAt > agentAt, $"signature must follow the agent text (agent@{agentAt} sig@{sigAt})");
 
-            // D47 - the signature's image resource is now a CONTRACT on the create path,
-            // not an observation. Word's InsertFile leaves such a picture LINKED to the
-            // file on disk (which renders on this machine only, and which no re-render
-            // can carry), so the composition embeds it: the saved draft must carry a real
-            // inline attachment, and its HTML must reference it by cid: rather than by a
-            // file:/// path. Getting this right on CREATE is what makes update_draft
-            // lossless - it starts from an embedded picture.
+            // The signature's picture is in the mail itself, and the HTML names it by cid:. Word's InsertFile leaves a picture as a
+            // link to the file on disk, which shows on this PC alone and which update_draft cannot carry over.
             Assert.True(read.Attachments.Count > 0, "the signature's image must be embedded as an inline attachment");
             string html = _fixture.VerifySession.TryGetHtmlBody(outcome.EntryId, _fixture.GetStoreId(Hub), out string? htmlError)
                 ?? throw new InvalidOperationException("draft HTML unavailable: " + (htmlError ?? "empty"));
             Assert.Contains("src=\"cid:", html, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("src=\"file:///", html, StringComparison.OrdinalIgnoreCase);
 
-            // Soak fix 21 - THE ZERO-BYTE PIN. A field report filed this as data loss:
-            // the draft "picked up a zero-byte image001.png from the signature template".
-            // The bytes were always there; the DRAFT TOOL'S OWN ECHO was the lie, because
-            // the snapshot taken inside the composing call reads Size = 0 for an
-            // attachment Outlook materialized during that composition. An agent that
-            // believes that echo concludes the logo is broken, so the echo is now a
-            // contract: non-zero bytes, and a cid: whose local part names the attachment.
+            // The answer lists the picture with its real size. Outlook gives 0 bytes for a picture that it adds while the draft is
+            // being written, and an agent that reads 0 concludes that the logo is broken.
             AssertInlineImageEchoedWithRealBytes(outcome.Attachments, outcome.AttachmentsTotalBytes, html);
 
             _output.WriteLine($"new-draft override: agent@{agentAt} sig@{sigAt} attachments={read.Attachments.Count} "
@@ -326,18 +300,15 @@ public sealed class LiveSignatureTests
             Assert.True(File.Exists(sig.FilePath));
         }
 
-        // The S3 discipline extended to signature files: nothing with the test prefix
-        // may survive, files or resource directories alike.
+        // No file and no picture folder with the test prefix stays in the person's Signatures folder.
         Assert.Empty(Directory.GetFileSystemEntries(directory, SignatureCatalog.TestSignaturePrefix + "*"));
     }
 
     // ------------------------------------------------------------------ helpers
 
     /// <summary>
-    /// Soak fix 21: the draft tool's OWN attachment echo must describe the inline image
-    /// the recipient will get - a real, non-zero attachment named by the cid the HTML
-    /// references. Shared with <c>LiveDraftOptionsTests</c>, which runs the same contract
-    /// against the real business-account signatures.
+    /// What a draft tool says of the signature's picture is what the recipient gets: an attachment with a size, under the name
+    /// the HTML points at by cid:. <c>LiveDraftOptionsTests</c> asks the same of the signatures of the configured accounts.
     /// </summary>
     internal static void AssertInlineImageEchoedWithRealBytes(
         IReadOnlyList<AttachmentView>? echoed,
@@ -358,8 +329,7 @@ public sealed class LiveSignatureTests
     }
 
     /// <summary>
-    /// The file name a <c>src="cid:name@domain"</c> reference points at - the local part of
-    /// the content id, which Outlook always sets to the attachment's file name.
+    /// The file name that <c>src="cid:name@domain"</c> points at: Outlook puts the attachment's file name before the @.
     /// </summary>
     internal static string RequireCidLocalName(string html)
     {

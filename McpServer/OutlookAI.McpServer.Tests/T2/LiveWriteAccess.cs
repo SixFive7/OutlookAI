@@ -3,60 +3,39 @@
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// THE ONE PLACE that decides whether a live run may write anything at all - decided by the
-/// maintainer 2026-10-03 (Q74, "layers 1+2+3"), on top of his standing rule of 2026-09-24
-/// (Q72): <b>the maintainer's workstation is read-only for live tests, always.</b>
-/// <para>
-/// <b>The semantics, and why they are the fail-safe ones.</b> Only a machine that DECLARES itself
-/// <see cref="LiveMachineProfile.Portable"/> - a dedicated test guest, whose settings
-/// <c>Testbed/host/New-LiveTestSettings.ps1</c> renders with that value and refuses to render
-/// without it - may write. Everything else refuses every write, the designated test mailbox
-/// included:
+/// Whether a live run may write anything at all. This is the one place that decides it. Only a test machine may write, one whose
+/// settings declare <see cref="LiveMachineProfile.Portable"/> or <see cref="LiveMachineProfile.ExchangeTestAccount"/>. Every other
+/// machine refuses every write, in the test mailbox too:
 /// <list type="bullet">
-/// <item><see cref="LiveMachineProfile.Production"/>. Since Q72 the only Production machine there
-/// is, is the maintainer's workstation, and nothing may be written there. So "Production" no longer
-/// means "a real mailbox the suite may write its hub in"; it means "the read-only workstation".</item>
-/// <item><b>No profile declared at all</b>, which the loader reads as Production - the shape of the
-/// workstation's own settings file, written before the field existed. The two answers this
-/// decision could have had were "Production is read-only" and "no declaration is read-only"; the
-/// first is chosen because it contains the second and closes the gap the second leaves open: under
-/// "no declaration is read-only", typing <c>"machineProfile": "Production"</c> into a gitignored
-/// file would have bought write access on the one machine that must never have it.</item>
-/// <item><b>Any value added to the enum later</b>, or a number no member carries
-/// (<c>"machineProfile": 7</c> parses). Nobody has thought about such a machine yet, and the
-/// direction that fails safe is the one that writes nothing.</item>
+/// <item><see cref="LiveMachineProfile.Production"/>, the PC the maintainer works on, with real mail. No live test ever writes
+/// there.</item>
+/// <item>Settings that declare no profile. They are read as Production, so a file that says nothing allows nothing.</item>
+/// <item>A profile that is added later, and a number that stands for none (<c>"machineProfile": 7</c> can be read).</item>
 /// </list>
-/// </para>
 /// <para>
-/// <b>What reads it.</b> Three gates, and each asks this rather than the enum, so the three cannot
-/// come to disagree about which machine is read-only:
+/// Three guards ask here and not the profile itself, so that they cannot disagree about which machine is read only:
 /// <list type="number">
-/// <item>the in-process write guard - <see cref="LiveStoreWriteGuard.Build"/> builds a
-/// <see cref="StoreWriteAllowlist"/> that refuses EVERY store (layer 2);</item>
-/// <item>the out-of-process gate - <c>T3.McpStdioClient</c> refuses every tool that is not
-/// classified read-only before it sends it, so a write through the MCP server process, which the
-/// in-process guard cannot see, is refused too (layer 3, <see cref="StdioPostureFor"/>);</item>
-/// <item>the count tripwire's retry bounds - a read-only profile keeps its re-censuses and never
-/// starts the bounded re-run (<see cref="TripwireRetryPolicy.For(LiveMachineProfile)"/>, A1).</item>
+/// <item><see cref="LiveStoreWriteGuard.Build"/>, which then makes a <see cref="StoreWriteAllowlist"/> that refuses every
+/// mailbox;</item>
+/// <item><c>T3.McpStdioClient</c>, which then refuses every tool that is not known to only read, before it sends it
+/// (<see cref="StdioPostureFor"/>): the mail server is another process, and the first guard does not see what it writes;</item>
+/// <item><see cref="TripwireRetryPolicy.For(LiveMachineProfile)"/>, which then counts again after a suspected loss but never starts
+/// a second run, because that is another live run, of tests that write too.</item>
 /// </list>
-/// What a machine profile means for the POPULATIONS a test may expect is a different question, and
-/// it is still answered in exactly one place: <see cref="LiveTestSettings.RequireProductionPopulation"/>,
-/// through <see cref="LivePopulationCoverage"/>. Nothing here changes it.
+/// Which mail a test may expect to find on a machine is another question.
+/// <see cref="LiveTestSettings.RequireProductionPopulation"/> answers that.
 /// </para>
 /// </summary>
 public static class LiveWriteAccess
 {
-    /// <summary>
-    /// The phrase every refusal this decision causes carries, so a run log can be searched for it
-    /// and the T1 pins can find it. One spelling, here.
-    /// </summary>
+    /// <summary>Stands in every refusal that this class causes, so that a log can be searched for it.</summary>
     public const string ReadOnlyMachine = "READ-ONLY MACHINE";
 
     /// <summary>
-    /// True when <paramref name="profile"/> refuses every write, the test mailbox included. Only
-    /// <see cref="LiveMachineProfile.Portable"/> - a PST test guest - and, since 2026-10-08,
-    /// <see cref="LiveMachineProfile.ExchangeTestAccount"/> - the Exchange VM writing in its dedicated
-    /// test account alone, under the recipient allowlist - may write.
+    /// True when <paramref name="profile"/> refuses every write, in the test mailbox too. Two profiles may write:
+    /// <see cref="LiveMachineProfile.Portable"/>, a test machine whose mailboxes are data files, and
+    /// <see cref="LiveMachineProfile.ExchangeTestAccount"/>, the Exchange VM, which writes in its test account alone and may
+    /// address nobody else (<see cref="RecipientAllowlist"/>).
     /// </summary>
     public static bool RefusesEveryWrite(LiveMachineProfile profile)
     {
@@ -64,10 +43,9 @@ public static class LiveWriteAccess
     }
 
     /// <summary>
-    /// True when <paramref name="profile"/> may send mail to the internet, so that every address a test
-    /// gives - To, Cc, Bcc, of a draft, a reply, a forward or a send - must be the hub's own
-    /// (<see cref="RecipientAllowlist"/>, Q110). Only the Exchange VM: the PST guests are offline and
-    /// their mail ends in a loopback sink.
+    /// True when mail from this machine can reach the internet, so that every address a test gives - To, Cc and Bcc of a draft,
+    /// a reply, a forward or a send - must be the test mailbox's own (<see cref="RecipientAllowlist"/>). That is the Exchange
+    /// VM alone. The test machines with data files have no network, and their mail ends in a mail sink on the machine itself.
     /// </summary>
     public static bool ArmsRecipientAllowlist(LiveMachineProfile profile)
     {
@@ -75,8 +53,8 @@ public static class LiveWriteAccess
     }
 
     /// <summary>
-    /// Why a write was refused on a read-only machine: the rule, where it is written down, and what
-    /// to do instead. Content-free - it names a profile and a store at most, never mail.
+    /// Why a write was refused on a read-only machine: the rule, where it is written down, and what to do instead. It names a
+    /// profile and never mail.
     /// </summary>
     public static string ReadOnlyReason(LiveMachineProfile profile)
     {
@@ -98,9 +76,8 @@ public static class LiveWriteAccess
     }
 
     /// <summary>
-    /// The posture the test-side MCP client takes for this process - see
-    /// <see cref="StdioPostureFor"/>. Decided once: the opt-in and the settings file cannot change
-    /// during a run, and deciding it twice is a way for two clients in one run to disagree.
+    /// What the tests' client of the mail server may send in this process (<see cref="StdioPostureFor"/>). Decided once, so
+    /// that two clients in one run cannot disagree.
     /// </summary>
     public static StdioWritePosture CurrentStdioPosture => CurrentPosture.Value;
 
@@ -109,17 +86,14 @@ public static class LiveWriteAccess
         LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>
-    /// What the test-side MCP client may send in this process. Pure, so T1 pins every branch.
+    /// What the tests' client of the mail server may send in this process. It reads nothing but what it is given, so that T1
+    /// can test every branch.
     /// <list type="bullet">
-    /// <item><b>Not opted in</b> - no live run is happening: every live fixture refuses at its first
-    /// line, so the only tests that can reach the client are the CI-tier ones, whose write-tool calls
-    /// are built to be refused by the server before any COM work (and pinned so). Their rules are
-    /// unchanged; <paramref name="loadSettings"/> is not even called, so a CI run never reads a
-    /// settings file.</item>
-    /// <item><b>Opted in</b> - a live run: the machine's own settings decide, through
-    /// <see cref="RefusesEveryWrite"/>.</item>
-    /// <item><b>Opted in, and the settings cannot be read</b> - refused as read-only. A posture
-    /// nobody could establish must not be the one that writes.</item>
+    /// <item><b>Not opted in</b>: this is no live run, and every live fixture refuses at its first line. Only tests without Outlook
+    /// reach the client, and the server refuses their writing calls before it asks Outlook for anything. The settings are not
+    /// read.</item>
+    /// <item><b>Opted in</b>: a live run. The machine's settings decide, through <see cref="RefusesEveryWrite"/>.</item>
+    /// <item><b>Opted in, and the settings cannot be read</b>: read only.</item>
     /// </list>
     /// </summary>
     /// <param name="optIn">What <see cref="LiveRunOptIn"/> decided for this process.</param>
@@ -156,14 +130,13 @@ public static class LiveWriteAccess
 public enum StdioWritePosture
 {
     /// <summary>
-    /// Every tool not classified read-only is refused before it is sent - an unclassified one
-    /// included. Deliberately the ZERO value: a posture nobody set is the one that writes nothing.
+    /// Every tool that is not known to only read is refused before it is sent. This is 0, so that a posture nobody set is the one
+    /// that writes nothing.
     /// </summary>
     ReadOnly = 0,
 
     /// <summary>
-    /// No live run: the run did not opt in, so no live-test settings are in play and the CI tier's
-    /// rules apply unchanged.
+    /// No live run: nobody opted in, so no live-test settings are in use, and the rules of the tests without Outlook apply.
     /// </summary>
     NotALiveRun = 1,
 
@@ -171,9 +144,9 @@ public enum StdioWritePosture
     Writable = 2,
 
     /// <summary>
-    /// A live run on the Exchange VM's test account (<see cref="LiveMachineProfile.ExchangeTestAccount"/>):
-    /// write-capable tools go out, but only ones that address nobody but the hub and touch only this run's
-    /// own tagged items there - <see cref="StdioHubOnlyGate"/> decides each one before it is sent.
+    /// A live run on the Exchange VM's test account (<see cref="LiveMachineProfile.ExchangeTestAccount"/>). A tool that writes
+    /// is sent only when it addresses nobody but the test mailbox and touches only this run's own tagged items there;
+    /// <see cref="StdioHubOnlyGate"/> decides that for each call.
     /// </summary>
     WritableHubOnly = 3,
 }

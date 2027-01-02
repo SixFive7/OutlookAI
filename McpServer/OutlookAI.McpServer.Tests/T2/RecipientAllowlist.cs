@@ -3,47 +3,40 @@
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Code-enforced answer to "whom may a test address" on a machine whose mail reaches the internet - the
-/// Exchange VM, since 2026-10-08 writing in its dedicated test account (Q110, the Phase 2 write-safety
-/// design of <c>Docs/live-tier-on-the-vm.md</c> section 4.4): the hub's own address, and nothing else.
+/// Whom a test may address on a machine whose mail reaches the internet: the hub's own address and nobody else. That machine is the
+/// Exchange VM, which writes in its own test account.
 /// <para>
-/// <b>Why an allowlist and not care.</b> Every other machine of the testbed is offline, and its mail ends
-/// in a loopback sink. The Exchange VM's goes out through Exchange Online: one address typed wrong, one
-/// reply-all to a real message, one forward with the wrong <c>to</c>, and a test has mailed a person. So
-/// every address a test hands to Outlook - the To, Cc and Bcc of a new draft, a reply, a forward or an
-/// update, and every recipient a draft holds when it is sent - is checked here first, and anything that is
-/// not the hub's own address refuses the operation before it is saved or sent.
+/// Every other test machine is offline, and its mail ends in a mail sink on the machine itself. The Exchange VM's mail goes out
+/// through Exchange Online, so one mistyped address, one reply-all to a real mail or one forward with the wrong <c>to</c> would
+/// mail a person. So every address a test hands to Outlook is checked here first: To, Cc and Bcc of a new draft, a reply, a
+/// forward or an update, and every recipient a draft holds when it is sent. Anything but the hub's own address refuses the
+/// operation before anything is saved or sent.
 /// </para>
 /// <para>
-/// <b>Where it is asked.</b> <see cref="LiveOutlookTestMailer"/> before every self-send;
-/// <see cref="LiveGuardedOutlookSession"/> - the in-process product's every draft and send; and
-/// <see cref="StdioHubOnlyGate"/>, the test-side MCP client, before every write-capable tool call. One
-/// rule, three doors.
-/// </para>
-/// <para>
-/// Pure: strings in, a verdict out. CI pins every branch of it without Outlook.
+/// It is asked in three places: by <see cref="LiveOutlookTestMailer"/> before it sends the hub a mail, by
+/// <see cref="LiveGuardedOutlookSession"/> for every draft and send of the product in this process, and by
+/// <see cref="StdioHubOnlyGate"/>, the tests' MCP client, before every tool call that can write.
 /// </para>
 /// </summary>
 public sealed class RecipientAllowlist
 {
-    /// <summary>The phrase every refusal carries, so a run log and the T1 pins can find it.</summary>
+    /// <summary>The phrase every refusal carries, to search a run's log for.</summary>
     public const string Refused = "RECIPIENT REFUSED";
 
     private readonly HashSet<string> _allowed;
 
     /// <summary>
-    /// A string that, inside an entry with no '@', marks that entry as a test's deliberately UNRESOLVABLE
-    /// name - this run's marker, which no directory entry carries - or null to allow none.
+    /// This run's marker. An entry without '@' that holds it is a name that a test meant to resolve to nobody, because no
+    /// address book has it. Null to allow none.
     /// </summary>
     private readonly string? _unresolvableMarker;
 
-    /// <summary>Builds the allowlist around the addresses a test may write to - normally the hub's one.</summary>
-    /// <param name="allowedAddresses">Each must be an address (it contains '@'); compared ignoring case.</param>
+    /// <summary>Makes the allowlist of the addresses a test may write to, normally the hub's alone.</summary>
+    /// <param name="allowedAddresses">Each must be an address, with '@'; compared without regard to case.</param>
     /// <param name="unresolvableMarker">
-    /// When given (12 characters or more), an entry with no '@' that contains it is allowed too: a test's
-    /// deliberately unresolvable name, which Outlook resolves to nobody because no directory entry carries
-    /// this run's marker. Such a draft cannot be sent - its recipient has no address, which the send-time
-    /// check refuses (<see cref="RefusalForItem"/>).
+    /// When given (12 characters or more), an entry without '@' that holds it is allowed too: a name Outlook resolves to
+    /// nobody. A draft with one cannot be sent, because the check before sending refuses a recipient without an address
+    /// (<see cref="RefusalForItem(IEnumerable{string?}, string)"/>).
     /// </param>
     public RecipientAllowlist(IEnumerable<string> allowedAddresses, string? unresolvableMarker = null)
     {
@@ -76,8 +69,8 @@ public sealed class RecipientAllowlist
     private static readonly char[] Separators = { ';', ',' };
 
     /// <summary>
-    /// The entries of one recipient field as Outlook and the MCP tools take it - separated by ';' or ',' -
-    /// each reduced to its address (<see cref="AddressOf"/>), blanks dropped. Null or blank is no entry.
+    /// The entries of one recipient field as Outlook and the MCP tools take it, separated by ';' or ',', each reduced to its
+    /// address (<see cref="AddressOf"/>). Empty ones are left out.
     /// </summary>
     public static IReadOnlyList<string> Split(string? recipients)
     {
@@ -100,9 +93,9 @@ public sealed class RecipientAllowlist
     }
 
     /// <summary>
-    /// The address in one entry: what sits between '&lt;' and '&gt;' in a <c>Name &lt;address&gt;</c> entry, else
-    /// the entry itself, trimmed, and an <c>smtp:</c> or <c>SMTP:</c> prefix removed. Never resolved
-    /// against an address book: a display name is not an address, and refusing it is the safe answer.
+    /// The address in one entry: what stands between '&lt;' and '&gt;' in <c>Name &lt;address&gt;</c>, else the entry itself,
+    /// without an <c>smtp:</c> in front. No address book is asked: a display name is no address, and refusing it is the safe
+    /// answer.
     /// </summary>
     public static string AddressOf(string? entry)
     {
@@ -123,10 +116,9 @@ public sealed class RecipientAllowlist
     }
 
     /// <summary>
-    /// True when <paramref name="address"/> - one entry, reduced by <see cref="AddressOf"/> - may be written to:
-    /// an allowed address itself; a PLUS ADDRESS of one (<c>local+anything@domain</c>), which Exchange delivers
-    /// to the same mailbox or, where plus addressing is off, bounces back to its sender - nobody else either
-    /// way; or, when this allowlist was given a marker, a name with no '@' that carries it.
+    /// True when a test may write to <paramref name="address"/>: an allowed address; a plus address of one
+    /// (<c>local+anything@domain</c>), which Exchange delivers to the same mailbox or returns to its sender, and to nobody
+    /// else; or, when this allowlist was given a marker, a name without '@' that holds it.
     /// </summary>
     public bool IsAllowed(string? address)
     {
@@ -161,9 +153,8 @@ public sealed class RecipientAllowlist
     }
 
     /// <summary>
-    /// An address a test may give where it needs one DISTINCT from the hub's - a Cc, a Bcc: the hub's own
-    /// plus address <c>local+tag@domain</c>. Every address in the allowlist is the hub's, so the first one
-    /// is taken.
+    /// An address for a test that needs another one than the hub's, for a Cc or a Bcc: the hub's own plus address
+    /// <c>local+tag@domain</c>. Every address in the allowlist is the hub's, so the first one is taken.
     /// </summary>
     public string PlusAddress(string tag)
     {
@@ -174,11 +165,10 @@ public sealed class RecipientAllowlist
     }
 
     /// <summary>
-    /// The refusal for a set of recipient fields a TEST supplied - each a ';'/','-separated list, null for an
-    /// absent field - or null when every entry may be written to. The offending entries are named: they are
-    /// test code's own strings.
+    /// The refusal for the recipient fields that a test gave, or null when a test may write to every entry. It names the refused
+    /// entries, which are the test's own strings.
     /// </summary>
-    /// <param name="recipientFields">The To, Cc and Bcc fields of one operation, in any order.</param>
+    /// <param name="recipientFields">The To, Cc and Bcc fields of one operation, in any order; null for one that is absent.</param>
     /// <param name="operation">What was about to happen, for the message.</param>
     public string? RefusalFor(IEnumerable<string?> recipientFields, string operation)
     {
@@ -207,10 +197,9 @@ public sealed class RecipientAllowlist
     }
 
     /// <summary>
-    /// The refusal for the recipients an ITEM holds - read off a draft before it is sent, or off a message
-    /// before a reply-all copies them - or null when every one may be written to. Content-free (S4): an
-    /// item's recipients may be a real correspondent's, so they are COUNTED, never named. An address that
-    /// could not be read is refused like a stranger's.
+    /// The refusal for the recipients an item holds - a draft before it is sent, or a mail before a reply to all copies them -
+    /// or null when a test may write to every one. They can be a real person's, so the refusal counts them and names none. An
+    /// address that could not be read is refused like a stranger's.
     /// </summary>
     /// <param name="itemRecipientAddresses">Each recipient's address as read; null or blank when unreadable.</param>
     /// <param name="operation">What was about to happen, for the message.</param>
@@ -220,9 +209,9 @@ public sealed class RecipientAllowlist
     }
 
     /// <summary>
-    /// <see cref="RefusalForItem(IEnumerable{string?}, string)"/>, and with <paramref name="allowMarkedNames"/> a name
-    /// with no address that carries the run's marker is accepted - a test's deliberately unresolvable entry
-    /// on a DRAFT, which can never be sent from here (the send-time check reads it as unreadable).
+    /// As <see cref="RefusalForItem(IEnumerable{string?}, string)"/>. With <paramref name="allowMarkedNames"/> it also accepts
+    /// a name without an address that holds the run's marker, on a draft only: the check before sending refuses it, so such a
+    /// draft never leaves.
     /// </summary>
     public string? RefusalForItem(IEnumerable<string?> itemRecipientAddresses, string operation, bool allowMarkedNames)
     {
@@ -241,7 +230,7 @@ public sealed class RecipientAllowlist
 
             if (reduced.Length == 0 || !reduced.Contains('@', StringComparison.Ordinal))
             {
-                // No address at all - a name Outlook resolved to nobody: nothing this check can vouch for.
+                // A name that Outlook resolved to nobody. This check cannot vouch for it.
                 unreadable++;
             }
             else if (!IsAllowed(reduced))
@@ -273,19 +262,18 @@ public sealed class RecipientAllowlist
 }
 
 /// <summary>
-/// Process-wide access to the <see cref="RecipientAllowlist"/> of this machine, from its live-test
-/// settings: armed only where <see cref="LiveWriteAccess.ArmsRecipientAllowlist"/> says so (the Exchange
-/// VM's test account), null everywhere else - where the guards already in place are the whole story.
+/// The <see cref="RecipientAllowlist"/> of this machine, from its live-test settings. Only the Exchange VM's test account has one
+/// (<see cref="LiveWriteAccess.ArmsRecipientAllowlist"/>); everywhere else it is null, and mail cannot leave the machine.
 /// </summary>
 public static class LiveRecipientGuard
 {
     private static readonly Lazy<RecipientAllowlist?> CurrentAllowlist = new(
         () => For(LiveTestSettings.Load()), LazyThreadSafetyMode.ExecutionAndPublication);
 
-    /// <summary>This process's allowlist, or null when this machine does not arm one.</summary>
+    /// <summary>This process's allowlist, or null when this machine has none.</summary>
     public static RecipientAllowlist? Current => CurrentAllowlist.Value;
 
-    /// <summary>The allowlist <paramref name="settings"/> arm, or null. Pure: used by T1.</summary>
+    /// <summary>The allowlist that <paramref name="settings"/> ask for, or null.</summary>
     public static RecipientAllowlist? For(LiveTestSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -295,9 +283,8 @@ public static class LiveRecipientGuard
     }
 
     /// <summary>
-    /// An address for a test that needs one distinct from the hub's: where the allowlist is armed, the hub's
-    /// plus address carrying <paramref name="tag"/>; elsewhere <c>tag@example.invalid</c>, as the tests always
-    /// used - a domain that resolves nowhere, on machines whose mail ends in a loopback sink.
+    /// An address for a test that needs another one than the hub's: with an allowlist, the hub's plus address with
+    /// <paramref name="tag"/>; without one, <c>tag@example.invalid</c>, a domain that exists nowhere.
     /// </summary>
     public static string AddressFor(string tag)
     {
@@ -306,7 +293,7 @@ public static class LiveRecipientGuard
         return armed == null ? tag + "@example.invalid" : armed.PlusAddress(tag);
     }
 
-    /// <summary>Throws when this machine arms an allowlist and a field addresses anyone but the hub.</summary>
+    /// <summary>Throws when this machine has an allowlist and a field addresses anyone but the hub.</summary>
     public static void Assert(IEnumerable<string?> recipientFields, string operation)
     {
         Current?.Assert(recipientFields, operation);

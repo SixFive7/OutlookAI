@@ -8,12 +8,12 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// READ-ONLY count: how many mails have a sender or a recipient of whom Outlook gives the name and not the address. Such a
-/// mail is neither found nor ruled out by an address or by words, so until the index has read it, it can hold up every search
-/// that does not find it. Exchange is where that happens, and only the mail of a real mailbox shows how often.
+/// Counts the mails with a sender or a recipient of whom Outlook gives the name and not the address. Such a mail is neither found
+/// nor ruled out by an address or by words, so until the index has read it, it can hold up every search that does not find it.
+/// Exchange is where that happens, and only the mail of a real mailbox shows how often.
 /// <para>
-/// It reads the folders a check of new mail reads, as that check reads them, and writes counts alone: no subject, no
-/// address and no name, not of a mailbox either.
+/// It writes nothing in a mailbox. It reads the folders a check of new mail reads, as that check reads them, and its output has
+/// counts alone: no subject, no address and no name, not of a mailbox either.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase3)]

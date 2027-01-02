@@ -123,9 +123,9 @@ internal sealed record WireMail(string Label, string Subject)
 }
 
 /// <summary>
-/// Hands raw mail to the guest's own loopback sink over SMTP, from where Outlook fetches it over POP3 like any mail from
-/// outside. Loopback only, to the hub only, and only with the live tier's subject tag and the run's marker on it, so the
-/// tagged sweep takes back every mail this makes.
+/// Hands raw mail over SMTP to the mail sink on the test machine itself, from where Outlook fetches it over POP3 like any mail
+/// from outside. Only to a sink on this machine, only to the hub, and only with the test tag and the run's marker in the
+/// subject, so that the clean-up takes back every mail this makes.
 /// </summary>
 internal static class SinkInjector
 {
@@ -162,7 +162,7 @@ internal static class SinkInjector
         Say(stream, reader, "QUIT", "221");
     }
 
-    /// <summary>Why a submission is refused, or null. Pure.</summary>
+    /// <summary>Why a submission is refused, or null.</summary>
     internal static string? Refuse(string host, string hubAddress, string marker, IReadOnlyList<string> subjects)
     {
         if (!IPAddress.TryParse(host, out IPAddress? address) || !IPAddress.IsLoopback(address))
@@ -346,7 +346,9 @@ internal static class OutlookAsks
         });
     }
 
-    /// <summary>PR_CONTENT_COUNT of the store's folders, by name, the Inbox and Deleted Items first of all: Outlook's side of the count.</summary>
+    /// <summary>
+    /// How many items Outlook has in every folder of the store (PR_CONTENT_COUNT), by path; -1 where that could not be read.
+    /// </summary>
     public static IReadOnlyDictionary<string, int> FolderCounts(string storeName)
     {
         return Sta(() =>
@@ -374,7 +376,7 @@ internal static class OutlookAsks
         });
     }
 
-    /// <summary>The run's own mails in one folder: the last word of each subject, which is its label, and its id.</summary>
+    /// <summary>The run's own mails in one folder: each one's label, which is the last word of its subject, and its id.</summary>
     public static IReadOnlyList<(string Label, string Id)> Marked(string storeName, int defaultFolder, string marker)
     {
         return Sta(() =>
@@ -417,8 +419,8 @@ internal static class OutlookAsks
     }
 
     /// <summary>
-    /// Writes one property of one of this run's own mails, to make a mail Windows cannot read or one in another language:
-    /// the tag and the marker both on it, or nothing is written (S3). Returns what Outlook answered.
+    /// Writes one property of one of this run's own mails, to make a mail that Windows cannot read or one in another language.
+    /// Nothing is written unless its subject carries the tag and the run's marker. Returns what Outlook answered.
     /// </summary>
     public static string SpoilProperty(string storeName, string entryId, string marker, string propTag, object value)
     {
@@ -633,7 +635,7 @@ internal static class OutlookAsks
     }
 }
 
-/// <summary>The Windows index asked in its own SQL, with the statement's time and its error as the reading.</summary>
+/// <summary>The Windows index, asked in its own SQL.</summary>
 internal static class IndexAsks
 {
     private static readonly OleDbIndexClient Client = new();

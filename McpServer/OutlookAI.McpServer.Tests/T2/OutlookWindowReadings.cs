@@ -12,9 +12,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// Where Outlook's own windows stand, read from outside it: each frame's rectangle, its show state and its restored
 /// place, and the monitor each lies on - hidden frames too, because Outlook keeps some and uses them again.
 /// <para>
-/// Nothing here asks Outlook's object model, so a reading can be taken between two calls of the product's: a test opens
-/// a draft itself only after the product's last call on it (runbook section 4.15). A title is reduced to the window's
-/// kind and whether it carries the run's marker; no subject is written.
+/// Nothing here asks Outlook's object model, so a reading can be taken between two calls of the product's: a second
+/// program that opens a signed draft there can crash Outlook. A title is reduced to the window's kind and whether it
+/// carries the run's marker; no subject is written.
 /// </para>
 /// </summary>
 internal static class OutlookWindowReadings

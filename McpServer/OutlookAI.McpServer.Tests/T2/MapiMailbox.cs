@@ -7,13 +7,13 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// A mailbox opened through a MAPI session of this process, on the profile Outlook runs on - for the one thing Outlook's own
-/// object model cannot show: a cached mailbox as the SERVER holds it (<c>MDB_ONLINE</c>). Measured on the Exchange VM on
-/// 2026-12-28: about 0.7 s to open, no window, and Outlook goes on as it was. On a mail file it opens the file itself, which is
-/// how a test guest without Exchange proves the deletes.
+/// A mailbox opened through a MAPI session of this process, on the profile Outlook runs on. For a mailbox on Exchange, Outlook's
+/// object model shows the copy that this machine holds; this opens the mailbox as the server holds it (<c>MDB_ONLINE</c>). That
+/// takes about 0.7 s, shows no window and leaves Outlook as it was. On a data file it opens the file itself, so that a test
+/// machine without Exchange can test the deletes.
 /// <para>
-/// Outlook's own store object is never used from here: one <c>GetProps</c> for every property through it ended OUTLOOK.EXE
-/// twice that day.
+/// Never use Outlook's own store object here: one <c>GetProps</c> for every property through it ended OUTLOOK.EXE, both times it
+/// was tried.
 /// </para>
 /// </summary>
 internal sealed class MapiMailbox : IServerCopy
@@ -83,8 +83,8 @@ internal sealed class MapiMailbox : IServerCopy
         ReadBelow(top, 0);
         return folders;
 
-        // Level by level. CONVENIENT_DEPTH asks for every level in one table, and a store may ignore it: a test guest's mail
-        // file gave a test folder and not the folder inside it (2026-12-28).
+        // Level by level. CONVENIENT_DEPTH asks for every level in one table, and a store may ignore it: a data file then gave a
+        // folder and not the folder inside it.
         void ReadBelow(byte[] parent, int depth)
         {
             List<object?[]> rows = With(OpenFolder(parent, 0), folder =>
@@ -260,10 +260,10 @@ internal sealed class MapiMailbox : IServerCopy
     }
 
     // ------------------------------------------------------------------ MAPI, from Microsoft's headers
-    // github.com/microsoft/MAPIStubLibrary, folder include: MAPIX.h, MAPIDefS.h and MAPITags.h; PR_STORE_OFFLINE is EdkMdb.h's,
-    // and MDB_ONLINE stands in Microsoft's page on IMAPISession::OpenMsgStore. The interfaces ship no type library, so they are declared by the rule at the top of
-    // Testbed/guest/SearchCrawlScope.cs: every method in header order up to the last one called, because the CLR numbers a
-    // vtable's slots in the order of declaration. What nothing here calls stands without parameters and must not be called.
+    // github.com/microsoft/MAPIStubLibrary, folder include: MAPIX.h, MAPIDefS.h and MAPITags.h. PR_STORE_OFFLINE is from
+    // EdkMdb.h, and MDB_ONLINE from Microsoft's page on IMAPISession::OpenMsgStore. The interfaces have no type library, so they
+    // are declared here: every method in the order of the header, up to the last one that is called, because the order of
+    // declaration gives each method its place in the vtable. A method without parameters here must not be called.
 
     private const uint NewSession = 0x2;               // MAPI_NEW_SESSION
     private const uint Extended = 0x20;                // MAPI_EXTENDED

@@ -8,30 +8,17 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Live cover for delegate hits whose folder the index publishes FLAT (soak fix 16 part B2).
+/// The index files a mail in a subfolder of a shared mailbox as if that folder stood right below the top: a mail in
+/// <c>Archive/SomeFolder</c> is under <c>&lt;host&gt;/1/&lt;delegate&gt;/SomeFolder</c>, a place Outlook does not have. Such a hit
+/// must open all the same. Without this, read, save_attachment, open_in_outlook and thread fail on every mail in a subfolder of
+/// a shared mailbox.
 /// <para>
-/// THE DEFECT this pins: the delegate index namespace drops every intermediate folder, so
-/// an item in the delegate's <c>Archive/SomeFolder</c> is indexed as
-/// <c>&lt;host&gt;/1/&lt;delegate&gt;/SomeFolder</c>. The locator walked that path from the
-/// delegate store root, found nothing, and EVERY such hit failed to open - read,
-/// save_attachment, open_in_outlook and the thread COM fallback alike. D42 fixed searching
-/// those folders; opening what the search returned stayed broken.
+/// The shared mailbox is only read: nothing is written there. The output has counts and folder names, and no subject, sender or
+/// text.
 /// </para>
 /// <para>
-/// STRICTLY READ-ONLY on the delegate mailbox: counts, booleans and the locator tier only -
-/// no subject, sender or body reaches the output (S4), and nothing is written (S1).
-/// </para>
-/// <para>
-/// <b>It cannot pass without resolving something (Q76, 2026-09-27).</b> Both of its early returns
-/// - no probe configured, and a delegate folder tree that does not list the probe folder NESTED
-/// right now - refuse on a Production profile and print <c>PROVED NOTHING:</c> on a Portable one.
-/// The second used to log a line and return GREEN. Pinned by <c>T1/LiveEarlyReturnGuardTests</c>.
-/// </para>
-/// <para>
-/// <b>And it waits for the tree before refusing (Q101 2(b), 2026-10-03).</b> Exchange syncs a
-/// delegate mailbox's folder hierarchy lazily, so one walk that does not list the folder nested
-/// is not yet evidence of drift: the walk is repeated for up to
-/// <see cref="NestedListingWaitSeconds"/> before the refusal above can fire.
+/// When there is nothing to check - no probe in the settings, or a folder tree that does not list the probe folder below another
+/// folder - the test fails on a Production profile and prints <c>PROVED NOTHING:</c> on a Portable one.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase2)]
@@ -39,45 +26,26 @@ namespace OutlookAI.McpServer.Tests.T2;
 public sealed class LiveStaleIndexRowTests
 {
     /// <summary>
-    /// How long the delegate folder tree is given to list the probe folder NESTED before the test
-    /// refuses: five minutes, walked again every <see cref="NestedListingPollSeconds"/> (Q101 2(b)).
-    /// <para>
-    /// <b>The scale comes from the only measurements there are, and they say MINUTES.</b> The same
-    /// nested folder was listed in one walk and missing from the next, minutes apart (soak fix 16);
-    /// and the count tripwire saw a real 450-item subfolder of a delegate store absent from one census
-    /// and back afterwards (<c>StoreCountTripwire.Evaluate</c>). A wait of seconds would re-read the
-    /// same cached hierarchy and refuse the same way. The product's own leaf walk already retries
-    /// three times, 400 ms apart (<c>HitLocator.DelegateLeafWalkAttempts</c>), which absorbs a busy
-    /// Outlook rejecting one enumeration - a faster, different thing that this does not replace.
-    /// </para>
-    /// <para>
-    /// <b>Why 300 s.</b> It is the product's own ceiling for one Outlook operation
-    /// (<c>ComOperationBudgets.OperationDeadlineMs</c>), and above the live tier's allowance for a
-    /// mail crossing a real server (<see cref="LiveInboxArrival.DeadlineSeconds"/>, 180 s) - this is a
-    /// cache waiting on that same server. And it is asymmetric the way this repository's budgets
-    /// are: a tree that lists the folder ends the wait on the FIRST walk, so a healthy run pays
-    /// nothing; a tree that never lists it still refuses on a Production profile afterwards, so the
-    /// wait can turn a transient into a pass and never a real drift into one. What it costs is five
-    /// minutes of a run that fails anyway. Every run prints how many walks and how long it took, so
-    /// the number can be narrowed from evidence rather than from a guess.
-    /// </para>
+    /// How long the folder tree may take to list the probe folder below another folder. Exchange gives Outlook the folders of a
+    /// shared mailbox little by little: the same nested folder stood in one listing and was missing in the next, minutes apart,
+    /// so a wait of seconds would read the same tree again. Five minutes is also the most the product gives one call to Outlook
+    /// (<c>ComOperationBudgets.OperationDeadlineMs</c>). A tree that lists the folder ends the wait at the first look. One that
+    /// never does still fails the test on a Production profile. Every run prints how long it took.
     /// </summary>
     internal const int NestedListingWaitSeconds = 300;
 
     /// <summary>
-    /// Between walks of the delegate tree. Each is a names-only walk of tens of folders (some 160 on the
-    /// profile the tripwire measured), so twenty of them in the five minutes is light; a shorter gap
-    /// would only re-read the cache before Exchange has had a chance to change it.
+    /// Between two looks. Each reads the names of tens of folders, and Exchange needs some time to change anything.
     /// </summary>
     internal const int NestedListingPollSeconds = 15;
     /// <summary>
-    /// What the locator assertion resolves against, named as the Production refusal wraps it. A path
-    /// of one segment is the folder at the top of the tree, where there is nothing flat to resolve.
+    /// What the test needs, as the failure on a Production profile names it. A folder at the top of the tree does not do: for that
+    /// one the index's path is the real one.
     /// </summary>
     internal const string NestedPathPopulation =
         "a nested path for the probe folder in the delegate mailbox's folder tree as Outlook lists it right now";
 
-    /// <summary>What a reader of a PROVED NOTHING line here is to do about it.</summary>
+    /// <summary>What somebody who reads a PROVED NOTHING line of this test can do about it.</summary>
     internal const string NestedPathRemedy =
         "Outlook syncs a delegate mailbox's folder hierarchy lazily - the same nested folder was listed in one walk "
         + "and missing from the next, minutes apart (soak fix 16) - so re-run once the tree has synced. If it never "
@@ -104,12 +72,8 @@ public sealed class LiveStaleIndexRowTests
         if (probe == null || string.IsNullOrWhiteSpace(probe.StoreDisplayName)
             || string.IsNullOrWhiteSpace(probe.FolderName))
         {
-            // On the machine this test was written for, an absent probe means the settings
-            // have drifted, and returning green would hide it: the whole point here is a
-            // delegate folder Outlook nests and the index publishes flat, and without one
-            // the test proves nothing at all. On a machine that has no delegate mailbox the
-            // absence is simply true - and this test declares Requires=DelegateStore, so it
-            // should not have been selected there in the first place.
+            // Without such a folder the test proves nothing. On a machine that should have one, the settings are wrong then, and
+            // passing would hide it.
             _fixture.Settings.RequireProductionPopulation("a delegateNestedFolderProbe population");
             _output.WriteLine(
                 "PROVED NOTHING: no delegateNestedFolderProbe configured on this machine, so the "
@@ -135,12 +99,8 @@ public sealed class LiveStaleIndexRowTests
         _output.WriteLine($"delegate nested probe: {outcome.Hits.Count} hit(s).");
         Assert.NotEmpty(outcome.Hits);
 
-        // A delegate/shared mailbox syncs its folder HIERARCHY lazily: the same store
-        // enumerated this nested folder in one walk and not in the next, minutes apart
-        // (measured during soak fix 16). Resolution can only work while the tree exposes
-        // it, so the tree is asked FIRST - and asked again for a bounded time before a tree
-        // that does not list it is believed (Q101 2(b), NestedListingWaitSeconds) - and the read
-        // is asserted only when it does.
+        // The hit can only be opened when Outlook's folder tree lists the folder, and that can take a while. So the tree is asked
+        // first, again and again for a limited time.
         using OutlookComSession verify = OutlookComSession.Connect(allowStartingOutlook: true);
         LiveWaitBudget wait = LiveWaitBudget.OfSeconds(NestedListingWaitSeconds);
         NestedListingWait listing = WaitForNestedListing(
@@ -155,9 +115,7 @@ public sealed class LiveStaleIndexRowTests
                 ? "(none - the delegate hierarchy is not enumerable right now)"
                 : string.Join(" | ", matches.Select(m => string.Join("/", m)))));
 
-        // Nothing nested in the tree right now means nothing to resolve against, so the assertion
-        // below cannot run. That used to log a line and return GREEN; it is the same question the
-        // probe guard above asks, and it gets the same answer (Q76).
+        // Without the folder in the tree the check below cannot run, and the test says so and does not just pass.
         IReadOnlyList<IReadOnlyList<string>> nested = LivePopulationCoverage.Require(
             _fixture.Settings,
             NestedPaths(matches),
@@ -170,8 +128,7 @@ public sealed class LiveStaleIndexRowTests
             return;
         }
 
-        // THE REGRESSION: before the fix this threw FolderNotFound for every delegate item
-        // in a subfolder, because the flat index path was walked from the store root.
+        // The path in the index leads nowhere in Outlook, so the mail is found by the folder's name alone.
         ReadOutcome read = _fixture.Service.Read(outcome.Hits[0].Id, maxBodyChars: 0);
         _output.WriteLine($"read locatedVia={read.LocatedVia} in {read.LocateMs} ms; folder='{read.Folder}'.");
 
@@ -180,10 +137,8 @@ public sealed class LiveStaleIndexRowTests
     }
 
     /// <summary>
-    /// The leaf matches the locator assertion can resolve against: the ones BELOW the store root.
-    /// Empty exactly when the test used to log "not currently exposed" and return green - no match
-    /// at all, or only matches at the top of the tree - which <c>T1/LiveEarlyReturnGuardTests</c>
-    /// holds it to, shape by shape.
+    /// The places of the folder that lie below another folder. One at the top of the tree is where the index says it is, so it
+    /// tests nothing.
     /// </summary>
     internal static IReadOnlyList<IReadOnlyList<string>> NestedPaths(IReadOnlyList<IReadOnlyList<string>> matches)
     {
@@ -192,16 +147,10 @@ public sealed class LiveStaleIndexRowTests
     }
 
     /// <summary>
-    /// Walks the delegate tree until it lists the probe folder NESTED - the shape
-    /// <see cref="NestedPaths"/> accepts - or until <paramref name="budget"/> is spent, and returns
-    /// the last walk. The decision only: the walk, the clock and the sleep are handed in, so
-    /// <c>T1/LiveEarlyReturnGuardTests</c> drives it with no mailbox and no real time.
-    /// <para>
-    /// The budget is checked AFTER each walk, so there is always at least one, and a last walk is
-    /// taken when the remaining time runs out mid-gap rather than giving up on a sleep. A walk that
-    /// lists the folder only at the top of the tree does not end the wait: that is the shape the
-    /// refusal fires on.
-    /// </para>
+    /// Reads the folder tree until it lists the probe folder below another folder (<see cref="NestedPaths"/>) or
+    /// <paramref name="budget"/> is spent, and returns the last look. There is at least one look, and one more when the time
+    /// runs out between two. The look, the clock and the sleep are handed in, so that <c>T1/LiveEarlyReturnGuardTests</c> runs
+    /// this without a mailbox and without waiting.
     /// </summary>
     internal static NestedListingWait WaitForNestedListing(
         Func<IReadOnlyList<IReadOnlyList<string>>> walk,
@@ -236,8 +185,6 @@ public sealed class LiveStaleIndexRowTests
 }
 
 /// <summary>
-/// What <see cref="LiveStaleIndexRowTests.WaitForNestedListing"/> saw: the last walk's leaf matches,
-/// how many walks it took, and how long - printed by the live test so the bound can be narrowed
-/// from evidence.
+/// The last look of <see cref="LiveStaleIndexRowTests.WaitForNestedListing"/>, how many looks there were and how long they took.
 /// </summary>
 internal sealed record NestedListingWait(IReadOnlyList<IReadOnlyList<string>> Matches, int Walks, TimeSpan Waited);

@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
-/// <summary>One item of a mailbox as the server holds it. The subject is compared and never printed (S4).</summary>
+/// <summary>One item of a mailbox as the server holds it. Its subject is compared and never printed.</summary>
 /// <param name="Id">Its entry id, good for the session it was read in.</param>
 /// <param name="Subject">Its subject, or null when it has none.</param>
 /// <param name="WaitsToBeSent">Whether it was handed over for sending and never left; such an item is not deleted before that is called off.</param>
@@ -28,13 +28,13 @@ internal interface IServerCopy
 }
 
 /// <summary>
-/// The artifact sweep of the test account's mailbox as the SERVER holds it, on the Exchange VM. Outlook shows that machine's
-/// own copy of the mailbox, and the two can differ: on 2026-12-28 the server held a mail in the Outbox and a test folder, and
-/// the copy held neither, so no sweep saw them.
+/// The clean-up of the test account's mailbox as the server holds it, on the Exchange VM. Outlook shows that machine's own copy
+/// of the mailbox, and the two can differ: a mail in the Outbox and a test folder once stood on the server alone, where a
+/// clean-up through Outlook does not see them.
 /// <para>
-/// What it may delete is what the sweep of the copy may: an item that carries the tag AND the marker of a run the host recorded,
-/// both ordinal, and a folder named as a test folder, once every item in it was such an item. Pure but for the mailbox it is
-/// handed, so T1 runs it on a stand-in.
+/// It may delete what the clean-up of the copy may: an item whose subject carries the tag and the marker of a run the host
+/// recorded, both letter for letter, and a folder named as a test folder in which every item was such an item. It reaches the
+/// mailbox only through what it is handed, so T1 tests it without one.
 /// </para>
 /// </summary>
 internal static class ServerCopySweep
@@ -52,9 +52,9 @@ internal static class ServerCopySweep
     }
 
     /// <summary>
-    /// Reads the server's copy, lets it catch up for as long as <paramref name="waitForTheServer"/> answers true - what the run
-    /// deleted in Outlook a moment ago reaches the server by itself - deletes what is left, and counts again. Returns the refusal
-    /// when something still stands there, else null.
+    /// Reads the server's copy and waits while something of ours is left and <paramref name="waitForTheServer"/> gives true,
+    /// because what the run deleted in Outlook a moment ago reaches the server by itself. Then it deletes what is left and
+    /// counts again. Returns the refusal when something is still there, else null.
     /// </summary>
     internal static string? Run(
         string store, IServerCopy mailbox, string current, IReadOnlyList<string> prior, Func<bool> waitForTheServer, Action<string> report)

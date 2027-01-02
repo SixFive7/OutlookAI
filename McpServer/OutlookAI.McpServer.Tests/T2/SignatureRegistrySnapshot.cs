@@ -9,22 +9,18 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The registry half of Mailbox Safety rule 6 (Q147, research section 5.6): every registry value
-/// that decides which signature Outlook uses, captured BEFORE a signature-touching live suite and
-/// verified identical AFTER it. <see cref="SignatureDirectorySnapshot"/> proves the files untouched;
-/// this proves the settings untouched - a test may change a value only if it puts it back.
+/// Guards the person's signature settings: every registry value that decides which signature Outlook uses, taken before any
+/// live test that can touch a signature and compared after. A test may change one only when it puts it back.
+/// <see cref="SignatureDirectorySnapshot"/> does the same for the files.
 /// <para>
-/// What it covers, for the detected Office major: the recorded default profile; the folder value
-/// (<c>Common\General\Signatures</c>); the deployed preference and both policy copies of
-/// <c>MailSettings</c> (<c>DisableSignatures</c>, <c>NewSignature</c>, <c>ReplySignature</c>); the
-/// roaming switches under <c>Outlook\Setup</c> and its policy copy; and <c>New Signature</c> /
-/// <c>Reply-Forward Signature</c> on every account-manager entry of every profile - accounts, data
-/// files and address books alike, because a stray value on a data file is exactly the 2026-09-24
-/// defect. Values are compared by type and SHA-256 and reported by PATH only.
+/// For the Office version that is installed it covers the name of the default profile; the folder value
+/// (<c>Common\General\Signatures</c>); <c>DisableSignatures</c>, <c>NewSignature</c> and <c>ReplySignature</c> under
+/// <c>MailSettings</c>, in the preference and in both policy copies; the switches for roaming signatures under
+/// <c>Outlook\Setup</c> and its policy copy; and <c>New Signature</c> and <c>Reply-Forward Signature</c> on every entry of
+/// every profile. That is accounts, data files and address books alike, because a write that goes by the name can land on a
+/// data file in place of its account. Values are compared by type and SHA-256, and reported by path only.
 /// </para>
-/// <para>
-/// A snapshot that cannot be taken REFUSES the suite, as the directory snapshot does.
-/// </para>
+/// <para>When the values cannot be read, the tests are refused.</para>
 /// </summary>
 public sealed class SignatureRegistrySnapshot
 {
@@ -33,10 +29,10 @@ public sealed class SignatureRegistrySnapshot
         Values = values;
     }
 
-    /// <summary>"HKCU\path|value name" (OrdinalIgnoreCase) -> "kind:sha256" of every covered value that exists.</summary>
+    /// <summary>"kind:sha256" of every covered value that exists, by "HKCU\path|value name", without regard to case.</summary>
     public IReadOnlyDictionary<string, string> Values { get; }
 
-    /// <summary>The keys and value names covered, outside the profiles (which are enumerated).</summary>
+    /// <summary>The keys and value names it covers outside the profiles, which are listed when it is taken.</summary>
     public static IReadOnlyList<(string Key, string Value)> FixedLocations()
     {
         List<(string Key, string Value)> locations = new()
@@ -61,7 +57,7 @@ public sealed class SignatureRegistrySnapshot
         return locations;
     }
 
-    /// <summary>Captures the live registry. Throws (refusing the suite) when it cannot be read.</summary>
+    /// <summary>Takes it from the registry. Throws when that cannot be read, which refuses the tests.</summary>
     public static SignatureRegistrySnapshot Capture()
     {
         try
@@ -76,7 +72,7 @@ public sealed class SignatureRegistrySnapshot
         }
     }
 
-    /// <summary>Captures from any source of (key, value name, raw value) - the T1 seam.</summary>
+    /// <summary>Takes it from any source of key, value name and value, for T1.</summary>
     public static SignatureRegistrySnapshot Capture(IEnumerable<(string Key, string ValueName, object? Value)> values)
     {
         Dictionary<string, string> captured = new(StringComparer.OrdinalIgnoreCase);
@@ -91,7 +87,7 @@ public sealed class SignatureRegistrySnapshot
         return new SignatureRegistrySnapshot(captured);
     }
 
-    /// <summary>Every difference against a later capture: CHANGED, ADDED or REMOVED, by path. Empty = untouched.</summary>
+    /// <summary>Every difference with a later one, by path: CHANGED, ADDED or REMOVED. Empty when nothing was touched.</summary>
     public IReadOnlyList<string> Diff(SignatureRegistrySnapshot after)
     {
         List<string> problems = new();
@@ -119,7 +115,7 @@ public sealed class SignatureRegistrySnapshot
         return problems;
     }
 
-    /// <summary>Re-captures and throws on any difference. Call AFTER the suite (fixture disposal).</summary>
+    /// <summary>Takes it again and throws on any difference. Called after the tests, when the fixture is disposed.</summary>
     public void VerifySettingsUntouched()
     {
         IReadOnlyList<string> diff = Diff(Capture());

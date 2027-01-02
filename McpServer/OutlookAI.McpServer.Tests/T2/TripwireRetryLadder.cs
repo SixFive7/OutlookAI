@@ -4,84 +4,52 @@ using System.Globalization;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
-/// <summary>What one bounded re-run of the plausibly-implicated tests decided.</summary>
+/// <summary>What a second run of the collections that ran says about a loss.</summary>
 public enum TripwireReRunOutcome
 {
-    /// <summary>
-    /// The re-run could not be carried out at all. Deliberately the ZERO value, so a source
-    /// that forgets to answer fails closed: an experiment nobody performed exonerates nothing.
-    /// </summary>
+    /// <summary>It gave no answer. The zero value, so that a source that says nothing fails the run.</summary>
     Inconclusive = 0,
 
-    /// <summary>The implicated tests ran again and the same failure(s) did not come back.</summary>
+    /// <summary>They ran again and the loss did not come back.</summary>
     NotReproduced = 1,
 
-    /// <summary>The same failure(s) came back. That is the suite, not the person using the mailbox.</summary>
+    /// <summary>The loss came back, so the tests cause it and not a person who uses the mailbox.</summary>
     Reproduced = 2,
 }
 
 /// <summary>
-/// What one whole trip through the ladder means for the RUN, as opposed to what it means for
-/// the reader. Three values rather than a boolean, because two of them read as a pass and only
-/// one of them may leave the process with a zero exit code.
+/// What the steps of the ladder mean for the run. Two of the three read as a pass, and only one of them lets the run pass.
 /// </summary>
 public enum TripwireRunOutcome
 {
-    /// <summary>
-    /// Nothing was suspected, or a suspected delta was gone on the very first re-reading. The
-    /// only value that lets a run exit zero.
-    /// </summary>
+    /// <summary>Nothing was suspected, or the loss was gone at the first further count. Only this lets the run pass.</summary>
     Passed = 0,
 
     /// <summary>
-    /// A suspected loss SURVIVED at least one re-census - so the items really were gone at two
-    /// separate readings - and then cleared, either on a later census or because the bounded
-    /// re-run did not reproduce it.
-    /// <para>
-    /// <b>A pass for the reader and a failure for automation, deliberately.</b> This is the one
-    /// place in the design where a real loss of mail could end as a green run: the delta is
-    /// real (two readings saw it), the re-run cannot pin it on the suite, and every other check
-    /// in the tier is happy. The maintainer's standing rule is to fail aggressively rather than
-    /// leak a slow degradation, so the headline says PASSED WITH A SURVIVED DELTA and the run
-    /// still exits non-zero.
-    /// </para>
+    /// The loss was still there at a further count, so the items were gone at two counts, and then it cleared: at a later
+    /// count, or because a second run did not bring it back. It reads as a pass and fails the run all the same, because
+    /// otherwise a real loss of mail could end as a run that passed.
     /// </summary>
     PassedWithASurvivedDelta = 1,
 
-    /// <summary>The delta survived everything the ladder could spend on it.</summary>
+    /// <summary>The loss was still there after everything the ladder may do.</summary>
     Failed = 2,
 }
 
 /// <summary>
-/// The three bounds the ladder is allowed to spend, as one value, so a machine can be given
-/// fewer of them than another WITHOUT any of the ladder's own rules moving.
+/// How far the ladder may go on one machine. The rules are the ladder's own and the same everywhere; only these numbers differ.
 /// <para>
-/// <b>Why this is per machine and not per run.</b> The ladder's two rungs answer questions that
-/// only exist on a mailbox something OTHER than the suite can change. Re-censusing asks "did the
-/// mailbox settle?", and re-running asks "was it the suite or was it the person?" - and on a
-/// dedicated test machine there is no person, no server-side rule, no retention policy and no
-/// Exchange sync: the stores are PSTs, nobody is at the keyboard during a run, and the only
-/// transport is a loopback sink. There is nothing for those two questions to distinguish, so
-/// the honest bound there is ZERO and the first reading is the verdict.
+/// A further count asks whether the mailbox came to rest, and a second run asks whether it was the tests or a person. Both make
+/// sense only where something else than the tests changes a mailbox. On the two offline test machines nothing does: the
+/// mailboxes are data files, nobody is at the keyboard, and mail goes only to a sink on the machine itself. So the first count
+/// is the verdict there.
 /// </para>
 /// <para>
-/// <b>An unknown profile gets NO retries.</b> Every retry is a chance to convert a real loss
-/// into a pass, so the direction that fails safe is the strict one: only the profile that
-/// explicitly declares itself <see cref="LiveMachineProfile.Production"/> - a real working
-/// mailbox with real people and a real server in it - buys the accommodation.
+/// A profile this does not know gets nothing either, because every further look is a chance to take a real loss for none.
 /// </para>
 /// <para>
-/// <b>And a READ-ONLY machine buys the re-censuses but never the re-run (Q74 A1, 2026-10-03).</b>
-/// Since Q72 the only Production machine is the maintainer's workstation, which is read-only for
-/// live tests (<see cref="LiveWriteAccess"/>). The re-census is a read and stays. The re-run is not
-/// one: <see cref="TripwireReRunDriver"/> starts a CHILD live run that drops the run's own filter and
-/// selects every class of every collection that ran - about twenty after a delegate-store run, several
-/// of which write - under the same per-run opt-in, on the one machine where nothing may be written.
-/// And it could never have changed the answer: its best outcome is
-/// <see cref="TripwireRunOutcome.PassedWithASurvivedDelta"/>, which still fails the run. So
-/// <see cref="For(LiveMachineProfile)"/> hands a read-only Production machine
-/// <see cref="ReadOnlyProduction"/>; the full <see cref="Production"/> bounds are now reached by no
-/// declared profile, and are kept only as the ladder's own unit-tested shape.
+/// The machines with real mailboxes get the further counts, which only read, and never the second run: that is another live
+/// run, of every class of every collection that ran, some of which write, and its best outcome still fails the run.
 /// </para>
 /// </summary>
 public sealed class TripwireRetryPolicy
@@ -100,9 +68,7 @@ public sealed class TripwireRetryPolicy
     }
 
     /// <summary>
-    /// The bounds a real working mailbox needs: 2 re-censuses ~30 s apart, then at most 1
-    /// bounded re-run. The numbers themselves stay on <see cref="TripwireRetryLadder"/>, which
-    /// is where they are documented and pinned.
+    /// The whole ladder: two further counts about 30 s apart, and then one second run. No machine profile gets it.
     /// </summary>
     public static TripwireRetryPolicy Production { get; } = new(
         "Production",
@@ -111,9 +77,8 @@ public sealed class TripwireRetryPolicy
         TripwireRetryLadder.MaxImplicatedReRuns);
 
     /// <summary>
-    /// What the read-only Production machine - the maintainer's workstation - gets: the same 2
-    /// re-censuses ~30 s apart as <see cref="Production"/>, and NO bounded re-run (Q74 A1). A
-    /// suspected loss that survives both re-censuses fails the run straight away.
+    /// For the maintainer's workstation, where nothing may be written: two further counts about 30 s apart, and no second run.
+    /// A loss that is still there after both fails the run.
     /// </summary>
     public static TripwireRetryPolicy ReadOnlyProduction { get; } = new(
         "Production, read-only machine (re-censuses only - a re-run would start a live run that writes)",
@@ -122,12 +87,9 @@ public sealed class TripwireRetryPolicy
         0);
 
     /// <summary>
-    /// What the Exchange test VM gets (<see cref="LiveMachineProfile.ExchangeGuest"/>, Q108): the same
-    /// 2 re-censuses ~30 s apart as <see cref="Production"/>, because its one mailbox is a real Exchange
-    /// mailbox - cached, synced, with server-side rules, a retention policy, mail arriving and an owner
-    /// who may act on it from another device during a run - and NO bounded re-run, ever: the re-run is a
-    /// child live run of every class that ran, on a real mailbox. Not tied to whether the VM may write:
-    /// the reasons for both halves hold either way.
+    /// For the Exchange VM: two further counts about 30 s apart, because the real mailbox there changes by itself - it syncs,
+    /// has rules on the server and a retention policy, mail arrives, and its owner may be at work in it on another device - and
+    /// never a second run, which would be another live run on it. That holds whether the VM may write or not.
     /// </summary>
     public static TripwireRetryPolicy ExchangeGuest { get; } = new(
         "ExchangeGuest (re-censuses only - a real Exchange mailbox syncs and has an owner; a re-run would start a second live run on it)",
@@ -136,40 +98,37 @@ public sealed class TripwireRetryPolicy
         0);
 
     /// <summary>
-    /// No retries at all: the post-run census is the verdict. What a machine gets when nothing
-    /// but the suite can change a mailbox on it, and what an UNDECLARED machine gets too.
+    /// No further look: the count after the run is the verdict. For a machine on which only the tests change a mailbox, and for
+    /// one that declares no profile this knows.
     /// </summary>
     public static TripwireRetryPolicy None { get; } = new("None", 0, 0, 0);
 
-    /// <summary>How this policy is named in the run's own output.</summary>
+    /// <summary>Its name in the run's output.</summary>
     public string Name { get; }
 
-    /// <summary>Extra censuses a suspected loss may be given.</summary>
+    /// <summary>How many further counts a suspected loss gets at most.</summary>
     public int MaxReCensuses { get; }
 
-    /// <summary>Seconds between two censuses.</summary>
+    /// <summary>The seconds between two counts.</summary>
     public int ReCensusGapSeconds { get; }
 
-    /// <summary>Times the plausibly-implicated tests may be run again.</summary>
+    /// <summary>How often the collections that ran may run again.</summary>
     public int MaxImplicatedReRuns { get; }
 
-    /// <summary>The gap as a <see cref="TimeSpan"/>, for the source that has to wait it out.</summary>
+    /// <summary>The time between two counts.</summary>
     public TimeSpan ReCensusGap => TimeSpan.FromSeconds(ReCensusGapSeconds);
 
-    /// <summary>True when this policy would spend anything at all on a suspected loss.</summary>
+    /// <summary>True when a suspected loss gets any further look at all.</summary>
     public bool RetriesAtAll => MaxReCensuses > 0 || MaxImplicatedReRuns > 0;
 
     /// <summary>
-    /// The policy for one machine. Only a declared <see cref="LiveMachineProfile.Production"/>
-    /// profile gets retries; everything else - <see cref="LiveMachineProfile.Portable"/>, and any
-    /// value added later that nobody has thought about - gets <see cref="None"/>. And a machine
-    /// that may write nothing (<see cref="LiveWriteAccess.RefusesEveryWrite"/>) never gets the
-    /// re-run rung: which, since Q72, is every Production machine there is.
+    /// The bounds for a machine: those of the Exchange VM for its two profiles, <see cref="ReadOnlyProduction"/> for a
+    /// Production profile, because nothing may be written there (<see cref="LiveWriteAccess.RefusesEveryWrite"/>), and
+    /// <see cref="None"/> for <see cref="LiveMachineProfile.Portable"/> and for a value this does not know.
     /// </summary>
     public static TripwireRetryPolicy For(LiveMachineProfile profile)
     {
-        // The test account's VM is the same real Exchange profile: the real mailbox it watches syncs and
-        // has an owner, and a re-run would be a second live run against both accounts.
+        // With the test account the VM still has the real mailbox beside it, which syncs and has an owner.
         if (profile == LiveMachineProfile.ExchangeGuest || profile == LiveMachineProfile.ExchangeTestAccount)
         {
             return ExchangeGuest;
@@ -184,14 +143,8 @@ public sealed class TripwireRetryPolicy
     }
 
     /// <summary>
-    /// The policy for one machine, with the recursion guard applied.
-    /// <para>
-    /// A process that IS the bounded re-run must not start a bounded re-run of its own, or the
-    /// ladder would recurse one live tier run at a time until something ran out. It keeps its
-    /// censuses - they are cheap and they stop the child crying wolf over a transient - and
-    /// loses the re-run rung, which is strictly stricter: a child with no re-run available
-    /// reports a delta it cannot clear, and the parent reads that as the delta coming back.
-    /// </para>
+    /// The same for a process that may itself be a second run. That one gets no second run of its own, or each would start the
+    /// next. It keeps its counts, so that it does not report a passing change as a loss.
     /// </summary>
     public static TripwireRetryPolicy For(LiveMachineProfile profile, bool isReRunChild)
     {
@@ -199,7 +152,7 @@ public sealed class TripwireRetryPolicy
         return isReRunChild ? policy.WithoutReRuns() : policy;
     }
 
-    /// <summary>The same censuses, no re-runs.</summary>
+    /// <summary>The same counts, and no second run.</summary>
     public TripwireRetryPolicy WithoutReRuns()
     {
         return MaxImplicatedReRuns == 0
@@ -207,7 +160,7 @@ public sealed class TripwireRetryPolicy
             : new TripwireRetryPolicy(Name + " (re-run child)", MaxReCensuses, ReCensusGapSeconds, 0);
     }
 
-    /// <summary>One line for the run's output, so a run says which bounds it was given.</summary>
+    /// <summary>One line for the run's output that says which bounds it got.</summary>
     public string Describe()
     {
         return RetriesAtAll
@@ -217,42 +170,32 @@ public sealed class TripwireRetryPolicy
     }
 }
 
-/// <summary>
-/// Everything the retry ladder needs from the outside world, so the policy itself is pure and
-/// CI can drive every branch of it without an Outlook, a mailbox or a wall clock.
-/// </summary>
+/// <summary>What the ladder needs from outside, so that T1 can test every branch without Outlook, a mailbox or waiting.</summary>
 public interface ITripwireRetrySource
 {
-    /// <summary>Waits between two censuses. Injected so a self-test costs no wall clock.</summary>
+    /// <summary>Waits between two counts. A test does not have to.</summary>
     void Wait(TimeSpan gap);
 
     /// <summary>
-    /// One more census of every watched store, compared against the SAME baseline, numbered
-    /// from 1. Throwing is allowed and is fail-closed: a census that cannot be taken must
-    /// refuse the run rather than clear a suspected loss.
+    /// One more count of every watched store, compared with the same first one; numbered from 1. It may throw: a count that
+    /// cannot be made has to refuse the run, and not clear a loss.
     /// </summary>
     TripwireVerdict ReCensus(int attempt);
 
     /// <summary>
-    /// Which tests could plausibly have produced <paramref name="persisting"/>. An empty
-    /// answer means nothing can be re-run, which the ladder treats as a failure rather than
-    /// as an exoneration.
+    /// Which collections could have caused <paramref name="persisting"/>. None means that nothing can run again, and that fails
+    /// the run.
     /// </summary>
     IReadOnlyList<string> ImplicatedBy(IReadOnlyList<TripwireFailure> persisting);
 
-    /// <summary>Runs exactly those tests again and says whether the delta came back.</summary>
+    /// <summary>Runs exactly those again and says whether the loss came back.</summary>
     TripwireReRunOutcome ReRun(IReadOnlyList<string> implicated, int attempt);
 }
 
 /// <summary>
-/// The record of one trip through <see cref="TripwireRetryLadder"/>: the verdict, the bounds
-/// that were spent, and what changed between attempts.
-/// <para>
-/// It exists because the retry is the dangerous half of the feature. Every retry is a chance
-/// to convert a real loss into a pass, so a run that passed on the second census must never be
-/// indistinguishable from one that passed on the first - and the only way to guarantee that is
-/// for the passing path to carry its own evidence.
-/// </para>
+/// The record of what <see cref="TripwireRetryLadder"/> did with a loss: the verdict, how many looks it took, and what changed
+/// between them. Every further look is a chance to take a real loss for none, so a run that passed at the second count must not
+/// read like one that passed at the first.
 /// </summary>
 public sealed class TripwireRetryReport
 {
@@ -266,13 +209,8 @@ public sealed class TripwireRetryReport
         bool boundReached,
         IReadOnlyList<string> steps)
     {
-        // THE STRUCTURAL GUARANTEE, and the reason it lives in the constructor rather than in
-        // the code that builds reports. A report is the only thing the live tripwire consults
-        // when it decides whether to throw, and Failed is DERIVED from Outcome rather than
-        // stored beside it - so the only way to produce a run that exits zero is to produce a
-        // report whose Outcome is Passed. This invariant then makes that impossible whenever a
-        // delta survived a reading: not "we remembered to fail it" but "such a report cannot be
-        // constructed". Both directions, because either lie is the same lie.
+        // The tripwire throws on Failed, and Failed follows from Outcome. So with these two checks no report can say that a loss
+        // was seen at two counts and let the run pass, whoever makes it.
         if (survivedARecensus && outcome == TripwireRunOutcome.Passed)
         {
             throw new ArgumentException(
@@ -302,45 +240,40 @@ public sealed class TripwireRetryReport
         Steps = steps;
     }
 
-    /// <summary>False when nothing was suspected and the ladder was never entered.</summary>
+    /// <summary>False when nothing was suspected, so the ladder had nothing to do.</summary>
     public bool Entered { get; }
 
-    /// <summary>What this trip means for the run. See <see cref="TripwireRunOutcome"/>.</summary>
+    /// <summary>What it means for the run.</summary>
     public TripwireRunOutcome Outcome { get; }
 
     /// <summary>
-    /// True when the run must fail. DERIVED, never stored: exactly one of the three outcomes
-    /// lets a run exit zero, so adding a fourth outcome fails the run until somebody decides
-    /// otherwise on purpose, and no report can carry a verdict that disagrees with itself.
+    /// True when the run must fail. It follows from <see cref="Outcome"/>, and everything but
+    /// <see cref="TripwireRunOutcome.Passed"/> fails, so an outcome that is added later fails too until somebody decides
+    /// otherwise.
     /// </summary>
     public bool Failed => Outcome != TripwireRunOutcome.Passed;
 
-    /// <summary>The failures that survived everything. Empty on a pass.</summary>
+    /// <summary>The losses that were still there at the end. Empty on a pass.</summary>
     public IReadOnlyList<TripwireFailure> Confirmed { get; }
 
-    /// <summary>
-    /// How many re-censuses were spent, never more than <see cref="TripwireRetryLadder.MaxReCensuses"/>.
-    /// </summary>
+    /// <summary>How many further counts were made, at most <see cref="TripwireRetryLadder.MaxReCensuses"/>.</summary>
     public int ReCensuses { get; }
 
-    /// <summary>
-    /// How many re-runs were spent, never more than <see cref="TripwireRetryLadder.MaxImplicatedReRuns"/>.
-    /// </summary>
+    /// <summary>How many second runs were made, at most <see cref="TripwireRetryLadder.MaxImplicatedReRuns"/>.</summary>
     public int ReRuns { get; }
 
     /// <summary>
-    /// True when a delta was still there after at least one re-census - loud even when the
-    /// final verdict is a pass, because that is the reading that stopped being noise.
+    /// True when a loss was still there at a further count. From then on it counts as real, whatever the verdict becomes.
     /// </summary>
     public bool SurvivedARecensus { get; }
 
-    /// <summary>True when a bound was spent in full rather than the ladder stopping early.</summary>
+    /// <summary>True when the ladder went as far as it may, and did not stop early.</summary>
     public bool BoundReached { get; }
 
-    /// <summary>Attempt by attempt: what was suspected, what persisted, what cleared, what was new.</summary>
+    /// <summary>Step by step: what was suspected, what stayed, what cleared and what was new.</summary>
     public IReadOnlyList<string> Steps { get; }
 
-    /// <summary>The headline a reader sees first, and the only part that is ever shouted.</summary>
+    /// <summary>The line a reader sees first.</summary>
     public string Headline
     {
         get
@@ -368,12 +301,11 @@ public sealed class TripwireRetryReport
     }
 
     /// <summary>
-    /// The phrase a human reads for <see cref="TripwireRunOutcome.PassedWithASurvivedDelta"/>,
-    /// named once so the report, the refusal message and the pin cannot spell it differently.
+    /// The words for <see cref="TripwireRunOutcome.PassedWithASurvivedDelta"/>, the same wherever they are printed.
     /// </summary>
     public const string SurvivedDeltaHeadline = "PASSED WITH A SURVIVED DELTA";
 
-    /// <summary>One line for the run summary, so a clean run and a retried one never read alike.</summary>
+    /// <summary>One line for the run's summary, so that a run that looked again never reads like one that did not.</summary>
     public string Summary
     {
         get
@@ -393,7 +325,7 @@ public sealed class TripwireRetryReport
         }
     }
 
-    /// <summary>A run where the post-run census found nothing, so no retry was owed.</summary>
+    /// <summary>The count after the run found nothing, so no further look was needed.</summary>
     public static TripwireRetryReport NotNeeded()
     {
         return new TripwireRetryReport(
@@ -407,7 +339,7 @@ public sealed class TripwireRetryReport
             steps: Array.Empty<string>());
     }
 
-    /// <summary>The whole record: headline, then every attempt, one per line.</summary>
+    /// <summary>The whole record: the first line, then every step on a line.</summary>
     public string Describe()
     {
         return Entered
@@ -416,9 +348,8 @@ public sealed class TripwireRetryReport
     }
 
     /// <summary>
-    /// A trip that ended without a confirmed loss. The OUTCOME is not a parameter: it is
-    /// derived from whether anything survived a re-census, so "cleared" and "clean" are one
-    /// decision made in one place rather than two flags that can drift apart.
+    /// The ladder ended without a confirmed loss. Whether the run passes follows from <paramref name="survivedARecensus"/> and
+    /// is no parameter of its own, so that the two cannot differ.
     /// </summary>
     internal static TripwireRetryReport Cleared(
         int reCensuses, int reRuns, bool survivedARecensus, bool boundReached, IReadOnlyList<string> steps)
@@ -467,26 +398,16 @@ public sealed class TripwireRetryReport
 }
 
 /// <summary>
-/// The single place that decides whether a verified live run may finish quietly, and what it
-/// says when it may not.
-/// <para>
-/// It exists as a pure function for one reason: the line that acts on it - the throw at the end
-/// of <c>LiveStoreCountTripwire.Verify</c> - sits behind a COM census that no CI test can
-/// execute, so the DECISION is moved somewhere CI can drive every combination of it and only
-/// the throw is left behind the census. T1 pins the decision by value and reads the call back
-/// out of the compiled method.
-/// </para>
+/// Decides whether a live run may end quietly, and what it says when it may not. <c>LiveStoreCountTripwire.Verify</c> needs
+/// Outlook, so T1 cannot run it; the decision stands here, where T1 tests it, and T1 also reads in the compiled method that it
+/// is called.
 /// </summary>
 public static class TripwireRunVerdict
 {
     /// <summary>
-    /// The message a run must refuse with, or null when it may finish quietly.
-    /// <para>
-    /// Both halves are consulted, and the second is the one that matters here: a retry report
-    /// can fail a run that the rebuilt verdict calls clean. That is exactly the
-    /// <see cref="TripwireRunOutcome.PassedWithASurvivedDelta"/> case - nothing was CONFIRMED
-    /// as lost, and a delta was nevertheless real at two separate readings.
-    /// </para>
+    /// The message to refuse the run with, or null when it may end quietly. Both are asked: a loss that was there at two counts
+    /// and then cleared (<see cref="TripwireRunOutcome.PassedWithASurvivedDelta"/>) fails the run although the verdict names
+    /// none.
     /// </summary>
     public static string? RefusalFor(TripwireVerdict verdict, TripwireRetryReport retry)
     {
@@ -503,15 +424,8 @@ public static class TripwireRunVerdict
     }
 
     /// <summary>
-    /// Refuses the run, or returns quietly.
-    /// <para>
-    /// <b>The decision and the acting on it are one call on purpose.</b> The caller is
-    /// <c>LiveStoreCountTripwire.Verify</c>, which sits behind a COM census no CI test can
-    /// execute, so any <c>if</c> left in it is a condition a mutation can invert where nothing
-    /// would notice - measured: inverting exactly that condition passed the whole suite. There
-    /// is now no such condition there; the branch lives here, where CI drives both sides of it,
-    /// and all a mutation can do up there is remove the call, which is read out of the IL.
-    /// </para>
+    /// Throws when the run is refused. The decision and the throw are one call, so that <c>LiveStoreCountTripwire.Verify</c>
+    /// has no condition of its own: one that is turned round there would fail no test.
     /// </summary>
     public static void Enforce(TripwireVerdict verdict, TripwireRetryReport retry)
     {
@@ -524,100 +438,65 @@ public static class TripwireRunVerdict
 }
 
 /// <summary>
-/// What the tripwire does about a SUSPECTED loss, bounded so it can neither cry wolf nor retry
-/// its way to a green run.
+/// What the tripwire does with a suspected loss. It looks again a fixed number of times, so that a misreading does not fail the
+/// run, and a real loss cannot be looked at until it passes.
 /// <para>
-/// <b>Two questions, two experiments.</b> A census that reports items missing is answering
-/// "is this reading real?" and "did the suite do it?" at once, and they are not the same
-/// question. Re-censusing answers the first: COM enumeration under a busy Outlook is not
-/// perfectly repeatable, and a failure that is gone when the same baseline is compared again
-/// seconds later was describing enumeration noise. Re-RUNNING the implicated tests answers the
-/// second: a person reading their own mail during a 27-minute run produces a one-off delta,
-/// while a test that deletes something reproduces it on demand.
+/// <b>Two questions.</b> Is the loss real? A further count answers that: Outlook does not always list a folder the same way
+/// while it is busy, and a loss that is gone when the same first count is compared again was a misreading. Did the tests do it?
+/// A second run of the same tests answers that: a person who files their own mail does it once, and a test that deletes
+/// something does it again.
 /// </para>
 /// <para>
-/// <b>Why both are bounded, and bounded tightly.</b> Every retry is a chance to convert a real
-/// loss into a pass. The ladder is therefore a ceiling rather than a budget to be spent: it
-/// stops the moment two censuses agree, it says out loud that it retried and what changed, and
-/// reaching a bound is an escalation with its own message rather than a quiet give-up. What
-/// makes it affordable is measured - a whole-profile census is 16.9 s for 5 stores / about 160
-/// folders / about 2,000 items, so two of them are ~34 s of work (plus two
-/// <see cref="ReCensusGapSeconds"/>-second gaps) against a tier run of about 27 minutes.
+/// <b>The steps.</b> The count after the run fails; then up to <see cref="MaxReCensuses"/> further counts,
+/// <see cref="ReCensusGapSeconds"/> s apart, each keeping only the losses that are still there by
+/// <see cref="TripwireFailure.Key"/>; if any is left, at most <see cref="MaxImplicatedReRuns"/> second run; and if that does
+/// not clear it, the run fails. It stops as soon as nothing is left, and every step is in
+/// <see cref="TripwireRetryReport.Steps"/>. A count of a whole profile took 16.9 s for 5 stores, about 160 folders and 2,000
+/// items, against 27 minutes for the live tier.
 /// </para>
 /// <para>
-/// <b>Both rungs are a PRODUCTION accommodation, and the bounds say so.</b> Re-censusing and
-/// re-running exist to separate the suite from everything ELSE that can change a real mailbox
-/// during a 27-minute run: a person reading their own mail, a server-side rule, an Exchange
-/// sync, a retention policy, a delegate store whose folder hierarchy syncs lazily. A dedicated
-/// test machine has none of those - PST stores, nobody at the keyboard, a loopback sink for
-/// transport - so there is nothing for the two experiments to tell apart and the honest bound
-/// there is zero. <see cref="TripwireRetryPolicy"/> carries the numbers per machine profile;
-/// this class carries the rules, and they do not change with the numbers.
+/// <b>A loss that was still there at a further count never lets the run pass</b>, also when it clears later
+/// (<see cref="TripwireRunOutcome.PassedWithASurvivedDelta"/>). <see cref="TripwireRetryReport"/> cannot be made to say otherwise.
 /// </para>
 /// <para>
-/// <b>A pass that took a retry is not a green run.</b> A delta that survives even one re-census
-/// was real at two separate readings, so clearing it later reports
-/// <see cref="TripwireRunOutcome.PassedWithASurvivedDelta"/> - which reads as a pass and still
-/// fails the run. The invariant is enforced in <see cref="TripwireRetryReport"/>'s constructor
-/// rather than by remembering to set a flag: a report that says a delta survived and also
-/// reports a clean pass cannot be built.
-/// </para>
-/// <para>
-/// <b>The ladder.</b> The post-run census fails -&gt; up to <see cref="MaxReCensuses"/>
-/// re-censuses, <see cref="ReCensusGapSeconds"/> s apart, each intersecting the survivors by
-/// <see cref="TripwireFailure.Key"/> -&gt; if anything survives all of them, up to
-/// <see cref="MaxImplicatedReRuns"/> re-run of the plausibly-implicated tests -&gt; if it is
-/// still there, fail loudly. There is no silent exit: the only two ways out that pass are a
-/// survivor set that emptied and a re-run that did not reproduce it, and both are recorded in
-/// <see cref="TripwireRetryReport.Steps"/>.
+/// How many steps a machine gets is up to <see cref="TripwireRetryPolicy"/>; the rules here are the same for all of them.
 /// </para>
 /// </summary>
 public static class TripwireRetryLadder
 {
     /// <summary>
-    /// How many extra censuses a suspected loss may be given ON A PRODUCTION PROFILE. Two,
-    /// because the question a re-census answers is "does this reading repeat?", and a third
-    /// reading of the same answer buys nothing while costing one more chance to pass by
-    /// accident. A machine that declares any other profile gets <see cref="TripwireRetryPolicy.None"/>.
+    /// How many further counts a suspected loss gets at most. Two: a third would say nothing new, and would be one more chance
+    /// to pass by accident.
     /// </summary>
     public const int MaxReCensuses = 2;
 
     /// <summary>
-    /// Gap between censuses. Long enough for an item caught mid-move, a folder mid-sync or a
-    /// rule mid-file to settle; short enough to be noise against a 27-minute run.
+    /// The seconds between two counts: long enough for a move, a sync or a rule to finish, and little against the 27 minutes of
+    /// the live tier.
     /// </summary>
     public const int ReCensusGapSeconds = 30;
 
-    /// <summary>
-    /// How many times the plausibly-implicated tests may be run again. One: the re-run is an
-    /// experiment, and an experiment repeated until it gives the answer you wanted is not
-    /// evidence.
-    /// </summary>
+    /// <summary>How often the collections that ran may run again. Once: trying until the answer pleases proves nothing.</summary>
     public const int MaxImplicatedReRuns = 1;
 
-    /// <summary>The gap as a <see cref="TimeSpan"/>, for the source that has to wait it out.</summary>
+    /// <summary>The time between two counts.</summary>
     public static TimeSpan ReCensusGap => TimeSpan.FromSeconds(ReCensusGapSeconds);
 
     /// <summary>
-    /// Runs the ladder over one suspected loss and returns what it decided, together with
-    /// everything it did to decide it.
+    /// Takes the steps for one suspected loss and returns the verdict with everything it did, with the bounds of the whole
+    /// ladder.
     /// </summary>
-    /// <param name="suspected">The failing post-run comparison. A clean verdict is rejected.</param>
-    /// <param name="source">Where the extra censuses and the re-run come from.</param>
+    /// <param name="suspected">The comparison after the run that failed. One that did not is refused.</param>
+    /// <param name="source">Where the further counts and the second run come from.</param>
     public static TripwireRetryReport Resolve(TripwireVerdict suspected, ITripwireRetrySource source)
     {
         return Resolve(suspected, source, TripwireRetryPolicy.Production);
     }
 
-    /// <summary>
-    /// The same ladder under a stated set of bounds. Every rule is unchanged; only how many
-    /// times each rung may be climbed comes from <paramref name="policy"/>, so a machine where
-    /// nothing but the suite can change a mailbox can be given zero of both and have its first
-    /// reading be the verdict.
-    /// </summary>
-    /// <param name="suspected">The failing post-run comparison. A clean verdict is rejected.</param>
-    /// <param name="source">Where the extra censuses and the re-run come from.</param>
-    /// <param name="policy">The bounds this machine is allowed to spend.</param>
+    /// <summary>The same with the bounds of a machine. With none, the count after the run is the verdict.</summary>
+    /// <param name="suspected">The comparison after the run that failed. One that did not is refused.</param>
+    /// <param name="source">Where the further counts and the second run come from.</param>
+    /// <param name="policy">How far the ladder may go on this machine.</param>
     public static TripwireRetryReport Resolve(
         TripwireVerdict suspected, ITripwireRetrySource source, TripwireRetryPolicy policy)
     {
@@ -692,9 +571,7 @@ public static class TripwireRetryLadder
 
         if (policy.MaxImplicatedReRuns == 0)
         {
-            // Short-circuited BEFORE ImplicatedBy, so a machine with no re-run rung never asks
-            // a question it has no way of answering. Strictly stricter than the alternative:
-            // there is no path from here that does not fail.
+            // Before ImplicatedBy is asked: without a second run its answer is of no use, and from here every way fails the run.
             steps.Add(
                 "no re-run is permitted under this policy, and an experiment nobody performed exonerates "
                 + "nothing - FAILING.");
@@ -760,9 +637,7 @@ public static class TripwireRetryLadder
     }
 
     /// <summary>
-    /// One entry per failure KEY, first occurrence kept. Two failure lines naming the same
-    /// kind, store and folder are one thing to confirm, and counting them twice would make the
-    /// bounds mean different amounts of work on different runs.
+    /// One failure for each key, the first one. Two lines on the same kind, store and folder are one thing to confirm.
     /// </summary>
     private static List<TripwireFailure> Distinct(IReadOnlyList<TripwireFailure> failures)
     {

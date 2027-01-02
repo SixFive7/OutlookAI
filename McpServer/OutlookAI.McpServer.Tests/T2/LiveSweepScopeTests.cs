@@ -10,24 +10,16 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 live acceptance for soak fix 13 - the two recall fixes:
+/// Two ways in which a search could miss a mail that is there:
 /// <list type="number">
-/// <item><b>Cross-column AND.</b> A mail whose first query term appears only in the
-/// SUBJECT and whose second appears only in the BODY must be found by
-/// <c>query="A B"</c>, and must NOT be found once <c>search_in</c> narrows to one of
-/// them. Proven on the index tier from the hub's own ground truth (read-only, terms
-/// derived per item so a shifting corpus moves the expectation) and end-to-end on the
-/// tool tier with a controlled corpus.</item>
-/// <item><b>Sweep folder coverage.</b> The freshness sweep follows the SEARCH scope: a
-/// folder-scoped search sweeps that folder (and its subfolders), so mail placed in a
-/// NON-default folder - the rule-filed-on-arrival case - is found before the index has
-/// it. The store-wide default set deliberately does NOT cover custom folders: a search of
-/// the whole store is refused until the index has the mail, and then finds it (question 260).</item>
+/// <item>A mail with one of two words in its subject and the other in its text is found by both words together, and not once
+/// <c>search_in</c> asks for the subject or the text alone. Tested on the index itself and through the product.</item>
+/// <item>The check of new mail looks where the search looks. A search in one folder checks that folder and those below it, so a
+/// mail that a rule put there is found before the index has it. A search of the whole mailbox checks the default folders and no
+/// folder that somebody made, so it is refused until the index has that mail, and then finds it.</item>
 /// </list>
-/// All writes target the hub (S2), carry the run tag + marker (S3), are removed via the
-/// TESTED allowlist helpers only, and the fixture's whole-store reconciliation runs
-/// afterwards. Business stores are not touched. Logging is counts, timings and
-/// self-authored markers only (S4).
+/// Everything is written in the test mailbox, with the tag and this run's marker, and removed through the tested helpers. The
+/// output has counts, times, folder names and the tests' own words.
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
 [Trait("Category", "Live")]
@@ -48,17 +40,15 @@ public sealed class LiveSweepScopeTests
 
     private MailService Service => _fixture.Service;
 
-    // ------------------------------------------------ fix 1: cross-column AND (index tier)
+    // ------------------------------------------------ both words together, asked of the index itself
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "GeneratedPopulation")]
     public void IndexTier_TwoTerms_OneInSubjectOneInBody_AreFoundTogether()
     {
-        // Ground truth: a hub mail carrying a word in its subject that its own body does
-        // not contain, plus a word in its body that its own subject does not contain.
-        // Before this fix the index tier ANDed the terms inside each column, so such a
-        // mail matched NOTHING - the terms never co-occur in one column.
+        // A mail of the test mailbox with a word in its subject that its text does not have, and one in its text that its subject
+        // does not have.
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         StoreScopeInfo hub = LiveIndexScopes.Require(index, Hub);
         (ComWalkedItem Item, string SubjectTerm, string BodyTerm) probe = SelectCrossColumnProbe(index, hub);
@@ -69,24 +59,24 @@ public sealed class LiveSweepScopeTests
 
         string bothTerms = probe.SubjectTerm + " " + probe.BodyTerm;
 
-        // THE regression: both terms together, default scope.
+        // Both words together find it.
         Assert.True(
             ContainsSubject(Rows(index, hub, bothTerms, SearchIn.Everywhere), probe.Item.Subject),
             "the default scope did not find a mail with one term in the subject and the other in the body "
             + "(cross-column AND regression)");
 
-        // Narrowing to one part must NOT find it - neither part holds both terms.
+        // Neither part has both words, so neither alone finds it.
         Assert.False(ContainsSubject(Rows(index, hub, bothTerms, SearchIn.SubjectOnly), probe.Item.Subject));
         Assert.False(ContainsSubject(Rows(index, hub, bothTerms, SearchIn.BodyOnly), probe.Item.Subject));
 
-        // Half a word is enough in both positions of a query.
+        // Half of each word is enough.
         string stemmed = Stem(probe.SubjectTerm) + " " + Stem(probe.BodyTerm);
         Assert.True(
             ContainsSubject(Rows(index, hub, stemmed, SearchIn.Everywhere), probe.Item.Subject),
             "half words lost the cross-column match");
     }
 
-    // -------------------------- fix 1 (tool tier) + fix 2, on ONE controlled corpus
+    // -------------------------- both questions through the product, with one mail
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -95,10 +85,8 @@ public sealed class LiveSweepScopeTests
     {
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
 
-        // One seed carries both regressions: its subject and body hold DISJOINT probe
-        // terms (fix 1), and it then gets filed into a non-default folder the way a
-        // server-side rule would (fix 2 - the live case is a shared mailbox's monitoring alerts
-        // landing in Deleted Items on arrival). One delivery, both contracts.
+        // One word in the subject and another one in the text. Later the mail is moved to a folder of the test's own, as a rule
+        // on the server does with a mail on arrival.
         string subjectTerm = "sfxsubj" + Marker;
         string bodyTerm = "sfxbody" + Marker;
         string seedSubject = _fixture.TaggedSubject("crosscolumn " + subjectTerm);
@@ -110,7 +98,7 @@ public sealed class LiveSweepScopeTests
             entryId = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, seedSubject, sentUtc).EntryId;
             _output.WriteLine("seed arrived in hub Inbox (subject term and body term are disjoint)");
 
-            // --- fix 1, end to end: both terms together match, either part alone does not.
+            // Both words together find it; the subject alone and the text alone do not.
             string bothTerms = subjectTerm + " " + bodyTerm;
             IReadOnlyList<HitSummary> both = SearchHits(bothTerms, SearchInValues.Default);
             IReadOnlyList<HitSummary> subjectScope = SearchHits(bothTerms, SearchIn.SubjectOnly);
@@ -121,11 +109,11 @@ public sealed class LiveSweepScopeTests
             Assert.DoesNotContain(subjectScope, h => h.Subject == seedSubject);
             Assert.DoesNotContain(bodyScope, h => h.Subject == seedSubject);
 
-            // Each term alone still resolves in its own part.
+            // Each word is found in its own part.
             Assert.Contains(SearchHits(subjectTerm, SearchIn.SubjectOnly), h => h.Subject == seedSubject);
             Assert.Contains(SearchHits(bodyTerm, SearchIn.BodyOnly), h => h.Subject == seedSubject);
 
-            // --- fix 2: file the seed into a folder no default sweep covers.
+            // The mail goes to a folder that the check of a whole mailbox does not look in.
             string probeTerm = subjectTerm;
             MoveMailOutcome moved = Service.MoveMail(new[] { entryId }, LiveIds.EnsureTestFolder(Service, Hub, _fixture.TestFolderName));
             MoveItemView movedItem = Assert.Single(moved.Items);
@@ -133,7 +121,7 @@ public sealed class LiveSweepScopeTests
             entryId = movedItem.NewEntryId!;
             _output.WriteLine($"seed filed into non-default folder '{_fixture.TestFolderName}'");
 
-            // --- folder-scoped search: the sweep follows the scope and finds it live.
+            // A search in that folder checks that folder.
             SearchOutcome folderScoped = Service.SearchWhenReady(new SearchRequest
             {
                 Query = probeTerm,
@@ -154,28 +142,15 @@ public sealed class LiveSweepScopeTests
                 $"folder-scoped sweep: scope='{folderScoped.Sweep.Scope}' folders={folderScoped.Sweep.FoldersSwept} "
                 + $"({folderScoped.Sweep.ElapsedMs} ms) folders=[{string.Join(", ", folderScoped.Sweep.Folders!)}]");
 
-            // The sweep must have SEEN the rule-filed mail. This is the regression guard,
-            // and it holds regardless of how quickly Windows Search catches up.
+            // The check saw the mail, however fast Windows Search took it in.
             Assert.True(
                 folderScoped.Sweep.ItemsSeen >= 1,
                 $"the folder-scoped sweep must have seen the rule-filed mail; itemsSeen={folderScoped.Sweep.ItemsSeen}");
 
             HitSummary hit = Assert.Single(folderScoped.Hits, h => h.Subject == seedSubject);
 
-            // Deliberately NOT Assert.Equal("live", hit.Source).
-            //
-            // That asserted the seed was still UNINDEXED at this moment, which is a race
-            // against the Windows Search indexer, not a property of the sweep. It failed
-            // on 2026-08-16 during a 15-minute full live run - the indexer simply got
-            // there first - while this test's own output showed the sweep working
-            // perfectly. A test that goes red when the product is right trains people to
-            // ignore red.
-            //
-            // The merge is what makes the weaker-looking form still strict: when the seed
-            // is in BOTH tiers the index copy wins the hit and the sweep's copy is counted
-            // as a duplicate. So "live, or index with a duplicate" covers exactly the two
-            // legitimate outcomes, and a sweep that missed the folder produces neither -
-            // it yields an index-only hit with no duplicate, which fails here.
+            // Not asserted: that the hit came from the check. When Windows Search has the mail already, the index's copy is the hit
+            // and the check's copy is counted as a duplicate. A check that missed the folder gives neither of the two.
             Assert.True(
                 hit.Source == "live" || folderScoped.Sweep.Duplicates >= 1,
                 $"the sweep must have found the rule-filed mail, live or as a merge duplicate; "
@@ -184,10 +159,9 @@ public sealed class LiveSweepScopeTests
                 $"THE regression: rule-filed mail found by the folder-scoped freshness sweep "
                 + $"(source={hit.Source}, duplicates={folderScoped.Sweep.Duplicates})");
 
-            // --- the whole store: its sweep reads the arrival-path folders, NOT custom ones, so
-            // this search is refused until the index has the filed mail and then finds it there.
-            // It also proves the cache key: the folder-scoped sweep just populated the cache, and
-            // serving that would report one folder of coverage as the whole store.
+            // A search of the whole mailbox checks the folders where mail arrives and not this one. So it is refused until the
+            // index has the mail, and then finds it there. It comes right after the search in the folder: if it were given what
+            // that one kept, one folder would pass for the whole mailbox.
             SearchOutcome storeWide = Service.SearchWhenReady(new SearchRequest
             {
                 Query = probeTerm,
@@ -206,7 +180,7 @@ public sealed class LiveSweepScopeTests
                 $"store-wide: scope='{storeWide.Sweep.Scope}' folders={storeWide.Sweep.FoldersSwept} "
                 + $"({storeWide.Sweep.ElapsedMs} ms) - custom folder not swept, its mail found in the index");
 
-            // --- and the folder scope is itself cacheable (rapid iteration stays cheap).
+            // And back: a search in the folder is not given what the search of the whole mailbox kept.
             SearchOutcome repeat = Service.SearchWhenReady(new SearchRequest
             {
                 Query = probeTerm,
@@ -232,10 +206,8 @@ public sealed class LiveSweepScopeTests
         }
 
         Assert.Equal(0, remaining);
-        // Folders: LIVE ones only - an empty test folder can wedge in Deleted Items
-        // for the rest of an Outlook session (documented in DeleteTestFolders, which
-        // tolerates and reports it). Asserting the raw count pins that limitation
-        // instead of the contract; see TestFolderReading.
+        // Only folders outside Deleted Items count. An empty test folder can stay in Deleted Items until Outlook restarts
+        // (LiveOutlookTestMailer.DeleteTestFolders), and then it is reported.
         TestFolderReading testFolders = LiveOutlookTestMailer.ReadTestFolders(Hub);
         Assert.Equal(0, testFolders.Standing);
         if (testFolders.EmptyInDeletedItems > 0)
@@ -250,9 +222,7 @@ public sealed class LiveSweepScopeTests
     [Trait("Requires", "OutlookInstance")]
     public void FolderScopedSweep_AnUnknownFolderId_IsRefusedBeforeAnythingIsSwept()
     {
-        // Before Q131-Q136 a folder PATH that matched nothing reached the sweep, which skipped it with
-        // advice. A folder ID is looked up first - through the index for a local mail file, through
-        // Outlook otherwise - and one no folder has is refused with nothing searched.
+        // A folder id is looked up before anything is searched: in the index for a local mail file, through Outlook otherwise.
         ArgumentException refused = Assert.Throws<ArgumentException>(() => Service.Search(new SearchRequest
         {
             Query = "sfxnothing" + Marker,
@@ -269,16 +239,12 @@ public sealed class LiveSweepScopeTests
     [Trait("Requires", "OutlookInstance")]
     public void DefaultSweep_CoversTheArrivalPathFolders_WithinBudget()
     {
-        // The default set is the freshness contract for every non-folder-scoped search:
-        // Inbox, Sent Items, Deleted Items and Junk Email of each store in scope.
+        // What every search checks that names no folder: the folders of each mailbox where mail arrives, and the Outbox and Drafts.
         ComSweepResult hubSweep = _fixture.VerifySession.SweepFoldersNewerThan(
             DateTime.UtcNow.AddMinutes(-15), perFolderCap: 50, includeBodies: false, onlyStore: new(LiveIds.StoreIdOf(_fixture.VerifySession, Hub)));
 
-        // Every folder in the set is accounted for, in one of three ways: swept, skipped
-        // (there and unreadable - a coverage hole) or absent (the store has no such default
-        // folder - nothing to cover, and NOT a hole). Absence used to be counted as a skip,
-        // which made every non-folder-scoped search on such a profile report itself
-        // degraded; the sum is what proves the split loses nothing.
+        // Each of them is read, or is there and cannot be read, or is not there at all. The last is no gap. If it were counted as
+        // one, every search of a mailbox without, say, a Junk Email folder would call itself incomplete.
         Assert.Equal(
             OutlookComSession.DefaultSweepFolderKinds.Count,
             hubSweep.FoldersSwept + hubSweep.FoldersSkipped + hubSweep.FoldersAbsent);
@@ -288,7 +254,7 @@ public sealed class LiveSweepScopeTests
             $"hub default sweep folders: [{string.Join(", ", hubSweep.SweptFolders)}] "
             + $"skipped={hubSweep.FoldersSkipped} absent={hubSweep.FoldersAbsent}");
 
-        // All stores, timed: this runs on EVERY unscoped search, so it has to stay cheap.
+        // Every search that names no mailbox runs this, so it has to stay quick.
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         ComSweepResult allStores = _fixture.VerifySession.SweepFoldersNewerThan(
             DateTime.UtcNow.AddMinutes(-15), perFolderCap: 50, includeBodies: false, onlyStore: null);
@@ -308,7 +274,7 @@ public sealed class LiveSweepScopeTests
     {
         DateTime since = DateTime.UtcNow.AddMinutes(-15);
 
-        // Once untimed: the first look at a folder is the slowest, and the limit below is half of what a later one takes.
+        // Once without a clock: the first look at a folder is the slowest, and the limit below is half of what a later one takes.
         _fixture.VerifySession.SweepFoldersNewerThan(since, 50, false, null);
 
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
@@ -320,11 +286,11 @@ public sealed class LiveSweepScopeTests
         _output.WriteLine($"a whole sweep: {whole.FoldersSwept} folders in {half * 2} ms; given {half} ms: {stopped.FoldersSwept} folders");
         Assert.True(stopped.FoldersSwept < whole.FoldersSwept, "the sweep reached its limit and still covered every folder");
 
-        // A folder it did not reach is in none of its numbers, and that is all it says of it: a search holds the folders it
-        // did read against the index's numbers.
+        // Folders that it did not reach are in none of its numbers. A search finds them missing by itself: it compares the folders
+        // that were read with the index's numbers.
         Assert.True(Accounted(stopped) < Accounted(whole), "the sweep accounts for folders it did not reach");
 
-        // It keeps what it has: the folders it did reach are the first ones of the whole sweep.
+        // It keeps what it has: the folders it did reach are the first ones of the whole check.
         Assert.Equal(whole.SweptFolders.Take(stopped.FoldersSwept), stopped.SweptFolders);
 
         static int Accounted(ComSweepResult sweep) => sweep.FoldersSwept + sweep.FoldersSkipped + sweep.FoldersAbsent;
@@ -346,12 +312,6 @@ public sealed class LiveSweepScopeTests
     }
 
     private void CleanUp(string? entryId) => _fixture.CleanUpHub(new[] { entryId });
-
-    // The seed's arrival wait is LiveInboxArrival.WaitFor (2026-10-03). This file kept a SEVENTH
-    // copy of that loop, which walked the hub every three seconds and never asked Outlook to
-    // deliver - so on the first guest live run, where one SendAndReceive had fetched from the
-    // local sink before the submission landed, the seed sat in the sink for the whole 240 s and
-    // the test failed for the mail server's sake. The shared wait nudges delivery as it polls.
 
     private static string Stem(string term)
     {
@@ -377,11 +337,9 @@ public sealed class LiveSweepScopeTests
     }
 
     /// <summary>
-    /// Picks a hub mail plus a (subjectTerm, bodyTerm) pair that the INDEX confirms is
-    /// split across the two columns for that item: the subject term is found by a
-    /// subject-scoped query and not by a body-scoped one, and vice versa. Ground truth
-    /// (the COM walk) proposes candidates; the catalog confirms them, because index rows
-    /// outlive deleted items (Phase-2 fact 9) and tokenization is not the substring rule.
+    /// A mail of the test mailbox with a word that only its subject has and a word that only its text has. Outlook's folders give
+    /// the candidates and the index confirms them, because the index can still hold a mail that was deleted, and finds words by
+    /// other rules than a search for a piece of text.
     /// </summary>
     private (ComWalkedItem Item, string SubjectTerm, string BodyTerm) SelectCrossColumnProbe(
         IndexSearchService index, StoreScopeInfo hub)
@@ -401,7 +359,7 @@ public sealed class LiveSweepScopeTests
             string body = item.Body ?? string.Empty;
             if (subject.Length == 0 || body.Length == 0 || subjectCounts[subject] != 1)
             {
-                continue; // identity below is by subject - it has to be unique
+                continue; // the checks know the mail by its subject, so no other mail may have it
             }
 
             foreach (string subjectTerm in Distinct(tokens, subject, body))

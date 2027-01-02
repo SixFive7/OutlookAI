@@ -2,46 +2,29 @@
 
 namespace OutlookAI.McpServer.Tests.T2;
 
-/// <summary>Where one guarded collection sits in the run that is actually happening.</summary>
+/// <summary>Where one guarded collection stands in this run.</summary>
 public enum GuardedCollectionPosition
 {
     /// <summary>
-    /// No run plan was published, or this collection is not in it. The caller must assume
-    /// it could be the last one - verifying too often costs time, verifying never costs the
-    /// guarantee.
+    /// The order was not published, or this collection is not in it. It can be the last one then, so the run is checked: once too
+    /// often costs time, and never would leave the run without its guard.
     /// </summary>
     Unknown = 0,
 
-    /// <summary>A later guarded collection will still run; the tripwire keeps its baseline.</summary>
+    /// <summary>Another guarded collection comes after this one, so the tripwire keeps its first count.</summary>
     NotLast = 1,
 
-    /// <summary>Nothing guarded runs after this one; this is where the run must be verified.</summary>
+    /// <summary>No guarded collection comes after this one, so the run is checked here.</summary>
     Last = 2,
 }
 
 /// <summary>
-/// What the current test run actually contains, published by
-/// <see cref="SuiteCollectionOrderer"/> before any fixture is constructed.
+/// Which collections this run holds, published by <see cref="SuiteCollectionOrderer"/> before any fixture is built. xunit hands
+/// the orderer the collections that are left after the filter, so it alone knows which one comes last. Every guarded fixture asks
+/// here, as it ends, whether another guarded one follows.
 /// <para>
-/// <b>The defect this exists to fix.</b> The store-count tripwire took its baseline in every
-/// live collection fixture but compared it in exactly one - <c>LiveLifecycleFixture</c>'s
-/// dispose, on the strength of that collection being forced last. That holds for a whole-tier
-/// run and fails for every FILTERED one. <c>--filter "FullyQualifiedName~LiveDefaultFoldersTests"</c>
-/// selects no LiveLifecycle test, so the fixture is never built, <c>Verify</c> is never called,
-/// and the run pays for a census that is then thrown away: the guard that stands between the
-/// suite and the incident that once destroyed real mail silently does nothing, and the run
-/// reports green. Filtered runs are not an edge case here - they are how the tier is meant to
-/// be used on a test machine.
-/// </para>
-/// <para>
-/// The collection orderer is the only vantage point that can fix it. xunit hands it the
-/// collections that will run AFTER filtering, before anything is constructed, so it knows the
-/// shape of this run when nothing else does. Each guarded fixture then asks, as it disposes,
-/// whether anything guarded comes after it.
-/// </para>
-/// <para>
-/// Process-wide mutable state, like the tripwire it serves, because a test run is one process
-/// and the plan is one fact about it.
+/// Without this, <see cref="LiveStoreCountTripwire"/> would compare its counts only in a run that holds one fixed last collection.
+/// A run with a filter, which is how the live tests are mostly run, would count every mailbox, compare nothing and pass.
 /// </para>
 /// </summary>
 public static class LiveTierRunPlan
@@ -49,10 +32,7 @@ public static class LiveTierRunPlan
     private static readonly object Gate = new();
     private static IReadOnlyList<string>? _ordered;
 
-    /// <summary>
-    /// Records the collections this run will execute, in the order they will execute.
-    /// Idempotent: xunit orders once, but publishing the same list twice must not matter.
-    /// </summary>
+    /// <summary>Records the collections of this run, in the order in which they run. Doing it twice does no harm.</summary>
     public static void Publish(IEnumerable<string> orderedCollectionNames)
     {
         ArgumentNullException.ThrowIfNull(orderedCollectionNames);
@@ -76,8 +56,8 @@ public static class LiveTierRunPlan
     }
 
     /// <summary>
-    /// Whether a run holds <paramref name="collectionName"/> and nothing else: what tests that take the machine over ask
-    /// before they do, so that no other collection meets what they leave. An unpublished plan answers false. Pure.
+    /// Whether a run holds <paramref name="collectionName"/> and nothing else. Tests that take the machine over ask this before
+    /// they do, so that no other collection meets what they leave. Without a published order the answer is no.
     /// </summary>
     public static bool SelectsOnly(IReadOnlyList<string>? ordered, string collectionName)
     {
@@ -91,10 +71,9 @@ public static class LiveTierRunPlan
     }
 
     /// <summary>
-    /// The rule, with the run plan injected so CI pins it without xunit having to run a
-    /// live tier: the last GUARDED collection in the order is where verification belongs,
-    /// and an order that does not mention the collection at all answers
-    /// <see cref="GuardedCollectionPosition.Unknown"/> rather than guessing.
+    /// The rule behind <see cref="PositionOf"/>, with the order handed in so that T1 can test it. The run is checked at the last
+    /// guarded collection of the order. For a collection that is not in the order the answer is
+    /// <see cref="GuardedCollectionPosition.Unknown"/>.
     /// </summary>
     public static GuardedCollectionPosition PositionIn(IReadOnlyList<string>? ordered, string collectionName)
     {
@@ -130,7 +109,7 @@ public static class LiveTierRunPlan
         return GuardedCollectionPosition.Last;
     }
 
-    /// <summary>Test hook: forgets the plan so a self-test can drive every branch.</summary>
+    /// <summary>For tests: forgets the order.</summary>
     internal static void ResetForTests()
     {
         lock (Gate)

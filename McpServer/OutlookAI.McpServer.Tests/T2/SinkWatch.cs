@@ -12,7 +12,7 @@ internal sealed record SinkMail(string Id, byte[] Raw);
 /// Reads each mail as it left Outlook, from the guest's own mail sink (Inbucket, <c>Testbed/MEDIA.md</c>) over its
 /// loopback web interface. Outlook's POP3 account takes the mail out of the sink again within a second or so, and what
 /// Outlook then shows is its own reading of it; so a thread asks the sink for new mail every few milliseconds from
-/// before a send until the mail is in hand. READ-ONLY: it lists the hub's mailbox and reads messages, and deletes nothing.
+/// before a send until the mail is in hand. It only reads: it lists the hub's mailbox and reads messages, and deletes nothing.
 /// </summary>
 internal sealed class SinkWatch : IDisposable
 {

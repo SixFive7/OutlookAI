@@ -30,7 +30,7 @@ internal static class SearchGuest
         return answer;
     }
 
-    /// <summary>What to fail with when <paramref name="answer"/> says that <paramref name="verb"/> was not done, or null. Pure.</summary>
+    /// <summary>What to fail with when <paramref name="answer"/> says that <paramref name="verb"/> was not done, or null.</summary>
     internal static string? WhyNotDone(string verb, string answer)
     {
         return Array.Exists(NotDone, n => answer.StartsWith(n, StringComparison.Ordinal))
@@ -142,7 +142,7 @@ internal static class DependentTestServices
 
     public static bool Runs(string name) => State(Sc("query", name)) == 4;
 
-    /// <summary>The number of the state in what <c>sc.exe query</c> writes - 1 stopped, 4 running - or null. Pure.</summary>
+    /// <summary>The number of the state in what <c>sc.exe query</c> writes - 1 stopped, 4 running - or null.</summary>
     internal static int? State(string written)
     {
         Match state = Regex.Match(written, @"\bSTATE\s*:\s*(\d)\b", RegexOptions.CultureInvariant);
@@ -247,7 +247,7 @@ internal static class LiveNotSearchableFolder
 
         for (int step = 0; step < 2; step++)
         {
-            // On a data file the folder keeps its entry id under Deleted Items (measured, Q114).
+            // On a data file the folder keeps its entry id under Deleted Items.
             With<int>(hub, folderEntryId, (store, folder, root, deletedItems) =>
             {
                 string? refusal = Refuse((string?)folder.Name, ParentOf(folder), root, deletedItems, CountOf(folder.Items), CountOf(folder.Folders));
@@ -258,7 +258,7 @@ internal static class LiveNotSearchableFolder
         }
     }
 
-    /// <summary>Why the folder is not removed, or null when it may go. Pure.</summary>
+    /// <summary>Why the folder is not removed, or null when it may go.</summary>
     internal static string? Refuse(string? name, string? parentEntryId, string rootEntryId, string deletedItemsEntryId, int items, int folders)
     {
         if (!string.Equals(name, NotSearchableFolder.Name, StringComparison.Ordinal))

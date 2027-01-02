@@ -10,25 +10,18 @@ using static OutlookAI.McpServer.Tests.T2.LiveDraftChecks;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Live acceptance for soak fix batch C - HUB ONLY (S2), every artifact
-/// tagged and helper-purged (S3).
+/// update_draft, discard_draft and attachments, on drafts in the test mailbox alone. Every mail has the tag and is removed again.
 /// <para>
-/// <b>C1 update_draft</b> is proven against the RAW saved <c>HTMLBody</c>, because that
-/// is the only place the contract is visible: the plain-text extraction collapses
-/// exactly the markup that separates the draft region from the signature and the quoted
-/// original. The load-bearing assertion is not "the new text is there" but "the OLD text
-/// is GONE while the signature and quote are byte-present" - an appending bug would
-/// satisfy a naive contains-check perfectly.
+/// <b>update_draft</b> is checked in the stored HTML, because the plain text does not show where the text ends and the signature
+/// or the quoted mail begins. The old text has to be gone, and the signature and the quote still there: a tool that only adds the
+/// new text would pass a test that looks for the new text.
 /// </para>
 /// <para>
-/// <b>C2 discard_draft</b> is the product's only mail-deleting tool (S1 v3), so all
-/// three of its gates are proven INDEPENDENTLY: each test satisfies the other two gates
-/// so the refusal it asserts is the one actually under test, never an earlier gate
-/// firing first.
+/// <b>discard_draft</b> is the only tool that deletes a mail. It takes a draft that OutlookAI made, that is unsent and that stands
+/// in Drafts. For each of the three there is a test in which the draft meets the other two, so that the refusal is the one meant.
 /// </para>
 /// <para>
-/// <b>C3 attachments</b> proves the security interlock end to end: a send confirm code
-/// given for a draft no longer fits once a file is attached to it.
+/// <b>Attachments</b>: a code that confirms a send no longer fits once a file is added to the draft.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase4)]
@@ -50,7 +43,7 @@ public sealed class LiveUpdateDiscardTests
 
     private string Marker => _fixture.RunMarker;
 
-    // ================================================================== C1: update_draft
+    // ================================================================== update_draft
 
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -67,20 +60,16 @@ public sealed class LiveUpdateDiscardTests
             display: false, signature: sig.Name);
         try
         {
-            // Through the product's read: the draft is updated below, and between the product's calls the test opens it
-            // only through the product (stream K2, question 8 (b) - a second open of a signed draft between OutlookAI's
-            // calls set off the Outlook crash in OutlookAI's own update_draft).
+            // Read through the product. A second program that opened a signed draft between OutlookAI's calls crashed Outlook, in
+            // the middle of update_draft (Office LTSC 2024), so the test opens the draft itself only after the product's last call.
             string before = ProductHtml(draft.EntryId);
             Assert.Contains(original, before, StringComparison.Ordinal);
             _output.WriteLine(
                 $"C1 create diag: bodyPlacement={draft.BodyPlacement} signatureApplied={draft.SignatureApplied} "
                 + $"signatureError={draft.SignatureError ?? "-"} htmlLen={before.Length}");
 
-            // D47 PRECONDITION, and the whole reason the image survives below: the
-            // signature's picture must be EMBEDDED (a cid: resource backed by a real
-            // inline attachment), not left as the file:/// link Word's InsertFile
-            // produces. A link renders on this machine and nowhere else, and no
-            // re-render can carry it.
+            // The signature's picture is in the mail itself. Word's InsertFile leaves a picture as a link to the file on disk,
+            // which shows on this PC alone and which update_draft cannot carry over.
             string cidBefore = RequireCidImage(before, "created draft");
             Assert.DoesNotContain("src=\"file:///", before, StringComparison.OrdinalIgnoreCase);
             Assert.NotEmpty(Service.Read(draft.EntryId, maxBodyChars: 0).Attachments!);
@@ -95,44 +84,38 @@ public sealed class LiveUpdateDiscardTests
             Assert.Equal("text", updated.BodyFormat);
             Assert.Equal("wordEditor", updated.BodyPlacement);
 
-            // The plain-text read - what an agent sees next turn - and the attachment list are the product's last calls on
-            // the draft; the test reads the stored HTML itself only after them (question 8 (b)).
+            // What an agent reads next, and the attachments: the product's last calls on the draft. Only then does the test
+            // open it.
             ReadOutcome readBack = Service.Read(updated.EntryId, maxBodyChars: 2000);
             IReadOnlyList<AttachmentView> attachmentsAfter = Service.Read(updated.EntryId, maxBodyChars: 0).Attachments!;
 
             string after = RequireHtmlBody(updated.EntryId);
 
-            // Diagnostics first, so a failure says WHICH way it broke: old text still
-            // present with no new text = the Word edit never flushed; both present with
-            // the new one first = the draft region was not cleared (prepend).
+            // Before the checks, so that a failure shows how it went wrong: the old text alone means that the change was not saved,
+            // and both texts mean that the old one was not taken out.
             _output.WriteLine(
                 $"C1 diag: oldAt={after.IndexOf(original, StringComparison.Ordinal)} "
                 + $"newAt={after.IndexOf(revised, StringComparison.Ordinal)} "
                 + $"htmlLen {before.Length}->{after.Length} "
                 + $"sameEntryId={string.Equals(updated.EntryId, draft.EntryId, StringComparison.OrdinalIgnoreCase)}");
 
-            // The plain-text read must agree.
+            // An agent that reads the draft sees the new text alone.
             Assert.DoesNotContain(original, readBack.Body!, StringComparison.Ordinal);
             Assert.Contains(revised, readBack.Body!, StringComparison.Ordinal);
 
-            // REPLACED, not appended - the whole point of the tool.
+            // The stored HTML has it too: the new text in place of the old one, and not beside it.
             Assert.DoesNotContain(original, after, StringComparison.Ordinal);
             int bodyAt = RequireIndexOf(after, revised, "revised body");
 
-            // ...and the signature region survived, in place, below the new text.
+            // The signature is still there, below the new text.
             int anchorAt = RequireIndexOf(after, "_MailAutoSig", "signature region");
             int signatureAt = RequireIndexOf(after, "testhandtekening", "signature content");
             Assert.True(bodyAt < anchorAt, $"revised body must precede the signature region (body@{bodyAt} sig@{anchorAt})");
             Assert.True(bodyAt < signatureAt, "revised body must precede the signature content");
             AssertBodyInsideWordSection(after, bodyAt);
 
-            // D47 - WAS AN OBSERVATION, IS NOW THE CONTRACT. The signature's embedded
-            // image must come back through the re-rendered document intact: the same
-            // cid: reference AND the inline attachment behind it. This used to fail,
-            // because Word's InsertFile leaves signature pictures LINKED to the file on
-            // disk and cannot re-serialize such a link - it emits a placeholder shape
-            // instead. Asserting BOTH halves matters: an <img> whose attachment has gone
-            // is a broken image, and an attachment no <img> points at is dead weight.
+            // The signature's picture came through: the same cid: in the HTML, and the attachment behind it. Without the attachment
+            // the recipient sees a broken picture, and without the cid: a file that nobody added.
             Assert.Equal(cidBefore, RequireCidImage(after, "revised draft"));
             Assert.DoesNotContain("v:rect", after, StringComparison.OrdinalIgnoreCase);
             Assert.NotEmpty(attachmentsAfter);
@@ -156,12 +139,8 @@ public sealed class LiveUpdateDiscardTests
     [Trait("Requires", "LocalSignatures")]
     public void UpdateDraft_ReportsAnInlineImageItCannotCarryOver_AndReapplyingTheSignatureRestoresIt()
     {
-        // THE RESIDUAL LIMITATION (D47), proven rather than described. A draft composed
-        // by an OLDER build carries its signature picture as a file:/// LINK. Word cannot
-        // re-serialize such a link across a revision - it emits a placeholder shape - and
-        // nothing in the update path can rescue it, because by the time the WordEditor is
-        // available the picture is already a placeholder. So the contract is: the loss is
-        // REPORTED, never silent, and the reported remedy actually works.
+        // A draft whose signature has its picture as a link to a file, as Word's InsertFile makes it. Word cannot write such a
+        // link back, so a change of the text loses the picture. The answer has to say so, and what it advises has to work.
         using TestSignature sig = TestSignature.Create(Marker);
 
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
@@ -170,16 +149,13 @@ public sealed class LiveUpdateDiscardTests
             display: false, signature: sig.Name);
         try
         {
-            // Every read of the draft until the product's last call on it goes through the product's read (stream K2,
-            // question 8 (b): a second open of a signed draft between OutlookAI's calls set off the Outlook crash in
-            // OutlookAI's own update_draft). The one open of the test's own between them is the write below, which no
-            // product call can make: it opens no inspector, and the draft has to be the product's for update_draft.
+            // Until the product's last call on the draft, the test reads it through the product (the test above says why). It opens
+            // it once itself, for the write below, which no tool can do. That opens no window.
             string current = ProductHtml(draft.EntryId);
             RequireCidImage(current, "created draft");
 
-            // Rewrite the stored HTML into the PRE-D47 shape: the same picture, but
-            // linked to the signature file instead of embedded. Goes through the tested,
-            // allowlist-guarded helper (S3 tag AND run-marker double match).
+            // The same picture as a link to the signature's file. The helper writes only in a draft that has the tag and this run's
+            // marker.
             int cidAt = current.IndexOf("src=\"cid:", StringComparison.OrdinalIgnoreCase);
             int cidEnd = current.IndexOf('"', cidAt + 5);
             Assert.True(cidAt > 0 && cidEnd > cidAt, "the created draft must carry a cid: image to downgrade");
@@ -193,7 +169,7 @@ public sealed class LiveUpdateDiscardTests
             Assert.Contains("src=\"file:///", legacy, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(1, CountImages(legacy));
 
-            // (1) The revision loses it - and SAYS SO.
+            // The change loses the picture, and the answer says so.
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
             UpdateDraftOutcome lost = Service.UpdateDraft(
                 draft.EntryId, body: "D47LOST" + Marker, display: false);
@@ -207,8 +183,7 @@ public sealed class LiveUpdateDiscardTests
             Assert.NotNull(lost.InlineImagesAdvice);
             Assert.Contains("signature", lost.InlineImagesAdvice!, StringComparison.OrdinalIgnoreCase);
 
-            // (2) The advertised remedy works: re-applying the signature brings the image
-            // back, and back EMBEDDED - so the next revision keeps it.
+            // Putting the signature in again, as the answer advises, brings the picture back, and now in the mail itself.
             UpdateDraftOutcome restored = Service.UpdateDraft(
                 lost.EntryId, body: "D47RESTORED" + Marker, signature: sig.Name, display: false);
 
@@ -216,7 +191,7 @@ public sealed class LiveUpdateDiscardTests
             string cid = RequireCidImage(afterRemedy, "draft after the signature was re-applied");
             Assert.Null(restored.InlineImagesDropped);
 
-            // ...and it now survives a further plain revision, which is the point.
+            // So the next change keeps it.
             UpdateDraftOutcome again = Service.UpdateDraft(
                 restored.EntryId, body: "D47AGAIN" + Marker, display: false);
             Assert.Equal(cid, RequireCidImage(RequireHtmlBody(again.EntryId), "draft after a further revision"));
@@ -292,7 +267,7 @@ public sealed class LiveUpdateDiscardTests
             UpdateDraftOutcome updated = Service.UpdateDraft(
                 draft.EntryId,
                 subject: newSubject,
-                cc: string.Empty, // REPLACE with nothing = clear
+                cc: string.Empty, // an empty list takes everybody off
                 importance: "high",
                 requestReadReceipt: true,
                 display: false);
@@ -303,11 +278,11 @@ public sealed class LiveUpdateDiscardTests
             Assert.Equal("high", updated.Importance);
             Assert.True(updated.ReadReceiptRequested);
 
-            // REPLACE semantics: the Cc that was on the draft is gone, To untouched.
+            // The draft had a Cc. It is gone, and the To that was not given stays.
             Assert.DoesNotContain(updated.Recipients!, r => string.Equals(r.Kind, "cc", StringComparison.OrdinalIgnoreCase));
             Assert.Contains(updated.Recipients!, r => string.Equals(r.Kind, "to", StringComparison.OrdinalIgnoreCase));
 
-            // The saved item agrees (round trip, not an echo).
+            // The saved draft has the same as the answer.
             ComDraftInfo info = RequireMailInfo(updated.EntryId);
             Assert.Equal(newSubject, info.Subject);
             Assert.Equal(2, info.Importance);
@@ -323,7 +298,7 @@ public sealed class LiveUpdateDiscardTests
         AssertNoTaggedArtifactsRemain();
     }
 
-    // ================================================================== C2: discard_draft
+    // ================================================================== discard_draft
 
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -346,11 +321,8 @@ public sealed class LiveUpdateDiscardTests
             Assert.Equal(draftsFolder, discarded.FromFolder);
             Assert.False(string.IsNullOrEmpty(discarded.ToFolder), "the Deleted Items folder must be named");
 
-            // GONE from Drafts. Where the store mints a new EntryID on a move (Exchange) the old id
-            // stops opening. Where it KEEPS the id across a soft delete - a PST, measured on the first
-            // guest live run (2026-10-03), where this asserted "no longer opens" and failed - the old
-            // id opens AS the item now in Deleted Items, and the discard's re-locate must name exactly
-            // that id. Either way it can never open as anything still in Drafts.
+            // It is gone from Drafts. Exchange gives the mail a new id in Deleted Items, so the old one opens nothing. A data file
+            // (PST) keeps the id: the old one then opens the mail in Deleted Items, and the answer has to give that same id.
             ComDraftInfo? stillOpens = _fixture.VerifySession.TryGetMailInfo(entryId, _fixture.GetStoreId(Hub), out string? goneError);
             if (stillOpens == null)
             {
@@ -364,13 +336,13 @@ public sealed class LiveUpdateDiscardTests
                 Assert.Equal(entryId, discarded.NewEntryId, ignoreCase: true);
             }
 
-            // PRESENT in Deleted Items: the re-located copy opens and is the same mail.
+            // It stands in Deleted Items, under the id the answer gives.
             Assert.False(string.IsNullOrEmpty(discarded.NewEntryId), "the discarded draft must be re-located in Deleted Items");
             ComDraftInfo moved = RequireMailInfo(discarded.NewEntryId!);
             Assert.Equal(draft.Subject, moved.Subject);
             Assert.Equal(discarded.ToFolder, moved.ParentFolderName);
 
-            // Soft, never permanent - and reversible, like a move (D39).
+            // The answer says how to take it back.
             Assert.Contains("move_mail", discarded.Advice!, StringComparison.Ordinal);
             _output.WriteLine($"C2 discard: {draftsFolder} -> {discarded.ToFolder}, newEntryId re-located, undo advertised");
         }
@@ -387,9 +359,7 @@ public sealed class LiveUpdateDiscardTests
     [Trait("Requires", "Transport")]
     public void DiscardDraft_RefusesADraftThisServerDidNotMake_EvenThoughItIsAnUnsentHubDraft()
     {
-        // GATE 1 in isolation: the item satisfies BOTH other gates (unsent, in Drafts) -
-        // it is refused purely because this server did not author it. Seeded through the
-        // test mailer precisely so the product never learns its EntryID.
+        // The draft is unsent and in Drafts, but the test's own helper made it, so OutlookAI does not know its id.
         string subject = _fixture.TaggedSubject("c2-foreign");
         string entryId = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(
             Hub, subject, "Not made by the server " + Marker, Array.Empty<string>());
@@ -402,7 +372,7 @@ public sealed class LiveUpdateDiscardTests
             Assert.Equal("not_created_by_this_server", ex.Reason);
             Assert.Contains("Ask the user to delete it in Outlook", ex.Message, StringComparison.Ordinal);
 
-            // And it is still there - a refusal is never a partial delete.
+            // A refusal deletes nothing.
             Assert.Equal(subject, RequireMailInfo(entryId).Subject);
             _output.WriteLine("C2 refusal (a): unregistered draft refused, draft still present");
         }
@@ -419,9 +389,7 @@ public sealed class LiveUpdateDiscardTests
     [Trait("Requires", "Transport")]
     public void DiscardDraft_RefusesASentItem_EvenWhenTheRegistryGateIsSatisfied()
     {
-        // GATE 2 in isolation: the registry gate is deliberately satisfied for the sent
-        // item, so the refusal proves the UNSENT check itself fires rather than the
-        // registry check masking it.
+        // The id of a sent mail is put among those of OutlookAI's own drafts, so that only the check for unsent is left to refuse.
         string seedSubject = _fixture.TaggedSubject("c2-sent");
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, "Sent-item refusal probe " + Marker, null);
         string? registered = null;
@@ -436,14 +404,13 @@ public sealed class LiveUpdateDiscardTests
             Assert.Equal("not_an_unsent_draft", ex.Reason);
             Assert.Contains("already been sent", ex.Message, StringComparison.Ordinal);
 
-            // Still present, untouched.
+            // The mail is still there.
             Assert.Equal(seedSubject, RequireMailInfo(arrived.EntryId).Subject);
             _output.WriteLine("C2 refusal (b): sent item refused with the registry gate satisfied, item still present");
         }
         finally
         {
-            // The test widened the registry on purpose to isolate gate 2 - undo it so no
-            // later test inherits a membership the product never granted.
+            // Taken out again, so that no later test finds an id there that OutlookAI did not put in.
             Service.DraftRegistry.Forget(registered);
             LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
         }
@@ -456,8 +423,8 @@ public sealed class LiveUpdateDiscardTests
     [Trait("Requires", "Transport")]
     public void DiscardDraft_RefusesAnUnsentItemOutsideDrafts_AndSoDoesUpdateDraft()
     {
-        // GATE 3 in isolation: an UNSENT draft moved out of Drafts, with the registry
-        // gate satisfied for the moved id, so only the folder check can refuse it.
+        // An unsent draft outside Drafts. Its new id is put among those of OutlookAI's own drafts, so that only the folder is left
+        // to refuse it for.
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome draft = Service.NewDraft(
@@ -477,13 +444,12 @@ public sealed class LiveUpdateDiscardTests
             Assert.Equal("not_in_drafts_folder", discardEx.Reason);
             Assert.Contains("does not stand in a Drafts folder", discardEx.Message, StringComparison.Ordinal);
 
-            // update_draft applies the SAME precondition - the gate is shared, not
-            // duplicated per tool.
+            // update_draft refuses it for the same reason.
             DraftRefusedException updateEx = Assert.Throws<DraftRefusedException>(
                 () => Service.UpdateDraft(movedId, subject: _fixture.TaggedSubject("c2-should-not-happen"), display: false));
             Assert.Equal("not_in_drafts_folder", updateEx.Reason);
 
-            // Untouched by both refusals.
+            // Neither refusal changed it.
             Assert.Equal(draft.Subject, RequireMailInfo(movedId).Subject);
             _output.WriteLine("C2 refusal (c): item outside Drafts refused by discard_draft AND update_draft, item untouched");
         }
@@ -497,7 +463,7 @@ public sealed class LiveUpdateDiscardTests
         AssertNoTaggedArtifactsRemain();
     }
 
-    // ================================================================== C3: attachments
+    // ================================================================== attachments
 
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -527,12 +493,12 @@ public sealed class LiveUpdateDiscardTests
                     .OrderBy(n => n, StringComparer.Ordinal).ToArray(),
                 names);
 
-            // Sizes come from the SAVED item, so they must match what was on disk.
+            // The sizes are read from the saved draft, and are those on disk.
             AttachmentView first = draft.Attachments.Single(a => a.FileName == Path.GetFileName(one));
             Assert.Equal(120, first.SizeBytes);
             Assert.Equal(120 + 640 + 2048, draft.AttachmentsTotalBytes);
 
-            // read agrees - the same list a later agent turn would see.
+            // read lists the same files.
             ReadOutcome read = Service.Read(draft.EntryId, maxBodyChars: 0);
             Assert.Equal(3, read.Attachments!.Count);
             _output.WriteLine($"C3 attach: 3 files on the saved draft, {draft.AttachmentsTotalBytes} bytes total");
@@ -648,9 +614,8 @@ public sealed class LiveUpdateDiscardTests
     [Trait("Requires", "Transport")]
     public void AttachingAFile_InvalidatesAPendingSendToken()
     {
-        // THE MANDATORY INTERLOCK (D46/C3): a token the user already confirmed must not
-        // survive a change to what the mail actually carries. Nothing is ever sent here -
-        // the send call is expected to REFUSE.
+        // A code that the user has confirmed must not fit once the mail carries something else. Nothing is sent here: the send has
+        // to be refused.
         string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + Marker + "-c3c");
         Directory.CreateDirectory(directory);
         DraftOutcome? draft = null;
@@ -695,11 +660,8 @@ public sealed class LiveUpdateDiscardTests
     [Trait("Requires", "Transport")]
     public void SendContentHash_IsStableOnAnUntouchedDraft_ButSeesAMarkupOnlyEdit()
     {
-        // THE HTML-COVERAGE FINDING, measured rather than assumed (D46/C3):
-        //  (1) the hash must NOT flip on its own, or every send would spuriously refuse;
-        //  (2) Outlook derives .Body from .HTMLBody LOSSILY, so a markup-only edit leaves
-        //      the plain text identical - which is exactly why the HTML digest is in the
-        //      hash. Both halves are asserted here, on one draft.
+        // A confirm code belongs to what the draft holds. The hash of that must stay the same while nobody changes the draft, or
+        // every send would be refused. And it must see a change in the HTML alone, such as the same words with another link.
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome draft = Service.NewDraft(
             Hub, Hub, cc: null, _fixture.TaggedSubject("c3-hash"), body: null, display: false,
@@ -710,15 +672,14 @@ public sealed class LiveUpdateDiscardTests
             string baseline = ComputeHash(draft.EntryId, storeId, out string? plainBefore, out string? digestBefore);
             string repeat = ComputeHash(draft.EntryId, storeId, out _, out string? digestRepeat);
 
-            // (1) No spurious invalidation across two independent snapshots. If this ever
-            // fails, the HTML digest must come OUT of the hash - every send would refuse.
+            // Read twice, unchanged: the same hash.
             Assert.Equal(digestBefore, digestRepeat);
             Assert.Equal(baseline, repeat);
             Assert.False(string.IsNullOrEmpty(digestBefore), "the HTML digest must actually be computed, not silently null");
 
             string htmlBefore = RequireHtmlBody(draft.EntryId);
 
-            // (2) Same visible words, different markup: only the link target changes.
+            // The same words, with another link behind them.
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
             Service.UpdateDraft(
                 draft.EntryId,
@@ -739,9 +700,7 @@ public sealed class LiveUpdateDiscardTests
                 + $"plainTextIdentical={string.Equals(normalizedBefore, normalizedAfter, StringComparison.Ordinal)}; "
                 + $"plainLen {normalizedBefore.Length}->{normalizedAfter.Length}");
 
-            // THE FINDING: the plain text is what a body-only hash would have seen. If it
-            // is identical here, the HTML digest is the ONLY thing standing between an
-            // agent-supplied link swap and a confirm code that still fits.
+            // Without this, a link could be exchanged after the user said yes, and the code would still fit.
             Assert.NotEqual(baseline, afterMarkupEdit);
         }
         finally
@@ -777,8 +736,8 @@ public sealed class LiveUpdateDiscardTests
     }
 
     /// <summary>
-    /// Asserts the body carries exactly one inline image and that it is EMBEDDED, and
-    /// returns its cid: reference so before/after can be compared for identity (D47).
+    /// The <c>cid:</c> of the one picture in the draft's HTML, which has to be in the mail itself. So the picture of before a
+    /// change can be compared with the one after it.
     /// </summary>
     private static string RequireCidImage(string html, string what)
     {
@@ -798,7 +757,7 @@ public sealed class LiveUpdateDiscardTests
     private string RequireHtmlBody(string entryId) =>
         LiveDraftChecks.RequireHtmlBody(_fixture.VerifySession, entryId, _fixture.GetStoreId(Hub));
 
-    /// <summary>The draft's stored HTML through the product's read, for a check between the product's calls on it (question 8 (b)).</summary>
+    /// <summary>The draft's stored HTML through the product's read, for a look between two of the product's calls on it.</summary>
     private string ProductHtml(string entryId) => LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, entryId);
 
     private ComDraftInfo RequireMailInfo(string entryId) =>

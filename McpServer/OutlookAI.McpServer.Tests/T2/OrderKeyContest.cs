@@ -9,45 +9,31 @@ using OutlookAI.Core.IndexSearch;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// How <c>LiveOrderKeyCollationTests.WidenedSearch_NeverReturnsFewerRowsThanTheOldMailKindShape</c>
-/// sizes its search, so that whether the order-key guard decided the answer is ARITHMETIC rather than
-/// luck. Decided on the maintainer's behalf 2026-10-03 (his answer to D74: "ensure there is no luck
-/// involved").
+/// How many rows <c>LiveOrderKeyCollationTests.WidenedSearch_NeverReturnsFewerRowsThanTheOldMailKindShape</c> asks for, so that
+/// its result depends on the order-key guard and not on chance.
 /// <para>
-/// <b>The luck it removes.</b> A store-scoped search of <c>Top n</c> over-fetches to
-/// <see cref="IndexRowFilter.ComputeSqlTop"/> rows - <c>2n + 10</c>, so <c>TOP 60</c> for a top 25.
-/// Rows with no <c>System.Message.DateReceived</c> can only take dated mail's place when more of them
-/// sort ahead of that cut than the over-fetch leaves room for (<c>60 - 25 = 35</c>). With fewer, the
-/// widened search returns as many dated rows WITHOUT the guard as with it, and the test passes having
-/// told nothing apart. Until now the remedy was a margin: the bystander carried 42 undated rows, seven
-/// more than 35 - true only while the over-fetch formula, the test's fixed <c>Top 25</c> and the number
-/// of rows the index really leaves undated all stayed where they were, and silent the day any of them
-/// moved.
+/// Mails without a received date (<c>System.Message.DateReceived</c>) can sort ahead of the dated ones and take their places in an
+/// answer that is cut off; the guard keeps them from it. A search for <c>Top n</c> fetches some rows more than it needs
+/// (<see cref="IndexRowFilter.ComputeSqlTop"/>). While the store has fewer undated rows than that room, the answer is the same with
+/// the guard and without it, and the test would pass having shown nothing.
 /// </para>
 /// <para>
-/// <b>What replaces it.</b> The test COUNTS the undated rows the store holds and asks for the largest
-/// <c>Top</c> whose over-fetch those rows out-number - <see cref="Size"/>, computed with the product's own
-/// <see cref="IndexRowFilter.ComputeSqlTop"/>, so a change to the over-fetch moves the size with it.
-/// Then, wherever the provider sorts a NULL, the arithmetic holds with no margin: if the undated rows
-/// sort ahead of the dated ones the statement cannot hold <c>Top</c> dated rows, and the guard's
-/// refetch is what makes the answer whole. And the test does not infer which happened: it runs the
-/// unguarded statement itself and reads how many dated rows it held (<see cref="StatementAloneFallsShort"/>),
-/// and it requires that count to be the one the store's own ordering predicts
-/// (<see cref="AdmittedDatedRows"/> over the head of a wider sample of the same statement) - so a
-/// provider whose NULL placement changed between two statements fails loudly instead of deciding the
-/// verdict by chance.
+/// So the test counts the undated rows of the store and asks for the largest <c>Top</c> at which they are more than that room
+/// (<see cref="Size"/>), worked out with the product's own formula. It then runs the statement without the guard itself and
+/// reads how many dated rows came (<see cref="StatementAloneFallsShort"/>). That has to be the number that the first rows of a
+/// larger sample predict (<see cref="AdmittedDatedRows"/>). A provider that puts the undated rows in another place from one
+/// statement to the next so fails the test, and does not decide its result by chance.
 /// </para>
-/// <para>Pure: counts and rows in, sizes and counts out. <c>T1/OrderKeyContestTests</c> pins every rule.</para>
+/// <para>It takes counts and rows and gives sizes and counts; <c>T1/OrderKeyContestTests</c> tests every rule.</para>
 /// </summary>
-/// <param name="Top">The search's <c>Top</c>: the largest whose over-fetch the undated rows out-number.</param>
+/// <param name="Top">The search's <c>Top</c>: the largest at which the undated rows are more than the room.</param>
 /// <param name="SqlTop">The statement's <c>TOP</c> for that search - <see cref="IndexRowFilter.ComputeSqlTop"/>, scoped.</param>
 /// <param name="UndatedRows">How many undated rows the store was counted to hold.</param>
 public sealed record OrderKeyContest(int Top, int SqlTop, int UndatedRows)
 {
     /// <summary>
-    /// The fewest undated rows a store must hold for ANY store-scoped search to be sized so they
-    /// out-number its over-fetch - the smallest count <see cref="Size"/> answers for. Twelve under
-    /// today's over-fetch (<c>Top 1</c> fetches <c>TOP 12</c>); derived, never restated.
+    /// The fewest undated rows for which <see cref="Size"/> has an answer. That is 12 as long as a search for one row fetches 12;
+    /// it is worked out here and written down nowhere.
     /// </summary>
     public static int MinimumUndatedRows
     {
@@ -65,16 +51,14 @@ public sealed record OrderKeyContest(int Top, int SqlTop, int UndatedRows)
         }
     }
 
-    /// <summary>The over-fetch room: how many rows the statement fetches beyond <see cref="Top"/>.</summary>
+    /// <summary>The room: how many rows the statement fetches beyond <see cref="Top"/>.</summary>
     public int OverFetchRoom => SqlTop - Top;
 
     /// <summary>
-    /// The contest for a store holding <paramref name="undatedRows"/> rows with no received date: the
-    /// LARGEST <c>Top</c> for which <c>ComputeSqlTop(Top) - undatedRows &lt; Top</c> - every statement row
-    /// the undated rows do not take is one dated row at most, so if they all sort ahead of the dated
-    /// ones the statement holds fewer than <c>Top</c> dated rows. Null when no <c>Top</c> of 1 or more
-    /// qualifies (fewer than <see cref="MinimumUndatedRows"/>): that store can be searched, but it cannot
-    /// tell the guard apart from its absence.
+    /// The search for a store with <paramref name="undatedRows"/> rows without a received date: the largest <c>Top</c> for
+    /// which <c>ComputeSqlTop(Top) - undatedRows &lt; Top</c>. When all undated rows sort ahead of the dated ones, the
+    /// statement then has fewer than <c>Top</c> dated rows. Null when no <c>Top</c> of 1 or more does it (fewer than
+    /// <see cref="MinimumUndatedRows"/>): that store can be searched, but it does not show whether the guard is there.
     /// </summary>
     public static OrderKeyContest? Size(int undatedRows)
     {
@@ -96,25 +80,23 @@ public sealed record OrderKeyContest(int Top, int SqlTop, int UndatedRows)
     }
 
     /// <summary>
-    /// How many of <paramref name="rows"/> a search for <paramref name="kinds"/> admits AND can rank by
-    /// date - the dated rows that statement could put in an answer. <paramref name="take"/> limits the
-    /// count to the first rows, in the provider's order: the head of a wider sample predicts what a
-    /// narrower statement of the same shape holds.
+    /// How many of <paramref name="rows"/> a search for <paramref name="kinds"/> takes and has a date for.
+    /// <paramref name="take"/> counts the first rows only, in the provider's order: the first rows of a larger sample are what
+    /// a smaller statement of the same kind gets.
     /// </summary>
     public static int AdmittedDatedRows(IReadOnlyList<IndexHit> rows, KindFilter kinds, int take = int.MaxValue)
         => rows.Take(take).Count(r => IndexRowFilter.Keep(r, kinds) && r.DateReceivedUtc.HasValue);
 
     /// <summary>
-    /// Whether the unguarded statement ALONE could not have answered <paramref name="top"/> dated rows:
-    /// it was cut off (<paramref name="rowsReturned"/> reached <paramref name="sqlTop"/>, so more rows
-    /// existed) and held fewer admitted dated rows than the answer needs. Exactly when the guard's
-    /// refetch is load-bearing - <see cref="IndexOrderGuard.NeedsOrderKeyRefetch"/> fires on a superset
-    /// of these, generously, and this is the subset where firing CHANGED the answer.
+    /// Whether the statement without the guard could not have given <paramref name="top"/> dated rows: it was cut off
+    /// (<paramref name="rowsReturned"/> reached <paramref name="sqlTop"/>, so there were more rows) and had fewer dated ones
+    /// than the answer needs. Then the guard's second fetch changed the answer.
+    /// <see cref="IndexOrderGuard.NeedsOrderKeyRefetch"/> asks for one in some other cases too.
     /// </summary>
     public static bool StatementAloneFallsShort(int rowsReturned, int sqlTop, int admittedDated, int top)
         => rowsReturned >= sqlTop && admittedDated < top;
 
-    /// <summary>The line the test prints for one store's contest, content-free.</summary>
+    /// <summary>The line the test prints for one store: numbers only.</summary>
     public string Describe()
         => string.Format(
             CultureInfo.InvariantCulture,

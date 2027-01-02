@@ -3,21 +3,16 @@
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Process-wide access to the <see cref="StoreWriteAllowlist"/> built from the gitignored
-/// live-test settings. Every mailbox-mutating helper calls this before touching COM, so a
-/// write outside the allowlist throws in the test process instead of reaching Outlook.
+/// The <see cref="StoreWriteAllowlist"/> of this machine, made from the live-test settings. Every helper that changes a mailbox
+/// asks it before it calls Outlook, so a write anywhere else throws in the test's process and never reaches Outlook.
 /// <para>
-/// The allowlist is derived, never hand-written: hub = the designated test mailbox,
-/// identity-draft grant = the other configured primary accounts, read-only = the
-/// configured delegate/shared mailboxes, and denied outright = the declared BYSTANDER
-/// stores, which the count tripwire watches on the premise that nothing writes to them.
-/// The bystander declaration is passed LAST and wins over the grant above it, because the
-/// runbook has the bystander listed among the primary accounts and would otherwise be
-/// declaring something the allowlist ignores.
+/// The hub is the configured test mailbox. The identity stores are the other configured accounts, the read-only ones the
+/// configured shared mailboxes, and the bystanders those that the settings declare as such. A bystander stands among the
+/// accounts too, and the allowlist then takes it for a bystander.
 /// </para>
 /// <para>
-/// Contacts in the identity stores are granted to <see cref="LiveMachineProfile.Portable"/> alone, the
-/// profile of the two offline guests, whose mailboxes are made-up data files.
+/// Contacts in the identity stores are for <see cref="LiveMachineProfile.Portable"/> alone, the profile of the two offline test
+/// machines, whose mailboxes are made-up data files.
 /// </para>
 /// </summary>
 public static class LiveStoreWriteGuard
@@ -38,13 +33,11 @@ public static class LiveStoreWriteGuard
     }
 
     /// <summary>
-    /// Builds the allowlist for <paramref name="settings"/> (pure - used by tests too).
+    /// Makes the allowlist for <paramref name="settings"/>, from nothing but them.
     /// <para>
-    /// On a READ-ONLY machine (<see cref="LiveWriteAccess.RefusesEveryWrite"/> - since Q72 the
-    /// maintainer's workstation, whose settings declare Production or nothing at all) it is the
-    /// allowlist that refuses EVERY store, the hub included (Q74 layer 2). The same declarations go
-    /// into it either way, so the tripwire's soundness check and the artifact sweep still see which
-    /// store is the hub, a bystander or a delegate - they just find nothing writable.
+    /// On a read-only machine (<see cref="LiveWriteAccess.RefusesEveryWrite"/>) it refuses every store, the hub too. What the
+    /// settings say of each store goes into it all the same, so that the guard on the counts and the clean-up still see which
+    /// one is the hub, a bystander or a shared mailbox; they just find none that may be written to.
     /// </para>
     /// </summary>
     public static StoreWriteAllowlist Build(LiveTestSettings settings)
@@ -60,9 +53,9 @@ public static class LiveStoreWriteGuard
                 settings.BystanderStoreDisplayNames);
         }
 
-        // The Exchange VM's test account: the hub and nothing else. No identity grant at all - every other
-        // store there is real mail - so a store the settings forgot to declare a bystander is refused as hard
-        // as one they did declare (LiveTestSettings.Validate refuses such a file anyway).
+        // The Exchange VM's test account: the hub and nothing else. Every other store there is real mail, so it has no identity
+        // stores, and one that the settings forgot to declare a bystander is refused as well. LiveTestSettings.Validate refuses
+        // such settings too.
         if (settings.MachineProfile == LiveMachineProfile.ExchangeTestAccount)
         {
             return new StoreWriteAllowlist(

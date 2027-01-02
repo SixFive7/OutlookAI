@@ -10,23 +10,23 @@ using System.Text.RegularExpressions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The pure half of the Q149 (d) measurement: how OutlookAI should write draft text. Everything here is
-/// names, strings and numbers in, strings and verdicts out - no COM, no window, no mailbox - so CI pins
-/// every branch of it (<c>T1/Q149ComposeMeasurementTests</c>) while the live half
-/// (<see cref="LiveComposeProbe"/> and the three <c>Live*ComposeTests</c> classes) can only run on a test
-/// guest.
+/// The names of the cells of the draft-text measurement and of the lines it writes. A cell is one way to write a draft, tried a
+/// number of times.
 /// <para>
-/// <b>The decision being measured</b> (chosen by the maintainer 2026-11-17, Q149 (d)): keep writing draft
-/// text through Outlook's Word editor in a hidden compose window, with a lifetime pin while drafting (b);
-/// or write it as HTML through the object model with no compose window, no activation and no pin ever
-/// (c). (c) replaces Word only if its drafts measure as indistinguishable from today's, both opened in
-/// Outlook and as received. The staged plan, the cells and the decision rules are in
-/// <c>Docs/research/q149-draft-text/README.md</c>.
+/// The measurement compares two ways to write the text of a draft: through Outlook's Word editor in a compose window that is not
+/// shown, with a hidden window that keeps Outlook running meanwhile (the pin); and as HTML through the object model, with no
+/// compose window at all. The second may take the place of the first only when its drafts look the same, both opened in Outlook
+/// and as received.
+/// </para>
+/// <para>
+/// Everything in this file takes names, texts and numbers and gives texts and verdicts, without Outlook, so
+/// <c>T1/Q149ComposeMeasurementTests</c> tests all of it. <see cref="LiveComposeProbe"/> and the <c>LiveQ149...Tests</c> classes do
+/// the work on a test machine.
 /// </para>
 /// </summary>
 public static class Q149Cells
 {
-    /// <summary>The xunit collection every Q149 class sits in.</summary>
+    /// <summary>The xunit collection of the measurement's classes.</summary>
     public const string Collection = LiveCollections.ComposeSurface;
 
     /// <summary>The prefix every attempt line carries in the test output, the console capture and the TRX.</summary>
@@ -35,41 +35,46 @@ public static class Q149Cells
     /// <summary>The prefix of the one summary line each cell writes.</summary>
     public const string SummaryPrefix = "Q149-SUMMARY ";
 
-    // Stage 1 - a window-less Outlook, each trial a fresh COM cold start.
+    // An Outlook without a window; every trial has one of its own, started through COM.
 
-    /// <summary>The shipped compose (ReviseHeldDocument, reached through update_draft) with no lifetime pin. Decisive.</summary>
+    /// <summary>
+    /// The product's own writing, reached through update_draft, without the pin. This one says whether the pin is needed.
+    /// </summary>
     public const string L1 = "S1-L1-shipped-compose-no-pin";
 
-    /// <summary>The same compose with the pin the product makes - the control for L1.</summary>
+    /// <summary>The same with the pin that the product makes, to compare L1 with.</summary>
     public const string L1Control = "S1-L1c-shipped-compose-with-pin";
 
-    /// <summary>A fetched inspector on a re-opened draft, never activated, read once, closed (D49 row 1 on 2024).</summary>
+    /// <summary>The inspector of a draft that was opened again, never activated, its editor read once, then closed.</summary>
     public const string L2 = "S1-L2-fetch-only-close";
 
-    /// <summary>As L2, re-reading the editor every 250 ms for 30 s.</summary>
+    /// <summary>As L2, with the editor read again every 250 ms for 30 s.</summary>
     public const string W2 = "S1-W2-wait-and-reread";
 
-    /// <summary>As W2, the first read 180 s after the cold start.</summary>
+    /// <summary>As W2, with the first read 180 s after the start.</summary>
     public const string W3 = "S1-W3-reread-after-180s";
 
-    /// <summary>The inspector's own window shown by Windows, off-screen, without Activate.</summary>
+    /// <summary>The inspector's own window shown by Windows, off the screen, without Activate.</summary>
     public const string W4 = "S1-W4-windows-show-inspector";
 
-    /// <summary>The pin Explorer's window shown by Windows, off-screen, then the inspector read.</summary>
+    /// <summary>The pin's window shown by Windows, off the screen, then the inspector's editor read.</summary>
     public const string W5 = "S1-W5-windows-show-pin";
 
-    /// <summary>The product promotion once per process, then later drafts read directly (and committed without Activate).</summary>
+    /// <summary>
+    /// The product's promotion - a compose window activated so that Outlook gives its editor - once per process; later drafts
+    /// are read without it, and saved without Activate.
+    /// </summary>
     public const string W6 = "S1-W6-promote-once-per-process";
 
     /// <summary>
-    /// As W6, every later draft committed as B3 commits - ModifiedFormPages.Add("Message") before the editor is
-    /// read, Close(olSave) after the edit - so one promotion per process is tried end to end, the commit included.
+    /// As W6, with every later draft saved as B3 saves one: ModifiedFormPages.Add("Message") before the editor is read,
+    /// Close(olSave) after the edit. So one promotion per process is tried to the end, the saving included.
     /// </summary>
     public const string W7 = "S1-W7-promote-once-then-formpage-olsave";
 
-    // Stage 2 - commits on re-opened drafts in a windowed Outlook.
+    // Ways to save a draft that was opened again, in an Outlook with a window.
 
-    /// <summary>The product update_draft, with its Activate: the control.</summary>
+    /// <summary>The product's update_draft, with its Activate, to compare the others with.</summary>
     public const string B0 = "S2-B0-product-update";
 
     /// <summary>Editor read without Activate; CurrentItem.Save, Close(olDiscard).</summary>
@@ -84,9 +89,9 @@ public static class Q149Cells
     /// <summary>Word Document.Save, then Close(olDiscard).</summary>
     public const string B4 = "S2-B4-document-save";
 
-    // Stage 3 - the HTML-only draft (c) against today's.
+    // A draft made of HTML alone, against the product's.
 
-    /// <summary>A new mail: product draft against the HTML-only draft.</summary>
+    /// <summary>A new mail: the product's draft against the one made of HTML alone.</summary>
     public const string C2 = "S3-C2-new-mail-parity";
 
     /// <summary>Reply and Forward without any inspector: what the object model hands over.</summary>
@@ -95,120 +100,122 @@ public static class Q149Cells
     /// <summary>update_draft across the two kinds of draft.</summary>
     public const string C3 = "S3-C3-update-parity";
 
-    /// <summary>Both drafts sent through the guest's loopback sink and compared as received.</summary>
+    /// <summary>Both drafts sent through the test machine's own mail sink and compared as received.</summary>
     public const string C5 = "S3-C5-received-parity";
 
-    /// <summary>What a stage-3 item holds with no inspector ever: the stylesheet question.</summary>
+    /// <summary>What such a draft holds when it never had an inspector: whether it has a stylesheet.</summary>
     public const string C1 = "S3-C1-no-inspector-template";
 
-    // Stage 1 again, as the product drafts since Q208 B (decided 2026-11-18): the measured design, end to end.
+    // The product's own drafts, from start to end.
 
     /// <summary>
-    /// The product's drafts in a window-less Outlook, through update_draft: one promotion per Outlook start - the
-    /// one moment a compose window may show - then every later draft read directly with no window; the commits
-    /// re-read; and the last session out closing the pin, which ends that Outlook.
+    /// The product's drafts in an Outlook without a window, through update_draft: one promotion per start of Outlook, the one
+    /// moment a compose window may show; then every later draft read without a window; the saved drafts read again; and the
+    /// last session out closing the pin, which ends that Outlook.
     /// </summary>
     public const string P1 = "S1-P1-product-one-promotion-per-start";
 
     /// <summary>
-    /// Two product sessions drafting in one window-less Outlook: one pin between them, the first session out leaves
-    /// it, the second drafts on, and the last out closes it by its window - a pin it did not make (Q118 (a)).
+    /// Two product sessions that write drafts in one Outlook without a window: one pin between them, which the first session out
+    /// leaves, the second goes on with, and the last one out closes by its window, also when it did not make it.
     /// </summary>
     public const string P2 = "S1-P2-shared-pin-last-out";
 
     /// <summary>
-    /// A COM-started Outlook in which an Explorer was displayed: every product draft reads its editor directly, no
-    /// window is activated, and no pin is made - the user's window case of Q208 B for an Outlook OutlookAI started.
+    /// An Outlook that COM started and in which a main window was then shown: every draft reads its editor directly, no window is
+    /// activated, and no pin is made.
     /// </summary>
     public const string P3 = "S1-P3-com-start-with-a-window";
 
     /// <summary>
-    /// P1's drafts while a person types: keystrokes through SendInput into the program in the foreground from just before
-    /// each draft until it returns - so Windows' foreground lock is engaged, as it is at a desk - and where every key
-    /// went: the person's program, Outlook, or the stored draft.
+    /// P1's drafts while a person types: keystrokes through SendInput into the program in front, from just before each draft
+    /// until it returns, so that Windows' foreground lock holds, as it does at a desk. And where every key went: the person's
+    /// program, Outlook or the stored draft.
     /// </summary>
     public const string P4 = "S1-P4-product-while-a-person-types";
 
-    /// <summary>P3's drafts - an Outlook that shows a window - while a person types, as in <see cref="P4"/>.</summary>
+    /// <summary>P3's drafts, in an Outlook that shows a window, while a person types as in <see cref="P4"/>.</summary>
     public const string P5 = "S1-P5-with-a-window-while-a-person-types";
 
-    // Q223 (b), decided on the maintainer's behalf on 2026-11-30: the same, once Windows' default foreground lock has run out.
+    // The same once Windows' default foreground lock has run out.
 
     /// <summary>
-    /// P1's drafts with Windows' default foreground lock time-out (200 s) in effect, where the test machines have one that
-    /// never runs out, and more than 200 s without input before them: the lock has run out, and Windows lets any program
-    /// take the foreground. Whether the promotion's window - or any later draft - then takes it, and keeps it.
+    /// P1's drafts with Windows' default foreground lock of 200 s, where the test machines have one that never runs out, and
+    /// more than 200 s without input before them. The lock has then run out, and Windows lets any program take the front.
+    /// Whether the window of the promotion, or any later draft, takes it, and keeps it.
     /// </summary>
     public const string P6 = "S1-P6-after-the-foreground-lock-runs-out";
 
-    /// <summary>P6's control: the same lock, with a person typing throughout each draft, so the lock is engaged.</summary>
+    /// <summary>To compare P6 with: the same lock, with a person typing all through each draft, so that the lock holds.</summary>
     public const string P6Control = "S1-P6c-the-same-lock-with-recent-input";
 
     /// <summary>
-    /// P3's drafts - an Outlook that shows a window - under P6's lock and idle time, and the positive control: the displayed
-    /// Explorer's own <c>Activate()</c>, a request Outlook makes for itself as the promotion's is, under the lock run out
-    /// and under the test machine's own.
+    /// P3's drafts under P6's lock and idle time. And a case in which the front must be lost: the shown main window's own
+    /// <c>Activate()</c>, which Outlook asks for itself as it does in the promotion, with the lock run out and with the test
+    /// machine's own.
     /// </summary>
     public const string P7 = "S1-P7-with-a-window-after-the-lock-runs-out";
 
     /// <summary>
-    /// The controls of P6 and P7: can the instruments see a real loss - a second window of the test's own takes the
-    /// foreground for 300 ms - and does the 200 s lock running out let a program take the foreground at all - a program of
-    /// its own asks for it under the machine's lock, under the 200 s lock run out, and under that lock with a person typing.
+    /// What P6 and P7 rest on. That a real loss of the front is seen: a second window of the test's own takes it for 300 ms.
+    /// And that a lock that ran out lets a program take it: a program of its own asks for it under the machine's lock, under
+    /// the 200 s lock run out, and under that lock with a person typing.
     /// </summary>
     public const string P8 = "S1-P8-the-controls-a-window-and-a-program-of-its-own";
 
-    // Q223 (b) once more, the condition made explicit: P6's one loss came 249 s after the holder last took the foreground,
-    // every other trial within 90 s of it. Windows' lock may run from the last foreground change too, not from input alone.
+    // P6 lost the front once, 249 s after the window in front had last taken it, and never within 90 s of that. So Windows' lock
+    // may count from the last change of the front too, and not from input alone.
 
     /// <summary>
-    /// The promotion after a quiet spell: the person's window takes the foreground once, then nothing types and nothing
-    /// changes the foreground for 215 s, under Windows' default 200 s lock - two starts.
+    /// The promotion after a quiet spell: the person's window takes the front once, then nothing types and nothing changes the
+    /// front for 215 s, under Windows' default 200 s lock. Two starts.
     /// </summary>
     public const string P9a = "S1-P9a-promotion-after-a-quiet-spell";
 
-    /// <summary>P9a under the test machine's own lock, which never runs out - one start.</summary>
+    /// <summary>P9a under the test machine's own lock, which never runs out. One start.</summary>
     public const string P9b = "S1-P9b-the-same-under-the-machines-lock";
 
     /// <summary>
-    /// P9a with the person's window in a program of its own, as in use - another process than the one that calls Outlook,
-    /// which the test host hands the foreground to before the quiet spell - two starts.
+    /// P9a with the person's window in a program of its own, as in daily use: in another process than the one that calls
+    /// Outlook. The test hands it the front before the quiet spell. Two starts.
     /// </summary>
     public const string P9c = "S1-P9c-with-the-person-in-another-process";
 
     /// <summary>
-    /// One direct draft after a quiet spell, in an Outlook already promoted, and an Explorer displayed after one - whether a
-    /// draft that shows no window, or the user's own opening of Outlook, takes the foreground then.
+    /// One draft read without a promotion after a quiet spell, in an Outlook that had its promotion already, and a main window
+    /// shown after one: whether a draft that shows no window, or the user opening Outlook, takes the front then.
     /// </summary>
     public const string P9d = "S1-P9d-a-direct-draft-and-a-display-after-a-quiet-spell";
 
-    // The quiet spells of P9a and P9b, after an input from long before, kept the foreground (0 of 3); P6's one loss came
-    // 248 s after the holder itself had been typed into. So the person types first, then the quiet spell runs.
+    // P9a and P9b, with input only long before, lost the front in none of 3 trials. P6's loss came 248 s after its own window had
+    // been typed into. So here the person types first, and then the quiet spell begins.
 
-    /// <summary>P9a with the person typing into the test's own window for a second before each quiet spell - P6's loss replicated.</summary>
+    /// <summary>
+    /// P9a with the person typing into the test's own window for a second before each quiet spell, as before P6's loss.
+    /// </summary>
     public const string P9e = "S1-P9e-the-person-typed-then-a-quiet-spell";
 
     /// <summary>
-    /// P9e with the person's window in a program of its own, which receives the person's last input - as in use, where the
-    /// program a person types in and OutlookAI are different processes.
+    /// P9e with the person's window in a program of its own, which gets the person's last input. In daily use the program a person
+    /// types in and OutlookAI are different processes too.
     /// </summary>
     public const string P9f = "S1-P9f-the-person-in-another-process-typed-then-a-quiet-spell";
 
-    // Stage 4 - Q211 (b) and Q180 (b), decided 2026-11-18.
+    // What Outlook does by itself.
 
     /// <summary>
-    /// What Outlook's own compose window makes of typed text - paragraph style and spacing - in a new mail, a reply
-    /// and a forward, beside the product's drafts of the same text (Q211 (b)).
+    /// What Outlook's own compose window makes of typed text - paragraph style and spacing - in a new mail, a reply and a forward,
+    /// beside the product's drafts of the same text.
     /// </summary>
     public const string Q211 = "S4-Q211-typed-text";
 
-    /// <summary>One cold start of the run: the time until Outlook is ready, its liveness verdicts, and any hang (Q180 (b)).</summary>
+    /// <summary>One cold start of the run: the time until Outlook is ready, its liveness verdicts, and any hang.</summary>
     public const string Q180 = "S4-Q180-cold-start";
 }
 
 /// <summary>
-/// Q180 (b), decided 2026-11-18: a cold start's liveness verdicts - <see cref="OutlookAI.Core.Com.OutlookLiveness"/>
-/// sampled from the start request until Outlook is ready - reduced to what one log line carries. Pure, so T1 pins it.
+/// The verdicts of <see cref="OutlookAI.Core.Com.OutlookLiveness"/> over a cold start, from the request to start until Outlook is
+/// ready, reduced to what one log line carries.
 /// </summary>
 public static class Q180Verdicts
 {
@@ -255,9 +262,9 @@ public static class Q180Verdicts
 }
 
 /// <summary>
-/// One attempt, written as one JSON line. Keys are kept sorted so two runs of the same cell diff cleanly.
-/// Content-free by construction: callers put counts, offsets, hashes, booleans, error types and HRESULTs
-/// here - and their own run tokens - never a subject or a body (S4).
+/// One attempt, written as one line of JSON. The keys are sorted, so that two runs of the same cell can be compared line by line.
+/// Callers put counts, offsets, hashes, yes or no, error types, HRESULTs and words of their own here, and never a subject or a text
+/// of a mail.
 /// </summary>
 public sealed class Q149Attempt
 {
@@ -340,7 +347,7 @@ public enum Q149Lifetime
     /// <summary>Still running at the end of the watch, and no Quit event.</summary>
     Survived = 1,
 
-    /// <summary>Still running, but Outlook raised Quit: the documented park.</summary>
+    /// <summary>Still running, although Outlook raised Quit.</summary>
     Parked = 2,
 
     /// <summary>Exited after raising Quit.</summary>
@@ -357,8 +364,7 @@ public enum Q149Lifetime
 public static class Q149LifetimeRules
 {
     /// <summary>
-    /// The classes the pins plan names: survived, orderly exit, silent exit, crash, parked. A NTSTATUS
-    /// exception code reaches .NET's <c>Process.ExitCode</c> as a negative int.
+    /// Which of these it was. An exception code (NTSTATUS) reaches .NET's <c>Process.ExitCode</c> as a negative int.
     /// </summary>
     public static Q149Lifetime Classify(bool aliveAtEnd, int? exitCode, bool quitEventSeen)
     {
@@ -393,8 +399,8 @@ public static class Q149LifetimeRules
     }
 
     /// <summary>
-    /// The presence samples the pins plan asks for, as offsets in milliseconds from the moment the
-    /// treatment ended: every 50 ms to 2 s, then 5, 10, 30 and 60 s, cut at <paramref name="watchMs"/>.
+    /// When to look whether Outlook still runs, in milliseconds from the moment the treatment ended: every 50 ms to 2 s, then
+    /// at 5, 10, 30 and 60 s, cut at <paramref name="watchMs"/>.
     /// </summary>
     public static IReadOnlyList<int> SampleOffsets(int watchMs)
     {
@@ -416,9 +422,8 @@ public static class Q149LifetimeRules
     }
 
     /// <summary>
-    /// Whether the process was alive at each offset, from the one fact that decides it: when it exited
-    /// (null = it never did inside the watch). Derived rather than polled, because the exit time comes
-    /// from the process handle, which is exact; a poll can only be later.
+    /// Whether the process was alive at each offset, worked out from when it exited (null: it did not during the watch). The
+    /// process handle gives that moment exactly. Asking again and again could only find it later.
     /// </summary>
     public static IReadOnlyList<int[]> Samples(IReadOnlyList<int> offsets, long? exitedAtMs)
     {
@@ -433,10 +438,10 @@ public static class Q149LifetimeRules
     }
 }
 
-/// <summary>The decision rules of the two plans, merged, applied to tallies. Each verdict says which rule fired.</summary>
+/// <summary>What the numbers of the cells mean. Each verdict names the rule it comes from.</summary>
 public static class Q149Decisions
 {
-    /// <summary>Rule D1 (the pins plan's): what the decisive cell L1 says about the pin.</summary>
+    /// <summary>Whether the pin is needed, from cell L1.</summary>
     public static string Lifetime(int exits, int trials)
     {
         if (trials <= 0)
@@ -470,8 +475,8 @@ public static class Q149Decisions
     }
 
     /// <summary>
-    /// Rule D2 (the Word-editor plan's phase A): how the editor can be had with no window. A cell "works"
-    /// at 9 of 10 or better; the wait cells must also have shown no window at all.
+    /// How the editor can be had without a window. A way works when it did in 9 of 10 trials or more; one that waits must also have
+    /// shown no window at all.
     /// </summary>
     public static string Availability(
         (int Ok, int N, int Shown) wait,
@@ -500,7 +505,9 @@ public static class Q149Decisions
         return "D2: nothing short of the per-compose promotion gives the editor - the current design is justified on this Office, and only the HTML route (c) is window-free";
     }
 
-    /// <summary>Rule D3 (phase B): a commit variant that works on every draft with no side effect lets a windowed Outlook skip the per-compose Activate.</summary>
+    /// <summary>
+    /// A way to save that worked on every draft and changed nothing else lets an Outlook with a window do without the Activate.
+    /// </summary>
     public static string Commit(IReadOnlyList<(string Variant, int Committed, int N, int SideEffects)> variants)
     {
         if (variants == null || variants.Count == 0)
@@ -517,7 +524,7 @@ public static class Q149Decisions
             : "D3: no variant committed every draft without Activate - keep the Activate";
     }
 
-    /// <summary>Rule D4: (c) replaces Word only when every compared aspect is indistinguishable.</summary>
+    /// <summary>HTML alone may take Word's place only when every aspect that was compared is the same.</summary>
     public static string Parity(IReadOnlyList<(string Aspect, bool Same)> aspects)
     {
         if (aspects == null || aspects.Count == 0)
@@ -532,7 +539,7 @@ public static class Q149Decisions
     }
 }
 
-/// <summary>Whether the Q149 measurement runs in this test run at all.</summary>
+/// <summary>Whether the draft-text measurement runs in this test run at all.</summary>
 public static class Q149RunGate
 {
     /// <summary>The line a test writes when the gate holds it back.</summary>
@@ -542,22 +549,22 @@ public static class Q149RunGate
         + "'&FullyQualifiedName~OutlookAI.McpServer.Tests.T2.LiveQ149'.";
 
     /// <summary>
-    /// True only when the published run plan holds this measurement's collection and nothing else. A
-    /// whole-tier run must not pay for an hour of Outlook restarts, nor have its Outlook bounced under the
-    /// other collections; an unpublished plan answers false for the same reason.
+    /// True only when this run holds the measurement's collection and nothing else. It restarts Outlook for an hour, and that
+    /// must not happen in a run of every test, nor under another collection. Without a published order the answer is no.
     /// </summary>
     public static bool ShouldRun(IReadOnlyList<string>? orderedCollections) =>
         LiveTierRunPlan.SelectsOnly(orderedCollections, Q149Cells.Collection);
 }
 
 /// <summary>
-/// The refusals every Q149 write passes through before Outlook is asked anything (mailbox rules 1-3). Pure,
-/// so T1 proves each one. The store itself is the allowlist's business (<see cref="LiveStoreWriteGuard"/>);
-/// these are the item-level halves.
+/// The checks on the item that every write of the measurement passes before Outlook is asked anything. Which mailbox may be written
+/// to is for <see cref="LiveStoreWriteGuard"/>. T1 tests each refusal.
 /// </summary>
 public static class Q149ProbeGuards
 {
-    /// <summary>Null when <paramref name="subject"/> carries the test tag AND this run's marker, ordinally; else why not.</summary>
+    /// <summary>
+    /// Null when <paramref name="subject"/> carries the test tag and this run's marker, letter for letter; else why not.
+    /// </summary>
     public static string? RefuseSubject(string? subject, string? runMarker)
     {
         if (string.IsNullOrWhiteSpace(runMarker) || runMarker!.Length < 12)
@@ -583,7 +590,7 @@ public static class Q149ProbeGuards
         return null;
     }
 
-    /// <summary>Null when <paramref name="entryId"/> is one this run created and recorded; else why not (rule 2's allowlist).</summary>
+    /// <summary>Null when <paramref name="entryId"/> is one this run created and recorded; else why not.</summary>
     public static string? RefuseEntryId(string? entryId, IReadOnlyCollection<string> allowlist)
     {
         ArgumentNullException.ThrowIfNull(allowlist);
@@ -597,7 +604,7 @@ public static class Q149ProbeGuards
             : "the EntryID is not one this run created";
     }
 
-    /// <summary>Null when every recipient is the hub itself (Q110: nothing is addressed to anyone else); else why not.</summary>
+    /// <summary>Null when every recipient is the hub itself, because no test mail may reach anybody else; else why not.</summary>
     public static string? RefuseRecipients(IReadOnlyList<string>? recipients, string hubAddress)
     {
         if (string.IsNullOrWhiteSpace(hubAddress))
@@ -622,7 +629,7 @@ public static class Q149ProbeGuards
     }
 }
 
-/// <summary>What one draft's raw HTML holds - offsets, counts and hashes, never text (S4).</summary>
+/// <summary>What one draft's raw HTML holds: offsets, counts and hashes, never text.</summary>
 public sealed record Q149HtmlFacts(
     int Length,
     int WordSectionAt,
@@ -789,10 +796,10 @@ public static class Q149Html
     private static readonly Regex NameAttr = new(@"\b(?:name|id)\s*=\s*[""']?(?<n>_Mail[A-Za-z]+|divRplyFwdMsg|WordSection1)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// The shape of a message body, content-free: from the start of <c>WordSection1</c> (or the body), every
-    /// block, anchor and picture as a short token - <c>p.MsoNormal</c>, <c>div[border-top]</c>,
-    /// <c>a#_MailAutoSig</c>, <c>img[cid]</c>, <c>h1</c> - with <c>{name}</c> where one of
-    /// <paramref name="tokens"/> occurs. Only tag names, Word's class names and these marks; never text.
+    /// The shape of a message body without its text: from the start of <c>WordSection1</c> (or the body), every block, anchor
+    /// and picture as a short token - <c>p.MsoNormal</c>, <c>div[border-top]</c>, <c>a#_MailAutoSig</c>, <c>img[cid]</c>,
+    /// <c>h1</c> - with <c>{name}</c> where one of <paramref name="tokens"/> occurs. Only tag names, Word's class names and
+    /// these marks.
     /// </summary>
     public static string Outline(string? html, IReadOnlyDictionary<string, string>? tokens = null, int maxItems = 80)
     {
@@ -888,15 +895,14 @@ public static class Q149Html
 }
 
 /// <summary>
-/// The HTML-only draft (c), prototyped so it can be measured - test code, never shipped. It does with
-/// strings what Word does today with a document: Outlook's mail stylesheet, the body inside
-/// <c>WordSection1</c> in <c>MsoNormal</c> paragraphs, the signature with its pictures as <c>cid:</c>
-/// references and the <c>_MailAutoSig</c> marker, the text above a reply's quoted original, and
-/// update_draft's replacement of everything above that boundary.
+/// The draft made of HTML alone, for the measurement; the product does not use it. It does with text what Word does with a
+/// document: Outlook's mail stylesheet, the body inside <c>WordSection1</c> in <c>MsoNormal</c> paragraphs, the signature with
+/// its pictures as <c>cid:</c> references and the <c>_MailAutoSig</c> marker, the text above a reply's quoted mail, and for
+/// update_draft the exchange of everything above that boundary.
 /// <para>
-/// Its stylesheet comes from a reference: the <c>&lt;html&gt;</c> start tag, the whole <c>&lt;head&gt;</c>
-/// and the <c>&lt;body&gt;</c> start tag of a draft Word wrote in the same profile. That is (c)'s best
-/// case - the stylesheet byte for byte - so whatever still differs is what (c) would have to rebuild.
+/// The <c>&lt;html&gt;</c> start tag, the whole <c>&lt;head&gt;</c> and the <c>&lt;body&gt;</c> start tag are those of a draft
+/// that Word wrote in the same profile. That is the best this way can do, so whatever still differs is what it would have to
+/// build itself.
 /// </para>
 /// </summary>
 public static class HtmlOnlyDraftComposer
@@ -936,10 +942,9 @@ public static class HtmlOnlyDraftComposer
     }
 
     /// <summary>
-    /// A plain-text body the way the Word path writes it today (<c>ComposeDocument.WriteDraftText</c> with
-    /// <c>DraftTextLayout.LineBreaks</c>): ONE
-    /// paragraph, every newline a soft line break - Word's vertical tab, which it writes as &lt;br&gt; - so a
-    /// blank line is two breaks in a row, not a paragraph of its own.
+    /// A plain text as the product writes it through Word (<c>ComposeDocument.WriteDraftText</c> with
+    /// <c>DraftTextLayout.LineBreaks</c>): one paragraph, with a line break - Word's vertical tab, which it writes as
+    /// &lt;br&gt; - for every new line. So an empty line is two breaks in a row, and no paragraph of its own.
     /// </summary>
     public static string ParagraphsFromText(string text)
     {
@@ -962,8 +967,8 @@ public static class HtmlOnlyDraftComposer
     }
 
     /// <summary>
-    /// An HTML fragment as (c) would place it: every bare <c>&lt;p&gt;</c> given Word's <c>MsoNormal</c>
-    /// class, everything else - headings, lists, tables - left for the reader's own defaults.
+    /// An HTML fragment as this draft has it: every bare <c>&lt;p&gt;</c> gets Word's <c>MsoNormal</c> class, and everything else -
+    /// headings, lists, tables - is left to the program that shows the mail.
     /// </summary>
     public static string ParagraphsFromHtml(string fragment)
     {
@@ -989,10 +994,9 @@ public static class HtmlOnlyDraftComposer
     }
 
     /// <summary>
-    /// The signature as (c) would place it: the <c>&lt;body&gt;</c> content of its .htm, every picture's
-    /// <c>src</c> re-pointed by <paramref name="srcToCid"/> (a <c>cid:</c> reference to an attachment the
-    /// caller made, or null to leave it), and the whole of it marked <c>_MailAutoSig</c> the way Word
-    /// marks its start.
+    /// The signature as this draft has it: the <c>&lt;body&gt;</c> content of its .htm, every picture's <c>src</c> changed by
+    /// <paramref name="srcToCid"/> (a <c>cid:</c> reference to an attachment the caller made, or null to leave it), and a
+    /// <c>_MailAutoSig</c> marker at its start, as Word puts one there.
     /// </summary>
     public static string SignatureBlock(string signatureHtm, Func<string, string?> srcToCid)
     {
@@ -1162,7 +1166,7 @@ public sealed record WordParagraphLook(
     double ShapeWidth,
     double ShapeHeight)
 {
-    /// <summary>One line describing the paragraph, the text reduced to its length and a hash (S4).</summary>
+    /// <summary>One line describing the paragraph, the text reduced to its length and a hash.</summary>
     public string Describe()
     {
         return string.Format(
@@ -1189,8 +1193,8 @@ public sealed record WordParagraphLook(
 }
 
 /// <summary>
-/// A document's own style as Word defines it - its name in the user's language, font, size and spacing: the yardstick
-/// Q222 (a)'s check holds the agent's text to (the draft's Normal style).
+/// A document's own style as Word defines it: its name in the user's language, font, size and spacing. The tests hold the text of a
+/// draft to the draft's Normal style with it.
 /// </summary>
 public sealed record WordStyleFacts(string Name, string Font, double Size, double SpaceBefore, double SpaceAfter)
 {

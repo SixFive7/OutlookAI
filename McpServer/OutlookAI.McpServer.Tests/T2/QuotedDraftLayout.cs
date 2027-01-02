@@ -6,23 +6,21 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Q209 (a), decided 2026-11-18: a reply's or forward's own text and signature sit in the empty paragraphs
-/// <c>Reply()</c> and <c>Forward()</c> leave ABOVE the quoted message's header block - never inside it, under its
-/// separator line. Measured by Q149 on 2026-11-17: all 12 replies and forwards the product wrote with a signature
-/// had their first eleven paragraphs laid out with the header block's top border. Read off Word's own layout of the
-/// draft (<see cref="LiveOutlookTestMailer.ReadDraftLook"/>), because that border is what a person sees and the HTML
-/// alone does not say where Word draws it.
+/// Where a draft's own text stands, and in which style. In a reply or a forward, the text and the signature belong in the empty
+/// paragraphs that <c>Reply()</c> and <c>Forward()</c> leave above the header block of the quoted mail. Written inside that
+/// block, they stand under its separator line, as if they were part of the quoted mail. And text above a signature is in the
+/// draft's own Normal style, as typed text is, in a new mail and in a reply (<see cref="AssertTextInTheNormalStyle"/>).
 /// <para>
-/// And Q222 (a), decided on the maintainer's behalf on 2026-11-30: the agent's text written above a signature is in the
-/// draft's own Normal style, as typed text is (<see cref="AssertTextInTheNormalStyle"/>) - in a new mail as in a reply.
+/// It is read off Word's own layout of the draft (<see cref="LiveOutlookTestMailer.ReadDraftLook"/>): the separator line is what a
+/// person sees, and the HTML does not say where Word draws it.
 /// </para>
 /// </summary>
 internal static class QuotedDraftLayout
 {
     /// <summary>
-    /// Asserts the layout: the FIRST paragraph has no top border; the paragraph holding <paramref name="agentText"/>,
-    /// and the one holding <paramref name="signatureText"/> when given, come before the first bordered paragraph -
-    /// the header block's separator line, which must still be there, or the check would prove nothing.
+    /// The paragraph with <paramref name="agentText"/>, and the one with <paramref name="signatureText"/> when given, stand
+    /// above the first paragraph with a top border, which is the separator line of the header block. That line must be there,
+    /// or the check would prove nothing.
     /// </summary>
     internal static void AssertTextAboveTheHeaderBlock(
         IReadOnlyList<WordParagraphLook> look,
@@ -64,12 +62,10 @@ internal static class QuotedDraftLayout
     }
 
     /// <summary>
-    /// Q222 (a): the paragraph holding <paramref name="agentText"/>, and the empty paragraphs between it and what follows -
-    /// the blank line written with it - are in the draft's own Normal style, its font and size, and its spacing, which
-    /// has no space before or after (Q211 (b) measured typed text so: 6 of 6). Before, text written above a signature
-    /// took the signature's first paragraph's format, "Normal (Web)" with 5 pt before and after. With
-    /// <paramref name="signatureText"/>, the first paragraph after them must be the signature's own, and NOT in the
-    /// Normal style - the test signature's paragraphs are "Normal (Web)" - or the restyle reached into the signature.
+    /// The paragraph with <paramref name="agentText"/>, and the empty ones between it and what follows, are in the draft's own
+    /// Normal style, font, size and spacing. In typed text that is no space before or after. With
+    /// <paramref name="signatureText"/>, the next paragraph is the signature's own and not in the Normal style: the test
+    /// signature's paragraphs are "Normal (Web)", so Normal there means that the style was put on the signature too.
     /// </summary>
     internal static void AssertTextInTheNormalStyle(
         IReadOnlyList<WordParagraphLook> look,

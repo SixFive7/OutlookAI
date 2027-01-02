@@ -4,61 +4,56 @@ using OutlookAI.Core.Com;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
-/// <summary>What kind of store a decoded short id is being tried on, as far as that question is concerned.</summary>
+/// <summary>The kind of store an id decoded from the search index is tried on.</summary>
 public enum DecodedIdStoreFormat
 {
-    /// <summary>The store's type could not be read. Deliberately the ZERO value: no expectation applies.</summary>
+    /// <summary>The store's type could not be read, so nothing is expected. The zero value.</summary>
     Unknown = 0,
 
-    /// <summary>A cached Exchange mailbox - primary or delegate - whose object model hands out 70-byte Exchange ids.</summary>
+    /// <summary>
+    /// An Exchange mailbox with a copy on this machine, one's own or shared. Outlook gives its items ids of 70 bytes.
+    /// </summary>
     CachedExchange = 1,
 
-    /// <summary>A PST (<c>OlExchangeStoreType.olNotExchange</c>), whose message ids ARE the 24-byte short form.</summary>
+    /// <summary>
+    /// A data file (<c>OlExchangeStoreType.olNotExchange</c>), whose items have that id of 24 bytes as their own.
+    /// </summary>
     Pst = 2,
 
-    /// <summary>An Exchange store that is not cached locally - not in the local index at all (D22/D25).</summary>
+    /// <summary>An Exchange mailbox without a copy on this machine. The local index does not hold it.</summary>
     OnlineExchange = 3,
 }
 
-/// <summary>What <c>Namespace.GetItemFromID</c> is expected to do with a decoded 24-byte short id.</summary>
+/// <summary>What <c>Namespace.GetItemFromID</c> is expected to do with the id of 24 bytes.</summary>
 public enum DecodedIdOutcome
 {
-    /// <summary>No expectation: the store's kind is unknown or not locally indexed.</summary>
+    /// <summary>Nothing is expected: the store's kind is unknown, or the local index does not hold it.</summary>
     NotApplicable = 0,
 
-    /// <summary>Refused with <see cref="ShortDecodedIdExpectation.InvalidEntryIdHResult"/> - the Phase-1 finding.</summary>
+    /// <summary>Refuses it, with <see cref="ShortDecodedIdExpectation.InvalidEntryIdHResult"/>.</summary>
     RejectedAsAnInvalidEntryId = 1,
 
-    /// <summary>Opens, and opens AS the item: the decoded id is the item's own entry id.</summary>
+    /// <summary>Opens it, and as the item itself: the decoded id is the item's own.</summary>
     OpensAsTheItemItself = 2,
 }
 
 /// <summary>
-/// The two halves of the short-decoded-id check, decided in one pure place (Q74 C1 + C3, 2026-10-03).
+/// What Outlook does with the entry id of 24 bytes that stands in a mail's address in the search index. It depends on the store, so
+/// <c>LiveDecodeVerifyTests</c> has a test for each kind.
 /// <para>
-/// <b>Why two halves.</b> <c>LiveDecodeVerifyTests.ShortDecodedId_IsRejectedByGetItemFromID_DiscoveryRecorded</c>
-/// pins a Phase-1 platform finding that holds on CACHED EXCHANGE only: there the object model exposes
-/// 70-byte Exchange entry ids, and <c>GetItemFromID</c> refuses the 24-byte id decoded from the index URL
-/// with 0x80040107. On a PST the same 24 bytes are the entry-id format itself (flags, the store's record
-/// key, the node id - <c>Mapi/EntryIdCodec.cs</c>), so there they should OPEN. The old single test therefore
-/// failed on every test guest and could run only on the read-only workstation; it now says
-/// <c>Requires=CachedExchange</c>, and a second test asserts the PST half on the guests.
-/// </para>
-/// <para>
-/// <b>The PST half is INFERRED, not run.</b> It follows from the codec and from the Q92 measurement that a
-/// PST's store UID in the URL is its record key (<c>Docs/live-tier-on-the-vm.md</c> section 8 item 24),
-/// but no live run has tried a decoded id on a PST yet. It is written as an explicit assertion so the first
-/// guest live run confirms it or fails it, loudly - never as an observation that passes either way.
+/// In a data file that id is the format of the items' own ids (flags, the store's record key, the node id:
+/// <c>Mapi/EntryIdCodec.cs</c>), and it opens the item. In an Exchange mailbox with a copy on this machine Outlook gives ids of 70
+/// bytes, and <c>GetItemFromID</c> refuses the short one with 0x80040107.
 /// </para>
 /// </summary>
 public static class ShortDecodedIdExpectation
 {
-    /// <summary>The hresult the cached-Exchange half expects, as the error text carries it.</summary>
+    /// <summary>The error a mailbox on Exchange gives, as the error's text carries it.</summary>
     public const string InvalidEntryIdHResult = "80040107";
 
-    /// <summary>Classifies a store from what <c>OutlookComSession.GetStoreDetails</c> reports.</summary>
-    /// <param name="exchangeStoreType">Raw <c>Store.ExchangeStoreType</c>; null when unreadable.</param>
-    /// <param name="isCachedExchange">Raw <c>Store.IsCachedExchange</c>; null when unreadable.</param>
+    /// <summary>The kind of store, from what <c>OutlookComSession.GetStoreDetails</c> reports.</summary>
+    /// <param name="exchangeStoreType"><c>Store.ExchangeStoreType</c>; null when it could not be read.</param>
+    /// <param name="isCachedExchange"><c>Store.IsCachedExchange</c>; null when it could not be read.</param>
     public static DecodedIdStoreFormat FormatOf(int? exchangeStoreType, bool? isCachedExchange)
     {
         if (exchangeStoreType == StoreTypes.NotExchange)
@@ -74,7 +69,7 @@ public static class ShortDecodedIdExpectation
         return isCachedExchange.Value ? DecodedIdStoreFormat.CachedExchange : DecodedIdStoreFormat.OnlineExchange;
     }
 
-    /// <summary>What a decoded short id must do on a store of <paramref name="format"/>.</summary>
+    /// <summary>What the decoded id must do on a store of <paramref name="format"/>.</summary>
     public static DecodedIdOutcome ExpectedOutcome(DecodedIdStoreFormat format)
     {
         return format switch
