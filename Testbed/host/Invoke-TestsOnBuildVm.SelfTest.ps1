@@ -778,6 +778,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
 param([string] $VMName, [int] $Minutes, [string] $Reason)
 $did.Add("asks for $VMName")
 if (@($did | Where-Object { $_ -like 'asks*' }).Count -eq 1) { throw "the lease claim on $VMName stayed held for 60 s" }
+"Leased $VMName."
 '@)
         & {
             $runId = 'r1'; $Ref = 'HEAD'; $repo = 'C:\x'; $RunTimeoutMinutes = 1
@@ -792,11 +793,16 @@ if (@($did | Where-Object { $_ -like 'asks*' }).Count -eq 1) { throw "the lease 
             Set-Item function:local:Enter-TestbedStart { return [pscustomobject]@{ Go = $true; Why = ''; Claim = $null } }
             Set-Item function:local:Exit-TestbedStart { }
             Set-Item function:local:Register-TestbedStart { }
-            Set-Item function:local:Set-TestbedWaiting { param($What, $Why, $Since) $did.Add("waits: $Why") }
+            Set-Item function:local:Set-TestbedWaiting { }
             Set-Item function:local:Remove-TestbedWaiting { }
             Set-Item function:local:Say { }
-            # It throws when the run still has the member's lock.
-            Set-Item function:local:Wait-TestbedChange { [System.IO.File]::Open($script:lockPath, 'Open', 'ReadWrite', 'None').Dispose(); return $true }
+            # It throws when the run still has the member's lock, and when a run never gets its turn.
+            Set-Item function:local:Wait-TestbedChange {
+                $did.Add("waits: $($script:queueWhy)")
+                if ($did.Count -gt 12) { throw 'no end to it' }
+                [System.IO.File]::Open($script:lockPath, 'Open', 'ReadWrite', 'None').Dispose()
+                return $true
+            }
             . ([scriptblock]::Create($enterPoolVm[0].Extent.Text.Replace('$PSScriptRoot', '$poolScratch')))
             try {
                 $had = Enter-PoolVm @('OutlookAI-Build2') 5
