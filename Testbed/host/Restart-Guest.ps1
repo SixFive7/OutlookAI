@@ -217,9 +217,6 @@ function Get-QuitStop {
     return [pscustomobject]@{ Said = $said; Exit = $(if ($refused) { 2 } else { 1 }) }
 }
 
-# Hyper-V's Time Synchronization integration service, by its component id: the display name is
-# localised, the id is not.
-$script:TimeSyncComponentId = '2497F4DE-E9FA-4204-80E4-4B75C46419C0'
 
 # Whether a restart may go ahead on a guest whose time sync is on or off, with or without -Refreeze. Pure.
 function Get-FrozenRestartDecision {
@@ -692,9 +689,9 @@ $hb = Get-VmHeartbeatStatus $VMName
 if ($hb -ne 'OK') { Say "REFUSING: the heartbeat reads '$hb', not OK - the guest is not in a state to be restarted cleanly."; exit 2 }
 
 # A frozen guest, with time sync off, is not restarted unless told to carry its time across.
-$timeSyncService = @(Get-VMIntegrationService -VMName $VMName -ErrorAction Stop | Where-Object { ([string]$_.Id).ToUpperInvariant().EndsWith($script:TimeSyncComponentId) -or $_.Name -eq 'Time Synchronization' })
-if ($timeSyncService.Count -lt 1) { Say "REFUSING: '$VMName' has no Time Synchronization integration service this script can find, so it cannot tell whether its clock is frozen."; exit 2 }
-$timeSyncOn = [bool]$timeSyncService[0].Enabled
+$timeSyncService = Select-TimeSyncService @(Get-VMIntegrationService -VMName $VMName -ErrorAction Stop)
+if ($null -eq $timeSyncService) { Say "REFUSING: '$VMName' has no Time Synchronization integration service this script can find, so it cannot tell whether its clock is frozen."; exit 2 }
+$timeSyncOn = [bool]$timeSyncService.Enabled
 $frozenDecision = Get-FrozenRestartDecision -TimeSyncEnabled $timeSyncOn -Refreeze ([bool]$Refreeze)
 if ($frozenDecision -eq 'REFUSE-FROZEN') {
     Say "REFUSING: $VMName's clock is FROZEN - its Hyper-V time synchronisation is off (Testbed/testbed.json frozenClocks)."

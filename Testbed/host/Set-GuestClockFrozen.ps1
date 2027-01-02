@@ -136,9 +136,6 @@ $ErrorActionPreference = 'Stop'
 $OwnRepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $RepoRoot) { $RepoRoot = $OwnRepoRoot }
 
-# Hyper-V's Time Synchronization integration service, by its component id: the display name is
-# localised, the id is not.
-$script:TimeSyncComponentId = '2497F4DE-E9FA-4204-80E4-4B75C46419C0'
 
 # The two test guests this script freezes, and the two machines it refuses with the reason.
 $script:OutlookGuests = @('OutlookAI-Indexed', 'OutlookAI-Unindexed')
@@ -270,14 +267,11 @@ function Get-FrozenClockVerdict {
     return [pscustomobject]@{ Verdict = $verdict; Reasons = $reasons; Elapsed = $elapsed }
 }
 
-# The time sync integration service of a VM, found by component id.
+# The time sync integration service of a VM.
 function Get-TimeSyncService([string] $Name) {
-    $all = @(Get-VMIntegrationService -VMName $Name -ErrorAction Stop)
-    $byId = @($all | Where-Object { ([string]$_.Id).ToUpperInvariant().EndsWith($script:TimeSyncComponentId) })
-    if ($byId.Count -eq 1) { return $byId[0] }
-    $byName = @($all | Where-Object { $_.Name -eq 'Time Synchronization' })
-    if ($byName.Count -eq 1) { return $byName[0] }
-    throw "'$Name' has no Time Synchronization integration service this script can find (component id $($script:TimeSyncComponentId))."
+    $service = Select-TimeSyncService @(Get-VMIntegrationService -VMName $Name -ErrorAction Stop)
+    if ($null -eq $service) { throw "'$Name' has no Time Synchronization integration service this script can find." }
+    return $service
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -379,6 +373,14 @@ function Invoke-SelfTest {
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $true -ParentCheckpointName 'CP-W' -GuestUtc $f.AddDays(40)
     Assert-SelfTestEqual 'every fault is reported, not only the first' 3 @($v.Reasons).Count
 
+    Write-Host '== the time synchronisation service =='
+    $heartbeat = [pscustomobject]@{ Name = 'Heartbeat'; Id = 'Microsoft:A\84EAAE65-2F2E-45F5-9BB5-0E857DC8EB47'; Enabled = $true }
+    $byId = [pscustomobject]@{ Name = 'Tijdsynchronisatie'; Id = 'Microsoft:A\2497f4de-e9fa-4204-80e4-4b75c46419c0'; Enabled = $false }
+    $byName = [pscustomobject]@{ Name = 'Time Synchronization'; Id = 'other'; Enabled = $true }
+    Assert-SelfTestEqual 'found by its id, in any language of Windows' 'Tijdsynchronisatie' (Select-TimeSyncService @($heartbeat, $byName, $byId)).Name
+    Assert-SelfTestEqual 'by its name when no id is the known one' 'other' (Select-TimeSyncService @($heartbeat, $byName)).Id
+    Assert-SelfTestEqual 'and nothing when it is not there' $true ($null -eq (Select-TimeSyncService @($heartbeat)) -and $null -eq (Select-TimeSyncService @()))
+
     Write-Host '== the committed records (Testbed/testbed.json) =='
     $tbPath = Join-Path $OwnRepoRoot 'Testbed\testbed.json'
     if (Test-Path -LiteralPath $tbPath) {
@@ -386,7 +388,8 @@ function Invoke-SelfTest {
         foreach ($g in $script:OutlookGuests) { foreach ($named in @('') + @($committed.frozenClocks.$g.otherCheckpoints | Where-Object { $_ } | ForEach-Object { [string]$_.checkpoint })) {
             $r = Get-FrozenClockRecord $committed $g $named
             Assert-SelfTestEqual "$g has a frozen checkpoint that is not its parent: $($r.Checkpoint)" $true (($r.Checkpoint -ne '') -and ($r.Checkpoint -ne $r.ParentCheckpoint))
-            Assert-SelfTestEqual "$($r.Checkpoint)'s instant is in 2026, before summer time ends on 2026-10-25" $true (($r.FrozenUtc.Year -eq 2026) -and ($r.FrozenUtc -lt [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 25, 1, 0, 0), [DateTimeKind]::Utc)))
+            # Testbed/README.md, section 1: in winter time a frontier read in the wrong zone stays within the tests' margin.
+            Assert-SelfTestEqual "$($r.Checkpoint)'s instant is in summer time, two hours ahead of UTC" 2 ([TimeZoneInfo]::FindSystemTimeZoneById([string]$committed.frozenClocks.$g.timeZone).GetUtcOffset($r.FrozenUtc).TotalHours)
         } }
         foreach ($never in $script:NeverFrozen.Keys) {
             Assert-SelfTestEqual "$never has no frozen record" $false ($committed.frozenClocks.PSObject.Properties.Name -contains $never)
@@ -577,8 +580,8 @@ try {
     Say "== proving it: restore '$NewCheckpoint', start, read the clock =="
     Save-VM -Name $VMName
     if (-not (Wait-VmState 'Saved' 300)) { throw "the VM did not reach Saved (it is $(Get-VmState))" }
-    $inCheckpoint = @(Get-VMSnapshot -VMName $VMName -Name $NewCheckpoint | Get-VMIntegrationService | Where-Object { ([string]$_.Id).ToUpperInvariant().EndsWith($script:TimeSyncComponentId) -or $_.Name -eq 'Time Synchronization' })
-    if ($inCheckpoint.Count -lt 1 -or $inCheckpoint[0].Enabled) { throw "'$NewCheckpoint' itself does not record time synchronisation off" }
+    $inCheckpoint = Select-TimeSyncService @(Get-VMSnapshot -VMName $VMName -Name $NewCheckpoint | Get-VMIntegrationService)
+    if ($null -eq $inCheckpoint -or $inCheckpoint.Enabled) { throw "'$NewCheckpoint' itself does not record time synchronisation off" }
     Restore-VMSnapshot -VMName $VMName -Name $NewCheckpoint -Confirm:$false
     if ((Get-TimeSyncService $VMName).Enabled) { throw "time synchronisation reads ON in '$NewCheckpoint' - the setting did not travel with the checkpoint" }
     Start-VM -Name $VMName

@@ -359,8 +359,7 @@ $Guests = [ordered]@{
 . (Join-Path $PSScriptRoot 'PackageFeedStore.ps1')
 # The list of install files, for the SDK's name and hash.
 . (Join-Path $PSScriptRoot 'TestbedMedia.ps1')
-# Hyper-V's Time Synchronization integration service, by component id (Set-GuestClockFrozen.ps1).
-$TimeSyncComponentId = '2497F4DE-E9FA-4204-80E4-4B75C46419C0'
+
 # The profile the suite runs on, which a frozen start opens NOT elevated before the suite, as step 9a
 # leaves it (Reset-HubPopulation.ps1's default; -SelfTest holds the two equal).
 $TierProfileName = 'OutlookAI-Tier'
@@ -2585,9 +2584,9 @@ function Use-Guest([object] $Guest) {
     $script:facts = $Guest
     if (-not $script:Checkpoint) { $script:Checkpoint = $Guest.Checkpoint }
     if (-not $script:RestingCheckpoint) { $script:RestingCheckpoint = $Guest.Checkpoint }
-    $ts = @(Invoke-TestbedQuestion { Get-VMSnapshot -VMName $Guest.Name -Name $script:Checkpoint -ErrorAction Stop | Get-VMIntegrationService -ErrorAction Stop } | Where-Object { ([string]$_.Id).ToUpperInvariant().EndsWith($TimeSyncComponentId) -or $_.Name -eq 'Time Synchronization' })
-    if ($ts.Count -lt 1) { throw "Hyper-V does not say whether time synchronisation is on in '$($script:Checkpoint)' of $($Guest.Name), so whether its clock is frozen is not known" }
-    $script:startIsFrozen = -not $ts[0].Enabled
+    $timeSync = Select-TimeSyncService @(Invoke-TestbedQuestion { Get-VMSnapshot -VMName $Guest.Name -Name $script:Checkpoint -ErrorAction Stop | Get-VMIntegrationService -ErrorAction Stop })
+    if ($null -eq $timeSync) { throw "Hyper-V does not say whether time synchronisation is on in '$($script:Checkpoint)' of $($Guest.Name), so whether its clock is frozen is not known" }
+    $script:startIsFrozen = -not $timeSync.Enabled
 }
 $startIsFrozen = $false
 if (-not $Kind) {

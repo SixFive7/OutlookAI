@@ -492,6 +492,15 @@ function Get-TestbedVmState {
     return [string]$state
 }
 
+# Hyper-V's time synchronisation service among the integration services of a VM or of a checkpoint, or $null when it is
+# not there. By its component id first: the display name is in the language of Windows.
+function Select-TimeSyncService([object[]] $Services) {
+    $found = @($Services | Where-Object { ([string]$_.Id).ToUpperInvariant().EndsWith('2497F4DE-E9FA-4204-80E4-4B75C46419C0') })
+    if ($found.Count -eq 0) { $found = @($Services | Where-Object { $null -ne $_ -and $_.Name -eq 'Time Synchronization' }) }
+    if ($found.Count -eq 0) { return $null }
+    return $found[0]
+}
+
 # Waits until a VM's heartbeat reads OK, asking every $TestbedHeartbeatSeconds, and throws once -Minutes
 # have passed without it.
 function Wait-TestbedHeartbeat {

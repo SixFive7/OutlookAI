@@ -114,7 +114,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
 
 $ExchangeVmName = 'OutlookAI-Exchange'
-$TimeSyncComponentId = '2497F4DE-E9FA-4204-80E4-4B75C46419C0'
+
 $LeaseReasonPrefix = 'New-TestbedClone'
 $DiskMarginBytes = 60GB
 
@@ -260,10 +260,10 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 # =============================================================================================
 . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
 
-function Get-TimeSyncEnabled($Services) {
-    $ts = @($Services | Where-Object { ([string]$_.Id).ToUpperInvariant().EndsWith($TimeSyncComponentId) -or $_.Name -eq 'Time Synchronization' })
-    if ($ts.Count -lt 1) { return $null }
-    return [bool]$ts[0].Enabled
+function Get-TimeSyncEnabled([object[]] $Services) {
+    $timeSync = Select-TimeSyncService $Services
+    if ($null -eq $timeSync) { return $null }
+    return [bool]$timeSync.Enabled
 }
 
 $names = @(Split-CommaList $Name)
