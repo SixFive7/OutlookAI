@@ -13,63 +13,21 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.TaskPane
 {
     /// <summary>
-    /// "OutlookAI Settings" - one resizable, tabbed window holding everything the add-in lets a
-    /// user change. Modeless, single instance, opened from the Explorer ribbon button and from
-    /// the COM automation hook; every call arrives on Outlook's UI thread.
-    ///
-    /// SIX TABS, and what is on them:
-    ///   Outlook     - the master switch and the three Outlook tuning groups, plus the restart
-    ///                 line. The caching group lists the four Cached Mode settings one per row -
-    ///                 what Outlook uses, the value OutlookAI writes (a list to change it), and
-    ///                 the state, "Set by your organization" among them. Below them stand the
-    ///                 accounts that exist already, which a choice sets too, in
-    ///                 SettingsDialog.ExistingAccounts.cs. Nothing on it needs an administrator
-    ///                 (Q145 (a)).
-    ///   Claude Code - which model requests run on, and the signature a draft gets.
-    ///   AI apps     - a switch for the mail server's entry in every AI app RegisterAI knows, and one for
-    ///                 whether they ask before its tools (Q246, Q250, Q252), in SettingsDialog.AiApps.cs.
-    ///   Prompts     - the five prompt sections every request is assembled from.
-    ///   Buttons     - the quick buttons the compose sidebar shows, in order.
-    ///   Updates     - the version line, the last check's error, and "Check for updates".
-    ///
-    /// FOUR DECISIONS SHAPE THE FILE:
-    ///
-    ///  1. TWO COMMIT MODELS, ON PURPOSE, AND THE FOOTER SAYS SO. A tick box IS the decision, so
-    ///     the tuning boxes and the Claude Code toggle write the moment they are clicked, exactly
-    ///     as they always have. So does picking a model from the list - a chosen list entry is
-    ///     the same shape of decision as a ticked box. Text being typed is not a decision: a
-    ///     half-typed prompt is not an instruction anybody meant to send, so the Prompts and
-    ///     Buttons tabs buffer into drafts and reach the registry only on "Apply now". The
-    ///     custom model id sits between the two and is treated as text: it writes when the box
-    ///     is left, when Enter is pressed, on Apply now, and on close, never per keystroke.
-    ///     That is why the footer is Apply now + Close and NOT Apply/Cancel: with instant-apply
-    ///     tick boxes one tab away, a global Cancel would be a lie about what it undoes. Closing
-    ///     with unsaved prompt edits asks once, through <see cref="ConfirmDiscard"/>; when Outlook
-    ///     or Windows closes the window, they are saved.
-    ///
-    ///  2. ENTER TYPES A NEWLINE. <see cref="Form.AcceptButton"/> is deliberately null - with a
-    ///     default button, Enter in any of the six multi-line editors would press it instead of
-    ///     starting a new line. Escape still closes, through CancelButton, and goes through the
-    ///     same unsaved-changes question as the window's X.
-    ///
-    ///  3. IT DOCKS INSTEAD OF COUNTING PIXELS. The predecessor of this window was a fixed-size
-    ///     dialog that owned every child coordinate, and re-laying it out reset its scroll
-    ///     position - which is why its version line had to prove the layout had really changed
-    ///     before it was allowed to run. A resizable window cannot count pixels anyway, so the
-    ///     layout is dock/anchor plus TableLayoutPanel throughout. Wrapped labels still have to
-    ///     be MEASURED - see <see cref="ReflowWrappedLabels"/> - and every pixel constant is a
-    ///     96-DPI design value put through <see cref="Scaled"/>, so a display at 125% or 150%
-    ///     moves the whole layout instead of clipping the last line of a label.
-    ///
-    ///  4. THEMING WALKS THE TREE. <see cref="ThemeService.Paint"/> recurses over the real control
-    ///     tree and colours by type, so a control cannot fall off a hand-maintained list and
-    ///     paint light-on-light in dark mode. The three colour ROLES a type cannot imply (body,
-    ///     secondary, warning) are registered by <see cref="NewLabel"/>, the factory that makes
-    ///     the label, so forgetting to register is not a thing you can do.
-    ///
-    /// The prompts and buttons half of the window lives in SettingsDialog.Prompts.cs, the AI apps tab in
-    /// SettingsDialog.AiApps.cs, the mailboxes left out of searches in SettingsDialog.LeftOut.cs, and the accounts that
-    /// exist already in SettingsDialog.ExistingAccounts.cs.
+    /// "OutlookAI Settings": one window with six tabs for everything a person can change. There is one at a time, opened from the
+    /// ribbon and by the automation object, always on Outlook's UI thread. The prompts and buttons are in
+    /// SettingsDialog.Prompts.cs, the AI apps in SettingsDialog.AiApps.cs, the mailboxes left out of searches in
+    /// SettingsDialog.LeftOut.cs, and the accounts that exist already in SettingsDialog.ExistingAccounts.cs.
+    /// <para>
+    /// A tick box and a list store what is chosen at once. Text is no decision while it is being typed: the prompts and buttons
+    /// are stored by "Apply now", and a model's id when its box is left, with Enter, by "Apply now" and on closing. So there is
+    /// no Cancel, which could not take the tick boxes back. Closing with unsaved prompts or buttons asks first
+    /// (<see cref="ConfirmDiscard"/>); when Outlook or Windows closes the window, they are saved.
+    /// </para>
+    /// <para>
+    /// Every size is a design value for 96 DPI put through <see cref="Scaled"/>, and the height of a wrapped text is measured
+    /// (<see cref="ReflowWrappedLabels"/>). The colours follow the tree of controls (<see cref="ThemeService.Paint"/>), and what
+    /// a label is for is registered by <see cref="NewLabel"/>.
+    /// </para>
     /// </summary>
     public partial class SettingsDialog : Form
     {
@@ -85,11 +43,7 @@ namespace OutlookAI.TaskPane
         private readonly TabPage _tabButtons;
         private readonly TabPage _tabUpdates;
 
-        /// <summary>
-        /// The themed panel inside each tab page - the surface the user actually sees behind the
-        /// controls. Held so <see cref="ApplyTheme"/> colours it explicitly rather than trusting
-        /// a TabPage to pass its own BackColor down.
-        /// </summary>
+        /// <summary>The panel in each tab page, which is what shows behind the controls.</summary>
         private readonly List<Control> _pageSurfaces = new List<Control>();
 
         private readonly Button btnApply;
@@ -105,7 +59,7 @@ namespace OutlookAI.TaskPane
         private readonly GroupBox grpCaching;
         private readonly CheckBox chkCaching;
 
-        // The Cached Mode settings (Q145 (a), Q143), one row each, in CachedModeSettings' order.
+        // The Cached Mode settings, one row each, in CachedModeSettings' order.
         private readonly CachedModeSetting[] _cachedModeSettings;
         private readonly Label lblCachedModeIntro;
         private readonly TableLayoutPanel tblCachedMode;
@@ -135,12 +89,10 @@ namespace OutlookAI.TaskPane
         // On the AI apps tab, below the switches of every app (SettingsDialog.AiApps.cs).
         private readonly GroupBox grpClaude;
 
-        // The pictures and attachments of a draft (Q263).
         private readonly GroupBox grpDraftFiles;
         private readonly CheckBox chkDraftFiles;
         private readonly Label lblDraftFilesHelp;
 
-        // The AI's own signature choice (Q158, Q162 (b)).
         private readonly GroupBox grpSignature;
         private readonly CheckBox chkAutoSignature;
         private readonly Label lblAutoSignatureHelp;
@@ -156,13 +108,7 @@ namespace OutlookAI.TaskPane
         private readonly Button btnCheckUpdates;
 
         /// <summary>
-        /// Keeps "checked 4m ago" honest, and nothing else - a check starting or finishing
-        /// arrives on <see cref="UpdateService.StateChanged"/> instead, which is why this ticks
-        /// at <see cref="UpdateService.VersionLineTickMs"/> = 30s rather than the 1s it needed
-        /// while it was also the only way to notice a state change. The rate is shared with the
-        /// sidebar's indicator so the two cannot be tuned apart, and
-        /// <see cref="RefreshVersionLine"/> makes an unchanged tick free, so this costs nothing
-        /// while nothing is happening.
+        /// Only for the time in "checked 4m ago": everything else comes on <see cref="UpdateService.StateChanged"/>.
         /// </summary>
         private readonly Timer _versionTimer;
 
@@ -171,23 +117,18 @@ namespace OutlookAI.TaskPane
         private bool _reflowing;
         private bool _closingWithoutAsking;
 
-        /// <summary>
-        /// Set between the user clicking "Check for updates" and that check completing. Held
-        /// separately from <see cref="UpdateService.IsChecking"/> so the button stays disabled
-        /// across the whole round trip, including a check that ended the instant it began -
-        /// a developer build, or one already running when the click landed.
-        /// </summary>
+        /// <summary>Set from a click on "Check for updates" until that check is done, also one that ends at once.</summary>
         private bool _checkInFlight;
 
         /// <summary>
-        /// Whether the update-error line belongs on screen. Kept as a field rather than read
-        /// back from <see cref="Control.Visible"/> because <see cref="RefreshVersionLine"/> has
-        /// to answer "did this tick change the geometry", and a line appearing or disappearing
-        /// is the biggest geometry change there is.
+        /// Whether the line with the update's error is shown. Kept here, because <see cref="Control.Visible"/> also says false
+        /// while another tab is in front.
         /// </summary>
         private bool _showUpdateError;
 
-        /// <summary>The installed mail server's full path, or "" where there is none; refreshed by <see cref="RefreshFromState"/>.</summary>
+        /// <summary>
+        /// The installed mail server's full path, or "" where there is none; refreshed by <see cref="RefreshFromState"/>.
+        /// </summary>
         private string _resolvedServerPath = "";
 
         // ===== Single instance, modeless =====
@@ -197,11 +138,12 @@ namespace OutlookAI.TaskPane
             get { return _open != null && !_open.IsDisposed; }
         }
 
-        /// <summary>Opens the window, or brings the open one to the front. Null when it is there, and else a sentence that says why not.</summary>
+        /// <summary>
+        /// Opens the window, or brings the open one to the front. Null when it is there, and else a sentence that says why not.
+        /// </summary>
         internal static string ShowSettings()
         {
-            // Callers must be on the UI thread (ribbon callbacks are; the COM automation
-            // surface marshals via the add-in's UI-thread control before calling this).
+            // Only on the UI thread: the ribbon calls it there, and the automation object goes there first.
             SettingsDialog dlg = null;
             try
             {
@@ -223,7 +165,7 @@ namespace OutlookAI.TaskPane
             catch (Exception ex)
             {
                 Debug.WriteLine("ShowSettings: " + ex);
-                // Never leave a half-shown zombie registered as "open".
+                // A window that only half opened must not count as open.
                 if (ReferenceEquals(_open, dlg))
                     _open = null;
                 try { if (dlg != null) dlg.Dispose(); } catch { }
@@ -232,10 +174,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Closes the window if it is open, and saves unsaved prompt edits WITHOUT asking. Reached
-        /// from Outlook closing and from the COM automation surface tidying up - neither
-        /// is a moment at which a modal question could be answered. The user's own Close, the
-        /// window's X and Escape do ask; they do not come through here.
+        /// Closes the window if it is open, and saves unsaved prompts and buttons without asking: Outlook closes, or a program
+        /// asks, and nobody is there to answer a question.
         /// </summary>
         internal static void CloseIfOpen()
         {
@@ -259,22 +199,16 @@ namespace OutlookAI.TaskPane
             using (Stream icon = typeof(SettingsDialog).Assembly.GetManifestResourceStream("OutlookAI.ico"))
                 Icon = new Icon(icon);
             Font = new Font("Segoe UI", 9F);
-            // Every size in this file is a 96-DPI design value put through Scaled(), which reads
-            // the font the form actually has. Letting WinForms scale on top of that would apply
-            // the display scaling twice.
+            // Every size here goes through Scaled(). With Windows Forms scaling too, it would be done twice.
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.Sizable;
             MinimizeBox = true;
             MaximizeBox = true;
-            // In the taskbar, unlike the fixed dialog this replaces. It is now an editing surface
-            // people leave open next to a compose window, and an ownerless modeless form that is
-            // not in the taskbar has no way back once Outlook is clicked - other than the ribbon
-            // button, which does bring it forward.
+            // People leave it open beside a mail, and a window without an owner is hard to find back once Outlook is in front.
             ShowInTaskbar = true;
             StartPosition = FormStartPosition.CenterScreen;
 
-            // NO AcceptButton. See rule 2 in the class comment: a default button would swallow
-            // Enter out of every multi-line editor in this window.
+            // With a default button, Enter in a box of several lines would press it.
             AcceptButton = null;
 
             // --- Outlook tab ---
@@ -294,11 +228,7 @@ namespace OutlookAI.TaskPane
 
             chkCaching = NewCheck("chkCaching", "Keep the settings below in place");
 
-            // The Cached Mode settings (Q145 (a)): written as the user's own Outlook settings, which
-            // needs no administrator, and shown with who sets what Outlook uses - an organization's
-            // Microsoft 365 Cloud Policy or Group Policy outranks the user's setting and is shown,
-            // never changed. Each row: what is in effect, the value OutlookAI writes (a list:
-            // picking from it is the decision, like a tick box, and stores it at once), the state.
+            // Each row: what Outlook uses, the value OutlookAI writes, which is stored as soon as it is chosen, and who sets it.
             lblCachedModeIntro = NewLabel(
                 "OutlookAI writes these as your own Outlook settings, which Outlook uses for accounts you add. When you "
                 + "choose the offline period or shared folders, the Exchange accounts you already have get it too. A value "
@@ -365,26 +295,19 @@ namespace OutlookAI.TaskPane
                                   chkCaching, lblCachedModeIntro, tblCachedMode, lblStillLocked, BuildExistingAccountsControls(),
                                   lblCachedModeStatus);
 
-            // The cap is read from the tuning service rather than typed in here: the desired
-            // numbers live in the registry and are meant to be tunable, so a hand-written
-            // "100 GB" would go on claiming a limit the product had stopped applying.
+            // Asked for, because the number can be changed in the registry.
             chkOst = NewCheck("chkOst",
                 "Let Outlook's data file grow to " + OutlookTuningService.DescribeOstMaxSize());
             lblOstValues = NewLabel("", LabelRole.Body, wrap: true);
             lblOstValues.Name = "lblOstValues";
             grpOst = NewGroup("grpOst", "Room for Outlook's data file", chkOst, lblOstValues);
 
-            // Both of these are normally hidden. In a docked layout a hidden control genuinely
-            // costs nothing: the layout engine skips it, so there is no empty band to close.
             lblRestart = NewLabel("Restart Outlook to apply pending changes.",
                                   LabelRole.Warning, wrap: true);
             lblRestart.Name = "lblRestart";
             lblRestart.Visible = false;
 
             // --- Claude Code tab: the model ---
-            // First on the tab because it is the setting a user is most likely to have opened
-            // this window to change; the mail-server group below is one-time setup that mostly
-            // reports its own state.
             lblModelHelp = NewLabel(
                 "Which model OutlookAI asks for, always with the highest effort. The default is "
                 + "the newest Opus, also one released later, without an OutlookAI update. You can "
@@ -396,12 +319,10 @@ namespace OutlookAI.TaskPane
             {
                 Name = "cmbModel",
                 AccessibleName = "Model",
-                // DropDownList, not DropDown: the free-text case has its own box below, and a
-                // combo that is both a list and an editor makes "what did I actually choose"
-                // impossible to answer from a glance.
+                // A list only: the id of a model has a box of its own below.
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Anchor = AnchorStyles.Left | AnchorStyles.Top,
-                // Names, not model ids, so the list cannot go stale - see ModelCatalog.
+                // Its entries are names and no model ids, so the list does not go out of date (ModelCatalog).
                 FormattingEnabled = false,
             };
             foreach (ModelChoice choice in ModelCatalog.BuildChoices())
@@ -419,8 +340,7 @@ namespace OutlookAI.TaskPane
             // There for the Custom entry only: an id typed anywhere else would not be what is sent.
             ShowModelBox(false);
 
-            // Hidden unless there is something true to say - see RefreshModelLines. It never
-            // claims a model cannot do something; it says OutlookAI cannot vouch for it.
+            // Hidden until RefreshModelLines has something to say.
             lblModelNote = NewLabel("", LabelRole.Warning, wrap: true);
             lblModelNote.Name = "lblModelNote";
             lblModelNote.Visible = false;
@@ -469,11 +389,9 @@ namespace OutlookAI.TaskPane
                                  NewButtonRow("claudeButtons", btnAddProject, btnCopyCommand));
 
             // --- Updates tab ---
-            // Text comes from UpdateService, so this line and the sidebar's always agree.
+            // The text is UpdateService's, as the pane's is, so the two agree.
             lblVersion = NewLabel("", LabelRole.Secondary, wrap: true);
             lblVersion.Name = "lblVersion";
-            // The sidebar has to hide the reason behind a link for want of space; here it fits,
-            // so it is simply on screen when there is one.
             lblUpdateError = NewLabel("", LabelRole.Warning, wrap: true);
             lblUpdateError.Name = "lblUpdateError";
             lblUpdateError.Visible = false;
@@ -491,10 +409,8 @@ namespace OutlookAI.TaskPane
             _tabOutlook = NewPage("Outlook", "tabOutlook",
                 NewScroller("outlookPage", NewStack("outlookStack",
                     lblHeader, chkMaster, grpSearch, grpCaching, grpOst, lblRestart)));
-            // The Claude Code tab is OutlookAI's own use of Claude Code, in the AI Assistant sidebar. Where the
-            // mail server is registered, and whether the apps ask before its tools, is one question for all
-            // of them, so it has a tab of its own: the coordinator's wish of 2026-12-21, one box for every app "in
-            // the place that fits both apps best".
+            // The Claude Code tab is for OutlookAI's own use of it, in the pane. Where the mail server is registered, and whether
+            // the apps ask before its tools, is one question for all AI apps, so that has a tab of its own.
             _tabClaude = NewPage("Claude Code", "tabClaude",
                 NewScroller("claudePage", NewStack("claudeStack", grpModel, grpDraftFiles, grpSignature)));
             _tabApps = NewPage("AI apps", "tabApps",
@@ -532,10 +448,7 @@ namespace OutlookAI.TaskPane
             _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            // Rows are added by index rather than by Controls.Add order, so nothing here depends
-            // on the docking order rule that trips up Dock=Top/Bottom stacks. The footer is a row
-            // of its own, OUTSIDE the tab control: Apply now and Close speak for the whole window,
-            // so they must not move or repaint when the page changes.
+            // The footer is outside the tabs, because Apply now and Close are for the whole window.
             _root.Controls.Add(_pageTabs, 0, 0);
             _root.Controls.Add(BuildFooter(), 0, 1);
 
@@ -550,14 +463,11 @@ namespace OutlookAI.TaskPane
             chkOst.CheckedChanged += OnToggleChanged;
             foreach (ComboBox combo in cmbCachedModeChoice)
                 combo.SelectedIndexChanged += OnCachedModeChoiceChanged;
-            // Deliberately NOT OnToggleChanged: this one owns a different service, and
-            // toggling it must not drag the Outlook tuning reconcile along with it.
+            // Not OnToggleChanged: these have nothing to do with the tuning reconcile.
             chkAutoSignature.CheckedChanged += OnAutoSignatureChanged;
             chkDraftFiles.CheckedChanged += OnDraftFilesChanged;
             cmbModel.SelectedIndexChanged += OnModelChoiceChanged;
-            // Three ways to finish typing an id, and none of them is a keystroke: leaving the
-            // box, pressing Enter in it, and Apply now (plus closing the window, in
-            // OnFormClosing). TextChanged only re-reads the note, which writes nothing.
+            // An id is stored when the box is left, with Enter, by Apply now and on closing, never while it is typed.
             txtModel.Leave += (s, e) => CommitCustomModel();
             txtModel.KeyDown += OnModelIdKeyDown;
             txtModel.TextChanged += OnModelIdEdited;
@@ -578,12 +488,8 @@ namespace OutlookAI.TaskPane
             ApplyTheme();
             ThemeService.ThemeChanged += OnThemeChanged;
 
-            // Every update state change arrives on the event, from whichever indicator or poll
-            // caused it. The timer below is left with the one job no event can do.
             UpdateService.StateChanged += OnUpdateStateChanged;
 
-            // Only ever re-lays the window out when the line actually changed, which on most
-            // ticks it has not: "checked 4m ago" turns over once a minute.
             _versionTimer = new Timer { Interval = UpdateService.VersionLineTickMs };
             _versionTimer.Tick += (s, e) => RefreshVersionLineAndRelayout();
             _versionTimer.Start();
@@ -599,16 +505,11 @@ namespace OutlookAI.TaskPane
             Secondary,
             Warning,
 
-            /// <summary>
-            /// The owner paints this one. Used where the colour carries meaning that a theme
-            /// switch must not flatten - the mail-server status line, which turns red on a
-            /// problem, and the footer status, which turns green on a save.
-            /// </summary>
+            /// <summary>Whoever made it paints it: its colour says something, which a change of the look must keep.</summary>
             Dynamic,
         }
 
-        // Colour roles a control's type cannot imply. Populated by NewLabel, so a label that
-        // exists is a label that gets themed.
+        // What a label is for, which its type does not say. NewLabel fills these, so that no label misses its colour.
         private readonly List<Label> _bodyLabels = new List<Label>();
         private readonly List<Label> _secondaryLabels = new List<Label>();
         private readonly List<Label> _warningLabels = new List<Label>();
@@ -616,13 +517,7 @@ namespace OutlookAI.TaskPane
         /// <summary>Every label whose height comes from measuring its wrapped text.</summary>
         private readonly List<Label> _wrapped = new List<Label>();
 
-        /// <summary>
-        /// Creates a label AND registers it for theming and, when it wraps, for measurement.
-        /// Registration happens here rather than in a list at the bottom of the file so that a
-        /// label cannot exist without being themed - which was the failure mode of the fixed
-        /// dialog this window replaces, whose four hardcoded arrays were a list somebody had to
-        /// remember to update.
-        /// </summary>
+        /// <summary>Makes a label and registers it for its colour and, when it wraps, for its measure.</summary>
         private Label NewLabel(string text, LabelRole role, bool wrap)
         {
             var label = new Label
@@ -638,8 +533,7 @@ namespace OutlookAI.TaskPane
 
             if (wrap)
             {
-                // A starting bound, replaced by the measured one on the first layout. Without
-                // it the first pass reports one very long line.
+                // Until the first layout measures it: without a bound it asks for one very long line.
                 label.MaximumSize = new Size(Scaled(360), 0);
                 _wrapped.Add(label);
             }
@@ -686,17 +580,15 @@ namespace OutlookAI.TaskPane
                 Name = name,
                 Text = text,
                 AutoSize = false,
-                // A caption that no longer fits ends in "..." rather than half a letter, which
-                // is what a narrow window at 150% scaling would otherwise give.
+                // A caption that does not fit ends in an ellipsis, not in half a letter.
                 AutoEllipsis = true,
                 UseVisualStyleBackColor = true,
             };
         }
 
         /// <summary>
-        /// A single-column stack: the container shape every wrapped label in this window lives
-        /// in, because <see cref="ReflowWrappedLabels"/> asks a label's PARENT how wide it is and
-        /// that answer is only the label's own width when the parent has one column.
+        /// One column, which <see cref="ReflowWrappedLabels"/> counts on: it takes the width of a label's parent for the label's
+        /// own.
         /// </summary>
         private static TableLayoutPanel NewStack(string name, params Control[] rows)
         {
@@ -716,10 +608,7 @@ namespace OutlookAI.TaskPane
             return stack;
         }
 
-        /// <summary>
-        /// Appends one control as its own AutoSize row. Explicit rather than relying on
-        /// GrowStyle, so the row count and the styles cannot drift apart.
-        /// </summary>
+        /// <summary>Adds a row that is as high as its control.</summary>
         private static void AddRow(TableLayoutPanel stack, Control child)
         {
             stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -727,11 +616,7 @@ namespace OutlookAI.TaskPane
             stack.Controls.Add(child, 0, stack.RowCount - 1);
         }
 
-        /// <summary>
-        /// A group box whose height comes from its contents. Dock=Fill inside an AutoSize row
-        /// plus AutoSize on the box itself: the row asks the box how tall it wants to be, and
-        /// the box asks its single-column stack.
-        /// </summary>
+        /// <summary>A group box as high as what is in it.</summary>
         private static GroupBox NewGroup(string name, string caption, params Control[] rows)
         {
             var group = new GroupBox
@@ -748,10 +633,7 @@ namespace OutlookAI.TaskPane
             return group;
         }
 
-        /// <summary>
-        /// A left-to-right row of controls - buttons, and the label a prompt section shows beside its
-        /// reset button - as tall as they are, wrapping when the dialog is narrow.
-        /// </summary>
+        /// <summary>Controls from left to right, on more lines when the window is narrow.</summary>
         private static FlowLayoutPanel NewButtonRow(string name, params Control[] controls)
         {
             var row = new FlowLayoutPanel
@@ -770,10 +652,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// A scrolling viewport around a stack. AutoScroll rather than "make everything fit":
-        /// tall content on a small laptop at 150% does not fit, and shrinking it to make it fit
-        /// is the opposite of useful. Dock=Top on the stack means it is exactly as wide as the
-        /// viewport, so a vertical scroll bar appearing cannot summon a horizontal one.
+        /// Lets a stack scroll. The stack is docked at the top and so as wide as the page, and no horizontal scroll bar comes
+        /// with the vertical one.
         /// </summary>
         private static Panel NewScroller(string name, Control content)
         {
@@ -790,7 +670,9 @@ namespace OutlookAI.TaskPane
 
         private sealed class Scroller : Panel
         {
-            /// <summary>It stays as it is while a button of the mouse is down, as the AI pane does and for the same reason.</summary>
+            /// <summary>
+            /// It stays as it is while a button of the mouse is down, as the AI pane does and for the same reason.
+            /// </summary>
             protected override Point ScrollToControl(Control activeControl)
             {
                 return MouseButtons == MouseButtons.None ? base.ScrollToControl(activeControl) : DisplayRectangle.Location;
@@ -798,10 +680,7 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// One tab page, wrapping <paramref name="content"/> in a themed panel. Two reasons for
-        /// the panel: a TabPage only honours its own BackColor while UseVisualStyleBackColor is
-        /// false, and a plain Panel's colour is not something any part of WinForms is entitled to
-        /// reinterpret. What the user sees behind the controls is the panel.
+        /// A tab page with a panel in it, because a TabPage can paint Windows' own background, whatever its colour is.
         /// </summary>
         private TabPage NewPage(string text, string name, Control content)
         {
@@ -817,8 +696,7 @@ namespace OutlookAI.TaskPane
             var page = new TabPage(text)
             {
                 Name = name,
-                // False on purpose: with the visual style background the page paints light grey
-                // in dark mode and no BackColor can reach it.
+                // With Windows' own style the page is light grey in the dark look, whatever its BackColor.
                 UseVisualStyleBackColor = false,
                 Padding = Padding.Empty,
                 Margin = Padding.Empty,
@@ -843,8 +721,7 @@ namespace OutlookAI.TaskPane
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            // RightToLeft flow: the FIRST control added sits furthest right, so this reads
-            // "Apply now  Close" from the left once it is on screen, and Tab goes the same way.
+            // From right to left: the first one added is the furthest to the right.
             var commit = new FlowLayoutPanel
             {
                 Name = "commitButtons",
@@ -866,10 +743,8 @@ namespace OutlookAI.TaskPane
 
         // ===== Metrics =====
         //
-        // Design values are 96-DPI pixels for Segoe UI 9pt, whose line height is 15. Scaled()
-        // moves them with the font the form actually got, which is how a display at 125% or
-        // 150% ends up with a bigger layout instead of a clipped one. ApplyMetrics runs from the
-        // constructor and again whenever the font changes, so nothing is baked in.
+        // The design values are pixels at 96 DPI for Segoe UI 9pt, whose line is 15 high. Scaled() moves them with the font the
+        // window has, so a display at 125% or 150% gets a larger layout and no text that is cut off.
 
         private int Scaled(int designPixels)
         {
@@ -879,8 +754,6 @@ namespace OutlookAI.TaskPane
         protected override void OnFontChanged(EventArgs e)
         {
             base.OnFontChanged(e);
-            // Also the hook the offline layout harness uses to render this window at the font a
-            // 125% or 150% display would give it.
             ApplyMetrics();
         }
 
@@ -896,15 +769,12 @@ namespace OutlookAI.TaskPane
                 int gap = Scaled(6);
                 int rowHeight = Scaled(27);
 
-                // The minimum has to stay inside the screen. A window whose MINIMUM height is
-                // taller than the work area cannot have its Close button reached at all, and
-                // that is exactly what a 150% display on a small laptop produces from a
-                // comfortable 96-DPI number.
+                // Inside the screen: a window whose smallest height is more than the screen's has its Close button out of reach,
+                // as on a small laptop at 150%.
                 Rectangle work = IsHandleCreated
                     ? Screen.FromControl(this).WorkingArea
                     : Screen.PrimaryScreen.WorkingArea;
-                // Before the handle exists there is no chrome to measure, so estimate it. It is
-                // only ever used to keep the window inside the work area.
+                // Without a window there is no frame to measure yet, so this is an estimate.
                 int chromeW = Math.Max(Width - ClientSize.Width, Scaled(16));
                 int chromeH = Math.Max(Height - ClientSize.Height, Scaled(39));
                 int roomW = Math.Max(Scaled(320), work.Width - chromeW);
@@ -929,10 +799,7 @@ namespace OutlookAI.TaskPane
                 foreach (GroupBox group in new[] { grpSearch, grpCaching, grpOst, grpModel, grpSignature, grpDraftFiles, grpClaude, grpVersion })
                     group.Margin = new Padding(0, 0, 0, gap);
 
-                // The picker is a fixed, scaled width rather than docked: full width on a wide
-                // window would make a one-line choice look like a paragraph, and the drop-down
-                // is given extra room of its own so a long label is never the reason an entry
-                // is unreadable.
+                // A width of its own: as wide as the window, a choice of one line would look like a paragraph.
                 cmbModel.Width = Scaled(360);
                 cmbModel.DropDownWidth = Scaled(440);
                 cmbModel.Margin = new Padding(0, 0, 0, gap);
@@ -953,8 +820,9 @@ namespace OutlookAI.TaskPane
                     cell.Margin = new Padding(0, Scaled(2), Scaled(14), Scaled(2));
                 foreach (ComboBox combo in cmbCachedModeChoice)
                 {
-                    // The height too, though a list sets its own: the grid goes by the height given here, and by the one from
-                    // before the window's font without it, which put the names beside the lists too high and cut the last list off.
+                    // The height too, though a list sets its own: the grid goes by the height given here. Without it, it goes by
+                    // the one from before the window had its font, which puts the names beside the lists too high and cuts the
+                    // last list off.
                     combo.Size = new Size(Scaled(110), combo.PreferredHeight);
                     combo.DropDownWidth = Scaled(140);
                 }
@@ -991,11 +859,7 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>
-        /// A button at its designed width, grown wherever its caption no longer fits inside it.
-        /// The grow-to-fit half is what stops "Add to a specific project…" turning into
-        /// "Add to a speci..." the moment a font substitution or a scaled display lands.
-        /// </summary>
+        /// <summary>A button at its design width, or wider where its caption needs it.</summary>
         private static void SizeButton(Button button, int designWidth, int height)
         {
             int width = designWidth;
@@ -1023,14 +887,10 @@ namespace OutlookAI.TaskPane
             return null;
         }
 
-        // ===== Wrapped-label measurement =====
+        // ===== Wrapped labels =====
         //
-        // The lesson of the fixed dialog's clipped help text: a wrapped label's height is
-        // MEASURED, never written down, because the same sentence needs two lines at 96 DPI and
-        // three at 120. Here the measuring is done by the label itself - AutoSize with a bounded
-        // MaximumSize.Width - and it feeds the AutoSize rows above it. All this has to do is keep
-        // that bound equal to the width actually available, which changes every time the user
-        // drags the window edge.
+        // The height of a wrapped text is measured, because the same sentence takes another number of lines at another scale. The
+        // label does that itself, with AutoSize and a MaximumSize; this keeps that width equal to the room there is.
 
         protected override void OnLayout(LayoutEventArgs levent)
         {
@@ -1052,8 +912,7 @@ namespace OutlookAI.TaskPane
                     if (parent == null)
                         continue;
 
-                    // Every wrapped label lives in a single-column container by construction,
-                    // so the parent's client width IS the width this label has to wrap into.
+                    // Every wrapped label is in a container of one column, so its parent's width is its own.
                     int available = parent.ClientSize.Width
                                     - parent.Padding.Horizontal
                                     - label.Margin.Horizontal;
@@ -1074,10 +933,7 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>
-        /// Re-measures and re-lays the window out after text changed underneath it. Cheap, and
-        /// never throws - a layout that failed leaves the last good one on screen.
-        /// </summary>
+        /// <summary>Measures and lays out again after a text changed. Never throws.</summary>
         private void RelayoutAfterTextChange()
         {
             if (_disposedCustom || IsDisposed)
@@ -1095,17 +951,12 @@ namespace OutlookAI.TaskPane
 
         private void OnPageChanged(object sender, EventArgs e)
         {
-            // A tab page gets its real size only when it becomes the selected one, and a wrapped
-            // label's height is measured from the width it has. Re-measure now, so the page the
-            // user is about to look at is not laid out for the width it had a moment ago.
+            // A tab page gets its real size only once it is in front.
             ReflowWrappedLabels();
         }
 
         /// <summary>
-        /// Selects a tab from code. The user's own tab clicks and Ctrl+Tab do not come through
-        /// here - they are the tab control's business - so this only exists for the moments the
-        /// window has to move the user itself: a validation failure, which is always about a
-        /// button, and Add, which has just made one.
+        /// Brings a tab to the front where the window itself has to: for a name it refuses, and a button just added.
         /// </summary>
         private void ShowPage(TabPage page)
         {
@@ -1122,23 +973,16 @@ namespace OutlookAI.TaskPane
         // ===== Commit =====
 
         /// <summary>
-        /// "Apply now". Three jobs, and the order matters: the instant-apply half is reconciled
-        /// first because it never fails visibly, and the buffered half goes last because a
-        /// rejected button name opens a message box and moves the user to the Buttons tab, which
-        /// has to be the thing they are left looking at.
+        /// Stores everything that was typed, and has the rest done again. The prompts and buttons go last: a name that is refused
+        /// brings a message and the Buttons tab, which has to stay in front.
         /// </summary>
         private void OnApplyNow(object sender, EventArgs e)
         {
-            // A model id still in the box counts as asked for: "Apply now" is the one button on
-            // this window that means "do the thing I typed", so it lands before the refresh
-            // below reads the stored value back.
+            // Before the refresh below, which reads the stored model back.
             CommitCustomModel();
 
-            // Same button, same promise as before: re-check the Outlook tuning AND the
-            // mail-server registration, so a drift the user just fixed (installing the runtime,
-            // say) is picked up without restarting Outlook. The registration runs RegisterAI, so it
-            // goes to the thread pool and repaints its lines when it is back. Neither throws out of
-            // its public surface.
+            // Again, so that what a person put right meanwhile, such as a runtime that was missing, counts without a restart of
+            // Outlook. The second runs RegisterAI, off the UI thread, and shows its lines when it is back.
             OutlookTuningService.ReconcileFromUi();
             ReconcileClientsNow();
             RefreshFromState();
@@ -1162,10 +1006,7 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// True when it is all right to throw the prompt and button drafts away. Asked once, by
-        /// whichever of Close, Escape, the X or Alt+F4 got there first. The tuning
-        /// tick boxes are not in the question: they wrote when they were clicked, so there is
-        /// nothing about them left to discard.
+        /// Whether unsaved prompts and buttons may be thrown away. The tick boxes are not in the question: they are stored.
         /// </summary>
         private bool ConfirmDiscard()
         {
@@ -1206,10 +1047,8 @@ namespace OutlookAI.TaskPane
                 return;
             }
 
-            // Not part of the discard question, and deliberately on the other side of it: the
-            // model box is instant-apply text, so closing the window is the last chance to take
-            // what is in it. A focus change would normally have committed it already; this is
-            // for the case where the window closes while the box still has focus.
+            // Not part of that question: the box of the model's id can still have the keyboard, and then nothing has stored it
+            // yet.
             CommitCustomModel();
 
             base.OnFormClosing(e);
@@ -1236,7 +1075,7 @@ namespace OutlookAI.TaskPane
             RefreshFromState();
         }
 
-        // ===== The Cached Mode settings (Q145 (a), Q143) =====
+        // ===== The Cached Mode settings =====
 
         /// <summary>A grid cell: unwrapped, vertically centred against the list beside it.</summary>
         private Label NewGridLabel(string text, LabelRole role)
@@ -1258,11 +1097,9 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// A value picked from a setting's list. Instant, like a tick box: it is stored as the
-        /// DESIRED value - the add-in's own key, always writable; the offline period as its pair -
-        /// and the reconcile then writes the user's own setting, unless a policy sets it. The accounts
-        /// that exist get it as well; when that takes mail off the PC the person is asked first, and
-        /// after a No nothing has changed: the list goes back with the refresh.
+        /// A value chosen from a setting's list: stored at once, and the reconcile writes it to Outlook unless a policy sets it.
+        /// The accounts that exist get it too. When that takes mail off the PC the person is asked first, and after a No the list
+        /// goes back with the refresh.
         /// </summary>
         private void OnCachedModeChoiceChanged(object sender, EventArgs e)
         {
@@ -1296,7 +1133,9 @@ namespace OutlookAI.TaskPane
             RefreshFromState();
         }
 
-        /// <summary>The line under the settings: shown only when a choice could not be stored, or did not reach an account.</summary>
+        /// <summary>
+        /// The line under the settings: shown only when a choice could not be stored, or did not reach an account.
+        /// </summary>
         private void ShowCachedModeStatus(string message)
         {
             lblCachedModeStatus.Text = message ?? "";
@@ -1305,10 +1144,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// One row per setting: what Outlook uses, the value OutlookAI sets selected in its list, and
-        /// the state. A list is live only where OutlookAI manages the value and no policy sets it: a
-        /// value the organization - or an earlier OutlookAI - set as policy is shown, never changed
-        /// here. Under the rows, why an earlier OutlookAI still locks one, and the accounts that exist already.
+        /// One row for each setting. Its list is on only where OutlookAI keeps the value and no policy sets it. Below the rows:
+        /// why an earlier OutlookAI still locks one, and the accounts that exist already.
         /// </summary>
         private void RefreshCachedModeGrid(TuningSnapshot snap)
         {
@@ -1348,8 +1185,7 @@ namespace OutlookAI.TaskPane
             ShowExistingAccounts(periodSource);
         }
 
-        // The signature tick box (Q158, Q162 (b)) applies at once, like the AI apps' switches: there is
-        // nothing for Apply now to wait for, and the next draft should already follow it.
+        // The next draft follows it.
         private void OnAutoSignatureChanged(object sender, EventArgs e)
         {
             if (_updating)
@@ -1366,11 +1202,6 @@ namespace OutlookAI.TaskPane
         }
 
         // ===== Model =====
-        //
-        // Instant-apply, like everything else on this tab: a picked list entry IS the decision,
-        // so it writes now. The exception is the custom id, which is typed - see rule 1 in the
-        // class comment. Nothing here is ever buffered into the prompt drafts, so nothing here
-        // is part of the unsaved-changes question.
 
         private void OnModelChoiceChanged(object sender, EventArgs e)
         {
@@ -1383,9 +1214,7 @@ namespace OutlookAI.TaskPane
 
             if (choice.Kind == ModelChoiceKind.Custom)
             {
-                // Picking "Custom" stores NOTHING. It opens the box; what is typed there is the
-                // decision, and it is not made yet. Whatever was stored before stays stored
-                // until it is, so the pane keeps working on the model it already had.
+                // Nothing is stored yet: the id typed next is the decision, and until then the model stays as it was.
                 ShowModelBox(true);
                 RefreshModelLines();
                 RelayoutAfterTextChange();
@@ -1418,8 +1247,7 @@ namespace OutlookAI.TaskPane
         {
             if (_updating)
                 return;
-            // Typing only re-reads the advice. Nothing is written, and nothing is claimed about
-            // a half-typed id beyond whether it could be one at all.
+            // Nothing is stored while it is typed.
             RefreshModelLines();
             RelayoutAfterTextChange();
         }
@@ -1428,22 +1256,15 @@ namespace OutlookAI.TaskPane
         {
             if (e.KeyCode != Keys.Enter)
                 return;
-            // Enter is the other way to say "that is the id". Handled here rather than left to a
-            // default button, because this form deliberately has none, and an unhandled Enter in
-            // a single-line box makes Windows beep.
+            // Handled here, or Windows beeps: this window has no default button.
             e.Handled = true;
             e.SuppressKeyPress = true;
             CommitCustomModel();
         }
 
         /// <summary>
-        /// Stores what the custom box holds, if it holds a usable model id. Called when the box
-        /// loses focus, on Enter, from "Apply now", and from the window closing - never per
-        /// keystroke, because "claude-op" is not a model anybody meant to choose.
-        ///
-        /// A BLANK BOX DOES NOT CLEAR THE STORED MODEL. Clearing is what the first list entry is
-        /// for, one click away and labelled; emptying a text box is at least as likely to be
-        /// somebody halfway through retyping.
+        /// Stores the id in the Custom box when it can be one. An empty box changes nothing: the list's first entry is there to
+        /// clear the model, and the person may be in the middle of typing.
         /// </summary>
         private void CommitCustomModel()
         {
@@ -1472,9 +1293,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Puts the stored choice on screen: the matching list entry, or Custom with the id in
-        /// the box when it is not one of the entries. Absent means the first entry, the newest Opus,
-        /// which is the shipped default and stores nothing.
+        /// Shows the stored model: its entry in the list, or Custom with the id in the box. Nothing stored means the first entry,
+        /// the newest Opus.
         /// </summary>
         private void LoadModelFromStore()
         {
@@ -1503,11 +1323,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// The two lines under the picker: what will actually be sent, and the one honest thing
-        /// there is to say about a hand-typed id.
-        ///
-        /// The note appears only for the custom box - an alias is not a model id and is not checked against the known
-        /// families, because Claude Code resolves it and the families list has nothing to say about it.
+        /// The lines under the list: what is asked for now, and what there is to say of an id typed by hand. An entry of the list
+        /// gets no such note, because Claude Code turns it into a model itself.
         /// </summary>
         private void RefreshModelLines()
         {
@@ -1531,9 +1348,7 @@ namespace OutlookAI.TaskPane
                     else if (!ModelCatalog.IsKnownFamily(typed))
                         note = ModelCatalog.UnverifiedModelNote;
 
-                    // Says out loud that a typed id has not landed yet. Without it the box and
-                    // the line below it read as a contradiction - the box showing one model, the
-                    // line naming another - when in fact one is a decision and one is not made.
+                    // Without this the box shows one model and the line below it another, and nothing says why.
                     if (ModelCatalog.IsWellFormedModelId(typed)
                         && !string.Equals(typed, stored, StringComparison.Ordinal))
                     {
@@ -1556,8 +1371,7 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        // Project scope: writes/merges .mcp.json in a folder the user picks. Never throws
-        // out of the click handler - a failure is something to read, not a crash dialog.
+        // Puts the mail server in the .mcp.json of a folder the person chooses.
         private void OnAddProject(object sender, EventArgs e)
         {
             try
@@ -1649,8 +1463,6 @@ namespace OutlookAI.TaskPane
             }
             catch (Exception ex)
             {
-                // The clipboard belongs to whatever grabbed it last; losing that race is not
-                // worth a crash dialog.
                 Debug.WriteLine("Copy command: " + ex.Message);
                 SetStatus("Not copied: another program is using the clipboard. Try again.", StatusKind.Failed);
             }
@@ -1659,21 +1471,8 @@ namespace OutlookAI.TaskPane
         // ===== Version and updates =====
 
         /// <summary>
-        /// Repaints the version line and the update-error line from <see cref="UpdateService"/>,
-        /// and returns whether the window now needs laying out again - which is NOT the same as
-        /// "the text changed". New text that wraps to the same number of lines occupies exactly
-        /// the same box, so it is simply painted and nothing below it moves.
-        ///
-        /// The gate matters less than it used to and is kept anyway. On the fixed dialog this
-        /// window replaces, a re-layout reset the scrolled viewport to the top, and the version
-        /// line changes once a minute all on its own as "checked 4m ago" becomes 5m - so a free
-        /// re-layout meant the dialog scrolled itself back to the top every minute while the user
-        /// was reading it. Here the line has a tab to itself and the layout is docked, but a
-        /// rollover tick and an <see cref="UpdateService.StateChanged"/> refresh both still land
-        /// here unprompted for the life of the window, and there is no reason to spend a full
-        /// measure-and-arrange pass on a string that did not move. Callers go through
-        /// <see cref="RefreshVersionLineAndRelayout"/> so none of them can drop the gate.
-        /// Never throws.
+        /// Shows the version line and the update's error, and returns whether either now takes another room, so that the window
+        /// has to be laid out again. Never throws.
         /// </summary>
         private bool RefreshVersionLine()
         {
@@ -1686,11 +1485,10 @@ namespace OutlookAI.TaskPane
                 bool showError = !string.IsNullOrEmpty(error);
                 string errorText = showError ? "Last update check failed: " + error : "";
 
-                // Cheap and idempotent, so it is settled on every tick rather than only when
-                // the text moved: a check started from the sidebar disables this button too.
+                // Every time: a check started from the pane switches this button off too.
                 btnCheckUpdates.Enabled = !_checkInFlight && !UpdateService.IsChecking;
 
-                // A line appearing or disappearing always moves everything under it.
+                // A line that comes or goes moves everything under it.
                 bool relayout = _showUpdateError != showError;
 
                 relayout |= SetMeasuredText(lblVersion, line);
@@ -1707,39 +1505,20 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>
-        /// Repaints the version line and re-lays the window out only if
-        /// <see cref="RefreshVersionLine"/> says the GEOMETRY moved. EVERY UNPROMPTED REFRESH
-        /// GOES THROUGH HERE - the rollover tick, the <see cref="UpdateService.StateChanged"/>
-        /// event and the manual check - so none of them can be the one that forgets the gate and
-        /// re-lays the page the user is reading out from under them. (<c>RefreshFromState</c> is
-        /// the one deliberate exception: it re-lays the window out unconditionally at the end,
-        /// so the gate has nothing to decide.)
-        /// </summary>
+        /// <summary>Lays the window out again only when it has to: this comes by itself while a person reads the page.</summary>
         private void RefreshVersionLineAndRelayout()
         {
             if (RefreshVersionLine())
                 RelayoutAfterTextChange();
         }
 
-        /// <summary>
-        /// The update state moved. Marshalled the same fire-and-forget way
-        /// <see cref="OnThemeChanged"/> is, and for the same reason:
-        /// <see cref="UpdateService.StateChanged"/> is raised from the poll's thread-pool thread
-        /// and from the worker a manual check runs on.
-        ///
-        /// The event is static, so <see cref="Dispose(bool)"/> unhooking it is not optional.
-        /// </summary>
+        /// <summary>Comes on any thread. A static event, so <see cref="Dispose(bool)"/> has to unhook it.</summary>
         private void OnUpdateStateChanged(object sender, EventArgs e)
         {
             UiThread.Post(this, _disposedCustom, RefreshVersionLineAndRelayout);
         }
 
-        /// <summary>
-        /// Sets <paramref name="label"/>'s text and answers whether that changed how much room
-        /// it needs - measured by the label itself, at the wrap width it currently has, so the
-        /// two cannot disagree about whether a re-layout is due.
-        /// </summary>
+        /// <summary>Sets a label's text and returns whether it now needs another height at the width it has.</summary>
         private static bool SetMeasuredText(Label label, string text)
         {
             if (label.Text == text)
@@ -1750,9 +1529,8 @@ namespace OutlookAI.TaskPane
             return label.GetPreferredSize(room).Height != before;
         }
 
-        // "Check for updates": the UpdateService poll, on demand. async void is what an event
-        // handler is, and it swallows everything - a failed check belongs on the error line
-        // above the button, not in a crash dialog.
+        // Nothing may leave an async void handler: it would end Outlook. What became of the check is on the lines above the
+        // button.
         private async void OnCheckForUpdates(object sender, EventArgs e)
         {
             UiThread.ComeBackHere();
@@ -1771,8 +1549,7 @@ namespace OutlookAI.TaskPane
             }
             finally
             {
-                // The await can outlive the window - RefreshVersionLine is a no-op once it has
-                // gone, and the flag is only read from here.
+                // The window can be gone by now. RefreshVersionLine does nothing then.
                 _checkInFlight = false;
                 RefreshVersionLineAndRelayout();
             }
@@ -1782,8 +1559,7 @@ namespace OutlookAI.TaskPane
 
         private void RefreshFromState()
         {
-            // The registration controls first and in their own guarded block: a tuning snapshot that
-            // fails must not leave them unpainted.
+            // On their own, so that a tuning snapshot that fails leaves none of these unpainted.
             _updating = true;
             try
             {
@@ -1802,15 +1578,13 @@ namespace OutlookAI.TaskPane
                 _updating = false;
             }
 
-            // Its own guarded block for the same reason: a registry read that failed must not
-            // leave the model picker showing a choice nobody made. It manages _updating itself.
+            // It sets _updating itself.
             LoadModelFromStore();
 
-            // Shows the shared RegisterAI reading when it is fresh, else takes one on the thread pool;
-            // either repaints the AI apps tab: a switch and a line for every app.
+            // From RegisterAI's last reading while that is fresh, else from a new one, taken off the UI thread.
             RefreshApps();
             ShowLeftOut();
-            // Result ignored on purpose: this method re-lays the window out at the end either way.
+            // What it returns does not matter: the window is laid out at the end.
             RefreshVersionLine();
 
             TuningSnapshot snap;
@@ -1854,8 +1628,7 @@ namespace OutlookAI.TaskPane
                 _updating = false;
             }
 
-            // Last, and always: every label above may have just changed length, and the restart
-            // line may have just appeared or gone.
+            // Last, because any text above may have another length now.
             RelayoutAfterTextChange();
         }
 
@@ -1863,8 +1636,7 @@ namespace OutlookAI.TaskPane
 
         private void OnThemeChanged(object sender, EventArgs e)
         {
-            // ThemeService raises this from SystemEvents and from its own registry watcher, so
-            // it can arrive on a thread that has no business touching controls.
+            // It can come on another thread.
             UiThread.Post(this, _disposedCustom, ApplyTheme);
         }
 
@@ -1899,11 +1671,9 @@ namespace OutlookAI.TaskPane
                 BackColor = ThemeService.Background;
                 ForeColor = ThemeService.Text;
 
-                // By TYPE, over the real control tree: nothing can fall off a list, because
-                // there is no list.
                 ThemeService.Paint(this);
 
-                // By ROLE, which a type cannot imply. Registered by NewLabel at creation.
+                // By what the label is for, as NewLabel registered it.
                 foreach (Label label in _bodyLabels)
                     label.ForeColor = ThemeService.Text;
                 foreach (Label label in _secondaryLabels)
@@ -1911,17 +1681,11 @@ namespace OutlookAI.TaskPane
                 foreach (Label label in _warningLabels)
                     label.ForeColor = ThemeService.StatusError;
 
-                // The dynamic lines keep their meaning across a theme switch: a line of the AI
-                // apps tab is red only while there is a problem, and the footer status
-                // is green after a save and red after a failed one.
+                // The colour of these says something, which has to stay.
                 PaintAppLines();
                 _lblStatus.ForeColor = StatusColour();
 
-                // The tab strip and the page frame are painted, not coloured, so the flip has to
-                // reach the paint: the surfaces are set explicitly and the strip is invalidated.
-                // Deliberately NOT setting _pageTabs.BackColor - TabControl overrides it to
-                // return SystemColors.Control and ignores the setter, which is one more face of
-                // the same trap and the reason the strip is painted at all.
+                // The tab strip paints itself and has to do so again: a TabControl ignores its BackColor.
                 _pageTabs.ForeColor = ThemeService.Text;
                 foreach (Control surface in _pageSurfaces)
                     surface.BackColor = ThemeService.Background;
@@ -1936,8 +1700,7 @@ namespace OutlookAI.TaskPane
                 ResumeLayout(true);
             }
 
-            // A theme switch is also when a font substitution would land, so re-measure rather
-            // than assume the wrapped labels still fit.
+            // Another look can bring another font.
             ReflowWrappedLabels();
         }
 
@@ -1946,8 +1709,7 @@ namespace OutlookAI.TaskPane
             if (disposing && !_disposedCustom)
             {
                 _disposedCustom = true;
-                // Static events: a subscription left behind roots this window for the life of the
-                // process, and there is one of these per Outlook session.
+                // Static events: one left hooked keeps this window until Outlook closes.
                 ThemeService.ThemeChanged -= OnThemeChanged;
                 UpdateService.StateChanged -= OnUpdateStateChanged;
                 try

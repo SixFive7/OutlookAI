@@ -11,20 +11,12 @@ using OutlookAI.Services;
 namespace OutlookAI.TaskPane
 {
     /// <summary>
-    /// The one bit of arithmetic every hand-laid-out surface in this add-in shares: a 96-DPI
-    /// design pixel turned into a real one, using the FONT the control actually got rather than
-    /// any DPI the process happens to believe it is running at.
-    ///
-    /// Why the font and not the DPI: these forms set <see cref="Form.AutoScaleMode"/> to None
-    /// on purpose - letting WinForms scale on top of measured layout applies the display scaling
-    /// twice - so the only honest signal that a display is at 125% or 150% is that Segoe UI 9pt
-    /// came back 19 or 22 pixels tall instead of 15. It is also what makes the offline render
-    /// harness meaningful: setting the form's Font to 11.25pt reproduces a 125% display exactly,
-    /// with no manifest, no DPI awareness and no second monitor.
+    /// Turns a design value for 96 DPI into pixels by the font a control has. Not by the DPI: these windows have Windows Forms'
+    /// own scaling off (<see cref="Form.AutoScaleMode"/> is None), and a test shows any scale by another font.
     /// </summary>
     internal static class UiScale
     {
-        /// <summary>Segoe UI 9pt line height at 96 DPI, which every design value is written against.</summary>
+        /// <summary>The line height of Segoe UI 9pt at 96 DPI, which the design values are for.</summary>
         internal const int DesignLineHeight = 15;
 
         internal static int ScaledFor(Font font, int designPixels)
@@ -35,61 +27,31 @@ namespace OutlookAI.TaskPane
     }
 
     /// <summary>
-    /// A real <see cref="TabControl"/> that paints its own strip.
-    ///
-    /// WHY IT HAS TO PAINT ITSELF. A tab control's strip background, tab items and page frame
-    /// are drawn by the Windows visual style, and BackColor does not reach any of them: in
-    /// dark mode that is a light grey band and a light grey frame around a dark page.
-    /// DrawMode.OwnerDrawFixed on its own does not fix it either - it hands over the tab
-    /// ITEMS and carries on drawing the band beside the last tab and the frame round the
-    /// page. So the whole client area is ours (ControlStyles.UserPaint) and every colour
-    /// comes out of <see cref="ThemeService"/>, which means light and dark are the same code
-    /// path and cannot drift apart.
-    ///
-    /// WHAT IS STILL THE REAL CONTROL: everything that is not paint. The native control lays
-    /// the tabs out and answers GetTabRect, hit-tests the mouse, moves the selection on the
-    /// arrow keys and on Ctrl+Tab, and reports itself to a screen reader as a PageTabList.
-    /// That is exactly what a row of buttons could not do, and none of it is re-implemented
-    /// here.
-    ///
-    /// WHAT THE PAINT SAYS. The selected tab is filled with the page's own colour, has no
-    /// bottom edge, and runs a couple of pixels past the page border so the two are visibly
-    /// one surface; it also carries an accent bar along its top, because fill-versus-fill is
-    /// a contrast cue and a high-contrast theme can flatten it. Every other tab starts lower,
-    /// is filled with a shaded button face (see <see cref="ThemePalette.RestingTab"/>) and is bounded
-    /// on all four sides - it sits behind the page rather than on it.
-    ///
-    /// SIZING IS THE NATIVE CONTROL'S, DELIBERATELY. <see cref="TabControl.ItemSize"/> is never
-    /// set, so WinForms never sends TCM_SETITEMSIZE and each tab is exactly as wide as its own
-    /// caption needs. The alternative - equal-width tabs sized to the widest caption - wastes
-    /// the difference on every other tab, and five tabs of the widest caption's width overflow
-    /// the window at its minimum size. An overflowing strip is not a cosmetic problem: the
-    /// native control answers it with an OS-drawn up-down scroller that UserPaint does NOT
-    /// cover, so it comes back light grey in dark mode. Multiline is the same trap from the
-    /// other side - the paint below assumes ONE row, because <c>pageTop</c> is the bottom of
-    /// the tallest tab rect. Keep the captions short and the strip stays one row.
-    ///
-    /// AND THE ONE THING USERPAINT BREAKS THAT NOTHING WARNS YOU ABOUT: the native control never
-    /// hears about the font. <c>Control.OnHandleCreated</c> sends WM_SETFONT only when
-    /// ControlStyles.UserPaint is FALSE - a user-painted control is assumed to draw its own text,
-    /// which this one does. But text is not all the font decides here: the native half still
-    /// MEASURES the tabs, and with no WM_SETFONT it measures them with the default shell font
-    /// forever. Measured symptom, before <see cref="PushFontToNativeStrip"/> existed: identical
-    /// 61x21 tab rects at 100%, 125% AND 150%, so at 150% a 25px-tall, 113px-wide "Claude Code"
-    /// was painted into a 21x94 tab and came back ellipsised. Sending the font ourselves is the
-    /// fix, and it is also why the fixed ItemSize this control used to carry appeared to work -
-    /// it was papering over exactly this.
+    /// A <see cref="TabControl"/> that paints itself. Windows draws the strip, the tabs and the frame in its own light colours
+    /// whatever BackColor says, and with DrawMode alone it still draws the strip beside the tabs and the frame. Everything else
+    /// is Windows' own: where the tabs are, the mouse, the arrow keys, Ctrl+Tab, and what a screen reader hears.
+    /// <para>
+    /// The selected tab has the page's colour and no lower edge, so the two are one surface. It has a bar in the accent colour
+    /// too, because in a contrast theme the fills can be equal. Every other tab is lower, darker
+    /// (<see cref="ThemePalette.RestingTab"/>) and closed on all sides.
+    /// </para>
+    /// <para>
+    /// <see cref="TabControl.ItemSize"/> is not set, so each tab is as wide as its caption. Keep the captions short: tabs that do
+    /// not fit in one row bring Windows' own arrows, which stay light in the dark look, and the paint below is for one row.
+    /// </para>
+    /// <para>
+    /// Windows still measures the tabs, and Windows Forms does not tell it the font of a control that paints itself
+    /// (ControlStyles.UserPaint). Without <see cref="PushFontToNativeStrip"/> the tabs keep their size for 100% at every scale,
+    /// and the captions are cut off at 150%.
+    /// </para>
     /// </summary>
     internal sealed class ThemedTabControl : TabControl
     {
         private const int WM_SETFONT = 0x0030;
 
         /// <summary>
-        /// TCM_SETPADDING, sent straight at the window. Deliberately NOT the managed
-        /// <c>TabControl.Padding</c> property, whose setter runs the framework's UpdateSize() -
-        /// a one-pixel Size round trip on a Dock=Fill control inside a TableLayoutPanel, which
-        /// re-enters layout from inside a font change and hangs the form. Measured: the harness
-        /// wedged and had to be killed. The message on its own does exactly the wanted thing.
+        /// TCM_SETPADDING. Not through TabControl.Padding, which resizes the control to take effect: inside a change of the font
+        /// that starts the layout again, and the window hangs.
         /// </summary>
         private const int TCM_SETPADDING = 0x1300 + 43;
 
@@ -100,29 +62,27 @@ namespace OutlookAI.TaskPane
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool DeleteObject(IntPtr handle);
 
-        /// <summary>The GDI font the native strip is measuring with. Ours to create and to free.</summary>
+        /// <summary>The font Windows measures the tabs with. Made here, and freed here.</summary>
         private IntPtr _stripFont = IntPtr.Zero;
 
-        /// <summary>Guards the size nudge below from re-entering through a font change.</summary>
+        /// <summary>Set while the font goes to Windows, because the resize at the end of that can come back to it.</summary>
         private bool _pushingFont;
 
-        /// <summary>The tab under the pointer, or -1. Ours to track: nothing native paints.</summary>
+        /// <summary>The tab under the pointer, or -1.</summary>
         private int _hot = -1;
 
         internal ThemedTabControl()
         {
-            // UserPaint is the whole trick. AllPaintingInWmPaint stops the erase-background
-            // flicker that painting a strip on every resize would otherwise produce, and
-            // ResizeRedraw is needed because the page frame is measured from Width/Height.
+            // UserPaint: every pixel is ours. AllPaintingInWmPaint: no flicker while the window is resized. ResizeRedraw: the
+            // frame goes by Width and Height.
             SetStyle(ControlStyles.UserPaint
                      | ControlStyles.AllPaintingInWmPaint
                      | ControlStyles.OptimizedDoubleBuffer
                      | ControlStyles.ResizeRedraw, true);
 
-            // Text-sized tabs, one row. See the class comment for why this is not Fixed.
+            // Each tab as wide as its caption.
             SizeMode = TabSizeMode.Normal;
-            // Says what is going on to anything that inspects the control. It does NOT make the
-            // tabs equal width - that is TCS_FIXEDWIDTH, which is SizeMode above.
+            // Paints nothing by itself, because of UserPaint. It tells whoever looks at the control that it draws its own tabs.
             DrawMode = TabDrawMode.OwnerDrawFixed;
             Multiline = false;
         }
@@ -132,11 +92,7 @@ namespace OutlookAI.TaskPane
             return UiScale.ScaledFor(Font, designPixels);
         }
 
-        /// <summary>
-        /// Hands the native strip the font it is supposed to measure tabs with. See the class
-        /// comment: WinForms deliberately withholds WM_SETFONT from a UserPaint control, and this
-        /// one still needs it because the tab RECTS come from the native side.
-        /// </summary>
+        /// <summary>Gives Windows the font and the padding it measures the tabs with (see the class).</summary>
         private void PushFontToNativeStrip()
         {
             if (_pushingFont || !IsHandleCreated || Font == null)
@@ -151,15 +107,10 @@ namespace OutlookAI.TaskPane
                 {
                     created = Font.ToHfont();
                     _stripFont = created;
-                    // Sent BEFORE the old handle is freed, so the control is never briefly
-                    // pointing at a deleted GDI object.
+                    // Before the old one is freed, so that Windows never holds a font that is gone.
                     SendMessage(Handle, WM_SETFONT, created, (IntPtr)1);
 
-                    // Padding is the other half of a tab's width, and it does not scale either:
-                    // WinForms sends TCM_SETPADDING once with a flat (6,3) and the native control
-                    // keeps it. At 150% that left a measured ZERO pixels of slack around
-                    // "Outlook" - the caption exactly filled its own tab - so it is scaled here
-                    // with everything else.
+                    // The padding does not scale by itself either: at 150% a caption would fill its tab from edge to edge.
                     SendMessage(Handle, TCM_SETPADDING, IntPtr.Zero, MakeLParam(Scale(6), Scale(3)));
                 }
                 catch (Exception ex)
@@ -175,9 +126,7 @@ namespace OutlookAI.TaskPane
                     }
                 }
 
-                // The tab rects have just changed size, and TabControl caches the page area it
-                // derives from them. A resize is what clears that cache, and a one-pixel round
-                // trip is how the framework's own ItemSize setter forces one.
+                // Windows Forms keeps the page area it worked out from the old tabs until the control changes size.
                 try
                 {
                     Size was = Size;
@@ -206,11 +155,7 @@ namespace OutlookAI.TaskPane
             PushFontToNativeStrip();
         }
 
-        /// <summary>
-        /// Where the page starts, in client pixels: the bottom of the tab row. Measured from
-        /// every tab rather than assumed, and exposed so a caller can check the strip is still
-        /// the single row this paint code assumes.
-        /// </summary>
+        /// <summary>The bottom of the row of tabs, in pixels of the control.</summary>
         internal int PageTop()
         {
             int top = 0;
@@ -221,7 +166,7 @@ namespace OutlookAI.TaskPane
             }
             catch (ArgumentOutOfRangeException)
             {
-                // The tab count changed underneath the loop.
+                // A tab was added or removed meanwhile.
             }
             return top;
         }
@@ -256,15 +201,13 @@ namespace OutlookAI.TaskPane
 
             int selected = SelectedIndex;
 
-            // One row, so the row's bottom is the tallest tab's bottom. The native control
-            // raises the SELECTED tab a couple of pixels in Normal size mode, which is why every
-            // unselected tab is then drawn down to this line rather than to its own bottom: it
-            // closes the hairline gap that difference would otherwise leave above the page.
+            // The bottom of the row. Windows makes the selected tab slightly taller, so the others are drawn down to this line:
+            // else a gap stays between them and the page.
             int pageTop = 0;
             for (int i = 0; i < count; i++)
                 pageTop = Math.Max(pageTop, rects[i].Bottom);
 
-            // The page body, bordered all the way round. The selected tab breaks into it.
+            // The page's frame. The selected tab is painted over its upper edge.
             using (var pen = new Pen(edge))
                 g.DrawRectangle(pen, Rectangle.FromLTRB(0, pageTop, Width - 1, Height - 1));
 
@@ -293,7 +236,7 @@ namespace OutlookAI.TaskPane
             using (var pen = new Pen(edge))
                 g.DrawRectangle(pen, new Rectangle(tab.X, tab.Y, tab.Width - 1, tab.Height - 1));
 
-            // The colour of any text: in the grey of explanations a tab reads as one that is switched off.
+            // Not the grey of explanations, in which a tab looks switched off.
             DrawCaption(g, index, tab, ThemeService.Text);
         }
 
@@ -308,7 +251,7 @@ namespace OutlookAI.TaskPane
             using (var brush = new SolidBrush(body))
                 g.FillRectangle(brush, tab);
 
-            // Three sides only. The missing bottom edge is what joins the tab to the page.
+            // No lower edge: that joins the tab to the page.
             using (var pen = new Pen(edge))
             {
                 g.DrawLine(pen, tab.Left, tab.Top, tab.Right - 1, tab.Top);
@@ -323,9 +266,7 @@ namespace OutlookAI.TaskPane
             Rectangle caption = Rectangle.FromLTRB(tab.Left, tab.Top + bar, tab.Right, pageTop);
             DrawCaption(g, SelectedIndex, caption, ThemeService.Text);
 
-            // Keyboard focus, which nothing else would show now that the strip is ours.
-            // ShowFocusCues is what keeps it off after a mouse click: Windows only wants
-            // focus rectangles once somebody has used the keyboard, and it tracks that.
+            // Nothing else shows the keyboard focus. Windows turns ShowFocusCues on once somebody uses the keyboard.
             if (Focused && ShowFocusCues && caption.Width > Scale(8) && caption.Height > Scale(6))
             {
                 ControlPaint.DrawFocusRectangle(
@@ -351,33 +292,15 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// HOW MUCH ACCENT A HOVERED UNSELECTED TAB PICKS UP - AND IT IS A TASTE VALUE, CHOSEN
-        /// BY EYE. That is the whole justification, and saying so is the point of this comment.
-        ///
-        /// <para>
-        /// Its sibling <see cref="ThemePalette.RestingTab"/> carries measured colour distances because it
-        /// had to: that one answers a question with a right answer - "is this tab visibly
-        /// behind the page in BOTH themes?" - and the light palette's ten-unit gap is what
-        /// forced the number. Hover has no such question. It has to read as a response to the
-        /// pointer and it must not read as selection, and everything between those two bounds
-        /// is preference. 0.22 was picked inside that range and then looked at.
-        /// </para>
-        ///
-        /// <para>
-        /// So do not go looking for the derivation, and do not manufacture one. A measurement
-        /// taken after the fact would produce a number that LOOKS derived while still being the
-        /// number somebody chose, which is worse than this comment: the next reader would
-        /// believe it, and would then be afraid to change a value that is theirs to change.
-        /// Changing it changes what the product looks like; that is a decision for whoever
-        /// owns the look, not an audit finding.
-        /// </para>
+        /// How much of the accent colour a tab under the pointer takes on. Chosen by eye: it has to answer the pointer and not
+        /// look selected.
         /// </summary>
         private const double HoverAccentBlend = 0.22;
 
         protected override void OnSelectedIndexChanged(EventArgs e)
         {
             base.OnSelectedIndexChanged(e);
-            // The selection moved, so which tab is drawn as the front one moved with it.
+            // Another tab is in front, so both are painted anew.
             Invalidate();
         }
 
@@ -449,7 +372,7 @@ namespace OutlookAI.TaskPane
             }
             catch (ArgumentOutOfRangeException)
             {
-                // The tab count changed underneath the loop. Nothing is hot.
+                // A tab was added or removed meanwhile.
             }
             return -1;
         }

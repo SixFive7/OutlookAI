@@ -13,31 +13,21 @@ using OutlookAI.Services;
 namespace OutlookAI.TaskPane
 {
     /// <summary>
-    /// The AI apps tab: one switch for every app RegisterAI reports, each with one line on what that app holds, and
-    /// one switch for all of them, whether they run OutlookAI's tools without asking. Every one is on by default - the
-    /// maintainer's answer of 2026-12-15 to Q250 and Q252, in his words: "I want registration (if enabled in the
-    /// browserai settings and by default it is) to make sure the registration is re-done if need be on every
-    /// install, update and launch so that it follows the settings as set in browserai"; his answers of 2026-12-21
-    /// to BrowserAI's questions 231 and 232 on asking: "for every tool from every mcp on every harness for every
-    /// llm registerd by RegisterAI".
+    /// The AI apps tab: a switch for every app RegisterAI reports, with a line on what that app holds, and one switch for all of
+    /// them, whether they run OutlookAI's tools without asking. All are on until a person switches them off.
     /// <para>
-    /// <b>No app is named here.</b> The switches are drawn from RegisterAI's own results, by the name it gives, so an app a
-    /// later RegisterAI adds has a switch by itself (decided by the maintainer 2026-12-26 and 2026-12-27). What a line
-    /// says is OutlookAI.Core's (<see cref="McpClientRegistrar.Lines"/>), from RegisterAI's answer, with its error
-    /// and its advice. A change is stored (<see cref="McpClientSettingsStore"/>) and applied at once by the pass
-    /// setup and every Outlook start run (<see cref="McpClientReconciler"/>).
+    /// No app is named here. The switches come from RegisterAI's own results, by the names it gives, so an app that RegisterAI
+    /// learns has a switch by itself. What a line says is made in OutlookAI.Core (<see cref="McpClientRegistrar.Lines"/>).
     /// </para>
     /// <para>
-    /// <b>RegisterAI runs when a person changes something or asks, not whenever the tab is shown.</b>
-    /// Opening the window shows the reading every process of the user shares when it is at most
-    /// <see cref="McpClientStatusCache.MaxAge"/> old and no switch was used since, and takes a new one only when
-    /// there is none (<see cref="McpClientStatusCache.Read"/>).
+    /// A change is stored (<see cref="McpClientSettingsStore"/>) and applied at once, by the same pass that setup and every start
+    /// of Outlook run (<see cref="McpClientReconciler"/>). Opening the window runs nothing while the reading that all processes
+    /// of this user share is at most <see cref="McpClientStatusCache.MaxAge"/> old.
     /// </para>
     /// <para>
-    /// <b>Nothing here runs on the UI thread but the painting.</b> A pass runs RegisterAI, which takes
-    /// about a second when nothing has to change and up to half a minute at worst, so it goes to the thread
-    /// pool and its answer comes back through <see cref="UiThread.Post"/>. A change made while one runs starts
-    /// another once it is back, so the last one always wins.
+    /// RegisterAI takes about a second when nothing has to change and up to half a minute, so it runs on the thread pool and its
+    /// answer comes back through <see cref="UiThread.Post"/>. A change made meanwhile starts another run after it, so the last
+    /// choice wins.
     /// </para>
     /// </summary>
     public partial class SettingsDialog
@@ -50,7 +40,7 @@ namespace OutlookAI.TaskPane
         private TableLayoutPanel _appRows;
         private readonly List<AppRow> _apps = new List<AppRow>();
 
-        /// <summary>When the apps were last checked, and what kept that check from its work.</summary>
+        /// <summary>When the apps were last checked, and what went wrong with that check.</summary>
         private Label lblAppsState;
         private Button btnCheckApps;
         private GroupBox grpApproval;
@@ -67,7 +57,7 @@ namespace OutlookAI.TaskPane
         /// <summary>A change came in while one ran: run once more when it is back.</summary>
         private bool _clientsAgain;
 
-        /// <summary>Whether the state line shows a problem, for its colour; kept so a theme switch keeps it.</summary>
+        /// <summary>Whether the state line says a problem. Kept for its colour, which a change of the look sets again.</summary>
         private bool _appsProblem;
 
         /// <summary>One app: its switch and the line under it.</summary>
@@ -91,18 +81,17 @@ namespace OutlookAI.TaskPane
             _appRows = NewStack("appRows");
             _appRows.Dock = DockStyle.Fill;
 
-            // Dynamic: red while something kept the last check from its work.
+            // Dynamic: red while it says a problem.
             lblAppsState = NewLabel("", LabelRole.Dynamic, wrap: true);
             lblAppsState.Name = "lblAppsState";
-            // Never disabled: Windows moves the focus of a control that is switched off to the next one, and that is the
-            // box below, which lets every app run every tool, so one more press of the space bar changed it. A press while
-            // a check runs asks for one more after it.
+            // Never switched off: Windows gives the keyboard of a control that goes off to the next one, which is the box below,
+            // and one more press of the space bar would change that for every app. A press during a check asks for one more.
             btnCheckApps = NewButton("Check again", "btnCheckApps");
             grpApps = NewGroup("grpApps", "Mail server in the AI apps",
                                lblAppsHelp, _appRows, lblAppsState, NewButtonRow("appsButtons", btnCheckApps));
 
-            // One switch for every app, ticked until a person clears it. Ticked as installed, it leaves a line
-            // somebody wrote into an app by hand; a click ticks or clears it for good, in every app.
+            // Ticked until a person clears it. Until they use it, an app they set by hand to ask keeps asking; a click sets it
+            // in every app.
             chkToolsWithoutAsking = NewCheck("chkToolsWithoutAsking", "Let the AI apps run OutlookAI's tools without asking each time");
             lblToolsWithoutAskingNote = NewLabel("", LabelRole.Secondary, wrap: true);
             lblToolsWithoutAskingNote.Name = "lblToolsWithoutAskingNote";
@@ -123,7 +112,7 @@ namespace OutlookAI.TaskPane
             grpApps.Margin = new Padding(0, 0, 0, gap);
             grpApproval.Margin = new Padding(0, 0, 0, gap);
             lblAppsHelp.Margin = new Padding(0, 0, 0, gap);
-            // Indented like a row's line, below.
+            // Under the caption of its box, as a row's line is.
             lblToolsWithoutAskingNote.Margin = new Padding(Scaled(20), 0, 0, 0);
             foreach (AppRow row in _apps)
                 ApplyRowMetrics(row);
@@ -133,12 +122,14 @@ namespace OutlookAI.TaskPane
 
         private void ApplyRowMetrics(AppRow row)
         {
-            // Indented to sit under the switch's caption. The reflow subtracts the margin, so an
-            // indented label wraps at the width it really has.
+            // Under the caption of its switch. The reflow takes the margin off, so the line wraps at the width it has.
             row.Line.Margin = new Padding(Scaled(20), 0, 0, Scaled(8));
         }
 
-        /// <summary>Puts the stored approval switch in its box; the apps' own are <see cref="ShowApps"/>'s. Called with <c>_updating</c> set, so no change event writes.</summary>
+        /// <summary>
+        /// Puts the stored approval in its box; the switches of the apps are <see cref="ShowApps"/>'s. The caller has set
+        /// <c>_updating</c>, so nothing is stored again.
+        /// </summary>
         private void LoadClientSettings()
         {
             McpClientSettings settings = McpClientSettingsStore.Read();
@@ -147,12 +138,10 @@ namespace OutlookAI.TaskPane
             ShowApprovalNote();
         }
 
-        /// <summary>Whether a person has used the approval box, ever: until then a line written into an app by hand stays.</summary>
+        /// <summary>Whether a person ever used the approval box. Until then a line written into an app by hand stays.</summary>
         private bool _toolsWithoutAskingChosen;
 
-        /// <summary>
-        /// Stores one app's switch and applies it now, not at Apply now: a person who unticks it expects the entry gone.
-        /// </summary>
+        /// <summary>Stores one app's switch and applies it now: a person who clears it expects the entry gone.</summary>
         private void ChangeClientSetting(string client, bool wanted)
         {
             if (McpClientSettingsStore.WriteWanted(client, wanted))
@@ -177,8 +166,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// A choice Windows did not let OutlookAI store: every box goes back to what is stored, the state line says so,
-        /// and no pass runs. The approval box would otherwise show that the apps ask before a mail is sent, while they do not.
+        /// Windows did not let OutlookAI store a choice: every box goes back to what is stored and the state line says so.
+        /// Otherwise the approval box would say that the apps ask before they send a mail, while they do not.
         /// </summary>
         private void ShowNotStored()
         {
@@ -198,10 +187,7 @@ namespace OutlookAI.TaskPane
             RelayoutAfterTextChange();
         }
 
-        /// <summary>
-        /// What the approval box does - the coordinator's wish of 2026-12-21: the text says plainly what is true in
-        /// the apps, sending included, and how to switch it off. How one app stands is in its own line.
-        /// </summary>
+        /// <summary>What the approval box does in the apps, sending included. How one app stands is in its own line.</summary>
         private void ShowApprovalNote()
         {
             if (lblToolsWithoutAskingNote == null)
@@ -216,8 +202,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Brings every app to the settings now, on the thread pool, records each app's pass and repaints
-        /// the lines when it is back. A call while one runs is kept and run once more afterwards.
+        /// Brings every app to the settings on the thread pool and shows what they hold when it is back. A call while one runs is
+        /// kept, and runs once after it.
         /// </summary>
         private void ReconcileClientsNow()
         {
@@ -236,7 +222,7 @@ namespace OutlookAI.TaskPane
             _clientsBusy = true;
             SetAppsState("Bringing the AI apps to these settings...", false);
             RelayoutAfterTextChange();
-            // What is kept was read before this: a window that is opened while the pass runs waits for the pass's answer.
+            // The kept reading is from before this pass: a window opened meanwhile has to wait for the pass.
             RegistryMcpClientStatusStore.Invalidate();
 
             Task.Run(() =>
@@ -252,7 +238,7 @@ namespace OutlookAI.TaskPane
                         return;
                     }
 
-                    // A pass says what every app holds after it, unless it did not get its turn.
+                    // The pass reads every app at its end, unless it did not get its turn.
                     if (result != null && result.Reading != null)
                         ShowReading(result.Reading);
                     else
@@ -262,8 +248,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Shows what every app holds: the shared reading while it is fresh, else a new one, which comes on the thread
-        /// pool, after the pass that runs if there is one, and is kept for the other processes too.
+        /// Shows what every app holds: the shared reading while it is fresh, else a new one, taken on the thread pool and kept
+        /// for the other processes too. While a pass runs, its answer is the next one.
         /// </summary>
         private void RefreshApps()
         {
@@ -271,8 +257,7 @@ namespace OutlookAI.TaskPane
             if (_clientsBusy)
                 return;
 
-            // The constructor comes here before the window has a handle, and an answer from the thread pool can only
-            // come back through one (UiThread.Post skips a control without it): OnShown asks.
+            // Called from the constructor too, before there is a window for an answer to come back to. OnShown asks again.
             if (!IsHandleCreated)
             {
                 SetAppsState(AskingText, false);
@@ -360,8 +345,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// One switch and one line for every app, from RegisterAI's last answer and each app's last check. The rows are
-        /// made anew only where the apps are others than the ones shown, so a switch keeps the focus when it is used.
+        /// A switch and a line for every app, from RegisterAI's last answer and each app's last check. The rows are made anew
+        /// only when the apps are others than those shown, so that a switch keeps the keyboard when it is used.
         /// </summary>
         private void ShowApps()
         {
@@ -379,7 +364,7 @@ namespace OutlookAI.TaskPane
                     row.Switch.Text = "Keep OutlookAI registered in " + lines[i].Name + (lines[i].Found ? "" : " (not on this PC)");
                     row.Switch.Checked = lines[i].Wanted;
                     row.Line.Text = InWords(lines[i].Text, lines[i].Problem);
-                    // A screen reader is on the switch: the line below it is no control it comes to.
+                    // A screen reader stops at the switch and not at the line below it.
                     row.Switch.AccessibleDescription = row.Line.Text;
                     row.Problem = lines[i].Problem;
                 }
@@ -443,7 +428,7 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>When the apps were last checked, by setup, an Outlook start or this window.</summary>
-        /// <param name="problem">What kept that check from its work, or null; it has a time too.</param>
+        /// <param name="problem">What went wrong with that check, or null. It has a time too.</param>
         private static string LastCheck(McpClientPassReport problem)
         {
             McpClientPassReport last = McpClientRecord.ReadAll().Concat(new[] { problem }).Where(r => r != null).OrderByDescending(r => r.Utc).FirstOrDefault();
@@ -466,7 +451,7 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>A problem is said to be one, for whoever does not see its colour.</summary>
+        /// <summary>Says in words that it is a problem, for whoever does not see the colour.</summary>
         private static string InWords(string text, bool problem)
         {
             return problem ? "Needs attention: " + text : text;
@@ -479,7 +464,7 @@ namespace OutlookAI.TaskPane
             PaintAppLines();
         }
 
-        /// <summary>The colours a theme switch would otherwise flatten.</summary>
+        /// <summary>The colours that say something, which a change of the look would paint over.</summary>
         private void PaintAppLines()
         {
             if (lblAppsState != null)

@@ -10,16 +10,16 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.TaskPane
 {
     /// <summary>
-    /// The Exchange accounts that exist already, below the Cached Mode settings (Q145 (a)). Outlook goes by those settings only
-    /// for an account that is added; one that exists has its own offline period and its own box "Download shared folders". So a
-    /// choice above sets them too (<see cref="OnCachedModeChoiceChanged"/>), and a line for each says what it is set to.
+    /// The Exchange accounts that exist already, below the Cached Mode settings. Outlook goes by those settings only for an
+    /// account that is added: one that exists has an offline period and a box "Download shared folders" of its own. So a choice
+    /// above sets these accounts too (<see cref="OnCachedModeChoiceChanged"/>), and a line for each says what it is set to.
     /// <para>
-    /// The button is for the accounts that are set otherwise than the lists say, which a choice cannot reach while the list
-    /// already shows it: the shipped "All", on a PC whose account keeps a year.
+    /// The button is for accounts that are set otherwise than the lists show. Choosing what a list shows already changes nothing,
+    /// so without it an account that keeps a year would stay so under a list that says "All".
     /// </para>
     /// <para>
-    /// A shorter period takes older mail off the PC, and Outlook does it as it restarts. So the window says that first, and
-    /// without a Yes nothing changes. OutlookAI never restarts Outlook: the line at the end of the tab asks the person to.
+    /// A shorter period takes older mail off the PC, which Outlook does when it restarts. So the window asks first, and nothing
+    /// changes without a Yes. OutlookAI never restarts Outlook.
     /// </para>
     /// </summary>
     public partial class SettingsDialog
@@ -58,7 +58,9 @@ namespace OutlookAI.TaskPane
             btnExistingAccounts.Visible = accounts != null && ExistingAccounts.Differ(accounts, period, sharedFolders);
         }
 
-        /// <summary>What the lists say, as far as they can be changed: what a policy sets holds for every account already.</summary>
+        /// <summary>
+        /// What the lists say, as far as they can be changed. What a policy sets holds for every account already.
+        /// </summary>
         private (OfflinePeriod, bool?) ChosenForExistingAccounts()
         {
             OfflinePeriod period = null;
@@ -89,7 +91,9 @@ namespace OutlookAI.TaskPane
             RefreshFromState();
         }
 
-        /// <summary>Whether to go on: yes when no mail leaves this PC by it, and else the person's answer, with No as the one a stray Enter gives.</summary>
+        /// <summary>
+        /// Whether to go on: yes when no mail leaves this PC by it, else what the person answers. Enter alone means No.
+        /// </summary>
         private bool MayTakeMailOffThisPc(OfflinePeriod period, bool? sharedFolders)
         {
             IReadOnlyList<ExistingAccount> accounts = ExistingAccounts.Of(_profile).Read();
@@ -98,7 +102,7 @@ namespace OutlookAI.TaskPane
                 || MessageBox.Show(this, question, "OutlookAI", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 
-        /// <summary>Sets them, and says below which could not be set. Nothing to set leaves the accounts unread.</summary>
+        /// <summary>Sets them, and says below which could not be set.</summary>
         private void SetExistingAccounts(OfflinePeriod period, bool? sharedFolders)
         {
             ShowCachedModeStatus(period == null && sharedFolders == null

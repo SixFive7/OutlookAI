@@ -11,26 +11,17 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.TaskPane
 {
     /// <summary>
-    /// The Prompts and Buttons half of <see cref="SettingsDialog"/>: the editing surface over
-    /// <see cref="PromptStore"/>. Two tabs - the four prompt sections every request is assembled
-    /// from, and the quick buttons the compose sidebar shows, in order.
-    ///
-    /// IT BUFFERS, and that is the one thing that makes it different from the rest of the window.
-    /// The tuning tick boxes write on every click because a tick box IS the decision. Text being
-    /// typed is not: a half-typed prompt is not an instruction anybody meant to send, so
-    /// everything here is a draft (<see cref="ButtonDraft"/> and <see cref="_sectionDraft"/>),
-    /// compared against the baseline that was loaded, and nothing reaches the registry until
-    /// "Apply now". That is also why no destructive-looking action asks for confirmation:
-    /// deleting a built-in button or restoring the shipped set costs nothing until it is
-    /// committed, and closing without applying is the undo. The one confirmation is closing with
-    /// unsaved changes.
-    ///
-    /// One thing it deliberately does NOT do: subscribe to <see cref="PromptStore.Changed"/>.
-    /// That event is static, so a subscription that outlives the window roots it for the life of
-    /// the process, and this window is the only thing that writes prompts anyway. The compose
-    /// panes are the subscribers; saving through the store is how they hear about it, and it is
-    /// the only channel - several panes can be live at once, in other windows, and this window
-    /// never touches one.
+    /// The Prompts and Buttons tabs: the texts sent with every request and the quick buttons of the pane, as
+    /// <see cref="PromptStore"/> keeps them.
+    /// <para>
+    /// What is typed here stays in a draft (<see cref="ButtonDraft"/>, <see cref="_sectionDraft"/>) until "Apply now" stores it,
+    /// or the window closes with Outlook. So removing a button or restoring the default ones asks nothing: closing without
+    /// applying takes it back, and that asks.
+    /// </para>
+    /// <para>
+    /// This window does not listen to <see cref="PromptStore.Changed"/>, because nothing else writes the prompts. The panes do,
+    /// and so they hear of what is saved here.
+    /// </para>
     /// </summary>
     public partial class SettingsDialog
     {
@@ -44,49 +35,28 @@ namespace OutlookAI.TaskPane
             PromptSection.SignatureSelection,
         };
 
-        /// <summary>
-        /// How many sections there are - asked of <see cref="Sections"/>, never stated. Two
-        /// constants encoding one fact is a trap with two ends: a fifth section added to the
-        /// array without bumping the count vanishes from the window, and a bumped count without
-        /// the array entry throws IndexOutOfRangeException the moment the tab loads. Declared
-        /// AFTER the array on purpose - static initialisers run in textual order, so the other
-        /// way round this reads 0.
-        /// </summary>
+        /// <summary>Below the array, because static fields are set in the order of the file: above it this throws.</summary>
         private static readonly int SectionCount = Sections.Length;
 
-        // ===== The button-detail grid: one fact, three statements =====
+        // ===== The grid with a button's details =====
 
-        /// <summary>
-        /// Rows in the button-detail grid: label, name box, label, prompt editor, state line,
-        /// reset button. Stated once so the grid's <c>RowCount</c> and the loop that gives every
-        /// row a style cannot disagree about how many there are.
-        /// </summary>
+        /// <summary>Its rows: a label, the name, a label, the prompt, the state line and the reset button.</summary>
         private const int ButtonDetailRowCount = 6;
 
         /// <summary>
-        /// WHICH ROW OF THAT GRID IS THE PROMPT EDITOR - and it is one constant because three
-        /// statements have to agree about it: the row that gets <c>Percent(100F)</c> (the one
-        /// row that grows with the window), the cell <c>_txtPrompt</c> is added to, and the
-        /// assertion below that the two ended up being the same row.
-        ///
-        /// <para>
-        /// They used to be three hand-written 3s, and the failure that costs was SILENT.
-        /// Insert a row above the editor, update the count and the add, forget the row style,
-        /// and the dialog still opens, still lays out and still works - the editor simply stops
-        /// filling and becomes a small box that scrolls, while some label above it takes all the
-        /// height instead. Nothing throws, nothing logs, and no test sees it, because this is
-        /// layout and layout is not tested here.
-        /// </para>
+        /// The prompt's row in that grid, which takes all the height that is left. Put a row in above it and this has to change
+        /// too: the grid moves a control whose cell is taken to the next free one without a word, and the editor stops growing
+        /// with the window.
         /// </summary>
         private const int PromptEditorRow = 3;
 
-        /// <summary>Prompt for a button created by Add. Non-empty, because an empty one is rejected.</summary>
+        /// <summary>For a button that Add makes. Not empty, because an empty prompt is refused.</summary>
         private const string NewButtonPrompt =
             "Rewrite the draft. Keep the meaning and the tone unchanged.";
 
         private const string NewButtonName = "New button";
 
-        // ===== Working state: drafts, and the baseline they are compared against =====
+        // ===== The drafts, and what they are compared with =====
 
         private readonly List<ButtonDraft> _buttons = new List<ButtonDraft>();
         private readonly List<ButtonDraft> _baseline = new List<ButtonDraft>();
@@ -113,24 +83,18 @@ namespace OutlookAI.TaskPane
         private readonly Button[] _btnResetSection = new Button[SectionCount];
         private readonly RowStyle[] _sectionEditorRow = new RowStyle[SectionCount];
 
-        /// <summary>The footer line. Says what the BUFFERED half of the window is waiting on.</summary>
+        /// <summary>The line in the footer: whether the drafts are saved.</summary>
         private Label _lblStatus;
 
-        /// <summary>
-        /// What the status line is currently saying, so a theme switch can repaint it in the
-        /// right colour without matching on its text.
-        /// </summary>
+        /// <summary>What the footer's line says, so that a change of the look gives it the right colour again.</summary>
         private StatusKind _status;
 
-        /// <summary>Set while the code is writing to controls, so change handlers stay quiet.</summary>
+        /// <summary>Set while the code fills the controls, so that their events change no draft.</summary>
         private bool _loading;
 
         // ===== Construction =====
 
-        /// <summary>
-        /// Creates the leaf controls the two pages and the footer are built from. Called before
-        /// the pages themselves, because the footer's status label is assembled with the shell.
-        /// </summary>
+        /// <summary>Called before the pages and the footer are built, which use these controls.</summary>
         private void BuildPromptControls()
         {
             _lstButtons = new ListBox
@@ -185,9 +149,7 @@ namespace OutlookAI.TaskPane
 
         private TableLayoutPanel BuildButtonsPage()
         {
-            // One column at this level, which is what makes the wrapped help label below
-            // measurable: ReflowWrappedLabels asks a label's PARENT how wide it is, and that
-            // answer is only the label's own width in a single-column layout.
+            // One column, because ReflowWrappedLabels takes the width of a label's parent for the label's own.
             var page = new TableLayoutPanel
             {
                 Name = "buttonsPage",
@@ -217,7 +179,7 @@ namespace OutlookAI.TaskPane
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 66F));
             body.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-            // Left: the ordered list, with its actions under it.
+            // Left: the list, with its buttons under it.
             var listSide = new TableLayoutPanel
             {
                 Name = "listSide",
@@ -232,16 +194,13 @@ namespace OutlookAI.TaskPane
             listSide.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _listSide = listSide;
 
-            // A 2x2 grid rather than a wrapping flow: the four captions are wider than this
-            // column, and a flow panel measured without a width constraint would lay them out
-            // in one row and clip them. Grid cells share the column instead, so they get
-            // narrower on a narrow window and AutoEllipsis takes care of the caption.
+            // A grid, which shares the width of the column: in a row that wraps, the four captions would stand in one line and be
+            // cut off.
             var listActions = new TableLayoutPanel
             {
                 Name = "listActions",
-                // Dock=Top plus AutoSize, not Dock=Fill: a Fill grid is handed the whole row and
-                // then hands the leftover to its LAST row, which made "Move up" and "Move down"
-                // twice as tall as "Add" and "Remove". AutoSize means there is no leftover.
+                // Docked at the top and as high as its rows: filling the cell, a grid gives what is left over to its last row,
+                // and "Move up" and "Move down" are then twice as high as the two above them.
                 Dock = DockStyle.Top,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -262,7 +221,7 @@ namespace OutlookAI.TaskPane
             listSide.Controls.Add(listActions, 0, 1);
             listSide.Controls.Add(_btnRestoreButtons, 0, 2);
 
-            // Right: name, prompt, and what this button currently is.
+            // Right: the name, the prompt, and what the button is.
             var detail = new TableLayoutPanel
             {
                 Name = "buttonDetail",
@@ -274,7 +233,7 @@ namespace OutlookAI.TaskPane
             detail.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             for (int i = 0; i < ButtonDetailRowCount; i++)
                 detail.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            // The one row that grows with the window. Everything else is AutoSize.
+            // The only row that grows with the window.
             detail.RowStyles[PromptEditorRow] = new RowStyle(SizeType.Percent, 100F);
 
             detail.Controls.Add(NewLabel("Button name", LabelRole.Body, wrap: false), 0, 0);
@@ -284,17 +243,8 @@ namespace OutlookAI.TaskPane
             detail.Controls.Add(_lblButtonState, 0, 4);
             detail.Controls.Add(_btnResetButton, 0, 5);
 
-            // ASKS THE GRID WHERE THE EDITOR ACTUALLY LANDED, which is not the same question as
-            // where it was put. TableLayoutPanel silently relocates a control whose cell is
-            // already taken, so inserting a row above the editor without moving PromptEditorRow
-            // bumps it to the next free cell - and the 100% style stays on the row it was told
-            // about, not the row the editor is in. That is the exact silent break the constant
-            // above cannot catch on its own.
-            //
-            // Debug.Assert, so it is compiled out of the shipped Release build: a throw here
-            // would trade a cosmetic layout fault for a settings dialog that will not open, and
-            // the reader who needs telling is the one who just inserted the row and is running
-            // the dialog to see what it looks like.
+            // Asks the grid where the editor landed, which is not always where it was put (PromptEditorRow). An assert, because
+            // in a release a window with a small editor is better than one that does not open.
             Debug.Assert(detail.GetRow(_txtPrompt) == PromptEditorRow,
                 "The prompt editor is not in PromptEditorRow, so the row set to fill the window "
                 + "is not the editor's row. The editor will stop expanding.");
@@ -312,9 +262,7 @@ namespace OutlookAI.TaskPane
             var stack = new TableLayoutPanel
             {
                 Name = "sectionsStack",
-                // Dock=Top for the width, AutoSize for the height: the stack is exactly as tall
-                // as its groups need and exactly as wide as the viewport, so a vertical scroll
-                // bar appearing cannot summon a horizontal one.
+                // As wide as the page and as high as its groups, so no horizontal scroll bar comes with the vertical one.
                 Dock = DockStyle.Top,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -363,28 +311,24 @@ namespace OutlookAI.TaskPane
             };
             inner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             inner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            // The editor is the only row with a height of its own; everything else grows from
-            // its text, which is what keeps this readable at 125% and 150%.
+            // The only row with a height of its own; the others go by their text.
             _sectionEditorRow[index] = new RowStyle(SizeType.Absolute, EditorHeight(SectionLines(section)));
             inner.RowStyles.Add(_sectionEditorRow[index]);
             inner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             inner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             _sectionEditors[index] = NewEditor("txtSection" + section);
-            // Without a name of its own a screen reader takes the label before it: the whole explanation.
+            // Without this a screen reader reads the label before it: the whole explanation.
             _sectionEditors[index].AccessibleName = SectionTitle(section);
             _sectionLint[index] = NewLabel("", LabelRole.Warning, wrap: true);
             _sectionLint[index].Visible = false;
             _sectionState[index] = NewLabel("", LabelRole.Secondary, wrap: false);
-            // Beside the middle of the button.
+            // Level with the middle of the button.
             _sectionState[index].Anchor = AnchorStyles.Left;
 
-            // Held in the array as well as in the layout, because ApplyMetrics has to size it -
-            // a button created here and then forgotten keeps the WinForms default 75x23 and
-            // shows "Resto..." at every display scale. Same shape of mistake as a control that
-            // never gets themed, so it gets the same answer: register it where it is made.
+            // Kept, because ApplyMetrics has to size it: left at Windows Forms' own size its caption is cut off.
             Button reset = NewButton("Restore default");
-            // Four of them on one page: a screen reader says which.
+            // There are four of them, so a screen reader has to say which.
             reset.AccessibleName = "Restore default, " + SectionTitle(section);
             _btnResetSection[index] = reset;
             int captured = index;
@@ -409,10 +353,9 @@ namespace OutlookAI.TaskPane
                 Name = name,
                 Dock = DockStyle.Fill,
                 Multiline = true,
-                // The whole reason AcceptButton has to stay null on this form.
+                // Enter starts a new line, so the window can have no default button.
                 AcceptsReturn = true,
-                // False, so Tab still moves to the next control rather than typing a tab that
-                // the store would reject in a name and that means nothing in a prompt.
+                // Tab goes to the next control.
                 AcceptsTab = false,
                 WordWrap = true,
                 ScrollBars = ScrollBars.Vertical,
@@ -421,10 +364,7 @@ namespace OutlookAI.TaskPane
             return editor;
         }
 
-        /// <summary>
-        /// Ctrl+A in a multi-line text box. WinForms does not wire it up itself, and selecting a
-        /// whole prompt is the first thing anybody does before replacing one.
-        /// </summary>
+        /// <summary>Ctrl+A, which Windows Forms does not do in a box of several lines.</summary>
         private static void OnEditorKeyDown(object sender, KeyEventArgs e)
         {
             if (!e.Control || e.KeyCode != Keys.A)
@@ -439,21 +379,15 @@ namespace OutlookAI.TaskPane
 
         // ===== Metrics =====
 
-        /// <summary>Height for an editor showing <paramref name="lines"/> lines of text.</summary>
         private int EditorHeight(int lines)
         {
             int line = Font == null ? UiScale.DesignLineHeight : Math.Max(1, Font.Height);
             return lines * (line + 1) + Scaled(8);
         }
 
-        /// <summary>
-        /// The sizes the two prompt pages need, from <see cref="SettingsDialog.ApplyMetrics"/> so
-        /// there is one place that decides what a row is worth at this display scale.
-        /// </summary>
         private void ApplyPromptMetrics(int pad, int gap, int rowHeight)
         {
-            // The four list actions and the restore button all fill their cell, so their
-            // width comes from the column and only the height is set here.
+            // These fill their cells, so only their height is set.
             foreach (Button b in new[] { _btnAdd, _btnRemove, _btnMoveUp, _btnMoveDown })
             {
                 b.Dock = DockStyle.Fill;
@@ -472,16 +406,15 @@ namespace OutlookAI.TaskPane
 
             _listSide.Margin = new Padding(0, 0, pad, 0);
             _lblStatus.MinimumSize = new Size(0, rowHeight);
-            // The buttons beside it stand this much lower in their row.
+            // Level with the buttons beside it, which stand this much lower in their row.
             _lblStatus.Padding = new Padding(0, gap, 0, 0);
 
-            // As wide as the buttons under them.
+            // As wide as the buttons under it.
             _lstButtons.Margin = Padding.Empty;
             _txtName.Margin = new Padding(0, Scaled(3), 0, gap);
             _txtPrompt.Margin = new Padding(0, Scaled(3), 0, Scaled(3));
 
-            // Both prompt pages sit directly on the tab surface, so they carry their own inset -
-            // the settings pages get theirs from the stack inside their scroller.
+            // These two stand right on the page, without the stack that gives the other tabs their margin.
             Control buttonsPage = FindByName(this, "buttonsPage");
             if (buttonsPage != null)
                 buttonsPage.Padding = new Padding(pad, gap, pad, gap);
@@ -505,11 +438,7 @@ namespace OutlookAI.TaskPane
 
         // ===== Loading and saving =====
 
-        /// <summary>
-        /// Fills the drafts from storage and takes a baseline copy. The baseline is what "has
-        /// anything changed" is answered against, so the footer knows whether closing would lose
-        /// anything.
-        /// </summary>
+        /// <summary>Fills the drafts from the store, and keeps a copy to see later whether anything changed.</summary>
         private void LoadFromStore(int select)
         {
             _loading = true;
@@ -533,8 +462,6 @@ namespace OutlookAI.TaskPane
             }
             catch (Exception ex)
             {
-                // A read that failed leaves whatever was already loaded on screen rather than
-                // an empty form claiming the user has no buttons.
                 Debug.WriteLine("Prompt load: " + ex.Message);
             }
             finally
@@ -551,10 +478,9 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Writes the drafts. Buttons are validated FIRST and nothing at all is written if that
-        /// fails, so a rejected name cannot leave half the form applied - except when the window is
-        /// <paramref name="closing"/> with Outlook or Windows, where everything that can be saved is
-        /// and the rest is said. Returns whether everything asked for landed.
+        /// Saves the drafts, and returns whether all of it was saved. The buttons are checked first, and when one is refused
+        /// nothing is saved at all. When the window closes with Outlook or Windows (<paramref name="closing"/>) there is no
+        /// second chance, so then what can be saved is, and a message says what was not.
         /// </summary>
         private bool Commit(bool closing = false)
         {
@@ -565,7 +491,7 @@ namespace OutlookAI.TaskPane
             PromptValidationResult validation = PromptStore.ValidateButtons(proposed);
             if (!validation.Succeeded && !closing)
             {
-                // Validation only ever rejects buttons, so put the user in front of them.
+                // Only a button can be refused, so show them.
                 ShowPage(_tabButtons);
                 SetStatus("Nothing was saved.", StatusKind.Failed);
                 MessageBox.Show(this, validation.Message, "OutlookAI",
@@ -577,8 +503,7 @@ namespace OutlookAI.TaskPane
 
             for (int i = 0; i < SectionCount; i++)
             {
-                // Only what changed: every write raises PromptStore.Changed, and a pane
-                // rebuilding four times over for three blocks nobody touched is waste.
+                // Only what changed: after every write all open panes build their buttons again.
                 if (PromptDefaults.SameText(_sectionDraft[i], PromptStore.GetSection(Sections[i])))
                     continue;
                 if (!PromptStore.SetSection(Sections[i], _sectionDraft[i]))
@@ -589,10 +514,8 @@ namespace OutlookAI.TaskPane
             {
                 if (MatchesShippedButtons())
                 {
-                    // Back to exactly what OutlookAI ships. Say that to the store rather than
-                    // writing the six names out: the stored order is authoritative when it is
-                    // present, so writing it would pin today's six and a seventh shipped later
-                    // would never appear.
+                    // Not written out: a stored list of buttons is used as it is, so a button that an update adds would never
+                    // appear.
                     if (!PromptStore.RestoreDefaultButtons())
                         problems.Add("The buttons could not be restored to their defaults.");
                 }
@@ -620,10 +543,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// The drafts are now what storage holds, so they become the baseline. Deliberately not
-        /// a re-read: re-assigning every editor's Text would throw away the caret and the scroll
-        /// position of whatever the user was in the middle of, and there is nothing to learn -
-        /// the store was just told exactly this.
+        /// What was just stored is what the next change is compared with. Not read back from the store: filling the editors again
+        /// would move the caret and the scroll position of the text somebody is working on.
         /// </summary>
         private void AdoptDraftAsBaseline()
         {
@@ -659,8 +580,7 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Whether anything BUFFERED is waiting to be applied. The tuning tick boxes are never
-        /// part of this: they wrote when they were clicked.
+        /// Whether a prompt or a button is not saved yet. Everything else in the window is stored when it is changed.
         /// </summary>
         private bool HasChanges()
         {
@@ -668,10 +588,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Whether the drafted buttons are, exactly, the six OutlookAI ships: same names in the
-        /// same order with the same casing, and the shipped prompt for each. Ordinal on purpose -
-        /// a user who lowercased a name asked for that spelling, and handing them back the
-        /// canonical casing would be a change they did not make.
+        /// Whether the drafts are exactly the buttons OutlookAI ships, in their order. By case too: a person who wrote a name in
+        /// lower case keeps it so.
         /// </summary>
         private bool MatchesShippedButtons()
         {
@@ -725,10 +643,7 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>
-        /// What the list shows for a draft. An empty name is shown as a placeholder rather than
-        /// as a blank row, because a blank row is a button the user cannot select to fix.
-        /// </summary>
+        /// <summary>A button without a name gets words in the list, because an empty row cannot be found to fix it.</summary>
         private static string DisplayName(ButtonDraft draft)
         {
             string name = draft.Name == null ? "" : draft.Name.Trim();
@@ -751,7 +666,7 @@ namespace OutlookAI.TaskPane
             RefreshDetailState();
         }
 
-        /// <summary>Pushes the selected draft into the editors. Only on a selection change.</summary>
+        /// <summary>Fills the editors with the selected button. Only when another is selected: it moves the caret.</summary>
         private void RefreshDetailEditors()
         {
             _loading = true;
@@ -768,9 +683,7 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Everything about the selection that is not its text: which actions are available, and
-        /// what this button currently IS. Safe to call while the user is typing - it never writes
-        /// to an editor.
+        /// What can be done with the selected button, and the line on what it is. Changes no editor, so it can run at every key.
         /// </summary>
         private void RefreshDetailState()
         {
@@ -798,9 +711,7 @@ namespace OutlookAI.TaskPane
             bool edited = !PromptDefaults.TryGetButtonPrompt(draft.Name, out shipped)
                           || !PromptDefaults.SameText(draft.Prompt, shipped);
 
-            // Enabled only for a built-in NAME with another text. Resetting a custom button has no
-            // shipped text to fall back to - the store would drop its prompt and leave the name
-            // pointing at nothing - so it is not offered at all.
+            // Only for a button that came with OutlookAI: one of the person's own has no default text to go back to.
             EnableAction(_btnResetButton, builtIn && edited);
 
             if (!builtIn)
@@ -823,8 +734,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Switches one of the buttons for the list on or off. The one just pressed gives the keyboard to the list before it
-        /// goes off: Windows gives it to the next control, where another press of the same key would undo the move.
+        /// Switches one of the buttons for the list on or off. The one that was just pressed gives the keyboard to the list
+        /// first: Windows would give it to the next control, where the same key pressed again takes the move back.
         /// </summary>
         private void EnableAction(Button action, bool enabled)
         {
@@ -847,7 +758,7 @@ namespace OutlookAI.TaskPane
             _loading = true;
             try
             {
-                // Replacing an item can drop the selection, so it is put back under the guard.
+                // Replacing an item can take the selection away.
                 _lstButtons.Items[index] = DisplayName(draft);
                 _lstButtons.SelectedIndex = index;
             }
@@ -860,8 +771,7 @@ namespace OutlookAI.TaskPane
                 _loading = false;
             }
 
-            // A rename can turn a built-in button into a custom one, which changes both the
-            // advice and whether Reset is available.
+            // A button that came with OutlookAI is one of the person's own under another name.
             RefreshDetailState();
             RefreshCommitState();
         }
@@ -881,8 +791,7 @@ namespace OutlookAI.TaskPane
 
         private void OnSingleLineKeyDown(object sender, KeyEventArgs e)
         {
-            // Enter in the name box has nowhere to go - there is no default button, by design -
-            // and an unhandled Enter in a single-line text box makes Windows beep.
+            // Or Windows beeps: this window has no default button.
             if (e.KeyCode == Keys.Enter)
             {
                 e.Handled = true;
@@ -899,8 +808,7 @@ namespace OutlookAI.TaskPane
             RefreshDetailState();
             RefreshCommitState();
 
-            // Straight into the name, all of it selected: the first thing anybody does with a
-            // new button is name it.
+            // The name is what a person changes first.
             try
             {
                 ShowPage(_tabButtons);
@@ -939,9 +847,7 @@ namespace OutlookAI.TaskPane
             if (index < 0 || index >= _buttons.Count)
                 return;
 
-            // No confirmation, on purpose: nothing is written until Apply now, so closing
-            // without applying is the undo. Removing every button is legal and means "no quick
-            // buttons".
+            // Without a question, because closing without "Apply now" takes it back. No button at all is allowed.
             _buttons.RemoveAt(index);
             RebuildButtonList(index);
             RefreshDetailEditors();
@@ -1025,8 +931,7 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// The advisory warnings and the edited marker for one section. The warnings come from
-        /// <see cref="PromptLint"/> and are exactly that - advice. Nothing here can stop a save.
+        /// Whether a section was edited, and the warnings of <see cref="PromptLint"/>, which never stop a save.
         /// </summary>
         private void RefreshSectionState(int index)
         {
@@ -1058,9 +963,8 @@ namespace OutlookAI.TaskPane
         // ===== Status =====
 
         /// <summary>
-        /// Keeps the footer line honest about the BUFFERED half of the window. "Apply now" itself
-        /// is never disabled: it also re-runs the Outlook and Claude Code reconciles, which are
-        /// worth doing whether or not a prompt was touched.
+        /// Says in the footer whether anything is unsaved. "Apply now" is never switched off, because it also checks Outlook's
+        /// settings and the AI apps again.
         /// </summary>
         private void RefreshCommitState()
         {
@@ -1137,39 +1041,27 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>
-        /// Lines of text an editor shows before it scrolls, chosen from how long the shipped text
-        /// for that section is. A design value in LINES rather than in pixels, so it means the
-        /// same thing at every display scale.
-        /// </summary>
+        /// <summary>How many lines of a section's text show before it scrolls.</summary>
         private static int SectionLines(PromptSection section)
         {
             switch (section)
             {
                 case PromptSection.Preamble:
-                    // Counted from the shipped text, not written down: the no-trace-of-AI rule
-                    // is the LAST line of the preamble and the one a user is most likely to have
-                    // come here to read, so the box shows the whole block rather than scrolling
-                    // that line out of sight. The hand-counted 12 this replaces would have
-                    // silently re-created exactly that fault the first time a 13th line was
-                    // added to PromptDefaults.Preamble.
+                    // One for each line of the text. Its long lines take more, so its end can need scrolling.
                     return LineCount(PromptDefaults.Preamble);
                 case PromptSection.ReplyRules:
                     return 3;
                 case PromptSection.SignatureRule:
                     return 3;
                 case PromptSection.SignatureSelection:
-                    // Deliberately fewer than the shipped text's line count: it is the longest
-                    // block by some way, it is the one section whose head is its whole point
-                    // (role, then untrusted-content warning), and a box tall enough for all of
-                    // it would push the rest of the tab off the window on a laptop screen.
+                    // Fewer than it has: it is the longest, its first lines matter most, and all of it would push the rest of the
+                    // tab out of a small screen.
                     return 10;
                 default:
                     return 6;
             }
         }
 
-        /// <summary>Lines in a block of prompt text, however its line endings are spelled.</summary>
         private static int LineCount(string text)
         {
             if (string.IsNullOrEmpty(text))
@@ -1180,9 +1072,8 @@ namespace OutlookAI.TaskPane
         // ===== Small helpers =====
 
         /// <summary>
-        /// CRLF for a text box. Stored text can hold bare LF - the defaults are CRLF, but a
-        /// registry value someone edited by hand need not be - and a multi-line TextBox draws a
-        /// bare LF as a box character instead of a line break.
+        /// With CRLF, because a text box shows no new line for a bare LF, which a value that somebody wrote into the registry can
+        /// have.
         /// </summary>
         private static string ToEditorText(string text)
         {
@@ -1191,19 +1082,14 @@ namespace OutlookAI.TaskPane
             return text.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n");
         }
 
-        /// <summary>Sets a label's text only when it differs, so nothing re-lays out for nothing.</summary>
+        /// <summary>Sets a text only when it differs, because each set starts a layout.</summary>
         private static void SetLabel(Label label, string text)
         {
             if (label.Text != text)
                 label.Text = text;
         }
 
-        /// <summary>
-        /// One button as the user is editing it. Mutable, unlike <see cref="PromptButton"/>,
-        /// which is the immutable value handed to the store at save time. A draft is not a
-        /// button yet: its name may be empty and its prompt may be half typed, and neither is
-        /// something the store would accept.
-        /// </summary>
+        /// <summary>A button that is being edited, whose name or prompt can be empty or half typed.</summary>
         private sealed class ButtonDraft
         {
             internal ButtonDraft(string name, string prompt)

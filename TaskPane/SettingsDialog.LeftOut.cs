@@ -12,23 +12,23 @@ using OutlookAI.Services;
 namespace OutlookAI.TaskPane
 {
     /// <summary>
-    /// The mailboxes left out of searches (question 270), below the switches of the Search group and only while there are
-    /// any: a line for each, and a button that takes it back. Leaving one out is not offered here, because the reason for it
-    /// comes from a search.
+    /// The mailboxes left out of searches, below the switches of the Search group and only while there are any: a line for each,
+    /// and a button that takes it back at once. Leaving one out is not offered here, because the reason for it comes from a
+    /// search.
     /// <para>
-    /// The button acts at once and not at Apply now, like every switch and list of this tab: it is a decision, not text being
-    /// typed. The list is the one the mail server reads at every search (<see cref="LeftOutMailboxesRegistry"/>), so the next
-    /// search has the mailbox again. A search can take one back while this window is open; its row then goes with the next
-    /// refresh or with a click on its button.
+    /// The list is the one the mail server reads at every search (<see cref="LeftOutMailboxesRegistry"/>), so the next search has
+    /// the mailbox again. A search can take one back while this window is open; its row goes at the next refresh.
     /// </para>
     /// <para>
-    /// The rows stand in a scroller as tall as they are, up to a limit, so a long list does not push the rest of the tab away.
-    /// Its height is set by hand (<see cref="FitLeftOut"/>) whenever the rows' own height changes: the lines in them wrap.
+    /// The rows scroll past a certain height, so that a long list does not push the rest of the tab away. The scroller's height
+    /// is set by hand (<see cref="FitLeftOut"/>) whenever that of the rows changes, because their lines wrap.
     /// </para>
     /// </summary>
     public partial class SettingsDialog
     {
-        /// <summary>From here on the rows scroll: four of one line each, and a part of the fifth, which shows that there are more.</summary>
+        /// <summary>
+        /// From here on the rows scroll: room for four of one line, and a part of the fifth, which shows that there are more.
+        /// </summary>
         private const int LeftOutMostHeight = 150;
 
         private readonly ILeftOutMailboxes _leftOutMailboxes = new LeftOutMailboxesRegistry();
@@ -77,10 +77,11 @@ namespace OutlookAI.TaskPane
             _leftOutRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _leftOutRows.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _leftOutScroller = NewScroller("leftOutScroller", _leftOutRows);
-            // Not before the scroller is there, which FitLeftOut sizes: the rows change size as they are put into it.
+            // Only now, because FitLeftOut needs the scroller.
             _leftOutRows.SizeChanged += (s, e) => FitLeftOut();
             _leftOutScroller.Dock = DockStyle.Top;
-            // The scroll bar takes its width from the lines, and it comes while they are being measured: once more after that.
+            // The scroll bar takes width from the lines while they are being measured, so they are measured once more after it
+            // came.
             _leftOutScroller.ClientSizeChanged += (s, e) => UiThread.Post(this, _disposedCustom, ReflowWrappedLabels);
 
             lblLeftOutProblem = NewLabel("", LabelRole.Warning, wrap: true);
@@ -106,7 +107,7 @@ namespace OutlookAI.TaskPane
 
         private void ApplyLeftOutRowMetrics(LeftOutRow row, int gap, int rowHeight)
         {
-            // Down to where the button's caption stands, which is centred in its height.
+            // Level with the button's caption, which is in the middle of its height.
             row.Line.Margin = new Padding(0, Scaled(6), gap, gap);
             row.Again.Margin = new Padding(gap, 0, 0, gap);
             SizeButton(row.Again, Scaled(104), rowHeight);
@@ -119,7 +120,10 @@ namespace OutlookAI.TaskPane
                 _leftOutScroller.Height = height;
         }
 
-        /// <summary>Shows the list as it is now. The rows are made anew only where they are others than the ones shown, so a button keeps the focus.</summary>
+        /// <summary>
+        /// Shows the list as it is now. The rows are made anew only when something in them changed, so a button keeps the
+        /// keyboard.
+        /// </summary>
         private void ShowLeftOut()
         {
             try
@@ -201,7 +205,7 @@ namespace OutlookAI.TaskPane
             lblLeftOutProblem.Text = back ? "" : row.Name + " is still left out: Windows did not let OutlookAI change its list.";
             lblLeftOutProblem.Visible = !back;
 
-            // The row goes with its button, which is still being clicked here.
+            // Later, because the row goes with its button, which is still being clicked here.
             int place = _leftOut.IndexOf(row);
             UiThread.Post(this, _disposedCustom, () =>
             {
