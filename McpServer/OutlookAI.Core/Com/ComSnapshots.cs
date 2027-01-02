@@ -1321,8 +1321,10 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<string>? otherAccounts = null,
             string? accountInFrom = null,
             int linkedPictures = 0,
-            string? accountNotOpened = null)
+            string? accountNotOpened = null,
+            bool sentRead = true)
         {
+            SentRead = sentRead;
             LinkedPictures = linkedPictures;
             AccountNotOpened = accountNotOpened;
             InDeletedItems = inDeletedItems;
@@ -1376,6 +1378,12 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public bool IsSent { get; }
 
+        /// <summary>Whether Outlook said that it was sent or that it was not. When it said neither, nothing else was read.</summary>
+        public bool SentRead { get; }
+
+        /// <summary>What <see cref="UnreadPart"/> calls that.</summary>
+        internal const string WhetherItWasSent = "the state, sent or unsent,";
+
         /// <summary>The plain text. It goes into the confirmation code and is shown for the yes; no log gets it.</summary>
         public string? BodyText { get; }
 
@@ -1426,6 +1434,11 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public string? UnreadPart()
         {
+            if (!SentRead)
+            {
+                return WhetherItWasSent;
+            }
+
             List<string> parts = new List<string>();
             if (!SubjectRead)
             {

@@ -137,7 +137,7 @@ namespace OutlookAI.Core.Services
                 }
 
                 openError = error;
-                if (st == null || st.IsSent || !s.TrySaveOpenDraft(st.EntryId, st.StoreId, out ofItsWindow))
+                if (st == null || st.IsSent || !st.SentRead || !s.TrySaveOpenDraft(st.EntryId, st.StoreId, out ofItsWindow))
                 {
                     return st;
                 }
@@ -189,6 +189,12 @@ namespace OutlookAI.Core.Services
                     + "drafts can be sent.");
             }
 
+            string? unread = state.UnreadPart();
+            if (unread != null)
+            {
+                throw RefuseUnreadDraft(unread, state, sendStarted: false);
+            }
+
             if (state.ResolvedAccountSmtp == null)
             {
                 throw RefuseWithoutAccount(state, state.AccountNotOpened, sendStarted: false);
@@ -200,12 +206,6 @@ namespace OutlookAI.Core.Services
             }
 
             string? windowsNotRead = Com.ComErrorTokens.TryRead(ofItsWindow, Com.ComErrorTokens.WindowsNotRead, out string whyNot) ? whyNot : null;
-
-            string? unread = state.UnreadPart();
-            if (unread != null)
-            {
-                throw RefuseUnreadDraft(unread, state, sendStarted: false);
-            }
 
             string shown = SendContentHash.AsShown(state, sentOnBehalfOf, windowsNotRead != null);
             string? onBehalfOf = sentOnBehalfOf ?? state.Delivery.OnBehalfOf;
@@ -600,7 +600,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The refusal of a draft Outlook did not give whole, in the preview and at the send itself: the user's yes, or
-        /// words given up front, cannot cover a recipient, a file or a text that was not read.
+        /// words given up front, cannot cover a recipient, a file or a text that was not read. A draft that does not say
+        /// whether it was sent is refused as well: it may have gone, or not.
         /// </summary>
         private static SendRefusedException RefuseUnreadDraft(string unread, ComSendableDraftState state, bool sendStarted)
         {

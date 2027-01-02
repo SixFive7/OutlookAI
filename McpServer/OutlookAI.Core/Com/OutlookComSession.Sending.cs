@@ -33,7 +33,7 @@ namespace OutlookAI.Core.Com
                 {
                     item = OpenItem(entryIdHex, storeId);
                     bool savedNow = false;
-                    if (IsMailItem(item!) && !ReadsSentOrSubmitted(item!))
+                    if (IsMailItem(item!) && ReadsSentOrSubmitted(item!) == false)
                     {
                         capturedError = SaveItsWindow(entryIdHex, storeId, ref item, out inWindow, out savedNow);
                     }
@@ -125,16 +125,17 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    bool isSent = ReadsSentOrSubmitted(item!);
-                    if (isSent && ComObjects.TryGetValue(() => (bool)((dynamic)item!).Submitted) != false)
+                    bool? isSent = ReadsSentOrSubmitted(item!);
+                    if (isSent == null || (isSent == true && ComObjects.TryGetValue(() => (bool)((dynamic)item!).Submitted) != false))
                     {
                         // It waits in the Outbox, or does not say. Nothing else of it is read: a program that touches a
                         // waiting mail can keep it from being sent.
                         return new ComSendableDraftState(
-                            entryIdHex, storeId, null, null, null, isSent: true, null, null, Array.Empty<ComRecipientInfo>(), recipientsComplete: false);
+                            entryIdHex, storeId, null, null, null, isSent == true, null, null, Array.Empty<ComRecipientInfo>(), recipientsComplete: false,
+                            sentRead: isSent != null);
                     }
 
-                    return ReadToSend(item!, isSent, !isSent && IsInDeletedItems(item!, _namespace!), out account);
+                    return ReadToSend(item!, isSent == true, isSent == false && IsInDeletedItems(item!, _namespace!), out account);
                 }
                 catch (Exception ex) when (IsRefusal(ex))
                 {
@@ -417,9 +418,10 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    if (ReadsSentOrSubmitted(item!))
+                    bool? isSent = ReadsSentOrSubmitted(item!);
+                    if (isSent != false)
                     {
-                        capturedError = "AlreadySent";
+                        capturedError = isSent == true ? "AlreadySent" : DraftNotReadWholePrefix + ComSendableDraftState.WhetherItWasSent;
                         return null;
                     }
 
@@ -498,7 +500,7 @@ namespace OutlookAI.Core.Com
                     catch (Exception ex) when (IsComCallFailure(ex))
                     {
                         // When the draft still reads as unsent, Outlook did not hand it on, and the caller can say so.
-                        capturedError = ReadsSentOrSubmitted(toSend)
+                        capturedError = ReadsSentOrSubmitted(toSend) != false
                             ? SendCallFailedPrefix + DescribeComFailure(ex)
                             : SendCallFailedDraftUnsentPrefix + DescribeComFailure(ex) + PutFromBack(toSend, ownAccount, ownName);
                         return null;
@@ -560,19 +562,22 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Whether an item was sent (<c>Sent</c>, also true for a mail that was received) or handed on for sending and
-        /// usually waiting in the Outbox (<c>Submitted</c>). One that does not read counts as sent, because a mail may
-        /// not be sent twice.
+        /// usually waiting in the Outbox (<c>Submitted</c>). Null when it says neither: it is then not sent, because a mail
+        /// may not be sent twice, and nobody is told that it went.
         /// </summary>
-        private static bool ReadsSentOrSubmitted(object item)
+        private static bool? ReadsSentOrSubmitted(object item)
         {
             try
             {
                 dynamic mail = item;
-                return (bool)mail.Sent || (bool)mail.Submitted;
+                bool? sent = ComObjects.TryGetValue(() => (bool)mail.Sent);
+                bool? submitted = sent == true ? null : ComObjects.TryGetValue(() => (bool)mail.Submitted);
+                return sent == true || submitted == true ? true : sent == null || submitted == null ? null : false;
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
-                return true;
+                // Outlook was busy or went away.
+                return null;
             }
         }
     }
