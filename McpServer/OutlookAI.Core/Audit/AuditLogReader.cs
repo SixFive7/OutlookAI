@@ -12,19 +12,14 @@ namespace OutlookAI.Core.Audit
     /// <summary>One audit line, read back from the form <see cref="AuditLog.FormatLine"/> writes.</summary>
     public sealed class AuditLogEntry
     {
-        internal AuditLogEntry(DateTime timestampUtc, string operation, IReadOnlyList<KeyValuePair<string, string>> fields)
-            : this(timestampUtc, operation, fields, null, null, null, null)
-        {
-        }
-
         internal AuditLogEntry(
             DateTime timestampUtc,
             string operation,
             IReadOnlyList<KeyValuePair<string, string>> fields,
-            int? pid,
-            string? run,
-            long? seq,
-            string? writerLock)
+            int? pid = null,
+            string? run = null,
+            long? seq = null,
+            string? writerLock = null)
         {
             TimestampUtc = timestampUtc;
             Operation = operation;
@@ -232,24 +227,6 @@ namespace OutlookAI.Core.Audit
         {
         }
 
-        internal AuditLogScan(
-            bool fileFound,
-            IReadOnlyList<AuditLogEntry> entries,
-            int matched,
-            long linesScanned,
-            long malformedLines,
-            bool incompleteLastLine,
-            IReadOnlyList<string> operationsSeen)
-        {
-            FileFound = fileFound;
-            Entries = entries;
-            Matched = matched;
-            LinesScanned = linesScanned;
-            MalformedLines = malformedLines;
-            IncompleteLastLine = incompleteLastLine;
-            OperationsSeen = operationsSeen;
-        }
-
         /// <summary>False when there is no log file: nothing was recorded yet, or not since it was renamed.</summary>
         public bool FileFound { get; internal set; }
 
@@ -368,7 +345,7 @@ namespace OutlookAI.Core.Audit
         /// <summary>How many missing runs a scan lists in <see cref="AuditLogScan.Gaps"/>; <see cref="AuditLogScan.MissingLines"/> counts them all.</summary>
         public const int GapsCap = 50;
 
-        private const string TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
+        /// <summary>Of a time in the form <see cref="AuditLog.TimestampFormat"/>.</summary>
         private const int TimestampLength = 24;
         private const int OpenRetries = 3;
         private const int ChunkBytes = 64 * 1024;
@@ -423,7 +400,7 @@ namespace OutlookAI.Core.Audit
             if (stream == null)
             {
                 return before == null
-                    ? new AuditLogScan(false, Array.Empty<AuditLogEntry>(), 0, 0, 0, false, Array.Empty<string>())
+                    ? new AuditLogScan()
                     : AuditLogScan.Refused(AuditLogResumeStatus.FileMissing, fileFound: false, fileIdentity: null);
             }
 
@@ -749,7 +726,7 @@ namespace OutlookAI.Core.Audit
 
             if (!DateTime.TryParseExact(
                     line.Substring(3, TimestampLength),
-                    TimestampFormat,
+                    AuditLog.TimestampFormat,
                     CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
                     out DateTime timestamp))
@@ -759,7 +736,7 @@ namespace OutlookAI.Core.Audit
 
             int i = 3 + TimestampLength + 4;
             int operationStart = i;
-            while (i < line.Length && IsTokenChar(line[i]))
+            while (i < line.Length && AuditLog.IsTokenChar(line[i]))
             {
                 i++;
             }
@@ -782,7 +759,7 @@ namespace OutlookAI.Core.Audit
 
                 i++;
                 int keyStart = i;
-                while (i < line.Length && IsTokenChar(line[i]))
+                while (i < line.Length && AuditLog.IsTokenChar(line[i]))
                 {
                     i++;
                 }
@@ -974,12 +951,6 @@ namespace OutlookAI.Core.Audit
             }
 
             return long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value) && value > 0;
-        }
-
-        private static bool IsTokenChar(char c)
-        {
-            // The same as in AuditLog.FormatBody.
-            return char.IsLetterOrDigit(c) || c == '_' || c == '-';
         }
 
         private struct PageCandidate

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -593,10 +594,16 @@ namespace OutlookAI.Core.Audit
         /// <summary>The length of <c> crc="xxxxxxxx"</c>, the field every sealed line ends with.</summary>
         internal const int CrcFieldBytes = 15;
 
+        /// <summary>The form of a line's time, always 24 characters long.</summary>
+        internal const string TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
+
         private static string FormatTimestamp(DateTime utcTimestamp)
         {
-            return "ts=" + utcTimestamp.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+            return "ts=" + utcTimestamp.ToString(TimestampFormat, CultureInfo.InvariantCulture);
         }
+
+        /// <summary>What the name of an operation or a field can hold.</summary>
+        internal static bool IsTokenChar(char c) => char.IsLetterOrDigit(c) || c == '_' || c == '-';
 
         /// <summary>
         /// <c>op</c> and the caller's fields: everything of a line between its timestamp and its trailer.
@@ -609,12 +616,9 @@ namespace OutlookAI.Core.Audit
                 throw new ArgumentException("Operation must not be blank.", nameof(operation));
             }
 
-            foreach (char c in operation)
+            if (!operation.All(IsTokenChar))
             {
-                if (!char.IsLetterOrDigit(c) && c != '_' && c != '-')
-                {
-                    throw new ArgumentException("Operation must be a simple token (letters, digits, '_', '-').", nameof(operation));
-                }
+                throw new ArgumentException("Operation must be a simple token (letters, digits, '_', '-').", nameof(operation));
             }
 
             if (fields == null)
@@ -638,13 +642,10 @@ namespace OutlookAI.Core.Audit
                     throw new ArgumentException("Field keys must not be blank.", nameof(fields));
                 }
 
-                foreach (char c in key)
+                if (!key.All(IsTokenChar))
                 {
-                    if (!char.IsLetterOrDigit(c) && c != '_' && c != '-')
-                    {
-                        throw new ArgumentException(
-                            "Field key '" + key + "' must be a simple token (letters, digits, '_', '-').", nameof(fields));
-                    }
+                    throw new ArgumentException(
+                        "Field key '" + key + "' must be a simple token (letters, digits, '_', '-').", nameof(fields));
                 }
 
                 if (Array.IndexOf(TrailerKeys, key) >= 0)
