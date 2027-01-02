@@ -7,15 +7,12 @@ using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>
-    /// What one entry of a profile's account-manager key is. <see cref="ProfileAccountEntries"/>
-    /// says how each kind is recognised and what that rests on.
-    /// </summary>
+    /// <summary>What one entry of a profile's account key is (<see cref="ProfileAccountEntries"/>).</summary>
     public enum ProfileEntryKind
     {
         /// <summary>
-        /// A mail account Outlook sends from - POP3, IMAP or Exchange. The ONLY kind whose
-        /// <c>New Signature</c> / <c>Reply-Forward Signature</c> values are a signature default.
+        /// A mail account Outlook sends from: POP3, IMAP or Exchange. Only of these are <c>New Signature</c> and
+        /// <c>Reply-Forward Signature</c> a default signature.
         /// </summary>
         MailAccount,
 
@@ -26,10 +23,9 @@ namespace OutlookAI.Core.AddIn
         AddressBook,
 
         /// <summary>
-        /// Anything else: a MAPI service this code does not know, an account class it does not
-        /// know (an Exchange ActiveSync account, for one), or an entry with no readable
-        /// <c>clsid</c>. Treated exactly like a data file - never written, never reported as an
-        /// account - because guessing is how a default ends up where Outlook never reads it.
+        /// Anything else: a service or an account class this code does not know, as Exchange ActiveSync, or an entry without a
+        /// readable <c>clsid</c>. Never written and never reported as an account, because Outlook does not read a default
+        /// signature there.
         /// </summary>
         Unrecognized,
     }
@@ -43,11 +39,11 @@ namespace OutlookAI.Core.AddIn
         /// <summary>An IMAP account (CLSID_OlkIMAP4Account).</summary>
         Imap,
 
-        /// <summary>An Exchange account: the MAPI-service wrapper around <c>MSEMS</c>. The only kind that can roam signatures.</summary>
+        /// <summary>An Exchange account: the wrapper around the service <c>MSEMS</c>. Only these can have roaming signatures.</summary>
         Exchange,
     }
 
-    /// <summary>One entry of the account-manager key, classified (data only).</summary>
+    /// <summary>One entry of the account key, classified.</summary>
     public sealed class ProfileAccountEntry
     {
         /// <summary>Creates a classified entry.</summary>
@@ -72,38 +68,29 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The Outlook profile the entry belongs to. Every entry carries its profile, because the
-        /// same address can be an account in two profiles with two different defaults, and the
-        /// reader used to merge every profile into one list whenever no default profile was
-        /// recorded - insertion then took whichever profile's entry came first (Q147).
+        /// The Outlook profile the entry belongs to: one address can be an account in two profiles, with two different default
+        /// signatures.
         /// </summary>
         public string? ProfileName { get; }
 
         /// <summary>POP3, IMAP or Exchange for a mail account; null for every other kind.</summary>
         public MailAccountKind? AccountKind { get; }
 
-        /// <summary>
-        /// Opaque handle of the entry: its HKCU-relative registry path for the live registry,
-        /// any unique string for a fake.
-        /// </summary>
+        /// <summary>What the entry is found by: its path under HKEY_CURRENT_USER, or any unique text in a test.</summary>
         public string Key { get; }
 
         /// <summary>What the entry is.</summary>
         public ProfileEntryKind Kind { get; }
 
         /// <summary>
-        /// The account's OWN email address - the one <c>list_accounts</c> reports and
-        /// <c>default_for.account</c> is matched against. Null unless <see cref="Kind"/> is
-        /// <see cref="ProfileEntryKind.MailAccount"/> and the value that carries the address is
-        /// address-shaped.
+        /// The account's own address, which <c>list_accounts</c> reports and <c>default_for.account</c> is matched with. Null for
+        /// every entry that is no mail account, and when the value that should hold it is no address.
         /// </summary>
         public string? Address { get; }
 
         /// <summary>
-        /// The entry's <c>Account Name</c> as recorded: a DISPLAY name, which for a data file is
-        /// the store's name and for a POP3/IMAP account is whatever the user called it. Carried
-        /// for messages only - it is never what an account is matched on, except for Exchange,
-        /// where it is the address (see <see cref="ProfileAccountEntries"/>).
+        /// The entry's <c>Account Name</c> as recorded, for messages. It is a display name: for a data file the store's name, and
+        /// for a POP3 or IMAP account what the user called it. Only for Exchange is it the address.
         /// </summary>
         public string? AccountName { get; }
 
@@ -114,13 +101,10 @@ namespace OutlookAI.Core.AddIn
         public string? ReplyForwardSignature { get; }
     }
 
-    /// <summary>One raw entry of a profile as read - an account, or a section: its key and the values that were asked for.</summary>
+    /// <summary>One raw entry of a profile, an account or a section: its key and the values that were asked for.</summary>
     public sealed class ProfileRegistryEntry
     {
-        /// <summary>
-        /// Creates a raw entry. <paramref name="profileName"/> defaults to the profile named in the
-        /// key, which is where the live reader puts it.
-        /// </summary>
+        /// <summary>A raw entry. Without <paramref name="profileName"/> it is the profile that the key names.</summary>
         public ProfileRegistryEntry(string key, IReadOnlyDictionary<string, object?> values, string? profileName = null)
         {
             Key = key ?? throw new ArgumentNullException(nameof(key));
@@ -128,19 +112,19 @@ namespace OutlookAI.Core.AddIn
             ProfileName = profileName ?? ProfileAccountEntries.ProfileNameOf(key);
         }
 
-        /// <summary>The profile the entry belongs to (null only for a fake whose key names none).</summary>
+        /// <summary>The profile the entry belongs to; null only in a test, for a key that names none.</summary>
         public string? ProfileName { get; }
 
-        /// <summary>The entry's handle (HKCU-relative registry path for the live registry).</summary>
+        /// <summary>What the entry is found by: its path under HKEY_CURRENT_USER.</summary>
         public string Key { get; }
 
-        /// <summary>Value name to raw value (REG_SZ string or REG_BINARY bytes, as stored).</summary>
+        /// <summary>The raw values by name, a string or bytes as stored.</summary>
         public IReadOnlyDictionary<string, object?> Values { get; }
 
         /// <summary>The raw value with this name; null when there is none.</summary>
         internal object? Value(string name) => ValueIn(Values, name);
 
-        /// <summary>Names compare as the registry compares them, whatever comparer the dictionary was built with.</summary>
+        /// <summary>Names compare as in the registry, whatever comparer the dictionary was made with.</summary>
         internal static object? ValueIn(IReadOnlyDictionary<string, object?> values, string name)
         {
             return values.FirstOrDefault(value => string.Equals(value.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
@@ -158,50 +142,43 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// <c>DefaultProfile</c> as recorded: the profile Outlook starts with unless told otherwise
-        /// (<c>/profile</c>, the profile picker). Null when none is recorded.
+        /// The profile Outlook starts with unless it is told otherwise (<c>/profile</c>, or the choice at its start). Null when none
+        /// is recorded.
         /// </summary>
         public string? DefaultProfile { get; }
 
-        /// <summary>Every profile, name-sorted.</summary>
+        /// <summary>Every profile, sorted by name.</summary>
         public IReadOnlyList<string> Names { get; }
     }
 
     /// <summary>
-    /// Raw access to the entries of every profile's account-manager key - the T1 seam.
-    /// A fake holds the value names and shapes Outlook writes, so the classification, the
-    /// selection, the write guard and the read-back all run against it unchanged;
-    /// <see cref="LiveProfileAccountRegistry"/> is the real registry.
+    /// The entries of every profile's account key, as they are stored. <see cref="LiveProfileAccountRegistry"/> is the real
+    /// registry; a test replaces it with the names and shapes Outlook writes.
     /// </summary>
     public interface IProfileAccountRegistry
     {
         /// <summary>
-        /// Every entry of EVERY profile, each tagged with its profile, read NOW - never cached, so a
-        /// read-back sees what the registry holds after the write rather than what the writer
-        /// believed it wrote. Callers group by profile; nothing may merge two profiles.
+        /// Every entry of every profile, each with its profile, read at this moment and never cached, so that a read-back sees what
+        /// the registry holds. Never merge two profiles.
         /// </summary>
         IReadOnlyList<ProfileRegistryEntry> ReadEntries();
 
-        /// <summary>The profiles and the recorded default, read now.</summary>
+        /// <summary>The profiles and the recorded default, read at this moment.</summary>
         ProfileList ReadProfiles();
 
-        /// <summary>Sets a REG_SZ value on an EXISTING entry; never creates an entry.</summary>
+        /// <summary>Sets a REG_SZ value on an entry that exists; never makes an entry.</summary>
         void SetString(string key, string valueName, string value);
 
-        /// <summary>Removes one value; a no-op when the value or the entry is absent.</summary>
+        /// <summary>Removes one value; nothing when the value or the entry is absent.</summary>
         void DeleteValue(string key, string valueName);
     }
 
     /// <summary>
-    /// The live registry: every numbered subkey of
-    /// HKCU\Software\Microsoft\Office\&lt;major&gt;\Outlook\Profiles\&lt;profile&gt;\9375CFF0413111d3B88A00104B2A6676,
-    /// for EVERY profile, each entry tagged with its profile. It used to read only the default
-    /// profile - or, with no <c>DefaultProfile</c> recorded, every profile merged into one list -
-    /// so an Outlook running on another profile was invisible, and a merge let the first profile's
-    /// entry stand for an address both profiles had (Q147). The major is the detected one
-    /// (<see cref="OutlookProfileRegistry.OutlookRootKeyPath"/>). Reads only
-    /// <see cref="ProfileAccountEntries.ValueNamesRead"/>: an account entry also holds its sealed
-    /// POP3 password, which nothing here has any business loading.
+    /// The live registry: every subkey of
+    /// HKCU\Software\Microsoft\Office\16.0\Outlook\Profiles\&lt;profile&gt;\9375CFF0413111d3B88A00104B2A6676, for every profile,
+    /// because Outlook can run with another than the default one. Reads only
+    /// <see cref="ProfileAccountEntries.ValueNamesRead"/>: an account's entry also holds its sealed password, which must not be
+    /// loaded.
     /// </summary>
     public sealed class LiveProfileAccountRegistry : IProfileAccountRegistry
     {
@@ -249,85 +226,54 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// Which entries of a profile's account-manager key (<c>9375CFF0413111d3B88A00104B2A6676</c>)
-    /// are MAIL ACCOUNTS, and which email address each belongs to. The one rule behind every
-    /// signature-default read and write: <c>manage_signature</c>'s <c>default_for</c>, its
-    /// delete sweep, the read-back that verifies a write, and <c>list_signatures</c>.
+    /// Which entries of a profile's account key are mail accounts, and which address each has. Everything that reads or writes a
+    /// default signature goes by this.
     /// <para>
-    /// <b>Why it exists - the defect it replaces, measured 2026-09-24 on OAI-UNINDEXED.</b> The
-    /// old rule was "an entry whose <c>Account Name</c> contains <c>@</c> is a mail account, and
-    /// that name is its address". The key does not list only accounts: it lists every MAPI
-    /// service of the profile, and a POP3 or IMAP data file is named after its address by
-    /// Outlook's own default. On the tier profile, <c>set_default_for identity@vm.invalid</c>
-    /// wrote <c>New Signature</c> onto entry 00000005 - the identity PST's data-file entry,
-    /// <c>Account Name</c> <c>identity@vm.invalid</c> - and never saw the POP3 account 00000004
-    /// at all, because its <c>Account Name</c> is the display name <c>OutlookAI identity sink</c>.
-    /// <c>list_signatures</c> read back by the same rule and reported the default as set.
-    /// </para>
-    /// <para>
-    /// <b>What tells the entries apart.</b> The entry's <c>clsid</c> - the account CLASS, one of
-    /// Microsoft's Account Management API class identifiers - and, for the class that wraps a
-    /// MAPI service, its <c>Service Name</c>. Never the <c>Account Name</c>:
+    /// The key lists every MAPI service of the profile, data files and address books included. What an entry is, its <c>clsid</c>
+    /// tells - an account class of Microsoft's Account Management API - and for the class that wraps a MAPI service its
+    /// <c>Service Name</c>. Never its <c>Account Name</c>: Outlook names a data file after its address by default, so a default
+    /// signature written by that name can land on a data file, where Outlook does not read it.
     /// </para>
     /// <list type="bullet">
-    /// <item><b>POP3 account</b> - <c>clsid</c> <c>{ED475411-B0D6-11D2-8C3B-00104B2A6676}</c>
-    /// (CLSID_OlkPOP3Account). Address: <c>Email</c> (PROP_ACCT_USER_EMAIL_ADDR). MEASURED on
-    /// the guests (16.0.17932): <c>Email</c>, <c>POP3 Server</c> and <c>POP3 User</c> stored as
-    /// REG_SZ beside an <c>SMTP Server</c> value, and an <c>Account Name</c> (PROP_ACCT_NAME)
-    /// that is the user's display name for the account - <c>OutlookAI identity sink</c> on
-    /// OAI-UNINDEXED.</item>
-    /// <item><b>IMAP account</b> - <c>{ED475412-B0D6-11D2-8C3B-00104B2A6676}</c>
-    /// (CLSID_OlkIMAP4Account). Address: <c>Email</c>. DOCUMENTED (the class identifier is
-    /// Microsoft's), NOT measured in this repository.</item>
-    /// <item><b>Exchange account</b> - <c>{ED475414-B0D6-11D2-8C3B-00104B2A6676}</c>
-    /// (CLSID_OlkMAPIAccount, the MAPI-service wrapper) whose <c>Service Name</c> is
-    /// <c>MSEMS</c>. Address: <c>Email</c> when present, otherwise <c>Account Name</c>. MEASURED
-    /// read-only on the development host's own profile, 2026-09-24 (value names and kinds only):
-    /// three such entries, NONE carrying an <c>Email</c> value, each with an address-shaped
-    /// <c>Account Name</c> - the value this product has always matched Exchange entries on.
-    /// Whether that name always equals the <c>SmtpAddress</c> list_accounts reports (a mailbox
-    /// signed into under an alias, say) is not measured; when it differs, the request is refused,
-    /// never guessed. An Exchange account whose <c>Account Name</c> is not an address is
-    /// unmatchable, so refused too.</item>
-    /// <item><b>Data file</b> - the same wrapper with <c>MSUPST MS</c> (Unicode .pst) or
-    /// <c>MSPST MS</c> (ANSI). <c>Account Name</c> is the store's display name, which CAN be an
-    /// address. MEASURED on the guests: <c>identity@vm.invalid</c> on OAI-UNINDEXED (the defect's
-    /// entry), and <c>tier@vm.invalid</c> on the profile the tier .prf builds (2026-09-15).</item>
-    /// <item><b>Address book</b> - the wrapper with <c>CONTAB</c> (MEASURED, guest and host),
-    /// <c>EMABLT</c> or <c>MSPST AB</c>; or an LDAP directory,
-    /// <c>{4DB5CBF2-3B77-4852-BC8E-BB81908861F3}</c> (CLSID_OlkLDAPAccount, DOCUMENTED).</item>
-    /// <item><b>Anything else</b> - <see cref="ProfileEntryKind.Unrecognized"/>. Deliberately
-    /// fail-closed, the opposite of the testbed's counting rule (which counts an unknown wrapper
-    /// as an account because over-counting is its safe side): for a WRITE, the safe side is not
-    /// to write.</item>
+    /// <item><b>POP3 account</b>: <c>{ED475411-B0D6-11D2-8C3B-00104B2A6676}</c> (CLSID_OlkPOP3Account). Its address is
+    /// <c>Email</c>, and its <c>Account Name</c> what the user called it (seen with 16.0.17932).</item>
+    /// <item><b>IMAP account</b>: <c>{ED475412-B0D6-11D2-8C3B-00104B2A6676}</c> (CLSID_OlkIMAP4Account). Its address is
+    /// <c>Email</c>. From Microsoft's documentation; not seen in a profile.</item>
+    /// <item><b>Exchange account</b>: <c>{ED475414-B0D6-11D2-8C3B-00104B2A6676}</c> (CLSID_OlkMAPIAccount, the wrapper) with
+    /// <c>Service Name</c> <c>MSEMS</c>. Its address is <c>Email</c> when there is one, and otherwise <c>Account Name</c>: the
+    /// entries seen have no <c>Email</c>, and an address as their name. Not known: whether that name is always the address
+    /// <c>list_accounts</c> reports, as for a mailbox signed into by an alias. Where it is not, the request is refused.</item>
+    /// <item><b>Data file</b>: the wrapper with <c>MSUPST MS</c> (Unicode .pst) or <c>MSPST MS</c> (ANSI).</item>
+    /// <item><b>Address book</b>: the wrapper with <c>CONTAB</c>, <c>EMABLT</c> or <c>MSPST AB</c>, or an LDAP directory,
+    /// <c>{4DB5CBF2-3B77-4852-BC8E-BB81908861F3}</c> (CLSID_OlkLDAPAccount).</item>
+    /// <item><b>Anything else</b>: <see cref="ProfileEntryKind.Unrecognized"/>, which is never written.</item>
     /// </list>
     /// <para>
-    /// <b>Matching.</b> The whole address, trimmed, case-insensitive - never a substring, never a
-    /// display name. Zero or several mail accounts with the requested address is a refusal the
-    /// caller makes; nothing here picks one.
+    /// An address matches as a whole, trimmed and without regard to case, never in part. When no account has the address that was
+    /// asked for, or several have, the caller refuses; nothing here picks one.
     /// </para>
     /// </summary>
     public static class ProfileAccountEntries
     {
-        /// <summary>The account class (REG_SZ, a braced GUID).</summary>
+        /// <summary>The account class: a GUID in braces.</summary>
         public const string ClsidValueName = "clsid";
 
-        /// <summary>The wrapped MAPI service's name, on <see cref="MapiServiceClsid"/> entries.</summary>
+        /// <summary>The name of the wrapped MAPI service, on entries of <see cref="MapiServiceClsid"/>.</summary>
         public const string ServiceNameValueName = "Service Name";
 
-        /// <summary>PROP_ACCT_NAME: the entry's display name - an address only by coincidence or by default.</summary>
+        /// <summary>PROP_ACCT_NAME: the entry's display name.</summary>
         public const string AccountNameValueName = "Account Name";
 
-        /// <summary>PROP_ACCT_USER_EMAIL_ADDR: the account's email address (POP3/IMAP; absent on the measured Exchange entries).</summary>
+        /// <summary>PROP_ACCT_USER_EMAIL_ADDR: the address of a POP3 or IMAP account. The Exchange entries seen do not have it.</summary>
         public const string EmailValueName = "Email";
 
-        /// <summary>The new-message default signature (REG_SZ as this product writes it; REG_BINARY UTF-16LE from some writers).</summary>
+        /// <summary>The default signature for new mail: REG_SZ as written here, REG_BINARY in UTF-16LE by some other writers.</summary>
         public const string NewSignatureValueName = "New Signature";
 
-        /// <summary>The reply/forward default signature.</summary>
+        /// <summary>The default signature for replies and forwards.</summary>
         public const string ReplyForwardSignatureValueName = "Reply-Forward Signature";
 
-        /// <summary><c>Service Name</c> of an Exchange mailbox's wrapper entry.</summary>
+        /// <summary>The <c>Service Name</c> of an Exchange mailbox.</summary>
         public const string ExchangeServiceName = "MSEMS";
 
         /// <summary>CLSID_OlkPOP3Account.</summary>
@@ -336,16 +282,13 @@ namespace OutlookAI.Core.AddIn
         /// <summary>CLSID_OlkIMAP4Account.</summary>
         public static readonly Guid Imap4AccountClsid = new Guid("ED475412-B0D6-11D2-8C3B-00104B2A6676");
 
-        /// <summary>CLSID_OlkMAPIAccount - the wrapper around a MAPI service: Exchange, data files, address books alike.</summary>
+        /// <summary>CLSID_OlkMAPIAccount, the wrapper around a MAPI service: Exchange, data files and address books.</summary>
         public static readonly Guid MapiServiceClsid = new Guid("ED475414-B0D6-11D2-8C3B-00104B2A6676");
 
-        /// <summary>CLSID_OlkLDAPAccount - an LDAP address book.</summary>
+        /// <summary>CLSID_OlkLDAPAccount, an LDAP address book.</summary>
         public static readonly Guid LdapDirectoryClsid = new Guid("4DB5CBF2-3B77-4852-BC8E-BB81908861F3");
 
-        /// <summary>
-        /// The only values the live reader loads - the classification's inputs and the two
-        /// defaults. Everything else in an entry is left unread.
-        /// </summary>
+        /// <summary>The only values the live reader loads.</summary>
         public static readonly IReadOnlyList<string> ValueNamesRead = Array.AsReadOnly(new[]
         {
             ClsidValueName,
@@ -356,15 +299,12 @@ namespace OutlookAI.Core.AddIn
             ReplyForwardSignatureValueName,
         });
 
-        // Internal for T1 ScriptConstantCopyTests, which holds ScriptHelpers.ps1's copy of both to them (Q171).
+        // Testbed/guest/ScriptHelpers.ps1 has a copy of both, and T1 ScriptConstantCopyTests holds it to them.
         internal static readonly string[] DataFileServiceNames = { "MSUPST MS", "MSPST MS" };
 
         internal static readonly string[] AddressBookServiceNames = { "CONTAB", "EMABLT", "MSPST AB" };
 
-        /// <summary>
-        /// Classifies an entry by its class and wrapped service alone - see the type summary.
-        /// Pure, so the whole table is assertable without a registry.
-        /// </summary>
+        /// <summary>What an entry is, by its class and its wrapped service alone. Pure.</summary>
         public static ProfileEntryKind ClassifyKind(string? clsid, string? serviceName)
         {
             if (!Guid.TryParse(clsid?.Trim(), out Guid type))
@@ -403,11 +343,7 @@ namespace OutlookAI.Core.AddIn
                 : ProfileEntryKind.Unrecognized;
         }
 
-        /// <summary>
-        /// Classifies one raw entry and derives its address and recorded defaults. Value names
-        /// are matched case-insensitively (the registry's own rule), whatever comparer the
-        /// dictionary was built with. Pure.
-        /// </summary>
+        /// <summary>Classifies one raw entry, and takes its address and default signatures from it. Pure.</summary>
         public static ProfileAccountEntry Classify(string key, IReadOnlyDictionary<string, object?> values, string? profileName = null)
         {
             if (values == null)
@@ -428,9 +364,8 @@ namespace OutlookAI.Core.AddIn
                 bool exchange = Guid.TryParse(clsid?.Trim(), out Guid type) && type == MapiServiceClsid;
                 accountKind = exchange ? MailAccountKind.Exchange : type == Imap4AccountClsid ? MailAccountKind.Imap : MailAccountKind.Pop3;
 
-                // POP3 / IMAP: Email and nothing else - their Account Name is the display name,
-                // and matching on it is the defect this type replaces. Exchange records no Email
-                // (measured), and its Account Name is the mailbox address.
+                // POP3 and IMAP: Email only, because their Account Name is a display name. An Exchange entry has no Email, and its
+                // Account Name is the address.
                 string? candidate = IsAddressShaped(email) ? email : exchange ? accountName : null;
                 address = IsAddressShaped(candidate) ? candidate : null;
             }
@@ -446,7 +381,7 @@ namespace OutlookAI.Core.AddIn
                 accountKind);
         }
 
-        /// <summary>Every entry of <paramref name="registry"/>, freshly read and classified, each with its profile.</summary>
+        /// <summary>Every entry of <paramref name="registry"/>, read now and classified.</summary>
         public static IReadOnlyList<ProfileAccountEntry> ReadAll(IProfileAccountRegistry registry)
         {
             if (registry == null)
@@ -458,8 +393,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The profile an entry handle names: the segment after <c>\Profiles\</c> in the live
-        /// reader's key shape, or null when the handle is not that shape (a fake's own key). Pure.
+        /// The profile an entry's key names: what comes after <c>\Profiles\</c>. Null when the key has another shape, as a test's
+        /// own. Pure.
         /// </summary>
         public static string? ProfileNameOf(string? key)
         {
@@ -481,14 +416,14 @@ namespace OutlookAI.Core.AddIn
             return name.Length == 0 ? null : name;
         }
 
-        /// <summary>Profile names compare as Outlook compares them: case-insensitively, trimmed.</summary>
+        /// <summary>Profile names compare as Outlook compares them: without regard to case, and trimmed.</summary>
         public static bool ProfileEquals(string? left, string? right)
         {
             return left != null && right != null
                 && string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>The whole address, trimmed, case-insensitive. Null or blank never matches.</summary>
+        /// <summary>The whole address, trimmed and without regard to case. Null or blank never matches.</summary>
         public static bool AddressEquals(string? left, string? right)
         {
             if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
@@ -499,13 +434,13 @@ namespace OutlookAI.Core.AddIn
             return string.Equals(left!.Trim(), right!.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Entry handles compare as registry paths do: case-insensitively.</summary>
+        /// <summary>Keys compare as registry paths do: without regard to case.</summary>
         public static bool KeyEquals(string? left, string? right)
         {
             return left != null && right != null && string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>The entry kind in words, for refusals and failure messages.</summary>
+        /// <summary>The kind of an entry in words, for refusals and failure messages.</summary>
         public static string Describe(ProfileEntryKind kind)
         {
             switch (kind)
@@ -521,7 +456,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>The last segment of an entry handle (the numbered subkey), for short messages.</summary>
+        /// <summary>The last part of an entry's key, the numbered subkey, for short messages.</summary>
         public static string ShortKey(string key)
         {
             if (string.IsNullOrEmpty(key))

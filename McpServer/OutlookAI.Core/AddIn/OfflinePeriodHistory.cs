@@ -38,23 +38,23 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// What became of the accounts' offline periods. The profile says "All" from the moment that is set, by hand, in OutlookAI
-    /// Settings or by <c>keep_all_mail</c>; Outlook reads it when it starts, and from then on fetches the older mail without a word on when it is
-    /// done. The server's own number of mails says that (<c>ServerCounts</c>), and where it cannot be asked this history is all there
-    /// is. So every look that sees a shorter period notes the Outlook that runs, and a later look that sees "All" knows by that
-    /// whether Outlook was restarted since. A mailbox that is All from its first day, on a new PC, no look ever saw shorter: there
-    /// the age of its data file says that mail can still be coming (<see cref="IsNew"/>). Not known is a period that was changed under
-    /// an Outlook no look has seen it shorter in, and a mailbox that was added to a data file that is older.
+    /// What became of the accounts' offline periods. The profile says "All" from the moment that is set; Outlook reads it when it
+    /// starts, and then fetches the older mail without saying when it is done. The mail server's own number of mails tells that
+    /// (<c>ServerCounts</c>), and where it cannot be asked this history is all there is. Every look that sees a shorter period
+    /// notes the Outlook that runs, and a later look that sees "All" knows by that whether Outlook was restarted since. A mailbox
+    /// that is "All" from its first day, on a new PC, was never seen shorter: there the age of its data file tells that mail can
+    /// still be coming (<see cref="IsNew"/>). What this cannot know: a period that changed under an Outlook in which no look saw
+    /// it shorter, and a mailbox that was added to an older data file.
     /// </summary>
     public sealed class OfflinePeriodHistory
     {
         /// <summary>
-        /// How long older mail counts as still coming, from the first look after the restart or from when the data file was made. A
-        /// choice, because Outlook does not say when it is done: 50 GB over a line of 10 Mbit/s takes 11 hours, and a PC is off at night.
+        /// How long older mail counts as still coming, from the first look after the restart or from when the data file was made.
+        /// Outlook does not say when it is done: 50 GB over a line of 10 Mbit/s takes 11 hours, and a PC is off at night.
         /// </summary>
         public static readonly TimeSpan OlderMailComesFor = TimeSpan.FromDays(3);
 
-        /// <summary>Stands for the shared mailboxes, which can become whole by a setting of their own. No address looks like it.</summary>
+        /// <summary>Stands for the shared mailboxes, which a setting of their own puts on the PC. No address looks like it.</summary>
         internal const string SharedMailboxes = "shared mailboxes";
 
         private const string RestartedAt = "restarted ";
@@ -65,8 +65,8 @@ namespace OutlookAI.Core.AddIn
         private readonly Func<string, DateTime> _madeUtc;
 
         /// <summary>
-        /// The history as one check goes by it. <paramref name="outlooks"/> gives the Outlooks of this session, and is asked once:
-        /// one that is closing can stand beside a new one. <paramref name="madeUtc"/> says when a file was made; Windows does by itself.
+        /// The history for one check. <paramref name="outlooks"/> gives the Outlooks of this session, more than one while an old one
+        /// closes, and is asked once. <paramref name="madeUtc"/> says when a file was made; without it Windows is asked.
         /// </summary>
         public OfflinePeriodHistory(IOfflinePeriodNotes notes, Func<IReadOnlyList<ProcessStamp>> outlooks, DateTime nowUtc, Func<string, DateTime>? madeUtc = null)
         {
@@ -77,8 +77,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Takes one look at an account into account, and says what is still to come of its mail when its period is All. Throws when
-        /// the note does not read.
+        /// Takes one look at an account into account, and says what is still to come of its mail. Throws when the note does not read.
         /// </summary>
         public OfflinePeriodPhase Look(string account, bool keepsAll)
         {
@@ -102,8 +101,8 @@ namespace OutlookAI.Core.AddIn
                     return OfflinePeriodPhase.WaitsForRestart;
                 }
 
-                // From this look on, and not from the start of the Outlook that runs: that one can be older than the change, which then
-                // still waits for a restart nobody can see.
+                // From this look on, and not from the start of the Outlook that runs: that Outlook can be older than the change,
+                // which then still waits for a restart that nobody can see.
                 restarted = _nowUtc;
                 Keep(account, note, RestartedAt + restarted.Value.Ticks.ToString(CultureInfo.InvariantCulture));
             }
@@ -118,8 +117,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether the data file Outlook keeps a mailbox in was made so short a while ago that its mail can still be coming in: a new
-        /// account, a new PC, or a file that Outlook made anew. No when Outlook does not name the file, or its time does not read.
+        /// Whether the data file of a mailbox was made so short a while ago that its mail can still be coming in: a new account, a
+        /// new PC, or a file that Outlook made anew. No when Outlook does not name the file, or its time does not read.
         /// </summary>
         public bool IsNew(string? dataFile)
         {
@@ -135,12 +134,12 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Notes that the period of this account is about to become All under the Outlook that runs. Throws when it cannot be noted:
-        /// without it a search would call the mailbox complete while its older mail is still on the server only.
+        /// Notes that the period of this account is about to become All under the Outlook that runs. Throws when it cannot be
+        /// noted: without the note a search would call the mailbox complete while its older mail is still only on the server.
         /// </summary>
         public void Note(string account) => _notes.Write(account, RunningNow());
 
-        /// <summary>Best effort, for a look: a note that cannot be written leaves things as they were known.</summary>
+        /// <summary>For a look, which goes on without it: a note that cannot be written leaves things as they were known.</summary>
         private void Keep(string account, string? before, string? note)
         {
             if (note == before)
@@ -171,8 +170,9 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// The notes in the registry, shared by every mail server of the user: one value per account, named by its address. While its
-    /// period is shorter than All it names the Outlook that runs (<see cref="ProcessStamp"/>); after that, when a look found it restarted.
+    /// The notes in the registry, shared by every mail server of the user: one value for each account, named by its address. While
+    /// its period is shorter than All it names the Outlook that runs (<see cref="ProcessStamp"/>); after that, when a look found
+    /// Outlook restarted.
     /// </summary>
     public sealed class OfflinePeriodNotes : IOfflinePeriodNotes
     {

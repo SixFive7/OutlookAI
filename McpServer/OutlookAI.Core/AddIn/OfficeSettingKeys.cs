@@ -6,25 +6,22 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The three registry keys that can hold one group of Outlook's or Office's settings, and the order in which they
-    /// decide: Microsoft 365 Cloud Policy, then Group Policy, then the user's own. Outlook takes a value from the first
-    /// that holds it: "Read the policy value first, and then if not found, read the preference. (Policy always takes
-    /// priority)" (bb742499), and Cloud Policy takes precedence over Group Policy (the Cloud Policy overview). OutlookAI
-    /// writes the user's own and reads the other two.
+    /// The three registry keys that can hold one group of Outlook's or Office's settings, in the order in which they decide:
+    /// Microsoft 365 Cloud Policy, then Group Policy, then the user's own. Outlook takes a value from the first that holds it
+    /// (bb742499, and the Cloud Policy overview). OutlookAI writes the user's own and reads the other two.
     /// <para>
-    /// NOT KNOWN: whether Outlook follows a cloud policy for every setting OutlookAI goes by. Cloud Policy offers the user
-    /// policies Microsoft makes for Office (the same overview). Their templates (outlk16.admx and office16.admx of 5568.1000, August
-    /// 2026) hold the offline period, the shared mail, the data file's sizes, the search scope and signatures switched off. They
-    /// do not hold DisableServerAssistedSearch, for which Microsoft names the Group Policy key alone, nor the names of default
-    /// signatures or the switch for roaming ones. A cloud policy that Outlook passed over would be reported here as the
-    /// organization's.
+    /// Not known: whether Outlook follows a cloud policy for every setting OutlookAI reads. The templates of Microsoft's user
+    /// policies for Office (outlk16.admx and office16.admx, 5568.1000) hold the offline period, the shared mail, the sizes of
+    /// the data file, the search scope and signatures switched off. They do not hold DisableServerAssistedSearch, for which
+    /// Microsoft names the Group Policy key alone, nor the names of default signatures or the switch for roaming ones. A cloud
+    /// policy that Outlook passed over would be reported here as the organization's.
     /// </para>
     /// </summary>
     public sealed class OfficeSettingKeys
     {
         /// <summary>
-        /// The version under which Office keeps its settings. Every Outlook that OutlookAI supports, from 2016 to LTSC 2024 and
-        /// Microsoft 365, uses this one, and no later version is coming (question 223), so nothing looks for another.
+        /// The version under which Office keeps its settings: every Outlook that OutlookAI supports, from 2016 to LTSC 2024 and
+        /// Microsoft 365, uses this one.
         /// </summary>
         public const string OfficeVersion = "16.0";
 
@@ -45,15 +42,15 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Outlook's search settings: the add-in writes <c>DisableServerAssistedSearch</c> here and the server reports it as
-        /// <c>uiSearchBackend</c>, which tells an agent whether the user's search box looks at the mail the agent searched.
+        /// Outlook's search settings. The add-in writes <c>DisableServerAssistedSearch</c> here, and the mail server reports it as
+        /// <c>uiSearchBackend</c>: whether the user's search box looks at the same mail as an agent's search.
         /// </summary>
         public static OfficeSettingKeys OutlookSearch() => new OfficeSettingKeys(@"Outlook\Search");
 
         /// <summary>Microsoft 365 Cloud Policy's key, relative to HKEY_CURRENT_USER like the others. Never written.</summary>
         public string CloudPolicy { get; }
 
-        /// <summary>Group Policy's key. Never written, but for the removal of what an earlier OutlookAI left there (<see cref="EarlierPolicyRemoval"/>).</summary>
+        /// <summary>Group Policy's key. Never written, except that <see cref="EarlierPolicyRemoval"/> removes what an earlier OutlookAI left there.</summary>
         public string GroupPolicy { get; }
 
         /// <summary>The user's own key.</summary>

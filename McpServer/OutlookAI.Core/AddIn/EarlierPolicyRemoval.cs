@@ -7,50 +7,37 @@ using System.Linq;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// Takes away the Cached Mode policy values an earlier OutlookAI wrote, by itself at the add-in's start (question 293 (b), decided
-    /// by the maintainer 2026-12-31).
+    /// Takes away the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote under
+    /// <c>HKCU\Software\Policies\Microsoft\Office\16.0\Outlook\Cached Mode</c>, at the add-in's start. They lock the settings in
+    /// Outlook and in OutlookAI Settings. What does not succeed is tried again at the next start, and the window says meanwhile why
+    /// it is still locked and what helps (<see cref="WhyStillLocked"/>).
     ///
     /// <para>
-    /// OutlookAI 3.0.0.319 to 3.1.0.325 wrote them under <c>HKCU\Software\Policies\Microsoft\Office\16.0\Outlook\Cached Mode</c>,
-    /// where the user's token could. They lock the settings in Outlook, and in OutlookAI Settings, labelled "Set by an earlier
-    /// OutlookAI" (Q151 (a)). Once none is left there is nothing to do; what does not succeed is tried again at the next start, and
-    /// the settings window says meanwhile why it is still locked and what helps (<see cref="WhyStillLocked"/>).
+    /// It removes a Group Policy value only where <c>Tuning\Applied\caching.policy.&lt;name&gt;</c> holds the same number
+    /// (<see cref="CachedModeValueReading.GroupPolicyIsEarlierOutlookAI"/>), and with it the two records of that earlier version.
+    /// Never a Cloud Policy value, a Group Policy value with another number, or one of the user's own settings.
     /// </para>
     ///
     /// <para>
-    /// WHAT IT REMOVES: a Group Policy value only where <c>Tuning\Applied\caching.policy.&lt;name&gt;</c>
-    /// holds the same number (<see cref="CachedModeValueReading.GroupPolicyIsEarlierOutlookAI"/>) - the
-    /// test the dialog labels by - and that record with it, and the earlier OutlookAI's
-    /// <c>Tuning\Desired\caching.policy.&lt;name&gt;</c> beside it. Never a Cloud Policy value, never
-    /// a Group Policy value with any other number, never the user's own settings.
+    /// First every account in every profile is set to keep all its mail and its shared folders, as far as a policy decided that,
+    /// or nothing is removed. A policy holds every account at its value and leaves the account's own setting as it was, so
+    /// removing it gives each account its own back, and a shorter period makes Outlook delete the older mail from the PC
+    /// (KB 2733062), out of OutlookAI's search. Nothing is removed either where the user's own setting for other people's folders
+    /// is off and OutlookAI does not look after it: that setting reaches a profile that exists too.
     /// </para>
     ///
     /// <para>
-    /// EVERY ACCOUNT, IN EVERY PROFILE, FIRST GETS AS ITS OWN WHAT THE POLICY GAVE IT, or nothing is removed: the offline period
-    /// All, and its "Download shared folders" box on. A policy holds every account at its value whatever the account's own says,
-    /// and leaves the account's own unchanged (measured on the maintainer's workstation: a policy of All over an account set to 12
-    /// months). Removing the policy hands each account back its own - and a shorter period makes Outlook delete the older mail from
-    /// the offline file (KB 2733062, "a local-only deletion"), out of OutlookAI's search. When one account cannot be set
-    /// (<see cref="ExistingAccounts.Set"/>), the removal is REFUSED, whole. So it is where the user's own setting for other people's
-    /// folders is off and OutlookAI is not to look after it: that setting reaches a profile that exists too.
-    /// </para>
-    ///
-    /// <para>
-    /// A value Windows will not let the user delete - one an ELEVATED Outlook wrote, so the key is
-    /// the administrators' - is reported, not retried with more rights: Q145 (a), no administrator.
-    /// Outlook reads policy values when it starts, so a removal raises RestartNeeded.
-    /// </para>
-    ///
-    /// <para>
-    /// In OutlookAI.Core's add-in namespace, like <see cref="CachedModeSettings"/> beside it (Q163 (a)).
+    /// A value that an elevated Outlook wrote belongs to the administrators, and Windows does not let the user delete it. That is
+    /// reported, and no administrator's rights are asked for. Outlook reads policies when it starts, so a removal asks for a
+    /// restart.
     /// </para>
     /// </summary>
     public static class EarlierPolicyRemoval
     {
         /// <summary>
-        /// What the settings window says while an earlier OutlookAI locks one of these settings: why it still does and what helps, by
-        /// what <paramref name="atThisStart"/> says became of it, or that it goes by itself while that is not known (null). Empty when
-        /// it locks none.
+        /// What the settings window says while an earlier OutlookAI locks one of these settings: why, and what helps, by what
+        /// <paramref name="atThisStart"/> says became of it. Null, not known yet, says that it goes by itself. Empty when it locks
+        /// none.
         /// </summary>
         public static string WhyStillLocked(IEnumerable<CachedModeSettingState> states, EarlierPolicyRemovalResult? atThisStart)
         {
@@ -62,7 +49,7 @@ namespace OutlookAI.Core.AddIn
                 + (string.IsNullOrEmpty(why) ? "They unlock by themselves when Outlook starts." : why);
         }
 
-        /// <summary>The values an earlier OutlookAI wrote as Group Policy and that still hold its number, in catalog order.</summary>
+        /// <summary>The policy values of an earlier OutlookAI that still hold its number, in the catalog's order.</summary>
         public static List<string> Plan(ITuningStore store)
         {
             var names = new List<string>();
@@ -75,9 +62,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Removes what <see cref="Plan"/> names, after every account has it as its own; <paramref name="everyProfile"/> gives the
-        /// accounts of each Outlook profile (<see cref="ExistingAccounts.OfEveryProfile"/>), asked only when there is something to
-        /// remove. Never throws.
+        /// Removes what <see cref="Plan"/> names, after every account keeps that mail by itself. <paramref name="everyProfile"/>
+        /// gives the accounts of each Outlook profile (<see cref="ExistingAccounts.OfEveryProfile"/>), and is asked only when there
+        /// is something to remove. Never throws.
         /// </summary>
         public static EarlierPolicyRemovalResult Remove(ITuningStore store, Func<IEnumerable<ExistingAccounts>> everyProfile)
         {
@@ -88,7 +75,7 @@ namespace OutlookAI.Core.AddIn
                 if (plan.Count == 0)
                     return result;
 
-                // The user's own values hold afterwards. OutlookAI sets them to keep all this, but not where it was told to leave them alone.
+                // Afterwards the user's own values hold. OutlookAI sets them to keep all this, unless it was told to leave them alone.
                 bool isKept = TuningReconciler.IsToggleOn(store, AddInServerContract.TuningEnabledValueName)
                     && TuningReconciler.IsToggleOn(store, TuningReconciler.ToggleName(TuningReconciler.GroupCaching));
                 if (!isKept && new[] { CachedModeSettings.DownloadSharedFolders, CachedModeSettings.CacheOthersMail }
@@ -137,7 +124,7 @@ namespace OutlookAI.Core.AddIn
                     }
 
                     result.Removed.Add(name);
-                    // Its record goes with it, so nothing reads the value as the earlier OutlookAI's again.
+                    // Its records go with it, so that a later policy with this number is not taken for the earlier OutlookAI's.
                     TryDelete(store, TuningReconciler.AppliedKeyPath, CachedModeSettings.EarlierPolicyEntryIdPrefix + name, result);
                     TryDelete(store, TuningReconciler.DesiredKeyPath, CachedModeSettings.EarlierPolicyEntryIdPrefix + name, result);
                 }
@@ -189,7 +176,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The values removed, by name.</summary>
         public List<string> Removed { get; } = new List<string>();
 
-        /// <summary>The values Windows would not let the user delete - written by an elevated Outlook.</summary>
+        /// <summary>The values Windows did not let the user delete, which an elevated Outlook wrote.</summary>
         public List<string> Denied { get; } = new List<string>();
 
         /// <summary>The values whose deletion failed for any other reason.</summary>

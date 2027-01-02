@@ -8,27 +8,18 @@ using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>
-    /// The Outlook profile registry addresses this product depends on, in one place.
-    /// <para>
-    /// The accounts GUID subkey in particular was written out three times - twice in the
-    /// signature code and once in a live test fixture - as a bare 32-character literal with
-    /// no name attached. A typo in one copy is invisible on inspection and produces "no
-    /// accounts found" rather than an error, so it exists here instead, named.
-    /// </para>
-    /// </summary>
+    /// <summary>Where Outlook keeps its profiles in the registry, and how their values are read and written.</summary>
     public static class OutlookProfileRegistry
     {
         /// <summary>Where Outlook keeps a user's own settings and profiles, relative to HKEY_CURRENT_USER.</summary>
         public const string OutlookRootKeyPath = OfficeSettingKeys.UserRoot + @"\Outlook";
 
-        /// <summary>Profiles container, relative to <see cref="OutlookRootKeyPath"/>.</summary>
+        /// <summary>The key that holds the profiles, below <see cref="OutlookRootKeyPath"/>.</summary>
         public const string ProfilesSubKeyName = "Profiles";
 
         /// <summary>
-        /// The per-account container inside a profile. An Outlook-internal GUID, stable
-        /// across every Outlook version this product supports, and not documented anywhere
-        /// but the profile itself.
+        /// The subkey of a profile that holds its accounts: the same in every Outlook version OutlookAI supports, and not
+        /// documented. A wrong character in it reads as a profile without accounts.
         /// </summary>
         public const string AccountsSubKeyName = "9375CFF0413111d3B88A00104B2A6676";
 
@@ -36,8 +27,8 @@ namespace OutlookAI.Core.AddIn
         public static string ProfileKeyPath(string profile) => OutlookRootKeyPath + "\\" + ProfilesSubKeyName + "\\" + profile;
 
         /// <summary>
-        /// The one walk over a key of a profile: every subkey, read now, with the values <paramref name="isRead"/> lets through. An
-        /// account's key also holds its sealed password, which nothing here has any business loading. A key that is not there has none.
+        /// Every subkey of a profile's key, read now, with the values <paramref name="isRead"/> lets through: an account's key also
+        /// holds its sealed password, which must not be loaded. Empty when the key is not there.
         /// </summary>
         internal static IReadOnlyList<ProfileRegistryEntry> ReadSubKeys(string keyPath, Func<string, bool> isRead)
         {
@@ -79,8 +70,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// A text of the profile: REG_SZ or, by some writers, REG_BINARY - UTF-16LE with a terminating NUL. Null for anything else,
-        /// an odd number of bytes included: that is no UTF-16, and half a name is worse than none.
+        /// A text of the profile: REG_SZ or, by some writers, REG_BINARY in UTF-16LE with a NUL at its end. Null for anything else,
+        /// an odd number of bytes included: half a name is worse than none.
         /// </summary>
         public static string? Text(object? raw)
         {

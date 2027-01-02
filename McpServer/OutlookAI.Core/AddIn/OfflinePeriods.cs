@@ -3,29 +3,17 @@
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// THE ELEVEN OFFLINE PERIODS - Q143, decided by the maintainer: Outlook's "Download email for
-    /// the past" offers exactly the eleven windows Microsoft documents (KB 3115009's table, KB
-    /// 2733062's policy values, the eleven items of the administrative template's "Cached Exchange
-    /// Mode Sync Settings"), each written as one (months, days) pair, and nothing else is ever
-    /// written. KB 3115009: a value that is missing or invalid makes Outlook use its default of 12
-    /// months - so a stray 18 would silently be a year. Measured on the Exchange VM, 2026-11-17, Office
-    /// LTSC 2024: the slider has exactly these eleven positions, an account's own pair is written by
-    /// Outlook as these same eleven pairs, and 36 and 60 survive a restart as "3 years" and "5 years".
-    ///
-    /// <para>
-    /// ONE TABLE FOR BOTH (Q154: no duplicated code). <see cref="CachedModeSettings"/> writes the
-    /// user's own period for new accounts from it, and <see cref="AccountCachedMode"/>
-    /// writes an existing account's own pair from it. OutlookAI.Core's, in the add-in namespace
-    /// (Q163 (a)); the add-in compiles as C# 15 on .NET Framework 4.8 (C# 7.3 until Q172), so nothing
-    /// here may need the modern runtime to use.
-    /// </para>
+    /// The eleven offline periods that Outlook's "Download email for the past" offers (KB 3115009, and the administrative
+    /// template's "Cached Exchange Mode Sync Settings"), each as its pair of months and days. Nothing else may be written: for a
+    /// value that is missing or not one of these, Outlook takes its default of 12 months. <see cref="CachedModeSettings"/> takes
+    /// the period for new accounts from this list, and <see cref="AccountCachedMode"/> that of an account that exists.
     /// </summary>
     public static class OfflinePeriods
     {
-        /// <summary>All mail: (0, 0). The shipped default, and what OutlookAI's search needs (D25).</summary>
+        /// <summary>All mail: (0, 0). The default here, and what OutlookAI's search needs.</summary>
         public static readonly OfflinePeriod All = new OfflinePeriod(0, 0, "All");
 
-        // In the slider's order, shortest first: the administrative template's eleven items.
+        // In the slider's order, shortest first: ExistingAccounts compares positions.
         private static readonly OfflinePeriod[] Periods =
         {
             new OfflinePeriod(0, 3, "3 days"),
@@ -41,7 +29,6 @@ namespace OutlookAI.Core.AddIn
             All,
         };
 
-        /// <summary>How many there are: eleven.</summary>
         public static int Count
         {
             get { return Periods.Length; }
@@ -53,7 +40,7 @@ namespace OutlookAI.Core.AddIn
             return Periods[index];
         }
 
-        /// <summary>The position of (months, days) in the slider's order, or -1 for a pair Microsoft does not document.</summary>
+        /// <summary>The position of this pair in the slider's order, or -1 when it is not one of the eleven.</summary>
         public static int IndexOf(int months, int days)
         {
             for (int i = 0; i < Periods.Length; i++)
@@ -64,7 +51,7 @@ namespace OutlookAI.Core.AddIn
             return -1;
         }
 
-        /// <summary>True for exactly the eleven (months, days) pairs, and for nothing else.</summary>
+        /// <summary>Whether this pair is one of the eleven.</summary>
         public static bool IsOffered(int months, int days)
         {
             return IndexOf(months, days) >= 0;
@@ -81,10 +68,10 @@ namespace OutlookAI.Core.AddIn
             Label = label;
         }
 
-        /// <summary><c>SyncWindowSetting</c> / profile property 0x6649: 0 for the three day periods and for All.</summary>
+        /// <summary><c>SyncWindowSetting</c>, or profile property 0x6649: 0 for the three periods in days and for All.</summary>
         public int Months { get; }
 
-        /// <summary><c>SyncWindowSettingDays</c> / profile property 0x665A: 3, 7 or 14 with months 0; 0 for every other period.</summary>
+        /// <summary><c>SyncWindowSettingDays</c>, or profile property 0x665A: 3, 7 or 14, and 0 for every period in months and for All.</summary>
         public int Days { get; }
 
         public string Label { get; }

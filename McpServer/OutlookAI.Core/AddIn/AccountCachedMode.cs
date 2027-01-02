@@ -9,21 +9,21 @@ using Microsoft.Win32;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The sections of one Outlook profile, where Outlook keeps what an account that exists downloads. The tests replace it;
+    /// The sections of one Outlook profile, where Outlook keeps what an existing account downloads. A test replaces it;
     /// <see cref="LiveProfileSectionRegistry"/> is the real one.
     /// </summary>
     public interface IProfileSectionRegistry
     {
-        /// <summary>Every section, read NOW - never cached, so a read-back sees what the registry holds.</summary>
+        /// <summary>Every section, read at this moment and never cached, so that a read-back sees what the registry holds.</summary>
         IReadOnlyList<ProfileRegistryEntry> ReadSections();
 
-        /// <summary>Sets a REG_BINARY value in an EXISTING section; never creates a section.</summary>
+        /// <summary>Sets a REG_BINARY value in a section that exists; never creates a section.</summary>
         void SetBinary(string key, string valueName, byte[] value);
     }
 
     /// <summary>
-    /// The live registry: every subkey of the profile its maker names - the one Outlook runs with, and not the default one,
-    /// because Outlook can be started with another. Loads only the values <see cref="AccountCachedMode"/> goes by.
+    /// The live registry: every subkey of the profile it is given. That has to be the one Outlook runs with, which need not be
+    /// the default one. Loads only the values <see cref="AccountCachedMode"/> goes by.
     /// </summary>
     public sealed class LiveProfileSectionRegistry : IProfileSectionRegistry
     {
@@ -66,7 +66,7 @@ namespace OutlookAI.Core.AddIn
         public OfflinePeriod? Period =>
             Months.HasValue && OfflinePeriods.IndexOf(Months.Value, Days ?? 0) is int at && at >= 0 ? OfflinePeriods.At(at) : null;
 
-        /// <summary>Whether Outlook keeps this account's mail on this PC at all: "Use Cached Exchange Mode". Null when it does not read.</summary>
+        /// <summary>Whether Outlook keeps this account's mail on this PC: "Use Cached Exchange Mode". Null when it does not read.</summary>
         public bool? IsCached => Flags.HasValue ? (Flags.Value & AccountCachedMode.CachedExchangeMode) != 0 : (bool?)null;
 
         /// <summary>The account's box "Download shared folders". Null when it does not read.</summary>
@@ -113,28 +113,25 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// Reads and writes what Outlook keeps of an Exchange account that EXISTS: its offline period ("Download email for the past")
+    /// Reads and writes what Outlook keeps of an Exchange account that exists: its offline period ("Download email for the past")
     /// and its box "Download shared folders". The user's own <c>SyncWindowSetting</c> and <c>DownloadSharedFolders</c> reach only
     /// accounts added later (KB 3115009); an account that exists has its own, in its Exchange provider section of the profile.
-    /// The add-in sets them for a person (<see cref="ExistingAccounts"/>), the mail server's <c>keep_all_mail</c> for an agent.
     /// <para>
-    /// <b>The period: MEASURED on the Exchange VM, 2026-11-17, Office LTSC 2024, the test account only
-    /// (Testbed/guest/Measure-OfflineWindow.ps1).</b> The section holds it as two PT_LONG properties, REG_BINARY of four bytes
-    /// little-endian: 0x6649 the months and 0x665A the days. Outlook's slider writes exactly the eleven pairs of
-    /// <see cref="OfflinePeriods"/> (Q143) and changes no other value in the section. A pair written with Outlook closed was
-    /// honoured at the next start and not rewritten, and so was one written while Outlook ran: it did not overwrite it on a
-    /// graceful exit. Whether the running Outlook applies it before a restart was not measured, and its own dialog asks for one.
+    /// <b>The period</b>, as seen with Office LTSC 2024 (Testbed/guest/Measure-OfflineWindow.ps1): two PT_LONG properties,
+    /// REG_BINARY of four bytes little-endian, 0x6649 the months and 0x665A the days. Outlook's slider writes exactly the eleven
+    /// pairs of <see cref="OfflinePeriods"/> and changes nothing else in the section. Outlook follows a pair written while it was
+    /// closed or while it ran from its next start on, and does not write over it when it exits. Not known: whether a running
+    /// Outlook applies it before a restart.
     /// </para>
     /// <para>
-    /// <b>The box: bit 0x800 of PR_PROFILE_CONFIG_FLAGS (0x6601), MEASURED on that same account on 2026-12-29
-    /// (T2/LiveAccountCachedModeTests).</b> Taken off and set again while Outlook ran, it stood so in the profile and in Outlook's
-    /// own Account Settings after the next start. Microsoft's profile toolkit names the bit CONFIG_OST_CACHE_DELEGATE_PIM and sets it
-    /// for "cached mode shared"; 0x180 is the account's own Cached Exchange Mode. The other bits are kept.
+    /// <b>The box</b>: bit 0x800 of PR_PROFILE_CONFIG_FLAGS (0x6601), which Microsoft's profile toolkit names
+    /// CONFIG_OST_CACHE_DELEGATE_PIM; 0x180 is the account's own Cached Exchange Mode. Outlook shows a changed bit in its Account
+    /// Settings after its next start (Office LTSC 2024, T2/LiveAccountCachedModeTests). The other bits are kept.
     /// </para>
     /// <para>
-    /// <b>Which section.</b> The one that holds 0x6649 AND the account's address as a whole PT_UNICODE value
-    /// (<see cref="ProfileAccountEntries.AddressEquals"/>, never a substring). None - a POP3 or IMAP account has no such section -
-    /// or several: nothing is written, and nothing is guessed. When one of the values cannot be written, those before it are put back.
+    /// <b>Which section</b>: the one that holds 0x6649 and the account's whole address as a PT_UNICODE value, never a part of
+    /// one. When there is none, as for a POP3 or IMAP account, or several, nothing is written. When one of the values cannot be
+    /// written, those before it are put back.
     /// </para>
     /// </summary>
     public static class AccountCachedMode
@@ -145,10 +142,10 @@ namespace OutlookAI.Core.AddIn
         /// <summary>PT_LONG 0x665A: the period's days.</summary>
         public const string DaysValueName = "0003665a";
 
-        /// <summary>PT_LONG 0x6601, PR_PROFILE_CONFIG_FLAGS: among other things what the account caches.</summary>
+        /// <summary>PT_LONG 0x6601, PR_PROFILE_CONFIG_FLAGS: what the account caches, among other things.</summary>
         public const string FlagsValueName = "00036601";
 
-        /// <summary>The value-name prefix of a PT_UNICODE property (type 0x001F) - where an address can be.</summary>
+        /// <summary>The start of the name of a PT_UNICODE property (type 0x001F), which can hold an address.</summary>
         private const string UnicodeValuePrefix = "001f";
 
         /// <summary>CONFIG_OST_CACHE_PRIVATE.</summary>
@@ -164,7 +161,7 @@ namespace OutlookAI.Core.AddIn
                 || valueName.StartsWith(UnicodeValuePrefix, StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>What Outlook keeps of the account with this address; null when none of the sections is its own, or more than one can be.</summary>
+        /// <summary>What Outlook keeps of the account with this address; null when no section is its own, or more than one can be.</summary>
         public static AccountCaching? Read(IReadOnlyList<ProfileRegistryEntry> sections, string? address)
         {
             IReadOnlyList<ProfileRegistryEntry> own = SectionsOf(sections, address);
@@ -173,7 +170,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Writes the offline period, the box "Download shared folders", or both, for the Exchange account with this address; null
-        /// leaves one as it is. Never throws for a registry failure: that is the result's.
+        /// leaves one as it is. Never throws for a registry failure: the result tells it.
         /// </summary>
         public static AccountCachedModeResult Write(IProfileSectionRegistry registry, string address, OfflinePeriod? period, bool? sharedFolders)
         {
@@ -296,7 +293,7 @@ namespace OutlookAI.Core.AddIn
             return all;
         }
 
-        /// <summary>From the registry itself, and not from what was handed to it.</summary>
+        /// <summary>Whether the registry itself now holds what was written.</summary>
         private static bool ReadsBack(IProfileSectionRegistry registry, string key, IEnumerable<(string Name, int? Before, int Value)> written, out string? instead)
         {
             try

@@ -8,14 +8,13 @@ using System.Security;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>One Outlook value the tuning service keeps applied: where it lives, which group owns it, and its shipped default.</summary>
+    /// <summary>One Outlook value that is kept applied: where it is, which group it is in, and its default.</summary>
     public sealed class TuningEntry
     {
         /// <summary>
-        /// A value under the user's own key of <paramref name="keys"/>, which the walk leaves alone while a policy sets it.
-        /// <paramref name="setTogether"/> names the values Outlook reads as one setting with it, itself included: a policy that
-        /// sets one of them sets it. It is written only while <paramref name="desiredIsOffered"/> says that its desired number,
-        /// read from the store it is handed with whatever else it belongs with, is one the product offers.
+        /// A value under the user's own key of <paramref name="keys"/>. <paramref name="setTogether"/> names the values Outlook
+        /// reads as one setting with it, itself included. <paramref name="desiredIsOffered"/> says whether its desired number, with
+        /// whatever else belongs to it in the store, is one OutlookAI writes.
         /// </summary>
         public TuningEntry(string id, string groupId, OfficeSettingKeys keys, string valueName, int defaultDesired,
                            IReadOnlyList<string>? setTogether = null, Func<ITuningStore, bool>? desiredIsOffered = null)
@@ -36,7 +35,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The user's own key, and the two policy keys that outrank it.</summary>
         public OfficeSettingKeys Keys { get; }
 
-        /// <summary>The key the value is written in: the user's own, relative to HKEY_CURRENT_USER (Q145 (a)).</summary>
+        /// <summary>The key the value is written in: the user's own, relative to HKEY_CURRENT_USER.</summary>
         public string KeyPath => Keys.User;
 
         public string ValueName { get; }
@@ -44,20 +43,19 @@ namespace OutlookAI.Core.AddIn
         public int DefaultDesired { get; }
 
         /// <summary>
-        /// The value names a policy can set this value by. More than one where Outlook reads a pair as one setting: either
-        /// half of the offline period, set by a policy, takes the whole period out of the user's hands.
+        /// The value names a policy can set this value by. The offline period has two: a policy that sets one half takes the whole
+        /// period out of the user's hands.
         /// </summary>
         public IReadOnlyList<string> SetTogether { get; }
 
         /// <summary>
-        /// Whether the desired number is one the product writes, asked of the store before every
-        /// write. A desired value typed into the registry by hand that is not one of them is
-        /// skipped and listed in <see cref="TuningReconcileResult.NotOffered"/>, never written.
+        /// Whether the desired number is one OutlookAI writes, asked before every write. One that somebody typed into the registry
+        /// and that is not, is skipped and listed in <see cref="TuningReconcileResult.NotOffered"/>.
         /// </summary>
         public Func<ITuningStore, bool> DesiredIsOffered { get; }
     }
 
-    /// <summary>One catalog value as the settings dialog shows it: desired against live, and why they differ.</summary>
+    /// <summary>One value as the settings window shows it: what is desired and what is there, and why they differ.</summary>
     public sealed class TuningValueState
     {
         public TuningValueState(TuningEntry entry, int desired, int? live, bool groupEnabled, bool setByPolicy, bool needsAdministrator)
@@ -81,16 +79,16 @@ namespace OutlookAI.Core.AddIn
             get { return Live.HasValue && Live.Value == Desired; }
         }
 
-        /// <summary>A policy sets this value now: the reconcile leaves it alone.</summary>
+        /// <summary>A policy sets this value now, so it is left alone.</summary>
         public bool SetByPolicy { get; }
 
-        /// <summary>The last reconcile was refused the write for lack of rights, and it is still not in effect.</summary>
+        /// <summary>Windows refused the last write for lack of rights, and the value is still not in effect.</summary>
         public bool NeedsAdministrator { get; }
 
         public bool GroupEnabled { get; }
     }
 
-    /// <summary>The tuning state the settings dialog paints from.</summary>
+    /// <summary>What the settings window shows of the tuning.</summary>
     public sealed class TuningSnapshot
     {
         public bool MasterEnabled { get; internal set; }
@@ -105,10 +103,10 @@ namespace OutlookAI.Core.AddIn
 
         public List<TuningValueState> Values { get; } = new List<TuningValueState>();
 
-        /// <summary>Entry ids the last reconcile left alone because a policy sets them.</summary>
+        /// <summary>The entries the last reconcile left alone because a policy sets them.</summary>
         public List<string> PolicyConflicts { get; } = new List<string>();
 
-        /// <summary>Entry ids whose write Windows refused the last reconcile, for lack of rights.</summary>
+        /// <summary>The entries whose write Windows refused the last reconcile, for lack of rights.</summary>
         public List<string> NeedsAdministrator { get; } = new List<string>();
     }
 
@@ -119,99 +117,72 @@ namespace OutlookAI.Core.AddIn
 
         public bool RestartNeeded { get; internal set; }
 
-        /// <summary>
-        /// Values a policy sets - Microsoft 365 Cloud Policy or Group Policy, an organization's or
-        /// one an earlier OutlookAI wrote: left alone, never written over.
-        /// </summary>
+        /// <summary>The values a policy sets, an organization's or one an earlier OutlookAI wrote: left alone.</summary>
         public List<string> PolicyConflicts { get; } = new List<string>();
 
-        /// <summary>Values whose write Windows refused for lack of rights: skipped, and the walk went on.</summary>
+        /// <summary>The values Windows refused to write for lack of rights: skipped.</summary>
         public List<string> NeedsAdministrator { get; } = new List<string>();
 
-        /// <summary>Values whose desired number is not one the product writes (typed into the registry by hand): skipped.</summary>
+        /// <summary>The values whose desired number is not one OutlookAI writes, typed into the registry by hand: skipped.</summary>
         public List<string> NotOffered { get; } = new List<string>();
 
-        /// <summary>Values whose write failed for any other reason: skipped, and the walk went on.</summary>
+        /// <summary>The values whose write failed for another reason: skipped.</summary>
         public List<string> Failed { get; } = new List<string>();
 
-        /// <summary>The timestamp written as LastReconcileUtc; empty only if even that write failed.</summary>
+        /// <summary>The moment written as LastReconcileUtc; empty only if that write failed too.</summary>
         public string LastReconcileUtc { get; internal set; } = string.Empty;
 
-        /// <summary>The first thing that went wrong outside a single value's write, for the debugger; empty when nothing did.</summary>
+        /// <summary>The first thing that went wrong, for the debugger; empty when nothing did.</summary>
         public string Problem { get; internal set; } = string.Empty;
     }
 
     /// <summary>
-    /// The registry the reconcile works against - HKEY_CURRENT_USER in the add-in
-    /// (<c>OutlookTuningService</c>), a dictionary in the tests. Key paths are relative to the hive.
+    /// The registry the reconcile works on: HKEY_CURRENT_USER in the add-in (<c>OutlookTuningService</c>), a dictionary in the
+    /// tests. Key paths are relative to it.
     /// </summary>
     public interface ITuningStore
     {
-        /// <summary>The value when it is a REG_DWORD; null when it is absent, not a DWORD, or unreadable. Never throws.</summary>
+        /// <summary>The value when it is a REG_DWORD; null when it is absent, something else, or unreadable. Never throws.</summary>
         int? ReadDword(string keyPath, string valueName);
 
         /// <summary>The value when it is a string; empty when absent or unreadable. Never throws.</summary>
         string ReadString(string keyPath, string valueName);
 
-        /// <summary>Writes a REG_DWORD, creating the key. THROWS when Windows refuses: <see cref="UnauthorizedAccessException"/> or <see cref="SecurityException"/> for rights.</summary>
+        /// <summary>
+        /// Writes a REG_DWORD, and makes the key. Throws when Windows refuses: <see cref="UnauthorizedAccessException"/> or
+        /// <see cref="SecurityException"/> for lack of rights.
+        /// </summary>
         void WriteDword(string keyPath, string valueName, int value);
 
         /// <summary>Writes a REG_SZ, creating the key. Throws like <see cref="WriteDword"/>.</summary>
         void WriteString(string keyPath, string valueName, string value);
 
         /// <summary>
-        /// Deletes a value; nothing when the key or the value is absent. Throws like
-        /// <see cref="WriteDword"/> when Windows refuses. Only the removal of an earlier OutlookAI's
-        /// policy values calls it (<c>EarlierPolicyRemoval</c>), and nothing calls that yet (Q151 (a)).
+        /// Deletes a value; nothing when the key or the value is absent. Throws as <see cref="WriteDword"/> does. For the removal
+        /// of an earlier OutlookAI's policy values (<see cref="EarlierPolicyRemoval"/>).
         /// </summary>
         void DeleteValue(string keyPath, string valueName);
     }
 
     /// <summary>
-    /// THE TUNING RECONCILE, as logic over a registry it is handed.
+    /// Keeps Outlook's settings as OutlookAI Settings wants them: compares every value of the catalog with the registry and writes
+    /// what differs, under the user's own keys only.
     ///
     /// <para>
-    /// IT NEVER STOPS EARLY - decided by the maintainer 2026-10-03 (Q128). Until then the whole walk
-    /// sat in one try block, and the first write that threw ended it: D25's five Cached Mode values
-    /// were then written under <c>HKCU\Software\Policies</c>, a NOT elevated token may only read that
-    /// key, so in the Outlook a user actually runs the first of them threw - and the two user Cached
-    /// Mode values, the two OST sizes, the restart flag, PolicyConflicts and LastReconcileUtc were
-    /// never written (Docs/live-tier-on-the-vm.md section 2.3, measured on a guest with a control).
-    /// Now:
-    /// </para>
-    /// <list type="bullet">
-    ///   <item>a value Windows refuses to write for lack of rights is SKIPPED and recorded in
-    ///   <c>NeedsAdministrator</c>, which the settings dialog and <c>outlook_health</c> report;</item>
-    ///   <item>a value that fails for any other reason is skipped too, and the walk goes on;</item>
-    ///   <item>the bookkeeping - RestartNeeded, PolicyConflicts, NeedsAdministrator, and
-    ///   LastReconcileUtc LAST - is written in a <c>finally</c>, each write on its own, so a
-    ///   reconcile always says when it ran.</item>
-    /// </list>
-    ///
-    /// <para>
-    /// IT WRITES ONLY THE USER'S OWN SETTINGS, AND LEAVES A VALUE A POLICY SETS ALONE - Q145 (a),
-    /// decided by the maintainer: no administrator, ever. Nothing in the catalog lives under
-    /// <c>HKCU\Software\Policies</c> any more, so in practice nothing is refused for lack of rights.
-    /// An entry is skipped while a policy - Microsoft 365 Cloud Policy or Group Policy, an
-    /// organization's or one an earlier OutlookAI wrote - sets its value (<see cref="OfficeSettingKeys"/>),
-    /// and listed in PolicyConflicts: the policy outranks the user's setting, and Outlook keeps the
-    /// user's setting for when the policy goes. Found at once,
-    /// by reading the policy keys - not, as before, only after the reconcile had applied a value and
-    /// seen it reverted. And a desired number that is not one the product writes is skipped too
-    /// (<see cref="TuningEntry.DesiredIsOffered"/>; Q143 for the offline period).
+    /// One value never stops the rest. A value Windows refuses for lack of rights is skipped and listed in
+    /// <c>NeedsAdministrator</c>, which the settings window and <c>outlook_health</c> report; one that fails for another reason is
+    /// skipped too. What the reconcile did is written in a <c>finally</c>, LastReconcileUtc last, so it always says when it ran.
     /// </para>
     ///
     /// <para>
-    /// The rest is as it always was: idempotent (only actual differences are written); restart-aware
-    /// (a write takes effect at the NEXT Outlook start, so it sets RestartNeeded, which the first
-    /// startup reconcile that writes nothing clears).
+    /// A value that a policy sets is left alone and listed in PolicyConflicts: the policy outranks the user's setting, and Outlook
+    /// keeps the user's setting for when the policy goes.
     /// </para>
     ///
     /// <para>
-    /// SPLIT OUT OF the add-in's <c>OutlookTuningService</c> so that the T1 suite can pin the walk, and
-    /// since the code-sharing refactor's stage S3 OutlookAI.Core's, in the add-in namespace
-    /// (Q163 (a)): the suite pins the one compiled copy the add-in loads. Every value name comes from
-    /// <see cref="AddInServerContract"/>, which the server's <c>HealthReporting</c> reads with.
+    /// Outlook reads these values when it starts, so a write sets RestartNeeded, and the first reconcile at a start that writes
+    /// nothing clears it. The names of OutlookAI's own values come from <see cref="AddInServerContract"/>, by which the mail
+    /// server's <c>HealthReporting</c> reads them.
     /// </para>
     /// </summary>
     public static class TuningReconciler
@@ -224,7 +195,7 @@ namespace OutlookAI.Core.AddIn
         public const string DesiredKeyPath = TuningKeyPath + @"\Desired";
         public const string AppliedKeyPath = TuningKeyPath + @"\Applied";
 
-        /// <summary>Applies diffs, skipping what cannot be written, then writes the bookkeeping - always.</summary>
+        /// <summary>Writes what differs, skips what cannot be written, and then always writes what it did.</summary>
         public static TuningReconcileResult Reconcile(ITuningStore store, IReadOnlyList<TuningEntry> catalog, bool isStartup, DateTime utcNow)
         {
             var result = new TuningReconcileResult();
@@ -242,8 +213,7 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
-                // Only the seeding of the add-in's OWN key can get here - every value's write is
-                // guarded on its own below. The bookkeeping still runs.
+                // Only the first values of the add-in's own key can fail here: each setting's write is guarded below.
                 Note(result, ex);
             }
             finally
@@ -257,16 +227,12 @@ namespace OutlookAI.Core.AddIn
         {
             if (IsSetByPolicy(store, entry))
             {
-                // A policy outranks the user's setting this would write: leave both alone, and say
-                // so. Never fought, never written over (Q145 (a)).
                 result.PolicyConflicts.Add(entry.Id);
                 return;
             }
 
             if (!entry.DesiredIsOffered(store))
             {
-                // A desired number typed into the registry by hand that the product does not
-                // write - an offline period that is not one of Outlook's eleven, say (Q143).
                 result.NotOffered.Add(entry.Id);
                 return;
             }
@@ -276,7 +242,6 @@ namespace OutlookAI.Core.AddIn
 
             if (live.HasValue && live.Value == desired)
             {
-                // Desired state is in effect.
                 TryRecordApplied(store, entry, desired, result);
                 return;
             }
@@ -287,9 +252,6 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception ex) when (IsAccessDenied(ex))
             {
-                // Windows refused the write for lack of rights - as under HKCU\Software\Policies, the
-                // case Q128 measured before Q145 (a) took every catalog value out of that key. Skip
-                // it, say so, and go on: nothing after it depends on it.
                 result.NeedsAdministrator.Add(entry.Id);
                 return;
             }
@@ -304,27 +266,27 @@ namespace OutlookAI.Core.AddIn
             TryRecordApplied(store, entry, desired, result);
         }
 
-        // Each write on its own, LastReconcileUtc last: one that fails does not stop the next.
+        // Each write on its own: one that fails does not stop the next.
         private static void WriteBookkeeping(ITuningStore store, TuningReconcileResult result, bool isStartup, DateTime utcNow)
         {
             bool restart = store.ReadDword(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName) == 1;
             if (result.WroteAny)
                 restart = true;
             else if (isStartup)
-                restart = false; // Outlook just booted after every write it had been given.
+                restart = false; // Outlook has started after every write it had been given.
             result.RestartNeeded = restart;
 
             TryWrite(result, () => store.WriteDword(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName, restart ? 1 : 0));
             TryWrite(result, () => store.WriteString(TuningKeyPath, AddInServerContract.TuningPolicyConflictsValueName, JoinIdList(result.PolicyConflicts)));
             TryWrite(result, () => store.WriteString(TuningKeyPath, AddInServerContract.TuningNeedsAdministratorValueName, JoinIdList(result.NeedsAdministrator)));
 
-            // Last, and always: the one value that says a reconcile ran to the end.
+            // Last, because this value says that a reconcile ran to the end.
             string stamp = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);
             if (TryWrite(result, () => store.WriteString(TuningKeyPath, AddInServerContract.TuningLastReconcileUtcValueName, stamp)))
                 result.LastReconcileUtc = stamp;
         }
 
-        /// <summary>Seeds the toggles once, and any missing desired value, every time. Writes only the add-in's own key.</summary>
+        /// <summary>Writes the switches once, and every desired value that is missing. Writes only OutlookAI's own key.</summary>
         public static void EnsureInitialized(ITuningStore store, IReadOnlyList<TuningEntry> catalog)
         {
             bool initialized = store.ReadDword(TuningKeyPath, AddInServerContract.TuningInitializedValueName) == 1;
@@ -338,7 +300,6 @@ namespace OutlookAI.Core.AddIn
                 store.WriteDword(TuningKeyPath, AddInServerContract.TuningInitializedValueName, 1);
             }
 
-            // Self-heal missing desired values (first run writes all of them).
             foreach (TuningEntry entry in catalog)
             {
                 if (!store.ReadDword(DesiredKeyPath, entry.Id).HasValue)
@@ -346,7 +307,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>Desired against live for every catalog value, plus the toggles and the last reconcile's lists.</summary>
+        /// <summary>What is desired and what is there for every value, with the switches and the last reconcile's lists.</summary>
         public static TuningSnapshot ReadSnapshot(ITuningStore store, IReadOnlyList<TuningEntry> catalog)
         {
             EnsureInitialized(store, catalog);
@@ -374,10 +335,9 @@ namespace OutlookAI.Core.AddIn
                     desired,
                     live,
                     snapshot.MasterEnabled && IsToggleOn(store, ToggleName(entry.GroupId)),
-                    // Read now, not from the last reconcile's list: a policy may have come or gone since.
+                    // Read now: a policy can have come or gone since the last reconcile.
                     IsSetByPolicy(store, entry),
-                    // Recorded by the last reconcile AND still not in effect: somebody may have set
-                    // it since.
+                    // Somebody can have set it since the last reconcile.
                     needsAdministrator.Contains(entry.Id) && !inSync));
             }
             return snapshot;
@@ -400,16 +360,15 @@ namespace OutlookAI.Core.AddIn
                 + (own.Count < all.Count ? " Your organization sets a part of it, and OutlookAI leaves that alone." : string.Empty);
         }
 
-        /// <summary>True while a policy sets the entry's value, or one it is set together with - whoever wrote it. Reads only.</summary>
+        /// <summary>Whether a policy sets the entry's value, or one it is set together with, whoever wrote it.</summary>
         public static bool IsSetByPolicy(ITuningStore store, TuningEntry entry)
         {
             return entry.SetTogether.Any(name => entry.Keys.ByPolicy(store.ReadDword, name).HasValue);
         }
 
         /// <summary>
-        /// True for the two ways .NET reports "the registry refused this for lack of rights":
-        /// <see cref="UnauthorizedAccessException"/> (CreateSubKey, SetValue) and
-        /// <see cref="SecurityException"/> (opening a key writable that is not).
+        /// Whether the registry refused for lack of rights, which .NET reports in two ways: <see cref="UnauthorizedAccessException"/>
+        /// (CreateSubKey, SetValue) and <see cref="SecurityException"/> (opening a key for writing).
         /// </summary>
         public static bool IsAccessDenied(Exception ex)
         {
@@ -433,14 +392,14 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>Missing means on: the toggles default ON.</summary>
+        /// <summary>A switch that is missing is on.</summary>
         public static bool IsToggleOn(ITuningStore store, string name)
         {
             int? value = store.ReadDword(TuningKeyPath, name);
             return !value.HasValue || value.Value != 0;
         }
 
-        /// <summary>';'-joined entry ids, as PolicyConflicts and NeedsAdministrator store them: empties dropped, duplicates once.</summary>
+        /// <summary>The entry ids of a list that <see cref="JoinIdList"/> wrote: empty ones dropped, duplicates once.</summary>
         public static List<string> ParseIdList(string raw)
         {
             var list = new List<string>();

@@ -5,21 +5,20 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The Outlook settings OutlookAI keeps applied: which value lives in which key, and its shipped
-    /// default (D22, D24, D25). The desired numbers themselves live in the registry (<see cref="TuningReconciler.DesiredKeyPath"/>),
-    /// where they can be tuned.
+    /// The Outlook settings OutlookAI keeps applied: which value is in which key, and its default. The desired numbers themselves
+    /// are in the registry (<see cref="TuningReconciler.DesiredKeyPath"/>), where they can be changed.
     /// </summary>
     public static class TuningCatalog
     {
-        /// <summary>The largest data file Outlook may keep, in the megabytes Outlook stores it as. OutlookAI Settings names it in a caption.</summary>
+        /// <summary>The largest data file Outlook may keep, in megabytes, as Outlook stores it.</summary>
         public const string OstMaxEntryId = "ost.MaxLargeFileSize";
 
-        /// <summary>Its shipped default: 100 GB, so that keeping all mail offline does not stop at Outlook's own 50 GB.</summary>
+        /// <summary>Its default: 100 GB, so that keeping all mail offline does not stop at Outlook's own 50 GB.</summary>
         public const int OstMaxDefaultMb = 102400;
 
-        private const int OstWarnDefaultMb = 96256;   // ~94 GB, Outlook's own gap between its warning and its limit
+        private const int OstWarnDefaultMb = 96256;   // about 94 GB: as far below the limit as Outlook's own warning is
 
-        /// <summary>The whole catalog: local search (D22), Cached Mode (<see cref="CachedModeSettings"/>), room in the data file.</summary>
+        /// <summary>The whole catalog: search on this PC, Cached Mode, and room in the data file.</summary>
         public static List<TuningEntry> Entries()
         {
             OfficeSettingKeys search = OfficeSettingKeys.OutlookSearch();

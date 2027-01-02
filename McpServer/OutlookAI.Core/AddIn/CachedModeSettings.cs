@@ -8,67 +8,36 @@ using System.Linq;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// OUTLOOK'S CACHED MODE SETTINGS THAT OUTLOOKAI KEEPS APPLIED (D25): WHERE EACH ONE IS READ FROM,
-    /// WHO SETS IT, AND THE VALUES OUTLOOKAI WRITES - the one list the add-in's tuning catalog, its
-    /// settings dialog and the test suite take them from.
+    /// Outlook's Cached Mode settings that OutlookAI keeps applied: which they are, the values it writes, and who sets each one.
+    /// The tuning catalog and OutlookAI Settings take them from here. It reads and writes through <see cref="ITuningStore"/>.
     ///
     /// <para>
-    /// THE USER'S OWN SETTINGS, AND NOTHING ELSE - Q145 (a), decided by the maintainer: OutlookAI writes
-    /// them under <c>HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode</c>, which the user
-    /// may write, so nothing ever needs an administrator. Until then - 3.0.0.319 to 3.1.0.325, and the
-    /// unreleased Q128 builds after them - five of them were written as Outlook POLICY, under
-    /// <c>HKCU\Software\Policies</c>, which Windows lets a user read and not change: Q128 added a
-    /// UAC-elevated helper to write them, and Q145 took both out again. The policy key is the
-    /// organization's; a value there locks Outlook's own slider; and Microsoft 365 Cloud Policy
-    /// outranks it, so a value written there could be in the registry and still not in effect.
+    /// OutlookAI writes the user's own settings only, under <c>HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode</c>,
+    /// which needs no administrator. The two policy keys that outrank them (<see cref="OfficeSettingKeys"/>) are read, to say who
+    /// sets a value, and never written. A policy value is shown as "Set by your organization" and left alone.
     /// </para>
     ///
     /// <para>
-    /// TWO POLICY KEYS ARE READ, AND NEVER WRITTEN, to say who sets a value: Outlook takes each value from the
-    /// first that holds it of Cloud Policy, Group Policy and the user's own setting (<see cref="OfficeSettingKeys"/>).
-    /// A value under either policy key is shown as "Set by your organization" and left alone - except
-    /// a Group Policy value an earlier OutlookAI wrote, recognised by the same number in
-    /// <c>Tuning\Applied\caching.policy.&lt;name&gt;</c>, which is shown as "Set by an earlier
-    /// OutlookAI" until <see cref="EarlierPolicyRemoval"/> takes it away at Outlook's start. The number
-    /// cannot prove who wrote it: an organization's policy holding the very number the earlier OutlookAI
-    /// applied reads the same, and on a machine where any process of the user can write the policy key -
-    /// the maintainer's own, measured 2026-10-11 - "under Policies" does not prove an administrator either.
+    /// Except one that OutlookAI 3.0.0.319 to 3.1.0.325 wrote as Group Policy. It is known by the same number in
+    /// <c>Tuning\Applied\caching.policy.&lt;name&gt;</c>, and shown as "Set by an earlier OutlookAI" until
+    /// <see cref="EarlierPolicyRemoval"/> takes it away. The number is no proof of who wrote it: an organization's policy with the
+    /// same number reads the same.
     /// </para>
     ///
-    /// <para>
-    /// WHAT THE USER'S OWN SETTINGS REACH, which the dialog says beside each one:
-    /// </para>
+    /// <para>What each setting reaches, which the window says beside it:</para>
     /// <list type="bullet">
-    ///   <item>the offline period (<see cref="SyncWindowSetting"/> with <see cref="SyncWindowSettingDays"/>):
-    ///   accounts added from now on (KB 3115009). An account that already exists keeps its own period
-    ///   in the Outlook profile, which Outlook's Account Settings and <see cref="ExistingAccounts"/> change;</item>
-    ///   <item><see cref="DownloadSharedFolders"/>: new profiles (inferred - an existing account has its
-    ///   own "Download shared folders" box, which <see cref="ExistingAccounts"/> sets too);</item>
-    ///   <item><see cref="CacheOthersMail"/>: new profiles (KB 982697: "If the registry value exists in
-    ///   the non-Policies key, it only applies to new Outlook profiles");</item>
-    ///   <item><see cref="DisableSyncSliderForSharedMailbox"/>: every shared mailbox, existing ones
-    ///   included (KB 3140747, Method 2). It is registry-only - not in the administrative template.</item>
+    ///   <item>the offline period (<see cref="SyncWindowSetting"/> with <see cref="SyncWindowSettingDays"/>): accounts added from
+    ///   now on (KB 3115009). An account that exists has its own, which <see cref="ExistingAccounts"/> sets;</item>
+    ///   <item><see cref="DownloadSharedFolders"/>: new profiles, as far as known. An account that exists has its own box, which
+    ///   <see cref="ExistingAccounts"/> sets too;</item>
+    ///   <item><see cref="CacheOthersMail"/>: new profiles (KB 982697);</item>
+    ///   <item><see cref="DisableSyncSliderForSharedMailbox"/>: every shared mailbox, those that exist included (KB 3140747, Method
+    ///   2). The administrative template does not have it.</item>
     /// </list>
-    ///
-    /// <para>
-    /// THE OFFLINE PERIOD IS ONE SETTING WITH ELEVEN VALUES - Q143, decided by the maintainer: exactly
-    /// the eleven windows Microsoft documents (KB 3115009's table, KB 2733062's policy values, and the
-    /// eleven items of the administrative template's "Cached Exchange Mode Sync Settings"), each one
-    /// written as its (months, days) pair, and nothing else. KB 3115009: a value that is missing or
-    /// invalid makes Outlook use its default of 12 months - so a stray 18 would silently be a year.
-    /// No source documents a period that combines months with days, or any other number of months.
-    /// </para>
-    ///
-    /// <para>
-    /// Logic only the add-in runs, in OutlookAI.Core's add-in namespace so that the T1 suite pins the
-    /// one compiled copy the add-in loads (Q163 (a)). It reads and writes through
-    /// <see cref="ITuningStore"/>, never the registry; the add-in compiles as C# 15 on .NET Framework
-    /// 4.8 (C# 7.3 until Q172, 2026-11-18), so nothing here may need the modern runtime to call.
-    /// </para>
     /// </summary>
     public static class CachedModeSettings
     {
-        /// <summary>The subkey under Outlook's key, in all three roots.</summary>
+        /// <summary>The subkey under Outlook's key: the user's own and both policy keys have it.</summary>
         public const string SubKeyName = "Cached Mode";
 
         public const string SyncWindowSetting = "SyncWindowSetting";
@@ -81,17 +50,16 @@ namespace OutlookAI.Core.AddIn
         public const string EntryIdPrefix = "caching.user.";
 
         /// <summary>
-        /// The id prefix under which 3.0.0.319 to 3.1.0.325, and the Q128 builds after them, kept the
-        /// five POLICY values they wrote: <c>Tuning\Desired\caching.policy.&lt;name&gt;</c> and
-        /// <c>Tuning\Applied\caching.policy.&lt;name&gt;</c>. Nothing writes these any more; the Applied
-        /// ones are how a policy value an earlier OutlookAI wrote is told from an organization's.
+        /// The id prefix under which OutlookAI 3.0.0.319 to 3.1.0.325 kept the policy values they wrote, in
+        /// <c>Tuning\Desired</c> and <c>Tuning\Applied</c>. Nothing writes these; the Applied ones tell a policy value of theirs
+        /// from an organization's.
         /// </summary>
         public const string EarlierPolicyEntryIdPrefix = "caching.policy.";
 
         /// <summary>The setting key of the offline period, the one setting written as two values.</summary>
         public const string OfflinePeriodKey = "OfflinePeriod";
 
-        // ===== The states the dialog shows, one per setting =====
+        // ===== The states the window shows, one for each setting =====
 
         public const string StateSetByOrganization = "Set by your organization";
         public const string StateSetByEarlierOutlookAI = "Set by an earlier OutlookAI";
@@ -102,17 +70,15 @@ namespace OutlookAI.Core.AddIn
         public const string StateNotApplied = "Not applied yet";
 
         /// <summary>
-        /// How an EXISTING account's offline period is changed, in Outlook's own words - KB 2733062's
-        /// steps, with the setting's newer name first: "later versions of Outlook renamed the Mail to
-        /// keep offline setting to Download email for the past". The window says it only where it cannot read the accounts
-        /// (<see cref="ExistingAccountAdvice"/>); it sets them itself where it can.
+        /// How the offline period of an account that exists is changed in Outlook, by KB 2733062, with the newer name of the
+        /// setting first. The window says it only where it cannot read the accounts (<see cref="ExistingAccountAdvice"/>).
         /// </summary>
         public const string ExistingAccountPeriodSteps =
             "An account you already have keeps its own offline period: the one above applies to accounts "
             + "you add later. To keep all of an existing account's mail offline, where OutlookAI can search "
             + "it: " + KeepAllMailSteps;
 
-        /// <summary>The steps themselves, for a refused search as well.</summary>
+        /// <summary>The steps themselves, which a refused search gives too.</summary>
         public const string KeepAllMailSteps =
             "in Outlook, choose File > Account Settings > Account Settings, double-click the account on "
             + "the Email tab, drag \"Download email for the past\" (\"Mail to keep offline\" in older "
@@ -121,8 +87,6 @@ namespace OutlookAI.Core.AddIn
         public const string ExistingAccountPeriodSetByOrganization =
             "Your organization sets how much mail Outlook keeps offline, for every account, so Outlook's "
             + "Account Settings shows that setting greyed out.";
-
-        // ===== The eleven offline periods (Q143) live in OfflinePeriods.cs beside this file. =====
 
         private static readonly SwitchChoice[] OnOff = { new SwitchChoice(1, "On"), new SwitchChoice(0, "Off") };
 
@@ -146,7 +110,7 @@ namespace OutlookAI.Core.AddIn
                 new[] { DisableSyncSliderForSharedMailbox }),
         };
 
-        /// <summary>The five value names, in catalog order.</summary>
+        /// <summary>The names of the five values, in the catalog's order.</summary>
         public static IReadOnlyList<string> ValueNames
         {
             get
@@ -155,13 +119,13 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>The settings the dialog lists, one row each, in this order.</summary>
+        /// <summary>The settings the window lists, one row each, in this order.</summary>
         public static IReadOnlyList<CachedModeSetting> AllSettings
         {
             get { return Array.AsReadOnly(Settings); }
         }
 
-        /// <summary>The eleven periods, shortest first, All last (<see cref="OfflinePeriods"/>).</summary>
+        /// <summary>The eleven periods, shortest first, All last.</summary>
         public static IReadOnlyList<OfflinePeriod> AllPeriods
         {
             get
@@ -173,25 +137,25 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>On, then Off: the values a switch offers.</summary>
+        /// <summary>On, then Off.</summary>
         public static IReadOnlyList<SwitchChoice> SwitchChoices
         {
             get { return Array.AsReadOnly(OnOff); }
         }
 
-        /// <summary>The position of (months, days) among the eleven periods, or -1 for a pair Outlook does not document.</summary>
+        /// <summary>The position of this pair among the eleven periods, or -1 when it is not one of them.</summary>
         public static int IndexOfPeriod(int months, int days)
         {
             return OfflinePeriods.IndexOf(months, days);
         }
 
-        /// <summary>True for exactly the eleven (months, days) pairs Microsoft documents (Q143).</summary>
+        /// <summary>Whether this pair is one of the eleven periods.</summary>
         public static bool IsOfferedPeriod(int months, int days)
         {
             return OfflinePeriods.IsOffered(months, days);
         }
 
-        /// <summary>True for 1 and 0, the two values a switch offers.</summary>
+        /// <summary>Whether this is a value of a switch: 1 or 0.</summary>
         public static bool IsOfferedSwitch(int value)
         {
             return value == 1 || value == 0;
@@ -208,7 +172,7 @@ namespace OutlookAI.Core.AddIn
             throw new ArgumentException("'" + key + "' is not one of the Cached Mode settings.", nameof(key));
         }
 
-        /// <summary>The labels a setting's list shows, in order: the eleven periods, or On and Off.</summary>
+        /// <summary>The labels in a setting's list, in order: the eleven periods, or On and Off.</summary>
         public static List<string> ChoiceLabels(CachedModeSetting setting)
         {
             var labels = new List<string>();
@@ -226,9 +190,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The desired values one choice stands for, by catalog entry id: the period's two halves, or
-        /// the one switch. Empty for an index the setting does not offer - the one way a caller can
-        /// ask for anything else, and refused.
+        /// The desired values one choice stands for, by catalog entry id: the two halves of the period, or the one switch. Empty
+        /// for an index the setting does not have.
         /// </summary>
         public static List<KeyValuePair<string, int>> DesiredFor(CachedModeSetting setting, int choiceIndex)
         {
@@ -247,21 +210,15 @@ namespace OutlookAI.Core.AddIn
             return values;
         }
 
-        // ===== Where they live =====
-
-        /// <summary>The three Cached Mode keys: the user's own, which OutlookAI writes, and the two policy keys, which it reads.</summary>
+        /// <summary>The three Cached Mode keys: the user's own, which OutlookAI writes, and the two policy keys, which it only reads.</summary>
         public static OfficeSettingKeys Keys()
         {
             return new OfficeSettingKeys(@"Outlook\" + SubKeyName);
         }
 
-        // ===== The tuning catalog's five entries =====
-
         /// <summary>
-        /// The caching group of the add-in's tuning catalog: the five values, each written under the
-        /// user's own key and left alone while either policy key sets it - the period as a whole, when
-        /// a policy sets either half - and written only while its desired number is one offered.
-        /// Shipped defaults: All, and the three switches On.
+        /// The caching group of the tuning catalog: All, and the three switches On. Each value is left alone while a policy sets
+        /// it - both halves of the period when a policy sets either - and while its desired number is not one offered here.
         /// </summary>
         public static List<TuningEntry> CatalogEntries()
         {
@@ -283,23 +240,21 @@ namespace OutlookAI.Core.AddIn
             return entries;
         }
 
-        /// <summary>True when the two desired halves of the period, read together, are one of the eleven.</summary>
+        /// <summary>Whether the two desired halves of the period are one of the eleven together.</summary>
         public static bool IsDesiredPeriodOffered(ITuningStore store)
         {
             return IsOfferedPeriod(DesiredOf(store, EntryIdPrefix + SyncWindowSetting, OfflinePeriods.All.Months),
                                    DesiredOf(store, EntryIdPrefix + SyncWindowSettingDays, OfflinePeriods.All.Days));
         }
 
-        // As TuningReconciler.ReadDesired reads it: the stored desired number, else the shipped default.
+        // The same rule as TuningReconciler.ReadDesired.
         private static int DesiredOf(ITuningStore store, string id, int shippedDefault)
         {
             int? stored = store.ReadDword(TuningReconciler.DesiredKeyPath, id);
             return stored.HasValue ? stored.Value : shippedDefault;
         }
 
-        // ===== Who sets each value =====
-
-        /// <summary>One value as the three keys hold it, and what an earlier OutlookAI recorded applying.</summary>
+        /// <summary>One value as the three keys hold it, and what an earlier OutlookAI noted that it wrote.</summary>
         public static CachedModeValueReading Read(ITuningStore store, string valueName)
         {
             OfficeSettingKeys keys = Keys();
@@ -312,9 +267,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Every setting as the dialog shows it. <paramref name="managed"/> is whether the caching
-        /// group (and the master switch) is on; <paramref name="refusedIds"/> the entry ids Windows
-        /// refused the last reconcile (Tuning\NeedsAdministrator).
+        /// Every setting as the window shows it. <paramref name="managed"/>: the master switch and the caching group are on.
+        /// <paramref name="refusedIds"/>: the entries Windows did not let the last reconcile write (Tuning\NeedsAdministrator).
         /// </summary>
         public static List<CachedModeSettingState> ReadStates(ITuningStore store, bool managed, ICollection<string> refusedIds)
         {
@@ -332,7 +286,7 @@ namespace OutlookAI.Core.AddIn
         private static CachedModeSettingState StateOf(ITuningStore store, CachedModeSetting setting, List<CachedModeValueReading> readings,
                                                       bool managed, ICollection<string> refusedIds)
         {
-            // A pair is set by whoever sets either half, the stronger of the two winning.
+            // Whoever sets one half sets the pair; of two, the stronger.
             CachedModeSource source = CachedModeSource.NotSet;
             foreach (CachedModeValueReading r in readings)
             {
@@ -372,9 +326,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The State column, decided in this order: who sets it outranks whether OutlookAI manages it,
-        /// because a policy holds whether OutlookAI manages the value or not; then whether OutlookAI's
-        /// desired value is one it writes; then whether it is in effect.
+        /// The State column. Who sets it comes first, because a policy holds whether OutlookAI manages the value or not; then
+        /// whether the desired value is one OutlookAI writes; then whether it is in effect.
         /// </summary>
         public static string DescribeState(CachedModeSource source, bool managed, bool desiredOffered, bool userMatchesDesired, bool refused)
         {
@@ -395,7 +348,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// What one choice means for the accounts that exist (<see cref="ExistingAccounts.Set"/>): the offline period, or the box
-        /// "Download shared folders". Two nulls for a setting an account has none of its own for, and for an index that is not offered.
+        /// "Download shared folders". Two nulls for a setting that an account does not have, and for an index that is not offered.
         /// </summary>
         public static (OfflinePeriod? Period, bool? SharedFolders) ForExistingAccounts(CachedModeSetting setting, int choiceIndex)
         {
@@ -406,9 +359,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// What the window says under the settings about the accounts that exist: what each is set to, or that a policy decides it.
-        /// Outlook's own way to set them when they could not be read (null), and nothing when there is none, or while an earlier
-        /// OutlookAI's policy decides it, which the window says above (<see cref="EarlierPolicyRemoval.WhyStillLocked"/>).
+        /// What the window says about the accounts that exist: what each is set to, or that a policy decides it. Outlook's own
+        /// way to set them when they could not be read (null). Empty when there are none, and while an earlier OutlookAI's policy
+        /// decides, which the window says above it (<see cref="EarlierPolicyRemoval.WhyStillLocked"/>).
         /// </summary>
         public static string ExistingAccountAdvice(CachedModeSource periodSource, IReadOnlyList<ExistingAccount>? accounts)
         {
@@ -427,10 +380,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// A period in words: the name of one of the eleven, "(not set)" when neither half is, and
-        /// the bare numbers, flagged, for anything else - a policy may hold anything. A months value
-        /// with no days value beside it reads as months alone, as Outlook reads it (KB 3115009: a
-        /// missing days value is 0) and as Outlook 2013's template writes it.
+        /// A period in words: its name, "(not set)", or the bare numbers for a pair that is none of the eleven, which a policy can
+        /// hold. Months without a days value are months alone, as Outlook reads them (KB 3115009).
         /// </summary>
         public static string DescribePeriod(int? months, int? days)
         {
@@ -445,7 +396,7 @@ namespace OutlookAI.Core.AddIn
             return "months " + Number(months) + ", days " + Number(days) + " (not one of Outlook's periods)";
         }
 
-        /// <summary>A switch in words: On, Off, "(not set)", or the bare number, flagged.</summary>
+        /// <summary>A switch in words: On, Off, "(not set)", or the bare number.</summary>
         public static string DescribeSwitch(int? value)
         {
             if (!value.HasValue)
@@ -464,7 +415,6 @@ namespace OutlookAI.Core.AddIn
         }
     }
 
-    /// <summary>One value a switch offers: 1 or 0, and its name.</summary>
     public sealed class SwitchChoice
     {
         public SwitchChoice(int value, string label)
@@ -483,7 +433,7 @@ namespace OutlookAI.Core.AddIn
         }
     }
 
-    /// <summary>One row of the dialog: a switch, or the offline period's pair.</summary>
+    /// <summary>One row of the window: a switch, or the offline period's pair.</summary>
     public sealed class CachedModeSetting
     {
         public CachedModeSetting(string key, string caption, string detail, string[] valueNames)
@@ -512,28 +462,27 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// Who sets a value, weakest first: a pair's source is the stronger of its halves', and the
-    /// numbers order them. Outlook reads the strongest one present.
+    /// Who sets a value, weakest first: the order counts, because a pair takes the stronger source of its halves.
     /// </summary>
     public enum CachedModeSource
     {
         /// <summary>Nothing sets it: Outlook's own default applies.</summary>
         NotSet = 0,
 
-        /// <summary>The user's own setting - the one OutlookAI writes.</summary>
+        /// <summary>The user's own setting, which OutlookAI writes.</summary>
         UserSetting = 1,
 
-        /// <summary>A Group Policy value that Tuning\Applied says an earlier OutlookAI wrote (Q151 (a)).</summary>
+        /// <summary>A Group Policy value that, by Tuning\Applied, an earlier OutlookAI wrote.</summary>
         EarlierOutlookAI = 2,
 
-        /// <summary>A Group Policy value OutlookAI did not write: the organization's.</summary>
+        /// <summary>Any other Group Policy value: the organization's.</summary>
         GroupPolicy = 3,
 
         /// <summary>Microsoft 365 Cloud Policy: the organization's, and above Group Policy.</summary>
         CloudPolicy = 4,
     }
 
-    /// <summary>One value in the three keys Outlook reads it from, and the earlier OutlookAI's record of it.</summary>
+    /// <summary>One value in the three keys Outlook reads it from, and what an earlier OutlookAI noted of it.</summary>
     public sealed class CachedModeValueReading
     {
         public CachedModeValueReading(string valueName, int? cloudPolicy, int? groupPolicy, int? user, int? earlierOutlookAIApplied)
@@ -553,16 +502,15 @@ namespace OutlookAI.Core.AddIn
 
         public int? User { get; }
 
-        /// <summary>Tuning\Applied\caching.policy.&lt;name&gt;: what an earlier OutlookAI applied, if it recorded one.</summary>
+        /// <summary>What an earlier OutlookAI noted that it wrote (Tuning\Applied\caching.policy.&lt;name&gt;); null when it noted nothing.</summary>
         public int? EarlierOutlookAIApplied { get; }
 
-        /// <summary>What Outlook uses: Cloud Policy, else Group Policy, else the user's own setting.</summary>
         public int? Effective
         {
             get { return CloudPolicy.HasValue ? CloudPolicy : (GroupPolicy.HasValue ? GroupPolicy : User); }
         }
 
-        /// <summary>The Group Policy value is the one an earlier OutlookAI recorded applying - whether or not Cloud Policy outranks it.</summary>
+        /// <summary>Whether the Group Policy value is the one an earlier OutlookAI noted, also while Cloud Policy outranks it.</summary>
         public bool GroupPolicyIsEarlierOutlookAI
         {
             get { return GroupPolicy.HasValue && EarlierOutlookAIApplied.HasValue && GroupPolicy.Value == EarlierOutlookAIApplied.Value; }
@@ -584,7 +532,7 @@ namespace OutlookAI.Core.AddIn
         }
     }
 
-    /// <summary>One row of the dialog, read.</summary>
+    /// <summary>One row of the window, read.</summary>
     public sealed class CachedModeSettingState
     {
         public CachedModeSettingState(CachedModeSetting setting, CachedModeSource source, string inEffect, int desiredIndex, bool managed, string state)
@@ -605,21 +553,21 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What Outlook uses, in words.</summary>
         public string InEffect { get; }
 
-        /// <summary>OutlookAI's desired value, as a position in the setting's list; -1 when it is not one the list offers.</summary>
+        /// <summary>The position of OutlookAI's desired value in the setting's list; -1 when the list does not have it.</summary>
         public int DesiredIndex { get; }
 
-        /// <summary>The caching group and the master switch are on.</summary>
+        /// <summary>The master switch and the caching group are on.</summary>
         public bool Managed { get; }
 
         public string State { get; }
 
-        /// <summary>A policy - the organization's, or an earlier OutlookAI's - sets it: shown, never changed here.</summary>
+        /// <summary>A policy sets it, the organization's or an earlier OutlookAI's: shown, and not changed here.</summary>
         public bool SetByPolicy
         {
             get { return Source >= CachedModeSource.EarlierOutlookAI; }
         }
 
-        /// <summary>The user may pick another value: OutlookAI manages it and no policy sets it.</summary>
+        /// <summary>The user may choose another value: OutlookAI manages it and no policy sets it.</summary>
         public bool Editable
         {
             get { return Managed && !SetByPolicy; }
