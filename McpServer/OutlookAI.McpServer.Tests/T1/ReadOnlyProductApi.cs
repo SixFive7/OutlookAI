@@ -178,7 +178,6 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.OutlookComSession.WalkStoreMailItems"] = "walks a store's folders and reads their items",
         ["OutlookAI.Core.Com.OutlookComSession.SweepFoldersNewerThan"] =
             "reads the newest mails of each mailbox's default folders - the check of new mail behind the search tool",
-        ["OutlookAI.Core.Com.OutlookComSession.IsReadWhole"] = "compares a folder's kind with the Outbox and Drafts",
         ["OutlookAI.Core.Com.OutlookComSession.ListFolderPaths"] = "walks a store's folder tree by reading it",
         ["OutlookAI.Core.Com.OutlookComSession.ListFolders"] = "walks a folder tree by reading it; it makes no folder",
         ["OutlookAI.Core.Com.OutlookLiveness.Probe"] = "asks Windows whether Outlook's window answers; touches no COM",
