@@ -18,10 +18,31 @@ internal static class ToolDates
     private static readonly string[] FormsWithAnOffset = Array.ConvertAll(Forms, form => form + "K");
 
     /// <summary>
-    /// The moment <paramref name="value"/> stands for, in UTC; null for none. <paramref name="pcZone"/> is the zone of one without an offset: the
-    /// product gives <see cref="TimeZoneInfo.Local"/>, and a test a zone of its own.
+    /// The time zone this PC has now. .NET keeps the one the process began with, and a chat can be open while somebody travels.
     /// </summary>
-    internal static DateTime? ToUtc(string? value, string name, TimeZoneInfo pcZone)
+    internal static TimeZoneInfo PcZone
+    {
+        get
+        {
+            TimeZoneInfo.ClearCachedData();
+            return TimeZoneInfo.Local;
+        }
+    }
+
+    /// <summary>
+    /// The moment <c>after</c> stands for, in UTC; null for none. <paramref name="pcZone"/> is the zone of one without an offset: the tools give
+    /// <see cref="PcZone"/>, and a test a zone of its own.
+    /// </summary>
+    internal static DateTime? After(string? value, TimeZoneInfo pcZone) => ToUtc(value, "after", pcZone, offsets => offsets.Max());
+
+    /// <summary>The same of <c>before</c>.</summary>
+    internal static DateTime? Before(string? value, TimeZoneInfo pcZone) => ToUtc(value, "before", pcZone, offsets => offsets.Min());
+
+    /// <param name="ofTwo">
+    /// Which offset counts for a time that comes twice, when summer time ends: the one that leaves nothing out, so that <c>after</c> begins at the
+    /// first of the two and <c>before</c> ends at the second.
+    /// </param>
+    private static DateTime? ToUtc(string? value, string name, TimeZoneInfo pcZone, Func<TimeSpan[], TimeSpan> ofTwo)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -31,7 +52,9 @@ internal static class ToolDates
         string text = value.Trim();
         if (DateTime.TryParseExact(text, Forms, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime wallTime))
         {
-            return ComDateValue.FromItemValue(wallTime, pcZone);
+            return pcZone.IsAmbiguousTime(wallTime)
+                ? DateTime.SpecifyKind(wallTime - ofTwo(pcZone.GetAmbiguousTimeOffsets(wallTime)), DateTimeKind.Utc)
+                : ComDateValue.FromItemValue(wallTime, pcZone);
         }
 
         if (DateTimeOffset.TryParseExact(text, FormsWithAnOffset, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset moment))

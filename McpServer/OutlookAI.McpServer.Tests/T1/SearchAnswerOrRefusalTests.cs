@@ -104,8 +104,8 @@ public sealed class SearchAnswerOrRefusalTests
         while (page.Truncated)
         {
             SearchRequest next = Request(top: 4);
-            next.BeforeUtc = ToolDates.ToUtc(
-                System.Text.RegularExpressions.Regex.Match(Assert.Single(page.Advice!), "before=(\\S+Z)").Groups[1].Value, "before", TimeZoneInfo.Utc);
+            next.BeforeUtc = ToolDates.Before(
+                System.Text.RegularExpressions.Regex.Match(Assert.Single(page.Advice!), "before=(\\S+Z)").Groups[1].Value, TimeZoneInfo.Utc);
             page = service.Search(next);
             found.UnionWith(Subjects(page));
             Assert.True(++pages <= 3, "Each page ends in an older second than the one before.");

@@ -26,7 +26,7 @@ public sealed class ToolDatesTests
     [InlineData(" 2026-07-01T08:00:30.5 ", "2026-07-01T00:47:30.5")]
     public void WithoutAnOffset_ItIsTheWallTimeOfThisPc(string value, string utc)
     {
-        Assert.Equal(Utc(utc), ToolDates.ToUtc(value, "after", ComDateValueTests.OddFixedZone));
+        Assert.Equal(Utc(utc), ToolDates.After(value, ComDateValueTests.OddFixedZone));
     }
 
     [Theory]
@@ -37,7 +37,7 @@ public sealed class ToolDatesTests
     [InlineData("2026-07-01 08:00-05:30", "2026-07-01T13:30:00")]
     public void WithAnOffset_ItIsThatMoment_WhateverThisPcHas(string value, string utc)
     {
-        Assert.Equal(Utc(utc), ToolDates.ToUtc(value, "after", ComDateValueTests.OddFixedZone));
+        Assert.Equal(Utc(utc), ToolDates.After(value, ComDateValueTests.OddFixedZone));
     }
 
     /// <summary>The offset is the one of that day, and a time the clock skipped is no reason to refuse.</summary>
@@ -47,7 +47,24 @@ public sealed class ToolDatesTests
     [InlineData("2026-04-01T02:30", "2026-03-31T19:17:00")]
     public void SummerTime_IsThatOfTheDayAskedFor(string value, string utc)
     {
-        Assert.Equal(Utc(utc), ToolDates.ToUtc(value, "before", ComDateValueTests.OddDaylightZone));
+        Assert.Equal(Utc(utc), ToolDates.Before(value, ComDateValueTests.OddDaylightZone));
+    }
+
+    /// <summary>The hour that comes twice: a search may find too much and may leave nothing out.</summary>
+    [Fact]
+    public void ATimeThatComesTwice_IsTheFirstForAfter_AndTheSecondForBefore()
+    {
+        Assert.Equal(Utc("2026-09-30T18:17:00"), ToolDates.After("2026-10-01T02:30", ComDateValueTests.OddDaylightZone));
+        Assert.Equal(Utc("2026-09-30T19:17:00"), ToolDates.Before("2026-10-01T02:30", ComDateValueTests.OddDaylightZone));
+    }
+
+    /// <summary>.NET keeps the zone the process began with. Only <see cref="ToolDates.PcZone"/> asks Windows again.</summary>
+    [Fact]
+    public void NoToolAsksForTheZoneInAnotherWay()
+    {
+        string tools = Path.Combine(RepoPaths.RepoRoot(), "McpServer", "OutlookAI.McpServer", "Tools");
+        Assert.Equal(["ToolDates.cs"], Directory.GetFiles(tools, "*.cs")
+            .Where(file => File.ReadAllText(file).Contains("TimeZoneInfo.Local", StringComparison.Ordinal)).Select(Path.GetFileName));
     }
 
     /// <summary>The first two can mean 1 July or 7 January.</summary>
@@ -61,7 +78,7 @@ public sealed class ToolDatesTests
     [InlineData("yesterday")]
     public void AnyOtherForm_IsRefused_WithTheOneToUse(string value)
     {
-        ArgumentException refused = Assert.Throws<ArgumentException>(() => ToolDates.ToUtc(value, "before", ComDateValueTests.OddFixedZone));
+        ArgumentException refused = Assert.Throws<ArgumentException>(() => ToolDates.Before(value, ComDateValueTests.OddFixedZone));
         Assert.StartsWith("'before' has to be a date in the form 2026-07-01", refused.Message, StringComparison.Ordinal);
         Assert.EndsWith(value, refused.Message, StringComparison.Ordinal);
     }
@@ -72,7 +89,7 @@ public sealed class ToolDatesTests
     [InlineData("  ")]
     public void Nothing_IsNoLimit(string? value)
     {
-        Assert.Null(ToolDates.ToUtc(value, "after", ComDateValueTests.OddFixedZone));
+        Assert.Null(ToolDates.After(value, ComDateValueTests.OddFixedZone));
     }
 
     /// <summary>One rule for every tool that has them, and each description says which.</summary>

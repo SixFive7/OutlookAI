@@ -231,8 +231,8 @@ public static partial class OutlookTools
                 IncludeSubfolders = include_subfolders,
                 From = from,
                 To = to,
-                AfterUtc = ToolDates.ToUtc(after, "after", TimeZoneInfo.Local),
-                BeforeUtc = ToolDates.ToUtc(before, "before", TimeZoneInfo.Local),
+                AfterUtc = ToolDates.After(after, ToolDates.PcZone),
+                BeforeUtc = ToolDates.Before(before, ToolDates.PcZone),
                 UnreadOnly = unread_only,
                 HasAttachments = has_attachments,
                 IncludeAttachmentHits = include_attachment_hits,
@@ -420,7 +420,7 @@ public static partial class OutlookTools
         CancellationToken cancellationToken = default)
     {
         return await GuardAsync(cancellationToken, () => AuditLogAnswers.ReadAuditLog(
-            ToolDates.ToUtc(after, "after", TimeZoneInfo.Local), ToolDates.ToUtc(before, "before", TimeZoneInfo.Local),
+            ToolDates.After(after, ToolDates.PcZone), ToolDates.Before(before, ToolDates.PcZone),
             operation, entry_id, top, resume_token));
     }
 
