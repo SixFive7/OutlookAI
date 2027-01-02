@@ -509,7 +509,7 @@ public sealed class SearchRefusalTextsTests
     {
         { "closed, and not to be started", new OutlookUnavailableException(OutlookComSession.MayNotStartMessage), Never, "Start Outlook, then ask again." },
         { "closed, and it did not start", new OutlookUnavailableException("OutlookAI tried to start Outlook and could not: no such class"), Never, "Start Outlook, then ask again." },
-        { "closed while setup runs", new OutlookUnavailableException(OutlookComSession.BeingUpdatedMessage), InTime, null },
+        { "closed while setup runs", OutlookUnavailableException.ForSetup(), InTime, null },
         { "starting", new ComHostStartingException(25, "Outlook was not running and is being started"), InTime, null },
         { "busy with an earlier call", new OutlookBusyException("CountStores", "GetAccounts", 5_000), InTime, null },
         { "silent", new TimeoutException("Outlook took too long"), Never, OutlookNextSteps.LookAtIt },
@@ -543,7 +543,7 @@ public sealed class SearchRefusalTextsTests
     {
         Assert.EndsWith(
             "This passes by itself. Try again when setup has finished. Search again later.",
-            Of("Outlook's list of mailboxes", new OutlookUnavailableException(OutlookComSession.BeingUpdatedMessage)).Message,
+            Of("Outlook's list of mailboxes", OutlookUnavailableException.ForSetup()).Message,
             StringComparison.Ordinal);
         Assert.EndsWith(
             " That has to be over first. Search again later.",

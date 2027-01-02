@@ -492,7 +492,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
         Assert.StartsWith("NOTHING OF THIS CALL WAS SAVED", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("floats beside the text", refusal.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("UNKNOWN", refusal.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(refusal.Reason));
+        Assert.Equal(MutationOutcome.Unchanged, refusal.Answer.Outcome);
 
         session.UpdateRefusal = null;
         _ = service.UpdateDraft(DraftId, subject: "New subject");

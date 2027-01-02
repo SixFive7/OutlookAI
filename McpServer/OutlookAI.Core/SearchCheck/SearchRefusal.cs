@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.SearchCheck
 {
@@ -106,8 +107,11 @@ namespace OutlookAI.Core.SearchCheck
         public bool NeedsUsersYes => true;
     }
 
-    /// <summary>Thrown when a search gives no answer. It changes nothing; the message says what is wrong and what to do.</summary>
-    public sealed class SearchRefusedException : Exception
+    /// <summary>
+    /// Thrown when a search gives no answer, because it could miss a mail. It changes nothing. The message says what is wrong and what to do,
+    /// and is written to be passed on as it stands; <see cref="Refusal"/> holds the same as fields.
+    /// </summary>
+    public sealed class SearchRefusedException : Exception, IKnownFailure
     {
         public SearchRefusedException(SearchRefusal refusal, string message)
             : base(message)
@@ -116,5 +120,8 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         public SearchRefusal Refusal { get; }
+
+        /// <inheritdoc />
+        public FailureAnswer Answer => new FailureAnswer("SearchRefused", null, reason: Refusal.Reason);
     }
 }

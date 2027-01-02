@@ -64,7 +64,7 @@ namespace OutlookAI.ComHost.Supervision
         private long _lastTimeoutTimestamp;
         private long _lastStartAttemptTimestamp;
         private Task<Exception?> _warmUp = Task.FromResult<Exception?>(null);
-        private volatile string? _warmUpFailure;
+        private volatile Exception? _warmUpFailure;
         private volatile string? _runningOperation;
         private string? _lastGateLogged;
         private bool _disposed;
@@ -195,7 +195,7 @@ namespace OutlookAI.ComHost.Supervision
             if (notRunning && _setupIsRunning())
             {
                 // Said here, because the gate would otherwise answer "Outlook is being started" for as long as setup runs.
-                throw new OutlookUnavailableException(OutlookComSession.BeingUpdatedMessage);
+                throw OutlookUnavailableException.ForSetup();
             }
 
             switch (start.State)
@@ -221,10 +221,10 @@ namespace OutlookAI.ComHost.Supervision
             long untilTheNextStart = ComHostPolicy.AutostartCooldownMilliseconds - MillisecondsSince(Volatile.Read(ref _lastStartAttemptTimestamp));
             if (untilTheNextStart > 0)
             {
-                if (_warmUpFailure is string failure)
+                if (_warmUpFailure is { } failure)
                 {
                     // So that an Outlook that cannot be started is not "being started" for as long as anybody asks.
-                    throw new OutlookUnavailableException("OutlookAI tried to start Outlook a moment ago and could not: " + failure);
+                    throw OutlookUnavailableException.StartFailed(failure);
                 }
 
                 throw new ComHostStartingException((int)((untilTheNextStart + 999) / 1000), "a start was attempted moments ago");
@@ -301,7 +301,7 @@ namespace OutlookAI.ComHost.Supervision
                         // starts Outlook when it had been closing.
                         if (startsOutlook)
                         {
-                            _warmUpFailure = ex.Message;
+                            _warmUpFailure = ex;
                             Volatile.Write(ref _lastStartAttemptTimestamp, Stopwatch.GetTimestamp());
                         }
 

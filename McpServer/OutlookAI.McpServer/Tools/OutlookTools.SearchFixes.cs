@@ -67,10 +67,4 @@ public static partial class OutlookTools
             HeldBackCode = held_back_code,
         }));
     }
-
-    /// <summary>A repair that was not done. The message is written to be passed on as it stands.</summary>
-    private static CallToolResult FixRefused(SearchFixRefusedException ex)
-    {
-        return Error("FixRefused", ex.Message, null, ex.Reason, outcome: MutationOutcome.Unchanged, instead: ex.Instead);
-    }
 }

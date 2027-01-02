@@ -963,46 +963,6 @@ public static partial class OutlookTools
     }
 
     /// <summary>
-    /// The advice that goes with the refusal of a draft. It differs by reason: a COM failure that
-    /// <c>MailService.BuildDraftRefusal</c> could not place comes from inside some 20 calls and can land after the body
-    /// was written, so its advice must not say that nothing changed. Message and advice then say the same.
-    /// <para>
-    /// Internal, so that T1 can call it.
-    /// </para>
-    /// </summary>
-    internal static string DraftRefusalAdvice(string? reason)
-    {
-        return IsNotAsAskedRefusal(reason)
-            ? "The draft WAS changed, and it is not what was asked. The message says which parts differ and what to do."
-            : IsUnknownOutcomeRefusal(reason)
-            ? "WHETHER THE DRAFT WAS CHANGED IS UNKNOWN - this failure comes from inside the sequence, not from a "
-                + "precondition, so read the draft before deciding what to do next. The message says which remedy fits."
-            : "Nothing was changed or deleted. Check the draft with read, or create a new draft instead.";
-    }
-
-    /// <summary>The machine-readable half of <see cref="DraftRefusalAdvice"/>.</summary>
-    internal static string DraftRefusalOutcome(string? reason)
-    {
-        return IsNotAsAskedRefusal(reason) ? MutationOutcome.Applied
-            : IsUnknownOutcomeRefusal(reason) ? MutationOutcome.Unknown : MutationOutcome.Unchanged;
-    }
-
-    /// <summary>The one refusal of a draft that was changed: it read back differently from what was asked.</summary>
-    private static bool IsNotAsAskedRefusal(string? reason)
-    {
-        return string.Equals(reason, DraftNotAsAsked.Reason, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// The one refusal code that the catch-all around the whole COM sequence raises; every other comes from a check
-    /// before the first write.
-    /// </summary>
-    private static bool IsUnknownOutcomeRefusal(string? reason)
-    {
-        return string.Equals(reason, MailService.ComFailureRefusal, StringComparison.Ordinal);
-    }
-
-    /// <summary>
     /// The shapes a call takes when its Outlook went away under it and the session was released first: disposed
     /// (<see cref="ObjectDisposedException"/>) or separated from its COM object
     /// (<see cref="InvalidComObjectException"/>). <c>ComGateway</c> counts both as the same disconnect as a
@@ -1035,44 +995,6 @@ public static partial class OutlookTools
             : MutationOutcome.DescribeInterrupted(operationName)
                 + " Check outlook_health, then read the item or search for it and decide from what you find - do not "
                 + "simply repeat this call.";
-    }
-
-    /// <summary>
-    /// What an agent is told when the COM host was ended because a call was over its time.
-    /// <para>
-    /// The child was ended at an unknown point, so a draft or a move that was under way may have taken effect. That is
-    /// what the advice says first, by the operation, and then what is known of Outlook.
-    /// </para>
-    /// <para>
-    /// Internal, so that T1 can call it: the way here needs an Outlook that hangs.
-    /// </para>
-    /// </summary>
-    internal static string TimeoutAdvice(string? operationName)
-    {
-        string tail = " Outlook may be busy, showing a dialog, or not responding: outlook_health says which. The next call "
-            + "starts afresh.";
-
-        return MutationOutcome.ForInterrupted(operationName) == MutationOutcome.Unknown
-            ? MutationOutcome.DescribeInterrupted(operationName) + tail
-                + " Before repeating this call, look at the current state (read the item, or search for it)."
-            : MutationOutcome.DescribeInterrupted(operationName) + tail;
-    }
-
-    /// <summary>
-    /// What an agent is told when Outlook answered and the answer was too big to return.
-    /// <para>
-    /// The work was done: the child completes it, and only the writing of the answer fails. So for a change the advice
-    /// says that it happened, and not to ask for it again.
-    /// </para>
-    /// </summary>
-    internal static string ResponseTooLargeAdvice(string? operationName)
-    {
-        return MutationOutcome.ForCompleted(operationName) == MutationOutcome.Applied
-            ? MutationOutcome.DescribeAnswerLost(operationName)
-                + " Read the item back to see the result instead of repeating the call."
-            : MutationOutcome.DescribeAnswerLost(operationName)
-                + " The SAME call will be refused again: ask for less, such as a shorter time, one folder or store, or a "
-                + "smaller limit.";
     }
 
     /// <summary>
@@ -1124,133 +1046,14 @@ public static partial class OutlookTools
                     : "The operation was cancelled before it completed. Retry; if it repeats, check outlook_health.",
                 outcome: cancelledOutcome);
         }
-        catch (ComHostStartingException ex)
+        catch (Exception ex) when (ex is IKnownFailure known)
         {
-            // A call waits for a start, so this is one that did not come to an end.
-            return Error("OutlookStarting", ex.Message,
-                "This call waited for Outlook to finish starting, and it did not. That has to happen first: ask the user to "
-                + "look at Outlook for a window that waits for an answer. outlook_health says what the start waits for.",
-                // Certain, as this is raised before Outlook is asked anything.
-                outcome: MutationOutcome.Unchanged);
-        }
-        catch (OutlookNotRespondingException ex)
-        {
-            // An Outlook that does not respond, or never finished starting. The message says all of it: what is
-            // stuck and why, the process, how to end it and what that risks. The type is the one for every Outlook that
-            // does not respond.
-            return Error("OutlookUnresponsive", ex.Message, OutlookNotRespondingException.AgentAdvice,
-                // Refused before anything was dispatched, at the gate or before a connection opened a mailbox. No time to
-                // come back after: nobody can say when such an Outlook answers again, or whether it does.
-                outcome: MutationOutcome.Unchanged);
-        }
-        catch (OutlookBusyException ex)
-        {
-            // Earlier requests had Outlook until this one's wait for its turn was up. A request that changes something
-            // raises it only before it was sent, so "unchanged" is provable.
-            return Error("OutlookBusy", ex.Message, OutlookBusyException.AgentAdvice, outcome: MutationOutcome.Unchanged);
-        }
-        catch (ComHostUnresponsiveException ex)
-        {
-            return Error("OutlookUnresponsive", ex.Message,
-                "TELL THE USER that Outlook is not responding and that restarting it would help: that is for them to decide. "
-                + "Outlook is looked at again by itself, so the same call can go through later. outlook_health shows the state.",
-                // Same reason as OutlookStarting: refused before anything is dispatched.
-                outcome: MutationOutcome.Unchanged,
-                retryAfterSeconds: ex.RetryAfterSeconds);
-        }
-        catch (ComHostTimeoutException ex)
-        {
-            // TimeoutAdvice says first what may have become of the mail, and then that the next call starts afresh:
-            // that is true of the host alone.
-            return Error("Timeout", ex.Message,
-                TimeoutAdvice(ex.Operation),
-                outcome: MutationOutcome.ForInterrupted(ex.Operation));
-        }
-        catch (ComHostUnavailableException ex)
-        {
-            return Error("ComHostUnavailable", ex.Message,
-                "OutlookAI works with Outlook through a helper process (comHost), and that did not start or stopped. "
-                + "outlook_health says what happened to it.",
-                // Unchanged when there was no host to take the request; what the operation says when the host died
-                // over it. Only the raising site knew which.
-                outcome: ex.Outcome);
-        }
-        catch (ComHostResponseTooLargeException ex)
-        {
-            // The work was done and only its answer could not be written, so the outcome is that of a completed
-            // call.
-            return Error("ResponseTooLarge", ex.Message,
-                ResponseTooLargeAdvice(ex.Operation),
-                outcome: MutationOutcome.ForCompleted(ex.Operation));
-        }
-        catch (SearchRefusedException ex)
-        {
-            // A search that could miss a mail gives no answer. The message is written to be passed on as it stands;
-            // "refused" beside it holds the same as fields, with what each repair it names is called with.
-            return Error("SearchRefused", ex.Message, null, ex.Refusal.Reason, outcome: MutationOutcome.Unchanged, refused: ex.Refusal);
-        }
-        catch (SearchFixRefusedException ex)
-        {
-            return FixRefused(ex);
-        }
-        catch (SendRefusedException ex)
-        {
-            return Error("SendRefused", ex.Message,
-                "Nothing was sent. The message says why and what to do next.",
-                ex.Reason,
-                // Certain: everything that refuses a send comes before Send(), which is the code, the content hash
-                // and the identity that is read back.
-                outcome: MutationOutcome.Unchanged);
-        }
-        catch (DraftRefusedException ex)
-        {
-            return Error("DraftRefused", ex.Message,
-                DraftRefusalAdvice(ex.Reason),
-                ex.Reason,
-                outcome: DraftRefusalOutcome(ex.Reason));
-        }
-        catch (HeldBackException ex)
-        {
-            // Not a fault: with the code in the message the same call goes through (HeldBackOnce). The message is the whole of it.
-            return Error(HeldBackException.ErrorType, ex.Message, null, outcome: ex.Outcome);
-        }
-        catch (OperationOutcomeException ex)
-        {
-            // The service knows what happened to the mail and says so in the message. Here only the same as a word
-            // to branch on.
-            return Error("OperationFailed", ex.Message, null, outcome: ex.Outcome);
-        }
-        catch (AttachmentFolderRefusedException ex)
-        {
-            // save_attachment saves only inside OutlookAI's download folder. That nothing was written is certain:
-            // this server, the COM host and the writer itself refuse before they write.
-            return Error("SaveFolderRefused", ex.Message,
-                "Nothing was written. Leave target_dir out, or name a folder inside the download folder. To use the "
-                + "file elsewhere, save it there and copy it with your own file tools, under their own permission rules.",
-                outcome: MutationOutcome.Unchanged);
-        }
-        catch (SignatureRefusedException ex)
-        {
-            // Refused for a reason outside the shape of the request: a policy, roaming, an account that cannot use
-            // the signature. Each is decided before anything is written.
-            return Error("SignatureRefused", ex.Message,
-                "Nothing was written or created. The message says why and what is allowed instead; list_signatures shows "
-                + "the policy, the roaming state and which signatures each account can use.",
-                ex.Reason, outcome: MutationOutcome.Unchanged);
-        }
-        catch (OutlookUnavailableException ex)
-        {
-            // Setup keeps Outlook closed, or Outlook could not be started; the message says which.
-            return Error("OutlookUnavailable", ex.Message,
-                // No step of the user's: setup keeps Outlook closed, and that is over when setup is.
-                (ex.NextStep == null
-                    ? "Nothing is wrong, and this call did not reach Outlook. Retry after setup has finished."
-                    : "This call did not reach Outlook. " + ex.NextStep)
-                + " outlook_health works meanwhile; search does not, because it compares the index with Outlook.",
-                // Raised at the gate or at the connect, so before the call it answers; a batch that had moved
-                // something by then answers per item instead (MailService.MoveBatch).
-                outcome: MutationOutcome.Unchanged,
-                retryAfterSeconds: ex.RetryAfterSeconds);
+            // Every kind of failure of OutlookAI's own says itself what it means.
+            FailureAnswer answer = known.Answer;
+            return Error(
+                answer.Type, ex.Message, answer.Advice, answer.Reason, answer.Outcome, answer.RetryAfterSeconds,
+                refused: (ex as SearchRefusedException)?.Refusal,
+                instead: (ex as SearchFixRefusedException)?.Instead);
         }
         catch (ArgumentException ex)
         {
@@ -1270,15 +1073,11 @@ public static partial class OutlookTools
                 ComFailureAdvice(failedIn),
                 outcome: OutcomeOfWhatWasAsked());
         }
-        catch (ComHostRemoteException ex)
-        {
-            // A failure from inside the COM host of a type this process does not know. The type reported is the one
-            // it had there, and not this wrapper's: an agent can do nothing with the name of the pipe it came through.
-            return Error(ex.RemoteType, ex.Message, null, outcome: OutcomeOfWhatWasAsked());
-        }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return Error(ex.GetType().Name, ex.Message, null, outcome: OutcomeOfWhatWasAsked());
+            // Of a failure from inside the COM host that this process does not know, the type it had there: an agent can do
+            // nothing with the name of the pipe it came through.
+            return Error((ex as ComHostRemoteException)?.RemoteType ?? ex.GetType().Name, ex.Message, null, outcome: OutcomeOfWhatWasAsked());
         }
     }
 

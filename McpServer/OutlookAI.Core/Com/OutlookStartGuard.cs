@@ -71,7 +71,6 @@ namespace OutlookAI.Core.Com
     /// </summary>
     internal sealed class OutlookStartGuard : IDisposable
     {
-        /// <summary>Read by <see cref="OutlookUnavailableException"/>, as is the next one: only the text crosses the COM host's pipe.</summary>
         internal const string OutlookExitedMessage =
             "Outlook exited while OutlookAI was waiting for it to finish starting. Nothing was opened in it; the next call that "
             + "needs Outlook starts it again.";
@@ -171,7 +170,7 @@ namespace OutlookAI.Core.Com
         internal static OutlookUnavailableException WaitedOut(long waitedMilliseconds)
         {
             OutlookStartLog.Write("lock.timeout", OutlookStartLog.Field("waitedMs", waitedMilliseconds));
-            return new OutlookUnavailableException(OthersConnectMessage);
+            return OutlookUnavailableException.ForThisOnce(OthersConnectMessage);
         }
 
         internal void BeginStep(string step)
@@ -257,7 +256,7 @@ namespace OutlookAI.Core.Com
                     case OutlookStartState.NotRunning:
                         OutlookStartLog.Write("settle.end", OutlookStartLog.Field("outcome", "outlook-exited"),
                             OutlookStartLog.Field("waitedMs", waited.ElapsedMilliseconds));
-                        throw new InvalidOperationException(OutlookExitedMessage);
+                        throw OutlookUnavailableException.ForThisOnce(OutlookExitedMessage);
 
                     case OutlookStartState.NotResponding:
                         throw NotResponding("settle.end", verdict, observation, waited);

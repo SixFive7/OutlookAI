@@ -18,7 +18,7 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The mail is exactly as it was. Said only where the code proves it: a read, or a refusal before the first write.
         /// </summary>
-        public const string Unchanged = "unchanged";
+        public const string Unchanged = AddIn.FailureAnswer.Unchanged;
 
         /// <summary>
         /// The change was made and stands, although the call is reported as a failure: a move whose audit line could not be

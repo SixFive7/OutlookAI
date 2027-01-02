@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
@@ -8,7 +9,7 @@ namespace OutlookAI.Core.Com
     /// Raised when a request gave up its wait because an earlier request still had Outlook: the COM host serves one at a
     /// time. One that changes something raises it only before it was sent, so nothing was changed.
     /// </summary>
-    public sealed class OutlookBusyException : OutlookNotReadyException
+    public sealed class OutlookBusyException : OutlookNotReadyException, IKnownFailure
     {
         /// <summary>
         /// What the agent is told to do with it. A tool's call waits for its turn as long as the longest call may take, so
@@ -50,5 +51,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The request it waited behind, when known.</summary>
         public string? BusyWith { get; }
+
+        /// <inheritdoc />
+        public FailureAnswer Answer => new FailureAnswer("OutlookBusy", AgentAdvice);
     }
 }

@@ -3,6 +3,7 @@
 using System;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
@@ -10,8 +11,14 @@ namespace OutlookAI.Core.Com
     /// Thrown when Outlook is needed and cannot be had: setup runs and keeps it closed, this process may not start it, or
     /// it could not be started. The message says which.
     /// </summary>
-    public sealed class OutlookUnavailableException : Exception, IOutlookAway
+    public sealed class OutlookUnavailableException : Exception, IOutlookAway, IKnownFailure
     {
+        private const string SetupRuns = "setup_runs";
+
+        private const string NotHandedOver = "not_connected";
+
+        private const string CanGoWellTheNextTime = "ask_again";
+
         /// <summary>
         /// After how long a call is worth repeating that can go well by itself. A guess; an earlier call costs nothing, because
         /// it is refused before Outlook is asked.
@@ -28,32 +35,62 @@ namespace OutlookAI.Core.Com
         {
         }
 
-        /// <summary>What the message begins with when Windows did not connect OutlookAI to Outlook.</summary>
-        private const string NotConnectedMessage = "Windows did not connect OutlookAI to Outlook";
+        /// <summary>Makes again what another process raised, by its message and its <see cref="Reason"/>.</summary>
+        public OutlookUnavailableException(string message, string? reason, Exception? inner = null)
+            : base(message, inner)
+        {
+            Reason = reason;
+        }
+
+        /// <summary>The exception for an Outlook that setup keeps closed.</summary>
+        public static OutlookUnavailableException ForSetup() => new OutlookUnavailableException(OutlookComSession.BeingUpdatedMessage, SetupRuns);
+
+        /// <summary>The exception for what stands in the way of this call and not of the next one.</summary>
+        internal static OutlookUnavailableException ForThisOnce(string message) => new OutlookUnavailableException(message, CanGoWellTheNextTime);
+
+        /// <summary>The exception for a start that failed in the background: what helps is what helped then.</summary>
+        public static OutlookUnavailableException StartFailed(Exception cause)
+        {
+            return new OutlookUnavailableException(
+                "OutlookAI tried to start Outlook a moment ago and could not: " + cause.Message, (cause as OutlookUnavailableException)?.Reason, cause);
+        }
 
         /// <summary>The exception for a connection that Windows refused, or that broke off before anything was asked of Outlook.</summary>
         internal static OutlookUnavailableException NotConnected(Exception failure)
         {
-            return new OutlookUnavailableException(NotConnectedMessage + " (" + OutlookComSession.DescribeComFailure(failure) + ").", failure);
+            return new OutlookUnavailableException(
+                "Windows did not connect OutlookAI to Outlook (" + OutlookComSession.DescribeComFailure(failure) + ").", NotHandedOver, failure);
         }
 
+        /// <summary>
+        /// Why Outlook cannot be had, where the next step goes by it; null when Outlook is closed and has to be started. It crosses the COM
+        /// host's pipe beside the message.
+        /// </summary>
+        public string? Reason { get; }
+
         /// <inheritdoc />
-        public string? NextStep => Says(OutlookComSession.BeingUpdatedMessage)
-            ? null
-            : Says(NotConnectedMessage) ? OutlookNextSteps.LetItConnect
-            : CanGoWellTheNextTime ? OutlookNextSteps.AskAgain
-            : OutlookNextSteps.StartIt;
+        public string? NextStep => Reason switch
+        {
+            SetupRuns => null,
+            NotHandedOver => OutlookNextSteps.LetItConnect,
+            CanGoWellTheNextTime => OutlookNextSteps.AskAgain,
+            _ => OutlookNextSteps.StartIt,
+        };
 
         /// <summary>After how many seconds the same call is worth trying again; null when that alone does not help.</summary>
-        public int? RetryAfterSeconds => Says(OutlookComSession.BeingUpdatedMessage) || CanGoWellTheNextTime ? AskAgainAfterSeconds : (int?)null;
-
-        private bool CanGoWellTheNextTime => Says(OutlookStartGuard.OutlookExitedMessage) || Says(OutlookStartGuard.OthersConnectMessage);
+        public int? RetryAfterSeconds => Reason is SetupRuns or CanGoWellTheNextTime ? AskAgainAfterSeconds : (int?)null;
 
         /// <summary>
-        /// The cause is read from the message, because only that crosses the COM host's pipe. A start that failed in the
-        /// background is told with words in front of it.
+        /// Raised before Outlook is asked what the call wanted of it, so nothing was changed. A batch that had moved something by then
+        /// answers for each mail instead (<c>MailService.MoveBatch</c>).
         /// </summary>
-        private bool Says(string cause) => Message.IndexOf(cause, StringComparison.Ordinal) >= 0;
+        public FailureAnswer Answer => new FailureAnswer(
+            "OutlookUnavailable",
+            (NextStep == null
+                ? "Nothing is wrong, and this call did not reach Outlook. Retry after setup has finished."
+                : "This call did not reach Outlook. " + NextStep)
+            + " outlook_health works meanwhile; search does not, because it compares the index with Outlook.",
+            retryAfterSeconds: RetryAfterSeconds);
     }
 
     /// <summary>

@@ -4,6 +4,8 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
 
 namespace OutlookAI.ComHost.Protocol
 {
@@ -143,11 +145,10 @@ namespace OutlookAI.ComHost.Protocol
     /// Raised when the COM host's answer was too large for one frame. The work in Outlook ran to its end and only the
     /// answer was refused, so <see cref="Operation"/> is needed to say whether something was changed.
     /// <para>
-    /// Public, and here beside the limit, because three layers name it: the child puts it on the wire,
-    /// <c>ComHostErrorMapper</c> builds it again, and the tool layer catches it for its advice.
+    /// Here beside the limit: the child puts it on the wire, and <c>ComHostErrorMapper</c> builds it again.
     /// </para>
     /// </summary>
-    public sealed class ComHostResponseTooLargeException : Exception
+    public sealed class ComHostResponseTooLargeException : Exception, IKnownFailure
     {
         public ComHostResponseTooLargeException(string message, string? operation = null)
             : base(message)
@@ -156,9 +157,25 @@ namespace OutlookAI.ComHost.Protocol
         }
 
         /// <summary>
-        /// The operation whose answer was refused, or null when that is not known: then no outcome may be stated.
+        /// The operation whose answer was refused, or null when that is not known: then it counts as one that changes mail.
         /// </summary>
         public string? Operation { get; }
+
+        /// <summary>The work was done, so for a change the advice says that it happened, and not to ask for it again.</summary>
+        public FailureAnswer Answer
+        {
+            get
+            {
+                string outcome = MutationOutcome.ForCompleted(Operation);
+                return new FailureAnswer(
+                    "ResponseTooLarge",
+                    MutationOutcome.DescribeAnswerLost(Operation) + (outcome == MutationOutcome.Applied
+                        ? " Read the item back to see the result instead of repeating the call."
+                        : " The SAME call will be refused again: ask for less, such as a shorter time, one folder or store, or a "
+                            + "smaller limit."),
+                    outcome);
+            }
+        }
     }
 
     /// <summary>A request of the parent.</summary>

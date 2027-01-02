@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Services
 {
@@ -16,7 +17,7 @@ namespace OutlookAI.Core.Services
     /// It never crosses the pipe of the COM host: it is raised in the server, after the host's answer was read.
     /// </para>
     /// </summary>
-    public class OperationOutcomeException : InvalidOperationException
+    public class OperationOutcomeException : InvalidOperationException, IKnownFailure
     {
         /// <summary>Creates the failure.</summary>
         /// <param name="outcome">One of the <see cref="Com.MutationOutcome"/> values.</param>
@@ -39,5 +40,8 @@ namespace OutlookAI.Core.Services
         /// <c>applied</c> or <c>unknown</c>.
         /// </summary>
         public string Outcome { get; }
+
+        /// <summary>The message says what happened to the mail, and the outcome says the same as a word.</summary>
+        public virtual FailureAnswer Answer => new FailureAnswer("OperationFailed", null, Outcome);
     }
 }

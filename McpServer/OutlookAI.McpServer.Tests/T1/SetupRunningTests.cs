@@ -103,7 +103,7 @@ public sealed class SetupRunningTests
                 case nameof(IOutlookSession.TryMoveItemToFolder):
                     if (made++ >= moves)
                     {
-                        throw new OutlookUnavailableException(OutlookComSession.BeingUpdatedMessage);
+                        throw OutlookUnavailableException.ForSetup();
                     }
 
                     string id = (string)args![0]!;

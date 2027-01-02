@@ -396,7 +396,7 @@ namespace OutlookAI.Core.Com
         {
             if (IsInstallerMutexHeld())
             {
-                throw new InvalidOperationException(BeingUpdatedMessage);
+                throw OutlookUnavailableException.ForSetup();
             }
 
             if (!allowStartingOutlook)

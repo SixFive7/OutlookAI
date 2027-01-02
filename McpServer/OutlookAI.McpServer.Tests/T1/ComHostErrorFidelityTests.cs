@@ -98,8 +98,8 @@ public sealed class ComHostErrorFidelityTests
     [MemberData(nameof(ModelledFailures))]
     public async Task AModelledFailure_ArrivesAsItself(string label)
     {
-        // The type matters. OutlookTools.GuardAsync chooses by it what the agent reads, and the COM gateway sees from a
-        // COMException's HRESULT that Outlook went away.
+        // The type matters. What the agent reads goes with it, and the COM gateway sees from a COMException's HRESULT that
+        // Outlook went away.
         //
         // The case is a word and not the exception: xunit cannot serialize an exception, and would show all cases as one test
         // without a name.
@@ -206,7 +206,7 @@ public sealed class ComHostErrorFidelityTests
 
         Exception surfaced = await boundary.FailureOfAsync(nameof(IOutlookSession.GetProfileName));
 
-        // A type of its own, because OutlookTools.GuardAsync chooses its advice by it: ask for less, and do not repeat this.
+        // A type of its own, because it has an advice of its own: ask for less, and do not repeat this.
         ComHostResponseTooLargeException typed = Assert.IsType<ComHostResponseTooLargeException>(surfaced);
 
         // It names the request, the size and the limit. The numbers are compared and not the sentence, so that its words can

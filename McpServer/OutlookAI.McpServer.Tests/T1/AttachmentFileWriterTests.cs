@@ -388,8 +388,8 @@ public sealed class AttachmentFileWriterTests
         Assert.Contains("'" + Home + "'", refused.Message, StringComparison.Ordinal);
         Assert.Contains("copy it with your own file tools, under their own permission rules", refused.Message, StringComparison.Ordinal);
 
-        // An ArgumentException as for every refused argument, but of its own type, so that the tool layer can say
-        // "unchanged".
+        // An ArgumentException as for every refused argument, but of its own type, which says "unchanged" and what to do
+        // instead.
         Assert.IsAssignableFrom<ArgumentException>(refused);
     }
 

@@ -182,6 +182,9 @@ namespace OutlookAI.Core.Services
         {
         }
 
+        /// <summary>Not a fault: with the code in the message the same call goes through, and the message says so.</summary>
+        public override FailureAnswer Answer => new FailureAnswer(ErrorType, null, Outcome);
+
         /// <summary>The whole answer, for a tool whose refusals have a type of their own.</summary>
         /// <param name="notDoneAndWhy">
         /// What was not done, why, and what to think about first: one or more whole sentences, the first starting small.

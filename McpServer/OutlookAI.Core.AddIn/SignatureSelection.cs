@@ -504,7 +504,7 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>A signature refused for a reason outside the request itself, such as a policy or roaming.</summary>
-    public sealed class SignatureRefusedException : ArgumentException
+    public sealed class SignatureRefusedException : ArgumentException, IKnownFailure
     {
         public SignatureRefusedException(string reason, string message)
             : base(message)
@@ -519,5 +519,12 @@ namespace OutlookAI.Core.AddIn
         /// that the sending account cannot use.
         /// </summary>
         public string Reason { get; }
+
+        /// <summary>Each of these is decided before anything is written.</summary>
+        public FailureAnswer Answer => new FailureAnswer(
+            "SignatureRefused",
+            "Nothing was written or created. The message says why and what is allowed instead; list_signatures shows "
+                + "the policy, the roaming state and which signatures each account can use.",
+            reason: Reason);
     }
 }

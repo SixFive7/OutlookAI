@@ -769,12 +769,18 @@ namespace OutlookAI.Core.Services
     /// before anything is written. The message says why, names the download folder, and tells the agent it can copy the
     /// file with its own tools.
     /// </summary>
-    public sealed class AttachmentFolderRefusedException : ArgumentException
+    public sealed class AttachmentFolderRefusedException : ArgumentException, IKnownFailure
     {
         public AttachmentFolderRefusedException(string message)
             : base(message)
         {
         }
+
+        /// <summary>That nothing was written is certain: the server, the COM host and the writer itself refuse before they write.</summary>
+        public FailureAnswer Answer => new FailureAnswer(
+            "SaveFolderRefused",
+            "Nothing was written. Leave target_dir out, or name a folder inside the download folder. To use the "
+                + "file elsewhere, save it there and copy it with your own file tools, under their own permission rules.");
     }
 
     /// <summary>What is at a path, as <see cref="IFolderProbe.Inspect"/> answers.</summary>

@@ -3,6 +3,7 @@
 using System;
 using System.Globalization;
 using System.Text;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
@@ -11,7 +12,7 @@ namespace OutlookAI.Core.Com
     /// limit: by the gate in front of each request, or by a connection that finds it so while it waits. Its message is the
     /// whole report (<see cref="OutlookHangReport"/>).
     /// </summary>
-    public sealed class OutlookNotRespondingException : OutlookNotReadyException, IOutlookAway
+    public sealed class OutlookNotRespondingException : OutlookNotReadyException, IOutlookAway, IKnownFailure
     {
         /// <summary>
         /// What the agent is told to do with the report. OutlookAI never ends Outlook: it reports, and the user ends it.
@@ -41,6 +42,12 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The OUTLOOK.EXE, when known. Not carried across the COM host's pipe; the message names it.</summary>
         public int? ProcessId { get; }
+
+        /// <summary>
+        /// The type is the one of every Outlook that does not respond. No time to come back after: nobody can say when such an
+        /// Outlook answers again, or whether it does.
+        /// </summary>
+        public FailureAnswer Answer => new FailureAnswer("OutlookUnresponsive", AgentAdvice);
     }
 
     /// <summary>

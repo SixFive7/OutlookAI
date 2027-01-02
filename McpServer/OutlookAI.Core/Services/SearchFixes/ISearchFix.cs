@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services.SearchFixes
@@ -110,8 +111,10 @@ namespace OutlookAI.Core.Services.SearchFixes
         SearchFixOutcome Apply(SearchFixRequest request, SearchFixPlan plan);
     }
 
-    /// <summary>Thrown when <c>fix_search</c> does not do what it was asked. Nothing was changed.</summary>
-    public sealed class SearchFixRefusedException : Exception
+    /// <summary>
+    /// Thrown when <c>fix_search</c> does not do what it was asked. Nothing was changed. The message is written to be passed on as it stands.
+    /// </summary>
+    public sealed class SearchFixRefusedException : Exception, IKnownFailure
     {
         /// <summary>Creates the refusal.</summary>
         public SearchFixRefusedException(string reason, string message, SearchFixOffer? instead = null)
@@ -126,6 +129,9 @@ namespace OutlookAI.Core.Services.SearchFixes
 
         /// <summary>The repair to offer instead; null when there is none.</summary>
         public SearchFixOffer? Instead { get; }
+
+        /// <inheritdoc />
+        public FailureAnswer Answer => new FailureAnswer("FixRefused", null, reason: Reason);
 
         /// <summary>See <see cref="SearchRefusal.Waits"/>: the repair looks again after these before it refuses.</summary>
         internal IReadOnlyList<SearchWait> Waits { get; set; } = Array.Empty<SearchWait>();

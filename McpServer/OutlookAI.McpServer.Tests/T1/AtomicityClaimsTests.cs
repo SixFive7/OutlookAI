@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
+using OutlookAI.ComHost.Protocol;
 using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;
@@ -38,11 +39,11 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AnInterruptedUpdate_DoesNotClaimNothingChanged_InItsADVICEEither()
     {
-        string advice = OutlookTools.DraftRefusalAdvice(MailService.ComFailureRefusal);
+        FailureAnswer answer = new DraftRefusedException(MailService.ComFailureRefusal, "It failed.").Answer;
 
-        Assert.DoesNotContain("Nothing was changed", advice, StringComparison.Ordinal);
-        Assert.Contains("UNKNOWN", advice, StringComparison.Ordinal);
-        Assert.Equal(MutationOutcome.Unknown, OutlookTools.DraftRefusalOutcome(MailService.ComFailureRefusal));
+        Assert.DoesNotContain("Nothing was changed", answer.Advice, StringComparison.Ordinal);
+        Assert.Contains("UNKNOWN", answer.Advice, StringComparison.Ordinal);
+        Assert.Equal(MutationOutcome.Unknown, answer.Outcome);
     }
 
     [Theory]
@@ -61,8 +62,9 @@ public sealed class AtomicityClaimsTests
     {
         // Each of these is decided before the first write or, for edit_not_kept, by reading the saved draft and finding it
         // as it was. Without the claim an agent would look for changes that were not made.
-        Assert.Contains("Nothing was changed or deleted", OutlookTools.DraftRefusalAdvice(reason), StringComparison.Ordinal);
-        Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(reason));
+        FailureAnswer answer = new DraftRefusedException(reason, "It was refused.").Answer;
+        Assert.Contains("Nothing was changed or deleted", answer.Advice, StringComparison.Ordinal);
+        Assert.Equal(MutationOutcome.Unchanged, answer.Outcome);
     }
 
     // ---------------------------------------------------------------- the shared opening sentence
@@ -136,12 +138,12 @@ public sealed class AtomicityClaimsTests
     public void AKilledMutation_IsNotToldThatTheNextCallStartsClean_AndNothingElse()
     {
         // "The next call starts clean" is about the COM host, and reads as if the mail were untouched.
-        string mutating = OutlookTools.TimeoutAdvice(nameof(IOutlookSession.TryMoveItemToFolder));
+        string mutating = new ComHostTimeoutException(nameof(IOutlookSession.TryMoveItemToFolder), 60_000).Answer.Advice!;
 
         Assert.Contains("UNKNOWN", mutating, StringComparison.Ordinal);
         Assert.Contains("look at the current state", mutating, StringComparison.Ordinal);
 
-        string reading = OutlookTools.TimeoutAdvice(nameof(IOutlookSession.SweepFoldersNewerThan));
+        string reading = new ComHostTimeoutException(nameof(IOutlookSession.SweepFoldersNewerThan), 60_000).Answer.Advice!;
         Assert.DoesNotContain("UNKNOWN", reading, StringComparison.Ordinal);
         Assert.DoesNotContain("look at the current state", reading, StringComparison.Ordinal);
     }
@@ -151,12 +153,12 @@ public sealed class AtomicityClaimsTests
     {
         // "The SAME call will be refused again" is right for a search. After a change that was made, it asks for the change
         // once more.
-        string mutating = OutlookTools.ResponseTooLargeAdvice(nameof(IOutlookSession.TryUpdateDraft));
+        string mutating = new ComHostResponseTooLargeException("Too large.", nameof(IOutlookSession.TryUpdateDraft)).Answer.Advice!;
 
         Assert.DoesNotContain("The SAME call will be refused again", mutating, StringComparison.Ordinal);
         Assert.Contains("SUCCEEDED", mutating, StringComparison.Ordinal);
 
-        string reading = OutlookTools.ResponseTooLargeAdvice(nameof(IOutlookSession.SweepFoldersNewerThan));
+        string reading = new ComHostResponseTooLargeException("Too large.", nameof(IOutlookSession.SweepFoldersNewerThan)).Answer.Advice!;
         Assert.Contains("The SAME call will be refused again", reading, StringComparison.Ordinal);
         Assert.Contains("ask for less", reading, StringComparison.Ordinal);
     }
@@ -188,7 +190,7 @@ public sealed class AtomicityClaimsTests
         Assert.DoesNotContain("Nothing was changed", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("UNKNOWN", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("DELETED ITEMS", refusal.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(MutationOutcome.Unknown, OutlookTools.DraftRefusalOutcome(refusal.Reason));
+        Assert.Equal(MutationOutcome.Unknown, refusal.Answer.Outcome);
     }
 
     // ---------------------------------------------------------------- a draft that was saved before the call failed
@@ -341,7 +343,7 @@ public sealed class AtomicityClaimsTests
         Assert.Contains(why, refusal.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("UNKNOWN", refusal.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("does not stand in a Drafts folder", refusal.Message, StringComparison.Ordinal);
-        Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(refusal.Reason));
+        Assert.Equal(MutationOutcome.Unchanged, refusal.Answer.Outcome);
     }
 
     // ---------------------------------------------------------------- a draft call that failed before anything was saved
@@ -557,8 +559,8 @@ public sealed class AtomicityClaimsTests
         Assert.Contains("COMException 0x80004005", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("BEFORE the delete was issued", refusal.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("UNKNOWN", refusal.Message, StringComparison.Ordinal);
-        Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(refusal.Reason));
-        Assert.Contains("Nothing was changed or deleted", OutlookTools.DraftRefusalAdvice(refusal.Reason), StringComparison.Ordinal);
+        Assert.Equal(MutationOutcome.Unchanged, refusal.Answer.Outcome);
+        Assert.Contains("Nothing was changed or deleted", refusal.Answer.Advice, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -574,7 +576,7 @@ public sealed class AtomicityClaimsTests
         Assert.Equal(MailService.ComFailureRefusal, refusal.Reason);
         Assert.Contains("WHETHER THE DRAFT WAS DELETED IS UNKNOWN", refusal.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("NOT deleted", refusal.Message, StringComparison.Ordinal);
-        Assert.Equal(MutationOutcome.Unknown, OutlookTools.DraftRefusalOutcome(refusal.Reason));
+        Assert.Equal(MutationOutcome.Unknown, refusal.Answer.Outcome);
     }
 
     [Fact]

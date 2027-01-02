@@ -137,8 +137,12 @@ public sealed class FailureAnswersTests
             """{"error":{"type":"SignatureRefused","reason":"managed_in_mailbox","outcome":"unchanged","message":"The mailbox keeps the signatures.","advice":"Nothing was written or created. The message says why and what is allowed instead; list_signatures shows the policy, the roaming state and which signatures each account can use."}}"""),
 
         ["setup keeps Outlook closed"] = new(
-            () => new OutlookUnavailableException(OutlookComSession.BeingUpdatedMessage), null,
+            () => OutlookUnavailableException.ForSetup(), null,
             """{"error":{"type":"OutlookUnavailable","outcome":"unchanged","message":"OutlookAI is being updated and Outlook is closed, so OutlookAI does not start Outlook now. This passes by itself. Try again when setup has finished.","advice":"Nothing is wrong, and this call did not reach Outlook. Retry after setup has finished. outlook_health works meanwhile; search does not, because it compares the index with Outlook.","retryAfterSeconds":30}}""",
+            Crosses: true),
+        ["others are connecting to Outlook"] = new(
+            () => OutlookUnavailableException.ForThisOnce("Others connect."), null,
+            """{"error":{"type":"OutlookUnavailable","outcome":"unchanged","message":"Others connect.","advice":"This call did not reach Outlook. Ask again. If the answer is the same: The user looks at Outlook: a window there that waits for an answer holds everything up until it gets one. OutlookAI cannot reach Outlook when only one of the two, Outlook or the AI app, was started as administrator: the user closes that one and starts it the normal way. If Outlook is closed: Start Outlook, then ask again. outlook_health works meanwhile; search does not, because it compares the index with Outlook.","retryAfterSeconds":30}}""",
             Crosses: true),
         ["Outlook may not be started"] = new(
             () => new OutlookUnavailableException("Outlook is closed."), null,

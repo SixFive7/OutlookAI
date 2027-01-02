@@ -319,11 +319,13 @@ public sealed class OutlookStartPolicyTests
 
     /// <summary>The message says that the next call starts it again, so that is what is asked first, and not that the user starts it.</summary>
     [Theory]
-    [InlineData("")]
-    [InlineData("OutlookAI tried to start Outlook a moment ago and could not: ")]
-    public void AfterAnOutlookThatExitedWhileItStarted_TheSameCallIsAskedAgain(string before)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AfterAnOutlookThatExitedWhileItStarted_TheSameCallIsAskedAgain(bool inTheBackground)
     {
-        OutlookUnavailableException told = new(before + OutlookStartGuard.OutlookExitedMessage);
+        OutlookUnavailableException told = OutlookUnavailableException.ForThisOnce(OutlookStartGuard.OutlookExitedMessage);
+        told = inTheBackground ? OutlookUnavailableException.StartFailed(told) : told;
+        Assert.Contains(OutlookStartGuard.OutlookExitedMessage, told.Message, StringComparison.Ordinal);
         Assert.Equal(OutlookNextSteps.AskAgain, told.NextStep);
         Assert.NotNull(told.RetryAfterSeconds);
     }

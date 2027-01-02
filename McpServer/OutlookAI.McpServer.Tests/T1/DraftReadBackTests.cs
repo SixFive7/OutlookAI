@@ -358,8 +358,8 @@ public sealed class DraftReadBackTests
         Assert.NotNull(error);
         Assert.Equal("draft_not_as_asked", error!.Reason);
         Assert.Contains("What differs: quoted mail.", error.Message, StringComparison.Ordinal);
-        Assert.Equal(MutationOutcome.Applied, OutlookTools.DraftRefusalOutcome(error.Reason));
-        Assert.DoesNotContain("Nothing was changed", OutlookTools.DraftRefusalAdvice(error.Reason), StringComparison.Ordinal);
+        Assert.Equal(MutationOutcome.Applied, error.Answer.Outcome);
+        Assert.DoesNotContain("Nothing was changed", error.Answer.Advice, StringComparison.Ordinal);
 
         // The body and the recipients are replaced and a file is added: the whole call again would put each file on the draft twice.
         Assert.Contains("the files this call attached are on the draft already", error.Message, StringComparison.Ordinal);

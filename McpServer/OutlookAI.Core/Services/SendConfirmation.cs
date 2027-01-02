@@ -24,7 +24,7 @@ namespace OutlookAI.Core.Services
     /// Thrown when <c>send</c> refuses to send: the confirm code does not fit, the item is no saved unsent draft, or
     /// its sender cannot be verified. Nothing was sent then. The audit log gets <see cref="Reason"/> too.
     /// </summary>
-    public sealed class SendRefusedException : Exception
+    public sealed class SendRefusedException : Exception, IKnownFailure
     {
         /// <summary>Creates the refusal.</summary>
         public SendRefusedException(string reason, string message)
@@ -35,6 +35,13 @@ namespace OutlookAI.Core.Services
 
         /// <summary>The refusal as a code, such as "draft_changed" or "not_an_unsent_draft".</summary>
         public string Reason { get; }
+
+        /// <summary>
+        /// Certain: everything that refuses a send comes before the mail is given to Outlook to send, which is the code, the hash of
+        /// the content and the sender that is read back.
+        /// </summary>
+        public FailureAnswer Answer => new FailureAnswer(
+            "SendRefused", "Nothing was sent. The message says why and what to do next.", reason: Reason);
     }
 
     /// <summary>

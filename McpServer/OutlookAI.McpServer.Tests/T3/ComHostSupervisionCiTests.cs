@@ -185,7 +185,7 @@ public sealed class ComHostSupervisionCiTests
         // And it is not the wrapper's.
         Assert.DoesNotContain("target of an invocation", message, StringComparison.OrdinalIgnoreCase);
 
-        // The type too: the tool layer chooses the error it answers by it.
+        // The type too: what the agent reads goes with it.
         Assert.Equal(nameof(InvalidOperationException), type);
         Assert.NotEqual("ComHostRemoteException", type);
         Assert.NotEqual("TargetInvocationException", type);
