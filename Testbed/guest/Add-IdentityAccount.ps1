@@ -269,6 +269,20 @@ function Get-DeliveryFolderRefusal {
     return $null
 }
 
+# The same of the delivery folder that Outlook reported to Verify, from the lines of Verify's job:
+# 'DFOLDER|<name>|<EntryID of the store's root>|<EntryIDs of the folders above it>' or 'DFOLDER-ERR|<why>'. When neither
+# came, the job ended before it, and that refuses too.
+function Get-ReportedFolderRefusal {
+    param([string[]] $Lines, [string] $EntryIdHex)
+    if (-not $EntryIdHex) { return "the account has no '$FolderValue' at all" }
+    $line = @($Lines | Where-Object { $_ -like 'DFOLDER|*' -or $_ -like 'DFOLDER-ERR|*' }) | Select-Object -First 1
+    if (-not $line) { return "Outlook did not say which folder its '$FolderValue' names: the read ended before that" }
+    $f = $line.Split('|')
+    if ($f[0] -eq 'DFOLDER-ERR') { return "its '$FolderValue' would not open: $($f[1])" }
+    $visible = Test-FolderIsVisible -Name $f[1] -AncestorEntryIds @($f[3].Split(',')) -RootEntryId $f[2]
+    return (Get-DeliveryFolderRefusal -EntryIdHex $EntryIdHex -Name $f[1] -Visible $visible)
+}
+
 # Accounts: objects with Name, DeliveryPath (null when DeliveryStore is NULL), DeliveryStoreId, DraftsOk
 # (Drafts is designated and it opened) and DraftsAbsent (not designated: new_draft makes it on first use, so
 # that is no failure). The identity account must have its own store at -PstPath, shared with no other
@@ -431,6 +445,12 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'at any depth' (Test-FolderIsVisible -Name 'Projects' -AncestorEntryIds @('INBOX', 'ROOT') -RootEntryId 'ROOT')
     Assert-SelfTestTrue 'a chain that ends before the root is not' (-not (Test-FolderIsVisible -Name 'Inbox' -AncestorEntryIds @('NONIPMROOT', $null) -RootEntryId 'ROOT'))
     Assert-SelfTestTrue 'nor a nameless folder, nor one whose root would not read' ((-not (Test-FolderIsVisible -Name '' -AncestorEntryIds @('ROOT') -RootEntryId 'ROOT')) -and (-not (Test-FolderIsVisible -Name 'Inbox' -AncestorEntryIds @('ROOT') -RootEntryId '')))
+    # What Verify's job said of that folder.
+    Assert-SelfTestTrue 'a folder that Outlook reported, named and visible, is accepted' ($null -eq (Get-ReportedFolderRefusal -Lines @('STORE|x|y', "DFOLDER|Inbox|ROOT|ROOT", 'ACCOUNT|a') -EntryIdHex $inboxHex))
+    Assert-SelfTestTrue 'one that it reported outside the folder tree is refused' ([string](Get-ReportedFolderRefusal -Lines @('DFOLDER|Inbox|ROOT|NONIPMROOT,') -EntryIdHex $inboxHex)).Contains('folder tree')
+    Assert-SelfTestTrue 'one that would not open is refused, with what Outlook said' ([string](Get-ReportedFolderRefusal -Lines @('DFOLDER-ERR|no such object') -EntryIdHex $inboxHex)).Contains('no such object')
+    Assert-SelfTestTrue 'one of which it said nothing is refused' ([string](Get-ReportedFolderRefusal -Lines @('STORE|x|y', 'ACCOUNT|a') -EntryIdHex $inboxHex)).Contains('did not say')
+    Assert-SelfTestTrue 'and so is an account that has none' ([string](Get-ReportedFolderRefusal -Lines @() -EntryIdHex '')).Contains('at all')
     Assert-SelfTestTrue 'a delivery-folder refusal fails the verdict' ((@(Get-IdentityVerdict -Accounts @($tier, $good) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst' -DeliveryFolderRefusal $why) -join ' ').Contains('delivery FOLDER'))
     $absentDrafts = [pscustomobject]@{ Name = 'OutlookAI identity sink'; DeliveryPath = 'C:\OutlookAI-Tier\identity.pst'; DeliveryStoreId = 'BB'; DraftsOk = $false; DraftsAbsent = $true }
     Assert-SelfTestTrue 'Drafts not designated is not a failure - new_draft makes it' ((@(Get-IdentityVerdict -Accounts @($tier, $absentDrafts) -IdentityName 'OutlookAI identity sink' -Path 'C:\OutlookAI-Tier\identity.pst')).Count -eq 0)
@@ -742,9 +762,6 @@ switch ($Phase) {
         if (-not (Test-Path -LiteralPath $IdsPath)) { throw "No capture at $IdsPath. Run -Phase CaptureStore -Execute first, with Outlook running." }
         $ids = Get-Content -LiteralPath $IdsPath -Raw | ConvertFrom-Json
         if ($ids.FilePath -ine [IO.Path]::GetFullPath($PstPath)) { throw "The capture is for '$($ids.FilePath)', not '$PstPath'." }
-        if ($null -eq $ids.PSObject.Properties['InboxVisible']) {
-            throw "REFUSING: $IdsPath does not say whether its Inbox is a visible folder. Run -Phase CaptureStore -Execute again."
-        }
         $refusal = Get-DeliveryFolderRefusal -EntryIdHex $ids.InboxEntryID -Name $ids.InboxName -Visible $ids.InboxVisible
         if ($refusal) { throw "REFUSING to bind: the captured delivery folder - $refusal." }
         $storeBytes = ConvertFrom-HexString $ids.StoreID
@@ -822,7 +839,6 @@ switch ($Phase) {
                 }
                 catch { "DFOLDER-ERR|$($_.Exception.Message)" }
             }
-            'END'
         }
         $waited = [System.Diagnostics.Stopwatch]::StartNew()
         while ($waited.Elapsed.TotalSeconds -lt 180 -and $job.State -eq 'Running') { Start-Sleep -Seconds 2 }
@@ -830,8 +846,7 @@ switch ($Phase) {
         if ($job.State -eq 'Running') { Stop-Job -Job $job; Remove-Job -Job $job -Force; throw "The COM read did not finish in 180 s. Last line: $($lines[-1])" }
         Remove-Job -Job $job -Force
         $accounts = @()
-        $folderRefusal = $null
-        if (-not $folderHex) { $folderRefusal = "the account has no '$FolderValue' at all" }
+        $folderRefusal = Get-ReportedFolderRefusal -Lines $lines -EntryIdHex $folderHex
         foreach ($l in $lines) {
             $f = $l.Split('|')
             switch ($f[0]) {
@@ -843,14 +858,7 @@ switch ($Phase) {
                     $dsText = '<NULL>'; if ($f[4]) { $dsText = "'$($f[3])' ($($f[4]))" }
                     Say ("COM: account '{0}' type={1} DeliveryStore={2} Drafts={3}" -f $f[1], $f[2], $dsText, $(if ($f.Count -gt 6) { $f[6] } else { '' }))
                 }
-                'DFOLDER' {
-                    $chain = @(); foreach ($e in @($f[3].Split(','))) { if ($e) { $chain += $e } else { $chain += $null } }
-                    $visible = Test-FolderIsVisible -Name $f[1] -AncestorEntryIds $chain -RootEntryId $f[2]
-                    $folderRefusal = Get-DeliveryFolderRefusal -EntryIdHex $folderHex -Name $f[1] -Visible $visible
-                    Say ("COM: the identity account delivers into '{0}' (visible={1}, PST node id {2})" -f $f[1], $visible, $(if ($null -ne (Get-PstFolderNid (ConvertFrom-HexString $folderHex))) { '0x{0:X}' -f (Get-PstFolderNid (ConvertFrom-HexString $folderHex)) } else { 'n/a' }))
-                }
-                'DFOLDER-ERR' { $folderRefusal = "its '$FolderValue' would not open: $($f[1])" }
-                'END' { }
+                'DFOLDER' { Say ("COM: the identity account delivers into '{0}' (PST node id {1})" -f $f[1], $(if ($null -ne (Get-PstFolderNid (ConvertFrom-HexString $folderHex))) { '0x{0:X}' -f (Get-PstFolderNid (ConvertFrom-HexString $folderHex)) } else { 'n/a' })) }
                 default { Say "COM: $l" }
             }
         }
