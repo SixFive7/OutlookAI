@@ -1281,8 +1281,8 @@ not update one.
 ### The server's .NET runtime
 
 The server runs on the base .NET 11 runtime (`Microsoft.NETCore.App`, not the Desktop one) and has a copy of its own.
-The installer does not carry it: a self-contained server is about 70 MB larger, and the updater takes no installer
-over 50 MB (`MaxDownloadBytes` in `McpServer/OutlookAI.Core.AddIn/UpdateCheck.cs`).
+The installer does not carry it: a self-contained server is about 70 MB larger, and the updater of version 3.1.0.325
+takes no installer over 50 MB. Later ones take 200 MB (`MaxDownloadBytes` in `McpServer/OutlookAI.Core.AddIn/UpdateCheck.cs`).
 
 At every install and update setup runs its helper, `OutlookAI.RuntimeSetup.exe`
 ([`OutlookAI.RuntimeSetup/`](OutlookAI.RuntimeSetup/), .NET Framework 4.8). It puts Microsoft's package of
@@ -1320,8 +1320,10 @@ updater makes the next attempt (`UpdateInstaller.RefusedCopy`). From the second 
 by itself after five minutes, because no server starts Outlook while setup runs (`InstallerRunning`).
 
 An open Outlook does not stand in the way. Office's runtime copies an add-in's files to `%LOCALAPPDATA%\assembly\dl3`
-and Outlook runs those. It goes on with the version it has loaded until it is closed, so the updater still waits for
-that (`UpdateInstaller.Script`).
+and Outlook runs those. It goes on with the version it has loaded until it is closed, and an AI chat loses its server
+during an update, so the updater waits until Outlook has closed (`UpdateInstaller.Script`). A shutdown of Windows ends
+Outlook and the process that waits for it together. The next Outlook finds the installer that never ran, and has it run
+at once, unless an AI app runs the mail server then (`UpdateCheck.HandOver`).
 
 An uninstall ends the servers too, and deletes their program before the other files (`TakeMailServerAway`).
 

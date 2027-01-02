@@ -300,8 +300,8 @@ The prompts are for the pane. The text that is always sent goes to AI apps too: 
 
 OutlookAI updates itself. It looks for a new version every hour while Outlook is open, downloads it, checks its signature, and installs it after you have closed Outlook. It asks nothing, shows a small progress window and keeps all your settings. The pane and the mail server are always updated together.
 
-- **Close Outlook before you shut Windows down.** When Windows closes Outlook at a shutdown, the update is not installed.
-- **Where you see it:** the line at the bottom of the pane and the **Updates** tab say "checked 4m ago", "downloading ..." or "close Outlook to install ...". **Check for updates** looks at once.
+- **When you shut Windows down with Outlook open,** the update is installed a minute after the next Outlook start instead, without a window, unless an AI app uses the mail server then. Outlook takes it up when you restart it.
+- **Where you see it:** the line at the bottom of the pane and the **Updates** tab say "checked 4m ago", "downloading ...", "close Outlook to install ..." or "restart Outlook to use ...". **Check for updates** looks at once.
 - **Chats that are open during an update** lose the mail server for a moment. Claude Code in VS Code goes on by itself. In a terminal, type `/mcp reconnect outlookai` in Claude Code. In Codex, start a new chat. When an assistant says that OutlookAI is not connected, a new chat always helps. No mail is lost; when a draft, a move or a send was under way, ask the assistant to look in the log for what became of it.
 - **The first update from version 3.1 also downloads .NET 11**, about 40 MB. Until it is there, AI apps cannot read your mail; without internet that lasts until an Outlook start with internet. It also registers the mail server in your other AI apps and lets them all use it without asking, as [What AI Apps May Do](#what-ai-apps-may-do) says. Version 3.1 installed .NET 10 for the whole PC; OutlookAI does not use that.
 
@@ -436,6 +436,7 @@ When it happens more often, please report it on this project's GitHub page with 
 <summary><strong>An update does not come, or shows an error</strong></summary>
 
 - **"close Outlook to install ..." stays there:** close Outlook and leave Windows running for a minute.
+- **"restart Outlook to use ..." stays there:** the new version is installed, and the Outlook that is open still has the earlier one. Close Outlook and start it again.
 - **A message says that something is in the way:** a program uses OutlookAI's folder, such as an AI app that runs as administrator. Close it and choose **Retry**. Without an answer the message closes after five minutes, and OutlookAI tries again later.
 - **"update error" in the pane:** click it to read the error. Most often there is no internet, or a firewall or proxy keeps `api.github.com` away. Many Outlooks behind one internet address can use up what GitHub allows that address in an hour; that passes by itself.
 - **Setup says that the disk is full:** it needs 64 MB free.

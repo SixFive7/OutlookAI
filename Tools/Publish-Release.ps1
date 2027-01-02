@@ -53,7 +53,7 @@
           timestamp from the first server that answers. The signature is read back by the updater's
           own check, compiled from its source: WinVerifyTrust, accepting the untrusted root of the
           self-signed key, and the signer's thumbprint. The signed file may be no larger than the
-          updater's 50 MB cap.
+          50 MB that the updater of version 3.1.0.325 takes.
       10. Tests: Testbed/host/Invoke-TestsOnBuildVm.ps1 <HEAD>, the whole non-live suite and every
           script's self-test, on the build VM. Anything but exit 0 refuses. It is this late because
           it is slow, and the cheap failures come first.
@@ -150,9 +150,9 @@ if (-not $WorkRoot) { $WorkRoot = Join-Path $RepoRoot '.work\release' }
 $Remote = 'origin'
 $ReleaseBranch = 'master'
 
-# The largest installer the shipped updater accepts (UpdateCheck.MaxDownloadBytes). A larger one would
-# end automatic updates on every installed copy without a word. check-pinned-constants.ps1 holds this
-# figure equal to the updater's.
+# The largest installer that version 3.1.0.325 accepts. A larger one would end automatic updates on every
+# PC that still has that version, without a word. The updater of later versions takes more
+# (UpdateCheck.MaxDownloadBytes), and check-pinned-constants.ps1 holds that this is never over it.
 $InstallerCapMB = 50
 
 # RFC 3161 timestamp servers, tried in order, so one server's outage does not fail a release.
@@ -721,7 +721,7 @@ function Get-CertificateVerdict {
 function Test-InstallerSize {
     param([long] $Bytes, [int] $CapMB)
     if ($Bytes -gt ([long]$CapMB * 1MB)) {
-        return "the installer is $([math]::Round($Bytes / 1MB, 2)) MB, over the auto-updater's $CapMB MB download cap. Raise UpdateCheck.MaxDownloadBytes and ship that first."
+        return "the installer is $([math]::Round($Bytes / 1MB, 2)) MB, over the auto-updater's $CapMB MB download cap: a PC with version 3.1.0.325 would never get it."
     }
     return $null
 }

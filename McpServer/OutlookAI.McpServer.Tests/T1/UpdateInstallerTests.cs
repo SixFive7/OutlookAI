@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
 using Microsoft.Win32;
@@ -21,11 +22,12 @@ namespace OutlookAI.McpServer.Tests.T1;
 public sealed class UpdateInstallerTests : IDisposable
 {
     /// <summary>
-    /// A program that writes its arguments into a file beside it or, without any, runs as long as the file <c>go</c>
-    /// stands there.
+    /// A program that writes its arguments into a file beside it, and its version into the registry key that <c>key.txt</c> names, as
+    /// setup does. Without arguments it runs as long as the file <c>go</c> stands there.
     /// </summary>
     private const string Source = """
         using System;
+        using System.Diagnostics;
         using System.IO;
         using System.Threading;
         class Program
@@ -33,11 +35,25 @@ public sealed class UpdateInstallerTests : IDisposable
             static void Main(string[] args)
             {
                 string own = AppDomain.CurrentDomain.BaseDirectory;
-                if (args.Length > 0) File.WriteAllText(Path.Combine(own, "ran.txt"), string.Join(" ", args));
                 while (args.Length == 0 && File.Exists(Path.Combine(own, "go"))) Thread.Sleep(50);
+                if (args.Length == 0) return;
+                File.WriteAllText(Path.Combine(own, "ran.txt"), string.Join(" ", args));
+                if (!File.Exists(Path.Combine(own, "key.txt"))) return;
+                using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(File.ReadAllText(Path.Combine(own, "key.txt"))))
+                    key.SetValue("DisplayVersion", FileVersionInfo.GetVersionInfo(Process.GetCurrentProcess().MainModule.FileName).ProductVersion.Trim());
             }
         }
         """;
+
+    /// <summary>That program, of a version that is filled up with spaces, as Inno Setup does.</summary>
+    internal static string Compile(string folder, string name, string version)
+    {
+        string source = Path.Combine(folder, name + ".cs");
+        File.WriteAllText(source, Source.Replace("class Program", "[assembly: System.Reflection.AssemblyInformationalVersion(\"" + version + "          \")]\nclass Program", StringComparison.Ordinal));
+        string program = Path.Combine(folder, name);
+        ClaudeCliStandIn.Compile(source, program);
+        return program;
+    }
 
     private readonly string _id = Guid.NewGuid().ToString("N");
     private readonly string _folder;
@@ -49,15 +65,8 @@ public sealed class UpdateInstallerTests : IDisposable
         // A user's folder can have these apostrophes, and PowerShell takes the typographic ones for the plain one.
         _folder = Path.Combine(Path.GetTempPath(), "OutlookAI-UpdateInstallerTests-" + _id, "O'Brien \u2018a\u2019 \u201Ab\u201B");
         Directory.CreateDirectory(_folder);
-        _installer = Path.Combine(_folder, UpdateInstaller.NewName());
-        _outlook = Path.Combine(_folder, "o" + _id + ".exe");
-        string source = Path.Combine(_folder, "standin.cs");
-        File.WriteAllText(source, Source);
-        ClaudeCliStandIn.Compile(source, _outlook);
-        // Inno Setup fills the version up with spaces.
-        string installerSource = Path.Combine(_folder, "standin-installer.cs");
-        File.WriteAllText(installerSource, Source.Replace("class Program", "[assembly: System.Reflection.AssemblyInformationalVersion(\"3.10.0.1900          \")]\nclass Program", StringComparison.Ordinal));
-        ClaudeCliStandIn.Compile(installerSource, _installer);
+        _installer = Compile(_folder, UpdateInstaller.NewName(), "3.10.0.1900");
+        _outlook = Compile(_folder, "o" + _id + ".exe", "1.0");
         File.WriteAllText(Path.Combine(_folder, "go"), "");
         SetInstalled("3.9.0.2000");
     }
@@ -88,9 +97,9 @@ public sealed class UpdateInstallerTests : IDisposable
     /// <summary>
     /// The script as the updater starts it, after one line that shows that Windows PowerShell has started.
     /// </summary>
-    private Process StartScript()
+    private Process StartScript(string? sha256 = null, bool atOnce = false)
     {
-        string script = "Set-Content -LiteralPath '" + Regex.Replace(Up, "['\u2018-\u201B]", "$0$0") + "' -Value ''\n" + UpdateInstaller.Script(_installer, Path.GetFileNameWithoutExtension(_outlook), @"HKCU:\" + Key, MutexName);
+        string script = "Set-Content -LiteralPath '" + Regex.Replace(Up, "['\u2018-\u201B]", "$0$0") + "' -Value ''\n" + UpdateInstaller.Script(_installer, sha256, atOnce, Path.GetFileNameWithoutExtension(_outlook), Key, MutexName);
         return Process.Start(UpdateInstaller.Launcher(script))!;
     }
 
@@ -124,6 +133,47 @@ public sealed class UpdateInstallerTests : IDisposable
 
         Assert.Equal("/SILENT /SP- /NOCANCEL /NORESTART /NORESTARTAPPLICATIONS", File.ReadAllText(Ran));
         Assert.False(File.Exists(_installer), "the installer stays behind");
+    }
+
+    /// <summary>Outlook closes days after the check of the signature, and every program of this user can write there.</summary>
+    [Fact]
+    public void AnInstallerThatWasChangedAfterItsSignatureWasCheckedNeverRuns_AndGoes()
+    {
+        string sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(_installer)));
+        using (FileStream file = File.Open(_installer, FileMode.Append))
+            file.WriteByte(0);
+
+        AwaitEnd(StartScript(sha256));
+
+        Assert.False(File.Exists(Ran), "a changed installer ran");
+        Assert.False(File.Exists(_installer), "the installer stays behind");
+    }
+
+    [Fact]
+    public void AtOnceItRunsBesideAnOpenOutlook_WithoutAWindow()
+    {
+        using Process outlook = StartOutlook();
+
+        AwaitEnd(StartScript(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(_installer))), atOnce: true));
+
+        Assert.Equal("/VERYSILENT /SP- /NOCANCEL /NORESTART /NORESTARTAPPLICATIONS", File.ReadAllText(Ran));
+        Assert.False(File.Exists(_installer), "the installer stays behind");
+        Assert.False(outlook.HasExited);
+    }
+
+    /// <summary>
+    /// Windows looks for a bare "powershell.exe" first in the folder Outlook was started in, which can be one that others write in. And a
+    /// person's own profile can ask something, in a window that nobody sees.
+    /// </summary>
+    [Fact]
+    public void TheHiddenProcessIsWindowsOwnPowerShell_AndReadsNoProfile()
+    {
+        ProcessStartInfo start = UpdateInstaller.Launcher("exit");
+
+        Assert.Equal(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), start.FileName, ignoreCase: true);
+        Assert.StartsWith("-NoProfile -NonInteractive ", start.Arguments, StringComparison.Ordinal);
+        Assert.True(start.CreateNoWindow);
+        Assert.False(start.UseShellExecute);
     }
 
     [Fact]
@@ -232,25 +282,5 @@ public sealed class UpdateInstallerTests : IDisposable
         Assert.False(UpdateInstaller.Installs(kept, new Version(3, 2, 0, 1901)));
         Assert.False(UpdateInstaller.Installs(source, new Version(3, 2, 0, 1900)), "a file without a version");
         Assert.False(UpdateInstaller.Installs(kept + ".gone", new Version(3, 2, 0, 1900)));
-    }
-
-    [Fact]
-    public void TheUpdaterDownloadsUnderThatName_RunsThatScript_AndShowsTheReleasesOwnNumber()
-    {
-        string[] lines = SourceText.Lines(SourceText.OfType("McpServer/OutlookAI.Core.AddIn/UpdateCheck"));
-        string Body(string member) => SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", "UpdateCheck"));
-        string check = Body("public async Task<bool> RunAsync(");
-        string remove = Body("private void RemoveEarlierDownloads(");
-        string refused = Body("private bool CopyRefusedInstaller(");
-
-        Assert.Matches(@"RemoveEarlierDownloads\(\);\s+tempPath = Path\.Combine\(_pc\.Temp, UpdateInstaller\.NewName\(\)\);", check);
-        // A copy that is not whole, or was changed, is not used: then the installer is downloaded.
-        Assert.Matches(@"if \(!CopyRefusedInstaller\(rv, tempPath\)\)\s*\{\s*using \(var downloadCts", check);
-        Assert.Matches(@"File\.Copy\(_pc\.RefusedCopy, target\);\s+return InstallerSignature\.Refusal\(target, _signer\)\.Length == 0;", refused);
-        Assert.Contains("UpdateInstaller.Launcher(UpdateInstaller.Script(tempPath,", check, StringComparison.Ordinal);
-        Assert.Matches(@"if \(!UpdateInstaller\.IsName\(Path\.GetFileName\(file\)\)\)\s+continue;\s+try \{ File\.Delete\(file\); \}", remove);
-        // remoteVersion has a 0 as its fourth part, which is the number of no release.
-        Assert.DoesNotContain("v{remoteVersion}", check, StringComparison.Ordinal);
-        Assert.Equal(2, Regex.Matches(check, Regex.Escape("$\"") + @"[^""]*v\{rv\}").Count);
     }
 }

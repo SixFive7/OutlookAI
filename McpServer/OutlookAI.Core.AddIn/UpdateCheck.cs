@@ -4,19 +4,27 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// One look for a newer release: asks GitHub, downloads the installer, holds it to its signature and hands it to the hidden
-    /// Windows PowerShell that runs it once Outlook has closed (<see cref="UpdateInstaller"/>). The add-in's <c>UpdateService</c>
-    /// has the timer, the connection and the line a person reads. It is here, and not there, so that the tests run it: an updater
-    /// that stopped updating could not be repaired by an update.
+    /// One look for a newer release: asks GitHub, downloads the installer, and hands it to the hidden Windows PowerShell that runs
+    /// it once Outlook has closed (<see cref="UpdateInstaller"/>). The add-in's <c>UpdateService</c> has the timer, the connection
+    /// and the line a person reads. It is here, and not there, so that the tests run it: an updater that stopped updating could not
+    /// be repaired by an update.
+    /// <para>
+    /// Every check goes through all of the decisions, also when GitHub answers that the release is still the one of the check
+    /// before. So a download that failed is tried again, and a line that was true at the last check does not stay when it no longer
+    /// is.
+    /// </para>
     /// </summary>
     public sealed class UpdateCheck
     {
@@ -24,19 +32,19 @@ namespace OutlookAI.Core.AddIn
         public const string LatestRelease = "https://api.github.com/repos/SixFive7/OutlookAI/releases/latest";
 
         /// <summary>
-        /// The largest installer the updater takes. <c>Tools/Publish-Release.ps1</c> refuses to release a larger one, which no
-        /// installed copy would take, and <c>Tools/Checks/check-pinned-constants.ps1</c> holds the two to the same number.
+        /// The largest installer this updater takes, with room for releases to grow: a version that is installed keeps the limit it
+        /// was built with. Version 3.1.0.325 takes 50 MB, and <c>Tools/Publish-Release.ps1</c> releases no larger one.
+        /// <c>Tools/Checks/check-pinned-constants.ps1</c> holds that the release script's limit is not over this one.
         /// </summary>
-        public const long MaxDownloadBytes = 50L * 1024 * 1024; // 50 MB
+        public const long MaxDownloadBytes = 200L * 1024 * 1024; // 200 MB
 
-        /// <summary>The slowest transfer worth waiting for, from which <see cref="DownloadTimeout"/> follows.</summary>
+        /// <summary>The slowest transfer worth waiting for. What a download may take follows from it and the installer's length.</summary>
         private const long MinDownloadBytesPerSecond = 64 * 1024; // 64 KB/s
 
-        private static readonly TimeSpan ApiTimeout = TimeSpan.FromMinutes(5);
+        /// <summary>For GitHub's answer, and for a download to begin.</summary>
+        private static readonly TimeSpan AnswerTimeout = TimeSpan.FromMinutes(5);
 
-        /// <summary>Long enough for the largest installer at the slowest transfer.</summary>
-        private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(MaxDownloadBytes / MinDownloadBytesPerSecond);
-
+        /// <summary>A <see cref="Status"/> that the line a person reads leaves out.</summary>
         public const string UpToDate = "up to date";
 
         /// <summary>What an update meets on the PC. A test gives it others.</summary>
@@ -48,8 +56,10 @@ namespace OutlookAI.Core.AddIn
             /// <summary><see cref="UpdateInstaller.RefusedCopy"/>.</summary>
             public string RefusedCopy { get; set; } = UpdateInstaller.RefusedCopy;
 
-            /// <summary>The name of Outlook's process.</summary>
+            /// <summary>The name of Outlook's process, and that of the mail server an AI chat runs.</summary>
             public string Outlook { get; set; } = UpdateInstaller.OutlookProcess;
+
+            public string MailServer { get; set; } = "OutlookAI.McpServer";
 
             /// <summary><see cref="UpdateInstaller.UninstallKey"/>.</summary>
             public string UninstallKey { get; set; } = UpdateInstaller.UninstallKey;
@@ -57,14 +67,44 @@ namespace OutlookAI.Core.AddIn
             public string SetupMutex { get; set; } = InstallerRunning.MutexName;
         }
 
+        /// <summary>A release as GitHub gives it.</summary>
+        private sealed class Release
+        {
+            public Release(Version version, string? installerUrl)
+            {
+                Version = version;
+                InstallerUrl = installerUrl;
+            }
+
+            /// <summary>All four parts, by which a person finds the release.</summary>
+            public Version Version { get; }
+
+            public string? InstallerUrl { get; }
+
+            /// <summary>
+            /// Why this release's installer is not used, or null. It is not asked for again while this Outlook runs: the same 48 MB
+            /// once more would change nothing.
+            /// </summary>
+            public string? Refusal { get; set; }
+        }
+
         private readonly HttpClient _http;
         private readonly Version _loaded;
         private readonly string _signer;
-        private readonly Action _checked;
+        private readonly Action _answered;
         private readonly Action _changed;
         private readonly Surroundings _pc;
-        private volatile string? _etag;
-        private Process? _updateProcess;
+
+        /// <summary>The release of the last answer, and GitHub's mark for it.</summary>
+        private Release? _release;
+        private EntityTagHeaderValue? _etag;
+
+        /// <summary>The hidden process that waits for Outlook, or runs setup.</summary>
+        private Process? _launcher;
+
+        /// <summary>This Outlook has handed over an installer, so one that lies there is its own and no earlier Outlook's.</summary>
+        private bool _handedOver;
+
         private volatile string? _lastError;
         private volatile string? _status;
 
@@ -78,12 +118,12 @@ namespace OutlookAI.Core.AddIn
             _http = http;
             _loaded = loaded;
             _signer = signer;
-            _checked = answered;
+            _answered = answered;
             _changed = changed;
             _pc = pc ?? new Surroundings();
         }
 
-        /// <summary>Why the last check brought nothing, for a person; null when nothing went wrong.</summary>
+        /// <summary>Why there is no update, for a person; null when nothing went wrong.</summary>
         public string? LastError
         {
             get { return _lastError; }
@@ -109,238 +149,366 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        /// <summary>The hidden process, for a test.</summary>
+        internal Process? Launcher => _launcher;
+
         /// <summary>One check. Never throws. One at a time: the caller sees to that.</summary>
-        /// <returns>Whether GitHub answered.</returns>
+        /// <returns>
+        /// False when it has to be tried again soon: GitHub did not answer, or the installer did not arrive or could not be started.
+        /// </returns>
         public async Task<bool> RunAsync()
         {
-            string? tempPath = null;
-            bool installerHandedOff = false;
-            // GitHub answered: whatever fails after that does not slow the poll down.
-            bool reachedServer = false;
             try
             {
-                object? release;
-                string? newEtag = null;
-                using (var request = new HttpRequestMessage(HttpMethod.Get, LatestRelease))
-                using (var apiCts = new CancellationTokenSource(ApiTimeout))
-                {
-                    if (_etag != null)
-                        request.Headers.IfNoneMatch.Add(new EntityTagHeaderValue(_etag));
-
-                    // This reads the whole body too, so ApiTimeout covers it.
-                    using (var response = await _http.SendAsync(request, apiCts.Token))
-                    {
-                        if (response.StatusCode == HttpStatusCode.NotModified)
-                        {
-                            reachedServer = true;
-                            _checked();
-                            LastError = null;
-                            return true;
-                        }
-
-                        if (!response.IsSuccessStatusCode)
-                        {
-                            LastError = $"GitHub API returned {(int)response.StatusCode} {response.ReasonPhrase}";
-                            return false;
-                        }
-
-                        reachedServer = true;
-                        _checked();
-                        LastError = null;
-
-                        newEtag = response.Headers.ETag?.Tag;
-
-                        release = JsonTree.Parse(await response.Content.ReadAsStringAsync());
-                    }
-                }
-
-                string? tagName = JsonTree.Text(release, "tag_name");
-                if (tagName == null)
-                {
-                    LastError = "GitHub release response was missing a tag_name.";
-                    return true;
-                }
-                if (!Version.TryParse(tagName.TrimStart('v'), out Version? rv))
-                {
-                    LastError = $"Could not parse release version from tag '{tagName}'.";
-                    return true;
-                }
-
-                // Only for an answer that is a release: with the tag of a garbled one, every later check would hear "not modified".
-                _etag = newEtag;
-
-                var remoteVersion = new Version(rv.Major, rv.Minor, rv.Build < 0 ? 0 : rv.Build, 0);
-                var localVersion = new Version(_loaded.Major, _loaded.Minor, _loaded.Build, 0);
-
-                if (remoteVersion <= localVersion)
-                {
-                    Status = UpToDate;
-                    return true;
-                }
-
-                // An update that waits for Outlook to close is left alone. Without its process, it can be tried again.
-                if (_updateProcess != null)
-                {
-                    if (!_updateProcess.HasExited)
-                        return true;
-                    _updateProcess.Dispose();
-                    _updateProcess = null;
-                }
-
-                // The tag's own four parts, by which a person finds the release: the comparison above has a 0 for the last.
-                Status = $"downloading v{rv}\u2026";
-
-                // The installer by its name, else any OutlookAI*.exe. What makes either safe is the signature, checked below.
-                string? downloadUrl = null;
-                string? fallbackUrl = null;
-                var expectedName = "OutlookAI-" + tagName + ".exe";
-                foreach (object? asset in (List<object?>)JsonTree.Member(release, "assets")!)
-                {
-                    string? name = JsonTree.Text(asset, "name");
-                    if (name == null || !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    if (string.Equals(name, expectedName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        downloadUrl = JsonTree.Text(asset, "browser_download_url");
-                        break;
-                    }
-                    if (fallbackUrl == null && name.StartsWith("OutlookAI", StringComparison.OrdinalIgnoreCase))
-                        fallbackUrl = JsonTree.Text(asset, "browser_download_url");
-                }
-                if (downloadUrl == null)
-                    downloadUrl = fallbackUrl;
-
-                if (downloadUrl == null)
-                {
-                    LastError = "No installer asset found in latest release";
-                    return true;
-                }
-
-                RemoveEarlierDownloads();
-                tempPath = Path.Combine(_pc.Temp, UpdateInstaller.NewName());
-                if (!CopyRefusedInstaller(rv, tempPath))
-                {
-                    using (var downloadCts = new CancellationTokenSource(DownloadTimeout))
-                    using (var response2 = await _http.GetAsync(
-                        downloadUrl, HttpCompletionOption.ResponseHeadersRead, downloadCts.Token))
-                    {
-                        response2.EnsureSuccessStatusCode();
-                        var contentLength = response2.Content.Headers.ContentLength;
-                        if (contentLength.HasValue && contentLength.Value > MaxDownloadBytes)
-                        {
-                            LastError = "Installer download too large";
-                            return true;
-                        }
-                        // Disposing the response ends a read that gets no more bytes. Without it a stalled connection keeps the turn to check
-                        // for the rest of the session.
-                        using (downloadCts.Token.Register(() => { try { response2.Dispose(); } catch { } }))
-                        {
-                            try
-                            {
-                                using (var src = await response2.Content.ReadAsStreamAsync())
-                                using (var dst = File.Create(tempPath))
-                                {
-                                    // The .NET default CopyTo buffer size.
-                                    var buf = new byte[81920];
-                                    long total = 0;
-                                    int read;
-                                    while ((read = await src.ReadAsync(buf, 0, buf.Length, downloadCts.Token)) > 0)
-                                    {
-                                        total += read;
-                                        if (total > MaxDownloadBytes)
-                                        {
-                                            dst.Close();
-                                            File.Delete(tempPath);
-                                            LastError = "Installer download too large";
-                                            return true;
-                                        }
-                                        await dst.WriteAsync(buf, 0, read, downloadCts.Token);
-                                    }
-                                }
-                            }
-                            catch (Exception) when (downloadCts.IsCancellationRequested)
-                            {
-                                // The deadline ended the read. What the stream threw says how, not why.
-                                throw new OperationCanceledException(downloadCts.Token);
-                            }
-                        }
-                    }
-                }
-
-                string sigError = InstallerSignature.Refusal(tempPath, _signer);
-                if (sigError.Length != 0)
-                {
-                    File.Delete(tempPath);
-                    LastError = sigError;
-                    return true;
-                }
-
-                // A hidden process waits for Outlook to close, runs the installer and deletes it. It lives until that is done, so the
-                // check above starts no second one.
-                _updateProcess = Process.Start(UpdateInstaller.Launcher(UpdateInstaller.Script(tempPath, _pc.Outlook, _pc.UninstallKey, _pc.SetupMutex)));
-
-                installerHandedOff = true;
-                Status = $"close Outlook to install v{rv}";
+                Release? release = await AskAsync();
+                return release != null && await BringAsync(release);
             }
             catch (OperationCanceledException)
             {
                 // Only a deadline of this class cancels anything here.
-                _etag = null; // as below
                 LastError = "Update check timed out.";
-                Status = null;
             }
             catch (Exception ex)
             {
-                // The installer did not arrive. With the ETag kept, the next check would hear "not modified", clear this error and never
-                // try again while this Outlook runs. A file that arrived and was refused keeps it: the same 48 MB again would change
-                // nothing.
-                _etag = null;
                 LastError = ex.InnerException?.Message ?? ex.Message;
+            }
+
+            return false;
+        }
+
+        /// <summary>The latest release; null, with the reason in <see cref="LastError"/>, when GitHub gives none.</summary>
+        private async Task<Release?> AskAsync()
+        {
+            using (var request = new HttpRequestMessage(HttpMethod.Get, LatestRelease))
+            using (var limit = new CancellationTokenSource(AnswerTimeout))
+            {
+                if (_etag != null)
+                    request.Headers.IfNoneMatch.Add(_etag);
+
+                // This reads the whole body too, so the limit covers it.
+                using (HttpResponseMessage response = await _http.SendAsync(request, limit.Token))
+                {
+                    if (response.StatusCode == HttpStatusCode.NotModified && _release != null)
+                    {
+                        _answered();
+                        return _release;
+                    }
+
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        LastError = $"GitHub API returned {(int)response.StatusCode} {response.ReasonPhrase}";
+                        return null;
+                    }
+
+                    _answered();
+                    object? answer = JsonTree.Parse(await response.Content.ReadAsStringAsync());
+                    string? tag = JsonTree.Text(answer, "tag_name");
+                    if (tag == null)
+                    {
+                        LastError = "GitHub release response was missing a tag_name.";
+                        return null;
+                    }
+
+                    if (!Version.TryParse(tag.TrimStart('v'), out Version? version))
+                    {
+                        LastError = $"Could not parse release version from tag '{tag}'.";
+                        return null;
+                    }
+
+                    // The mark only together with a release that was read: with that of a garbled answer, every later check would hear
+                    // "not modified" and know of none.
+                    _release = new Release(version, InstallerUrl(answer, "OutlookAI-" + tag + ".exe"));
+                    _etag = response.Headers.ETag;
+                    return _release;
+                }
+            }
+        }
+
+        private static string? InstallerUrl(object? release, string name)
+        {
+            return (JsonTree.Member(release, "assets") as List<object?>)?
+                .Where(asset => string.Equals(JsonTree.Text(asset, "name"), name, StringComparison.OrdinalIgnoreCase))
+                .Select(asset => JsonTree.Text(asset, "browser_download_url"))
+                .FirstOrDefault();
+        }
+
+        /// <summary>Does for a release what is still to be done.</summary>
+        private async Task<bool> BringAsync(Release release)
+        {
+            LastError = release.Refusal;
+            if (ThreeParts(release.Version) <= ThreeParts(_loaded))
+            {
+                Status = UpToDate;
+                return true;
+            }
+
+            // Installed by hand, or by this updater beside an open Outlook: this one goes on with the version it has loaded.
+            Version? installed = InstalledVersion();
+            if (installed != null && installed >= release.Version)
+            {
+                Status = RestartFor(installed);
+                return true;
+            }
+
+            if (_launcher != null)
+            {
+                if (!_launcher.HasExited)
+                    return true;
+                _launcher.Dispose();
+                _launcher = null;
+            }
+
+            if (release.Refusal != null)
+            {
                 Status = null;
+                return true;
+            }
+
+            bool handedOver = false;
+            Status = $"downloading v{release.Version}\u2026";
+            try
+            {
+                string? earlier = EarlierDownload(release.Version);
+                string? installer = earlier ?? KeptBySetup(release.Version) ?? await DownloadAsync(release);
+                if (installer != null)
+                    handedOver = HandOver(installer, release, atOnce: earlier != null && !_handedOver && !IsRunning(_pc.MailServer));
+                LastError = release.Refusal;
+                return true;
             }
             finally
             {
-                if (!installerHandedOff && tempPath != null)
-                {
-                    try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
-                }
+                if (!handedOver)
+                    Status = null;
+            }
+        }
+
+        /// <summary>A release is newer by these. The fourth counts commits, and every release raises one of the first three.</summary>
+        private static Version ThreeParts(Version version) => new Version(version.Major, version.Minor, Math.Max(version.Build, 0));
+
+        private static string RestartFor(Version installed) => "restart Outlook to use v" + installed;
+
+        /// <summary>
+        /// The one way in which this class runs an installer: only with the pinned signature. Otherwise the file goes, and the release
+        /// keeps the reason.
+        /// </summary>
+        /// <param name="atOnce">
+        /// Beside this Outlook, and not once it has closed. Only for an installer that an earlier Outlook left: Windows ended the
+        /// process that waited, together with Outlook, and would do so again on a PC that is always shut down with Outlook open. And
+        /// not while an AI chat is open, which would lose its mail server in the middle of its work.
+        /// </param>
+        private bool HandOver(string installer, Release release, bool atOnce)
+        {
+            // Read before the signature: what the hidden process finds has to be the file that had it.
+            string? sha256 = Sha256(installer);
+            string refusal = InstallerSignature.Refusal(installer, _signer);
+            if (refusal.Length != 0)
+            {
+                Delete(installer);
+                release.Refusal = refusal;
+                return false;
             }
 
-            return reachedServer;
+            _handedOver = true;
+            Process launcher = Process.Start(UpdateInstaller.Launcher(
+                UpdateInstaller.Script(installer, sha256, atOnce, _pc.Outlook, _pc.UninstallKey, _pc.SetupMutex)))!;
+            _launcher = launcher;
+            Status = atOnce ? $"installing v{release.Version}\u2026" : $"close Outlook to install v{release.Version}";
+            launcher.Exited += (sender, e) => LauncherEnded();
+            launcher.EnableRaisingEvents = true;
+            return true;
         }
 
         /// <summary>
-        /// Deletes what earlier downloads left in the temp folder: a Windows shutdown ends the hidden process before it has
-        /// run and deleted its installer, and each is 48 MB. One that still runs cannot be deleted, and stays.
+        /// This Outlook still runs, so setup has run beside it, or somebody ended the process that waited. Then the next check hands
+        /// the installer over again. On a thread of Windows', where an exception would end Outlook.
         /// </summary>
-        private void RemoveEarlierDownloads()
+        private void LauncherEnded()
         {
+            try
+            {
+                Version? installed = InstalledVersion();
+                Status = installed != null && ThreeParts(installed) > ThreeParts(_loaded) ? RestartFor(installed) : null;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("UpdateCheck, the launcher's end: " + ex.Message);
+            }
+        }
+
+        /// <summary>The version in Windows' list of programs; null when OutlookAI is not in it.</summary>
+        private Version? InstalledVersion()
+        {
+            try
+            {
+                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(_pc.UninstallKey))
+                    return Version.TryParse(key?.GetValue("DisplayVersion") as string, out Version? version) ? version : null;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            {
+                return null;
+            }
+        }
+
+        private static bool IsRunning(string program)
+        {
+            Process[] running = Process.GetProcessesByName(program);
+            foreach (Process process in running)
+                process.Dispose();
+            return running.Length > 0;
+        }
+
+        /// <summary>
+        /// The installer of this release that an earlier Outlook downloaded and that never ran, or null. Every other download that is
+        /// left there goes: each is 48 MB. One that runs cannot be deleted, and stays.
+        /// </summary>
+        private string? EarlierDownload(Version release)
+        {
+            string? found = null;
             foreach (string file in Directory.GetFiles(_pc.Temp, "OutlookAI-*.exe"))
             {
                 if (!UpdateInstaller.IsName(Path.GetFileName(file)))
                     continue;
-                try { File.Delete(file); }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+                if (found == null && IsInstallerOf(file, release))
+                    found = file;
+                else
+                    Delete(file);
             }
+
+            return found;
         }
 
         /// <summary>
-        /// An update that setup refused, because a program had OutlookAI's files open, left its installer behind. It is held
-        /// to the same signature as a download, which takes its place when it is not whole or another release is out by now.
+        /// A copy of the installer that setup left because a program had OutlookAI's files open, or null: it is another release's, or
+        /// not whole.
         /// </summary>
-        private bool CopyRefusedInstaller(Version release, string target)
+        private string? KeptBySetup(Version release)
+        {
+            if (!IsInstallerOf(_pc.RefusedCopy, release))
+                return null;
+            string installer = Path.Combine(_pc.Temp, UpdateInstaller.NewName());
+            try
+            {
+                File.Copy(_pc.RefusedCopy, installer);
+                return installer;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Delete(installer);
+                return null;
+            }
+        }
+
+        private bool IsInstallerOf(string file, Version release)
         {
             try
             {
-                if (!UpdateInstaller.Installs(_pc.RefusedCopy, release))
-                    return false;
-                File.Copy(_pc.RefusedCopy, target);
-                return InstallerSignature.Refusal(target, _signer).Length == 0;
+                return UpdateInstaller.Installs(file, release) && InstallerSignature.Refusal(file, _signer).Length == 0;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 return false;
             }
+        }
+
+        /// <summary>The release's installer, in a new file; null when the release has none to take, which it keeps as its refusal.</summary>
+        private async Task<string?> DownloadAsync(Release release)
+        {
+            if (release.InstallerUrl == null)
+            {
+                release.Refusal = "The newest release has no installer.";
+                return null;
+            }
+
+            string installer = Path.Combine(_pc.Temp, UpdateInstaller.NewName());
+            bool whole = false;
+            try
+            {
+                using (var limit = new CancellationTokenSource(AnswerTimeout))
+                using (HttpResponseMessage response = await _http.GetAsync(release.InstallerUrl, HttpCompletionOption.ResponseHeadersRead, limit.Token))
+                {
+                    response.EnsureSuccessStatusCode();
+                    long? length = response.Content.Headers.ContentLength;
+                    limit.CancelAfter(AnswerTimeout + TimeSpan.FromSeconds(Math.Min(length ?? MaxDownloadBytes, MaxDownloadBytes) / MinDownloadBytesPerSecond));
+                    // Disposing the response ends a read that gets no more bytes. Without it a stalled connection keeps the turn to check
+                    // for the rest of the session.
+                    using (limit.Token.Register(() => { try { response.Dispose(); } catch { } }))
+                    {
+                        long arrived = length > MaxDownloadBytes ? length.Value : await ReceiveAsync(response, installer, limit);
+                        if (arrived > MaxDownloadBytes)
+                        {
+                            release.Refusal = "The newest release's installer is larger than OutlookAI accepts.";
+                            return null;
+                        }
+
+                        // The .NET Framework ends the stream without an error when the connection closes before its time.
+                        if (arrived < length)
+                            throw new IOException("The download of the new version broke off.");
+                    }
+                }
+
+                whole = true;
+                return installer;
+            }
+            finally
+            {
+                if (!whole)
+                    Delete(installer);
+            }
+        }
+
+        /// <summary>Writes what arrives, and stops when it is more than <see cref="MaxDownloadBytes"/>.</summary>
+        /// <returns>How many bytes arrived.</returns>
+        private static async Task<long> ReceiveAsync(HttpResponseMessage response, string file, CancellationTokenSource limit)
+        {
+            try
+            {
+                using (Stream source = await response.Content.ReadAsStreamAsync())
+                using (FileStream target = File.Create(file))
+                {
+                    // The .NET default CopyTo buffer size.
+                    var buffer = new byte[81920];
+                    long total = 0;
+                    int read;
+                    while (total <= MaxDownloadBytes && (read = await source.ReadAsync(buffer, 0, buffer.Length, limit.Token)) > 0)
+                    {
+                        await target.WriteAsync(buffer, 0, read, limit.Token);
+                        total += read;
+                    }
+
+                    return total;
+                }
+            }
+            catch (Exception) when (limit.IsCancellationRequested)
+            {
+                // The deadline ended the read. What the stream threw says how, not why.
+                throw new OperationCanceledException(limit.Token);
+            }
+        }
+
+        /// <summary>
+        /// The file's SHA-256. Null where .NET may not make one, as under a policy for approved cryptography alone: the update then goes
+        /// without that comparison, because its signature is what is required.
+        /// </summary>
+        private static string? Sha256(string file)
+        {
+            using (FileStream stream = File.OpenRead(file))
+            {
+                try
+                {
+                    using (SHA256 sha = SHA256.Create())
+                        return Hex.Upper(sha.ComputeHash(stream));
+                }
+                catch (Exception ex) when (ex is InvalidOperationException || ex is System.Reflection.TargetInvocationException || ex is CryptographicException)
+                {
+                    return null;
+                }
+            }
+        }
+
+        private static void Delete(string file)
+        {
+            try { File.Delete(file); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
     }
 }
