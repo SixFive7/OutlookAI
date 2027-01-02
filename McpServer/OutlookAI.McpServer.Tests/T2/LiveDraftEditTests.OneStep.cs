@@ -30,7 +30,8 @@ public sealed partial class LiveDraftEditTests
     /// <summary>
     /// Word keeps an undo record only for the mail that somebody worked in last. While that is another mail, a change takes a few
     /// undos and not one, and all of it goes back. One that fails is gone to the last character, and what was typed in the other
-    /// mail stays. The same when somebody types in the other mail halfway.
+    /// mail stays. The same when somebody types in the other mail halfway. The change's mark can still be in the mail once its text
+    /// is undone; a later change that fails is taken back all the same, and not what was typed before it.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -86,6 +87,17 @@ public sealed partial class LiveDraftEditTests
                     Say(what + " took " + presses.ToString(CultureInfo.InvariantCulture) + " undo(s)");
                     Same(before, document, "undone, " + what + " leaves nothing");
                     Check(presses <= AFewUndos, what + " is a few undos");
+
+                    Say("its mark is still there: " + HasTheStepsMark(document));
+                    TypeAt(document, 0, "Typed since. ");
+                    string kept = OpenDraftDocument.Whole(document);
+                    outcome = OneUndoStep.Run(document, "test", () =>
+                    {
+                        _ = Write(document, "New one\nNew two");
+                        throw new DraftWriteException("refused");
+                    });
+                    Check(outcome.Error == "refused" && !outcome.PartlyChanged, "the outcome of a later change that fails");
+                    Same(kept, document, "a later change that fails leaves what was typed before it");
                 });
                 In(other, document => Check(
                     Regex.Count(OpenDraftDocument.Whole(document), TypedInTheOther) == rounds,

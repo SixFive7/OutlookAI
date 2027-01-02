@@ -43,7 +43,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The change's own mark: a name that starts with an underscore is a bookmark Word does not show. It does not say whose
-        /// it is, because a Ctrl+Y after a change that was taken back brings it into the mail.
+        /// it is, because it can stay in the mail: by a Ctrl+Y after a change that was taken back, and where a change was several
+        /// steps and somebody undid them only until the text was back.
         /// </summary>
         internal const string Mark = "_ThisChange";
 
@@ -104,6 +105,12 @@ namespace OutlookAI.Core.AddIn
 
             // Read before anything is touched: a document that cannot be read is not written into either.
             string before = WordRange.ReadWholeText(document);
+            if (HasMark(document))
+            {
+                // One that stayed in the mail is a step below this change, and would still be there once this one is undone.
+                RemoveMark(document);
+            }
+
             bool recording = StartRecord(document, name);
             bool begun = false;
 

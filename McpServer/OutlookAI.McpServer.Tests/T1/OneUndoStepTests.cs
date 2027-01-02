@@ -265,6 +265,37 @@ public sealed class OneUndoStepTests
     }
 
     /// <summary>
+    /// Where Word records nothing the mark is a step of its own, the first of a change's. Who undoes only until the text is back
+    /// leaves it in the mail. A later change that fails is taken back all the same, and not what they typed since.
+    /// </summary>
+    [Fact]
+    public void AFailedChange_LeavesWhatWasTypedBeforeIt_WhereTheMarkOfAnEarlierChangeStayed()
+    {
+        FakeWordDocument draft = FakeWordDocument.Draft("Old words|", Signature);
+        _ = draft.FailReads.Add("UndoRecord");
+        string before = draft.Content.Text;
+        Assert.True(WriteAnswer(draft).Inserted);
+        while (draft.Content.Text != before)
+        {
+            Assert.True(draft.Undo(1));
+        }
+
+        Assert.Contains(OneUndoStep.Mark, draft.Everything, StringComparison.Ordinal);
+        draft.Type(0, "Mine. ");
+        string kept = draft.Content.Text;
+
+        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "AI edit", () =>
+        {
+            draft.Range(0, 0).Text = "More. ";
+            throw new DraftWriteException("no more");
+        });
+
+        Assert.Equal(("no more", false), (failed.Error, failed.PartlyChanged));
+        Assert.Equal(kept, draft.Content.Text);
+        Assert.DoesNotContain(OneUndoStep.Mark, draft.Everything, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// <c>update_draft</c> saves the mail after the change. The mark is not in what is saved, and a save that Outlook refused is
     /// taken back with the change: also when another mail ended the record before the mark was gone, and where Word gives none.
     /// </summary>
