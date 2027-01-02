@@ -9,10 +9,4 @@ internal static class FolderPathScopes
 {
     internal static FolderScopeResolution OfPrimary(string storePrefix, string? folder, bool includeSubfolders) =>
         FolderScopeResolver.ForPrimaryStoreSegments(storePrefix, folder?.Split('/'), includeSubfolders);
-
-    internal static FolderScopeResolution OfDelegate(
-        string delegateStoreScope, string? folder, bool includeSubfolders, IReadOnlyList<string>? comFolderPaths, bool comFolderPathsTruncated = false) =>
-        FolderScopeResolver.ForDelegateStoreSegments(
-            delegateStoreScope, folder?.Split('/'), includeSubfolders,
-            comFolderPaths?.Select(p => (IReadOnlyList<string>)p.Split('/')).ToList(), comFolderPathsTruncated);
 }

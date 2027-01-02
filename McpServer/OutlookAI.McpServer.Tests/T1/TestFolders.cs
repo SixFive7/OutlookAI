@@ -125,10 +125,11 @@ internal static class TestFolders
     /// A stand-in's answer to <c>TryDescribeFolder(folderEntryId, out error)</c> for a folder made by
     /// <see cref="FolderEntryId"/> or <see cref="FolderEntryIdOfNames"/>: a mail folder that nothing refuses. For any
     /// other id the error is <c>FolderNotFound</c>. The store has the name its ids were made from, or
-    /// <paramref name="storeName"/>.
+    /// <paramref name="storeName"/>. With <paramref name="namesGiven"/> the way up stopped short, and only these names of it are known.
     /// </summary>
     internal static ComFolderDetail? Describe(
-        object?[]? args, string? storeEntryId = null, bool? holdsMailToSend = false, string? storeName = null, string? refusedAsTarget = null)
+        object?[]? args, string? storeEntryId = null, bool? holdsMailToSend = false, string? storeName = null, string? refusedAsTarget = null,
+        string[]? namesGiven = null)
     {
         string entryId = (args?[0] as string) ?? string.Empty;
         if (!Known.TryGetValue(entryId, out (string Store, string[] Names) folder))
@@ -148,8 +149,9 @@ internal static class TestFolders
 
         string[] segments = folder.Names;
         return new ComFolderDetail(
-            entryId, segments[^1], segments, storeName ?? folder.Store, storeEntryId, RootEntryId(folder.Store),
-            defaultItemType: 0, itemCount: 1, unreadCount: 0, isStoreRoot: false, refusedAsTarget, holdsMailToSend: holdsMailToSend);
+            entryId, segments[^1], namesGiven ?? segments, storeName ?? folder.Store, storeEntryId, RootEntryId(folder.Store),
+            defaultItemType: 0, itemCount: 1, unreadCount: 0, isStoreRoot: false, refusedAsTarget, pathComplete: namesGiven == null,
+            holdsMailToSend: holdsMailToSend);
     }
 
     private static string EntryId(string store, uint nid)

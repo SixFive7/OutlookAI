@@ -510,34 +510,6 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The folder paths of one mailbox from Outlook, kept for <see cref="FolderPathCacheTtl"/>. Null when Outlook
-        /// gave none; the caller then searches the whole mailbox.
-        /// <para>
-        /// Whether the walk stopped early comes and is kept with them: a search in a delegate folder goes by the names
-        /// in this list, and a short list would leave mail out without a word.
-        /// </para>
-        /// </summary>
-        private ComFolderPathList? TryGetFolderPaths(string store, string? storeEntryId)
-        {
-            FolderPathLists lists = _folderPaths;
-            if (lists.Of(store, storeEntryId) is { } kept)
-            {
-                return kept;
-            }
-
-            try
-            {
-                ComFolderPathList paths = _gateway.Run(s => s.ListFolderPaths(store, storeEntryId, FolderWalkAbsoluteCap));
-                lists.Keep(store, storeEntryId, paths);
-                return paths.Segments.Count == 0 ? null : paths;
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                return null;
-            }
-        }
-
-        /// <summary>
         /// Each mailbox of the profile with its own place in the index (<see cref="StoreIndexMatcher"/>: by name and
         /// hash, never by a guess). It is the one way a mailbox is found in the index. Null when there is no map
         /// (<see cref="NoStoreIndexMapBecause"/>).

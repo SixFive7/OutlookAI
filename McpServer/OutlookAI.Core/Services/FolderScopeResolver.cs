@@ -25,24 +25,17 @@ namespace OutlookAI.Core.Services
         PrimaryNonRecursive = 2,
 
         /// <summary>
-        /// Folders of another person's mailbox: the SCOPE of that whole mailbox and equalities on the folders' own
-        /// names, the only shape that reaches a subfolder there.
+        /// A folder of another person's mailbox: the SCOPE of that whole mailbox. The folders' own names come with the
+        /// comparison, which finds them by their ids (<see cref="FolderScopeResolver.ForDelegateStore"/>).
         /// </summary>
-        DelegateFlat = 3,
-
-        /// <summary>
-        /// A folder of another person's mailbox with its subfolders, whose names are not known or are more than
-        /// <see cref="FolderScopeResolver.DelegateFolderOrSetCap"/>: the query takes the whole mailbox, and what stands
-        /// outside the folder is no hit (<see cref="SearchCheck.SearchedPlaces"/>).
-        /// </summary>
-        DelegateWidened = 4,
+        DelegateFolder = 3,
 
         /// <summary>
         /// The profile has the store and the index has no address for it
         /// (<see cref="FolderScopeResolver.ForUnindexedStore"/>). A search refuses then, unless the store holds no
         /// mail.
         /// </summary>
-        StoreNotIndexed = 5,
+        StoreNotIndexed = 4,
     }
 
     /// <summary>The conditions of an index query for one mailbox or folder.</summary>
@@ -54,8 +47,7 @@ namespace OutlookAI.Core.Services
             string? storeScope,
             IReadOnlyList<string>? folderPaths,
             bool isDelegateStore,
-            string? requestedFolder,
-            bool folderTreeTruncated = false)
+            string? requestedFolder)
         {
             Kind = kind;
             Scope = scope;
@@ -63,7 +55,6 @@ namespace OutlookAI.Core.Services
             FolderPaths = folderPaths;
             IsDelegateStore = isDelegateStore;
             RequestedFolder = requestedFolder;
-            FolderTreeTruncated = folderTreeTruncated;
         }
 
         /// <summary>
@@ -94,13 +85,6 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public string? RequestedFolder { get; }
 
-        /// <summary>
-        /// True when the folder walk of another person's mailbox stopped at its limit or its depth, so that names are
-        /// missing in <see cref="FolderPaths"/>. The caller then leaves those out of the query, which would miss
-        /// folders, and what stands elsewhere is no hit.
-        /// </summary>
-        public bool FolderTreeTruncated { get; }
-
         /// <summary>Whether the index can be asked about this store.</summary>
         public bool IndexAddressable => Kind != FolderScopeKind.StoreNotIndexed;
     }
@@ -112,7 +96,7 @@ namespace OutlookAI.Core.Services
     /// <b>The index files another person's mailbox flat.</b> A folder there has the address
     /// <c>&lt;host&gt;/1/&lt;mailbox&gt;/&lt;name of the folder&gt;</c>, with every folder between left out, and its
     /// <c>System.ItemFolderPathDisplay</c> is as flat. An address with the folders between finds nothing, without an
-    /// error. So the SCOPE is the whole mailbox and the folders are matched by name.
+    /// error. So the SCOPE is the whole mailbox and the folders are matched by their paths there.
     /// </para>
     /// <para>
     /// A primary store has the folders between in both, so there the folder's own address is the SCOPE.
@@ -121,7 +105,8 @@ namespace OutlookAI.Core.Services
     public static class FolderScopeResolver
     {
         /// <summary>
-        /// The most folder paths one query for another person's mailbox matches; with more it takes the whole mailbox.
+        /// The most folder paths one query for another person's mailbox matches. With more it takes the whole mailbox, and
+        /// what stands outside the folder is no hit (<see cref="SearchCheck.SearchedPlaces"/>).
         /// Measured against Windows Search: a query takes 43 ms without them, 71 ms with 40 and 101 ms with 80, and
         /// between 95 and 100 the provider fails with 0x8000FFFF.
         /// </summary>
@@ -255,32 +240,16 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The scope of another person's mailbox: always the whole mailbox, with the folders as paths to match
-        /// (<see cref="FolderScopeResolver"/> says why).
-        /// <para>
-        /// Folders are given as their names from the mailbox's top down and compared name by name, because a name can
-        /// hold <c>/</c> and can begin or end with a space. That the index keeps such names unchanged was measured in a
-        /// primary store, not in another person's mailbox.
-        /// </para>
+        /// The scope of another person's mailbox, or of a folder in it: always the whole mailbox
+        /// (<see cref="FolderScopeResolver"/> says why). Which paths the folder and those below it have in the index is
+        /// not said here: the comparison with Outlook reads every folder of the mailbox by its id, and the query takes
+        /// the paths of those it found.
         /// </summary>
         /// <param name="delegateStoreScope">
         /// <c>mapi16://{SID}/&lt;host&gt;($hash)/1/&lt;delegate&gt;</c>.
         /// </param>
-        /// <param name="folderSegments">The folder, or null for the whole mailbox.</param>
-        /// <param name="comFolderSegments">
-        /// Every folder of the mailbox, as Outlook has them
-        /// (<see cref="OutlookAI.Core.Com.ComFolderPathList.Segments"/>). Null when Outlook did not give them: a
-        /// question with subfolders then takes the whole mailbox, because their names are not known.
-        /// </param>
-        /// <param name="comFolderPathsTruncated">
-        /// True when the folder walk stopped before its end (<see cref="FolderScopeResolution.FolderTreeTruncated"/>).
-        /// </param>
-        public static FolderScopeResolution ForDelegateStoreSegments(
-            string delegateStoreScope,
-            IReadOnlyList<string>? folderSegments,
-            bool includeSubfolders,
-            IReadOnlyList<IReadOnlyList<string>>? comFolderSegments,
-            bool comFolderPathsTruncated = false)
+        /// <param name="folder">The names of the folder, joined, or null for the whole mailbox.</param>
+        public static FolderScopeResolution ForDelegateStore(string delegateStoreScope, string? folder)
         {
             if (string.IsNullOrWhiteSpace(delegateStoreScope))
             {
@@ -288,112 +257,8 @@ namespace OutlookAI.Core.Services
             }
 
             string root = delegateStoreScope.TrimEnd('/');
-            if (folderSegments == null || folderSegments.Count == 0)
-            {
-                return new FolderScopeResolution(
-                    FolderScopeKind.WholeStore, root, root, null, true, null, comFolderPathsTruncated);
-            }
-
-            if (!MapiItemUrl.TryBuildFolderPathDisplay(root, out string? rootPath) || rootPath == null)
-            {
-                throw new ArgumentException(
-                    "Delegate store scope is not a mapi URL: " + delegateStoreScope,
-                    nameof(delegateStoreScope));
-            }
-
-            string normalized = JoinNames(folderSegments);
-            string leaf = folderSegments[folderSegments.Count - 1];
-            if (!includeSubfolders)
-            {
-                return new FolderScopeResolution(
-                    FolderScopeKind.DelegateFlat,
-                    root,
-                    root,
-                    new[] { rootPath + "/" + leaf },
-                    true,
-                    normalized,
-                    comFolderPathsTruncated);
-            }
-
-            if (comFolderSegments == null)
-            {
-                // The names of the subfolders are not known. Too much is put right later; the one name alone would
-                // leave out the subfolders that were asked for.
-                return new FolderScopeResolution(
-                    FolderScopeKind.DelegateWidened, root, root, null, true, normalized);
-            }
-
-            List<string> leaves = SubtreeLeafNames(comFolderSegments, folderSegments, leaf);
-            if (leaves.Count > DelegateFolderOrSetCap)
-            {
-                return new FolderScopeResolution(
-                    FolderScopeKind.DelegateWidened, root, root, null, true, normalized, comFolderPathsTruncated);
-            }
-
-            List<string> paths = new List<string>(leaves.Count);
-            foreach (string name in leaves)
-            {
-                paths.Add(rootPath + "/" + name);
-            }
-
             return new FolderScopeResolution(
-                FolderScopeKind.DelegateFlat,
-                root,
-                root,
-                paths,
-                true,
-                normalized,
-                comFolderPathsTruncated);
-        }
-
-        /// <summary>
-        /// The names of the folder and of everything below it, each once whatever its case: the index cannot tell two
-        /// folders of one name apart here.
-        /// </summary>
-        private static List<string> SubtreeLeafNames(
-            IReadOnlyList<IReadOnlyList<string>> comFolderSegments,
-            IReadOnlyList<string> requestedFolder,
-            string requestedLeaf)
-        {
-            List<string> ordered = new List<string> { requestedLeaf };
-            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { requestedLeaf };
-            foreach (IReadOnlyList<string>? path in comFolderSegments)
-            {
-                if (path == null || !IsBelow(path, requestedFolder))
-                {
-                    continue;
-                }
-
-                string leaf = path[path.Count - 1];
-                if (leaf.Length > 0 && seen.Add(leaf))
-                {
-                    ordered.Add(leaf);
-                }
-            }
-
-            return ordered;
-        }
-
-        /// <summary>
-        /// Whether <paramref name="path"/> lies below <paramref name="folder"/>, name by name: <c>a/b</c> as one
-        /// folder's name is not below <c>a</c>.
-        /// </summary>
-        private static bool IsBelow(IReadOnlyList<string> path, IReadOnlyList<string> folder)
-        {
-            if (path.Count <= folder.Count)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < folder.Count; i++)
-            {
-                if (!string.Equals(path[i], folder[i], StringComparison.OrdinalIgnoreCase))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+                folder == null ? FolderScopeKind.WholeStore : FolderScopeKind.DelegateFolder, root, root, null, true, folder);
         }
     }
 }

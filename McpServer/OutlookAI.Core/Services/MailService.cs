@@ -132,9 +132,8 @@ namespace OutlookAI.Core.Services
         private static readonly TimeSpan StoreListingWithUnopenedCacheTtl = TimeSpan.FromSeconds(30);
 
         /// <summary>
-        /// How long the list of a mailbox's folder paths is used. Only a folder or a mail in a delegate mailbox needs it,
-        /// because the index has its folders by bare name. It is as long as for the mailboxes, so that a search never mixes a
-        /// new list of the one with an old list of the other.
+        /// How long the list of a mailbox's folder paths is used. Only a hit in a delegate mailbox needs it, to find the mail in
+        /// Outlook, because the index has its folders by bare name.
         /// </summary>
         private static readonly TimeSpan FolderPathCacheTtl = StoreDetailsCacheTtl;
 

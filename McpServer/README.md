@@ -872,7 +872,8 @@ those folders alone. Everything else is a `SearchRefusedException`.
 
 **Nothing Outlook gave is kept for the next search.** A mail that comes in between two searches would be in neither
 number, and the answer would lack it without a word. For the same reason a search asks anew which mailboxes Outlook
-has open, where the other tools go by a list of up to five minutes old.
+has open, where the other tools go by a list of up to five minutes old. One thing is kept, which never makes an answer
+shorter: that a mailbox the index does not hold was seen to hold mail, because finding that out asks a server.
 
 ### What a search waits for
 
@@ -1102,8 +1103,8 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
 - **The folder "Not searchable"** is searched like any other, because a move can make Windows Search read a mail after
   all (4 of 4). What the index lacks there refuses no search; `advice` says how many.
 - **"Sync Issues" and the folders below it** are searched only with their own `folder_id`, as in Outlook's own box.
-  `OutlookComSession.LeftOutOfAWholeMailbox` alone decides it. The mailbox's Inbox names them by their ids, in a
-  shared mailbox too: their names differ by language, and a mailbox can have a second folder "Conflicts".
+  The mailbox's Inbox names them by their ids (`SpecialFolders.SyncIssuesEntryIds`), in a shared mailbox too: their
+  names differ by language, and a mailbox can have a second folder "Conflicts".
 - **Public folders**: Outlook reads them from a server, so the index lacks them. No test machine has any.
 - **What no open mailbox owns**: a Windows user has one index for all their Outlook profiles, so another profile's
   mail stands in it too (`T1/AnotherProfilesMailTests`).
@@ -1149,9 +1150,11 @@ whoever looks for the cause.
   the search refuses with `notChecked`.
 - **The new-mail check stops by itself after 585 s** (`SweepWorkBudgetMs`) and hands back what it read. At 600 s
   (`SweepBudgetMs`) the Outlook helper is ended ([The COM host](Docs/com-host.md), "Supervision").
-- **Every search pays for its counts anew**, one with `folder_id` or `store_id` for those folders alone. Outlook's
-  side of all whole mailboxes is one question (`CountMailboxes`), in which each shared one has a thread of its own.
-  For a search with `folder_id`, and for a mailbox that question does not work for, Outlook is asked folder by folder.
+- **Every search pays for its counts anew**, one with `store_id` for that mailbox alone and one with `folder_id` for
+  those folders. Outlook's side of all whole mailboxes is one question (`CountMailboxes`), in which each shared one has
+  a thread of its own. For a search with `folder_id`, and for a mailbox that question does not work for, Outlook is
+  asked folder by folder. A folder of a shared mailbox, or of one the profile lists twice, is counted with its whole
+  mailbox.
   The first question of a new COM host takes 0.8 to 2.2 s, because MAPI starts in it.
 
   | Outlook's numbers of all folders (measured) | One question | Folder by folder |
@@ -1191,9 +1194,14 @@ A second place of its name, such as the copy an .ost made anew leaves behind, is
 vouch for a stale one. `index.storeCopiesLeftOut` names it. Where nothing says which place is the mailbox's own, or
 which of two shared mailboxes with one name the index holds (fact 3), the search refuses (`sharesItsIndexStore`).
 
+**Which folders were asked for goes by their ids**, and the comparison with Outlook finds them. Where Outlook does not
+say where the folder stands, the search is refused: its mail could not be told from the rest of the mailbox.
+
 **A shared mailbox is flat in the index** (fact 3), so its `folder_id` becomes the mailbox and the names of the
-folders. Two of its folders with one name are one folder there: they are counted together, and a search of one leaves
-the other's mail out.
+folders (`FoldersCompared`). Two of its folders with one name are one folder there: they are counted together, and a
+search of one gives the mail of both. Then `scope.pathShared` is true and `advice` names the other. With an own mailbox
+only two folders side by side with one name are one path, and the entries of the other are told apart by Outlook's own
+list.
 
 ### What the words mean
 
@@ -1897,7 +1905,8 @@ Code comments, the runbook and `QUESTIONS.md` name these by number, so a number 
       of folders are compared with `OutlookComSession.SameId` and never as text: a move into Deleted Items, named by its
       other id, would go through.
     - **Two folders of one name can stand side by side**, with one path in the index for both. `find_folder` lists
-      each with its own ID, and a search of either says `scope.pathShared`.
+      each with its own ID, and a search of either says `scope.pathShared`. In a shared mailbox any two folders of one
+      name do so.
     - **An argument a tool does not have is refused** (`Tools/ToolArguments.cs`), with the name that is meant or the
       names there are. The SDK ignores a name it does not know, and a `search` with the old `store` would cover every
       mailbox.

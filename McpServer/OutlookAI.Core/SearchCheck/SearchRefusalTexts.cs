@@ -333,6 +333,13 @@ namespace OutlookAI.Core.SearchCheck
                 + ", where Outlook keeps its own logs and copies of conflicts; a search with that folder's folder_id covers " + (items == 1 ? "it." : "them.");
         }
 
+        /// <summary>What a search of one folder says of the folders <see cref="MailboxToJudge.FiledWithThem"/>.</summary>
+        internal static string NotToldApart(string mailbox, IReadOnlyList<string> folders)
+        {
+            return "Windows Search does not tell folders of one name in " + Quote(mailbox) + " apart, so a hit can also stand in " + NamesOf(folders, "or")
+                + ", which was not asked for. read says in which folder a mail stands.";
+        }
+
         /// <summary>What a search for words says of new mails whose text is on the mail server alone, which Windows Search does not read either; null without one.</summary>
         internal static string? OnlyTheHeaderIsHere(int mails)
         {

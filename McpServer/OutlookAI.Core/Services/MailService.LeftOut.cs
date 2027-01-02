@@ -51,8 +51,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// How many mails Outlook counts in a whole mailbox (PR_CONTENT_COUNT: no mail is opened), without "Sync Issues", which a search of a whole
-        /// mailbox leaves out; null when it does not say so of every folder.
+        /// How many mails Outlook counts in a whole mailbox (PR_CONTENT_COUNT: no mail is opened), without "Sync Issues", which a
+        /// search of a whole mailbox leaves out; null when it does not say so of every folder.
         /// </summary>
         internal long? CountMails(ComStoreDetail store)
         {

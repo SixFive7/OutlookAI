@@ -299,12 +299,19 @@ namespace OutlookAI.Core.Com
                 return null;
             }
 
-            List<string> syncIssues = table.Folders.Where(f => f.EntryId != null && table.SyncIssues.Contains(f.EntryId, OutlookIds.OneFolder)).Select(f => f.Path).ToList();
-            bool IsSyncIssues(string path) => syncIssues.Any(top =>
-                path.StartsWith(top, StringComparison.Ordinal) && (path.Length == top.Length || path[top.Length] == '/'));
+            // By the folder each stands in, which comes before it, and not by its path: a name can hold a "/".
+            HashSet<string?> syncIssues = new HashSet<string?>(table.SyncIssues, OutlookIds.OneFolder);
+            foreach (TableFolder folder in table.Folders)
+            {
+                if (folder.ParentId != null && syncIssues.Contains(folder.ParentId))
+                {
+                    syncIssues.Add(folder.EntryId);
+                }
+            }
+
             return new ComFolderCounts(
                 table.Folders.Select(f => new ComFolderCount(
-                    f.Path, f.Name, f.EntryId, f.Items, f.IsMailFolder, IsSyncIssues(f.Path),
+                    f.Path, f.Name, f.EntryId, f.Items, f.IsMailFolder, syncIssues.Contains(f.EntryId),
                     f.EntryId != null && OutlookIds.OneFolder.Equals(f.EntryId, table.Outbox))).ToList(),
                 allRead: true);
         }
@@ -312,9 +319,9 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// STA-side: the entry ids of the folders that a search of a whole mailbox leaves out: "Sync Issues", with
         /// Outlook's logs and copies of conflicts. Outlook's own box also finds those only when it is asked in that
-        /// folder. Only this method decides it: the query, the check of new mail, the count and the pairing go by what
-        /// is marked here (<see cref="ComFolderCount.IsSyncIssues"/>), so with an empty list they take the folder in
-        /// like any other.
+        /// folder. A mailbox's table names them by the same rule (<see cref="SpecialFolders.SyncIssuesEntryIds"/>). The
+        /// query, the check of new mail, the count and the pairing go by what is marked by these ids
+        /// (<see cref="ComFolderCount.IsSyncIssues"/>), so with an empty list they take the folder in like any other.
         /// <para>
         /// The Inbox names them, and every Exchange mailbox has an Inbox, so asking for it makes nothing. What the
         /// mailbox itself says of its folders is not relied on, because a shared mailbox can say nothing of them. Were

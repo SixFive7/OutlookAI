@@ -116,16 +116,6 @@ public sealed class FolderNameEncodingTests
         Assert.Equal(expected, MailService.DelegateScope(owner, delegateName));
     }
 
-    [Fact]
-    public void ADelegateFolderPath_UsesTheDelegatesName_NotItsUrlSpelling()
-    {
-        FolderScopeResolution r = FolderPathScopes.OfDelegate(
-            Prefix + "/1/Sam 50%25", "Inbox/Q1*?", includeSubfolders: false, comFolderPaths: null);
-
-        Assert.Equal(Prefix + "/1/Sam 50%25", r.Scope);
-        Assert.Equal(new[] { "/alice@example.com/Sam 50%/Q1*?" }, r.FolderPaths!);
-    }
-
     // ------------------------------------------------------- reading a URL back
 
     [Fact]

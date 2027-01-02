@@ -80,9 +80,7 @@ namespace OutlookAI.Core.Services
                 // files on the disk, and an attachment of any other kind would match without being found.
                 Scope = ground.Scope,
 
-                // A list of folder names that is known to be short would leave mail out. Without one the whole mailbox
-                // is asked, and what stands in other folders is no hit (SearchedPlaces).
-                FolderPathsAnyOf = folderScope == null || folderScope.FolderTreeTruncated ? null : folderScope.FolderPaths,
+                FolderPathsAnyOf = folderScope?.FolderPaths,
                 Words = words,
                 SearchIn = request.SearchIn,
                 // Every item class: a person also looks for meeting requests, bounces, receipts and posts by name, and
@@ -191,7 +189,7 @@ namespace OutlookAI.Core.Services
                     RowsDropped = indexResult.RowsDropped,
                     StoreCopiesLeftOut = CopySegments(ground.CopiesLeftOut),
                 },
-                Scope = DescribeSearchScope(folderScope, request, ground.FolderFoundVia),
+                Scope = DescribeSearchScope(folderScope, request, ground.FolderFoundVia, query, proven),
                 Advice = advice.Count > 0 ? advice : null,
             };
         }
@@ -391,7 +389,8 @@ namespace OutlookAI.Core.Services
         /// What was covered, where that differs from what was asked: a search in a folder, and a mailbox that the index
         /// has no place for.
         /// </summary>
-        private static SearchScopeInfo? DescribeSearchScope(FolderScopeResolution? folderScope, SearchRequest request, string? folderFoundVia)
+        private static SearchScopeInfo? DescribeSearchScope(
+            FolderScopeResolution? folderScope, SearchRequest request, string? folderFoundVia, IndexQuery asked, ProvenSearch proven)
         {
             // A whole mailbox is exactly what was asked, so nothing is said of it. Where the index has no place for it
             // no query was sent, and the answer rests on the mailbox being empty.
@@ -405,8 +404,7 @@ namespace OutlookAI.Core.Services
             {
                 FolderScopeKind.PrimaryRecursive => "folder",
                 FolderScopeKind.PrimaryNonRecursive => "folder_only",
-                FolderScopeKind.DelegateFlat => "delegate_folders",
-                FolderScopeKind.DelegateWidened => "delegate_store_widened",
+                FolderScopeKind.DelegateFolder => asked.FolderPathsAnyOf != null ? "delegate_folders" : "delegate_store_widened",
                 // Also when a folder was named: no scope of that folder was built, and "folder" would name a narrowing
                 // that did not happen. The folder still bounds the check of recent mail, and is still named.
                 FolderScopeKind.StoreNotIndexed => "store_not_indexed",
@@ -422,12 +420,12 @@ namespace OutlookAI.Core.Services
                 Folder = request.ScopeFolderPath,
                 FolderId = request.FolderId == null ? null : OutlookIds.Canonical(request.FolderId),
                 FolderFoundVia = folderFoundVia,
-                PathShared = request.ScopeFolderPathShared ? true : (bool?)null,
+                PathShared = request.ScopeFolderPathShared || proven.ByTheIndex?.Mailboxes.Any(m => m.Compared.Mailbox.FiledWithThem.Any()) == true
+                    ? true
+                    : (bool?)null,
                 IncludeSubfolders = request.IncludeSubfolders,
                 Shape = shape,
-                FolderNamesMatched = folderScope.IsDelegateStore && folderScope.FolderPaths != null
-                    ? folderScope.FolderPaths.Count
-                    : (int?)null,
+                FolderNamesMatched = folderScope.IsDelegateStore ? asked.FolderPathsAnyOf?.Count : null,
             };
         }
 

@@ -275,6 +275,16 @@ public sealed class MailboxTablesTests
     }
 
     [Fact]
+    public void AFolderWhoseNameBeginsLikeSyncIssues_IsNotInIt()
+    {
+        // At the top of the mailbox stands a folder with the one name "Sync Issues/Projects". Its path reads as if it stood in the other.
+        ComFolderCounts counts = OutlookComSession.CountsOf(
+            Table(new[] { Row(1, 9, "Sync Issues", 0), Row(2, 1, "Conflicts", 2), Row(3, 9, "Sync Issues/Projects", 3) }, outbox: null, syncIssues: new[] { "01" }), 10)!;
+
+        Assert.Equal(new[] { true, true, false }, counts.Folders.OrderBy(f => f.EntryId, StringComparer.Ordinal).Select(f => f.IsSyncIssues));
+    }
+
+    [Fact]
     public void ATableThatWasNotRead_OrThatIsTooLong_IsNoCount()
     {
         Assert.Null(OutlookComSession.CountsOf(MailboxTable.NotRead("no answer in 5 seconds"), 10));

@@ -123,8 +123,7 @@ public sealed class SweepScopeAndWindowTests
     public void ADelegateFolderScope_MeasuresItOverTheDelegateStoreRoot()
     {
         string root = "mapi16://{S-1-5-21-1-2-3-1001}/owner@example.com($abcd1234)/1/Delegate Name";
-        FolderScopeResolution resolution = FolderPathScopes.OfDelegate(
-            root, "Postvak IN", includeSubfolders: false, comFolderPaths: new[] { "Postvak IN" });
+        FolderScopeResolution resolution = FolderScopeResolver.ForDelegateStore(root, "Postvak IN");
 
         Assert.Equal(root, MailService.StalenessScopeFor(resolution));
     }

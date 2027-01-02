@@ -532,7 +532,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            ComFolderDetail detail = OrRefuse("Outlook's word on the folder", () => DescribeFolderOrThrow(folderId, entryIdHex, "folder_id"));
+            ComFolderDetail detail = OrRefuse("Outlook's word on the folder", () => WithItsPlace(DescribeFolderOrThrow(folderId, entryIdHex, "folder_id")));
             request.ScopeFolderEntryId = detail.EntryId;
             request.ScopeStoreName = detail.StoreDisplayName;
             request.ScopeStoreEntryId = detail.StoreEntryId;
@@ -683,12 +683,7 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                // The index files the folders of a shared mailbox flat, each under its own name. Outlook's tree says
-                // which names stand below the folder asked for and which are there twice. It is taken as names, because
-                // a folder's own name can hold a "/" or begin or end with a space, which a joined path split again does
-                // not give back.
-                ComFolderPathList? tree = folder == null ? null : TryGetFolderPaths(sharedName, match.Store.StoreEntryId);
-                return FolderScopeResolver.ForDelegateStoreSegments(places[0], folderSegments, includeSubfolders, tree?.Segments, tree?.Incomplete ?? false);
+                return FolderScopeResolver.ForDelegateStore(places[0], folder);
             }
 
             return FolderScopeResolver.ForUnindexedStore(folder);

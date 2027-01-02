@@ -105,10 +105,22 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         internal bool IsOutbox { get; }
 
+        /// <summary>
+        /// False for a folder that is there only because the index files it as one with a folder that was asked for
+        /// (<see cref="MailboxToJudge.FiledWithThem"/>).
+        /// </summary>
+        internal bool IsAskedFor { get; set; } = true;
+
+        /// <summary>Whether what the index holds of it can be a hit: it was asked for, holds something, and is not taken from Outlook alone.</summary>
+        internal bool GivesHits => IsAskedFor && Items != 0 && !ReadWhole && !IsOutbox;
+
+        /// <summary>The path of the folder it stands in; null for one at the top of the mailbox. By the name, which can hold a <c>/</c>.</summary>
+        internal string? Above => Path.Length > Name.Length ? Path.Substring(0, Path.Length - Name.Length - 1) : null;
+
         /// <summary>The same folder with other numbers.</summary>
         internal OutlookFolderCount With(long? items, long? foundWithNewMail, bool readWhole = false)
         {
-            return new OutlookFolderCount(Path, Name, EntryId, items, foundWithNewMail, IsMailFolder, readWhole, IsSyncIssues, IsOutbox);
+            return new OutlookFolderCount(Path, Name, EntryId, items, foundWithNewMail, IsMailFolder, readWhole, IsSyncIssues, IsOutbox) { IsAskedFor = IsAskedFor };
         }
     }
 
@@ -247,8 +259,23 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What could not be established of it and is no obstacle; null when there is nothing to say.</summary>
         public string? NotEstablished { get; set; }
 
-        /// <summary>Its folders as Outlook counts them: the folders in scope and no others.</summary>
+        /// <summary>
+        /// Its folders as Outlook counts them: the folders in scope, those the index files as one with them, and no others.
+        /// </summary>
         public IReadOnlyList<OutlookFolderCount> Folders { get; set; } = Array.Empty<OutlookFolderCount>();
+
+        /// <summary>
+        /// Where every folder was read to find the ones that were asked for: the paths in the index of all others. What the index holds
+        /// at such a path is no hit, unless one that was asked for has that path too.
+        /// </summary>
+        internal IReadOnlyCollection<string> PathsOfTheOthers { get; set; } = Array.Empty<string>();
+
+        /// <summary>
+        /// The folders nobody asked for whose mail can be among the hits: the index files them as one with a folder that was asked for,
+        /// and does not say whose a hit is.
+        /// </summary>
+        internal IEnumerable<OutlookFolderCount> FiledWithThem => Folders.Where(f => !f.IsAskedFor && f.Items != 0 && !f.IsOutbox
+            && Folders.Any(own => own.GivesHits && string.Equals(IndexPathOf(own), IndexPathOf(f), StringComparison.OrdinalIgnoreCase)));
 
         /// <summary>
         /// True when <see cref="Folders"/> is the whole mailbox. Only then is a folder the index holds and Outlook does
@@ -277,9 +304,8 @@ namespace OutlookAI.Core.SearchCheck
             }
 
             OutlookFolderCount? folder = Folders.FirstOrDefault(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase));
-            int above = folder == null ? 0 : folder.Path.Length - folder.Name.Length - 1;
-            string? parent = above <= 0 ? null : AddressOf(folder!.Path.Substring(0, above));
-            return folder == null || (above > 0 && parent == null) ? null
+            string? parent = folder?.Above == null ? null : AddressOf(folder.Above);
+            return folder == null || (folder.Above != null && parent == null) ? null
                 : (parent == null ? string.Empty : parent + "/") + MapiUrlSegment.Encode(folder.Name);
         }
 

@@ -111,6 +111,9 @@ internal sealed class SearchWorld
         /// <summary>The walk that reads new mail does not know where this folder stands.</summary>
         internal bool PathUnknown { get; set; }
 
+        /// <summary>The names Outlook gives of the way down to this folder, where it does not give them all; null when it does.</summary>
+        internal string[]? NamesGiven { get; set; }
+
         /// <summary>Outlook counts it and does not give its mails to the check of new mail.</summary>
         internal bool NotGiven { get; set; }
 
@@ -189,7 +192,8 @@ internal sealed class SearchWorld
         {
             Folder folder = new(this, path, forMail, names)
             {
-                IsSyncIssues = isSyncIssues, Address = names == null ? null : string.Join("/", names.Select(MapiUrlSegment.Encode)),
+                IsSyncIssues = isSyncIssues,
+                Address = names == null ? null : string.Join("/", (SharedUnder == null ? names : new[] { Name, names[^1] }).Select(MapiUrlSegment.Encode)),
             };
             Folders.Add(folder);
             for (int i = 0; i < mails; i++)
@@ -244,7 +248,8 @@ internal sealed class SearchWorld
     /// <c>count</c> (the index counted per folder), <c>older</c> (the same, of the mail before or after a moment),
     /// <c>search</c>, <c>mails</c> and <c>entries</c> (one folder read mail by mail, from Outlook and from the index),
     /// <c>open</c> (some drafts opened), <c>conversation</c> (a mail's conversation read by Outlook), <c>find</c> (the mail of
-    /// a hit looked for), <c>make</c> (a folder made) and <c>move</c> (one mail moved).
+    /// a hit looked for), <c>describe</c> (a folder opened to see where it stands), <c>make</c> (a folder made) and <c>move</c> (one
+    /// mail moved).
     /// </summary>
     internal Action<string, int>? Before { get; set; }
 
@@ -656,6 +661,7 @@ internal sealed class SearchWorld
                     throw NoWordOnAFolder;
                 }
 
+                Step("describe");
                 Mailbox? top = _mailboxes.FirstOrDefault(m => TestFolders.RootEntryId(m.Key) == (string?)args![0]);
                 if (top != null)
                 {
@@ -667,7 +673,7 @@ internal sealed class SearchWorld
 
                 Folder? folder = _mailboxes.SelectMany(m => m.Folders).FirstOrDefault(f => f.OpensBy((string?)args![0]));
                 return TestFolders.Describe(args, folder?.Mailbox.StoreEntryId, folder == null ? false : folder.HoldsMailToSend, folder?.Mailbox.Name,
-                    folder != null && IsOutbox(folder) ? SpecialFolderGuards.TargetIsOutbox : null);
+                    folder != null && IsOutbox(folder) ? SpecialFolderGuards.TargetIsOutbox : null, folder?.NamesGiven);
             });
             s.Answering(nameof(IOutlookSession.TryCreateFolder), args => MakeFolder(args!));
             s.Answering(nameof(IOutlookSession.TryMoveItemToFolder), args => Move((string)args![0]!, (string)args[2]!, (bool)args[4]!, out args[3]));

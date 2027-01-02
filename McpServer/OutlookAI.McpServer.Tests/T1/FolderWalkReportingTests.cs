@@ -273,22 +273,6 @@ public sealed class FolderWalkReportingTests
     // ================================================ a shared mailbox's folder, matched by its name
 
     [Fact]
-    public void ANameListFromACutWalk_IsMarked_SoThatNoQueryIsBoundByIt()
-    {
-        // The index files a shared mailbox's folders flat, by name. A folder the walk did not reach is missing in the list, and a
-        // query bound by the list would leave its mail out. So the list is marked.
-        const string Root = AliceMailbox.StorePrefix + "/1/" + DelegateStore;
-        string[] tree = { "Archive", "Archive/2024", "Archive/2025" };
-
-        FolderScopeResolution complete = FolderPathScopes.OfDelegate(Root, "Archive", includeSubfolders: true, tree, false);
-        FolderScopeResolution cut = FolderPathScopes.OfDelegate(Root, "Archive", includeSubfolders: true, tree, true);
-
-        Assert.Equal((complete.Kind, complete.Scope), (cut.Kind, cut.Scope));
-        Assert.Equal(complete.FolderPaths, cut.FolderPaths);
-        Assert.Equal((false, true), (complete.FolderTreeTruncated, cut.FolderTreeTruncated));
-    }
-
-    [Fact]
     public void AFolderWhoseNameHoldsASlash_IsCountedAndAskedForByItsWholeName()
     {
         // Archive > "2024/25" and Archive > 2024 > 25 print the same path. The index files them as "2024/25" and "25".

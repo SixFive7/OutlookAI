@@ -24,7 +24,7 @@ namespace OutlookAI.Core.SearchCheck
         OnceForTheNumbers = 2,
     }
 
-    /// <summary>What a search covers, for the search check: the same folders are counted, and no others.</summary>
+    /// <summary>What a search covers, for the search check: it judges the same folders, and no others.</summary>
     public sealed class SearchCheckScope
     {
         /// <summary>The one mailbox, by Outlook's own store id; null for every mailbox Outlook has open.</summary>

@@ -66,8 +66,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Compares the folders one search covers with the index, together with what its new-mail check read. Only
-        /// those folders are counted in Outlook, because listing every folder of a large profile takes 17 to 37 s.
+        /// Compares the folders one search covers with the index, together with what its new-mail check read. Outlook counts
+        /// no more than it has to, because listing every folder of a large profile takes 17 to 37 s: those folders, or
+        /// their whole mailbox where <see cref="ReadFolderCounts"/> says why.
         /// </summary>
         internal SearchCheckView CheckSearch(SearchCheckScope scope)
         {
@@ -364,7 +365,20 @@ namespace OutlookAI.Core.Services
         {
             string? error = null;
             return AskOutlook(s => s.TryDescribeFolder(folderEntryId, out error), outlookMs)
-                ?? throw new InvalidOperationException("Outlook opens no folder with this ID (" + (error ?? "no reason given") + ").");
+                is ComFolderDetail folder
+                    ? WithItsPlace(folder)
+                    : throw new InvalidOperationException("Outlook opens no folder with this ID (" + (error ?? "no reason given") + ").");
+        }
+
+        /// <summary>
+        /// Refuses a folder of which Outlook does not say where it stands. Without that its mail cannot be told from the rest of its
+        /// mailbox, in the numbers and among the hits.
+        /// </summary>
+        private static ComFolderDetail WithItsPlace(ComFolderDetail folder)
+        {
+            return folder.PlaceKnown
+                ? folder
+                : throw new InvalidOperationException("Outlook does not say where this folder stands in its mailbox. A search of that mailbox, with store_id alone, does not need it.");
         }
 
         /// <summary>
@@ -449,19 +463,13 @@ namespace OutlookAI.Core.Services
             }
 
             // Every Outlook folder the index files under the same path is read, or a namesake's mail would look like a leftover.
-            string joined = FolderScopeResolver.JoinNames(folder.PathSegments);
-            string indexPath = mailbox.IndexPathOf(new OutlookFolderCount(joined, folder.Name, folder.EntryId, folder.ItemCount));
-            mailbox.Folders = CountWhole(store, inTheIndex: true).Folders
-                .Select(f => new OutlookFolderCount(f.Path, f.Name, f.EntryId, f.Items))
-                .Where(f => f.EntryId != null && string.Equals(mailbox.IndexPathOf(f), indexPath, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            List<string> together = mailbox.Folders.Select(f => f.EntryId!).ToList();
-            if (together.Count == 0)
-            {
-                together.Add(folder.EntryId);
-            }
-
-            return FindMissingMails(mailbox, joined, indexPath, counts.CountOf(mailbox.IndexStore, indexPath), together, _ => store.StoreId);
+            mailbox.Folders = FiledWith(
+                mailbox, CountWhole(store, inTheIndex: true).Folders.Select(f => new OutlookFolderCount(f.Path, f.Name, f.EntryId, f.Items)).ToList(), folder, false);
+            OutlookFolderCount asked = mailbox.Folders.First(f => f.IsAskedFor);
+            string indexPath = mailbox.IndexPathOf(asked);
+            return FindMissingMails(
+                mailbox, asked.Path, indexPath, counts.CountOf(mailbox.IndexStore, indexPath),
+                mailbox.Folders.Where(f => f.EntryId != null).Select(f => f.EntryId!).ToList(), _ => store.StoreId);
         }
 
         /// <summary>
@@ -1033,7 +1041,9 @@ namespace OutlookAI.Core.Services
                     }
 
                     wholeHoldsMail = whole ? HoldsMail(all.Where(f => !f.IsSyncIssues)) : (bool?)null;
-                    mailbox.Folders = whole && !mailbox.WholeMailbox ? FiledWith(mailbox, all, folder!.EntryId, above, scope.IncludeSubfolders) : all;
+                    mailbox.Folders = !whole || mailbox.WholeMailbox ? all
+                        : folder!.IsStoreRoot ? Array.Empty<OutlookFolderCount>() // The top of the mailbox without its folders: no mail stands there.
+                        : FiledWith(mailbox, all, folder, scope.IncludeSubfolders);
 
                     // Of a shared mailbox Outlook can keep the calendar here and read the mail from the server. The index then
                     // holds the one and not the other, and that is no mail Windows Search failed to read.
@@ -1103,27 +1113,26 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Of a mailbox's folders the one that was asked for, with or without what is below it, and every other folder the
-        /// index files under the same path as one of these.
+        /// Of all folders of a mailbox, each before those in it, the one that was asked for, with or without what is below it, and every
+        /// other folder the index files under the path of one of these. It is found by its id, and what is below it by where that stands:
+        /// two folders can have one path, because a name can hold a <c>/</c>.
         /// </summary>
         private static List<OutlookFolderCount> FiledWith(
-            MailboxToJudge mailbox, IReadOnlyList<OutlookFolderCount> all, string folderEntryId, string path, bool includeSubfolders)
+            MailboxToJudge mailbox, IReadOnlyList<OutlookFolderCount> all, ComFolderDetail folder, bool includeSubfolders)
         {
-            if (path.Length == 0)
+            var askedFor = new Dictionary<string, bool>(StringComparer.Ordinal);
+            foreach (OutlookFolderCount one in all)
             {
-                // The top of the mailbox without its folders: no mail stands there.
-                return new List<OutlookFolderCount>();
+                one.IsAskedFor = OutlookIds.OneFolder.Equals(one.EntryId, folder.EntryId)
+                    || (includeSubfolders && one.Above != null && askedFor.TryGetValue(one.Above, out bool above) && above);
+                askedFor[one.Path] = one.IsAskedFor;
             }
 
-            string top = all.FirstOrDefault(f => OutlookIds.OneFolder.Equals(f.EntryId, folderEntryId))?.Path ?? path;
-            HashSet<string> filed = new HashSet<string>(
-                all.Where(f => string.Equals(f.Path, top, StringComparison.OrdinalIgnoreCase)
-                        || (includeSubfolders && f.Path.StartsWith(top + "/", StringComparison.OrdinalIgnoreCase)))
-                    .Select(mailbox.IndexPathOf),
-                StringComparer.OrdinalIgnoreCase);
+            var filed = new HashSet<string>(all.Where(f => f.IsAskedFor).Select(mailbox.IndexPathOf), StringComparer.OrdinalIgnoreCase);
+            mailbox.PathsOfTheOthers = new HashSet<string>(all.Where(f => !f.IsAskedFor).Select(mailbox.IndexPathOf), StringComparer.OrdinalIgnoreCase);
             return filed.Count > 0
                 ? all.Where(f => filed.Contains(mailbox.IndexPathOf(f))).ToList()
-                : throw new InvalidOperationException("Outlook does not list the folder '" + path + "'");
+                : throw new InvalidOperationException("Outlook does not list the folder '" + FolderScopeResolver.JoinNames(folder.PathSegments) + "'");
         }
 
         /// <summary>

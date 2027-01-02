@@ -47,11 +47,7 @@ namespace OutlookAI.Core.SearchCheck
                 MailboxToJudge mailbox = one.Compared.Mailbox;
                 places.Add(new Place(
                     mailbox,
-                    new HashSet<string>(
-                        mailbox.Folders
-                            .Where(f => f.Items != 0 && !f.ReadWhole && !f.IsOutbox)
-                            .Select(mailbox.IndexPathOf),
-                        StringComparer.OrdinalIgnoreCase),
+                    new HashSet<string>(mailbox.Folders.Where(f => f.GivesHits).Select(mailbox.IndexPathOf), StringComparer.OrdinalIgnoreCase),
                     new HashSet<string>(mailbox.Folders.Where(f => !f.IsMailFolder).Select(mailbox.IndexPathOf), StringComparer.OrdinalIgnoreCase),
                     counts?.Of(mailbox.IndexStore!) ?? new Dictionary<string, long>()));
             }
@@ -78,17 +74,26 @@ namespace OutlookAI.Core.SearchCheck
                 return true;
             }
 
-            // A mail that stands in no folder, at the very top of its mailbox, was not counted, so nothing is known against it. Windows
-            // Search also keeps blank entries there, some 60 for a shared mailbox, and those are no mail.
+            // A mail that stands in no folder, at the very top of its mailbox, was not counted, so nothing is known against it, unless
+            // one folder was asked for. Windows Search also keeps blank entries there, some 60 for a shared mailbox, and those are no mail.
             string path = FolderScopeResolver.JoinNames(hit.FolderSegments);
-            List<Place> here = _places
-                .Where(p => string.Equals(p.Mailbox.IndexStore!.StorePrefix, hit.StorePrefix, StringComparison.OrdinalIgnoreCase)
-                    && SearchCompleteness.BelongsTo(p.Mailbox, path))
-                .ToList();
-            return here.Any(p => path.Length == 0 || string.Equals(path, p.Mailbox.FiledAs, StringComparison.OrdinalIgnoreCase)
-                ? !IsBlank(hit)
+            return _places.Where(p => StandsIn(p.Mailbox, hit)).Any(p => path.Length == 0 || string.Equals(path, p.Mailbox.FiledAs, StringComparison.OrdinalIgnoreCase)
+                ? p.Mailbox.AskedFor == null && !IsBlank(hit)
                 : (p.Searched.Contains(path) && (!_everywhere || !p.NotForMail.Contains(path) || hit.Kinds.Any(IndexRowFilter.UnscopedKinds.Contains)))
-                    || (!p.InIndex.ContainsKey(path) && !p.Mailbox.LeavesOut(path)));
+                    || (!p.InIndex.ContainsKey(path) && (p.Mailbox.WholeMailbox || p.Mailbox.AskedFor != null)
+                        && !p.Mailbox.LeavesOut(path) && !p.Mailbox.PathsOfTheOthers.Contains(path, StringComparer.OrdinalIgnoreCase)));
+        }
+
+        /// <summary>
+        /// Whether this entry is of this mailbox, by its address: that tells an account's own folder <c>Sales</c> from a shared mailbox
+        /// <c>Sales</c> that the account opened, which have one path.
+        /// </summary>
+        internal static bool StandsIn(MailboxToJudge mailbox, IndexHit hit)
+        {
+            return string.Equals(mailbox.IndexStore!.StorePrefix, hit.StorePrefix, StringComparison.OrdinalIgnoreCase)
+                && (hit.StoreType == 1
+                    ? mailbox.FiledAs != null && string.Equals(mailbox.FiledAs, hit.FolderSegments.FirstOrDefault(), StringComparison.OrdinalIgnoreCase)
+                    : mailbox.FiledAs == null);
         }
 
         private static bool IsBlank(IndexHit hit) => !hit.IsAttachmentHit && hit.DateReceivedUtc == null
@@ -106,7 +111,7 @@ namespace OutlookAI.Core.SearchCheck
 
             internal MailboxToJudge Mailbox { get; }
 
-            /// <summary>The index paths of the folders that were compared.</summary>
+            /// <summary>The index paths of the folders whose entries can be hits.</summary>
             internal HashSet<string> Searched { get; }
 
             /// <summary>Those among them that are not for mail: contacts, a calendar.</summary>

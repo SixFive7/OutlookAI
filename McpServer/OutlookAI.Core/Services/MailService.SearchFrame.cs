@@ -156,8 +156,8 @@ namespace OutlookAI.Core.Services
             /// <summary>
             /// What the answer says of mail in the mailboxes searched that it does not cover: a sentence for each with
             /// <see cref="MailboxStanding.MissingSetAside"/> and for each with <see cref="MailboxToJudge.StillComing"/>, one for all others with
-            /// <see cref="MailboxToJudge.ServerDidNotSay"/>, one for <see cref="MailboxToJudge.SyncIssues"/> and one for
-            /// <see cref="SearchJudgement.PublicFolders"/>.
+            /// <see cref="MailboxToJudge.ServerDidNotSay"/>, one for <see cref="MailboxToJudge.SyncIssues"/>, one for
+            /// <see cref="MailboxToJudge.FiledWithThem"/> and one for <see cref="SearchJudgement.PublicFolders"/>.
             /// </summary>
             internal List<string> StandingApart { get; set; } = new List<string>();
 
@@ -310,7 +310,7 @@ namespace OutlookAI.Core.Services
 
                 RefuseAnotherCopy(standing, folderScope);
                 query.Admits = SearchedPlaces.Of(standing, everywhere: folderScope == null, drafts.Urls).Admits;
-                if (query.FolderPathsAnyOf != null)
+                if (query.FolderPathsAnyOf != null || folderScope?.Kind == FolderScopeKind.DelegateFolder)
                 {
                     query.FolderPathsAnyOf = FoldersCompared(standing);
                     _index.MakeItFit(query);
@@ -420,6 +420,10 @@ namespace OutlookAI.Core.Services
                         asked.Mailboxes.Select(m => m.Compared.Mailbox).Where(m => m.ServerDidNotSay && m.StillComing == null).Select(m => m.Name).ToList(),
                         _serverCounts.CannotAsk))
                     .Append(SyncIssuesNotSearched(asked))
+                    .Concat(asked.Mailboxes
+                        .Select(m => m.Compared.Mailbox)
+                        .Where(m => m.FiledWithThem.Any())
+                        .Select(m => SearchRefusalTexts.NotToldApart(m.Name, m.FiledWithThem.Select(f => f.Path).ToList())))
                     .Append(request.ScopeFolderEntryId != null && asked.Mailboxes.All(m => m.Compared.Mailbox.Folders.All(f => !f.IsMailFolder))
                         ? SearchRefusalTexts.FolderNotForMail
                         : null)
@@ -795,9 +799,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The very folders that were compared, as the index writes them: the list a shared mailbox's folder was looked up in is
-        /// remembered for some minutes, and a folder made since would be left out. Null, the whole mailbox, when one statement
-        /// cannot name them all; what stands elsewhere is no hit then either.
+        /// The very folders that were compared, as the index writes them. Null, the whole mailbox, when one statement cannot name
+        /// them all; what stands elsewhere is no hit then either.
         /// </summary>
         private static IReadOnlyList<string>? FoldersCompared(SearchStanding standing)
         {

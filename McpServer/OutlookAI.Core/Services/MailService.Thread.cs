@@ -161,7 +161,6 @@ namespace OutlookAI.Core.Services
         {
             FolderScopeResolution? folderScope = ground.FolderScope;
             IndexQuery query = AskForConversation(conversationId, ground.Scope, top + 1);
-            query.FolderPathsAnyOf = folderScope == null || folderScope.FolderTreeTruncated ? null : folderScope.FolderPaths;
             GivenByOutlook? given = walk == null ? null : new GivenByOutlook(
                 walk.StoreEntryId, (mailbox, judgedBy) => WhatOutlookDidNotGive(mailbox, walk, conversationId, judgedBy));
             ProvenSearch proven = Prove(
@@ -342,9 +341,9 @@ namespace OutlookAI.Core.Services
                 () => _index.Search(AskForConversation(conversationId, mailbox.IndexStore.StorePrefix, WsSqlBuilder.MaxTop), SearchIndexTimeoutSeconds));
             UseOutlookStoreNames(held.Hits, new[] { standing });
             DateTime? oldest = walk.More ? walk.Members.Min(m => m.ReceivedTime) : null;
-            bool IsSearched(string path) => SearchCompleteness.BelongsTo(mailbox, path) && !mailbox.LeavesOut(path);
             return !held.CandidatesExhausted && held.Hits
-                .Where(r => IsSearched(FolderScopeResolver.JoinNames(r.FolderSegments)) && !standing.LeftoverUrls.Contains(r.ItemUrl))
+                .Where(r => SearchedPlaces.StandsIn(mailbox, r) && !mailbox.LeavesOut(FolderScopeResolver.JoinNames(r.FolderSegments))
+                    && !standing.LeftoverUrls.Contains(r.ItemUrl))
                 .All(r => r.DateReceivedUtc <= oldest
                     || walk.FoldersApart.Any(f => string.Equals(f.Name, r.FolderSegments.ElementAtOrDefault(mailbox.FiledAs == null ? 0 : 1), StringComparison.OrdinalIgnoreCase))
                     || walk.Members.Any(m => FreshMerge.IsDuplicate(m, r)));

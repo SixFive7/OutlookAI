@@ -409,15 +409,14 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Each folder as its names from the store's top down, and before those in it. They are not joined into a path: a name can
-        /// hold <c>/</c> itself, so a path cannot always be split into its folders again
-        /// (<see cref="OutlookAI.Core.Services.FolderScopeResolver.ForDelegateStoreSegments"/>).
+        /// hold <c>/</c> itself, so a path cannot always be split into its folders again.
         /// </summary>
         public IReadOnlyList<IReadOnlyList<string>> Segments { get; }
 
         /// <summary>
         /// True when the store can have folders that are not here: one did not open, or there are more or deeper ones than are
-        /// read. The index has a shared mailbox's folders without those above them, so one is searched by the names in this list,
-        /// and the mail of a folder that is missing here is missing in the answer.
+        /// read. The index has a shared mailbox's folders without those above them, so a mail found there is looked for by the
+        /// names in this list, and one that stands in a folder that is missing here is not found.
         /// </summary>
         public bool Incomplete { get; }
     }
@@ -564,6 +563,12 @@ namespace OutlookAI.Core.Com
         /// <see cref="PathSegments"/> then holds only the part below that.
         /// </summary>
         public bool PathComplete { get; }
+
+        /// <summary>
+        /// Whether it is known where in its store the folder stands. Where it is not, <see cref="PathSegments"/> can be empty for a
+        /// folder that is not the top, or lack the names above it.
+        /// </summary>
+        public bool PlaceKnown => PathComplete && RootFolderEntryId != null && IsStoreRoot == (PathSegments.Count == 0);
 
         /// <summary>
         /// True when another folder of the store has the same path: there is one of the same name beside it, or beside a folder

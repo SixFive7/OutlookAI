@@ -64,15 +64,15 @@ namespace OutlookAI.Core.Services
         /// <summary>This call as <see cref="HeldBackOnce"/> sees it, over all its looks - set by search and thread.</summary>
         internal HeldBackOnce.Attempt Attempt { get; set; } = null!;
 
-        /// <summary>True when another folder has the same path. The search sets it.</summary>
+        /// <summary>True when another folder of a mailbox of the user's own has the same path. The search sets it.</summary>
         internal bool ScopeFolderPathShared { get; set; }
 
         /// <summary>
         /// Whether what is below <see cref="FolderId"/> is searched too, in the index and in Outlook. Without a folder
         /// it says nothing: a mailbox is always searched whole.
         /// <para>
-        /// The index files all folders of a delegate mailbox side by side, so there they are found by name. When that
-        /// list cannot be made or is too long, the whole mailbox is asked and the answer says so.
+        /// The index files all folders of a delegate mailbox side by side, so there each is asked for by its name. When
+        /// they are too many for one query, the whole mailbox is asked, and what stands elsewhere is no hit.
         /// </para>
         /// </summary>
         public bool IncludeSubfolders { get; set; } = true;
@@ -96,8 +96,8 @@ namespace OutlookAI.Core.Services
         public bool? HasAttachments { get; set; }
 
         /// <summary>
-        /// Whether the text of attachments is searched too, of every kind: documents, pictures, mails, invitations,
-        /// media.
+        /// Whether an attachment that was found is a hit of its own, of every kind: documents, pictures, mails,
+        /// invitations, media. Without it the mail is still found by the text of what is attached to it.
         /// </summary>
         public bool IncludeAttachmentHits { get; set; } = true;
 
@@ -285,8 +285,9 @@ namespace OutlookAI.Core.Services
         public string? FolderFoundVia { get; set; }
 
         /// <summary>
-        /// True when another folder of the mailbox has the same path, else null. The index files both under one path;
-        /// the hits are those of this folder alone, by Outlook's own list of its mail.
+        /// True when the index files another folder of the mailbox as one with a folder that is searched, else null: one
+        /// of the same path, or in a shared mailbox one of the same name. Of a shared mailbox the hits can then be of
+        /// either, which the advice says with its name.
         /// </summary>
         public bool? PathShared { get; set; }
 
