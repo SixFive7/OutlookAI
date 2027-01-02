@@ -102,6 +102,9 @@ public sealed class McpStdioConformanceTests
             {
                 Assert.Fail("Server did not exit within 30 s after stdin was closed.");
             }
+
+            // An app that watches the server takes any other code for a crash.
+            Assert.True(server.ExitCode == 0, $"The server ended with {server.ExitCode}: {await DrainStderrAsync(server, stderrTask)}");
         }
         catch (Exception ex) when (ex is not Xunit.Sdk.XunitException)
         {
@@ -116,6 +119,28 @@ public sealed class McpStdioConformanceTests
                 server.Kill(entireProcessTree: true);
             }
         }
+    }
+
+    /// <summary>A test that cannot start leaves no server for the tests after it.</summary>
+    [Fact]
+    public async Task AClientThatGetsNoAnswerToItsHandshake_EndsItsServer()
+    {
+        static IEnumerable<int> Servers()
+        {
+            return Process.GetProcessesByName(Path.GetFileNameWithoutExtension(McpStdioClient.ServerExePath)).Select(p =>
+            {
+                using (p)
+                {
+                    return p.Id;
+                }
+            });
+        }
+
+        int[] before = Servers().ToArray();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMilliseconds(1)));
+
+        Assert.Empty(Servers().Except(before));
     }
 
     private static Task SendAsync(Process server, object message, CancellationToken ct) =>

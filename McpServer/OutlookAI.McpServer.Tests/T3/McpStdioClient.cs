@@ -94,9 +94,6 @@ public sealed class McpStdioClient : IAsyncDisposable
             hubGate);
     }
 
-    /// <summary>What this client may send, for T1 and for a run's output.</summary>
-    internal StdioWritePosture WritePosture => _writePosture;
-
     /// <summary>The built server; the build writes its path into the test assembly.</summary>
     public static string ServerExePath =>
         typeof(McpStdioClient).Assembly
@@ -138,6 +135,11 @@ public sealed class McpStdioClient : IAsyncDisposable
         // Before the server starts, so that a failure here leaves none running. What cannot be decided is read-only.
         StdioWritePosture writePosture = LiveWriteAccess.CurrentStdioPosture;
 
+        // That posture comes with this check. Should it be missing, the client has no gate and refuses every write.
+        StdioHubOnlyGate? hubGate = writePosture == StdioWritePosture.WritableHubOnly && LiveRunItemCheck.Current is { } check
+            ? new StdioHubOnlyGate(check)
+            : null;
+
         var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(180));
         var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var psi = new ProcessStartInfo(ServerExePath)
@@ -163,20 +165,30 @@ public sealed class McpStdioClient : IAsyncDisposable
 
         Process server = Process.Start(psi)
             ?? throw new InvalidOperationException("Failed to start the server process.");
-        Task<string> stderrTask = server.StandardError.ReadToEndAsync(cts.Token);
-        // That posture comes with this check. Should it be missing, the client has no gate and refuses every write.
-        StdioHubOnlyGate? hubGate = writePosture == StdioWritePosture.WritableHubOnly && LiveRunItemCheck.Current is { } check
-            ? new StdioHubOnlyGate(check)
-            : null;
         var client = new McpStdioClient(
             server,
             cts,
-            stderrTask,
+            server.StandardError.ReadToEndAsync(cts.Token),
             string.Equals(outlookReachingTools, OutlookReachingToolsAllowed, StringComparison.Ordinal),
             writePosture,
             hubGate);
 
-        JsonElement init = await client.RoundTripAsync("initialize", new
+        try
+        {
+            await client.ShakeHandsAsync();
+            return client;
+        }
+        catch
+        {
+            // Nobody else has this client yet, so nobody else would end its server.
+            await client.DisposeAsync();
+            throw;
+        }
+    }
+
+    private async Task ShakeHandsAsync()
+    {
+        JsonElement init = await RoundTripAsync("initialize", new
         {
             protocolVersion = ProtocolVersion,
             capabilities = new { },
@@ -194,9 +206,8 @@ public sealed class McpStdioClient : IAsyncDisposable
                 + "upgraded to a newer revision (update this client and re-read the T3 expectations against it), or the "
                 + "server is answering with a version it does not implement.");
         }
-        client._initializeResult = init.GetProperty("result").Clone();
-        await client.NotifyAsync("notifications/initialized");
-        return client;
+        _initializeResult = init.GetProperty("result").Clone();
+        await NotifyAsync("notifications/initialized");
     }
 
     /// <summary>
