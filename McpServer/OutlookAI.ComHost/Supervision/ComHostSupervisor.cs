@@ -516,6 +516,9 @@ namespace OutlookAI.ComHost.Supervision
                 {
                     NamedPipeServerStream pipe = ConnectedPipe();
                     outcome = MutationOutcome.ForInterrupted(operation);
+
+                    // Not before this: an operation that was never sent, as one that is too large, did nothing.
+                    ComHostRequestContext.NoteOperation(operation);
                     await pipe.WriteAsync(frame).ConfigureAwait(false);
                     await pipe.FlushAsync().ConfigureAwait(false);
                 }

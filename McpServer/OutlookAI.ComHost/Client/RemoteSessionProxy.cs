@@ -60,10 +60,6 @@ namespace OutlookAI.ComHost.Client
                     + "to Outlook - earlier steps of the same call used it up. Ask for less (fewer ids, one folder) and call again.");
             }
 
-            // Before the round trip, because one that fails with a bare COMException names no operation, and the tool layer
-            // needs the name to decide whether "call again" is safe advice.
-            ComHostRequestContext.NoteOperation(targetMethod.Name);
-
             // A caller that gave the whole call a limit gets its answer within it: outlook_health. Every other waits for
             // an Outlook that is starting and for its turn. A budget with the connect floor is one for the work alone.
             object? sent = arguments.Count == 0 ? null : arguments;

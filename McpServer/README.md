@@ -1607,9 +1607,9 @@ answer there. `outcome` answers the one question a caller has after it: **did wh
 
 A failure without the field does not say, which is not the same as `unchanged`. In a batch of moves every item has its
 own (`MoveItemView`), so the mails that moved before a failure keep their new ids. A failure that does not say it
-itself, such as one of COM or of .NET, goes by the last thing the call asked of Outlook that can change something
-(`ComHostRequestContext.LastOperationName`), and has no outcome when it asked nothing. `InvalidArgument` is then
-`unchanged`, because arguments are looked at first.
+itself, such as one of COM or of .NET, goes by the last thing the call sent to Outlook that can change something
+(`ComHostRequestContext.LastOperationName`), and has no outcome when it sent nothing. `InvalidArgument` is then
+`unchanged`, because arguments are looked at first. A request too large for the pipe was not sent.
 
 **When you write a failure message**, let it say that nothing happened only where it is made before the first COM call
 that can change something. A message in a catch-all is nearly always made after it. Where it is not plain, call

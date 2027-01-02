@@ -3,11 +3,13 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Pipes;
+using ModelContextProtocol.Protocol;
 using OutlookAI.ComHost.Client;
 using OutlookAI.ComHost.Host;
 using OutlookAI.ComHost.Protocol;
 using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Com;
+using OutlookAI.McpServer.Tools;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T3;
@@ -236,6 +238,20 @@ public sealed class ComHostEndTests
             nameof(IOutlookSession.TryDiscardDraft), arguments, ComHostOperationClass.Operation, Ample, allowConnectFloor: false, CancellationToken.None));
         Assert.Contains("64 MB", told.Message, StringComparison.Ordinal);
         Assert.Contains("Nothing was sent", told.Message, StringComparison.Ordinal);
+
+        // So does the answer of a tool, which goes by what was sent. A change that the same call sent before it is not forgotten.
+        RemoteComGateway gateway = new(supervisor);
+        string tooLong = (string)arguments["entryIdHex"]!;
+        foreach ((bool changedBefore, string outcome) in new[] { (false, MutationOutcome.Unchanged), (true, MutationOutcome.Unknown) })
+        {
+            CallToolResult answer = await OutlookTools.GuardAsync(CancellationToken.None, () => gateway.Run(session =>
+            {
+                _ = changedBefore ? session.TryMoveItemToFolder("AA", null, "BB", out _) : null;
+                return session.TryDiscardDraft(tooLong, null, out _);
+            }));
+            System.Text.Json.JsonElement error = answer.StructuredContent!.Value.GetProperty("error");
+            Assert.Equal(("InvalidArgument", outcome), (error.GetProperty("type").GetString(), error.GetProperty("outcome").GetString()));
+        }
 
         _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName));
         Assert.Equal((helper, 0), (supervisor.ChildProcessId, supervisor.RestartCount));
