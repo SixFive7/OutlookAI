@@ -995,11 +995,11 @@ function Show-History([int] $count) {
 
 function Add-Annotation([string] $metricId, [string] $why) {
     if ([string]::IsNullOrWhiteSpace($why)) {
-        Write-Host "::error::-Reason is required. An unexplained baseline reset is indistinguishable from hiding a regression, which is the one thing this gate exists to prevent. Say what moved and what measurement justifies it."
+        Write-Host "-Reason is required. An unexplained baseline reset is indistinguishable from hiding a regression, which is the one thing this gate exists to prevent. Say what moved and what measurement justifies it."
         return 3
     }
     if ($metricId -ne '*' -and -not $script:CatalogueById.ContainsKey($metricId)) {
-        Write-Host "::error::'$metricId' is not a catalogued metric. Use -ResetBaseline for all of them, or check the id with -SelfTest."
+        Write-Host "'$metricId' is not a catalogued metric. Use -ResetBaseline for all of them, or check the id with -SelfTest."
         return 3
     }
 
@@ -1063,7 +1063,7 @@ if ($ListMetrics) {
 # The gate prints measured values, and a build server's log may be public. So the comparing modes
 # refuse to run there. -AllowCi is for a private build server.
 if (-not $AllowCi -and ($env:CI -or $env:GITHUB_ACTIONS -or $env:TF_BUILD)) {
-    Write-Host "::error::measurement-gate.ps1 refuses to run under CI. It prints measurements taken on the maintainer's machine, and a CI log is not a machine-local place to put them. Run it locally before a release. (-AllowCi overrides, for a private runner.)"
+    Write-Host "measurement-gate.ps1 refuses to run under CI. It prints measurements taken on the maintainer's machine, and a CI log is not a machine-local place to put them. Run it locally before a release. (-AllowCi overrides, for a private runner.)"
     exit 3
 }
 
@@ -1071,7 +1071,7 @@ try {
     if ([string]::IsNullOrWhiteSpace($StoreRoot)) { $StoreRoot = Get-DefaultStoreRoot }
     $script:StoreRootResolved = Assert-StoreOutsideRepository $StoreRoot $RepoRoot
 } catch {
-    Write-Host "::error::$($_.Exception.Message)"
+    Write-Host "$($_.Exception.Message)"
     exit 3
 }
 Initialize-Store $script:StoreRootResolved
@@ -1079,7 +1079,7 @@ Initialize-Store $script:StoreRootResolved
 if ($Show) { exit (Show-History $Last) }
 if ($ResetBaseline) { exit (Add-Annotation '*' $Reason) }
 if ($Annotate) {
-    if ([string]::IsNullOrWhiteSpace($Metric)) { Write-Host "::error::-Annotate needs -Metric <id> (or use -ResetBaseline for all of them)."; exit 3 }
+    if ([string]::IsNullOrWhiteSpace($Metric)) { Write-Host "-Annotate needs -Metric <id> (or use -ResetBaseline for all of them)."; exit 3 }
     exit (Add-Annotation $Metric $Reason)
 }
 
@@ -1094,7 +1094,7 @@ $script:CorpusAgeDays = $null
 $incoming = @{}          # id -> @{ Value; Conditions }
 
 if ($Run) {
-    if (-not (Test-Path -LiteralPath $Run)) { Write-Host "::error::-Run '$Run' does not exist."; exit 3 }
+    if (-not (Test-Path -LiteralPath $Run)) { Write-Host "-Run '$Run' does not exist."; exit 3 }
     $runJson = Get-Content -LiteralPath $Run -Raw | ConvertFrom-Json
 
     if ($runJson.PSObject.Properties['label'] -and $runJson.label -and -not $Label) { $Label = [string]$runJson.label }
@@ -1106,7 +1106,7 @@ if ($Run) {
         }
     }
     if (-not $runJson.PSObject.Properties['metrics'] -or -not $runJson.metrics) {
-        Write-Host "::error::'$Run' carries no `"metrics`" object."; exit 3
+        Write-Host "'$Run' carries no `"metrics`" object."; exit 3
     }
     foreach ($p in $runJson.metrics.PSObject.Properties) {
         $v = $p.Value
@@ -1136,7 +1136,7 @@ if ($script:RunConditions.corpusAnchor) {
             [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal)
         $script:CorpusAgeDays = [math]::Round(([DateTime]::UtcNow - $anchorDate).TotalDays, 1)
     } catch {
-        Write-Host "::error::-CorpusAnchor '$($script:RunConditions.corpusAnchor)' is not a date. It must be the anchor corpus-build was given (yyyy-MM-dd), not the date the corpus was built - the bands are relative to the anchor."
+        Write-Host "-CorpusAnchor '$($script:RunConditions.corpusAnchor)' is not a date. It must be the anchor corpus-build was given (yyyy-MM-dd), not the date the corpus was built - the bands are relative to the anchor."
         exit 3
     }
 }
@@ -1181,7 +1181,7 @@ if ($Collect) {
 # ---- unknown ids ------------------------------------------------------------------------
 $unknown = @($incoming.Keys | Where-Object { -not $script:CatalogueById.ContainsKey($_) } | Sort-Object)
 if ($unknown.Count -gt 0 -and -not $AllowUnknownMetrics) {
-    Write-Host "::error::the run carries metric ids the catalogue does not know: $($unknown -join ', '). A typo'd id would otherwise create a fresh metric that reports `"no baseline`" forever and never fails. Fix the id, add it to the catalogue, or pass -AllowUnknownMetrics."
+    Write-Host "the run carries metric ids the catalogue does not know: $($unknown -join ', '). A typo'd id would otherwise create a fresh metric that reports `"no baseline`" forever and never fails. Fix the id, add it to the catalogue, or pass -AllowUnknownMetrics."
     exit 3
 }
 

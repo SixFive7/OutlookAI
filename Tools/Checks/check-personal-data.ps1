@@ -136,7 +136,7 @@ $FileExtensionLabels = @('ost', 'pst', 'nst', 'vsto', 'xml', 'json', 'txt', 'log
 # VMs' account, and the stand-ins tests use. Any other name of three or more letters fails, so a test
 # writes <user> or one of these.
 $PlaceholderUserNames = @(
-    'public', 'default', 'default user', 'all users', 'administrator', 'vmadmin', 'runneradmin',
+    'public', 'default', 'default user', 'all users', 'administrator', 'vmadmin',
     'me', 'you', 'user', 'username', 'someone', 'somebody', 'tester', 'test', 'testuser', 'example',
     'alice', 'bob', 'carol', 'dave', 'eve', 'mallory', 'trent'
 )
@@ -1322,7 +1322,7 @@ if ($Hook) {
 # The tree.
 Write-Host "Checking that no personal data has reached $RepoRoot"
 if (-not $privatePath) {
-    Write-Host "::error::PERSONAL DATA NOT CHECKED - no private list at $PrivateListRelative under $RepoRoot or the main checkout. The known identifiers live there only; without it this check cannot say the tree is clean."
+    Write-Host "PERSONAL DATA NOT CHECKED - no private list at $PrivateListRelative under $RepoRoot or the main checkout. The known identifiers live there only; without it this check cannot say the tree is clean."
     exit $ExitNotChecked
 }
 $sourceNote = "the private list ($($private.Count))"
@@ -1339,11 +1339,11 @@ Write-Host "  read $($result.Scanned) text files of $($result.Files), by $($resu
 foreach ($n in $result.Notices) { Write-Host "  NOTE $n" }
 Write-Host ''
 if ($result.Scanned -eq 0) {
-    Write-Host '::error::PERSONAL DATA - read no file at all, which cannot be right: this check has switched itself off.'
+    Write-Host 'PERSONAL DATA - read no file at all, which cannot be right: this check has switched itself off.'
     exit $ExitNotChecked
 }
 if ($result.Failures.Count -gt 0) {
-    foreach ($f in $result.Failures) { Write-Host "::error::PERSONAL DATA - $f" }
+    foreach ($f in $result.Failures) { Write-Host "PERSONAL DATA - $f" }
     Write-Host "$($result.Failures.Count) finding(s) of personal data beyond the baseline. Replace each with a placeholder (AGENTS.md, Personal data); the values belong only in $PrivateListRelative."
     exit $ExitFound
 }

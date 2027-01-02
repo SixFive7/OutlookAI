@@ -87,7 +87,6 @@ if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -
 
 $ErrorActionPreference = 'Stop'
 
-if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
 if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
@@ -114,21 +113,6 @@ Write-Host ''
 # ---------------------------------------------------------------------------------------------
 $intentionallyAbsent = @(
     @{
-        Path       = 'Docs/live-test-inventory.txt'
-        MustIgnore = $false
-        Why        = 'DELETED 2026-09-15. A tracked snapshot of the live-tier traits that had gone stale in a way that misled: it printed the RETIRED LiveTier trait, and printed Requires as a PER-CLASS UNION - the exact shape that once turned a real floor of six impossible tests into a reported 96. Nothing generated it and nothing checked it. The traits on the tests are the authority and "dotnet test --list-tests" answers the same question from the source of truth.'
-    }
-    @{
-        Path       = 'Services/CachedModePolicy.cs'
-        MustIgnore = $false
-        Why        = 'DELETED 2026-11-17 by Q145 (a), with the elevated helper it served: OutlookAI writes the Cached Mode values as the user''s own settings now (McpServer/OutlookAI.Core.AddIn/CachedModeSettings.cs) and needs no administrator. Docs/live-tier-on-the-vm.md still names it because its Q128 record says what was built and measured then, and is deliberately not rewritten.'
-    }
-    @{
-        Path       = 'Services/PolicyWriterRequest.cs'
-        MustIgnore = $false
-        Why        = 'DELETED 2026-11-17 by Q145 (a): the elevated helper''s command line, gone with the helper (PolicyWriter/). Docs/live-tier-on-the-vm.md still names it in its Q128 record, deliberately not rewritten.'
-    }
-    @{
         Path       = 'Tools/Invoke-CodeQL.ps1'
         MustIgnore = $false
         Why        = 'Deleted: CodeQL''s licence covers only open-source code, which OutlookAI is not. Every build holds risky calls to vetted wrappers instead (Tools/Build/RiskyCalls.targets). QUESTIONS.md names it in its records of decisions, which are left as they were written.'
@@ -139,24 +123,9 @@ $intentionallyAbsent = @(
         Why        = 'Deleted with Tools/Invoke-CodeQL.ps1, whose triaged results it held. QUESTIONS.md names it in its records of decisions, which are left as they were written.'
     }
     @{
-        Path       = 'Services/AddInServerContract.cs'
-        MustIgnore = $false
-        Why        = 'MOVED 2026-11-18 by the code-sharing refactor''s stage S3 (Q163 (a)) to McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs, which the add-in and the server both use. Docs/live-tier-on-the-vm.md still names the old path in its Q128 record, which says what was built and measured then, deliberately not rewritten.'
-    }
-    @{
-        Path       = 'Services/TuningReconciler.cs'
-        MustIgnore = $false
-        Why        = 'MOVED 2026-11-18 by the code-sharing refactor''s stage S3 (Q163 (a)) to McpServer/OutlookAI.Core.AddIn/TuningReconciler.cs. Docs/live-tier-on-the-vm.md still names the old path in its Q128 record, which says what was built and measured then, deliberately not rewritten.'
-    }
-    @{
         Path       = 'Services/SignatureFolderLocation.cs'
         MustIgnore = $false
         Why        = 'Moved to McpServer/OutlookAI.Core.AddIn/SignatureFolderLocation.cs. QUESTIONS.md names the old path in the record of a decision, which is left as it was written.'
-    }
-    @{
-        Path       = 'McpServer/OutlookAI.Core/AddIn/NativeWindows.cs'
-        MustIgnore = $false
-        Why        = 'It stands in McpServer/OutlookAI.Core.AddIn/. An entry of CHANGELOG.md names the folder the file was in when the entry was written.'
     }
     @{
         Path       = 'McpServer/OutlookAI.McpServer.Tests/live-fixtures/live-test-settings.json'
@@ -321,19 +290,19 @@ else {
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 
-function Read-Text([string] $relative) {
+function Read-Text([string] $relative, [string] $check) {
     $full = Join-Path $RepoRoot $relative
     if (-not (Test-Path -LiteralPath $full)) {
-        Fail 'corpus parameters agree' "$relative does not exist - this check now proves nothing."
+        Fail $check "$relative does not exist - this check now proves nothing."
         return $null
     }
     return Get-Content -LiteralPath $full -Raw
 }
 
 $paramsOk = $true
-$jsonText = Read-Text 'Testbed/testbed.json'
-$buildText = Read-Text 'Testbed/guest/Build-Corpus.ps1'
-$readmeText = Read-Text 'Testbed/README.md'
+$jsonText = Read-Text 'Testbed/testbed.json' 'corpus parameters agree'
+$buildText = Read-Text 'Testbed/guest/Build-Corpus.ps1' 'corpus parameters agree'
+$readmeText = Read-Text 'Testbed/README.md' 'corpus parameters agree'
 $corpora = @()
 
 if ($null -eq $jsonText -or $null -eq $buildText -or $null -eq $readmeText) {
@@ -374,7 +343,7 @@ if ($paramsOk) {
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 
-$readmeText = Read-Text 'Testbed/README.md'
+$readmeText = Read-Text 'Testbed/README.md' 'testbed index matches the directory'
 $indexOk = $true
 if ($null -eq $readmeText) {
     $indexOk = $false
@@ -804,10 +773,6 @@ $guardRegistryMembers = @('SetValue', 'DeleteValue', 'CreateSubKey', 'DeleteSubK
 $sharedGuardName = 'Assert-TestbedGuestIdentity'
 $guardNames = @($sharedGuardName, 'Assert-TestbedGuestLocal')
 
-# Scripts that write without a guard, each as @{ Path = ...; Why = ... }. An entry whose script has the
-# guard, writes nothing or does not exist fails the check, so that the list holds only what is true.
-$guardExemptions = @()
-
 # Walks an AST in source order, expanding calls into the same file's functions where they happen, and
 # records the first guard, the first write and the first dot-source of ScriptHelpers.ps1, each with its
 # position in that walk. $State is shared by the whole recursion; $Chain keeps a function from
@@ -901,7 +866,6 @@ function Invoke-GuardWalk {
 $guardProblems = @()
 $guardedWriters = @()
 $nonWriters = @()
-$declaredGaps = @()
 $guestDir = Join-Path $RepoRoot 'Testbed\guest'
 $guestScripts = @(Get-ChildItem -LiteralPath $guestDir -Filter '*.ps1' -File -ErrorAction SilentlyContinue | Sort-Object Name)
 if ($guestScripts.Count -eq 0) {
@@ -926,10 +890,6 @@ else {
         $guardProblems += "$sharedGuardName in Testbed/guest/ScriptHelpers.ps1 is missing, is there twice, or no longer reads `$env:USERNAME and `$env:COMPUTERNAME and throws. Every script that calls it would pass here and be guarded by nothing."
     }
 }
-
-$exemptionIndex = @{}
-foreach ($e in $guardExemptions) { $exemptionIndex[$e.Path.ToLowerInvariant()] = $e }
-$seenExemptions = @{}
 
 foreach ($file in $guestScripts) {
     $rel = 'Testbed/guest/' + $file.Name
@@ -968,34 +928,15 @@ foreach ($file in $guestScripts) {
         }
     }
 
-    $exemption = $exemptionIndex[$rel.ToLowerInvariant()]
-    if ($null -ne $exemption) {
-        $seenExemptions[$rel.ToLowerInvariant()] = $true
-        if ($null -eq $problem) {
-            $guardProblems += "$rel is declared an unguarded writer in `$guardExemptions, and it no longer is one - it is guarded, or it stopped writing. Delete its entry: the list only shrinks."
-        }
-        else {
-            $declaredGaps += $file.Name
-        }
-        continue
-    }
     if ($null -ne $problem) { $guardProblems += $problem }
     elseif ($null -ne $walk.Write) { $guardedWriters += $file.Name }
-}
-
-foreach ($e in $guardExemptions) {
-    if (-not $seenExemptions.ContainsKey($e.Path.ToLowerInvariant())) {
-        $guardProblems += "$($e.Path) is declared in `$guardExemptions and does not exist. Delete its entry."
-    }
 }
 
 if ($guardProblems.Count -gt 0) {
     Fail 'every guest script that writes calls the guest guard first' (($guardProblems | Sort-Object -Unique) -join "`n        ")
 }
 else {
-    $gapText = 'no declared exemption - every writer is guarded'
-    if ($declaredGaps.Count -gt 0) { $gapText = "$($declaredGaps.Count) KNOWN UNGUARDED writer(s), each declared with its reason in `$guardExemptions: $($declaredGaps -join ', ')" }
-    Pass 'every guest script that writes calls the guest guard first' ("$($guardedWriters.Count) writer(s) guarded before their first write ($($guardedWriters -join ', ')); $($nonWriters.Count) with no write this check recognises ($($nonWriters -join ', ')); $gapText")
+    Pass 'every guest script that writes calls the guest guard first' ("$($guardedWriters.Count) writer(s) guarded before their first write ($($guardedWriters -join ', ')); $($nonWriters.Count) with no write this check recognises ($($nonWriters -join ', '))")
 }
 
 # ---------------------------------------------------------------------------------------------

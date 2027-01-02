@@ -191,7 +191,7 @@ if (-not (Test-Path -LiteralPath $gate)) {
 
 Write-Host ''
 if ($failures.Count -gt 0) {
-    foreach ($f in $failures) { Write-Host "::error::MEASUREMENT PRIVACY - $f" }
+    foreach ($f in $failures) { Write-Host "MEASUREMENT PRIVACY - $f" }
     Write-Host "$($failures.Count) of $checks measurement-privacy checks failed."
     exit 1
 }

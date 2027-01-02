@@ -191,7 +191,7 @@ try {
     Pop-Location
 }
 if ($files.Count -eq 0) {
-    Write-Host "::error::WMI QUERIES - git ls-files returned nothing under $RepoRoot; a clean result from an empty list would prove nothing."
+    Write-Host "WMI QUERIES - git ls-files returned nothing under $RepoRoot; a clean result from an empty list would prove nothing."
     exit 1
 }
 
@@ -216,12 +216,12 @@ foreach ($file in $files) {
 
 $baseline = $null
 try { $baseline = [System.IO.File]::ReadAllText((Join-Path $RepoRoot $BaselineFile)) | ConvertFrom-Json }
-catch { Write-Host "::error::WMI QUERIES - $BaselineFile cannot be read: $($_.Exception.Message)"; exit 1 }
+catch { Write-Host "WMI QUERIES - $BaselineFile cannot be read: $($_.Exception.Message)"; exit 1 }
 $cmp = Compare-WmiBaseline -Counts $counts -Baseline $baseline
 
 foreach ($u in $cmp.Under) { Write-Host "  NOTE $u" }
 if ($cmp.Over.Count -gt 0) {
-    Write-Host "::error::WMI QUERIES - beyond the baseline ($BaselineFile):"
+    Write-Host "WMI QUERIES - beyond the baseline ($BaselineFile):"
     foreach ($o in $cmp.Over) { Write-Host "    $o" }
     Write-Host '    every finding:'
     foreach ($w in $where) { Write-Host "      $w" }

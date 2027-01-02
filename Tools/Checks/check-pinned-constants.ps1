@@ -514,14 +514,14 @@ if ($searchValueName) {
 #         list escaped, and MSBuild then looks for one target named after all of them (MSB4057).
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
-$q81 = 'the add-in build does not register itself outside Visual Studio'
+$noRegistration = 'the add-in build does not register itself outside Visual Studio'
 $projText = Read-Source 'OutlookAI.csproj'
 if ($null -ne $projText) {
-    $q81Problems = @()
+    $noRegistrationProblems = @()
     $outsideVs = "'`$(BuildingInsideVisualStudio)' != 'true'"
     $proj = New-Object System.Xml.XmlDocument
     $parsed = $true
-    try { $proj.LoadXml($projText) } catch { $parsed = $false; $q81Problems += "OutlookAI.csproj does not parse as XML ($($_.Exception.Message)), so nothing here can be checked." }
+    try { $proj.LoadXml($projText) } catch { $parsed = $false; $noRegistrationProblems += "OutlookAI.csproj does not parse as XML ($($_.Exception.Message)), so nothing here can be checked." }
     if ($parsed) {
         $ns = New-Object System.Xml.XmlNamespaceManager($proj.NameTable)
         $ns.AddNamespace('m', 'http://schemas.microsoft.com/developer/msbuild/2003')
@@ -531,32 +531,32 @@ if ($null -ne $projText) {
                 $_.GetAttribute('Project').EndsWith('\OfficeTools\Microsoft.VisualStudio.Tools.Office.targets', [System.StringComparison]::OrdinalIgnoreCase)
             })
         if ($vstoImport.Count -ne 1) {
-            $q81Problems += "OutlookAI.csproj imports OfficeTools\Microsoft.VisualStudio.Tools.Office.targets $($vstoImport.Count) time(s), not once - the file changed shape and this check no longer proves anything."
+            $noRegistrationProblems += "OutlookAI.csproj imports OfficeTools\Microsoft.VisualStudio.Tools.Office.targets $($vstoImport.Count) time(s), not once - the file changed shape and this check no longer proves anything."
         }
         else {
             $importAt = [array]::IndexOf($top, $vstoImport[0])
             foreach ($task in @('SetOffice2007AddInRegistration', 'SetInclusionListEntry')) {
                 $standIns = @($top | Where-Object { $_.LocalName -eq 'UsingTask' -and $_.GetAttribute('TaskName') -ceq $task })
                 if ($standIns.Count -ne 1) {
-                    $q81Problems += "${task}: $($standIns.Count) UsingTask(s) for it, not one - its stand-in is what keeps a command-line build from writing the registry."
+                    $noRegistrationProblems += "${task}: $($standIns.Count) UsingTask(s) for it, not one - its stand-in is what keeps a command-line build from writing the registry."
                     continue
                 }
                 $ut = $standIns[0]
-                if ($ut.GetAttribute('Condition') -cne $outsideVs) { $q81Problems += "${task}: its Condition is `"$($ut.GetAttribute('Condition'))`", not `"$outsideVs`"." }
-                if ($ut.HasAttribute('Override')) { $q81Problems += "${task}: it carries Override=`"$($ut.GetAttribute('Override'))`" - the testbed's and Switch-AddInBuild.ps1's Override stand-ins win over this one only while it has none." }
-                if ([array]::IndexOf($top, $ut) -gt $importAt) { $q81Problems += "${task}: declared AFTER the VSTO targets import, so the real task is the first UsingTask for the name and the stand-in never runs." }
-                if ($ut.GetAttribute('TaskFactory') -cne 'RoslynCodeTaskFactory') { $q81Problems += "${task}: TaskFactory `"$($ut.GetAttribute('TaskFactory'))`", not RoslynCodeTaskFactory - it is no longer the inline stand-in." }
+                if ($ut.GetAttribute('Condition') -cne $outsideVs) { $noRegistrationProblems += "${task}: its Condition is `"$($ut.GetAttribute('Condition'))`", not `"$outsideVs`"." }
+                if ($ut.HasAttribute('Override')) { $noRegistrationProblems += "${task}: it carries Override=`"$($ut.GetAttribute('Override'))`" - the testbed's and Switch-AddInBuild.ps1's Override stand-ins win over this one only while it has none." }
+                if ([array]::IndexOf($top, $ut) -gt $importAt) { $noRegistrationProblems += "${task}: declared AFTER the VSTO targets import, so the real task is the first UsingTask for the name and the stand-in never runs." }
+                if ($ut.GetAttribute('TaskFactory') -cne 'RoslynCodeTaskFactory') { $noRegistrationProblems += "${task}: TaskFactory `"$($ut.GetAttribute('TaskFactory'))`", not RoslynCodeTaskFactory - it is no longer the inline stand-in." }
                 $code = $ut.SelectSingleNode('m:Task/m:Code', $ns)
-                if ($null -eq $code) { $q81Problems += "${task}: no inline Code - it is no longer the stand-in." }
+                if ($null -eq $code) { $noRegistrationProblems += "${task}: no inline Code - it is no longer the stand-in." }
                 else {
-                    if (-not $code.InnerText.Contains('NOT-REGISTERED-OUTSIDE-VS')) { $q81Problems += "${task}: its code no longer logs NOT-REGISTERED-OUTSIDE-VS." }
+                    if (-not $code.InnerText.Contains('NOT-REGISTERED-OUTSIDE-VS')) { $noRegistrationProblems += "${task}: its code no longer logs NOT-REGISTERED-OUTSIDE-VS." }
                     foreach ($writer in @('Registry', 'File.', 'Process.')) {
-                        if ($code.InnerText.Contains($writer)) { $q81Problems += "${task}: its code names '$writer' - the stand-in may only log." }
+                        if ($code.InnerText.Contains($writer)) { $noRegistrationProblems += "${task}: its code names '$writer' - the stand-in may only log." }
                     }
                 }
             }
             if (@($top | Where-Object { $_.LocalName -eq 'UsingTask' -and $_.GetAttribute('TaskName') -ceq 'RegisterFormRegions' }).Count -gt 0) {
-                $q81Problems += "RegisterFormRegions has a stand-in. It must have none: the add-in has no form region, so the real task writes nothing, and a stand-in would silently drop any future one from the manifest of every command-line build, the release build's included."
+                $noRegistrationProblems += "RegisterFormRegions has a stand-in. It must have none: the add-in has no form region, so the real task writes nothing, and a stand-in would silently drop any future one from the manifest of every command-line build, the release build's included."
             }
             $chains = [ordered]@{
                 'PrepareForRunDependsOn' = "`$([MSBuild]::Unescape(`$(PrepareForRunDependsOn.Replace('RegisterOfficeAddin', ''))))"
@@ -566,15 +566,15 @@ if ($null -ne $projText) {
             foreach ($property in $chains.Keys) {
                 $found = @($groupsAfter | ForEach-Object { $_.SelectNodes("m:$property", $ns) } | Where-Object { $_.InnerText -ceq $chains[$property] })
                 if ($found.Count -ne 1) {
-                    $q81Problems += "${property}: $($found.Count) of <$property>$($chains[$property])</$property> in a PropertyGroup conditioned `"$outsideVs`" after the VSTO import, not one - without it the targets that call the registry writers are scheduled again outside Visual Studio."
+                    $noRegistrationProblems += "${property}: $($found.Count) of <$property>$($chains[$property])</$property> in a PropertyGroup conditioned `"$outsideVs`" after the VSTO import, not one - without it the targets that call the registry writers are scheduled again outside Visual Studio."
                 }
             }
         }
     }
-    if ($q81Problems.Count -gt 0) {
-        Fail $q81 "$($q81Problems -join ' | ') The guard is the only thing between a plain msbuild of the add-in and the maintainer's own Outlook loading that build; see the comment above its UsingTasks in OutlookAI.csproj."
+    if ($noRegistrationProblems.Count -gt 0) {
+        Fail $noRegistration "$($noRegistrationProblems -join ' | ') The guard is the only thing between a plain msbuild of the add-in and the maintainer's own Outlook loading that build; see the comment above its UsingTasks in OutlookAI.csproj."
     } else {
-        Pass $q81 "two stand-ins ahead of the VSTO import, RegisterFormRegions untouched, both chains stripped after it"
+        Pass $noRegistration "two stand-ins ahead of the VSTO import, RegisterFormRegions untouched, both chains stripped after it"
     }
 }
 
@@ -594,21 +594,21 @@ if ($null -ne $projText) {
 #           says on its travels-alone line that NativeWindows.cs is staged beside it.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
-$q171p10 = 'the scripts that look at windows compile Core''s NativeWindows.cs, and every route to a guest stages it'
-$p10Problems = @()
+$windowScripts = 'the scripts that look at windows compile Core''s NativeWindows.cs, and every route to a guest stages it'
+$windowScriptProblems = @()
 $nativeWindowsRel = 'McpServer/OutlookAI.Core.AddIn/NativeWindows.cs'
 $nativeWindowsText = Read-Source $nativeWindowsRel
 if ($null -eq $nativeWindowsText) {
-    $p10Problems += "$nativeWindowsRel is missing - the scripts that look at windows compile it."
+    $windowScriptProblems += "$nativeWindowsRel is missing - the scripts that look at windows compile it."
 }
 else {
     $nativeCode = [regex]::Replace($nativeWindowsText, '//[^\n]*', '')
     $firstNamespace = $nativeCode.IndexOf('namespace ')
     if ($firstNamespace -lt 0 -or [regex]::IsMatch($nativeCode.Substring(0, $firstNamespace), '(?m)^\s*using\s')) {
-        $p10Problems += "(a) $nativeWindowsRel has a using directive outside its namespace: in a script's one compilation after the script's own source, it would not be first."
+        $windowScriptProblems += "(a) $nativeWindowsRel has a using directive outside its namespace: in a script's one compilation after the script's own source, it would not be first."
     }
     if ($nativeWindowsText.IndexOf('$') -ge 0 -or $nativeWindowsText.IndexOf('`') -ge 0) {
-        $p10Problems += "(a) $nativeWindowsRel holds a `$ or a backtick, which a script that sends it as text would have to escape."
+        $windowScriptProblems += "(a) $nativeWindowsRel holds a `$ or a backtick, which a script that sends it as text would have to escape."
     }
 }
 $compilers = @()
@@ -616,13 +616,13 @@ foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'Testbed') -
     $rel = $file.FullName.Substring((Resolve-Path -LiteralPath $RepoRoot).ProviderPath.TrimEnd('\', '/').Length + 1).Replace('\', '/')
     $text = [System.IO.File]::ReadAllText($file.FullName)
     if ([regex]::IsMatch($text, 'extern\s+bool\s+EnumWindows\s*\(')) {
-        $p10Problems += "(b) $rel declares EnumWindows in its own C#: compile Core's NativeWindows.cs after it instead (Get-NativeWindowsSource)."
+        $windowScriptProblems += "(b) $rel declares EnumWindows in its own C#: compile Core's NativeWindows.cs after it instead (Get-NativeWindowsSource)."
     }
     if ($rel -ne 'Testbed/guest/ScriptHelpers.ps1' -and [regex]::IsMatch($text, '\(Get-NativeWindowsSource\)')) {
         $compilers += $rel
         $travelsAlone = [regex]::Match($text, '(?m)^\s*#\s*travels-alone:.*$')
         if ($rel.StartsWith('Testbed/guest/') -and $travelsAlone.Success -and $travelsAlone.Value.IndexOf('NativeWindows.cs') -lt 0) {
-            $p10Problems += "(c) $rel compiles NativeWindows.cs and travels alone, but its travels-alone line does not say NativeWindows.cs is staged beside it."
+            $windowScriptProblems += "(c) $rel compiles NativeWindows.cs and travels alone, but its travels-alone line does not say NativeWindows.cs is staged beside it."
         }
     }
 }
@@ -633,18 +633,18 @@ $routes = [ordered]@{
 }
 foreach ($route in $routes.Keys) {
     $text = Read-Source $route
-    if ($null -eq $text) { $p10Problems += "(c) $route is missing - it is one of the routes that stage the guest scripts."; continue }
+    if ($null -eq $text) { $windowScriptProblems += "(c) $route is missing - it is one of the routes that stage the guest scripts."; continue }
     if ($text.IndexOf($routes[$route]) -lt 0) {
-        $p10Problems += "(c) $route stages the guest scripts without NativeWindows.cs ($($routes[$route])), which the scripts that look at windows compile beside themselves."
+        $windowScriptProblems += "(c) $route stages the guest scripts without NativeWindows.cs ($($routes[$route])), which the scripts that look at windows compile beside themselves."
     }
 }
 if ($compilers.Count -lt 5) {
-    $p10Problems += "only $($compilers.Count) script(s) compile NativeWindows.cs ($($compilers -join ', ')), where at least five do - the scan changed shape, or a script went back to declaring its own window calls."
+    $windowScriptProblems += "only $($compilers.Count) script(s) compile NativeWindows.cs ($($compilers -join ', ')), where at least five do - the scan changed shape, or a script went back to declaring its own window calls."
 }
-if ($p10Problems.Count -gt 0) {
-    Fail $q171p10 "$($p10Problems -join ' | ')"
+if ($windowScriptProblems.Count -gt 0) {
+    Fail $windowScripts "$($windowScriptProblems -join ' | ')"
 } else {
-    Pass $q171p10 "$($compilers.Count) scripts compile it ($($compilers -join ', ')); no script declares EnumWindows itself; $($routes.Count) staging routes carry it"
+    Pass $windowScripts "$($compilers.Count) scripts compile it ($($compilers -join ', ')); no script declares EnumWindows itself; $($routes.Count) staging routes carry it"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -696,9 +696,9 @@ if ($devVersions.Count -eq $devVersionSites.Count -and $updaterMajor) {
 Write-Host ""
 if ($script:Failures.Count -gt 0) {
     foreach ($f in $script:Failures) {
-        Write-Host "::error::PINNED CONSTANT DRIFT - $f"
+        Write-Host "PINNED CONSTANT DRIFT - $f"
     }
-    Write-Error "$($script:Failures.Count) of $($script:Checks) cross-file invariants failed. See Docs/magic-numbers.md for what each one protects."
+    Write-Host "$($script:Failures.Count) of $($script:Checks) cross-file invariants failed. See Docs/magic-numbers.md for what each one protects."
     exit 1
 }
 

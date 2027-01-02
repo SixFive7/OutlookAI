@@ -382,11 +382,6 @@ function Get-PreferenceAssignments($ast) {
 # with the guest scripts; the others are for host and Tools/ scripts.
 $script:SharedHelperFiles = @('Testbed/guest/ScriptHelpers.ps1', 'Testbed/host/TestbedPool.ps1', 'Testbed/host/TestbedLeasePath.ps1', 'Testbed/host/AddInBuild.ps1')
 
-# Copies that may stand for now, each with what will remove it. They are reported, and an entry for a
-# script that no longer restates a shared function fails.
-$script:RestatedUntilFolded = [ordered]@{
-}
-
 # The line a script that reaches a machine on its own carries, with how. Help that shows the line with <how ...>
 # in the place of it does not make its script one.
 $script:TravelsAloneMarker = '^\s*#\s*travels-alone:\s*[^\s<].{9,}'
@@ -706,26 +701,19 @@ foreach ($shared in $script:SharedHelperFiles) {
     }
 }
 $identicalCopies = 0
-$pendingFolds = @()
 foreach ($relative in $scriptFacts.Keys) {
     if ($script:SharedHelperFiles -contains $relative.Replace('\', '/')) { continue }
     $facts = $scriptFacts[$relative]
     $travelsAlone = @($facts.Lines | Where-Object { $_ -match $script:TravelsAloneMarker }).Count -gt 0
-    $pending = $script:RestatedUntilFolded.Contains($relative.Replace('\', '/'))
-    $restates = 0
     $selfTestOnly = $travelsAlone -and $facts.OnlyInSelfTest
     # Nested definitions count: a self-test's helpers are functions inside its Invoke-SelfTest.
     foreach ($f in $facts.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
         $key = $f.Name.ToLowerInvariant()
         if (-not $sharedDefinitions.ContainsKey($key)) { continue }
-        $restates++
         $definition = $sharedDefinitions[$key]
         $where = "${relative}:$($f.Extent.StartLineNumber)"
         if ($facts.DotSourced -contains $definition.Full -and (-not $selfTestOnly -or $f.Name -match 'SelfTest')) {
             $restateProblems += "$where - defines $($f.Name) and also dot-sources $($definition.File), which defines it. Delete the copy."
-        }
-        elseif ($pending) {
-            continue
         }
         elseif (-not $travelsAlone) {
             $restateProblems += "$where - restates $($f.Name) from $($definition.File). Dot-source that file instead; or, if this script reaches a machine on its own, say how on a line '# travels-alone: <how>' and keep the copy identical."
@@ -747,14 +735,6 @@ foreach ($relative in $scriptFacts.Keys) {
             $restateProblems += "${relative}:$($call.Extent.StartLineNumber) - calls $name outside Invoke-SelfTest, and dot-sources $($definition.File) only inside it. The machine this script travels to has no such function: keep a copy, identical to the shared one."
         }
     }
-    if ($pending) {
-        if ($restates -eq 0) {
-            $restateProblems += "$relative - is on the list of copies not folded yet, but restates no shared helper any more. Take it off the list in this script."
-        }
-        else {
-            $pendingFolds += "$relative ($($script:RestatedUntilFolded[$relative.Replace('\', '/')]))"
-        }
-    }
 }
 
 $script:Checks++
@@ -763,14 +743,12 @@ if ($restateProblems.Count -gt 0) {
         "`n    The helpers the scripts share have one copy: Testbed/guest/ScriptHelpers.ps1, and the host's Testbed/host/TestbedPool.ps1, TestbedLeasePath.ps1 and AddInBuild.ps1, dot-sourced.")
 }
 else {
-    $pendingText = ''
-    if ($pendingFolds.Count -gt 0) { $pendingText = "; not folded yet: " + ($pendingFolds -join ', ') }
-    Pass 'no shared helper restated outside a script that travels alone' "$($sharedDefinitions.Count) shared function(s) in $($script:SharedHelperFiles.Count) file(s), $identicalCopies identical copy(ies) in scripts that travel alone$pendingText"
+    Pass 'no shared helper restated outside a script that travels alone' "$($sharedDefinitions.Count) shared function(s) in $($script:SharedHelperFiles.Count) file(s), $identicalCopies identical copy(ies) in scripts that travel alone"
 }
 
 Write-Host ''
 if ($script:Failures.Count -gt 0) {
-    foreach ($f in $script:Failures) { Write-Host "::error::POWERSHELL 5.1 - $f" }
+    foreach ($f in $script:Failures) { Write-Host "POWERSHELL 5.1 - $f" }
     Write-Host "$($script:Failures.Count) of $($script:Checks) PowerShell 5.1 checks failed."
     exit 1
 }
