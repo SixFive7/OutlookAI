@@ -39,9 +39,13 @@ public sealed class ComposeOnReopenedDraftTests
         string body = CodeOnly(MemberBody(creator));
 
         Assert.Equal(1, Count(body, "ComposeReopened(ref mail, "));
-        foreach (string work in InspectorWork)
+        foreach (string member in new[] { creator, "AddressDraft", "AttachAndSave", "FinishDraft" })
         {
-            Assert.False(body.Contains(work, StringComparison.Ordinal), creator + " does inspector work itself (" + work + ") - on the object its creator returned, which crashes Outlook");
+            string code = CodeOnly(MemberBody(member));
+            foreach (string work in InspectorWork)
+            {
+                Assert.False(code.Contains(work, StringComparison.Ordinal), member + " does inspector work itself (" + work + ") - on the object its creator returned, which crashes Outlook");
+            }
         }
     }
 
@@ -107,7 +111,13 @@ public sealed class ComposeOnReopenedDraftTests
         {
             string made = CodeOnly(MemberBody(creator));
             Assert.Contains("ref capturedSavedEntryId, out DraftBefore before)", made, StringComparison.Ordinal);
-            Assert.DoesNotMatch(@"capturedSavedEntryId = TryGetString\(\(\) => \(string\?\)draft\.EntryID\);", made);
+            Assert.DoesNotContain("capturedSavedEntryId = TryGetString(", made, StringComparison.Ordinal);
+        }
+
+        // A later reading that gives no id leaves the known one.
+        foreach (string later in new[] { "AttachAndSave", "FinishDraft" })
+        {
+            Assert.Matches(@"savedEntryId = TryGetString\([^;]+\) \?\? savedEntryId;", CodeOnly(MemberBody(later)));
         }
     }
 
@@ -318,20 +328,40 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.True(own > written && taken > own && update.IndexOf("ReplaceRecipients(", StringComparison.Ordinal) > taken, "TryUpdateDraft must leave what the person typed in the draft's open window");
     }
 
+    /// <summary>A new draft, a reply and a forward end in one place; a changed draft in its own.</summary>
+    [Theory]
+    [InlineData("FinishDraft", "error", "RelocateToFolderIfNeeded(")]
+    [InlineData("TryUpdateDraft", "capturedError", ".Save();")]
+    public void EveryDraft_IsReadBackAfterItsLastChange_AndBeforeItIsShown(string member, string error, string lastChange)
+    {
+        string body = CodeOnly(MemberBody(member));
+        int changed = body.LastIndexOf(lastChange, StringComparison.Ordinal);
+        int readBack = body.IndexOf(" " + error + " = ReadBack(ref ", StringComparison.Ordinal);
+        int stop = body.IndexOf("if (" + error + " != null)", readBack < 0 ? 0 : readBack, StringComparison.Ordinal);
+        int shown = body.IndexOf("OpenedWindows.Open(", StringComparison.Ordinal);
+        Assert.True(changed >= 0 && readBack > changed, member + " must read the draft back after its last change");
+        Assert.True(stop > readBack && shown > stop, member + " must refuse a draft that is not what was asked before it shows one");
+        Assert.Equal(1, Count(body, "ReadBack(ref "));
+    }
+
     [Theory]
     [InlineData("TryCreateNewDraft")]
     [InlineData("TryCreateDerivedDraft")]
-    [InlineData("TryUpdateDraft")]
-    public void EveryDraft_IsReadBackAfterItsLastSave_AndBeforeItIsShown(string member)
+    public void TheDraftCreators_EndInTheSharedEnd_AfterTheirLastSave(string creator)
     {
-        string body = CodeOnly(MemberBody(member));
-        int save = body.LastIndexOf(".Save();", StringComparison.Ordinal);
-        int readBack = body.IndexOf("capturedError = ReadBack(ref ", StringComparison.Ordinal);
-        int stop = body.IndexOf("if (capturedError != null)", readBack < 0 ? 0 : readBack, StringComparison.Ordinal);
-        int shown = body.IndexOf("OpenedWindows.Open(", StringComparison.Ordinal);
-        Assert.True(save >= 0 && readBack > save, member + " must read the draft back after its last save");
-        Assert.True(stop > readBack && shown > stop, member + " must refuse a draft that is not what was asked before it shows one");
-        Assert.Equal(1, Count(body, "ReadBack(ref "));
+        string body = CodeOnly(MemberBody(creator));
+        int composed = body.IndexOf("ComposeReopened(", StringComparison.Ordinal);
+        int saved = body.IndexOf("AttachAndSave(mail!, ", StringComparison.Ordinal);
+        int finished = body.IndexOf("return FinishDraft(", StringComparison.Ordinal);
+        Assert.True(composed >= 0 && saved > composed && finished > saved, creator + " must save its draft and then hand it to FinishDraft");
+        Assert.Equal(1, Count(body, "AttachAndSave("));
+        foreach (string left in new[] { ".Save();", ".Display()", "ReadBack(", "new ComDraftCreateResult(" })
+        {
+            Assert.DoesNotContain(left, body, StringComparison.Ordinal);
+        }
+
+        Assert.Contains(".Save();", CodeOnly(MemberBody("AttachAndSave")), StringComparison.Ordinal);
+        Assert.DoesNotContain(".Save();", CodeOnly(MemberBody("FinishDraft")), StringComparison.Ordinal);
     }
 
     /// <summary>Where the revision first changes the document: every write of its own is in one member, called in two ways.</summary>

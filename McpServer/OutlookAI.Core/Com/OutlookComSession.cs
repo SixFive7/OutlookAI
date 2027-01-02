@@ -3282,84 +3282,29 @@ namespace OutlookAI.Core.Com
 
                     // The compose saves the draft first and then opens it again.
                     draftMayExist = true;
-                    (bool signatureInjected, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
+                    ComposeOutcome composed =
                         ComposeReopened(ref mail, deliveryStoreId, body, signature, justDerived: false, ref capturedSavedEntryId, out DraftBefore before);
                     draft = mail!;
                     draft.Subject = subject;
-                    List<string> unresolved = new List<string>();
-                    AddRecipients(draft, toRecipients, 1, unresolved);
-                    AddRecipients(draft, options?.CcRecipients ?? Array.Empty<string>(), 2, unresolved);
-                    AddRecipients(draft, options?.BccRecipients ?? Array.Empty<string>(), 3, unresolved);
-                    ApplyDraftOptions(draft, options);
-
-                    // After the compose closed its inspector, because adding a file renders the mail anew and the text
-                    // has to be saved by then. ReadBack names a file that Outlook refused.
-                    (_, List<string> failedToAttach) = AddAttachmentsToDraft((object)draft, options?.AttachmentPaths);
-                    draft.Save();
-
-                    // Also for when a later step fails: discard_draft only discards a draft whose id the caller
-                    // registered, and a failed new_draft would leave one that no tool can remove.
-                    capturedSavedEntryId = TryGetString(() => (string?)draft.EntryID) ?? capturedSavedEntryId;
-
-
-                    mail = RelocateToFolderIfNeeded(mail!, draftsFolder!, out bool moved, out string? initialFolder, out bool inDraftsFolder);
-
-                    // A move gives the draft a new EntryID.
-                    if (moved)
-                    {
-                        capturedSavedEntryId = TryGetString(() => (string?)((dynamic)mail!).EntryID) ?? capturedSavedEntryId;
-                    }
-
-                    // Read the draft back before anybody sees it. One that is not what was asked is an error.
-                    capturedError = ReadBack(ref mail, capturedSavedEntryId, TryGetItemStoreId(mail!) ?? deliveryStoreId, new DraftExpectation
-                    {
-                        Text = CharactersOf(body),
-                        Signature = wordPlaced && (signatureInjected || overrideApplied),
-                        Subject = subject,
-                        Recipients = before.CountsWith(
-                            toRecipients.Count, options?.CcRecipients?.Count ?? 0, options?.BccRecipients?.Count ?? 0),
-                        Attachments = options?.AttachmentPaths?.Count ?? 0,
-                        RefusedFiles = failedToAttach,
-                    });
-                    if (capturedError != null)
-                    {
-                        return null;
-                    }
-
-                    if (display)
-                    {
-                        object draftToShow = mail!;
-                        OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
-                    }
-
-                    string? folderFallbackName = inDraftsFolder ? draftsFolderName : null;
-                    string? folderFallbackId = inDraftsFolder ? draftsFolderEntryId : null;
-                    ComDraftInfo info = SnapshotDraft(
-                        mail!,
-                        deliveryStoreName,
-                        deliveryStoreId,
-                        folderFallbackName,
-                        folderFallbackId,
-                        pinnedAccountSmtp);
-                    info = ResnapshotIfRecipientsEmpty(
-                        info, deliveryStoreName, deliveryStoreId, folderFallbackName, folderFallbackId, pinnedAccountSmtp);
-                    return new ComDraftCreateResult(
-                        info,
+                    List<string> unresolved = AddressDraft(mail!, toRecipients, options);
+                    List<string> refusedFiles = AttachAndSave(mail!, options, ref capturedSavedEntryId);
+                    return FinishDraft(
+                        ref mail,
+                        ref capturedSavedEntryId,
+                        body,
+                        toRecipients,
+                        options,
+                        composed,
+                        before,
+                        expectedSubject: subject,
+                        quotedMail: null,
+                        topicPreserved: null,
+                        new DraftHome(deliveryStoreName, deliveryStoreId, pinnedAccountSmtp, draftsFolder, draftsFolderName, draftsFolderEntryId),
                         accountResolved: true,
-                        signatureInjected,
-                        moved,
-                        initialFolder,
-                        display,
-                        signature.Name,
-                        overrideApplied,
-                        overrideError,
-                        wordPlaced,
                         unresolved,
-                        conversationTopicPreserved: null,
-                        attachments: SnapshotAttachments(mail!),
-                        composeSurfacePromoted: surfacePromoted,
-                        composeSurfaceError: wordPlaced ? null : overrideError ?? ComErrorTokens.NoWordEditor,
-                        signatureOutcome: signatureOutcome);
+                        refusedFiles,
+                        display,
+                        out capturedError);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -3513,19 +3458,13 @@ namespace OutlookAI.Core.Com
 
                     // The compose saves the draft.
                     draftMayExist = true;
-                    (bool signatureInjected, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
+                    ComposeOutcome composed =
                         ComposeReopened(ref mail, null, body, signature, justDerived: true, ref capturedSavedEntryId, out DraftBefore before);
                     draft = mail!;
-                    List<string> unresolved = new List<string>();
-                    if (kind == ComDerivedDraftKind.Forward)
-                    {
-                        AddRecipients(draft, toRecipients, 1, unresolved);
-                    }
 
-                    // Added to those that reply-all put there.
-                    AddRecipients(draft, options?.CcRecipients ?? Array.Empty<string>(), 2, unresolved);
-                    AddRecipients(draft, options?.BccRecipients ?? Array.Empty<string>(), 3, unresolved);
-                    ApplyDraftOptions(draft, options);
+                    // Reply and ReplyAll fill in the To themselves. A Cc is added to those that ReplyAll put there.
+                    IReadOnlyList<string> askedTo = kind == ComDerivedDraftKind.Forward ? toRecipients : Array.Empty<string>();
+                    List<string> unresolved = AddressDraft(mail!, askedTo, options);
 
                     // A new subject would take the draft out of its thread. MailTitle puts the topic of the source mail
                     // and the draft's own place in the thread back before the draft is saved.
@@ -3539,17 +3478,8 @@ namespace OutlookAI.Core.Com
                         topicPreserved = MailTitle.Set((object)draft, subjectOverride, sourceTopic, childIndex, answers: true);
                     }
 
-                    // After the compose closed its inspector, as in TryCreateNewDraft.
-                    (_, List<string> failedToAttach) = AddAttachmentsToDraft((object)draft, options?.AttachmentPaths);
-                    draft.Save();
+                    List<string> refusedFiles = AttachAndSave(mail!, options, ref capturedSavedEntryId);
 
-                    // Read again, as in TryCreateNewDraft.
-                    capturedSavedEntryId = TryGetString(() => (string?)draft.EntryID) ?? capturedSavedEntryId;
-
-
-                    bool moved = false;
-                    string? initialFolder = null;
-                    bool inDraftsFolder = false;
                     string? draftsFolderName = null;
                     string? draftsFolderEntryId = null;
                     if (sourceStore != null)
@@ -3571,69 +3501,25 @@ namespace OutlookAI.Core.Com
                         // Read now, for when the folder does not read back from the saved draft (SnapshotDraft).
                         draftsFolderName = TryGetString(() => (string?)((dynamic)draftsFolder).Name);
                         draftsFolderEntryId = TryGetString(() => (string?)((dynamic)draftsFolder).EntryID);
-                        mail = RelocateToFolderIfNeeded(mail!, draftsFolder, out moved, out initialFolder, out inDraftsFolder);
-                        if (moved)
-                        {
-                            // A move gives the draft a new EntryID.
-                            capturedSavedEntryId = TryGetString(() => (string?)((dynamic)mail!).EntryID) ?? capturedSavedEntryId;
-                        }
                     }
 
-                    // Read the draft back before anybody sees it, as in TryCreateNewDraft. The quoted mail has to be
-                    // there too.
-                    capturedError = ReadBack(ref mail, capturedSavedEntryId, TryGetItemStoreId(mail!) ?? sourceStoreIdActual, new DraftExpectation
-                    {
-                        Text = CharactersOf(body),
-                        Signature = wordPlaced && (signatureInjected || overrideApplied),
-                        Quote = before.Everything,
-                        Subject = subjectOverride ?? before.Subject,
-                        Recipients = before.CountsWith(
-                            kind == ComDerivedDraftKind.Forward ? toRecipients.Count : 0,
-                            options?.CcRecipients?.Count ?? 0,
-                            options?.BccRecipients?.Count ?? 0),
-                        Attachments = options?.AttachmentPaths?.Count ?? 0,
-                        RefusedFiles = failedToAttach,
-                    });
-                    if (capturedError != null)
-                    {
-                        return null;
-                    }
-
-                    if (display)
-                    {
-                        object draftToShow = mail!;
-                        OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
-                    }
-
-                    string? folderFallbackName = inDraftsFolder ? draftsFolderName : null;
-                    string? folderFallbackId = inDraftsFolder ? draftsFolderEntryId : null;
-                    string? smtpFallback = accountResolved ? pinnedAccountSmtp : null;
-                    ComDraftInfo info = SnapshotDraft(
-                        mail!,
-                        sourceStoreName,
-                        sourceStoreIdActual,
-                        folderFallbackName,
-                        folderFallbackId,
-                        smtpFallback);
-                    info = ResnapshotIfRecipientsEmpty(
-                        info, sourceStoreName, sourceStoreIdActual, folderFallbackName, folderFallbackId, smtpFallback);
-                    return new ComDraftCreateResult(
-                        info,
-                        accountResolved,
-                        signatureInjected,
-                        moved,
-                        initialFolder,
-                        display,
-                        signature.Name,
-                        overrideApplied,
-                        overrideError,
-                        wordPlaced,
-                        unresolved,
+                    return FinishDraft(
+                        ref mail,
+                        ref capturedSavedEntryId,
+                        body,
+                        askedTo,
+                        options,
+                        composed,
+                        before,
+                        expectedSubject: subjectOverride ?? before.Subject,
+                        quotedMail: before.Everything,
                         topicPreserved,
-                        SnapshotAttachments(mail!),
-                        composeSurfacePromoted: surfacePromoted,
-                        composeSurfaceError: wordPlaced ? null : overrideError ?? ComErrorTokens.NoWordEditor,
-                        signatureOutcome: signatureOutcome);
+                        new DraftHome(sourceStoreName, sourceStoreIdActual, pinnedAccountSmtp, draftsFolder, draftsFolderName, draftsFolderEntryId),
+                        accountResolved,
+                        unresolved,
+                        refusedFiles,
+                        display,
+                        out capturedError);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -3654,6 +3540,154 @@ namespace OutlookAI.Core.Com
             savedDraftEntryId = capturedSavedEntryId;
             error = capturedError;
             return result;
+        }
+
+        /// <summary>What <see cref="ComposeReopened"/> put in a draft.</summary>
+        /// <param name="SignatureName">The signature that was decided on, or null.</param>
+        /// <param name="SignatureInjected">
+        /// Whether the account's default signature went in, by OutlookAI or by Outlook itself when the inspector opened.
+        /// </param>
+        /// <param name="OverrideApplied">Whether the signature that was decided on went in.</param>
+        /// <param name="OverrideError">Why Word's editor did not take the text, or null.</param>
+        /// <param name="WordPlaced">Whether the text went in through Word's editor; otherwise it is in the HTML.</param>
+        /// <param name="SurfacePromoted">Whether a window had to be activated for the editor, because Outlook showed none.</param>
+        /// <param name="Signature">Which signature went in, and why.</param>
+        private sealed record ComposeOutcome(
+            string? SignatureName, bool SignatureInjected, bool OverrideApplied, string? OverrideError, bool WordPlaced,
+            bool SurfacePromoted, ComSignatureOutcome Signature);
+
+        /// <summary>
+        /// The mailbox a draft is for, as it read while the draft was made. All but the folder itself is for what does
+        /// not read back from the saved draft (<see cref="SnapshotDraft"/>).
+        /// </summary>
+        /// <param name="AccountSmtp">The address of the account that was set on the draft; null when none was.</param>
+        /// <param name="DraftsFolder">The mailbox's Drafts folder; null for a mailbox that gives none.</param>
+        private sealed record DraftHome(
+            string? StoreName, string? StoreId, string? AccountSmtp, object? DraftsFolder, string? FolderName, string? FolderEntryId);
+
+        /// <summary>
+        /// Adds the recipients that were asked for to those the draft has, and sets its options. Returns the addresses
+        /// that Outlook did not resolve.
+        /// </summary>
+        private static List<string> AddressDraft(object draft, IReadOnlyList<string> toRecipients, ComDraftOptions? options)
+        {
+            List<string> unresolved = new List<string>();
+            AddRecipients(draft, toRecipients, 1, unresolved);
+            AddRecipients(draft, options?.CcRecipients ?? Array.Empty<string>(), 2, unresolved);
+            AddRecipients(draft, options?.BccRecipients ?? Array.Empty<string>(), 3, unresolved);
+            ApplyDraftOptions(draft, options);
+            return unresolved;
+        }
+
+        /// <summary>
+        /// Attaches the files that were asked for and saves the draft. Returns the names of the files that Outlook
+        /// refused, which <see cref="ReadBack"/> then names.
+        /// <para>
+        /// Only for after the compose closed its inspector, because adding a file renders the mail anew and the text has
+        /// to be saved by then.
+        /// </para>
+        /// </summary>
+        /// <param name="savedEntryId">
+        /// Set here, also for when a later step fails: discard_draft only discards a draft whose id the caller
+        /// registered, and a failed new_draft would leave one that no tool can remove.
+        /// </param>
+        private static List<string> AttachAndSave(object draft, ComDraftOptions? options, ref string? savedEntryId)
+        {
+            (_, List<string> refusedFiles) = AddAttachmentsToDraft(draft, options?.AttachmentPaths);
+            ((dynamic)draft).Save();
+            savedEntryId = TryGetString(() => (string?)((dynamic)draft).EntryID) ?? savedEntryId;
+            return refusedFiles;
+        }
+
+        /// <summary>
+        /// The end of every draft that is made, new, reply or forward, once its text, its recipients and its files are
+        /// saved: moves it to the Drafts folder of its mailbox, reads it back, shows it when asked and answers what it
+        /// holds. Returns null with <paramref name="error"/> when the saved draft is not what was asked. Runs on the
+        /// STA thread.
+        /// </summary>
+        /// <param name="mail">The saved draft. Another object of the same draft after this, also when this throws.</param>
+        /// <param name="savedEntryId">The draft's EntryID, and its new one after a move.</param>
+        /// <param name="askedTo">The To recipients that were asked for; none for a reply, which has its own.</param>
+        /// <param name="before">The draft before its text was written, with the recipients Outlook gave it.</param>
+        /// <param name="expectedSubject">The subject the saved draft has to have.</param>
+        /// <param name="quotedMail">The text of the mail a reply or forward quotes, which has to be there too; null for a new draft.</param>
+        /// <param name="topicPreserved">Whether a reply or forward with another subject stayed in its thread; null without another subject.</param>
+        /// <param name="accountResolved">Whether an account that delivers into the mailbox was set on the draft.</param>
+        private ComDraftCreateResult? FinishDraft(
+            ref object? mail,
+            ref string? savedEntryId,
+            ComDraftBody body,
+            IReadOnlyList<string> askedTo,
+            ComDraftOptions? options,
+            ComposeOutcome composed,
+            DraftBefore before,
+            string? expectedSubject,
+            string? quotedMail,
+            bool? topicPreserved,
+            DraftHome home,
+            bool accountResolved,
+            List<string> unresolved,
+            List<string> refusedFiles,
+            bool display,
+            out string? error)
+        {
+            bool moved = false;
+            string? initialFolder = null;
+            bool inDraftsFolder = false;
+            if (home.DraftsFolder != null)
+            {
+                mail = RelocateToFolderIfNeeded(mail!, home.DraftsFolder, out moved, out initialFolder, out inDraftsFolder);
+                if (moved)
+                {
+                    // A move gives the draft a new EntryID.
+                    object movedDraft = mail;
+                    savedEntryId = TryGetString(() => (string?)((dynamic)movedDraft).EntryID) ?? savedEntryId;
+                }
+            }
+
+            // Read the draft back before anybody sees it. One that is not what was asked is an error.
+            error = ReadBack(ref mail, savedEntryId, TryGetItemStoreId(mail!) ?? home.StoreId, new DraftExpectation
+            {
+                Text = CharactersOf(body),
+                Signature = composed.WordPlaced && (composed.SignatureInjected || composed.OverrideApplied),
+                Quote = quotedMail,
+                Subject = expectedSubject,
+                Recipients = before.CountsWith(askedTo.Count, options?.CcRecipients?.Count ?? 0, options?.BccRecipients?.Count ?? 0),
+                Attachments = options?.AttachmentPaths?.Count ?? 0,
+                RefusedFiles = refusedFiles,
+            });
+            if (error != null)
+            {
+                return null;
+            }
+
+            if (display)
+            {
+                object draftToShow = mail!;
+                OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
+            }
+
+            string? folderName = inDraftsFolder ? home.FolderName : null;
+            string? folderEntryId = inDraftsFolder ? home.FolderEntryId : null;
+            ComDraftInfo info = SnapshotDraft(mail!, home.StoreName, home.StoreId, folderName, folderEntryId, home.AccountSmtp);
+            info = ResnapshotIfRecipientsEmpty(info, home.StoreName, home.StoreId, folderName, folderEntryId, home.AccountSmtp);
+            return new ComDraftCreateResult(
+                info,
+                accountResolved,
+                composed.SignatureInjected,
+                moved,
+                initialFolder,
+                display,
+                composed.SignatureName,
+                composed.OverrideApplied,
+                composed.OverrideError,
+                composed.WordPlaced,
+                unresolved,
+                topicPreserved,
+                SnapshotAttachments(mail!),
+                composeSurfacePromoted: composed.SurfacePromoted,
+                composeSurfaceError: composed.WordPlaced ? null : composed.OverrideError ?? ComErrorTokens.NoWordEditor,
+                signatureOutcome: composed.Signature);
         }
 
         /// <summary>
@@ -6877,12 +6911,10 @@ namespace OutlookAI.Core.Com
         /// <c>T1/ComposeOnReopenedDraftTests</c> holds this.
         /// </para>
         /// <para>
-        /// SignatureInjected says that Outlook put in a signature of its own when the inspector opened, or that OutlookAI
-        /// put in the account's default.
         /// <paramref name="savedEntryId"/> is set from the first save on, also when this throws.
         /// </para>
         /// </summary>
-        private (bool SignatureInjected, bool OverrideApplied, string? OverrideError, bool BodyPlacedViaWordEditor, bool SurfacePromoted, ComSignatureOutcome Signature) ComposeReopened(
+        private ComposeOutcome ComposeReopened(
             ref object? mail,
             string? storeId,
             ComDraftBody body,
@@ -6917,8 +6949,9 @@ namespace OutlookAI.Core.Com
                 // is opened on it.
                 before = DraftBefore.Read(mail!);
                 ComposeByHtmlSplice(created, body);
-                return (false, false, "DraftNotReopenable", false, false,
-                    ComSignatureOutcome.From(signature, null));
+                return new ComposeOutcome(
+                    signature.Name, SignatureInjected: false, OverrideApplied: false, OverrideError: "DraftNotReopenable",
+                    WordPlaced: false, SurfacePromoted: false, ComSignatureOutcome.From(signature, null));
             }
 
             Release(mail);
@@ -6948,7 +6981,9 @@ namespace OutlookAI.Core.Com
             // Promoted means that Outlook showed no window and one had to be activated for the editor.
             bool outlookInjected = placed && textAfter > textBefore && !signature.RemoveExisting;
             bool applied = placed && toInsert != null;
-            return (outlookInjected || defaultApplied, applied, placed ? null : error, placed, placed && promotedWindowless,
+            return new ComposeOutcome(
+                signature.Name, SignatureInjected: outlookInjected || defaultApplied, OverrideApplied: applied,
+                OverrideError: placed ? null : error, WordPlaced: placed, SurfacePromoted: placed && promotedWindowless,
                 ComSignatureOutcome.From(signature, applied || (outlookInjected && signature.IsDefault) ? signature.Name : null));
         }
 
