@@ -96,8 +96,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Closes the window if it is open, and saves unsaved prompts and buttons without asking: Outlook closes, or a program
-        /// asks, and nobody is there to answer a question.
+        /// Closes the window if it is open, and saves unsaved prompts and buttons without asking: Outlook closes, and nobody is
+        /// there to answer a question.
         /// </summary>
         internal static void CloseIfOpen()
         {

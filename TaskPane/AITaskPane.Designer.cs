@@ -88,9 +88,8 @@ namespace OutlookAI.TaskPane
             this.grpInstruction.Controls.Add(this.btnEditDraft);
             this.grpInstruction.Controls.Add(this.btnEditSelection);
             this.grpInstruction.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
-            // Y comes from LayoutPane(), measured off the bottom of the quick-action group. The
-            // literal that used to be here was derived from that group's old fixed height, so a
-            // seventh button clipped and a taller group overlapped this one.
+            // Y comes from LayoutPane(), measured off the bottom of the quick-action group, which
+            // grows with the number of buttons.
             this.grpInstruction.Location = new System.Drawing.Point(PaneLayout.Margin, 0);
             this.grpInstruction.Name = "grpInstruction";
             // Named, not a literal: LayoutScale reads the height back to recover the factor

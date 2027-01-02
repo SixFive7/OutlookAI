@@ -62,7 +62,8 @@ namespace OutlookAI.Core.AddIn
         public IReadOnlyList<string> OwnTables { get; }
 
         /// <summary>
-        /// Whether a token in the text can only be meant as one. In a text for a new draft it is text like any other.
+        /// Whether a token in the text can only be meant as one. From a writer that was never told of any
+        /// (<see cref="KeepEverything"/>) it is text like any other.
         /// </summary>
         internal bool ReadsTokens => !ReferenceEquals(this, KeepEverything);
 

@@ -535,7 +535,8 @@ changed there. `StoredBody` knows the marks of Outlook's web and phone apps, Gma
 last three only the `<blockquote>` is left once somebody typed in such a draft, because then Word writes its HTML. So
 a `<blockquote>` counts too, under a title that begins like "Re:" or "Fwd:", and in plain text a line that begins with
 ">". A mail forwarded in Gmail has none of these once it was typed in, and there a new text still takes the place of
-the quoted mail (runbook section 4.22).
+the quoted mail (runbook section 4.22). Where Outlook does not give the stored draft, the pane goes by such a title
+alone.
 
 ### A draft the user has open
 
@@ -639,12 +640,17 @@ told to users in the [README of the repository](../README.md#pictures-and-attach
 - **`DraftFileReader` says how each goes**: a picture drawn anew, a PDF as it is, of a text, Word, Excel or PowerPoint
   file its text, and anything else by its name with the reason. What an Office file shows without words the text says: a
   negative number that is only red has its minus sign, and a hidden slide, sheet, row or column is marked as hidden.
+  Hidden text of a Word file is left out, also where a style of its letters or its paragraph hides it; a style of a
+  table is not looked at.
 - **A picture on the web that Outlook did not fetch goes by name**, and nothing fetches it for Claude. Outlook puts
   the same white picture in the place of each, known by its hash (`DraftFileReader.IsNotFetched`). An Outlook that
   does fetch them leaves a link, and Word draws the picture. Of a picture it did not get, Word draws a frame with a
   red cross and "The linked image cannot be displayed": `WordDrawing` knows that sign by its lines.
 - **`DraftHandover` sends what the conversation does not have yet**, by content. Over 18 MB together the largest go by
   name, because Claude Code drops what is over that and tells nobody.
+- **The person's switch is read before every reading of the draft and before every message**, and one that does not
+  read counts as off, with a word about it in the pane (`DraftSession.FilesSettingNotRead`). The boxes for the choice
+  of a signature and for Outlook's own settings are read the same way (`QuietRegistry.ReadSwitch`).
 - **The title** (`DraftTitle`) goes along as the mail opened with it and as it is now. Claude gives one to a mail
   without, and is told to leave that of a reply or a forward, and one the user typed.
 

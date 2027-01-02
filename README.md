@@ -89,11 +89,11 @@ Setup has also registered the mail server in the AI apps on your PC, and lets th
 
 **From the pane.** Nothing is sent before you press a button. A request sends Claude:
 
-- your instruction, the title and the text of your draft, your signature and the quoted mail;
+- your instruction, the title and the text of your draft, your signature and the quoted mail; **Draft new email** leaves out the text of your draft, and **Edit selection only** the title;
 - with **Edit current draft**, **Edit selection only** and the quick buttons also the pictures in your draft and in the quoted mail, and the files attached to your draft;
-- for the choice of a signature the recipients and the texts of your signatures.
+- for the choice of a signature your draft, the quoted mail, the recipients, those under Bcc too, and the name and the first 160 characters of each signature it can choose.
 
-It goes to Anthropic over the internet, through Claude Code, under your own Claude account and its privacy settings. OutlookAI sends it to nobody else. Your own set-up of Claude Code counts here too: your `CLAUDE.md` goes along, and hooks, telemetry or another API address that you set there get the request as well. To keep pictures and files on your PC, clear **Give Claude the pictures and attachments of your draft** on the **Claude Code** tab of [OutlookAI Settings](#outlookai-settings).
+It goes to Anthropic over the internet, through Claude Code, under your own Claude account and its privacy settings. OutlookAI sends it to nobody else. Your own set-up of Claude Code counts here too: your `CLAUDE.md` goes along, and hooks, telemetry or another API address that you set there get the request as well. To keep pictures and files on your PC, clear **Give Claude the pictures and attachments of your draft** on the **Claude Code** tab of [OutlookAI Settings](#outlookai-settings). That holds at once, also for what a running request has yet to send.
 
 **From the mail server.** It runs on your PC, searches the index that Windows keeps there and reads your mail through Outlook. It sends your mail nowhere itself. What an AI app reads with it goes to the AI behind that app.
 
@@ -105,7 +105,7 @@ It goes to Anthropic over the internet, through Claude Code, under your own Clau
 
 The pane opens by itself when you start a mail, a reply or a forward, also for a reply in the reading pane, where it stands in Outlook's main window. The **AI Assistant** button in the ribbon hides it and shows it again. It follows Outlook's light or dark theme and Windows' contrast themes.
 
-Claude sees the whole mail: your draft as it stands at that moment, your signature and the quoted mail. So it knows what you answer, and writes neither the signature nor the quoted mail again. The answer goes straight into your draft. **Ctrl+Z takes the whole edit back in one step**, as a rule; a new signature is a second step.
+Claude sees the mail you are writing: your draft as it stands at that moment, except with **Draft new email**, your signature and the quoted mail. So it knows what you answer, and writes neither the signature nor the quoted mail again. The answer goes straight into your draft. **Ctrl+Z takes the whole edit back in one step**, as a rule; a new signature is a second step.
 
 ### Writing and Editing
 
@@ -131,7 +131,7 @@ What to expect of the result:
 
 - **Formatting.** Claude reads and writes bold, italics, links and lists. A line or word it leaves alone keeps its font, color and layout, which Claude does not see. A link to an address that is neither in your draft nor in your request shows that address in the text.
 - **Pictures, tables, charts and the like** stay where they are, and Claude writes around them. It can take one out when you ask for that or when it no longer belongs in the mail, and the pane says what went.
-- **The title.** A new mail without a title gets one, in the language of the mail. A title you typed stays, and so does that of a reply or a forward, unless it is empty or you ask for another. The pane says when Claude changed it, and what it was. Ctrl+Z does not bring the old one back.
+- **The title.** A new mail without a title gets one, in the language of the mail. Claude is told to leave a title you typed, and that of a reply or a forward, unless it is empty or you ask for another. The pane says when Claude changed it, and what it was. Ctrl+Z does not bring the old one back.
 
 ### The Signature
 
@@ -156,13 +156,13 @@ The pane says what goes along, "3 pictures and quote.pdf go to Claude" for examp
 
 All requests about one open mail are one conversation. Claude knows what you asked before and what it answered, so "Make it shorter" and then "Add a line about the planning session" build on each other. Each request brings the draft as it is by then, and only the pictures and files that are new or changed.
 
-The conversation ends when you close the mail or Outlook, an hour after its last answer, when you choose another model, and at **Draft new email**, which starts over. OutlookAI and Claude Code keep nothing of it on disk. When it has ended and the mail is still open, the next request sends everything again, your earlier steps too.
+The conversation ends when you close the mail or Outlook, an hour after its last answer, and when a request goes to another model than the one before. OutlookAI and Claude Code keep nothing of it on disk. When it has ended and the mail is still open, the next request sends everything again, your earlier steps too. **Draft new email** starts over: of your earlier steps Claude then hears nothing.
 
 ### Typing While Claude Works
 
 While a request runs, the pane shows how long it has taken and what Claude is doing, "Working... 3 min 20 s (thinking)", and a **Stop** button. A request may take as long as it needs; one that gives no sign of life for 15 minutes is ended. Closing the mail ends its request too, and so does moving a reply out of the reading pane into a window of its own.
 
-You can go on typing in the mail meanwhile. When Claude's answer comes and you have changed something, the answer stays out of the draft. Claude is asked again with the draft as it is now and told to keep what you typed or took out, and the pane says "Incorporating changes since the last AI call...". That goes on until an answer fits a draft that nobody touched in the meantime. **Stop** ends it at any moment and leaves the draft as you have it, and so does a request that fails.
+You can go on typing in the mail meanwhile. When Claude's answer comes and you have changed something, the answer stays out of the draft. Claude is asked again with the draft as it is now and told to keep what you typed or took out, and the pane says "Incorporating changes since the last AI call...". That goes on until an answer fits a draft that nobody touched in the meantime. **Stop** ends it at any moment. Your draft then stays as you have it, or with the new text when only the signature was still to be chosen. So it does after a request that fails; when an edit that went wrong could not be taken back in full, the pane asks you to check the draft.
 
 A picture, a table, an attachment, bold, italics, a link or a list that you put in or take out counts as a change. Colors and fonts do not.
 
@@ -283,7 +283,7 @@ OutlookAI asks for the newest Opus, always at the highest effort, and gets a new
 
 ### Prompts and Buttons
 
-Everything that OutlookAI tells Claude can be changed.
+You can change how Claude is told to write. What the pane needs to read the answer, such as how Claude marks bold text, a title or a picture, is fixed.
 
 - **Buttons** has the quick buttons, in their order in the pane. Rename one, change what it asks for, move it, remove it or add your own. **Reset to default** puts one shipped button back. **Restore default buttons** replaces the whole list with the six shipped ones, so your own go too.
 - **Prompts** has the four texts that go around your request: what is always sent, the rules for a reply, the rule for a mail with a signature, and how a signature is chosen. Each has a **Restore default**.
@@ -335,7 +335,7 @@ OutlookAI never deletes the saved attachments, the signatures and the log, also 
 
 ## Limitations
 
-- **No preview in the pane.** The answer goes straight into your draft, and Ctrl+Z takes it back.
+- **No preview in the pane.** The answer goes straight into your draft, and Ctrl+Z takes it back, all but a new title.
 - **The pane only writes.** To search, read or summarize mail that you received, use an AI app with the mail server.
 - **No fonts, colors, headings or new tables from Claude in the pane.** Add those in Outlook's editor.
 - **One set of prompts and buttons** for all accounts and recipients, and no history of what you typed under **Instruction**.
@@ -448,7 +448,7 @@ You can always download the [installer](../../releases/latest) and run it over w
 <details>
 <summary><strong>Showing us what the pane did</strong></summary>
 
-Click the version at the bottom of the pane 7 times within 3 seconds. From then on the pane keeps a log in memory of every action, with the start of your draft, your signature, the quoted mail and Claude's answer. Click "Debug enabled (click to copy)" to copy it. Read it before you send it to anybody, because it holds text of your mail.
+Click the version at the bottom of the pane 7 times within 3 seconds. From then on the pane keeps a log in memory of every action on the mail you are writing, with your whole instruction and the start of your draft, your signature, the quoted mail and Claude's answer. Click "Debug enabled (click to copy)" to copy it. Read it before you send it to anybody, because it holds text of your mail.
 </details>
 
 ---

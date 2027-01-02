@@ -83,7 +83,7 @@ namespace OutlookAI.Core.AddIn
         /// <para>
         /// Reading the draft again and putting the answer in are one piece of work on Outlook's own thread, so nothing
         /// can be typed between the two, and it waits while Outlook asks something about the mail or gives nothing of it
-        /// (<see cref="WhenOutlookIsFree"/>). An exception from any part ends it with the draft as the person has it.
+        /// (<see cref="WhenOutlookIsFree"/>). What fails for good after that ends it, and no answer goes in.
         /// </para>
         /// </summary>
         /// <param name="first">The first call.</param>
