@@ -468,7 +468,7 @@ namespace OutlookAI.Core.SearchCheck
             // reads no new mail, watch the same two numbers.
             FolderVerdict Compare(
                 string key, string path, string indexPath, IReadOnlyDictionary<string, MailboxToJudge> folders, long? inOutlook, long held, long? foundWithNewMail,
-                bool readWhole)
+                bool readWhole, bool cut)
             {
                 // Of two folders the index files as one, a look at the one has other numbers than a look at both. With one clock for
                 // the two, a search of the mailbox and a repair of the folder would each start it again, and neither would see it run.
@@ -479,7 +479,7 @@ namespace OutlookAI.Core.SearchCheck
                 // check was read has been taken in meanwhile.
                 bool withNewMail = foundWithNewMail != null && (readWhole || held != inOutlook);
                 long found = withNewMail ? foundWithNewMail!.Value : held;
-                SearchVerdict verdict = index.Cut ? SearchVerdict.CannotJudge : Judge(inOutlook, found, windows, stood);
+                SearchVerdict verdict = cut ? SearchVerdict.CannotJudge : Judge(inOutlook, found, windows, stood);
                 return new FolderVerdict(path, folders, inOutlook, found, verdict, stood, indexPath, held, readWhole, withNewMail);
             }
 
@@ -505,6 +505,7 @@ namespace OutlookAI.Core.SearchCheck
                 IReadOnlyDictionary<string, long> held = mailbox.IndexStore == null
                     ? new Dictionary<string, long>()
                     : index.Of(mailbox.IndexStore);
+                bool cut = mailbox.IndexStore != null && index.IsCut(mailbox.IndexStore);
                 List<FolderVerdict> folders = new List<FolderVerdict>();
                 List<FolderVerdict> setAside = new List<FolderVerdict>();
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -525,7 +526,7 @@ namespace OutlookAI.Core.SearchCheck
 
                     held.TryGetValue(indexPath, out long inIndex);
                     (sum.IsSetAside ? setAside : folders)
-                        .Add(Compare(key, folder.Path, indexPath, sum.MailboxOf, sum.Items, inIndex, sum.FoundWithNewMail, sum.ReadWhole));
+                        .Add(Compare(key, folder.Path, indexPath, sum.MailboxOf, sum.Items, inIndex, sum.FoundWithNewMail, sum.ReadWhole, cut));
                 }
 
                 if (mailbox.WholeMailbox)
@@ -534,7 +535,7 @@ namespace OutlookAI.Core.SearchCheck
                     {
                         if (BelongsTo(mailbox, gone.Key) && !IsTheTopOf(mailbox, gone.Key) && !mailbox.LeavesOut(gone.Key) && !sums.ContainsKey(KeyOf(mailbox, gone.Key)))
                         {
-                            folders.Add(Compare(KeyOf(mailbox, gone.Key), gone.Key, gone.Key, new Dictionary<string, MailboxToJudge>(), 0, gone.Value, null, false));
+                            folders.Add(Compare(KeyOf(mailbox, gone.Key), gone.Key, gone.Key, new Dictionary<string, MailboxToJudge>(), 0, gone.Value, null, false, cut));
                         }
                     }
                 }

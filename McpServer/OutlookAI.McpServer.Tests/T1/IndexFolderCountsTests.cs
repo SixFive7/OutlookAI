@@ -127,7 +127,7 @@ public sealed class IndexFolderCountsTests
         Assert.Equal(2, counts.Of(alice)["inbox/sub"]);
         Assert.Equal(1, counts.Of(alice)[string.Empty]);
         Assert.Equal(5, counts.Of(archive)["Inbox"]);
-        Assert.Equal((15L, 0L, false), (counts.Total, counts.Unplaced, counts.Cut));
+        Assert.Equal((15L, 0L, false, false), (counts.Total, counts.Unplaced, counts.IsCut(alice), counts.IsCut(archive)));
     }
 
     [Fact]
@@ -169,12 +169,22 @@ public sealed class IndexFolderCountsTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void MoreFoldersThanWereRead_IsSaid()
+    public void WithMoreFoldersThanOneStatementReads_EachStoreIsCountedByItself_AndTheOneThatStillHasMoreIsSaid()
     {
-        StoreScopeInfo a = Store("a", "1");
-        CountingClient client = new(new() { [User] = new (string?, long)[] { ("/a/1", 1), ("/a/2", 1), ("/a/3", 1) } });
-        Assert.True(IndexFolderCounts.Read(new IndexSearchService(client), User, new[] { a }, maxFolders: 2).Cut);
-        Assert.False(IndexFolderCounts.Read(new IndexSearchService(client), User, new[] { a }, maxFolders: 3).Cut);
+        StoreScopeInfo a = Store("a", "1"), b = Store("b", "2");
+        (string?, long)[] ofA = { ("/a/1", 1), ("/a/2", 1), ("/a/3", 1) }, ofB = { ("/b/1", 4) };
+        CountingClient client = new(new() { [User] = ofA.Concat(ofB).ToArray(), [a.StorePrefix] = ofA, [b.StorePrefix] = ofB });
+        (bool A, bool B, int Statements) Read(int maxFolders)
+        {
+            int before = client.Statements.Count;
+            IndexFolderCounts counts = IndexFolderCounts.Read(new IndexSearchService(client), User, new[] { a, b }, maxFolders);
+            Assert.Equal(4, counts.Of(b)["1"]);
+            return (counts.IsCut(a), counts.IsCut(b), client.Statements.Count - before);
+        }
+
+        Assert.Equal((true, false, 3), Read(2));
+        Assert.Equal((false, false, 3), Read(3));
+        Assert.Equal((false, false, 1), Read(4));
     }
 
     [Fact]

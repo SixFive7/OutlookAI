@@ -816,10 +816,10 @@ namespace OutlookAI.Core.Services
         /// <summary>Whether the index holds as many mails of every folder searched as it did when it was compared.</summary>
         private static bool SameNumbers(SearchStanding standing, IndexFolderCounts now)
         {
-            return !now.Cut && standing.Mailboxes
+            return standing.Mailboxes
                 .Select(m => m.Compared)
                 .Where(m => m.Mailbox.IndexStore != null)
-                .All(m => m.Searched.All(f => now.CountOf(m.Mailbox.IndexStore!, f.IndexPath) == f.Held));
+                .All(m => !now.IsCut(m.Mailbox.IndexStore!) && m.Searched.All(f => now.CountOf(m.Mailbox.IndexStore!, f.IndexPath) == f.Held));
         }
 
         /// <summary>Turns a step that fails into the refusal that names it. What is wrong with the request itself stays its own error.</summary>

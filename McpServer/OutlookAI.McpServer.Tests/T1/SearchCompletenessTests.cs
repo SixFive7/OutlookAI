@@ -179,7 +179,7 @@ public sealed class SearchCompletenessTests
     public void AnIndexReadOnlyInPart_CannotJudgeAnyFolder()
     {
         IndexFolderCounts cut = IndexFolderCounts.Place(
-            new[] { new IndexFolderCount("/Archive/Inbox", 1) }, new[] { Archive }, new Dictionary<string, IReadOnlyList<IndexFolderCount>>(), cut: true);
+            new[] { new IndexFolderCount("/Archive/Inbox", 1) }, new[] { Archive }, new Dictionary<string, IReadOnlyList<IndexFolderCount>>(), cut: new[] { Archive.StorePrefix });
         Assert.Equal(SearchVerdict.CannotJudge, JudgeOne(Mailbox("Archive", Archive, Folder("Inbox", 1)), cut, WindowsSearchCondition.Done).Verdict);
     }
 

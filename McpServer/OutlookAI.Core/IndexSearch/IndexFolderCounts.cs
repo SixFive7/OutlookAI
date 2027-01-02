@@ -55,25 +55,29 @@ namespace OutlookAI.Core.IndexSearch
     /// A folder path starts with its store's name and does not carry the store's hash, so two index stores of one
     /// name (the old copy of a data file that was made anew beside the live one, or another Outlook profile's) would add up under
     /// one path. One statement counts everything; a store that shares its name with another is counted by a statement
-    /// of its own, whose scope does carry the hash.
+    /// of its own, whose scope does carry the hash. So is every store when there are more folders than one statement reads.
     /// </para>
     /// </summary>
     public sealed class IndexFolderCounts
     {
         private readonly Dictionary<string, Dictionary<string, long>> _byStore;
+        private readonly HashSet<string> _cut;
 
-        private IndexFolderCounts(Dictionary<string, Dictionary<string, long>> byStore, long unplaced, bool cut)
+        private IndexFolderCounts(Dictionary<string, Dictionary<string, long>> byStore, long unplaced, IEnumerable<string> cut)
         {
             _byStore = byStore;
             Unplaced = unplaced;
-            Cut = cut;
+            _cut = new HashSet<string>(cut, StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>Items whose folder path names no store that was asked for.</summary>
         public long Unplaced { get; }
 
-        /// <summary>True when the index holds more folders than were read, so a count can be missing.</summary>
-        public bool Cut { get; }
+        /// <summary>True when the index holds more folders of this store than were read, so a count can be missing.</summary>
+        public bool IsCut(StoreScopeInfo store)
+        {
+            return _cut.Contains((store ?? throw new ArgumentNullException(nameof(store))).StorePrefix);
+        }
 
         /// <summary>Items in all the stores that were asked for.</summary>
         public long Total => _byStore.Values.Sum(folders => folders.Values.Sum());
@@ -93,27 +97,31 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             IReadOnlyList<IndexFolderCount> all = index.CountItemsPerFolder(userRoot, maxFolders, out bool cut, commandTimeoutSeconds, arrivedBeforeUtc);
-            List<StoreScopeInfo> sharedNames = SharingAName(stores);
             var apart = new Dictionary<string, IReadOnlyList<IndexFolderCount>>(StringComparer.OrdinalIgnoreCase);
-            foreach (StoreScopeInfo store in sharedNames)
+            List<string> cutStores = new List<string>();
+            foreach (StoreScopeInfo store in cut ? stores : SharingAName(stores))
             {
                 apart[store.StorePrefix] = index.CountItemsPerFolder(
                     store.StorePrefix, maxFolders, out bool storeCut, commandTimeoutSeconds, arrivedBeforeUtc);
-                cut |= storeCut;
+                if (storeCut)
+                {
+                    cutStores.Add(store.StorePrefix);
+                }
             }
 
-            return Place(all, stores, apart, cut);
+            return Place(all, stores, apart, cutStores);
         }
 
         /// <summary>
         /// Files the counts of one statement under the stores whose names their paths start with, and takes the counts
-        /// in <paramref name="apart"/>, by store prefix, for the stores that share a name.
+        /// in <paramref name="apart"/>, by store prefix, for the stores that were counted by themselves. <paramref name="cut"/> has the
+        /// prefixes of the stores with more folders than were read.
         /// </summary>
         public static IndexFolderCounts Place(
             IReadOnlyList<IndexFolderCount> all,
             IReadOnlyList<StoreScopeInfo> stores,
             IReadOnlyDictionary<string, IReadOnlyList<IndexFolderCount>> apart,
-            bool cut = false)
+            IReadOnlyCollection<string>? cut = null)
         {
             if (all == null)
             {
@@ -169,7 +177,7 @@ namespace OutlookAI.Core.IndexSearch
                 }
             }
 
-            return new IndexFolderCounts(byStore, unplaced, cut);
+            return new IndexFolderCounts(byStore, unplaced, cut ?? Array.Empty<string>());
         }
 
         /// <summary>The stores whose name another index store carries too: each is counted by a statement of its own.</summary>

@@ -165,6 +165,39 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Equal(new[] { "live", "index" }, service.Search(Request()).Hits.Select(h => h.Source));
     }
 
+    /// <summary>One mail went to two addresses, and a rule filed one of the two in a folder of its own that has the same name.</summary>
+    [Fact]
+    public void TwoMailsAlikeInTwoFoldersOfOneName_AreTwo()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.PutIndexed(inbox.Mailbox.Holding(world, "Projects/Inbox", 2), "invoice for both", Noon, size: 2000);
+        world.Put(inbox, "invoice for both", Noon);
+        using MailService service = world.Service();
+
+        Assert.Equal(
+            new[] { ("index", "Projects/Inbox"), ("live", "Inbox") },
+            service.Search(Request()).Hits.Select(h => (h.Source, h.Folder!)).OrderBy(h => h.Source, StringComparer.Ordinal));
+    }
+
+    /// <summary>The index file holds more folders than one statement reads, and each mailbox fewer: the other ones are no reason to refuse.</summary>
+    [Fact]
+    public void TheFoldersOfAllMailboxesTogether_MayBeMoreThanOneStatementReads()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Mailbox archive = world.DataFile("Archive");
+        for (int i = 0; i < MailService.FolderWalkAbsoluteCap / 2; i++)
+        {
+            string path = "Customer " + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            inbox.Mailbox.Holding(world, path, 1);
+            archive.Holding(world, path, 1);
+        }
+
+        world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
+        using MailService service = world.Service();
+
+        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(Request(folderId: inbox.Id))));
+    }
+
     /// <summary>The index finds the first by the text of its attachment, which Outlook does not give. That hit is not the second mail.</summary>
     [Fact]
     public void AHitOfANewMailThatDoesNotMatchByItself_IsNotTakenForAnotherOfThatSubject()

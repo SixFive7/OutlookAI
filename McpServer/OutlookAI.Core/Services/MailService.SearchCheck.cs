@@ -668,7 +668,7 @@ namespace OutlookAI.Core.Services
                 return holding;
             }
 
-            IReadOnlyList<IReadOnlyDictionary<string, long>>? mails = counts.Cut ? null : MailsPerFolderName(called, open, timeLeftMs);
+            IReadOnlyList<IReadOnlyDictionary<string, long>>? mails = holding.Any(counts.IsCut) ? null : MailsPerFolderName(called, open, timeLeftMs);
             if (mails == null)
             {
                 return null;
@@ -1107,8 +1107,8 @@ namespace OutlookAI.Core.Services
                 return "Outlook does not say how many mails its folder '" + uncounted.Path + "' holds";
             }
 
-            return counts.Cut && mailbox.IndexStore != null
-                ? "the index has more than " + FolderWalkAbsoluteCap.ToString("N0", CultureInfo.InvariantCulture) + " folders, and only so many are read"
+            return mailbox.IndexStore != null && counts.IsCut(mailbox.IndexStore)
+                ? "the index has more than " + FolderWalkAbsoluteCap.ToString("N0", CultureInfo.InvariantCulture) + " folders of it, and only so many are read"
                 : null;
         }
 
