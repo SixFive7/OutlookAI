@@ -1179,7 +1179,7 @@ namespace OutlookAI.Core.Services
             if (refusal != null)
             {
                 const string nothing = "Nothing was moved.";
-                string said = DescribeMoveRefusal(refusal, targetEcho);
+                string said = DescribeMoveFailure(refusal, targetEcho);
                 throw new OperationOutcomeException(Com.MutationOutcome.Unchanged, said.Contains(nothing) ? said : said + " " + nothing);
             }
 

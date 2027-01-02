@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.Linq;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Mapi;
@@ -252,7 +251,7 @@ namespace OutlookAI.Core.Services
                         {
                             auditFailed = true;
                             return FailedItem(
-                                id, "The item was not moved, because the audit log is unavailable: " + ex.Message + DescribeCreatedFolderResidue(new[] { archive.Created }));
+                                id, "The item was not moved, because the audit log is unavailable: " + ex.Message + DescribeCreatedFolderResidue(archive.Created));
                         }
                     }
                 }
@@ -261,9 +260,7 @@ namespace OutlookAI.Core.Services
                 {
                     return FailedItem(
                         id,
-                        DescribeArchiveResolutionFailure(info.StoreDisplayName, archive.Error)
-                            + DescribeCreatedFolderResidue(
-                                archive.Created == null ? null : new[] { archive.Created }));
+                        DescribeArchiveResolutionFailure(info.StoreDisplayName, archive.Error) + DescribeCreatedFolderResidue(archive.Created));
                 }
 
                 if (TimeLeft() < MinimumItemBudgetMs)
@@ -515,29 +512,17 @@ namespace OutlookAI.Core.Services
             return cleaned;
         }
 
+        /// <summary>What is added when the call had made the Archive folder before it failed; empty when it had not.</summary>
+        private static string DescribeCreatedFolderResidue(string? createdFolder)
+        {
+            return createdFolder == null
+                ? string.Empty
+                : " NOTE: 1 folder was CREATED before this failed and it is still there: " + createdFolder
+                    + ". Delete it in Outlook if unwanted - this server cannot remove folders.";
+        }
+
         /// <summary>What a move that failed or was refused tells the caller, by the code of the COM side.</summary>
         public static string DescribeMoveFailure(string? comError, string targetFolder)
-        {
-            return DescribeMoveRefusal(comError, targetFolder);
-        }
-
-        /// <summary>What is added when the call had made folders before it failed; empty when it had not.</summary>
-        private static string DescribeCreatedFolderResidue(IReadOnlyList<string>? createdFolderPaths)
-        {
-            if (createdFolderPaths == null || createdFolderPaths.Count == 0)
-            {
-                return string.Empty;
-            }
-
-            return " NOTE: " + createdFolderPaths.Count.ToString(CultureInfo.InvariantCulture)
-                + (createdFolderPaths.Count == 1 ? " folder was" : " folders were")
-                + " CREATED before this failed and " + (createdFolderPaths.Count == 1 ? "it is" : "they are")
-                + " still there: " + string.Join(", ", createdFolderPaths)
-                + ". Delete " + (createdFolderPaths.Count == 1 ? "it" : "them")
-                + " in Outlook if unwanted - this server cannot remove folders.";
-        }
-
-        private static string DescribeMoveRefusal(string? comError, string targetFolder)
         {
             if (comError != null && comError.StartsWith("CrossStoreTarget:", StringComparison.Ordinal))
             {
