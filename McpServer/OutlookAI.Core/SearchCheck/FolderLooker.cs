@@ -22,7 +22,6 @@ namespace OutlookAI.Core.SearchCheck
             Seconds = seconds;
         }
 
-        /// <summary>The folder's key.</summary>
         internal string Folder { get; }
 
         /// <summary>Which look it is, of all this server took.</summary>

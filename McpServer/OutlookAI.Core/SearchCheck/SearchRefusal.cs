@@ -20,13 +20,11 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The mailbox it is about, by its name in Outlook; null when it is about none in particular.</summary>
         public string? Store { get; set; }
 
-        /// <summary>Its ID.</summary>
         public string? StoreId { get; set; }
 
         /// <summary>The folder it is about; of several <see cref="Folders"/> the one that holds the first of <see cref="Mails"/>.</summary>
         public string? Folder { get; set; }
 
-        /// <summary>Its ID.</summary>
         public string? FolderId { get; set; }
 
         /// <summary>
@@ -69,10 +67,8 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>One of several folders a refusal is about.</summary>
     public sealed class RefusedFolder
     {
-        /// <summary>Its path.</summary>
         public string Folder { get; set; } = string.Empty;
 
-        /// <summary>Its ID.</summary>
         public string FolderId { get; set; } = string.Empty;
     }
 
@@ -101,7 +97,6 @@ namespace OutlookAI.Core.SearchCheck
             Arguments = arguments;
         }
 
-        /// <summary>The tool.</summary>
         public string Tool => SearchFixNames.Tool;
 
         /// <summary>Its arguments by the names the tool takes, ready made: an agent passes them on as they stand.</summary>
@@ -114,14 +109,12 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>Thrown when a search gives no answer. It changes nothing; the message says what is wrong and what to do.</summary>
     public sealed class SearchRefusedException : Exception
     {
-        /// <summary>Creates the refusal.</summary>
         public SearchRefusedException(SearchRefusal refusal, string message)
             : base(message)
         {
             Refusal = refusal ?? throw new ArgumentNullException(nameof(refusal));
         }
 
-        /// <summary>What is wrong and what can be done.</summary>
         public SearchRefusal Refusal { get; }
     }
 }

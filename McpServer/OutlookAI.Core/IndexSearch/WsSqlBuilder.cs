@@ -86,7 +86,6 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The path of the folder a row is in (<see cref="IndexQuery.FolderPathsAnyOf"/>).</summary>
         private const string FolderPathColumn = "System.ItemFolderPathDisplay";
 
-        /// <summary>The subject.</summary>
         private const string SubjectColumn = "System.Subject";
 
         /// <summary>The text: a mail's own, and on an attachment's row the attachment's. It can be asked but not selected.</summary>

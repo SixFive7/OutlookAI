@@ -18,7 +18,6 @@ namespace OutlookAI.Core.SearchCheck
             Obstacle = compared.Mailbox.Obstacles.Count == 0 ? (MailboxObstacle?)null : compared.Mailbox.Obstacles[0];
         }
 
-        /// <summary>The mailbox and its numbers.</summary>
         internal MailboxVerdict Compared { get; }
 
         /// <summary>
@@ -71,7 +70,6 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         internal TimeSpan? UnreadableIn { get; set; }
 
-        /// <summary>Whether it can answer.</summary>
         internal bool CanAnswer => Remedy == null;
     }
 
@@ -87,7 +85,6 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The comparison; with a <see cref="SearchJudgement.Failure"/> there are no mailboxes and nothing is known.</summary>
         internal SearchJudgement Judgement { get; }
 
-        /// <summary>One per mailbox.</summary>
         internal IReadOnlyList<MailboxStanding> Mailboxes { get; }
     }
 }

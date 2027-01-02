@@ -16,7 +16,6 @@ namespace OutlookAI.Core.Contacts
         /// <summary>The names of the attachments among <see cref="Facts"/>.</summary>
         public const string Attachments = "attachments";
 
-        /// <summary>Its entry id.</summary>
         public string EntryId { get; set; } = string.Empty;
 
         /// <summary><c>Store.StoreID</c> of the mailbox it was in.</summary>

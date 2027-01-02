@@ -196,7 +196,6 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The index store it was tied to: set for <see cref="StoreIndexMatchKind.NameAndHash"/> only.</summary>
         public StoreScopeInfo? Root { get; }
 
-        /// <summary>How it was tied.</summary>
         public StoreIndexMatchKind Kind { get; }
 
         /// <summary>For a tied store, what the hash in the index was made of.</summary>

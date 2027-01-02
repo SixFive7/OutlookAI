@@ -17,7 +17,6 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What that means, in a sentence.</summary>
         public string Message { get; set; } = string.Empty;
 
-        /// <summary>What Windows Search is doing.</summary>
         public WindowsSearchView? WindowsSearch { get; set; }
 
         /// <summary>One entry per mailbox and data file that searches cover.</summary>
@@ -64,7 +63,6 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Its name in Outlook.</summary>
         public string Store { get; set; } = string.Empty;
 
-        /// <summary>Its ID.</summary>
         public string? StoreId { get; set; }
 
         /// <summary>Its verdict, by the same words as the whole.</summary>
@@ -76,7 +74,6 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What could not be established, though the numbers were compared.</summary>
         public string? NotEstablished { get; set; }
 
-        /// <summary>Folders compared.</summary>
         public int FoldersCompared { get; set; }
 
         /// <summary>Items Outlook counts in them. Null when nothing was compared, because the mailbox cannot be judged.</summary>
@@ -101,29 +98,23 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>One folder whose numbers differ.</summary>
     public sealed class FolderCheckView
     {
-        /// <summary>Its path.</summary>
         public string Folder { get; set; } = string.Empty;
 
         /// <summary>Its ID, or several when the index files folders of one name together. Null when Outlook has no such folder.</summary>
         public IReadOnlyList<string>? FolderIds { get; set; }
 
-        /// <summary>The folder's verdict.</summary>
         public string Verdict { get; set; } = string.Empty;
 
-        /// <summary>Items in Outlook.</summary>
         public long? InOutlook { get; set; }
 
-        /// <summary>Items in the index.</summary>
         public long InIndex { get; set; }
     }
 
     /// <summary>The missing mails of one folder, by name.</summary>
     public sealed class MissingMailsView
     {
-        /// <summary>The folder's path.</summary>
         public string Folder { get; set; } = string.Empty;
 
-        /// <summary>Its store.</summary>
         public string Store { get; set; } = string.Empty;
 
         /// <summary>Mails Outlook holds there.</summary>
@@ -162,10 +153,8 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Its subject, at most the 255 characters Outlook's folder table hands over.</summary>
         public string? Subject { get; set; }
 
-        /// <summary>When it arrived.</summary>
         public DateTime? ReceivedUtc { get; set; }
 
-        /// <summary>Its size in bytes.</summary>
         public long? SizeBytes { get; set; }
 
         /// <summary>
@@ -174,7 +163,6 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         public string? Folder { get; set; }
 
-        /// <summary>That folder's ID.</summary>
         public string? FolderId { get; set; }
 
         /// <summary>

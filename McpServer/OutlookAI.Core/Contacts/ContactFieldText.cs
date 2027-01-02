@@ -64,7 +64,6 @@ namespace OutlookAI.Core.Contacts
                 ContactFields.ListSeparator.ToString(), (texts ?? Array.Empty<string>()).Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim())));
         }
 
-        /// <summary>The texts of a list.</summary>
         public static IReadOnlyList<string> ToList(string text)
         {
             return (text ?? string.Empty).Split(ContactFields.ListSeparator).Select(t => t.Trim()).Where(t => t.Length > 0).ToList();

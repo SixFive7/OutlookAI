@@ -64,7 +64,6 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The store's id inside the EntryID, 32 hex characters, the same for every item of a store.</summary>
         public string? StoreUidHex { get; internal set; }
 
-        /// <summary>The name of the store.</summary>
         public string? StoreDisplayName { get; internal set; }
 
         /// <summary>

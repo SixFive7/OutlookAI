@@ -60,7 +60,6 @@ namespace OutlookAI.Core.Contacts
             return new ContactFilter(parts);
         }
 
-        /// <summary>Whether a contact fits.</summary>
         public bool Fits(ComContactRow row)
         {
             if (_parts.Count == 0)

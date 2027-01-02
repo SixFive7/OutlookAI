@@ -9,7 +9,6 @@ namespace OutlookAI.Core.IndexSearch
     /// <summary>One folder path of the index and the number of items filed under it.</summary>
     public sealed class IndexFolderCount
     {
-        /// <summary>Creates a count.</summary>
         public IndexFolderCount(string? folderPath, long items)
         {
             FolderPath = folderPath;
@@ -26,7 +25,6 @@ namespace OutlookAI.Core.IndexSearch
     /// <summary>One item of a folder as the index holds it: what a mail of Outlook's is paired with.</summary>
     public sealed class IndexFolderRow
     {
-        /// <summary>Creates a row.</summary>
         public IndexFolderRow(string? subject, long? size, DateTime? receivedUtc, DateTime? modifiedUtc, string? itemUrl = null)
         {
             ItemUrl = itemUrl;
@@ -39,7 +37,6 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The index's own address of the item, by which a hit is known again.</summary>
         public string? ItemUrl { get; }
 
-        /// <summary>The subject.</summary>
         public string? Subject { get; }
 
         /// <summary>The size in bytes.</summary>

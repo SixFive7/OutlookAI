@@ -5,13 +5,11 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>The repairs of <c>fix_search</c>, by the names its <c>fix</c> argument takes.</summary>
     public static class SearchFixNames
     {
-        /// <summary>The tool.</summary>
         public const string Tool = "fix_search";
 
         /// <summary>Moves the mails of one folder that Windows Search cannot read to <see cref="NotSearchableFolder"/>.</summary>
         public const string MoveUnreadableMail = "move_unreadable_mail";
 
-        /// <summary>Restarts the Windows Search service.</summary>
         public const string RestartWindowsSearch = "restart_windows_search";
 
         /// <summary>Sets an account to keep all its mail on this PC.</summary>

@@ -23,7 +23,6 @@ namespace OutlookAI.Core.IndexSearch
     /// <summary>Runs Windows Search SQL against the index (SystemIndex).</summary>
     public interface IIndexClient
     {
-        /// <summary>The way this client takes.</summary>
         IndexProviderKind Provider { get; }
 
         /// <summary>

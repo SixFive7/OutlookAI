@@ -9,7 +9,6 @@ namespace OutlookAI.Core.Contacts
     /// <summary>What a contact's field holds, and so how its value is written as text.</summary>
     public enum ContactFieldKind
     {
-        /// <summary>Any text.</summary>
         Text,
 
         /// <summary>A day, as <c>yyyy-MM-dd</c>.</summary>
@@ -40,7 +39,6 @@ namespace OutlookAI.Core.Contacts
         /// <summary>The property's name on <c>ContactItem</c> or <c>DistListItem</c>, which is also what the tools call it.</summary>
         public string Name { get; }
 
-        /// <summary>What it holds.</summary>
         public ContactFieldKind Kind { get; }
 
         /// <summary>For <see cref="ContactFieldKind.Choice"/>: each word at the place of Outlook's own number for it, from 0.</summary>

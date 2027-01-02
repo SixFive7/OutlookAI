@@ -32,10 +32,8 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary><see cref="SearchIn.Everywhere"/>, the default.</summary>
         public const string EverywhereName = "everywhere";
 
-        /// <summary><see cref="SearchIn.SubjectOnly"/>.</summary>
         public const string SubjectName = "subject";
 
-        /// <summary><see cref="SearchIn.BodyOnly"/>.</summary>
         public const string BodyName = "body";
 
         /// <summary>What is meant when the argument is left out.</summary>
@@ -206,7 +204,6 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         public string? ConversationIdEquals { get; set; }
 
-        /// <summary>The order of the hits.</summary>
         public IndexOrder OrderBy { get; set; } = IndexOrder.DateReceivedDescending;
 
         /// <summary>The most hits wanted, up to <see cref="WsSqlBuilder.MaxTop"/>.</summary>

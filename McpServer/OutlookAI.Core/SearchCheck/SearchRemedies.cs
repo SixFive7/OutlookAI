@@ -33,7 +33,6 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The repair (<see cref="SearchFixNames"/>); null when there is none.</summary>
         public string? Fix { get; }
 
-        /// <summary>Whether the mailbox may be left out.</summary>
         public LeavingOut LeavingOut { get; }
     }
 

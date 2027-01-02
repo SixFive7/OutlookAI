@@ -50,7 +50,6 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>One folder as Outlook counts it.</summary>
     public sealed class OutlookFolderCount
     {
-        /// <summary>A folder with its numbers.</summary>
         public OutlookFolderCount(
             string path, string name, string? entryId, long? items, long? foundWithNewMail = null, bool isMailFolder = true, bool readWhole = false,
             bool isSyncIssues = false, bool isOutbox = false)
@@ -72,7 +71,6 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The folder's own name, by which a shared mailbox's folder is filed in the index.</summary>
         public string Name { get; }
 
-        /// <summary>The folder's entry id.</summary>
         public string? EntryId { get; }
 
         /// <summary>Items in the folder itself (PR_CONTENT_COUNT); null when it would not read.</summary>
@@ -117,7 +115,6 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>One mailbox to judge.</summary>
     public sealed class MailboxToJudge
     {
-        /// <summary>The mailbox's name in Outlook.</summary>
         public string Name { get; set; } = string.Empty;
 
         /// <summary>Its ID as the tools show it.</summary>
@@ -346,7 +343,6 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>How long the two numbers have stood apart like this while Windows Search was idle.</summary>
         public TimeSpan Stood { get; }
 
-        /// <summary>The verdict.</summary>
         public SearchVerdict Verdict { get; }
     }
 
@@ -361,7 +357,6 @@ namespace OutlookAI.Core.SearchCheck
             SetAside = setAside ?? Array.Empty<FolderVerdict>();
         }
 
-        /// <summary>The mailbox.</summary>
         public MailboxToJudge Mailbox { get; }
 
         /// <summary>The verdict: the highest among its folders, or <see cref="SearchVerdict.CannotJudge"/>.</summary>
@@ -383,7 +378,6 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Items in Outlook, over the folders that read.</summary>
         public long InOutlook => Folders.Sum(f => f.InOutlook ?? 0);
 
-        /// <summary>Items in the index.</summary>
         public long InIndex => Folders.Sum(f => f.InIndex);
 
         /// <summary>Mails Outlook holds and the index does not, summed per folder so that no leftover hides one elsewhere.</summary>

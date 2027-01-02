@@ -55,7 +55,6 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The statement that answered, for diagnosis and tests; one that was run again by <see cref="IndexOrderGuard"/> is not given.</summary>
         public string Sql { get; }
 
-        /// <summary>By which way the index was asked.</summary>
         public IndexProviderKind Provider { get; }
 
         /// <summary>How many rows the statement gave, with those of a second one (<see cref="IndexOrderGuard"/>).</summary>
@@ -180,7 +179,6 @@ namespace OutlookAI.Core.IndexSearch
             _wordLanguage = wordLanguage ?? SearchLanguage.OfThisPc;
         }
 
-        /// <summary>By which way the index is asked.</summary>
         public IndexProviderKind Provider => _client.Provider;
 
         /// <summary>

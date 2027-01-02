@@ -38,7 +38,6 @@ namespace OutlookAI.Core.Audit
         /// <summary>The line's <c>ts</c>, UTC, to the millisecond.</summary>
         public DateTime TimestampUtc { get; }
 
-        /// <summary>The line's <c>op</c>.</summary>
         public string Operation { get; }
 
         /// <summary>
@@ -101,7 +100,6 @@ namespace OutlookAI.Core.Audit
         /// <summary>The EntryID every selected line must name, or null.</summary>
         public string? EntryId { get; }
 
-        /// <summary>Whether <paramref name="entry"/> is selected.</summary>
         public bool Matches(AuditLogEntry entry)
         {
             if (AfterUtc.HasValue && entry.TimestampUtc < AfterUtc.Value)
@@ -168,7 +166,6 @@ namespace OutlookAI.Core.Audit
     /// </summary>
     public sealed class AuditLogPosition
     {
-        /// <summary>A position.</summary>
         public AuditLogPosition(string? fileIdentity, long offset, uint anchor)
         {
             FileIdentity = fileIdentity;
@@ -216,16 +213,12 @@ namespace OutlookAI.Core.Audit
             LastMissing = lastMissing;
         }
 
-        /// <summary>The writer's process id.</summary>
         public int Pid { get; }
 
-        /// <summary>The writer's run id.</summary>
         public string Run { get; }
 
-        /// <summary>The first missing <c>seq</c>.</summary>
         public long FirstMissing { get; }
 
-        /// <summary>The last missing <c>seq</c>.</summary>
         public long LastMissing { get; }
 
         /// <summary>How many lines are missing here.</summary>
