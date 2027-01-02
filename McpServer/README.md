@@ -900,7 +900,7 @@ waits for a look at it.
 
 ### The new-mail check
 
-The code calls it the sweep (`Com/OutlookComSession.cs`, and `Services/FreshMerge.cs` for what matches). With
+The code calls it the sweep (`Com/OutlookComSession.Sweep.cs`, and `Services/FreshMerge.cs` for what matches). With
 `folder_id` it covers that folder and those below it, 40 at most. Otherwise it covers Inbox, Sent Items, Deleted Items
 and Junk Email of each mailbox, and not the folders below them: a mail that a rule files there shows in the numbers.
 The Outbox and Drafts are read whole, up to the 1,000 mails that changed last (`WholeFolderCap`).

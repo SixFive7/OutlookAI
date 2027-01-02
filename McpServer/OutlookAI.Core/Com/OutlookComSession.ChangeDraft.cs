@@ -1,0 +1,1003 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+using OutlookAI.Core.AddIn;
+
+namespace OutlookAI.Core.Com
+{
+    // Changing a draft and discarding one, with its recipients and its files.
+    public sealed partial class OutlookComSession
+    {
+        /// <summary>
+        /// For update_draft: changes an unsent draft where it is. A new text replaces the old one and leaves the
+        /// signature and the quoted mail as they are. A list of recipients replaces the list of that kind. A new
+        /// subject keeps the draft in its thread. Only a mail that was not sent and is in a Drafts folder is changed.
+        /// <para>
+        /// When Word's editor cannot be had, the update is refused and the draft stays as it was. The creators then put
+        /// the text into the HTML at the top, but here that would leave the old text below the new one.
+        /// </para>
+        /// <para>
+        /// The process can be ended between any two steps, when a call takes too long. No <c>finally</c> runs then, and
+        /// the draft is left half changed. So that the same call can be made again, <paramref name="resume"/> holds
+        /// what the draft had before the first try. Attachments are brought to the state asked for and not added once
+        /// more (<see cref="DraftAttachmentPlan"/>), and the place in the thread comes from that record, because the
+        /// first try can have changed it in the draft already. It does not matter whether Outlook kept what the first
+        /// try did.
+        /// </para>
+        /// </summary>
+        public ComDraftUpdateResult? TryUpdateDraft(
+            string entryIdHex,
+            string? storeId,
+            ComDraftBody? body,
+            string? subject,
+            IReadOnlyList<string>? toRecipients,
+            IReadOnlyList<string>? ccRecipients,
+            IReadOnlyList<string>? bccRecipients,
+            int? importance,
+            bool? requestReadReceipt,
+            ComSignatureOverride? signatureOverride,
+            IReadOnlyList<string> attachmentsToAdd,
+            IReadOnlyList<string> attachmentsToRemove,
+            ComDraftUpdateResume? resume,
+            bool display,
+            out string? error)
+        {
+            EnsureNotDisposed();
+            if (string.IsNullOrWhiteSpace(entryIdHex))
+            {
+                throw new ArgumentException("EntryID must not be blank.", nameof(entryIdHex));
+            }
+
+            string? capturedError = null;
+            ComDraftUpdateResult? result = _runner.Run<ComDraftUpdateResult?>(() =>
+            {
+                // Without a pin, closing the draft's inspector can end an Outlook that has no window.
+                EnsureComposeSurfacePin();
+                dynamic ns = _namespace!;
+                object? item = null;
+                object? fresh = null;
+                object? mainWindow = null;
+                try
+                {
+                    try
+                    {
+                        item = OpenItem(entryIdHex, storeId);
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                        // Only a failure to open the draft gets this token, because the caller then tries the other
+                        // stores.
+                        capturedError = ComErrorTokens.ItemNotFound;
+                        return null;
+                    }
+
+                    capturedError = CheckEditableDraft(item!, (object)ns);
+                    if (capturedError != null)
+                    {
+                        return null;
+                    }
+
+                    // A draft that the user has open, in a window of its own or in the reading pane, is changed through
+                    // the mail in that window, and the window stays open.
+                    object? inWindow = OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow, out mainWindow);
+                    if (inWindow != null)
+                    {
+                        Release(item);
+                        item = inWindow;
+                    }
+
+                    List<string> changed = new List<string>();
+                    List<string> unresolved = new List<string>();
+
+                    if (openWindow == IntPtr.Zero && (body != null || signatureOverride != null))
+                    {
+                        LoadWordUnseen(ref item, entryIdHex, storeId);
+                    }
+
+                    // For the read-back at the end.
+                    DraftBefore before = DraftBefore.Read(item!);
+                    DraftExpectation expected = new DraftExpectation();
+                    DraftAsOpened? opened = null;
+                    bool bodyReplaced = false;
+                    bool wordPlaced = false;
+                    bool overrideApplied = false;
+                    DraftWriteReport objects = DraftWriteReport.Nothing;
+
+                    // The order matters for a draft that is saved already. Its inspector edits an object of its own, so
+                    // saving the one held here afterwards would write the old text back over the new one. Changing and
+                    // saving the properties first does not work either: right after a save a new inspector has no Word
+                    // editor. So the text goes in first on a draft that was just opened, the inspector saves and
+                    // closes, and the other changes are made on the draft opened once more.
+                    //
+                    // Pictures are counted before and after, so that the answer can say that one got lost. Word drops a
+                    // picture that is linked to a file and not embedded.
+                    int imagesBefore = 0;
+                    bool countImages = body != null || signatureOverride != null;
+                    if (countImages)
+                    {
+                        imagesBefore = OutlookAI.Core.Text.HtmlBodyComposer.CountInlineImages(
+                            TryGetString(() => (string?)((dynamic)item!).HTMLBody));
+                    }
+
+                    // Decided before the editor is touched, so that a refusal leaves the draft as it was.
+                    AddIn.SignatureDecision? signature = null;
+                    ComSignatureOverride? toInsert = null;
+                    ComSignatureOutcome? signatureOutcome = null;
+                    if (signatureOverride != null)
+                    {
+                        signature = DecideSignatureForDraft(item!, signatureOverride);
+                        if (signature.Refusal != null)
+                        {
+                            capturedError = ComErrorTokens.With(ComErrorTokens.SignatureRefused, signature.Refusal);
+                            return null;
+                        }
+
+                        toInsert = signature.FilePath != null ? new ComSignatureOverride(signature.Name!, signature.FilePath) : null;
+                    }
+
+                    if (body != null || signatureOverride != null)
+                    {
+                        (bool ok, string? composeError) = ReviseHeldDocument(
+                            item!, body, toInsert, measureSignatureInjection: false, out _, out _, signatureIsAccountDefault: false, out _,
+                            removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), justDerived: false,
+                            before, mainWindow, out opened, out bool saveStarted, out objects);
+                        if (!ok)
+                        {
+                            capturedError = RevisionFailure(saveStarted, composeError ?? "BodyReplaceFailed");
+                            return null;
+                        }
+
+                        wordPlaced = true;
+                        bodyReplaced = body is { LeavesText: false };
+                        overrideApplied = toInsert != null;
+                        if (bodyReplaced)
+                        {
+                            changed.Add("body");
+                        }
+
+                        if (objects.Removed.Count > 0)
+                        {
+                            changed.Add("objectsRemoved");
+                        }
+
+                        if (toInsert != null || signatureRemoved)
+                        {
+                            changed.Add("signature");
+                        }
+
+                        if (signature != null)
+                        {
+                            signatureOutcome = ComSignatureOutcome.From(
+                                signature, toInsert?.Name, signature.RemoveExisting ? signatureRemoved : (bool?)null);
+                        }
+
+                        // Without a new text the old one has to be there still, without a new signature the old one,
+                        // and the quoted mail always.
+                        expected = DraftExpectation.OfAnUpdate(
+                            bodyReplaced ? CharactersOf(body!) : null, toInsert != null, signature?.RemoveExisting == true, before, opened!,
+                            objects);
+                    }
+
+                    // Opened again after the inspector saved, so that this object has the new text. The mail in an open
+                    // window has it already.
+                    if (inWindow != null)
+                    {
+                        fresh = item;
+                        item = null;
+                    }
+                    else
+                    {
+                        fresh = OpenItem(entryIdHex, storeId);
+                    }
+
+                    dynamic draft = fresh!;
+                    if (inWindow != null || opened?.OnScreen == true)
+                    {
+                        if (!wordPlaced)
+                        {
+                            // A name typed in the window's To line becomes a recipient when the mail is saved.
+                            draft.Save();
+                        }
+
+                        before.TakeHeadOf(fresh!);
+                    }
+
+                    // Add first, then remove. When the process is ended in between, the draft then has a file twice,
+                    // which the user can see and undo. The other way round it would have lost one. Outlook adds at the
+                    // end, so the files that were there before have the lowest positions, and those are the ones the
+                    // plan removes.
+                    //
+                    // The names are read only when the call is about attachments, because that is a call to Outlook for
+                    // each file.
+                    IReadOnlyList<string> namesNow = attachmentsToAdd.Count == 0 && attachmentsToRemove.Count == 0
+                        ? Array.Empty<string>()
+                        : AttachmentFileNames((object)draft) ?? Array.Empty<string>();
+                    DraftAttachmentWork plan = DraftAttachmentPlan.BuildForAttempt(
+                        resume, namesNow, attachmentsToAdd, attachmentsToRemove);
+
+                    // Files that got lost with the change of the text. Not counted when a picture was meant to go.
+                    int lost = toInsert == null && signature?.RemoveExisting != true && objects.Removed.Count == 0 && objects.ShapesRemoved == 0
+                        ? before.FilesLostIn(AttachmentFileNames(fresh!))
+                        : 0;
+                    (List<string> added, List<string> failedToAttach, List<string> removed) = ApplyAttachments((object)draft, plan);
+                    expected.Attachments = Math.Max(added.Count, lost + (AttachmentFileNames(fresh!)?.Count ?? 0));
+
+                    // What an earlier, interrupted try did already is reported as done, because the caller asked for an
+                    // end state.
+                    added.AddRange(plan.AlreadyAttached);
+                    removed.AddRange(plan.AlreadyRemoved);
+                    if (removed.Count > 0)
+                    {
+                        changed.Add("attachmentsRemoved");
+                    }
+
+                    if (added.Count > 0)
+                    {
+                        changed.Add("attachmentsAdded");
+                    }
+
+                    // A kind of recipient the caller did not name stays as it is.
+                    if (toRecipients != null)
+                    {
+                        ReplaceRecipients(draft, 1, toRecipients, unresolved);
+                        changed.Add("to");
+                    }
+
+                    if (ccRecipients != null)
+                    {
+                        ReplaceRecipients(draft, 2, ccRecipients, unresolved);
+                        changed.Add("cc");
+                    }
+
+                    if (bccRecipients != null)
+                    {
+                        ReplaceRecipients(draft, 3, bccRecipients, unresolved);
+                        changed.Add("bcc");
+                    }
+
+                    // A reply or a forward stays in its thread. A new mail keeps nothing of its earlier subject
+                    // (MailTitle).
+                    bool? topicPreserved = null;
+                    if (subject != null)
+                    {
+                        // Setting a subject gives the draft a new place in the thread. An interrupted try can have done
+                        // that already, so the record of before it is what counts.
+                        string? currentTopic = ComDraftUpdateResume.ThreadTopicFor(
+                            resume,
+                            TryGetString(() => (string?)draft.ConversationTopic)
+                                ?? TryGetPropertyString(draft, MailTitle.ConversationTopicProperty));
+                        string? currentIndex = ComDraftUpdateResume.ThreadIndexFor(
+                            resume, TryGetString(() => (string?)draft.ConversationIndex));
+
+                        topicPreserved = MailTitle.Set((object)draft, subject, currentTopic, currentIndex);
+                        changed.Add("subject");
+                    }
+
+                    if (importance != null)
+                    {
+                        try
+                        {
+                            draft.Importance = importance.Value;
+                            changed.Add("importance");
+                        }
+                        catch (Exception ex) when (IsComCallFailure(ex))
+                        {
+                        }
+                    }
+
+                    if (requestReadReceipt != null)
+                    {
+                        try
+                        {
+                            draft.ReadReceiptRequested = requestReadReceipt.Value;
+                            changed.Add("requestReadReceipt");
+                        }
+                        catch (Exception ex) when (IsComCallFailure(ex))
+                        {
+                        }
+                    }
+
+                    draft.Save();
+
+                    expected.Subject = subject ?? before.Subject;
+                    expected.Recipients = before.CountsReplacing(toRecipients?.Count, ccRecipients?.Count, bccRecipients?.Count);
+                    capturedError = ReadBack(ref fresh, entryIdHex, storeId, expected);
+                    if (capturedError != null)
+                    {
+                        return null;
+                    }
+
+                    bool displayed = false;
+                    if (display)
+                    {
+                        object draftToShow = fresh!;
+                        try
+                        {
+                            if (openWindow == IntPtr.Zero)
+                            {
+                                displayed = OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
+                            }
+                            else
+                            {
+                                ComposeSurface.ShowAgainWhereItStood(openWindow);
+
+                                // Display would take a reply out of the reading pane into a window of its own.
+                                object? main = mainWindow;
+                                if (main == null)
+                                {
+                                    OpenedWindows.Raise(() => ((dynamic)draftToShow).Display());
+                                }
+                                else
+                                {
+                                    OpenedWindows.Raise(() => ((dynamic)main).Activate());
+                                }
+                            }
+                        }
+                        catch (Exception ex) when (IsComCallFailure(ex))
+                        {
+                        }
+                    }
+
+                    // A window the user had open shows the draft, also when it was not brought to the front.
+                    displayed |= openWindow != IntPtr.Zero && NativeWindows.IsWindowVisible(openWindow);
+
+                    int imagesDropped = 0;
+                    if (countImages)
+                    {
+                        int imagesAfter = OutlookAI.Core.Text.HtmlBodyComposer.CountInlineImages(
+                            TryGetString(() => (string?)((dynamic)fresh!).HTMLBody));
+
+                        // A picture that was meant to go was not lost.
+                        imagesDropped = Math.Max(0, imagesBefore - imagesAfter - objects.ShapesRemoved);
+                    }
+
+                    ComDraftInfo info = SnapshotDraft(fresh!);
+                    return new ComDraftUpdateResult(
+                        info,
+                        changed,
+                        unresolved,
+                        SnapshotAttachments(fresh!),
+                        added,
+                        removed,
+                        failedToAttach,
+                        bodyReplaced,
+                        wordPlaced,
+                        displayed,
+                        signatureOverride?.Name,
+                        overrideApplied,
+                        null,
+                        topicPreserved,
+                        imagesDropped,
+                        signatureOutcome,
+                        body == null ? null : objects);
+                }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                    capturedError = DescribeComFailure(ex);
+                    return null;
+                }
+                finally
+                {
+                    Release(fresh);
+                    Release(item);
+                    Release(mainWindow);
+                }
+            });
+
+            error = capturedError;
+            return result;
+        }
+
+        /// <summary>
+        /// Replaces all recipients of one kind by these addresses, and leaves the other kinds as they are. Removed from
+        /// the last to the first, because <c>Recipients.Remove</c> renumbers the rest.
+        /// </summary>
+        private static void ReplaceRecipients(dynamic mail, int type, IReadOnlyList<string> addresses, ICollection<string> unresolved)
+        {
+            object? recipients = null;
+            try
+            {
+                recipients = mail.Recipients;
+                dynamic collection = (dynamic)recipients!;
+                int count = collection.Count;
+                List<int> doomed = new List<int>();
+                for (int i = 1; i <= count; i++)
+                {
+                    object? recipient = null;
+                    try
+                    {
+                        recipient = collection[i];
+                        int recipientType = (int)((dynamic)recipient!).Type;
+                        if (recipientType == type)
+                        {
+                            doomed.Add(i);
+                        }
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                    }
+                    finally
+                    {
+                        Release(recipient);
+                    }
+                }
+
+                for (int i = doomed.Count - 1; i >= 0; i--)
+                {
+                    try
+                    {
+                        collection.Remove(doomed[i]);
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                    }
+                }
+            }
+            finally
+            {
+                Release(recipients);
+            }
+
+            AddRecipients(mail, addresses, type, unresolved);
+        }
+
+        /// <summary>
+        /// Adds the files of a plan first and then removes. A file is not removed when Outlook refused the new one of
+        /// that name, so that a failed replacement leaves the old file.
+        /// </summary>
+        internal static (List<string> Added, List<string> Failed, List<string> Removed) ApplyAttachments(
+            object draft, DraftAttachmentWork plan)
+        {
+            (List<string> added, List<string> failed) = AddAttachmentsToDraft(draft, plan.PathsToAdd);
+            List<string> removed = RemoveAttachments(
+                draft, plan.Removals.Where(r => !failed.Contains(r.FileName, StringComparer.OrdinalIgnoreCase)).ToList());
+            return (added, failed, removed);
+        }
+
+        /// <summary>
+        /// Attaches these files and returns the names that were attached and those that Outlook refused.
+        /// <c>DraftAttachments.Validate</c> has checked the paths already. The caller has to report a refused file,
+        /// because nobody would notice that it is missing from the draft.
+        /// </summary>
+        private static (List<string> Added, List<string> Failed) AddAttachmentsToDraft(dynamic mail, IReadOnlyList<string>? paths)
+        {
+            List<string> added = new List<string>();
+            List<string> failed = new List<string>();
+            if (paths == null || paths.Count == 0)
+            {
+                return (added, failed);
+            }
+
+            object? attachments = null;
+            try
+            {
+                attachments = mail.Attachments;
+                dynamic collection = (dynamic)attachments!;
+                foreach (string path in paths)
+                {
+                    object? attachment = null;
+                    try
+                    {
+                        attachment = collection.Add(path);
+                        added.Add(Path.GetFileName(path));
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                        // What is left after that check is a file over the 20 MB that an internet account takes. The
+                        // draft exists by now, so this goes on and names the file, where an error would say that
+                        // nothing happened.
+                        failed.Add(Path.GetFileName(path));
+                    }
+                    finally
+                    {
+                        Release(attachment);
+                    }
+                }
+            }
+            finally
+            {
+                Release(attachments);
+            }
+
+            return (added, failed);
+        }
+
+        /// <summary>
+        /// The file names of a draft's attachments in their order; null when Outlook does not give the list. A name
+        /// that does not read stays as an empty one, because the plan goes by position, and a shorter list would make
+        /// it remove the wrong file.
+        /// </summary>
+        internal static IReadOnlyList<string>? AttachmentFileNames(object mail)
+        {
+            List<string> names = new List<string>();
+            object? attachments = null;
+            try
+            {
+                attachments = ((dynamic)mail).Attachments;
+                dynamic collection = (dynamic)attachments!;
+                int count = collection.Count;
+                for (int i = 1; i <= count; i++)
+                {
+                    object? attachment = null;
+                    try
+                    {
+                        attachment = collection[i];
+                        names.Add(TryGetString(() => (string?)((dynamic)attachment!).FileName) ?? string.Empty);
+                    }
+                    catch (Exception ex) when (IsRefusal(ex))
+                    {
+                        names.Add(string.Empty);
+                    }
+                    finally
+                    {
+                        Release(attachment);
+                    }
+                }
+            }
+            catch (Exception ex) when (IsRefusal(ex))
+            {
+                return null;
+            }
+            finally
+            {
+                Release(attachments);
+            }
+
+            return names;
+        }
+
+        /// <summary>
+        /// Removes the first N attachments of each name in the plan, and returns the names that were removed. The
+        /// first, because new files are added at the end before this runs, so the first N are the ones that were there.
+        /// From the last to the first, because <c>Attachments.Delete</c> renumbers the rest.
+        /// </summary>
+        private static List<string> RemoveAttachments(dynamic mail, IReadOnlyList<DraftAttachmentRemoval> removals)
+        {
+            List<string> removed = new List<string>();
+            if (removals == null || removals.Count == 0)
+            {
+                return removed;
+            }
+
+            Dictionary<string, int> budget = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (DraftAttachmentRemoval removal in removals)
+            {
+                budget[removal.FileName] = removal.Count;
+            }
+
+            object? attachments = null;
+            try
+            {
+                attachments = mail.Attachments;
+                dynamic collection = (dynamic)attachments!;
+                int count = collection.Count;
+                List<int> doomed = new List<int>();
+                List<string> doomedNames = new List<string>();
+                for (int i = 1; i <= count; i++)
+                {
+                    object? attachment = null;
+                    try
+                    {
+                        attachment = collection[i];
+                        string? fileName = TryGetString(() => (string?)((dynamic)attachment!).FileName);
+                        if (fileName != null && budget.TryGetValue(fileName, out int remaining) && remaining > 0)
+                        {
+                            budget[fileName] = remaining - 1;
+                            doomed.Add(i);
+                            doomedNames.Add(fileName);
+                        }
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                    }
+                    finally
+                    {
+                        Release(attachment);
+                    }
+                }
+
+                for (int i = doomed.Count - 1; i >= 0; i--)
+                {
+                    object? attachment = null;
+                    try
+                    {
+                        attachment = collection[doomed[i]];
+                        ((dynamic)attachment!).Delete();
+                        removed.Add(doomedNames[i]);
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                    }
+                    finally
+                    {
+                        Release(attachment);
+                    }
+                }
+            }
+            finally
+            {
+                Release(attachments);
+            }
+
+            removed.Reverse();
+            return removed;
+        }
+
+        /// <summary>
+        /// For discard_draft, the only code that deletes a mail: moves an unsent draft to Deleted Items, as the Delete
+        /// key in Outlook does. Nothing is destroyed: <c>PermanentlyDelete</c> is never called and Deleted Items never
+        /// emptied. The caller has checked that this server made or changed the draft (<c>ServerDraftRegistry</c>).
+        /// This checks again that it is a mail, unsent and in a Drafts folder. The result has the draft's new EntryID
+        /// when it was found, so that the discard can be undone.
+        /// </summary>
+        public ComDraftDiscardResult? TryDiscardDraft(
+            string entryIdHex,
+            string? storeId,
+            out string? error)
+        {
+            EnsureNotDisposed();
+            if (string.IsNullOrWhiteSpace(entryIdHex))
+            {
+                throw new ArgumentException("EntryID must not be blank.", nameof(entryIdHex));
+            }
+
+            string? capturedError = null;
+            ComDraftDiscardResult? result = _runner.Run<ComDraftDiscardResult?>(() =>
+            {
+                dynamic ns = _namespace!;
+                object? item = null;
+                object? inWindow = null;
+                object? parent = null;
+                object? parentStore = null;
+
+                // Becomes true just before the delete. A failure before it can then say that the draft was not deleted.
+                bool deleteStarted = false;
+                try
+                {
+                    try
+                    {
+                        item = OpenItem(entryIdHex, storeId);
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                        // Only a failure to open the draft gets this token, because the caller then tries the other
+                        // stores.
+                        capturedError = ComErrorTokens.ItemNotFound;
+                        return null;
+                    }
+
+                    capturedError = CheckEditableDraft(item!, (object)ns);
+                    if (capturedError != null)
+                    {
+                        return null;
+                    }
+
+                    // The user is writing in it. What they typed since the last save would be lost, because Deleted
+                    // Items gets the saved draft.
+                    inWindow = OpenDraftWindow.MailIn(_application!, item!, out IntPtr window, out object? mainWindow);
+                    bool ownWindow = inWindow != null && mainWindow == null;
+                    Release(mainWindow);
+                    if (inWindow != null && OpenDraftWindow.HoldsUnsaved(item!, inWindow))
+                    {
+                        capturedError = ComErrorTokens.OpenWithUnsavedChanges;
+                        return null;
+                    }
+
+                    ComDraftInfo info = SnapshotDraft(item!);
+
+                    // Read before the delete: after it, the draft's folder is Deleted Items.
+                    string? deletedItemsName = null;
+                    string? deletedItemsEntryId = null;
+                    bool exchangeStore = true; // when it does not read, it counts as Exchange
+                    parent = ((dynamic)item!).Parent;
+                    if (parent != null)
+                    {
+                        parentStore = ((dynamic)parent!).Store;
+                        if (parentStore != null)
+                        {
+                            try
+                            {
+                                exchangeStore = SpecialFolders.IsExchangeStore((int)((dynamic)parentStore!).ExchangeStoreType);
+                            }
+                            catch (Exception ex) when (IsComCallFailure(ex))
+                            {
+                            }
+
+                            object? deleted = null;
+                            try
+                            {
+                                // A POP3, IMAP or data-file store without Deleted Items gets it here. That is meant:
+                                // the draft goes into it.
+                                deleted = ((dynamic)parentStore!).GetDefaultFolder(SpecialFolders.OlFolderDeletedItems);
+                                if (deleted != null)
+                                {
+                                    deletedItemsName = TryGetString(() => (string?)((dynamic)deleted!).Name);
+                                    deletedItemsEntryId = TryGetString(() => (string?)((dynamic)deleted!).EntryID);
+                                }
+                            }
+                            catch (Exception ex) when (IsComCallFailure(ex))
+                            {
+                                // The draft is deleted all the same. Only its new EntryID stays unknown.
+                            }
+                            finally
+                            {
+                                Release(deleted);
+                            }
+                        }
+                    }
+
+                    // Delete, and never PermanentlyDelete. The mail of the draft's own window is the one to delete, so
+                    // that no window stays open with a draft that is gone.
+                    object toDelete = inWindow ?? item!;
+                    deleteStarted = true;
+                    ((dynamic)toDelete).Delete();
+
+                    string? newEntryId = deletedItemsEntryId == null
+                        ? null
+                        : TryFindDiscardedCopy(deletedItemsEntryId, info.Subject, info.EntryId, exchangeStore);
+                    if (ownWindow && NativeWindows.IsWindowVisible(window))
+                    {
+                        CloseDiscarding(inWindow!);
+                    }
+
+                    return new ComDraftDiscardResult(
+                        info.EntryId,
+                        newEntryId,
+                        info.StoreDisplayName,
+                        info.ParentFolderName,
+                        deletedItemsName,
+                        info.Subject,
+                        info.ParentFolderEntryId);
+                }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                    capturedError = FailureOfChange(deleteStarted, ex);
+                    return null;
+                }
+                finally
+                {
+                    Release(parentStore);
+                    Release(parent);
+                    Release(inWindow);
+                    Release(item);
+                }
+            });
+
+            error = capturedError;
+            return result;
+        }
+
+        /// <summary>
+        /// Closes the window of a draft that was discarded and that held nothing unsaved. One that does not close stays
+        /// open.
+        /// </summary>
+        private static void CloseDiscarding(object mail)
+        {
+            try
+            {
+                ((dynamic)mail).Close(1); // olDiscard
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+            }
+        }
+
+        /// <summary>
+        /// Why update_draft and discard_draft may not touch this item, or null: it is no mail, it was sent, or it is
+        /// not in a Drafts folder.
+        /// </summary>
+        private static string? CheckEditableDraft(object itemObject, object session)
+        {
+            if (!IsMailItem(itemObject))
+            {
+                return "NotAMailItem";
+            }
+
+            bool isSent = true; // one that does not read counts as sent
+            try
+            {
+                isSent = (bool)((dynamic)itemObject).Sent;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+            }
+
+            if (isSent)
+            {
+                return "AlreadySent";
+            }
+
+            return CheckInDraftsFolder(itemObject, session);
+        }
+
+        /// <summary>
+        /// Null when the item is in its store's Drafts folder or below it, and otherwise why not. Folders are compared
+        /// by EntryID, because the name depends on the language, and Drafts is looked up without making it
+        /// (<see cref="SpecialFolderGuards.DraftsFolderRefusal"/>). A folder that does not read has an error of its
+        /// own, which does not claim that the item is somewhere else.
+        /// </summary>
+        private static string? CheckInDraftsFolder(object itemObject, object session)
+        {
+            return AskOfItemFolder<string?>(
+                itemObject, session, (store, isOrIsUnder) => SpecialFolderGuards.DraftsFolderRefusal(store, isOrIsUnder),
+                noFolder: SpecialFolderGuards.ItemFolderUnreadable, unreadable: SpecialFolderGuards.DraftsFolderUnreadable);
+        }
+
+        /// <summary>
+        /// Whether the item is in its store's Deleted Items or below it
+        /// (<see cref="SpecialFolderGuards.IsInDeletedItems"/>).
+        /// </summary>
+        private static bool IsInDeletedItems(object itemObject, object session)
+        {
+            return AskOfItemFolder(itemObject, session, SpecialFolderGuards.IsInDeletedItems, noFolder: false, unreadable: false);
+        }
+
+        /// <summary>
+        /// Asks <paramref name="question"/> of the store an item is in. The question also gets a function that says
+        /// whether the item's folder or one above it has a given EntryID, or null when that did not read.
+        /// </summary>
+        /// <param name="noFolder">The answer when the item has no folder.</param>
+        /// <param name="unreadable">The answer when its folder or store did not read.</param>
+        private static T AskOfItemFolder<T>(
+            object itemObject, object session, Func<ISpecialFolderStore, Func<string, bool?>, T> question, T noFolder, T unreadable)
+        {
+            object? folder = null;
+            object? store = null;
+            try
+            {
+                folder = ((dynamic)itemObject).Parent;
+                if (folder == null)
+                {
+                    return noFolder;
+                }
+
+                store = ((dynamic)folder!).Store;
+                if (store == null)
+                {
+                    return unreadable;
+                }
+
+                object storeObject = store;
+                object itemFolder = folder;
+                string? storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID);
+                ComSpecialFolderStore special = new ComSpecialFolderStore(storeObject, session, storeId);
+                return question(special, entryId => SpecialFolderGuards.IsOrIsUnder(special, itemFolder, null, entryId));
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                return unreadable;
+            }
+            finally
+            {
+                Release(store);
+                Release(folder);
+            }
+        }
+
+        /// <summary>
+        /// Returns <paramref name="entryId"/> when it still opens an item, and that item is in the folder
+        /// <paramref name="folderEntryId"/>; otherwise null. A data file leaves a mail its EntryID when it goes to
+        /// Deleted Items.
+        /// </summary>
+        private string? TryKeptEntryIdInFolder(string entryId, string folderEntryId)
+        {
+            object? item = null;
+            object? parent = null;
+            try
+            {
+                item = ((dynamic)_namespace!).GetItemFromID(entryId);
+                parent = item == null ? null : ((dynamic)item).Parent;
+                string? parentId = parent == null ? null : TryGetString(() => (string?)((dynamic)parent).EntryID);
+                return parentId != null && string.Equals(parentId, folderEntryId, StringComparison.OrdinalIgnoreCase)
+                    ? entryId
+                    : null;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                return null;
+            }
+            finally
+            {
+                Release(parent);
+                Release(item);
+            }
+        }
+
+        /// <summary>
+        /// How many of the newest items in Deleted Items are searched for a draft just discarded. Its new EntryID only
+        /// makes undoing easier, and that folder can hold tens of thousands of items.
+        /// </summary>
+        private const int DiscardRelocateScanCap = 40;
+
+        /// <summary>
+        /// Looks in Deleted Items for the draft that was just discarded and returns its EntryID there: a new one on
+        /// Exchange, the same one in a data file. Null when it is not found; nothing depends on it.
+        /// </summary>
+        private string? TryFindDiscardedCopy(string deletedItemsEntryId, string? subject, string oldEntryId, bool exchangeStore)
+        {
+            // A data file keeps the EntryID, so one look is enough, and the search below, which passes over the old id,
+            // could find another draft of the same subject. Exchange gives a new id, and the old one can still open for
+            // a moment, so there only the search is used.
+            if (!exchangeStore)
+            {
+                string? kept = TryKeptEntryIdInFolder(oldEntryId, deletedItemsEntryId);
+                if (kept != null)
+                {
+                    return kept;
+                }
+            }
+
+            object? folder = null;
+            object? items = null;
+            try
+            {
+                dynamic ns = _namespace!;
+                folder = ns.GetFolderFromID(deletedItemsEntryId);
+                if (folder == null)
+                {
+                    return null;
+                }
+
+                items = ((dynamic)folder!).Items;
+                dynamic collection = (dynamic)items!;
+                try
+                {
+                    collection.Sort("[LastModificationTime]", true);
+                }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                }
+
+                int count = collection.Count;
+                int scanned = 0;
+                for (int i = 1; i <= count && scanned < DiscardRelocateScanCap; i++, scanned++)
+                {
+                    object? candidate = null;
+                    try
+                    {
+                        candidate = collection[i];
+                        if (!IsMailItem(candidate!))
+                        {
+                            continue;
+                        }
+
+                        string? candidateSubject = TryGetString(() => (string?)((dynamic)candidate!).Subject);
+                        if (!string.Equals(candidateSubject ?? string.Empty, subject ?? string.Empty, StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        string? candidateId = TryGetString(() => (string?)((dynamic)candidate!).EntryID);
+                        if (candidateId != null
+                            && !string.Equals(candidateId, oldEntryId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return candidateId;
+                        }
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                    }
+                    finally
+                    {
+                        Release(candidate);
+                    }
+                }
+
+                return null;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                return null;
+            }
+            finally
+            {
+                Release(items);
+                Release(folder);
+            }
+        }
+    }
+}

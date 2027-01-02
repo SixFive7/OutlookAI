@@ -1,0 +1,624 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+
+using OutlookAI.Core.AddIn;
+
+namespace OutlookAI.Core.Com
+{
+    // One mail: opening it, reading it, its attachments, and what is stored of a draft.
+    public sealed partial class OutlookComSession
+    {
+        /// <summary>
+        /// Opens an item by its EntryID and returns its subject and times. Returns null when it does not open, with the
+        /// kind of failure and its HRESULT in <paramref name="error"/> and nothing of any mail.
+        /// </summary>
+        public ComOpenResult? TryOpenItem(string entryIdHex, string? storeId, out string? error)
+        {
+            EnsureNotDisposed();
+            if (string.IsNullOrWhiteSpace(entryIdHex))
+            {
+                throw new ArgumentException("EntryID must not be blank.", nameof(entryIdHex));
+            }
+
+            string? capturedError = null;
+            ComOpenResult? result = _runner.Run<ComOpenResult?>(() =>
+            {
+                object? itemObject = null;
+                try
+                {
+                    itemObject = OpenItem(entryIdHex, storeId);
+                    return Snapshot(itemObject);
+                }
+                catch (Exception ex) when (IsRefusal(ex) || ex is InvalidOperationException)
+                {
+                    capturedError = DescribeComFailure(ex);
+                    return null;
+                }
+                finally
+                {
+                    Release(itemObject);
+                }
+            });
+
+            error = capturedError;
+            return result;
+        }
+
+        private static ComOpenResult Snapshot(object? itemObject)
+        {
+            if (itemObject == null)
+            {
+                throw new InvalidOperationException("GetItemFromID returned null.");
+            }
+
+            dynamic item = itemObject;
+            string entryId = (string)item.EntryID;
+            string? subject = TryGetString(() => (string?)item.Subject);
+            DateTime? received = ReceivedUtc(itemObject);
+            int? itemClass = ComObjects.TryGetValue(() => (int)item.Class);
+            return new ComOpenResult(entryId, subject, received, itemClass);
+        }
+
+        /// <summary>
+        /// A moment; null when Outlook refuses it, and for 4501-01-01, by which Outlook means "none".
+        /// </summary>
+        private static DateTime? TryGetDateTime(Func<DateTime> getter)
+        {
+            return ComObjects.TryRead(getter, out DateTime value) && value.Year < 4500 ? value : (DateTime?)null;
+        }
+
+        /// <summary>
+        /// Reads one item: its whole plain text (made from the HTML when Outlook has none), its recipients with their
+        /// addresses, its attachments and, on request, its transport headers. MailService cuts the text into pages and
+        /// keeps it, so a caller that has it already passes <paramref name="includeBody"/> false. Returns null on
+        /// failure, with a reason that holds nothing of the mail.
+        /// </summary>
+        public ComItemDetail? TryReadItem(string entryIdHex, string? storeId, bool includeHeaders, bool includeBody, out string? error, bool includeHtml = false)
+        {
+            EnsureNotDisposed();
+            if (string.IsNullOrWhiteSpace(entryIdHex))
+            {
+                throw new ArgumentException("EntryID must not be blank.", nameof(entryIdHex));
+            }
+
+            string? capturedError = null;
+            ComItemDetail? result = _runner.Run<ComItemDetail?>(() =>
+            {
+                object? itemObject = null;
+                try
+                {
+                    try
+                    {
+                        itemObject = OpenItem(entryIdHex, storeId);
+                    }
+                    catch (Exception ex) when (IsRefusal(ex))
+                    {
+                        // Only a failure to open the item gets this token, because read then tries the other stores.
+                        capturedError = ComErrorTokens.ItemNotFound;
+                        return null;
+                    }
+
+                    return SnapshotDetail(itemObject!, includeHeaders, includeBody, includeHtml);
+                }
+                catch (Exception ex) when (IsRefusal(ex))
+                {
+                    capturedError = DescribeComFailure(ex);
+                    return null;
+                }
+                finally
+                {
+                    Release(itemObject);
+                }
+            });
+
+            error = capturedError;
+            return result;
+        }
+
+        internal static ComItemDetail SnapshotDetail(object itemObject, bool includeHeaders, bool includeBody, bool includeHtml = false)
+        {
+            dynamic item = itemObject;
+            string entryId = (string)item.EntryID;
+            int? itemClass = ComObjects.TryGetValue(() => (int)item.Class);
+            string? subject = TryGetString(() => (string?)item.Subject);
+            DateTime? received = ReceivedUtc(itemObject);
+            DateTime? sent = MomentOf(itemObject, SubmitTimeProperty, () => (DateTime)item.SentOn);
+            string? senderName = TryGetString(() => (string?)item.SenderName);
+            string? senderAddress = TryGetSenderSmtp(item);
+            string? conversationId = TryGetNonEmptyString(() => (string?)item.ConversationID);
+            bool? isRead = ComObjects.TryGetValue(() => !(bool)item.UnRead);
+            long? size = ComObjects.TryGetValue(() => (int)item.Size);
+
+            // Outlook gives the plain text of an HTML mail in Body. When that is empty, it is made from the HTML here.
+            string body = string.Empty;
+            string bodyOrigin = "none";
+            if (includeBody)
+            {
+                bool bodyRead = ComObjects.TryRead(() => (string?)item.Body, out string? nativeBody);
+                if (!string.IsNullOrEmpty(nativeBody))
+                {
+                    body = nativeBody!;
+                    bodyOrigin = "text";
+                }
+                else
+                {
+                    string? html = TryGetString(() => (string?)item.HTMLBody);
+                    if (!string.IsNullOrEmpty(html))
+                    {
+                        body = OutlookAI.Core.AddIn.HtmlToText.Convert(html);
+                        bodyOrigin = "html-converted";
+                    }
+                    else if (!bodyRead)
+                    {
+                        bodyOrigin = ComItemDetail.BodyUnreadable;
+                    }
+                }
+            }
+
+            long bodyTotal = body.Length;
+
+            // On request only: the plain text does not show where a signature starts or a quote begins.
+            string? htmlBody = includeHtml && ComObjects.TryRead(() => (string?)item.HTMLBody, out string? markup) ? markup ?? string.Empty : null;
+
+            List<ComRecipientInfo> recipients = MailRecipients.Read(itemObject, out bool recipientsComplete);
+            IReadOnlyList<ComAttachmentInfo> attachmentInfos = SnapshotAttachments(itemObject, out bool attachmentsComplete);
+
+            string? folderPath = null;
+            string? folderEntryId = null;
+            string? storeName = null;
+            object? parent = null;
+            object? parentStore = null;
+            try
+            {
+                parent = item.Parent;
+                if (parent != null)
+                {
+                    folderPath = TryGetString(() => (string?)((dynamic)parent).FolderPath);
+                    folderEntryId = TryReadFolderEntryId(parent);
+                    parentStore = ((dynamic)parent).Store;
+                    if (parentStore != null)
+                    {
+                        storeName = TryGetString(() => (string?)((dynamic)parentStore).DisplayName);
+                    }
+                }
+            }
+            catch (Exception ex) when (IsRefusal(ex))
+            {
+            }
+            finally
+            {
+                Release(parentStore);
+                Release(parent);
+            }
+
+            string? internetMessageId = TryGetPropertyString(item, "http://schemas.microsoft.com/mapi/proptag/0x1035001F");
+            string? headers = includeHeaders
+                ? TryGetPropertyString(item, "http://schemas.microsoft.com/mapi/proptag/0x007D001F")
+                : null;
+
+            return new ComItemDetail(
+                entryId,
+                storeName,
+                folderPath,
+                itemClass,
+                subject,
+                senderName,
+                senderAddress,
+                received,
+                sent,
+                recipients,
+                body,
+                bodyTotal,
+                bodyOrigin,
+                attachmentInfos,
+                size,
+                isRead,
+                conversationId,
+                internetMessageId,
+                headers,
+                htmlBody,
+                folderEntryId,
+                recipientsComplete,
+                attachmentsComplete);
+        }
+
+        private static string? TryGetSenderSmtp(dynamic item)
+        {
+            // PR_SENDER_SMTP_ADDRESS. For a sender in Exchange, SenderEmailAddress gives an X.500 name and no mail
+            // address.
+            string? smtp = TryGetPropertyString(item, "http://schemas.microsoft.com/mapi/proptag/0x5D01001F");
+            if (!string.IsNullOrEmpty(smtp))
+            {
+                return smtp;
+            }
+
+            return TryGetString(() => (string?)item.SenderEmailAddress);
+        }
+
+        /// <summary>When a mail came in, in UTC; null for one that never did.</summary>
+        private static DateTime? ReceivedUtc(object item) => MomentOf(item, DeliveryTimeColumn, () => (DateTime)((dynamic)item).ReceivedTime);
+
+        /// <summary>
+        /// A moment of an opened item in UTC, from the MAPI property. Outlook's own properties give local time, in
+        /// which one hour comes twice when summer time ends, so <paramref name="onTheClock"/> is asked only when the
+        /// item does not have the property.
+        /// </summary>
+        private static DateTime? MomentOf(object item, string property, Func<DateTime> onTheClock)
+        {
+            return ComDateValue.FromTableValue(TryGetProperty(item, property)) ?? ComDateValue.FromItemValue(TryGetDateTime(onTheClock));
+        }
+
+        /// <summary>
+        /// Saves one attachment (counted from 1) in <paramref name="targetDirectory"/>, which is made when it does not
+        /// exist and has to be OutlookAI's download folder or a folder inside it. An existing file is not overwritten:
+        /// the new one gets a number behind its name. Returns the path of the saved file.
+        /// <see cref="Services.AttachmentFileWriter"/> writes it.
+        /// </summary>
+        /// <param name="targetDirectory">
+        /// The folder as the caller asked for it; null for the download folder itself. Do not resolve it first: a
+        /// network share is refused when a caller asks for one, and the download folder itself may stand on one.
+        /// </param>
+        /// <param name="leftPath">
+        /// The file that a <c>SaveAsFile</c> that failed halfway left behind; null when there is none. The caller
+        /// cannot work out its name, because of the number.
+        /// </param>
+        public string? TrySaveAttachment(
+            string entryIdHex,
+            string? storeId,
+            int attachmentIndex,
+            string? targetDirectory,
+            out long sizeBytes,
+            out string? leftPath,
+            out string? error)
+        {
+            EnsureNotDisposed();
+            leftPath = null;
+            if (string.IsNullOrWhiteSpace(entryIdHex))
+            {
+                throw new ArgumentException("EntryID must not be blank.", nameof(entryIdHex));
+            }
+
+            // The caller checks the folder too, but this is the process that writes. Done before Outlook is asked
+            // anything, so a refused folder opens no item.
+            try
+            {
+                Services.AttachmentFileWriter.CheckFolder(targetDirectory);
+            }
+            catch (Services.AttachmentFolderRefusedException refused)
+            {
+                sizeBytes = 0;
+                error = ComErrorTokens.With(ComErrorTokens.SaveFolderRefused, refused.Message);
+                return null;
+            }
+
+            string? capturedError = null;
+            string? capturedPath = null;
+            long capturedSize = 0;
+            string? path = _runner.Run<string?>(() =>
+            {
+                object? itemObject = null;
+                object? attachments = null;
+                object? attachment = null;
+                try
+                {
+                    try
+                    {
+                        itemObject = OpenItem(entryIdHex, storeId);
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                        // Only a failure to open the item gets this token, because save_attachment then tries the other
+                        // stores. On any later failure that would save one file for each store.
+                        capturedError = ComErrorTokens.ItemNotFound;
+                        return null;
+                    }
+
+                    dynamic item = itemObject!;
+                    attachments = item.Attachments;
+                    dynamic attachmentCollection = (dynamic)attachments!;
+                    int count = attachmentCollection.Count;
+                    if (attachmentIndex < 1 || attachmentIndex > count)
+                    {
+                        capturedError = string.Format(
+                            CultureInfo.InvariantCulture, "AttachmentIndexOutOfRange (count={0})", count);
+                        return null;
+                    }
+
+                    attachment = attachmentCollection[attachmentIndex];
+
+                    (string savedPath, long savedSize) = Services.AttachmentFileWriter.Save(
+                        attachment!, targetDirectory, left => capturedPath = left);
+                    capturedSize = savedSize;
+                    return savedPath;
+                }
+                catch (Services.AttachmentFolderRefusedException refused)
+                {
+                    // The folder changed after the check above. Nothing was made or written.
+                    capturedError = ComErrorTokens.With(ComErrorTokens.SaveFolderRefused, refused.Message);
+                    return null;
+                }
+                catch (Exception ex) when (IsComCallFailure(ex) || ex is IOException)
+                {
+                    capturedError = WhyNotSaved(ex);
+                    return null;
+                }
+                finally
+                {
+                    Release(attachment);
+                    Release(attachments);
+                    Release(itemObject);
+                }
+            });
+
+            sizeBytes = capturedSize;
+            leftPath = capturedPath;
+            error = capturedError;
+            return path;
+        }
+
+        /// <summary>
+        /// Why a save failed: the kind of failure, then the words of Windows or Outlook, such as a full disk or a
+        /// folder this account may not write in. They can hold the file's name, which the caller has read already.
+        /// </summary>
+        internal static string WhyNotSaved(Exception ex)
+        {
+            return DescribeComFailure(ex) + ": " + ex.Message;
+        }
+
+        /// <summary>The attachments of an item with their name, size and position, counted from 1.</summary>
+        private static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject) => SnapshotAttachments(itemObject, out _);
+
+        /// <summary>
+        /// The same, and in <paramref name="complete"/> whether these are all of them: Outlook gave the number, and of
+        /// each at least a name or a size. Some attachments have no file name. One that does not read is left out, and
+        /// the others keep their position.
+        /// </summary>
+        internal static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject, out bool complete)
+        {
+            List<ComAttachmentInfo> infos = new List<ComAttachmentInfo>();
+            int unread = 0;
+            complete = false;
+            object? attachments = null;
+            try
+            {
+                attachments = ((dynamic)itemObject).Attachments;
+                dynamic collection = (dynamic)attachments!;
+                int count = collection.Count;
+                for (int i = 1; i <= count; i++)
+                {
+                    object? attachment = null;
+                    try
+                    {
+                        attachment = collection[i];
+                        dynamic a = (dynamic)attachment!;
+                        string? fileName = TryGetString(() => (string?)a.FileName);
+                        long? size = ComObjects.TryGetValue(() => (int)a.Size);
+                        string? shownAs = string.IsNullOrEmpty(fileName) && ComObjects.TryRead(() => (string?)a.DisplayName, out string? shown)
+                            ? shown ?? string.Empty
+                            : null;
+                        infos.Add(new ComAttachmentInfo(i, fileName, size, shownAs));
+                        if (fileName == null && size == null)
+                        {
+                            unread++;
+                        }
+                    }
+                    catch (Exception ex) when (IsRefusal(ex))
+                    {
+                        unread++;
+                    }
+                    finally
+                    {
+                        Release(attachment);
+                    }
+                }
+
+                complete = unread == 0;
+            }
+            catch (Exception ex) when (IsRefusal(ex))
+            {
+                complete = attachments == null && MailRecipients.IsNoMail(itemObject);
+            }
+            finally
+            {
+                Release(attachments);
+            }
+
+            return infos;
+        }
+
+        /// <summary>The pause before an attachment that shows size 0 is read again.</summary>
+        private const int AttachmentSizeSettleDelayMs = 250;
+
+        /// <summary>How often the attachments are read before a size of 0 is reported as it is.</summary>
+        private const int AttachmentSizeSettleAttempts = 4;
+
+        /// <summary>
+        /// The attachments of a draft that was just made. The object through which a draft was written gives size 0 for
+        /// a picture that Outlook put in meanwhile, and so does the draft opened again within the same call. By the
+        /// next call the size is right. So this is a call of its own, made after the one that made the draft, and the
+        /// caller keeps the better of the two lists (<see cref="AttachmentSnapshotMerge"/>).
+        /// </summary>
+        public IReadOnlyList<ComAttachmentInfo> SnapshotAttachmentsById(string entryId, string? storeId)
+        {
+            IReadOnlyList<ComAttachmentInfo> best = Array.Empty<ComAttachmentInfo>();
+            if (string.IsNullOrEmpty(entryId))
+            {
+                return best;
+            }
+
+            for (int attempt = 0; attempt < AttachmentSizeSettleAttempts; attempt++)
+            {
+                if (attempt > 0)
+                {
+                    // Wait only when a size is still missing. The wait pumps messages, because Thread.Sleep on this
+                    // thread would keep Outlook from storing the attachment.
+                    if (!AttachmentSnapshotMerge.HasUnsizedAttachment(best))
+                    {
+                        break;
+                    }
+
+                    PumpedStaRunner.PumpedWait(AttachmentSizeSettleDelayMs);
+                }
+
+                object? reopened = null;
+                try
+                {
+                    reopened = OpenItem(entryId, string.IsNullOrEmpty(storeId) ? null : storeId);
+                    IReadOnlyList<ComAttachmentInfo> fresh = SnapshotAttachments(reopened!);
+                    if (AttachmentSnapshotMerge.IsBetter(fresh, best))
+                    {
+                        best = fresh;
+                    }
+                }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                    break;
+                }
+                finally
+                {
+                    Release(reopened);
+                }
+
+                if (!AttachmentSnapshotMerge.HasUnsizedAttachment(best))
+                {
+                    break;
+                }
+            }
+
+            return best;
+        }
+
+        /// <summary>
+        /// Opens a mail again and reads what is stored of it: its sending account, its folder, its recipients and its
+        /// place in the thread.
+        /// </summary>
+        public ComDraftInfo? TryGetMailInfo(string entryIdHex, string? storeId, out string? error)
+        {
+            EnsureNotDisposed();
+            if (string.IsNullOrWhiteSpace(entryIdHex))
+            {
+                throw new ArgumentException("EntryID must not be blank.", nameof(entryIdHex));
+            }
+
+            string? capturedError = null;
+            ComDraftInfo? result = _runner.Run<ComDraftInfo?>(() =>
+            {
+                object? itemObject = null;
+                try
+                {
+                    try
+                    {
+                        itemObject = OpenItem(entryIdHex, storeId);
+                    }
+                    catch (Exception ex) when (IsRefusal(ex))
+                    {
+                        // Only a failure to open the mail gets this token, because archive_mail then tries the other
+                        // stores.
+                        capturedError = ComErrorTokens.ItemNotFound;
+                        return null;
+                    }
+
+                    return SnapshotDraft(itemObject!);
+                }
+                catch (Exception ex) when (IsRefusal(ex))
+                {
+                    capturedError = DescribeComFailure(ex);
+                    return null;
+                }
+                finally
+                {
+                    Release(itemObject);
+                }
+            });
+
+            error = capturedError;
+            return result;
+        }
+
+        /// <summary>
+        /// What is stored of a mail: its subject, folder, sending account, recipients and place in the thread. The
+        /// fallbacks are used for what does not read. Runs on the STA thread.
+        /// </summary>
+        internal static ComDraftInfo SnapshotDraft(object itemObject, string? fallbackStoreName = null, string? fallbackStoreId = null, string? fallbackFolderName = null, string? fallbackFolderEntryId = null, string? fallbackSendUsingSmtp = null)
+        {
+            dynamic item = itemObject;
+            string entryId = (string)item.EntryID;
+            string? subject = TryGetString(() => (string?)item.Subject);
+            string? conversationIndex = TryGetString(() => (string?)item.ConversationIndex);
+            string? conversationId = TryGetNonEmptyString(() => (string?)item.ConversationID);
+            string? conversationTopic = TryGetString(() => (string?)item.ConversationTopic)
+                ?? TryGetPropertyString(item, MailTitle.ConversationTopicProperty);
+            int? importance = ComObjects.TryGetValue(() => (int)item.Importance);
+            bool readReceiptRequested = ComObjects.TryGetValue(() => (bool)item.ReadReceiptRequested) ?? false;
+
+            string? sendUsingSmtp = null;
+            object? sendUsingAccount = TryGetSendUsingAccount(itemObject);
+            if (sendUsingAccount != null)
+            {
+                sendUsingSmtp = TryGetString(() => (string?)((dynamic)sendUsingAccount).SmtpAddress);
+                Release(sendUsingAccount);
+            }
+
+            string? folderName = null;
+            string? folderEntryId = null;
+            string? storeName = null;
+            string? storeId = null;
+            object? parent = null;
+            object? parentStore = null;
+            try
+            {
+                parent = item.Parent;
+                if (parent != null)
+                {
+                    folderName = TryGetString(() => (string?)((dynamic)parent).Name);
+                    folderEntryId = TryGetString(() => (string?)((dynamic)parent).EntryID);
+                    parentStore = ((dynamic)parent).Store;
+                    if (parentStore != null)
+                    {
+                        storeName = TryGetString(() => (string?)((dynamic)parentStore).DisplayName);
+                        storeId = TryGetString(() => (string?)((dynamic)parentStore).StoreID);
+                    }
+                }
+            }
+            catch (Exception ex) when (IsRefusal(ex))
+            {
+            }
+            finally
+            {
+                Release(parentStore);
+                Release(parent);
+            }
+
+            // The folder and the store can fail to read for a moment, shortly after Outlook started or while it is
+            // busy. The caller then knows them. It passes the folder only when it saw the draft there
+            // (RelocateToFolderIfNeeded).
+            storeName ??= fallbackStoreName;
+            storeId ??= fallbackStoreId;
+            folderName ??= fallbackFolderName;
+            folderEntryId ??= fallbackFolderEntryId;
+            sendUsingSmtp ??= fallbackSendUsingSmtp; // passed only when the caller set this account on the mail
+
+            List<ComRecipientInfo> recipients = MailRecipients.Read(itemObject, out bool recipientsComplete);
+
+            return new ComDraftInfo(
+                entryId,
+                storeName,
+                storeId,
+                folderName,
+                folderEntryId,
+                subject,
+                sendUsingSmtp,
+                conversationIndex,
+                conversationId,
+                recipients,
+                conversationTopic,
+                importance,
+                readReceiptRequested,
+                recipientsComplete);
+        }
+    }
+}

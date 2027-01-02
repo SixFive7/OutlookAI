@@ -10,6 +10,30 @@ using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
+    /// <summary>What is known of an opened item. Holds no COM object.</summary>
+    public sealed class ComOpenResult
+    {
+        public ComOpenResult(string entryId, string? subject, DateTime? receivedTime, int? itemClass)
+        {
+            EntryId = entryId;
+            Subject = subject;
+            ReceivedTime = receivedTime;
+            ItemClass = itemClass;
+        }
+
+        /// <summary>The EntryID as Outlook gives it.</summary>
+        public string EntryId { get; }
+
+        /// <summary>The subject; null when the item has none.</summary>
+        public string? Subject { get; }
+
+        /// <summary>When it came in, in UTC.</summary>
+        public DateTime? ReceivedTime { get; }
+
+        /// <summary>The OlObjectClass value (43 = olMail); null when it would not read.</summary>
+        public int? ItemClass { get; }
+    }
+
     /// <summary>One attachment of a mail.</summary>
     public sealed class ComAttachmentInfo
     {
