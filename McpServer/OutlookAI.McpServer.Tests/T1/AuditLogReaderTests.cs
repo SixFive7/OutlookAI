@@ -10,11 +10,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for reading the audit log back (Q93): the parser against the grammar
-/// <see cref="AuditLog.FormatLine"/> writes - escapes, malformed lines - and the scan against real
-/// files in a temp directory: a partially written last line, a file that grows while it is read,
-/// and the sharing that keeps a read from ever blocking the product's appends or the maintainer's
-/// rename. Every file here is under the temp directory; the real log is never named.
+/// Reading the audit log back. The parser takes what <see cref="AuditLog.FormatLine"/> can write and nothing else. The scan
+/// copes with a last line that is half written and with a file that grows while it is read, and it blocks neither an append
+/// nor a rename: a draft or a send fails when its audit line cannot be written. Every file is in a temporary directory.
 /// </summary>
 public sealed class AuditLogReaderTests : IDisposable
 {
@@ -51,8 +49,8 @@ public sealed class AuditLogReaderTests : IDisposable
         { "CR LF TAB", "line1\r\nline2\tend" },
         { "lone CR", "a\rb" },
         { "other controls", "nul\0 bell\u0007 esc\u001b" },
-        // Built from code points so this file stays ASCII: e-diaeresis, an en dash, two CJK
-        // ideographs and an emoji outside the BMP (a surrogate pair).
+        // Built from code points, so that this file stays ASCII: an e with a diaeresis, an en dash, two Chinese characters,
+        // and an emoji that takes two UTF-16 units.
         { "unicode", "Zo" + (char)0x00EB + " " + (char)0x2013 + " " + (char)0x65E5 + (char)0x672C + " " + char.ConvertFromUtf32(0x1F642) },
         { "equals and op lookalike", "x=\"y\" op=send ts=2026" },
         { "null", null },
@@ -76,7 +74,7 @@ public sealed class AuditLogReaderTests : IDisposable
         Assert.Equal(DateTimeKind.Utc, entry.TimestampUtc.Kind);
         Assert.Equal("new_draft", entry.Operation);
 
-        // Null values are omitted by the writer, and must stay omitted.
+        // The writer leaves out a null value.
         List<KeyValuePair<string, string>> expected = new() { new("entryId", "00AB") };
         if (value != null)
         {
@@ -92,8 +90,7 @@ public sealed class AuditLogReaderTests : IDisposable
         Justification = "Test input, not a secret: the fixed seed is what makes a failure reproducible, which a cryptographic generator could not give.")]
     public void ARandomisedRoundTrip_OfThousandsOfLines_LosesNothing()
     {
-        // A fixed seed, so a failure is reproducible; a palette loaded with every character the
-        // grammar treats specially, so the escapes are exercised in every combination.
+        // The fixed seed makes a failure repeatable. The palette has every character that the format treats specially.
         Random random = new(86_93);
         const string Palette = "ab \"\\\r\n\t=_-.:/@\u00e9\u65e5\0";
         for (int n = 0; n < 2000; n++)
@@ -126,8 +123,7 @@ public sealed class AuditLogReaderTests : IDisposable
     [Fact]
     public void TheEscapes_DecodeToWhatTheyStandFor()
     {
-        // Written by hand, so the reader is pinned against the grammar and not only against the
-        // writer's current output.
+        // Written by hand, so that the reader is held to the format and not only to the writer.
         string line = "ts=2026-07-23T10:11:12.345Z op=save_attachment path=\"C:\\\\dir\\\\file \\\"x\\\".txt\" "
             + "note=\"line1\\r\\nline2\\tend\" empty=\"\"";
 
@@ -142,7 +138,6 @@ public sealed class AuditLogReaderTests : IDisposable
     [Fact]
     public void ARepeatedKey_IsKept_NotDropped()
     {
-        // The writer does not forbid it, so the reader must not lose it.
         AuditLogEntry entry = Assert.IsType<AuditLogEntry>(AuditLogReader.ParseLine(
             "ts=2026-07-23T10:11:12.345Z op=x entryId=\"AA\" entryId=\"BB\""));
 
@@ -153,7 +148,7 @@ public sealed class AuditLogReaderTests : IDisposable
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("garbage")]
-    // What OutlookAI wrote before the structured log (2026-07-23): no "ts=", no quotes.
+    // The format of older versions: no "ts=", no quotes.
     [InlineData("2026-07-22T10:11:12Z save_attachment path=C:\\x.txt bytes=5")]
     [InlineData("2026-07-22T10:11:12Z open_in_outlook entryId=00AB")]
     // The timestamp: missing, without milliseconds, not a date, not UTC-shaped.
@@ -180,7 +175,7 @@ public sealed class AuditLogReaderTests : IDisposable
     // Escapes: unknown, and a backslash with nothing after it.
     [InlineData("ts=2026-07-23T10:11:12.345Z op=x k=\"a\\xb\"")]
     [InlineData("ts=2026-07-23T10:11:12.345Z op=x k=\"a\\")]
-    // A raw tab or carriage return inside a value - the writer escapes both.
+    // A raw tab or carriage return in a value: the writer escapes both.
     [InlineData("ts=2026-07-23T10:11:12.345Z op=x k=\"a\tb\"")]
     [InlineData("ts=2026-07-23T10:11:12.345Z op=x k=\"a\rb\"")]
     public void ALineTheWriterCouldNotHaveWritten_IsMalformed(string line)
@@ -234,14 +229,13 @@ public sealed class AuditLogReaderTests : IDisposable
         // after is inclusive, before is exclusive.
         Assert.Equal(new[] { "send_refused", "send_token_issued" }, Ops(new AuditLogFilter(Ts.AddSeconds(1), Ts.AddSeconds(3), null, null)));
 
-        // Exact operations, case-insensitively, any of several.
+        // Exact names in any case, any of several.
         Assert.Equal(new[] { "move_mail", "new_draft" }, Ops(new AuditLogFilter(null, null, new[] { "NEW_DRAFT", "move_mail" }, null)));
 
         // A trailing * is a family.
         Assert.Equal(new[] { "send_refused", "send_token_issued" }, Ops(new AuditLogFilter(null, null, new[] { "send*" }, null)));
 
-        // An EntryID is found as entryId, newEntryId or sourceEntryId - any case - but NOT in a
-        // field that merely holds the same text under another name.
+        // An EntryID is found as entryId, newEntryId or sourceEntryId, in any case, but not in a field of another name.
         Assert.Equal(
             new[] { "reply_draft", "move_mail" },
             Ops(new AuditLogFilter(null, null, null, Moved.ToLowerInvariant())));
@@ -249,7 +243,6 @@ public sealed class AuditLogReaderTests : IDisposable
             new[] { "move_mail", "send_refused", "send_token_issued", "new_draft" },
             Ops(new AuditLogFilter(null, null, null, Draft)));
 
-        // And all of them together.
         Assert.Equal(new[] { "send_refused" }, Ops(new AuditLogFilter(Ts.AddSeconds(2), null, new[] { "send*" }, Draft)));
     }
 
@@ -258,7 +251,7 @@ public sealed class AuditLogReaderTests : IDisposable
     {
         StringBuilder text = new();
         text.Append(AuditLog.FormatLine(Ts, "first", Array.Empty<(string, string?)>())).Append("\r\n");
-        text.Append("2026-07-22T10:11:12Z save_attachment path=C:\\x.txt bytes=5\r\n"); // the pre-structured format
+        text.Append("2026-07-22T10:11:12Z save_attachment path=C:\\x.txt bytes=5\r\n"); // the format of older versions
         text.Append("\r\n"); // a blank line
         text.Append("garbage\n");
         text.Append(AuditLog.FormatLine(Ts.AddSeconds(1), "second", new (string, string?)[] { ("k", "v") })).Append('\n');
@@ -286,7 +279,7 @@ public sealed class AuditLogReaderTests : IDisposable
     [Fact]
     public void AByteOrderMark_AtTheStart_IsTolerated()
     {
-        // The writer never emits one; a log opened and saved in an editor may carry one.
+        // The writer makes none, but an editor that saved the log may have.
         File.WriteAllText(
             LogPath,
             AuditLog.FormatLine(Ts, "first", Array.Empty<(string, string?)>()) + "\n",
@@ -304,7 +297,7 @@ public sealed class AuditLogReaderTests : IDisposable
         WriteLine(Ts, "complete");
         string next = AuditLog.FormatLine(Ts.AddSeconds(1), "in_flight", new (string, string?)[] { ("k", "v") });
 
-        // Half of a line, the way a writer leaves it between two writes - or a crash leaves it.
+        // Half a line, as a crash leaves it.
         using (FileStream writer = OpenLikeTheWriter())
         {
             byte[] half = Encoding.UTF8.GetBytes(next.Substring(0, next.Length / 2));
@@ -340,8 +333,7 @@ public sealed class AuditLogReaderTests : IDisposable
         {
             long snapshot = reader.Length;
 
-            // The product's own writer, while the reader holds the file open: it must not be
-            // blocked, because a draft or send whose audit line cannot be written fails.
+            // The reader holds the file open, and the product's writer must not be blocked by that.
             for (int i = 0; i < 5; i++)
             {
                 AuditLog.AppendTo(_dir, "during" + i.ToString(CultureInfo.InvariantCulture), Array.Empty<(string, string?)>());
@@ -416,10 +408,9 @@ public sealed class AuditLogReaderTests : IDisposable
 
         using (FileStream reader = AuditLogReader.OpenShared(LogPath)!)
         {
-            // FileShare.ReadWrite: the product's append goes through while the read is open.
             AuditLog.AppendTo(_dir, "second", Array.Empty<(string, string?)>());
 
-            // FileShare.Delete: so does the maintainer's rename.
+            // And the log can be renamed.
             File.Move(LogPath, archive);
             Assert.True(reader.Length > 0);
         }
@@ -431,9 +422,8 @@ public sealed class AuditLogReaderTests : IDisposable
     [Fact]
     public void AReaderOpenedWithoutWriteSharing_WouldFailTheProductsAppend_TheControl()
     {
-        // Why the reader's share flags matter: File.ReadAllLines and friends open with
-        // FileShare.Read, and while such a handle is open the product's append exhausts its
-        // retries and reports the write operation as failed.
+        // File.ReadAllLines and its like open a file with FileShare.Read. While such a handle is open, the product's append
+        // uses up its attempts and the change to the mail is reported as failed.
         WriteLine(Ts, "first");
 
         using (new FileStream(LogPath, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -447,23 +437,23 @@ public sealed class AuditLogReaderTests : IDisposable
     [Fact]
     public void AnAppendInProgress_BlocksARename_AndTheNextAppendAfterARenameStartsAFreshLog()
     {
-        // The facts the maintainer's rename procedure rests on, measured on real files.
+        // What renaming the log by hand rests on.
         WriteLine(Ts, "old");
         string archive = Path.Combine(_dir, "audit.until-test.log");
 
-        // 1. The handle an append really holds (AuditLogFile, since Q117) - which shares read and
-        //    write, NOT delete - makes the rename fail instead of interleaving with the write.
+        // 1. The handle of an append shares reading and writing but not deleting, so the rename fails and does not get
+        // between.
         Assert.True(AuditLogFile.TryOpenForAppend(LogPath, AuditLog.WriteThrough, out SafeFileHandle? held, out int error), "open failed: " + error);
         using (held!)
         {
             Assert.ThrowsAny<IOException>(() => File.Move(LogPath, archive));
         }
 
-        // 2. Between appends nothing holds the file, so the rename goes through at once...
+        // 2. Between two appends nothing holds the file.
         long archivedLength = new FileInfo(LogPath).Length;
         File.Move(LogPath, archive);
 
-        // 3. ...and the next append creates a fresh log, leaving the archive exactly as it was.
+        // 3. The next append starts a new log and leaves the archive as it was.
         AuditLog.AppendTo(_dir, "new", Array.Empty<(string, string?)>());
 
         Assert.Equal(archivedLength, new FileInfo(archive).Length);
@@ -476,9 +466,8 @@ public sealed class AuditLogReaderTests : IDisposable
     [Fact]
     public void WhileRedirected_ALogOutsideTemp_IsRefusedBeforeItIsRead()
     {
-        // A test process may no more READ the real log than write it (Q86): code that forgot the
-        // redirect must fail here rather than scan the maintainer's own log. Aimed at a log under
-        // the build output, never the real one, so a broken tripwire reads only this test's line.
+        // Code that forgot the redirect has to fail here and not read the log of whoever runs the tests. This one is under
+        // the build output, so without the refusal the test reads only its own line.
         Assert.True(AuditLog.IsRedirected, "not redirected - this test proves nothing");
         string outside = Path.Combine(AppContext.BaseDirectory, "audit-read-tripwire-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(outside);
@@ -513,8 +502,8 @@ public sealed class AuditLogReaderTests : IDisposable
     }
 
     /// <summary>
-    /// A writer-like handle for planting raw bytes: read and write sharing, no delete, like the product's.
-    /// The product's own handle is <see cref="AuditLogFile.TryOpenForAppend"/> (append-only, since Q117).
+    /// A handle to plant raw bytes with. It shares what the product's own handle shares
+    /// (<see cref="AuditLogFile.TryOpenForAppend"/>): reading and writing, and not deleting.
     /// </summary>
     private FileStream OpenLikeTheWriter() => new(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
 }

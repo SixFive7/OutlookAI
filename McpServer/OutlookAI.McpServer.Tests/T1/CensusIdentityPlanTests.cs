@@ -6,10 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins what the tripwire census is allowed to cost, and - more importantly - pins that the
-/// two ends of one comparison ask the same question. A folder walked before the run and
-/// merely counted after it cannot be compared item by item, so the post-run pass repeats the
-/// baseline's choices instead of re-deciding them against a budget that has since moved.
+/// Which folders the census of a mailbox reads mail by mail, and which it only counts. The pass after a run repeats the
+/// choices of the one before it: a folder that was read at one end and counted at the other cannot be compared mail by mail.
 /// </summary>
 public sealed class CensusIdentityPlanTests
 {
@@ -37,8 +35,6 @@ public sealed class CensusIdentityPlanTests
     [Fact]
     public void ABaselinePlan_WalksAFolderOfFiveThousandItems_AndCountsOneOfFiveThousandAndOne()
     {
-        // Q9 (b), 2026-12-21: the per-folder limit is 5,000, a folder AT it is walked, and one
-        // item more is counted.
         CensusIdentityPlan plan = CensusIdentityPlan.Baseline();
 
         Assert.True(plan.TryIdentify("Sent Items", isVolatile: false, itemCount: 5_000, out CensusCountReason walked));
@@ -50,9 +46,8 @@ public sealed class CensusIdentityPlanTests
     [Fact]
     public void ABaselinePlan_SpendsTwentyFiveThousandItemsInAStore_AndCountsTheNextFolder()
     {
-        // Five full folders spend the store's whole 25,000. The next folder with anything in it
-        // is counted for the STORE's budget, not for its own size; an empty one is still claimed,
-        // because walking it is free and it cannot lose anything.
+        // Five full folders use up the store's 25,000. The next folder is counted for that reason and not for its size. An
+        // empty one is still read: that costs nothing.
         CensusIdentityPlan plan = CensusIdentityPlan.Baseline();
         for (int i = 0; i < 5; i++)
         {
@@ -70,8 +65,7 @@ public sealed class CensusIdentityPlanTests
     [Fact]
     public void ARepeatPlan_WalksAFolderThatGrewToTwentyThousand_AndCountsOneThatGrewPastIt()
     {
-        // The repeat pass ignores the store budget, so what bounds it is four times the
-        // per-folder limit: 20,000 items since Q9 (b).
+        // The second pass does not look at the store's limit. What bounds it is four times the limit of a folder.
         Dictionary<string, FolderCensus> baseline = new(StringComparer.OrdinalIgnoreCase)
         {
             ["Sent Items"] = Walked(3),
@@ -87,9 +81,8 @@ public sealed class CensusIdentityPlanTests
     [Fact]
     public void ABaselinePlan_NeverWalksASelfPruningFolder()
     {
-        // Deleted Items is both the largest folder in most stores and the one place a
-        // shrink proves nothing, so identity there would be the most expensive reading the
-        // guard could take and the least useful.
+        // Deleted Items is the largest folder of most mailboxes, and Outlook empties it by itself, so a loss there proves
+        // nothing.
         CensusIdentityPlan plan = CensusIdentityPlan.Baseline();
 
         Assert.False(plan.ShouldIdentify(StoreCountTripwire.VolatilePrefix + "Deleted Items", true, 12));
@@ -130,9 +123,8 @@ public sealed class CensusIdentityPlanTests
     [Fact]
     public void ARepeatPlan_IgnoresTheBudgetButNotUnboundedGrowth()
     {
-        // Comparability outranks cost: a folder that gained mail during the run must still
-        // be walked. Past the growth headroom it degrades to a count, which is a weaker
-        // reading rather than a wrong one.
+        // A folder that got mail during the run is still read, or the two passes could not be compared. Past four times the
+        // limit it is counted, which says less and nothing wrong.
         Dictionary<string, FolderCensus> baseline = new(StringComparer.OrdinalIgnoreCase)
         {
             ["Inbox"] = Walked(2),
@@ -147,10 +139,8 @@ public sealed class CensusIdentityPlanTests
     [Fact]
     public void ThePlanRecordsHowFarACensusGot_SoATimeoutCanSayWhereItStopped()
     {
-        // On 2026-08-20 the live tier refused to start because one store's census exceeded
-        // the STA budget, and the refusal could not distinguish a slow folder tree from a
-        // slow item walk. These counters are the only reading still available when the
-        // census thread has not come back, so they are part of the guard's diagnosis.
+        // When the census does not come back in time, these counters are all that can still be read. They tell a slow folder
+        // tree from a slow walk over the mails.
         CensusIdentityPlan plan = CensusIdentityPlan.Baseline();
 
         plan.NoteFolderMeasured();
@@ -169,9 +159,8 @@ public sealed class CensusIdentityPlanTests
     [Fact]
     public void APlanThatWalkedEverythingItWantedTo_SaysNothingAboutFallbacks()
     {
-        // The fallback clause is the loud half: a table missing its columns on every folder
-        // would disable the identity reading, and that must not be a line a reader has to
-        // notice is ABSENT. So it appears only when it happened.
+        // A table without its columns would end the reading mail by mail in every folder. That is said when it happens,
+        // because nobody notices a line that is missing.
         CensusIdentityPlan plan = CensusIdentityPlan.Baseline();
         plan.NoteFolderMeasured();
         plan.Spend(4);
@@ -186,10 +175,7 @@ public sealed class CensusIdentityPlanTests
 
         Assert.False(plan.ShouldIdentify("Inbox", false, 1));
 
-        // Including the empty ones. Walking an empty folder costs nothing, but claiming it
-        // marks it as compared item by item, and this plan was told to take no such reading.
-        // (A BASELINE plan does still claim empty folders once its budget is spent, which is
-        // deliberate: the walk is free and an empty folder cannot lose anything.)
+        // Not even an empty folder, which a baseline plan does read: reading it marks it as compared mail by mail.
         Assert.False(plan.ShouldIdentify("Outbox", false, 0));
         Assert.Equal(0, plan.IdentifiedFolders);
         Assert.Equal(0, plan.IdentifiedItems);

@@ -9,11 +9,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for the audit log's integrity (Q117, 2026-10-03): the trailer every line now ends with
-/// (<c>pid</c>, <c>run</c>, <c>seq</c>, an optional <c>lock</c>, <c>crc</c>), the reader that checks it,
-/// the per-writer gap report, the repair of a line a crash left unfinished, and the writer lock's
-/// three ways of not being held normally - each recorded on the line it concerns. Real files under
-/// %TEMP% only; the many-process proof is <see cref="AuditLogStressTests"/>.
+/// A line of the audit log that was changed, lost or cut off shows. Every line ends with a trailer (<c>pid</c>, <c>run</c>,
+/// <c>seq</c>, an optional <c>lock</c>, <c>crc</c>), the reader checks it and names the gaps of each writer, a line that a
+/// crash cut off is closed before the next one, and a line written without the normal hold of the writer lock says so. Many
+/// processes at once are <see cref="AuditLogStressTests"/>.
 /// </summary>
 public sealed class AuditLogIntegrityTests : IDisposable
 {
@@ -41,7 +40,7 @@ public sealed class AuditLogIntegrityTests : IDisposable
     [Fact]
     public void TheChecksum_IsTheStandardCrc32()
     {
-        // The published check value of CRC-32/ISO-HDLC, and a bit-by-bit reference for the table.
+        // The published check value of CRC-32/ISO-HDLC, and a bit-by-bit calculation beside the table.
         Assert.Equal(0xCBF43926u, AuditCrc32.Compute(Encoding.ASCII.GetBytes("123456789"), 0, 9));
         byte[] sample = Encoding.UTF8.GetBytes("ts=2026-10-03T10:11:12.345Z op=x k=\"é日\"");
         Assert.Equal(BitwiseCrc32(sample), AuditCrc32.Compute(sample, 0, sample.Length));
@@ -63,7 +62,7 @@ public sealed class AuditLogIntegrityTests : IDisposable
         string covered = "ts=2026-10-03T10:11:12.345Z op=new_draft entryId=\"00AB\" store=\"s\" pid=\"4242\" run=\"0a1b2c3d\" seq=\"17\"";
         Assert.Equal(covered + " crc=\"" + Crc(covered) + "\"", line);
 
-        // The lock field, only when there is something to say, between seq and crc.
+        // The lock field stands between seq and crc, and only when there is something to say.
         string timedOut = AuditLog.FormatSealedLine(Ts, "send", Array.Empty<(string, string?)>(), 1, "ffffffff", 1, AuditLog.LockTimeout);
         Assert.Contains(" seq=\"1\" lock=\"timeout\" crc=\"", timedOut, StringComparison.Ordinal);
     }
@@ -99,7 +98,7 @@ public sealed class AuditLogIntegrityTests : IDisposable
             Assert.True(e.Checksummed);
         });
 
-        // The trailer is split off: the caller's fields are exactly what the caller passed.
+        // The reader takes the trailer off: what is left is what the caller passed.
         Assert.Equal(new[] { new KeyValuePair<string, string>("k", "v1") }, scan.Entries[2].Fields);
         Assert.Empty(scan.Entries[1].Fields);
     }
@@ -118,7 +117,7 @@ public sealed class AuditLogIntegrityTests : IDisposable
         Assert.Throws<ArgumentException>(() => AuditLog.FormatLine(Ts, "op", fields));
         Assert.False(File.Exists(LogPath));
 
-        // Keys are compared exactly: another spelling is a caller's own field.
+        // Another spelling of a key is a caller's own field.
         AuditLog.AppendTo(_dir, "op", new (string, string?)[] { (key.ToUpperInvariant(), "1") });
         Assert.Equal(1, AuditLogReader.Read(LogPath, All(), 25).VerifiedLines);
     }
@@ -130,8 +129,7 @@ public sealed class AuditLogIntegrityTests : IDisposable
         AuditLog.AppendTo(_dir, "two", new (string, string?)[] { ("k", "bbbb") });
         AuditLog.AppendTo(_dir, "three", new (string, string?)[] { ("k", "cccc") });
 
-        // One byte of the middle line's value, the way an overwrite or an edit changes a line: it
-        // still parses, but it is not what was written.
+        // One byte of the middle line's value: the line still parses, but it is not what was written.
         string text = File.ReadAllText(LogPath);
         File.WriteAllText(LogPath, text.Replace("k=\"bbbb\"", "k=\"bbbc\""), new UTF8Encoding(false));
         string damaged = File.ReadAllLines(LogPath)[1];
@@ -153,7 +151,7 @@ public sealed class AuditLogIntegrityTests : IDisposable
         string covered = "ts=2026-10-03T10:11:12.345Z op=x k=\"v\" pid=\"4242\" run=\"0a1b2c3d\" seq=\"7\"";
         return new TheoryData<string, string>
         {
-            // Each checksum below is CORRECT for its line: the structure is refused on its own.
+            // Each checksum is right for its line, except in the last case, so it is the structure that is refused.
             { "no pid", Seal("ts=2026-10-03T10:11:12.345Z op=x k=\"v\" run=\"0a1b2c3d\" seq=\"7\"") },
             { "no run", Seal("ts=2026-10-03T10:11:12.345Z op=x k=\"v\" pid=\"4242\" seq=\"7\"") },
             { "out of order", Seal("ts=2026-10-03T10:11:12.345Z op=x k=\"v\" run=\"0a1b2c3d\" pid=\"4242\" seq=\"7\"") },
@@ -225,7 +223,6 @@ public sealed class AuditLogIntegrityTests : IDisposable
             new[] { (100, "ffff0000", 1L, 1L), (4242, "0a1b2c3d", 3L, 3L), (4242, "0a1b2c3d", 5L, 6L) },
             scan.Gaps.Select(g => (g.Pid, g.Run, g.FirstMissing, g.LastMissing)));
 
-        // And in the tool's words.
         Assert.Equal(
             new[] { "pid 100 run ffff0000: seq 1 (1 line)", "pid 4242 run 0a1b2c3d: seq 3 (1 line)", "pid 4242 run 0a1b2c3d: seq 5-6 (2 lines)" },
             MailService.DescribeAuditGaps(scan));
@@ -243,7 +240,7 @@ public sealed class AuditLogIntegrityTests : IDisposable
         AuditLogScan fresh = AuditLogReader.Read(LogPath, All(), 25);
         AuditLogScan old = AuditLogReader.Read(archive, All(), 25);
 
-        // A writer's lines in one file are 1..n, so neither file reports the other's lines as lost.
+        // A writer's numbers start at 1 in each file, so neither file reports the lines of the other as lost.
         Assert.Equal(1L, Assert.Single(fresh.Entries).Seq);
         Assert.Equal(new long?[] { 2, 1 }, old.Entries.Select(e => e.Seq));
         Assert.Equal(0, fresh.MissingLines);
@@ -284,8 +281,8 @@ public sealed class AuditLogIntegrityTests : IDisposable
     [Fact]
     public void TheTimestamp_IsTakenWhileTheLockIsHeld()
     {
-        // The lock orders the file only if the time on a line is read under it: a writer that waited
-        // must stamp the moment it got the lock, not the moment it started waiting.
+        // The lock puts the file in time order only when a line's time is read under it: a writer that waited stamps the
+        // moment it got the lock.
         using Mutex blocker = new(false, AuditLog.WriterMutexName(LogPath));
         Assert.True(blocker.WaitOne(0));
         Thread append = AppendOnAnotherThread("waited", out Func<Exception?> failure);
@@ -308,7 +305,7 @@ public sealed class AuditLogIntegrityTests : IDisposable
         Assert.True(blocker.WaitOne(0));
         try
         {
-            // Another thread: the mutex is re-entrant for the thread that holds it.
+            // On another thread, because the thread that holds the mutex would get it again.
             Thread append = AppendOnAnotherThread("impatient", out Func<Exception?> failure);
             Assert.True(append.Join(TimeSpan.FromSeconds(30)));
             Assert.Null(failure());
@@ -336,7 +333,7 @@ public sealed class AuditLogIntegrityTests : IDisposable
             abandoned = new Mutex(false, name);
             abandoned.WaitOne();
 
-            // Ends without releasing it: the way a writer killed mid-append leaves it.
+            // Ends without releasing it, as a writer that is killed during an append does.
         });
         owner.Start();
         owner.Join();
@@ -384,7 +381,7 @@ public sealed class AuditLogIntegrityTests : IDisposable
 
     private static string Crc(string covered) => AuditCrc32.ToHex(BitwiseCrc32(new UTF8Encoding(false).GetBytes(covered)));
 
-    /// <summary>CRC-32 bit by bit, independently of the table the product uses.</summary>
+    /// <summary>CRC-32 bit by bit, without the product's table.</summary>
     private static uint BitwiseCrc32(byte[] bytes)
     {
         uint crc = 0xFFFFFFFFu;

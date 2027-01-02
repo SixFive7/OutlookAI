@@ -11,31 +11,23 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Q86 (decided 2026-10-03): proves that this test process writes its audit lines to a throwaway
-/// directory of its own, and cannot write them to the real log - WITHOUT opening, reading or
-/// diffing the real file.
+/// This test process writes its audit lines to a throwaway directory of its own and cannot write them to the real log of
+/// whoever runs the tests. That log tells what OutlookAI did to their mail, and lines of a test have no place in it.
 /// <para>
-/// <b>Why not just watch the real file.</b> The maintainer's own OutlookAI server may append to
-/// <c>%LOCALAPPDATA%\OutlookAI\audit.log</c> at any moment, including during a test run, so "the
-/// real file changed" proves nothing about the tests and would fail at random. Everything here is
-/// therefore established inside this process: where it appends, that an append really lands
-/// there, that anywhere else is refused before anything is created, and - read out of the
-/// compiled IL - that no test names the real log at all except the few that are allowed to and
-/// say why.
+/// The real file is not watched: a server that runs beside the tests may append to it at any moment, so a change there says
+/// nothing about the tests. What is checked is where this process appends, that an append lands there, that any other place
+/// is refused before anything is created, and that no test names the real log but the few that say why.
 /// </para>
 /// <para>
-/// <b>Safe even when the isolation is broken.</b> Every test that writes asserts the redirect
-/// FIRST, so on code that does not isolate it stops before writing; and the tripwire tests aim
-/// at a directory under the build output, never at the real one. That is what made the control
-/// run possible: with the module initializer removed, these tests fail without the real log
-/// being touched.
+/// A broken isolation does not harm the real log either: every test that writes looks at the redirect first, and the tests of
+/// the refusal aim at a directory under the build output.
 /// </para>
 /// </summary>
 public sealed class AuditLogIsolationTests
 {
     /// <summary>
-    /// The test classes allowed to name the real audit log in compiled code, each with the reason
-    /// it may. Everything else that does fails <see cref="OnlyTheAllowlist_NamesTheRealAuditLog_InCompiledTestCode"/>.
+    /// The test classes that may name the real audit log in compiled code, each with its reason. Any other one fails
+    /// <see cref="OnlyTheAllowlist_NamesTheRealAuditLog_InCompiledTestCode"/>.
     /// </summary>
     private static readonly (string TypeName, string Reason)[] MayNameTheRealLog =
     {
@@ -83,7 +75,7 @@ public sealed class AuditLogIsolationTests
             IsSameOrUnder(effective, Path.GetTempPath()),
             "the redirect is not under the temp directory, so it is not throwaway: '" + effective + "'");
 
-        // Process-local: two test processes - two worktrees, two agents - never share a log.
+        // Of this process alone, so that the test runs of two worktrees never share a log.
         Assert.StartsWith(
             Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + "-",
             Path.GetFileName(effective),
@@ -98,8 +90,7 @@ public sealed class AuditLogIsolationTests
     [Fact]
     public void ASentinelAppendedThroughTheProductPath_LandsInTheThrowawayLog()
     {
-        // FIRST, before anything is written: on code that does not isolate, this is where the
-        // test stops - which is what lets the control run fail it without touching the real log.
+        // Before anything is written, so that without the redirect nothing reaches the real log.
         Assert.True(AuditLog.IsRedirected, "not redirected - refusing to append anything");
         Assert.False(
             IsSameOrUnder(AuditLog.EffectiveDirectory, AuditLog.DefaultDirectory),
@@ -107,7 +98,7 @@ public sealed class AuditLogIsolationTests
 
         string sentinel = "q86-sentinel-" + Guid.NewGuid().ToString("N");
 
-        // The exact call every product write path makes.
+        // The call every write of the product makes.
         AuditLog.Append("isolation_sentinel", ("sentinel", sentinel));
 
         string throwawayLog = Path.Combine(AuditIsolation.ThrowawayDirectory, AuditLog.LogFileName);
@@ -120,9 +111,7 @@ public sealed class AuditLogIsolationTests
     [Fact]
     public void WhileRedirected_AnAuditDirectoryOutsideTemp_IsRefusedBeforeAnythingIsCreated()
     {
-        // Under the build output: outside temp, and certainly not the real directory. If the
-        // tripwire is broken this test writes HERE, which is harmless - that is the point of
-        // aiming it somewhere other than the real log.
+        // Outside temp, and not the real directory: if the refusal is broken, this test writes here, where it does no harm.
         string outside = Path.Combine(AppContext.BaseDirectory, "audit-isolation-tripwire-" + Guid.NewGuid().ToString("N"));
         Assert.False(IsSameOrUnder(outside, Path.GetTempPath()), "precondition: the target has to be outside temp");
         Assert.False(IsSameOrUnder(outside, AuditLog.DefaultDirectory), "precondition: never aim this at the real directory");
@@ -157,8 +146,7 @@ public sealed class AuditLogIsolationTests
     [InlineData("a folder inside it")]
     public void WhileRedirected_TheRealDirectory_IsRefusedInEverySpelling(string spelling)
     {
-        // Pure: these two only resolve and compare paths, so the real directory is named here
-        // without anything being created or opened under it.
+        // These two only compare paths, so nothing is made or opened in the real directory.
         string real = AuditLog.DefaultDirectory;
         string candidate = spelling switch
         {
@@ -179,8 +167,7 @@ public sealed class AuditLogIsolationTests
     [Fact]
     public void WhileRedirected_AnyDirectoryUnderTemp_IsAllowed()
     {
-        // The other half of the allowlist, or the tripwire would refuse the suite's own temp
-        // directories (AuditLogTests appends to one) along with the real log.
+        // The tests' own temporary directories have to stay allowed.
         Assert.Null(AuditLog.DescribeRefusalWhileRedirected(AuditIsolation.ThrowawayDirectory));
         Assert.Null(AuditLog.DescribeRefusalWhileRedirected(Path.Combine(Path.GetTempPath(), "OutlookAI-AuditLogTests-x")));
     }
@@ -220,8 +207,7 @@ public sealed class AuditLogIsolationTests
     [Fact]
     public void TheHealthReport_ProbesAndNamesTheLogThisProcessWritesTo()
     {
-        // Asserted first so that, on code that does not isolate, the probe below never runs: it
-        // opens the file it reports on.
+        // First, because the report opens the file it is about.
         Assert.True(AuditLog.IsRedirected, "not redirected - refusing to probe anything");
 
         AuditHealthView audit = MailService.DescribeAuditLog(out string? problem);
@@ -236,17 +222,13 @@ public sealed class AuditLogIsolationTests
     [Fact]
     public void OnlyTheAllowlist_NamesTheRealAuditLog_InCompiledTestCode()
     {
-        // A ratchet over the compiled IL of every type in this assembly - nested and
-        // compiler-generated ones included, which is where async and lambda bodies live. What it
-        // looks for is any way of NAMING the real log: the two AuditLog properties, SharedState.Root
-        // that they are built on (since the code-sharing refactor's stage S6), and the %LOCALAPPDATA%
-        // lookup a test would use to build the path by hand. A new mention fails
-        // until it is added to MayNameTheRealLog with its reason; an entry that no longer
-        // mentions it fails too, so the list can only shrink on purpose.
+        // Reads the compiled code of every type in this assembly, nested and generated ones included, because the bodies of
+        // async methods and lambdas are there. It looks for every way to name the real log: the two properties of AuditLog,
+        // SharedState.Root, which they are built on, and the lookup of %LOCALAPPDATA%. An entry of the list that does not
+        // name the log fails as well, so that it cannot hide a later one.
         //
-        // The runtime tripwire above already refuses every in-process WRITE outside temp, however
-        // the path was built; this is the second layer, and the only one that also covers reads
-        // and paths handed to another process.
+        // The refusal at run time covers what this process writes. This covers reads too, and paths handed to another
+        // process.
         MethodBase defaultDirectory = typeof(AuditLog).GetProperty(nameof(AuditLog.DefaultDirectory))!.GetMethod!;
         MethodBase defaultLogPath = typeof(AuditLog).GetProperty(nameof(AuditLog.DefaultLogPath))!.GetMethod!;
         MethodBase sharedRoot = typeof(SharedState).GetProperty(nameof(SharedState.Root))!.GetMethod!;
@@ -325,8 +307,7 @@ public sealed class AuditLogIsolationTests
 
             if (ReferenceEquals(reason, LiveChildReader))
             {
-                // The reason has to stay TRUE, not merely be written down: only an out-of-process
-                // reader in the live tier has one.
+                // The reason has to be true: only a live test that reads what another process wrote has it.
                 Type? type = tests.GetType(typeName, throwOnError: false);
                 if (type == null || type.Namespace != StdioNamespace || !Traits.IsLiveClass(type))
                 {
@@ -338,9 +319,8 @@ public sealed class AuditLogIsolationTests
 
         Assert.Empty(problems);
 
-        // The detector must not be able to switch itself off: a scan that resolves nothing reads
-        // exactly like a clean assembly. AuditLogTests' default-path pin names all three, so all
-        // three must be seen there.
+        // A scan that finds no call at all would look like a clean assembly. AuditLogTests names three of the four, so those
+        // three have to be found there.
         Assert.True(methodsScanned > 1000, "only " + methodsScanned + " method bodies were scanned");
         Assert.True(
             mentions.TryGetValue("OutlookAI.McpServer.Tests.T1.AuditLogTests", out SortedSet<string>? pin)
@@ -359,10 +339,9 @@ public sealed class AuditLogIsolationTests
     }
 
     /// <summary>
-    /// Every method a body calls, loads as a delegate or calls virtually, with the offset of the
-    /// opcode. A byte-level walk rather than a decoder, like LiveTierInventoryTests' ldstr walk:
-    /// an operand that merely looks like a call either fails to resolve or resolves to something
-    /// that is none of the three targets, so it cannot produce a false finding.
+    /// Every method that a body calls, virtually or not, or loads as a delegate, with the offset of the opcode. It walks the
+    /// bytes and decodes nothing: an operand that only looks like a call does not resolve, or resolves to a method nobody
+    /// looks for.
     /// </summary>
     private static IEnumerable<(int Offset, MethodBase Target)> CallTargets(Type type, MethodBase method, byte[] il)
     {
@@ -410,7 +389,7 @@ public sealed class AuditLogIsolationTests
         }
     }
 
-    /// <summary><c>ldc.i4.s 28</c> - <c>SpecialFolder.LocalApplicationData</c> - immediately before the call.</summary>
+    /// <summary>Whether <c>ldc.i4.s 28</c>, which is <c>LocalApplicationData</c>, stands right before the call.</summary>
     private static bool PushesLocalApplicationData(byte[] il, int callOffset)
     {
         return callOffset >= 2
@@ -433,7 +412,7 @@ public sealed class AuditLogIsolationTests
         return type;
     }
 
-    /// <summary>Reads a log the way the product's appends allow: shared, so a reader never blocks a writer.</summary>
+    /// <summary>Reads a log with the sharing that an append of the product needs, so that it never blocks one.</summary>
     private static string[] ReadShared(string path)
     {
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -441,8 +420,7 @@ public sealed class AuditLogIsolationTests
         return reader.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
     }
 
-    // Deliberately NOT AuditLog's own comparison: a guard that borrows the code under test agrees
-    // with that code's mistakes.
+    // Not AuditLog's own comparison, which would agree with its own mistakes.
     private static string Full(string path)
     {
         return Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar);

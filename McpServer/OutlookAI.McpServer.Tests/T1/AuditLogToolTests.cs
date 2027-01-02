@@ -12,11 +12,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for the audit_log tool (Q93), driven in-process - through <c>MailService.ReadAuditLog</c> and
-/// through the tool method itself, which builds no COM gateway - against the log THIS process
-/// appends to. That is the test run's throwaway log (<see cref="AuditIsolation"/>), so every call
-/// here reads only lines tests wrote, and never the machine's real log. The stdio tier only checks
-/// the advertised shape, because a server it starts would read the real one.
+/// The audit_log tool, called in this process, on the log that this process appends to: the test run's throwaway log
+/// (<see cref="AuditIsolation"/>), never the real one. The tests over a started server look only at the tool's shape, because
+/// that server would read the real log.
 /// </summary>
 public sealed class AuditLogToolTests
 {
@@ -25,9 +23,8 @@ public sealed class AuditLogToolTests
     [Fact]
     public void TheTool_CarriesTheReadOnlyAnnotations_OnItsAttribute()
     {
-        // The exact metadata a classifier of write-capable tools can read without calling
-        // anything: these four become annotations.readOnlyHint / destructiveHint / idempotentHint /
-        // openWorldHint on the wire (pinned there by T3/AuditLogCiToolShapeTests).
+        // A client goes by these to tell which tools change nothing. T3/AuditLogCiToolShapeTests checks them as they are
+        // sent.
         McpServerToolAttribute attribute = ToolMethod().GetCustomAttribute<McpServerToolAttribute>()!;
 
         Assert.Equal("audit_log", attribute.Name);
@@ -79,8 +76,8 @@ public sealed class AuditLogToolTests
     [MemberData(nameof(RefusedArguments))]
     public void BadArguments_AreRefusedBeforeTheLogIsOpened(string? after, string? before, string? operation, string? entryId)
     {
-        // The log is locked against every reader for the duration: if the call reached the file it
-        // would fail opening it (the control below), so an ArgumentException proves it never tried.
+        // While the log is locked, a call that reached the file would fail opening it, as the next test shows. An
+        // ArgumentException proves that this one did not.
         using (LockTheThrowawayLog())
         {
             Assert.Throws<ArgumentException>(() => MailService.ReadAuditLog(Utc(after), Utc(before), operation, entryId));
@@ -146,15 +143,14 @@ public sealed class AuditLogToolTests
         Assert.Equal("Archive", newest.GetProperty("fields").GetProperty("toFolder").GetString());
         Assert.True(newest.GetProperty("utc").GetDateTime() <= DateTime.UtcNow);
 
-        // The move's NEW EntryID finds the move too - which is how an item is followed onward.
+        // The new EntryID finds the move too, so an item can be followed from one folder to the next.
         using JsonDocument onward = await CallToolAsync(entry_id: moved);
         Assert.Equal(new[] { "move_mail" }, Operations(onward.RootElement));
 
-        // An operation filter, ANDed with the item.
         using JsonDocument sends = await CallToolAsync(entry_id: draft, operation: "send*");
         Assert.Equal(new[] { "send_token_issued" }, Operations(sends.RootElement));
 
-        // A compact shape: the counters that are zero or false are absent, not zero.
+        // What is zero or false is left out.
         Assert.False(root.TryGetProperty("malformedLines", out _));
         Assert.False(root.TryGetProperty("incompleteLastLine", out _));
         Assert.False(root.TryGetProperty("logMissing", out _));
@@ -209,8 +205,8 @@ public sealed class AuditLogToolTests
     [Trait("TimeZone", "Machine")]
     public async Task ALogArchivedBesideTheLiveOne_IsNeverRead()
     {
-        // The maintainer's clean-up renames the old log to audit.until-<date>.log next to the new
-        // one. Whatever it holds - mostly test noise - must not reach an agent.
+        // Somebody who starts a new log renames the old one to audit.until-<date>.log beside it. What that one holds is not
+        // in the answer.
         RequireIsolation();
         string id = RandomEntryId();
         Directory.CreateDirectory(AuditLog.EffectiveDirectory);
@@ -262,7 +258,7 @@ public sealed class AuditLogToolTests
         Assert.Contains(outcome.Advice!, a => a.Contains("still being written", StringComparison.Ordinal));
     }
 
-    // ================================================================== paging (Q119)
+    // ================================================================== paging
 
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -272,7 +268,7 @@ public sealed class AuditLogToolTests
         string id = RandomEntryId();
         for (int i = 0; i < 7; i++)
         {
-            // Appended in a tight loop, so several share a millisecond - which paging must not care about.
+            // Appended one right after the other, so that several share a millisecond.
             AuditLog.Append("update_draft", ("entryId", id), ("n", i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
 
@@ -314,7 +310,7 @@ public sealed class AuditLogToolTests
         using JsonDocument first = await CallToolAsync(entry_id: id, operation: "update_draft", top: 1);
         string token = first.RootElement.GetProperty("nextToken").GetString()!;
 
-        // The same filters in another spelling are the same question.
+        // The same filters in another spelling.
         using JsonDocument same = await CallToolAsync(entry_id: id.ToLowerInvariant(), operation: "UPDATE_DRAFT", top: 2, resume_token: token);
         Assert.Equal(2, same.RootElement.GetProperty("returned").GetInt32());
 
@@ -329,8 +325,7 @@ public sealed class AuditLogToolTests
 
     [Theory]
     [Trait("TimeZone", "Machine")]
-    // The shape of the removed full scan's tokens (question 260), which an older chat may still hold. No tool
-    // issues it any more, so the answer no longer says that it belongs to another tool.
+    // A token of this shape comes from an older OutlookAI, and a chat that is still open can hold one.
     [InlineData("scan-0123456789abcdef0123456789abcdef", "not a token audit_log issued")]
     [InlineData("not a token", "not a token audit_log issued")]
     [InlineData("pg1.AAAA.00000000", "not a token audit_log issued")]
@@ -363,7 +358,7 @@ public sealed class AuditLogToolTests
         Assert.Contains("Leave resume_token out", message, StringComparison.Ordinal);
     }
 
-    // ================================================================== integrity in the answer (Q117)
+    // ================================================================== integrity in the answer
 
     [Fact]
     public void DamagedMissingAndUnverifiedLines_AreReportedInFieldsAndInWords()
@@ -431,8 +426,8 @@ public sealed class AuditLogToolTests
         new(fileFound, Array.Empty<AuditLogEntry>(), 0, lines, malformed, incomplete, operationsSeen ?? Array.Empty<string>());
 
     /// <summary>
-    /// Every test here that writes, locks or reads the log asserts this FIRST: on code that does not
-    /// isolate, the log is the real one, and the test must stop before touching it.
+    /// Every test here that writes, locks or reads the log asks this first. Without the redirect the log is the real one, and
+    /// the test has to stop before it touches it.
     /// </summary>
     private static void RequireIsolation()
     {
@@ -440,7 +435,7 @@ public sealed class AuditLogToolTests
         Assert.Equal(AuditIsolation.ThrowawayDirectory, AuditLog.EffectiveDirectory, ignoreCase: true);
     }
 
-    /// <summary>The throwaway log, which exists by now, held so that any attempt to read it fails.</summary>
+    /// <summary>The throwaway log, held so that any attempt to read it fails.</summary>
     private static FileStream LockTheThrowawayLog()
     {
         RequireIsolation();

@@ -7,16 +7,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The add-in's reference to OutlookAI.Core (Q154 (b) and Q167 (a), decided by the maintainer
-/// 2026-11-17 and 2026-11-18): a ProjectReference to Core's net48 build, which Core's build copies
-/// beside the add-in; Core in the solution, so that F5 in Visual Studio builds it; and the two global
-/// properties the scripted builds pass that must not reach Core's build.
-///
+/// The add-in's reference to OutlookAI.Core: a ProjectReference to Core's net48 build, which is copied beside the add-in;
+/// Core in the solution, so that F5 in Visual Studio builds it; and two global properties of the scripted builds that must
+/// not reach Core's build.
 /// <para>
-/// It reads the repository's own project files, because the add-in is MSBuild-only and nothing in
-/// this suite can build it. What the add-in may USE of Core - the one namespace OutlookAI.Core.AddIn,
-/// which stays out of Outlook's COM session, COM threads and the search index (Q164 (a)) - is
-/// <c>Tools/Checks/check-pinned-constants.ps1</c>'s check 15.
+/// It reads the repository's own project files, because only Visual Studio's MSBuild can build the add-in. What the add-in
+/// may use of Core is held by check 15 of <c>Tools/Checks/check-pinned-constants.ps1</c>.
 /// </para>
 /// </summary>
 public sealed class AddInCoreReferenceTests
@@ -40,7 +36,6 @@ public sealed class AddInCoreReferenceTests
 
         Assert.Equal(CoreProject, (string?)reference.Attribute("Include"));
         Assert.Equal("TargetFramework=net48", Metadata(reference, "SetTargetFramework"));
-        // The add-in compiles against Core and needs OutlookAI.Core.dll beside it at run time.
         Assert.False(string.Equals(Metadata(reference, "ReferenceOutputAssembly"), "false", StringComparison.OrdinalIgnoreCase), "the add-in must compile against Core");
         Assert.False(string.Equals(Metadata(reference, "Private"), "false", StringComparison.OrdinalIgnoreCase), "Core's assemblies must be copied beside OutlookAI.dll");
 
@@ -50,11 +45,10 @@ public sealed class AddInCoreReferenceTests
     }
 
     /// <summary>
-    /// Testbed/host/Publish-AddInPayload.ps1 and Tools/Switch-AddInBuild.ps1 pass the add-in's settings
-    /// as GLOBAL properties, and a global property flows into every referenced project unless the
-    /// reference removes it. PrepareForRunDependsOn - guard 1 of Q81 - names
-    /// VisualStudioForApplicationsBuild, which Core does not have (MSB4057); DefineConstants
-    /// (VSTO40;TRACE) would replace Core's own symbols, NETFRAMEWORK among them.
+    /// Testbed/host/Publish-AddInPayload.ps1 and Tools/Switch-AddInBuild.ps1 pass the add-in's settings as global properties,
+    /// and a global property flows into every referenced project unless the reference removes it. PrepareForRunDependsOn,
+    /// which keeps a build from registering the add-in with the Outlook of this PC, names VisualStudioForApplicationsBuild, a
+    /// target that Core does not have (MSB4057). DefineConstants would replace Core's own symbols, NETFRAMEWORK among them.
     /// </summary>
     [Theory]
     [InlineData("PrepareForRunDependsOn")]

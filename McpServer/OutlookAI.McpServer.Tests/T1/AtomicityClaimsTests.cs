@@ -16,43 +16,28 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Every sentence in this product that says something did NOT happen, pinned.
+/// What an answer says about a call that failed: nothing was changed, something was, or nobody knows. An agent acts on that
+/// sentence. "Nothing was changed" over a mail that was moved, sent or deleted makes it do the same thing twice, and
+/// "unknown" over a call that did nothing sends it looking for changes that were not made.
 /// <para>
-/// THE DEFECT THIS FILE EXISTS FOR. A read-only audit on 2026-08-19 enumerated the 31 claims
-/// of atomicity or non-effect the product makes and found sixteen of them wrong - all wrong
-/// the same way. A sentence written for the refusals it sat next to had been attached to a
-/// catch-all that reached much further, so a call that failed AFTER changing mail reported
-/// that nothing had changed. Nothing in the suite could notice, because the claim lived only
-/// in prose and prose is the one thing no test checks by accident.
-/// </para>
-/// <para>
-/// The sharpest example is the reason this file leads with it. <c>db34923</c> corrected
-/// <c>update_draft</c>'s message so an unclassified COM failure stops claiming "Nothing was
-/// changed", and pinned it - by asserting on <c>refusal.Message</c>. One layer up, the tool
-/// surface attached a single advice string to every reason code, so the payload that reached
-/// the wire said UNKNOWN in its message and "Nothing was changed or deleted." in its advice.
-/// The fix had been undone before it shipped, by a field nothing asserted on.
-/// </para>
-/// <para>
-/// No Outlook and no mailbox anywhere in this file.
+/// One answer says it in three places: the message, the advice and the outcome field. Each is held here, because one of them
+/// can contradict the other two. No Outlook and no mailbox in this file.
 /// </para>
 /// </summary>
 public sealed class AtomicityClaimsTests
 {
-    /// <summary>A plausible bare EntryID: hex, even length, long enough to be accepted as one.</summary>
+    /// <summary>A bare EntryID as Outlook writes one: hex, of even length, long enough to be taken for one.</summary>
     private const string DraftId = "AB01CD02EF03AB04CD05EF06AB07CD08EF09AB10CD11EF12AB13CD14EF15AB16CD17EF18AB19CD20"
         + "EF21AB22CD23EF24AB25CD26EF27AB28CD29EF30AB31CD32EF33AB34CD35EF36AB37CD38EF39AB40";
 
     private const string ItemId = "01AA02BB03CC04DD05EE06FF07AA08BB09CC10DD11EE12FF13AA14BB15CC16DD17EE18FF19AA20BB"
         + "21CC22DD23EE24FF25AA26BB27CC28DD29EE30FF31AA32BB33CC34DD35EE36FF37AA38BB39CC40DD";
 
-    // ---------------------------------------------------------------- row 1: the advice that undid a shipped fix
+    // ---------------------------------------------------------------- the draft tools' refusals
 
     [Fact]
     public void AnInterruptedUpdate_DoesNotClaimNothingChanged_InItsADVICEEither()
     {
-        // THE ASSERTION THAT WAS MISSING. The message was pinned and the advice was not, so
-        // one payload carried both answers to the same question.
         string advice = OutlookTools.DraftRefusalAdvice(MailService.ComFailureRefusal);
 
         Assert.DoesNotContain("Nothing was changed", advice, StringComparison.Ordinal);
@@ -74,10 +59,8 @@ public sealed class AtomicityClaimsTests
     [InlineData("outlook_failed_before_delete")]
     public void ANamedRefusal_KeepsTheClaimItEarns(string reason)
     {
-        // The other half, and it matters just as much: every named refusal IS decided before
-        // the first write - or, for edit_not_kept, by reading the saved draft and finding it as it
-        // was - so removing the claim from all of them would be a different bug: an agent told to
-        // go looking for changes that provably were not made.
+        // Each of these is decided before the first write or, for edit_not_kept, by reading the saved draft and finding it
+        // as it was. Without the claim an agent would look for changes that were not made.
         Assert.Contains("Nothing was changed or deleted", OutlookTools.DraftRefusalAdvice(reason), StringComparison.Ordinal);
         Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(reason));
     }
@@ -107,9 +90,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AnUnclassifiedOperation_ReadsAsAMutation_BecauseForgettingMustFailClosed()
     {
-        // Inherited from ComSessionOperations and worth pinning here too: the failure mode of
-        // adding a contract method without classifying it must be an over-cautious answer,
-        // never a false "nothing happened".
+        // A new operation that nobody classified gets the careful answer, never a false "nothing happened".
         Assert.Equal(MutationOutcome.Unknown, MutationOutcome.ForInterrupted("TryInventANewOperation"));
         Assert.Equal(MutationOutcome.Applied, MutationOutcome.ForCompleted("TryInventANewOperation"));
     }
@@ -117,9 +98,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AnAnswerTooLargeToReturn_NeverSaysNothingWasChangedOverAMutation()
     {
-        // Row 3: the only claim in the product that asserted a mutation both happened and did
-        // not. The work runs to completion and only the FRAMING of the reply fails, so
-        // "the work itself succeeded and nothing was changed" was self-contradictory.
+        // The work is done by then, and only its answer does not fit.
         string mutating = MutationOutcome.DescribeAnswerLost(nameof(IOutlookSession.TryCreateNewDraft));
 
         Assert.DoesNotContain("nothing was changed", mutating, StringComparison.OrdinalIgnoreCase);
@@ -127,7 +106,6 @@ public sealed class AtomicityClaimsTests
         Assert.Contains("do NOT repeat it", mutating, StringComparison.Ordinal);
         Assert.Equal(MutationOutcome.Applied, MutationOutcome.ForCompleted(nameof(IOutlookSession.TryCreateNewDraft)));
 
-        // A read keeps the old, true, sentence.
         string reading = MutationOutcome.DescribeAnswerLost(nameof(IOutlookSession.SweepFoldersNewerThan));
         Assert.Contains("nothing was changed", reading, StringComparison.Ordinal);
         Assert.Equal(MutationOutcome.Unchanged, MutationOutcome.ForCompleted(nameof(IOutlookSession.SweepFoldersNewerThan)));
@@ -136,8 +114,6 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void ABareComFailure_StopsSayingRetry_WhenTheCallChangesMail()
     {
-        // Row 15. "Outlook rejected the operation; check outlook_health and retry" was the
-        // advice for everything alike, including a send.
         Assert.Contains("retry", OutlookTools.ComFailureAdvice(nameof(IOutlookSession.TryReadItem)), StringComparison.OrdinalIgnoreCase);
 
         string mutating = OutlookTools.ComFailureAdvice(nameof(IOutlookSession.TrySendDraft));
@@ -148,9 +124,8 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AFailureThatCannotBeAttributed_StatesNoOutcomeAtAll()
     {
-        // Absent is deliberately NOT the same as "unchanged": a request that dispatched no
-        // COM call may still have failed for a reason this server cannot classify, and
-        // guessing "unchanged" is exactly the habit the whole audit was about.
+        // No outcome at all is something else than "unchanged": the call may have failed for a reason this server does not
+        // know.
         string advice = OutlookTools.ComFailureAdvice(null);
 
         Assert.Contains("whether anything was changed is not known", advice, StringComparison.Ordinal);
@@ -160,9 +135,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AKilledMutation_IsNotToldThatTheNextCallStartsClean_AndNothingElse()
     {
-        // Row 7. The deadline path is the COMMON way out of a killed child and it was the one
-        // without the treatment: nine tools got "the next call starts clean", a statement
-        // about the HOST that reads as a statement about the mail.
+        // "The next call starts clean" is about the COM host, and reads as if the mail were untouched.
         string mutating = OutlookTools.TimeoutAdvice(nameof(IOutlookSession.TryMoveItemToFolder));
 
         Assert.Contains("UNKNOWN", mutating, StringComparison.Ordinal);
@@ -176,9 +149,8 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AnAnswerTooLarge_StopsInvitingASecondMutation()
     {
-        // Row 3's tool-layer half. "The SAME call will be refused again" is right for
-        // a search and, over an operation that already ran and changed mail, is an
-        // instruction to do it twice for nothing.
+        // "The SAME call will be refused again" is right for a search. After a change that was made, it asks for the change
+        // once more.
         string mutating = OutlookTools.ResponseTooLargeAdvice(nameof(IOutlookSession.TryUpdateDraft));
 
         Assert.DoesNotContain("The SAME call will be refused again", mutating, StringComparison.Ordinal);
@@ -192,24 +164,20 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AnInterruptedRequestsOutcome_TravelsOnTheExceptionThatCarriesTheMessage()
     {
-        // Row 24 is the site the audit called the model and its wording is untouched. What it
-        // gained is the machine-readable half, because only the raising site knows the
-        // operation. A host that could not be started took no request, so the other constructor
-        // says that nothing was changed.
+        // Only the code that raises it knows which operation it was. A host that could not be started took no request, so
+        // then nothing was changed.
         Assert.Equal(
             MutationOutcome.Unknown,
             new ComHostUnavailableException("interrupted", MutationOutcome.Unknown).Outcome);
         Assert.Equal(MutationOutcome.Unchanged, new ComHostUnavailableException("could not start").Outcome);
     }
 
-    // ---------------------------------------------------------------- row 2: the discard claim
+    // ---------------------------------------------------------------- a discard that broke off
 
     [Fact]
     public void AnInterruptedDiscard_StopsClaimingNothingWasChanged()
     {
-        // The route that is open is Delete() itself, sitting bare in TryDiscardDraft's outer
-        // try - NOT the post-delete re-locate, which has its own catch for every COM-failure
-        // type. Either way the sentence "Nothing was changed" was unassertable.
+        // The failure can come from Delete() itself, and then nobody knows whether the draft is gone.
         RecordingSession session = new RecordingSession { DiscardRefusal = "COMException 0x800706BE" };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -223,15 +191,13 @@ public sealed class AtomicityClaimsTests
         Assert.Equal(MutationOutcome.Unknown, OutlookTools.DraftRefusalOutcome(refusal.Reason));
     }
 
-    // ---------------------------------------------------------------- row 5: the orphan draft
+    // ---------------------------------------------------------------- a draft that was saved before the call failed
 
     [Fact]
     public void ACreateThatFailedAfterTheSave_LeavesADraftDiscardDraftCanReach()
     {
-        // THE BEHAVIOURAL HALF. Save() commits the draft and four COM steps follow it; a
-        // failure in any of them used to end with the caller never learning the id, so the
-        // orphan was out of reach of the only cleanup tool the product has - discard_draft
-        // refuses anything not in this registry.
+        // Steps that can fail follow the save. discard_draft takes only the drafts in this registry, so without the ID there
+        // the agent could not remove what is left.
         RecordingSession session = new RecordingSession
         {
             CreateRefusal = "COMException 0x80004005",
@@ -251,8 +217,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void ACreateThatFailedWithNoIdToReport_StillTellsTheCallerToLookInDrafts()
     {
-        // The COM layer could not read the id back, which is itself a COM failure - so the
-        // weaker sentence is the honest one, and it must still send the caller looking.
+        // Reading the ID back can fail as well. Then the answer says less, and still sends the caller to Drafts.
         RecordingSession session = new RecordingSession { CreateRefusal = "COMException 0x80004005" };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -266,8 +231,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AnAccountThatDoesNotExist_StillProvesNothingWasCreated()
     {
-        // Decided before anything is created, so this one keeps the strong claim. Removing it
-        // everywhere would be the opposite failure.
+        // Decided before anything is created.
         RecordingSession session = new RecordingSession { CreateRefusal = "AccountNotFound" };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -278,14 +242,12 @@ public sealed class AtomicityClaimsTests
         Assert.Contains("Nothing was created", failure.Message, StringComparison.Ordinal);
     }
 
-    // ---------------------------------------------------------------- row 6: a refused target moves nothing
+    // ---------------------------------------------------------------- a target no mail may go to
 
     [Fact]
     public void AMoveIntoDeletedItems_IsRefusedForTheWholeCall_BeforeAnyItemIsTouched()
     {
-        // Row 6 was a move by PATH with create_folder:true, which made 'foo' inside Deleted Items and
-        // then refused the move. Since Q134 (i) move_mail creates nothing and its target is a folder ID,
-        // opened and checked ONCE before any item: a refused target refuses the call with nothing moved.
+        // The target is opened and checked once, before any item.
         RecordingSession session = new RecordingSession { DescribedRefusal = "TargetIsDeletedItems" };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -330,7 +292,7 @@ public sealed class AtomicityClaimsTests
         Assert.DoesNotContain("CREATED", item.Error!, StringComparison.Ordinal);
     }
 
-    // ---------------------------------------------------------------- rows 4 and 16: Ok is a boolean over three states
+    // ---------------------------------------------------------------- a move that was refused
 
     [Fact]
     public void AMoveRefusal_IsReportedAsUnchanged()
@@ -349,9 +311,8 @@ public sealed class AtomicityClaimsTests
     [InlineData(SpecialFolderGuards.TargetPathUnreadable)]
     public void AMoveWhoseFolderCheckCouldNotBeMade_IsRefused_AndProvablyMovedNothing(string code)
     {
-        // Decision A's fail-closed rule: the guard could not establish where Deleted Items or
-        // the Outbox is, so it refused - before Move() - and the reply must say so rather than
-        // send the caller looking for a move that cannot have happened.
+        // Without knowing where Deleted Items or the Outbox is, the move is refused before Move(). The answer must not send
+        // the caller looking for a move that cannot have happened.
         RecordingSession session = new RecordingSession { MoveRefusal = code };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -368,9 +329,8 @@ public sealed class AtomicityClaimsTests
     [InlineData(SpecialFolderGuards.ItemFolderUnreadable, "item_folder_unreadable", "Outlook did not give the folder it stands in, or one above that")]
     public void ADraftWhoseDraftsFolderCouldNotBeFound_IsANamedRefusal_ThatClaimsNothingItDidNotCheck(string code, string reason, string why)
     {
-        // The Drafts gate's own unreadable answer. Unnamed, it would fall into the catch-all and
-        // tell the caller the draft MAY have been deleted; named as not_in_drafts_folder, it
-        // would claim something the gate never established.
+        // Without a reason of its own it would be the general COM failure, which says that the draft may have been deleted.
+        // As not_in_drafts_folder it would claim something that was not found out.
         RecordingSession session = new RecordingSession { DiscardRefusal = code };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -384,14 +344,13 @@ public sealed class AtomicityClaimsTests
         Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(refusal.Reason));
     }
 
-    // ---------------------------------------------------------------- Q96: what a failed draft call may claim
+    // ---------------------------------------------------------------- a draft call that failed before anything was saved
 
     [Fact]
     public void ANewDraftWhoseDraftsLookupFailed_SaysNoDraftWasCreated_NotThatOneMayHaveBeenSaved()
     {
-        // Q96 (iii). The Drafts lookup comes before Outlook is given anything to save, so "a
-        // draft may have been saved - check Drafts before retrying" was a claim that cannot be
-        // true there. What is known is said instead: no draft, so a retry cannot leave a second.
+        // Drafts is looked up before Outlook is given anything to save, so there is no draft, and a second try cannot leave
+        // two.
         RecordingSession session = new RecordingSession
         {
             CreateRefusal = ComErrorTokens.With(ComErrorTokens.DraftsFolderUnavailable, "COMException 0x80004005"),
@@ -416,9 +375,7 @@ public sealed class AtomicityClaimsTests
     [InlineData("forward")]
     public void ADraftThatFailedBeforeTheCompose_SaysNoDraftWasSaved(string tool)
     {
-        // Q96 (iii), "check the other draft tools for the same wording": Reply()/Forward()
-        // failing, or the account pin, came before anything that can save a draft, and the
-        // reply and forward tools said "a draft may have been saved" over it too.
+        // Reply() or Forward() failed, or choosing the account did: all of that comes before anything that can save a draft.
         RecordingSession session = new RecordingSession
         {
             CreateRefusal = ComErrorTokens.With(ComErrorTokens.DraftNotStarted, "COMException 0x80004005"),
@@ -442,12 +399,12 @@ public sealed class AtomicityClaimsTests
         Assert.DoesNotContain("ALREADY SAVED", failure.Message, StringComparison.Ordinal);
     }
 
-    // ---------------------------------------------------------------- Q234 (b): Outlook went away while the draft was made
+    // ---------------------------------------------------------------- Outlook went away while the draft was made
 
     /// <summary>
-    /// The opening every route gives a draft whose Outlook went away under it: the chat's wording of 2026-12-15, decided
-    /// under the maintainer's rule, because a failed call cannot tell a crash from a close. Written out here, not taken
-    /// from <see cref="MailService.DescribeOutlookWentAway"/>, so a change to the words fails this file.
+    /// How every answer begins when Outlook went away under a draft. A failed call cannot tell a crash from a close, so it
+    /// says both. Written out here and not taken from <see cref="MailService.DescribeOutlookWentAway"/>, so that a change of
+    /// the words fails these tests.
     /// </summary>
     private const string OutlookWentAway = "Outlook went away (it crashed or was closed) while the draft was being made";
 
@@ -457,8 +414,8 @@ public sealed class AtomicityClaimsTests
     [InlineData("forward")]
     public void ADraftWhoseOutlookWentAwayBeforeTheCompose_SaysSoPlainly_AndThatNoDraftWasSaved(string tool)
     {
-        // Q234 (b), decided on the maintainer's behalf 2026-11-30. The hunts of November saw Outlook crash inside Reply()
-        // and Forward() themselves (runbook section 4.15), and the agent was told only that "the draft could not be created".
+        // Outlook can crash inside Reply() and Forward() themselves. "The draft could not be created" would hide that from
+        // the user.
         RecordingSession session = new RecordingSession
         {
             CreateRefusal = ComErrorTokens.With(ComErrorTokens.DraftNotStarted, "COMException 0x800706BE"),
@@ -506,7 +463,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AReplyWhoseOutlookWentAwayPartWay_SaysSoPlainly_AndToLookInDrafts()
     {
-        // The detached reference the exit watcher leaves when it releases a dead Outlook's objects mid-call.
+        // This is what a call in progress gets when Outlook has ended and the exit watcher has released its objects.
         RecordingSession session = new RecordingSession { CreateRefusal = "InvalidComObjectException" };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -533,8 +490,8 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AComFailureOfALiveOutlook_DoesNotSayOutlookWentAway()
     {
-        // E_FAIL is Outlook refusing a call while it runs: Outlook did not go away, and saying so would send the agent
-        // and its user after the wrong thing.
+        // E_FAIL is Outlook refusing a call while it runs. "It went away" would send the agent and its user after the wrong
+        // thing.
         RecordingSession session = new RecordingSession { CreateRefusal = "COMException 0x80004005" };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -572,21 +529,19 @@ public sealed class AtomicityClaimsTests
     {
         Assert.True(ComGateway.DescribesOutlookEnded(ComObjects.DescribeFailure(new InvalidComObjectException("x"))));
 
-        // A missing member was seen with Outlook exiting, and also comes from a live Outlook: no crash is claimed on it.
+        // A missing member comes from an Outlook that is closing and from one that runs, so it does not count as gone.
         Assert.False(ComGateway.DescribesOutlookEnded(ComObjects.DescribeFailure(new MissingMemberException("x"))));
         Assert.False(ComGateway.DescribesOutlookEnded(null));
         Assert.False(ComGateway.DescribesOutlookEnded("unknown"));
         Assert.False(ComGateway.DescribesOutlookEnded("COMException 0x8007"));
     }
 
-    // ---------------------------------------------------------------- Q96 question 4 (b): a discard that failed before its delete
+    // ---------------------------------------------------------------- a discard that failed before its delete
 
     [Fact]
     public void ADiscardThatFailedBeforeTheDelete_SaysTheDraftWasNotDeleted_AndItsOutcomeIsUnchanged()
     {
-        // Reading the draft, its folder or its store failed - the delete was never issued, so
-        // "whether the draft was deleted is UNKNOWN - look in Deleted Items" was a claim that
-        // cannot be true there. What is known is said instead, and the outcome field agrees.
+        // Reading the draft, its folder or its store failed. The delete was never asked for, so the draft still stands.
         RecordingSession session = new RecordingSession
         {
             DiscardRefusal = ComErrorTokens.With(ComErrorTokens.NotStarted, "COMException 0x80004005"),
@@ -609,8 +564,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void ADiscardThatFailedFromTheDeleteOn_StaysUnknown()
     {
-        // The control: a bare COM failure is the catch-all past the marker, where the delete may
-        // have run - so it keeps the UNKNOWN wording and the unknown outcome.
+        // From the delete on, the bare COM failure comes back, and the delete may have run.
         RecordingSession session = new RecordingSession { DiscardRefusal = "COMException 0x800706BE" };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -637,10 +591,9 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void TheCatchAllHelpers_TokeniseOnlyAboveTheirMarker()
     {
-        // The COM half that feeds the two markers (Q96 (iii) and question 4 (b)): below the
-        // marker the bare COM description, as it always was; above it the token that lets the
-        // service say nothing happened. The markers themselves are pinned in the source
-        // (ReadOnlyFolderLookupTests), because no T1 test can run the COM sequence.
+        // The COM session says with a token that nothing was done yet, and gives the bare failure once the change may have
+        // begun. Where it takes the one or the other is held in its source (ReadOnlyFolderLookupTests): no test here can run
+        // those calls.
         System.Runtime.InteropServices.COMException failure =
             new System.Runtime.InteropServices.COMException("The operation failed.", unchecked((int)0x80004005));
 
@@ -672,8 +625,8 @@ public sealed class AtomicityClaimsTests
             }
         }
 
-        // The cross-store retry keys on ItemNotFound by exact match; a draft token must never
-        // look like "the item was not opened", or a failure after a draft was made would fan out.
+        // The search for an item in the other stores goes by ItemNotFound, by exact match. A draft token taken for it would
+        // try the same call in every store after a draft was made.
         Assert.NotEqual(ComErrorTokens.ItemNotFound, written);
         Assert.False(ComErrorTokens.TryRead(token + "X:detail", token, out _));
         Assert.False(ComErrorTokens.TryRead(null, token, out _));
@@ -710,9 +663,8 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AnUnclassifiedMoveFailure_IsReportedAsUnknown_AndStopsSayingRetry()
     {
-        // Row 16. Every named code is decided before Move() runs; the catch-all is not, so
-        // "check outlook_health and retry" was advice to repeat a move that may already have
-        // happened - against an EntryID a successful move has already invalidated.
+        // Every named reason is decided before Move(). This one is not: the mail may have moved, and then its old EntryID is
+        // gone.
         RecordingSession session = new RecordingSession { MoveRefusal = "COMException 0x800706BE" };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -734,7 +686,8 @@ public sealed class AtomicityClaimsTests
         Assert.Equal((false, MutationOutcome.Unchanged), (item.Ok, item.Outcome));
         Assert.Contains("before the move began (COMException 0x800706BA). The item was not moved.", item.Error!, StringComparison.Ordinal);
 
-        // The claim holds as long as the one call that moves settles its own failures (FailedMoveTests runs it), and both movers go through it.
+        // This holds as long as one place alone calls Move() and deals with its failures (FailedMoveTests runs it), and both
+        // ways to move a mail go through it.
         string[] source = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "McpServer", "OutlookAI.Core", "Com", "OutlookComSession.cs")));
         Assert.Equal(1, source.Count(line => line.Contains(".Move(target)", StringComparison.Ordinal)));
         Assert.Equal(2, source.Count(line => line.Contains("return ExecuteMove(", StringComparison.Ordinal)));
@@ -743,22 +696,19 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AMoveThatHappenedAndCouldNotBeAudited_IsReportedAsApplied()
     {
-        // The case no wording could repair: Ok=false over an item that MOVED. The message has
-        // always said so and it travelled through a field documented as "nothing was moved
-        // for this item".
         Assert.Equal(MutationOutcome.Unchanged, MailService.MoveFailureOutcome("TargetIsStoreRoot"));
         Assert.Equal(MutationOutcome.Unchanged, MailService.MoveFailureOutcome("CrossStoreTarget:Work"));
         Assert.Equal(MutationOutcome.Unknown, MailService.MoveFailureOutcome(null));
         Assert.Equal(MutationOutcome.Unknown, MailService.MoveFailureOutcome("COMException 0x80004005"));
     }
 
-    // ---------------------------------------------------------------- rows 11 and 14
+    // ---------------------------------------------------------------- attachments and windows
 
     [Fact]
     public void AFailedAttachmentSave_NamesThePathAPartialFileWouldBeAt()
     {
-        // The folder is a name inside the download folder (Q198 (a)): it is checked on the disk,
-        // read-only, and never made - the session here is a stand-in that writes nothing.
+        // The folder is a name inside the download folder. The server only looks at it on the disk, and the session here is a
+        // stand-in that writes nothing.
         string left = Path.Combine(AttachmentFileWriter.DownloadFolder, "offers", "offer.pdf");
         RecordingSession session = new RecordingSession
         {
@@ -809,8 +759,7 @@ public sealed class AtomicityClaimsTests
     [InlineData("offers")]
     public void TheFolderReachesTheComHostAsItWasAsked(string? asked)
     {
-        // Never its final path: that is a \\server\share path when the download folder stands on a network share, which
-        // the COM host's own check refuses, so that every save there failed.
+        // Never as its final path: on a network share that is \\server\share, which the COM host's own check refuses.
         RecordingSession session = new RecordingSession { AttachmentRefusal = ComErrorTokens.ItemNotFound };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -860,8 +809,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AFolderOutsideTheDownloadFolder_IsRefusedBeforeOutlookIsAsked()
     {
-        // Q198 (a): the server decides it, on the disk and before the COM host is asked anything -
-        // so the refusal cannot have opened an item, fanned out to another store or written a byte.
+        // The server decides it before the COM host is asked, so no item was opened and no byte was written.
         RecordingSession session = new RecordingSession();
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -887,8 +835,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public async Task AFolderRefusedInTheComHost_ReachesTheWireAsUnchanged()
     {
-        // The other place a refusal comes from: the COM host, which checks the folder again before
-        // it opens the item, and the writer, which checks it before it makes or writes anything.
+        // The COM host checks the folder again before it opens the item, and the writer before it makes or writes anything.
         RecordingSession session = new RecordingSession
         {
             AttachmentRefusal = ComErrorTokens.With(
@@ -927,8 +874,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AFailedDisplay_AdmitsTheWindowMayBeOpenAndTheMailMarkedRead()
     {
-        // Display() is the LAST call in the sequence, so a failure reported over it is
-        // precisely the case where it may already have happened.
+        // Display() is the last call, so it may have happened by the time something fails.
         RecordingSession session = new RecordingSession { DisplayRefusal = "COMException 0x800706BE" };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -950,15 +896,12 @@ public sealed class AtomicityClaimsTests
         Assert.Contains("nothing was displayed", failure.Message, StringComparison.Ordinal);
     }
 
-    // ---------------------------------------------------------------- the function the audit left unread
+    // ---------------------------------------------------------------- what Outlook shows
 
     [Fact]
     public void AFailedNavigation_AdmitsTheWindowMayHaveMovedAnyway()
     {
-        // BuildNavigationError was the one function section 5 of the audit deprioritised and
-        // never read. Read: its catch-all sits after an Explorer may have been CREATED and
-        // shown, after CurrentFolder was set, and for show_search_results after Search() was
-        // issued - so "Outlook could not show the requested view" was the same defect.
+        // An Explorer may have been made and shown, the folder set and the search started by then.
         RecordingSession session = new RecordingSession { NavigationRefusal = "COMException 0x80004005" };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -971,7 +914,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AFolderOutlookCannotOpen_StillProvesTheWindowDidNotMove()
     {
-        // The folder's ID was good a moment ago (it was read), and Outlook then would not open it.
+        // The ID was good when it was read, and then Outlook would not open the folder.
         RecordingSession session = new RecordingSession { NavigationRefusal = "FolderNotFound" };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -998,9 +941,6 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void APerItemMoveTimeout_ReportsUnknownRatherThanNotMoved()
     {
-        // Row 26's message has said the outcome is UNKNOWN since the batch-budget work; it
-        // travelled through a field documented as "nothing was moved for this item". The
-        // message and the field now agree.
         RecordingSession session = new RecordingSession { MoveTimeout = true };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -1016,8 +956,8 @@ public sealed class AtomicityClaimsTests
     [InlineData(true)]
     public void AnItemThatNeverGotItsTurn_ReportsUnchanged(bool archive)
     {
-        // It waited behind an earlier request until its time was up, and was never sent: the one way out of a
-        // time limit over a move that proves the mail stayed where it was.
+        // It waited behind an earlier request until its time was up and was never sent. It is the one time limit over a move
+        // that proves that the mail stayed where it was.
         RecordingSession session = new RecordingSession { MoveBusy = true };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -1055,10 +995,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void APerItemArchiveTimeout_ReportsUnknownToo()
     {
-        // archive_mail keeps its own copy of the per-item timeout arm, on its own COM call,
-        // and a test that drove only move_mail left it unguarded. Proved by mutation rather
-        // than assumed: reverting archive's outcome to "unchanged" passed the whole suite
-        // while reverting move's did not.
+        // archive_mail handles the time limit of one mail in code of its own.
         RecordingSession session = new RecordingSession { ArchiveTimeout = true };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -1072,9 +1009,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void ADerivedDraftWhoseSourceWasNeverOpened_ProvesNothingWasCreated()
     {
-        // ItemNotFound is set at GetItemFromID and nowhere else, so it proves the negative - and
-        // since Q96 (iii) it is not the only one: DraftNotStarted marks every failure before the
-        // compose. Everything after that may have saved a draft by the time it fails.
+        // ItemNotFound comes from opening the source alone, before anything that can save a draft.
         RecordingSession session = new RecordingSession { CreateRefusal = ComErrorTokens.ItemNotFound };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -1103,16 +1038,13 @@ public sealed class AtomicityClaimsTests
         Assert.Contains("ALREADY SAVED", failure.Message, StringComparison.Ordinal);
     }
 
-    // ---------------------------------------------------------------- rows 9 and 10: the send path's two wrinkles
+    // ---------------------------------------------------------------- a send that did not go out, or may have
 
     [Fact]
     public void AnAbandonedSend_StopsNamingAStepItCannotKnowFailed()
     {
-        // Row 9. "The draft could not be re-opened for sending" named ONE step out of the
-        // whole sequence and named the wrong one: this is the catch-all, so the failure can
-        // be anywhere between the open and the moment before Send(). "Nothing was sent"
-        // survives the audit and is why the outcome is unchanged - Send() has its own catch,
-        // which is what makes the negative provable rather than hoped for.
+        // The failure can lie anywhere between the opening and Send(), so the answer names no step. That nothing was sent is
+        // certain, because a failure of Send() itself comes back as another error.
         OperationOutcomeException failure = SendAndExpectFailure("COMException 0x80004005");
 
         Assert.Equal(MutationOutcome.Unchanged, failure.Outcome);
@@ -1124,9 +1056,8 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AnAbortedSend_SaysTheDraftsSendAccountWasRewritten()
     {
-        // Row 10. "Nothing was sent" was true and was never the misleading half. What was
-        // missing is that the abort is not a no-op on the DRAFT: SendUsingAccount is written
-        // to the item BEFORE the readback that failed, and no path restores it.
+        // The account is written to the draft before it is read back, and nothing puts the old one back. The user has to know
+        // that From may have changed.
         SendRefusedException refusal = Assert.Throws<SendRefusedException>(
             () => SendWithToken("SendIdentityVerificationFailed"));
 
@@ -1138,8 +1069,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AFailedSendCall_StillPointsAtTheOutbox()
     {
-        // Unchanged by this pass and pinned so it stays that way: Outlook answering with an
-        // error from Send() is the one send failure where the mail may already be queued.
+        // Of all failures of a send, this is the one where the mail may be in the Outbox already.
         OperationOutcomeException failure = SendAndExpectFailure("SendCallFailed:COMException 0x80004005");
 
         Assert.Equal(MutationOutcome.Unknown, failure.Outcome);
@@ -1152,9 +1082,8 @@ public sealed class AtomicityClaimsTests
     }
 
     /// <summary>
-    /// Drives the real send flow against a stand-in, the way that asks the user first: the
-    /// first call gives the confirm code, the second sends with it and reaches the failure
-    /// the test is about.
+    /// Sends the way that asks the user first: the first call gives the confirm code, and the second sends with it and meets
+    /// the failure.
     /// </summary>
     private static void SendWithToken(string sendError)
     {
@@ -1166,15 +1095,9 @@ public sealed class AtomicityClaimsTests
         _ = service.Send(ItemId, issued.ConfirmToken);
     }
 
-    // ---------------------------------------------------------------- row 25: the send path, confirmed
-
     [Fact]
     public void AKilledSend_StillSaysTheOutcomeIsUnknownAndNamesTheOutbox()
     {
-        // The send path comes out of the audit CONFIRMED rather than fixed - Send() is the
-        // last call in the sequence and has its own catch, which is what makes "Nothing was
-        // sent" provable elsewhere on that path rather than hoped for. Pinned here so the
-        // sweep that changed its neighbours leaves a record that this one was checked.
         string message = MailService.DescribeSendOutcomeUnknown("Outlook did not respond");
 
         Assert.Contains("UNKNOWN", message, StringComparison.Ordinal);
@@ -1182,12 +1105,11 @@ public sealed class AtomicityClaimsTests
         Assert.DoesNotContain("Nothing was sent", message, StringComparison.Ordinal);
     }
 
-    // ---------------------------------------------------------------- the descriptions that teach it
+    // ---------------------------------------------------------------- what the tool descriptions say
 
     /// <summary>
-    /// The tools that can change something. Named rather than derived, deliberately:
-    /// deriving the list from the same classification the code uses would make this test
-    /// agree with any mistake that classification makes.
+    /// The tools that can change something, written out. A list made from the same classification as the code uses would
+    /// agree with every mistake in it.
     /// </summary>
     private static readonly string[] MutatingTools =
     {
@@ -1199,9 +1121,7 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void EveryToolThatCanChangeSomething_TeachesTheOutcomeField()
     {
-        // A field nothing reads is cost with no benefit, and the only thing that makes an
-        // agent read it is the description. Without this, removing the clause is invisible:
-        // DescriptionBudgetCiTests measures sizes and asserts nothing about content.
+        // An agent reads the field only when the description names it.
         List<string> missing = new List<string>();
         foreach (string tool in MutatingTools)
         {
@@ -1217,8 +1137,8 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void TheReadOnlyTools_DoNotCarryTheClause()
     {
-        // The other half: they can only ever answer "unchanged", and search is the one
-        // description already close to the client's measured 2048-code-unit cut.
+        // They can only answer "unchanged", and the client cuts a description at 2048 characters, which search comes close
+        // to.
         Assert.DoesNotContain("outcome:", DescriptionOf("search"), StringComparison.Ordinal);
         Assert.DoesNotContain("outcome:", DescriptionOf("read"), StringComparison.Ordinal);
     }
@@ -1226,15 +1146,14 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void DiscardDraft_StopsPromisingThatAFailureIsAlwaysANoOp()
     {
-        // "it never silently does nothing" is true of REFUSALS and was silently untrue of
-        // failures: a COM failure during the delete leaves the outcome unknown.
+        // A refusal always says so. A COM failure during the delete leaves the outcome unknown, and the description has to
+        // say that too.
         string description = DescriptionOf("discard_draft");
 
         Assert.Contains("never silently does nothing", description, StringComparison.Ordinal);
         Assert.Contains("UNKNOWN", description, StringComparison.Ordinal);
         Assert.Contains("Deleted Items rather than assuming nothing happened", description, StringComparison.Ordinal);
 
-        // Q96 question 4 (b): the one case where the negative IS known is taught too.
         Assert.Contains("A failure before the delete says the draft was NOT deleted", description, StringComparison.Ordinal);
     }
 
@@ -1263,9 +1182,8 @@ public sealed class AtomicityClaimsTests
     // ---------------------------------------------------------------- support
 
     /// <summary>
-    /// A session that refuses whichever operation the test is about, in exactly the shape the
-    /// COM layer refuses it: a null return plus a content-free token in the <c>error</c> out
-    /// parameter, with the other out parameters filled in the way the real one fills them.
+    /// A session that refuses the operation a test names, in the way the COM session does: null, and a token without any
+    /// content in the <c>error</c> out parameter, with the other out parameters filled as the real one fills them.
     /// </summary>
     private sealed class RecordingSession
     {
@@ -1363,8 +1281,7 @@ public sealed class AtomicityClaimsTests
 
                     if (MoveTimeout)
                     {
-                        // What a killed COM host looks like from the parent: no answer, and
-                        // no report of what was applied.
+                        // What a COM host that was ended looks like to its parent: no answer, and no word of what was done.
                         throw new TimeoutException("Outlook did not respond to 'TryMoveItemToFolder' within 240000 ms.");
                     }
 
@@ -1380,9 +1297,8 @@ public sealed class AtomicityClaimsTests
                     AttachmentCalls++;
                     AttachmentFolders.Add((string?)args![3]);
 
-                    // A VALUE-TYPE out parameter has to be filled explicitly: DispatchProxy
-                    // hands the args array to Invoke with null in every out slot, so leaving
-                    // sizeBytes alone unboxes null into a long and the proxy throws.
+                    // An out parameter of a value type has to be filled: DispatchProxy gives the array with null in every out
+                    // slot, and null for the long sizeBytes makes the proxy throw.
                     ProxyArgs.SetOut(method, args, "sizeBytes", 0L);
                     ProxyArgs.SetOut(method, args, "leftPath", LeftPath);
                     ProxyArgs.SetOut(method, args, "error", AttachmentRefusal);

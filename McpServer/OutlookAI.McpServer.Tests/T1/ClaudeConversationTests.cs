@@ -75,8 +75,8 @@ public sealed class ClaudeBlockTests
 }
 
 /// <summary>
-/// The conversation with a program that behaves as Claude Code 2.1.358 was seen to with <c>--input-format stream-json</c>
-/// (2026-12-28, against a stand-in for the API): it answers one line after another, and stops an answer on a control request.
+/// The conversation, with a program that behaves as Claude Code 2.1.358 does with <c>--input-format stream-json</c>: it
+/// answers one line after another, and stops an answer on a control request.
 /// </summary>
 public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
 {
@@ -135,7 +135,8 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
     }
 
     /// <summary>
-    /// An interrupt that comes before Claude Code has begun does nothing, so it is given again; the stub needs three.
+    /// An interrupt that comes before Claude Code has begun does nothing, so it is given again. The stub's late mode needs
+    /// three.
     /// </summary>
     [Theory]
     [InlineData("MODE:slow")]
@@ -153,7 +154,9 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
         Assert.Single(_stub.Processes());
     }
 
-    /// <summary>One that reads no more would hold a long message for good; Stop waits its ten seconds and ends it.</summary>
+    /// <summary>
+    /// A Claude Code that reads no more would hold a long message for good. Stop waits ten seconds for it and then ends it.
+    /// </summary>
     [Fact]
     public void AClaudeThatDoesNotRead_IsEndedByStop_AlsoInTheMiddleOfALongMessage()
     {
@@ -183,8 +186,8 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
     }
 
     /// <summary>
-    /// After a failure Claude Code would go on without that message's files, and after a file was refused without any of its
-    /// message's.
+    /// After a failure Claude Code goes on without the files of that message, and after it refused one file, without any of
+    /// them. So the conversation ends, and the next message begins a new one.
     /// </summary>
     [Theory]
     [InlineData("MODE:fail", false, ClaudeTrouble.Conversation)]
@@ -285,8 +288,8 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
 }
 
 /// <summary>
-/// The conversation of one draft: a new one gets everything, one that goes on what is new, and when it cannot go on, a new
-/// one begins without the person noticing.
+/// The conversation about one draft: the first message holds everything, a later one only what is new. When the conversation
+/// cannot go on, a new one begins, and the person notices nothing.
 /// </summary>
 public sealed class DraftConversationTests : IClassFixture<ConversationStub>
 {
@@ -427,8 +430,8 @@ public sealed class DraftConversationTests : IClassFixture<ConversationStub>
 }
 
 /// <summary>
-/// The stub that answers one message after another. The last words of a message say how it behaves. It keeps no state
-/// between two starts but the files its tests read: which processes there were and which messages they got.
+/// The stub that answers one message after another. The last words of a message say how it behaves. It writes down which
+/// processes there were and which messages they got, and the tests read that.
 /// </summary>
 public sealed class ConversationStub : StubProgram
 {
@@ -515,7 +518,7 @@ public sealed class ConversationStub : StubProgram
 
     private string Unknown => Path.Combine(Folder, "unknown.txt");
 
-    /// <summary>Before a test.</summary>
+    /// <summary>Called before each test.</summary>
     public void Forget()
     {
         foreach (string file in new[] { "processes.txt", "messages.txt", "lines.txt", "unknown.txt" })
@@ -524,7 +527,7 @@ public sealed class ConversationStub : StubProgram
         }
     }
 
-    /// <summary>The one option it says it does not know.</summary>
+    /// <summary>Makes the stub refuse this option as unknown.</summary>
     public void DoesNotKnow(string option) => File.WriteAllText(Unknown, option);
 
     /// <summary>The processes there were, in order.</summary>

@@ -11,22 +11,15 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The audit log under many writer PROCESSES at once (Q117, 2026-10-03) - the case the writer exists
-/// for, which threads in this test host cannot stand in for. Every run starts copies of
-/// <c>OutlookAI.AuditLogStress</c>, the .NET 11 and the .NET Framework 4.8 build side by side, against
-/// one throwaway log under %TEMP%; lines are up to 64 KB, and every line's content is recomputed here
-/// from (seed, writer, n) by the same <see cref="StressLines"/> the writers used, then compared byte
-/// for byte after the read-back.
+/// The audit log under many writing processes at once: the OutlookAI servers of all chats append to one file. Each run starts
+/// copies of <c>OutlookAI.AuditLogStress</c>, on .NET 11 and on .NET Framework 4.8, against one throwaway log. Lines are up
+/// to 64 KB, and <see cref="StressLines"/> works out again what every line must hold, byte for byte.
 /// <para>
-/// What is asserted, run by run: with the lock, every line whole, each writer's lines complete and in
-/// its own order, every line written without the lock marked so, and the lines written under it in time
-/// order - on a quiet machine, on a starved one, and with the lock held past its wait on purpose; with
-/// the lock DISABLED, every line still whole and none
-/// lost - the measurement of whether two append-only writes can interleave their bytes, which Windows
-/// does not document; and with a writer killed in the middle of an append (holding the lock, half a
-/// line written), exactly one fragment, detected, the next line on a line of its own, the lock passed
-/// on as abandoned and recorded, and nothing else lost. The numbers each run measured go to the test
-/// output, which the build VM's TRX file keeps.
+/// With the lock, every line is whole, each writer's lines are complete and in its own order, a line written without the lock
+/// says so, and the others are in time order, also with the lock held past its wait. With the lock off, every line is still
+/// whole and none is lost: Windows does not document that two appends cannot mix their bytes, so it is tried here. With a
+/// writer killed in the middle of an append, exactly one fragment is found, the next line starts on a line of its own, and
+/// nothing else is lost. What each run measured goes to the output.
 /// </para>
 /// </summary>
 public sealed class AuditLogStressTests : IDisposable
@@ -34,10 +27,9 @@ public sealed class AuditLogStressTests : IDisposable
     private const int Seed = 117;
 
     /// <summary>
-    /// Lines per writer in the two eight-process runs: 1,000 lines, 40 of them about 64 KB. Sized for the
-    /// suite every agent runs - measured 2026-10-03 on the build VM, 250 per writer took 34 s with the lock
-    /// (an open-append-close costs about 10 ms there, and the lock makes them take turns) and 16 s without;
-    /// both runs were clean at that size too.
+    /// Lines per writer in the two runs of eight processes, 40 of the 1,000 about 64 KB long. Twice as many take 34 s on the
+    /// build VM with the lock, where one append costs about 10 ms and the lock makes the writers take turns, and 16 s without
+    /// it.
     /// </summary>
     private const int LinesPerWriter = 125;
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(60);
@@ -84,18 +76,12 @@ public sealed class AuditLogStressTests : IDisposable
     }
 
     /// <summary>
-    /// With the lock, held to what the product promises - on a quiet machine and a starved one alike.
-    /// The lock is best effort by design: a writer that cannot take it within
-    /// <see cref="AuditLog.WriterLockWaitMilliseconds"/> appends anyway, and its line says
-    /// <c>lock="timeout"</c>. On a quiet machine no writer waits that long; on 2026-11-17, with three
-    /// build runs and four Outlook guests on one host, the appends took 2.0 to 2.4 s at p99 and 12 of
-    /// 1,000 lines were written that way, and this test, which then demanded that none was, failed on
-    /// two build VMs and passed alone on one of them minutes later. So it asserts the promise: every
-    /// append that ran out the wait wrote a line that says so - per writer, exactly as many as the
-    /// writer's own <see cref="AuditLog.WriterLockTimeouts"/> counted - the lines written under the lock
-    /// are in time order, because a line's timestamp is taken while the lock is held, and most lines were
-    /// written under it, which a lock that never worked could not show. How many waited it out, and the
-    /// time inversions of the file as a whole, go to the output.
+    /// The lock is taken when it can be had: a writer that cannot get it within
+    /// <see cref="AuditLog.WriterLockWaitMilliseconds"/> appends anyway, and its line says <c>lock="timeout"</c>. A starved
+    /// PC does that: with three build runs and four Outlook guests on one host, 12 of 1,000 lines were written that way. So
+    /// this does not ask that no line is. It asks that each such line says so, as many per writer as the writer's own
+    /// <see cref="AuditLog.WriterLockTimeouts"/> counted; that the other lines are in time order, because a line's time is
+    /// taken under the lock; and that most lines are such, which a lock that never worked could not show.
     /// </summary>
     [Fact]
     public void EightWriterProcesses_OnBothRuntimes_WithTheLock_KeepEveryLineWhole_AndTheLockedLinesInTimeOrder()
@@ -115,23 +101,20 @@ public sealed class AuditLogStressTests : IDisposable
 
         AssertTheLocksPromise(lines, writers);
 
-        // And the lock worked: a lock nobody could take would mark every line.
+        // A lock that nobody could take would mark every line.
         Assert.True(
             scan.LinesWithoutWriterLock * 2 < lines.Count,
             scan.LinesWithoutWriterLock.ToString(CultureInfo.InvariantCulture) + " of " + lines.Count.ToString(CultureInfo.InvariantCulture)
                 + " lines were written without the lock - most must have been written under it");
 
-        // And had any of it been lost, it would show: the same log with lines taken out and lines
-        // damaged reports exactly those, by writer and number.
+        // A loss would show: the same log with lines taken out and lines damaged reports exactly those, by writer and number.
         LossOnThisLogIsVisible(writers);
     }
 
     /// <summary>
-    /// The case the lock-on run meets only on a starved machine, made to happen: this process takes the
-    /// writer lock before three writers start and holds it until each has appended a line, so each one's
-    /// first append ran out <see cref="AuditLog.WriterLockWaitMilliseconds"/> and appended anyway -
-    /// marked <c>lock="timeout"</c>, and counted by the writer - and once the lock is let go the rest
-    /// are written under it, in time order.
+    /// What the run above meets only on a starved PC, made to happen: this process holds the writer lock until each of three
+    /// writers has appended a line. Each first append ran out its wait, says <c>lock="timeout"</c> and is counted by its
+    /// writer, and once the lock is free the rest is written under it, in time order.
     /// </summary>
     [Fact]
     public void WritersHeldOffPastTheLocksWait_AppendAnyway_MarkTheLine_AndCountIt()
@@ -143,8 +126,7 @@ public sealed class AuditLogStressTests : IDisposable
             Assert.True(held.Owned, "this process could not take the writer lock to hold it");
             elapsed = Go(writers);
 
-            // Held until every writer has a line in the log - which, while this process holds the lock,
-            // only an append that ran out the wait can write. However slow the machine, then.
+            // While this process holds the lock, only an append that ran out its wait can write, however slow the PC.
             Stopwatch waited = Stopwatch.StartNew();
             while (writers.Any(w => CountLinesOf(w.Name) == 0))
             {
@@ -171,10 +153,8 @@ public sealed class AuditLogStressTests : IDisposable
     [Fact]
     public void EightWriterProcesses_WithTheLockDisabled_StillOverwriteNothing_AndInterleaveNothing()
     {
-        // The measurement Q117 asked for. Nothing orders these appends: the only thing between eight
-        // processes writing lines of up to 64 KB to one file is FILE_APPEND_DATA. Every line must still
-        // arrive whole - a byte of one line inside another would fail its checksum - and none may be
-        // lost. Order is NOT asserted (that is what the lock is for); how much of it was lost is reported.
+        // Nothing orders these appends. That a line arrives whole, and none is lost, rests on FILE_APPEND_DATA alone: a byte
+        // of one line inside another would fail its checksum. The order is the lock's work, so it is only reported here.
         Writer[] writers = StartWriters("lockoff", lockOn: false, net11: 6, net48: 2, lines: LinesPerWriter);
         Stopwatch elapsed = Go(writers);
         WaitAll(writers);
@@ -192,7 +172,7 @@ public sealed class AuditLogStressTests : IDisposable
     [Fact]
     public void AWriterKilledMidAppend_LeavesOneDetectedFragment_TheLockIsPassedOn_AndNothingElseIsLost()
     {
-        // 1. A writer that takes the lock, writes half a line and is killed there - the crash case.
+        // 1. A writer that takes the lock, writes half a line and is killed there.
         string readyName = EventName("torn");
         Process tear;
         using (EventWaitHandle torn = new(false, EventResetMode.ManualReset, readyName))
@@ -201,8 +181,7 @@ public sealed class AuditLogStressTests : IDisposable
             Assert.True(torn.WaitOne(StartTimeout), "the tearing writer never reported its half line");
         }
 
-        // 2. Four ordinary writers and one that appends until it is killed - all of them now waiting on
-        //    the lock the tearing writer holds.
+        // 2. Four ordinary writers, and one that appends until it is killed. All of them wait for the lock of the first.
         Writer[] finite = StartWriters("killrun", lockOn: true, net11: 3, net48: 1, lines: 75);
         Writer endless = StartWriter("endless", StressProgram.Net11, lockOn: true, lines: -1, finite[0].StartEvent);
         Writer[] all = finite.Concat(new[] { endless }).ToArray();
@@ -212,8 +191,7 @@ public sealed class AuditLogStressTests : IDisposable
         tear.Kill();
         Assert.True(tear.WaitForExit(30_000), "the tearing writer did not die");
 
-        // 3. Let the ordinary writers finish, make sure the endless one got well under way, and kill it
-        //    too - wherever it is in its append.
+        // 3. The ordinary writers finish, and the endless one is killed wherever it is in its append.
         WaitAll(finite);
         DateTime deadline = DateTime.UtcNow + RunTimeout;
         while (CountLinesOf("endless") < 40 && DateTime.UtcNow < deadline)
@@ -224,7 +202,7 @@ public sealed class AuditLogStressTests : IDisposable
         endless.Process.Kill();
         Assert.True(endless.Process.WaitForExit(30_000), "the endless writer did not die");
 
-        // 4. One more writer after both deaths: whatever they left, its line must start clean.
+        // 4. One more writer. Whatever the two dead ones left, its line has to start clean.
         Writer after = StartWriter("after", StressProgram.Net48, lockOn: true, lines: 1, EventName("after"));
         WaitReady(new[] { after });
         Go(new[] { after });
@@ -235,8 +213,8 @@ public sealed class AuditLogStressTests : IDisposable
         List<AuditLogEntry> lines = VerifyEveryLine(finite.Concat(new[] { endless, after }).ToArray(), out AuditLogScan scan);
         Assert.Equal(0, CountTimeInversions(lines, lockedOnly: true));
 
-        // The deliberate fragment, and nothing else: it does not parse, so it is malformed (not a
-        // checksum failure), and the line after it was written on a line of its own.
+        // The fragment does not parse, so it counts as malformed and not as a failed checksum, and the line after it starts
+        // on a line of its own.
         Assert.Equal(1, scan.MalformedLines);
         Assert.Equal(0, scan.ChecksumFailures);
         byte[] head = ReadHead(64 * 1024);
@@ -245,14 +223,13 @@ public sealed class AuditLogStressTests : IDisposable
         Assert.DoesNotContain(" crc=\"", Encoding.UTF8.GetString(head, 0, firstBreak), StringComparison.Ordinal);
         Assert.Equal("ts=", Encoding.ASCII.GetString(head, firstBreak + 1, 3));
 
-        // The lock the tearing writer died holding was passed on, and the line that inherited it says
-        // so - and it is the first whole line in the file.
+        // The first whole line took over the lock that the killed writer held, and says so.
         Assert.Equal(AuditLog.LockAbandoned, lines[0].WriterLock);
         Assert.InRange(scan.LinesAfterAbandonedLock, 1, 2);
         _output.WriteLine("abandoned-lock lines: " + scan.LinesAfterAbandonedLock.ToString(CultureInfo.InvariantCulture)
             + " (2 means the endless writer was killed holding the lock too)");
 
-        // The endless writer's lines stop where it was killed, with no hole before that point.
+        // The endless writer's lines stop where it was killed, and none is missing before that.
         long endlessLines = lines.Count(l => Field(l, "writer") == "endless");
         Assert.True(endlessLines >= 40, "the endless writer wrote only " + endlessLines.ToString(CultureInfo.InvariantCulture));
         Assert.Equal(0, scan.MissingLines);
@@ -261,8 +238,8 @@ public sealed class AuditLogStressTests : IDisposable
     [Fact]
     public void WriteThroughCost_IsMeasured_OnBothRuntimes()
     {
-        // FILE_FLAG_WRITE_THROUGH was switched on by measurement, not by assumption: this prints the
-        // open-append-close latency with and without it, and the product's whole append, per runtime.
+        // What FILE_FLAG_WRITE_THROUGH costs: the time of opening, appending and closing with and without it, and of the
+        // product's whole append, on each runtime.
         foreach (string runtime in new[] { StressProgram.Net11, StressProgram.Net48 })
         {
             string dir = Path.Combine(_dir, "bench-" + runtime);
@@ -312,7 +289,7 @@ public sealed class AuditLogStressTests : IDisposable
 
     private Writer StartWriter(string name, string runtime, bool lockOn, long lines, string startEvent)
     {
-        // The event exists before any writer opens it, and lives as long as the writer.
+        // The event has to be there before a writer opens it.
         EventWaitHandle start = new(false, EventResetMode.ManualReset, startEvent, out bool _);
         Process process = Launch(runtime, "write", StressProgram.Quote(_dir), name, lines.ToString(CultureInfo.InvariantCulture),
             Seed.ToString(CultureInfo.InvariantCulture), lockOn ? "on" : "off", startEvent);
@@ -362,8 +339,8 @@ public sealed class AuditLogStressTests : IDisposable
     // ================================================================== reading back
 
     /// <summary>
-    /// Pages through the whole log the way audit_log does, checks the pages add up to the file, and
-    /// checks every line against what its writer must have written. Returns the lines in FILE order.
+    /// Pages through the whole log as audit_log does, checks that the pages add up to the file, and checks every line against
+    /// what its writer must have written. Returns the lines in the order of the file.
     /// </summary>
     private List<AuditLogEntry> VerifyEveryLine(Writer[] writers, out AuditLogScan scan)
     {
@@ -398,7 +375,7 @@ public sealed class AuditLogStressTests : IDisposable
             Writer writer = byName[name];
             long n = long.Parse(Field(line, "n"), CultureInfo.InvariantCulture);
 
-            // Byte for byte what this writer wrote as its line n - and its n-th line in this file.
+            // Byte for byte what this writer wrote as its line n, and the n-th of its lines in this file.
             Assert.Equal(StressLines.Payload(Seed, name, n), Field(line, "data"));
             Assert.Equal(n, line.Seq);
             Assert.Equal(writer.Pid, line.Pid);
@@ -419,10 +396,9 @@ public sealed class AuditLogStressTests : IDisposable
     }
 
     /// <summary>
-    /// Copies the finished log with seven whole lines left out and three damaged by one character - spread
-    /// over the file and the writers, none a writer's last - and checks the reader names exactly those ten
-    /// (pid, seq) as missing, and the three as checksum failures. A writer's LAST line could not be shown
-    /// missing by its numbering - nothing follows it - which is why the damaged line itself is counted too.
+    /// Copies the finished log without seven of its lines and with three damaged by one character, and checks that the reader
+    /// names exactly those ten as missing and the three as checksum failures. None is a writer's last line: nothing follows
+    /// that one, so its number cannot show that it is missing.
     /// </summary>
     private void LossOnThisLogIsVisible(Writer[] writers)
     {
@@ -447,8 +423,8 @@ public sealed class AuditLogStressTests : IDisposable
             {
                 damaged++;
                 expectedMissing.Add((entry.Pid.Value, entry.Seq!.Value));
-                // A plain letter that cannot be part of an escape, swapped for another: the line still
-                // parses, and only its checksum can tell.
+                // A letter that is no part of an escape, changed into another: the line still parses, and only its checksum
+                // can tell.
                 int at = raw[i].IndexOf(" data=\"", StringComparison.Ordinal) + 7;
                 while ("abcdefghijklmopqsuvwxyz".IndexOf(raw[i][at]) < 0 || raw[i][at - 1] == '\\')
                 {
@@ -500,10 +476,8 @@ public sealed class AuditLogStressTests : IDisposable
     }
 
     /// <summary>
-    /// What the writer lock promises, with the lock on: a line was written under it or says its writer
-    /// ran out the wait; per writer, the lines marked <c>timeout</c> are exactly the appends that writer's
-    /// own <see cref="AuditLog.WriterLockTimeouts"/> counted - none unmarked, none marked for nothing; and
-    /// the lines written under it are in time order, because the timestamp is taken while it is held.
+    /// With the lock on, a line was written under it or says that its writer ran out the wait, as often per writer as that
+    /// writer counted (<see cref="AuditLog.WriterLockTimeouts"/>), and the lines written under it are in time order.
     /// </summary>
     private static void AssertTheLocksPromise(List<AuditLogEntry> lines, Writer[] writers)
     {
@@ -566,7 +540,7 @@ public sealed class AuditLogStressTests : IDisposable
         return buffer;
     }
 
-    /// <summary>What the run measured, written BEFORE anything is asserted, so a failing run keeps its numbers.</summary>
+    /// <summary>What the run measured, written before any check, so that a run that fails keeps its numbers.</summary>
     private void Report(string run, Writer[] writers, Stopwatch elapsed)
     {
         AuditLogScan scan = AuditLogReader.Read(LogPath, new AuditLogFilter(null, null, null, null), 1);
@@ -650,8 +624,8 @@ public sealed class AuditLogStressTests : IDisposable
         }
 
         /// <summary>
-        /// The appends that ran out the lock's wait, as this writer's own <see cref="AuditLog.WriterLockTimeouts"/>
-        /// counted them - the <c>lockTimeouts=</c> of its <c>done</c> line.
+        /// The appends that ran out the lock's wait, as this writer counted them (<see cref="AuditLog.WriterLockTimeouts"/>):
+        /// the <c>lockTimeouts=</c> of its <c>done</c> line.
         /// </summary>
         internal long LockTimeouts()
         {

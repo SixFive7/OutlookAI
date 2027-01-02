@@ -11,8 +11,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for the text in a tool's answer: it stands there as somebody typed it, except for what an AI could not see, which stays a
-/// code. Every answer goes through the tool layer, as it does when an app asks.
+/// The text in a tool's answer stands there as somebody typed it, except for characters that nobody sees, which are written
+/// as codes. Every answer goes through the tool layer, as it does when an app asks.
 /// </summary>
 public sealed class AnswerTextTests
 {
@@ -20,7 +20,7 @@ public sealed class AnswerTextTests
     [InlineData("Zo\u00EB's caf\u00E9 + <b>R&D</b> `x` \u20AC 5 \u2013 \u5C71\u7530 \U0001F600", null)]
     [InlineData("100\u00A0km \u2764\uFE0F", null)]
     [InlineData("He said \"yes\"\r\nC:\\Temp\t.", "He said \\\"yes\\\"\\r\\nC:\\\\Temp\\t.")]
-    // What nobody sees: control characters, marks for the direction of the text and of no width, tags, private characters.
+    // What nobody sees: control characters, marks of direction and of no width, tags, private characters.
     [InlineData("a\u0000\u001B\u0085b", "a\\u0000\\u001B\\u0085b")]
     [InlineData("invoice\u202Efdp.exe\u200B\u200F\u2066\u00AD\uFEFF\u2028", "invoice\\u202Efdp.exe\\u200B\\u200F\\u2066\\u00AD\\uFEFF\\u2028")]
     [InlineData("\uF0B7 \U000E0041\U000E0100", "\\uF0B7 \\uDB40\\uDC41\\uDB40\\uDD00")]

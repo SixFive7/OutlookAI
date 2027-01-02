@@ -10,9 +10,9 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// One Windows user has one search index for all his Outlook profiles, and it keeps what it holds of a mailbox that was closed
-/// or made anew. A search and a thread give mail of the mailboxes that are open, and of no other place in the index, whatever
-/// its name is. <c>outlook_health</c> lists those places as <c>storesNotInProfile</c> by the same rule
+/// One Windows user has one search index for all their Outlook profiles, and it keeps what it holds of a mailbox that was
+/// closed or made anew. A search and a thread give mail of the mailboxes that are open, and of no other place in the index,
+/// whatever its name is. <c>outlook_health</c> lists those places as <c>storesNotInProfile</c> by the same rule
 /// (<c>StoreIndexMap.Unclaimed</c>).
 /// </summary>
 [Trait("TimeZone", "Machine")]
@@ -21,9 +21,9 @@ public sealed class AnotherProfilesMailTests
     private const string Alice = "alice@example.com", Talk = "conv-1";
 
     /// <summary>
-    /// An account with a shared mailbox, and a data file. Back come the Inboxes of what the index holds beside them: of another
-    /// profile an account, the same shared mailbox below it and a data file, of the account's own name an old copy with the
-    /// shared mailbox in it, and another data file of the open one's name.
+    /// An open account with a shared mailbox, and an open data file. <paramref name="others"/> are the Inboxes of what the
+    /// index holds beside them: another profile's account, the same shared mailbox below that account, and its data file; an
+    /// old copy of the open account with the shared mailbox in it; and another data file with the name of the open one.
     /// </summary>
     private static SearchWorld WithOthers(out Mailbox alice, out Mailbox sales, out Mailbox archive, out List<Folder> others)
     {
@@ -124,8 +124,8 @@ public sealed class AnotherProfilesMailTests
     [Fact]
     public void AnOpenMailboxWhosePlaceIsNotKnown_IsNoneOfThem_AndIsNeverDroppedWithoutAWord()
     {
-        // Its place has its name, and the hash of its signature does not fit it: to the index it is another's, and the mailbox
-        // is open and holds mail.
+        // Its place has its name, but the hash of its signature does not fit. To the index it is another mailbox's place,
+        // while the mailbox is open and holds mail.
         SearchWorld world = new();
         world.DataFile("Archive").Holding(world, "Inbox", 3);
         Mailbox alice = world.Account(Alice, "AA10", "1a2b", signature: "0E0F1011");
@@ -143,7 +143,7 @@ public sealed class AnotherProfilesMailTests
     [Fact]
     public void ASharedMailboxOnlyAnotherProfileHasInTheIndex_IsNotInIt()
     {
-        // Below the account of the other profile the index holds it as it is there, which nothing here can be compared with.
+        // The index holds it below the account of the other profile, and there is nothing here to compare that place with.
         SearchWorld world = new();
         Mailbox boss = world.Account("boss@example.com", "BB10", "3c4d"), theirs = world.Shared("Sales", "AA20", boss);
         world.PutIndexed(theirs.Holding(world, "Inbox", 3), "invoice of another profile", Noon.AddDays(-2));

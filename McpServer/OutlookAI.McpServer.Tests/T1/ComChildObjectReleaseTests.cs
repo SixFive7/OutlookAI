@@ -6,30 +6,24 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Every COM object a collection's <c>Add</c> hands back is held and released by the code that
-/// asked for it - never discarded for the garbage collector to release later.
+/// Every COM object that a collection's <c>Add</c> gives back is held and released by the code that asked for it, and never
+/// left to the garbage collector.
 /// <para>
-/// Why it matters (2026-10-03, the test guest's Outlook crashes): a discarded result - the
-/// <c>Column</c> from <c>Table.Columns.Add</c>, the <c>Bookmark</c> from <c>Bookmarks.Add</c>, the
-/// <c>Attachment</c> from <c>Attachments.Add</c> - stays referenced from this process until a
-/// garbage collection releases it, at a moment nobody chose: after its table, its document or its
-/// mail has already gone. Outlook then destroys a child whose parent is gone, inside its own process.
-/// When that collection lands is decided by how much the process allocated, so it moves with every
-/// build; that is the one difference left between the build that crashed the guest's Outlook five
-/// times in six (OLMAPI32.DLL and ntdll heap faults, at varying places) and the one that never did
-/// in five, after their COM calls were compared line by line and found identical.
+/// The collector releases such an object at a moment nobody chose, after its table, document or mail has gone, and Outlook
+/// then destroys a child without its parent inside its own process. On a test guest one build that left them crashed Outlook
+/// in five of six runs, in OLMAPI32.DLL and in the heap of ntdll, and another build that left them in none of five: when the
+/// collector comes changes with every build.
 /// </para>
 /// <para>
-/// Read out of the sources, because the failure needs a real Outlook. Nothing here touches one.
+/// This reads the sources, because the failure needs a real Outlook.
 /// </para>
 /// </summary>
 public sealed class ComChildObjectReleaseTests
 {
     /// <summary>
-    /// A statement that calls <c>Add</c> on a receiver the scanned files use for a COM collection
-    /// whose <c>Add</c> returns a child object, and keeps nothing. <c>Add(new ...)</c> is a managed
-    /// list, never a COM call. (<c>recipients</c> is left out: the product names a managed list so,
-    /// and its <c>Recipients.Add</c> goes through a receiver called <c>collection</c>, held.)
+    /// A statement that calls <c>Add</c> on one of the names the scanned files use for a COM collection, and keeps nothing.
+    /// <c>Add(new ...)</c> is a list of .NET's own. <c>recipients</c> is not in the pattern, because the product has such a
+    /// list under that name.
     /// </summary>
     private static readonly Regex DiscardedComAdd = new Regex(
         @"^\s*(\(\(dynamic\)\s*)?(columns|cols|bm|bookmarks|attachments)!?\)?\.Add\((?!new )",
@@ -67,13 +61,13 @@ public sealed class ComChildObjectReleaseTests
     [Fact]
     public void Control_ThePatternCatchesTheShapesThatLeaked()
     {
-        // The exact lines the 2026-10-03 fix replaced - so the scan above is known to see them.
+        // Lines as they stand in code that leaves the object behind.
         Assert.Matches(DiscardedComAdd, "                    ((dynamic)columns!).Add(DateSortProperties[i]);");
         Assert.Matches(DiscardedComAdd, "                    bm.Add(\"_MailAutoSig\", newRange);");
         Assert.Matches(DiscardedComAdd, "                                attachments.Add(attachmentPath);");
         Assert.Matches(DiscardedComAdd, "                columns!.Add(spelling);");
 
-        // And what replaced them, which keeps the object to release it.
+        // The same lines when they keep it.
         Assert.DoesNotMatch(DiscardedComAdd, "                    column = ((dynamic)columns!).Add(DateSortProperties[i]);");
         Assert.DoesNotMatch(DiscardedComAdd, "                    newMark = bm.Add(\"_MailAutoSig\", newRange);");
         Assert.DoesNotMatch(DiscardedComAdd, "                                object? added = attachments.Add(attachmentPath);");
@@ -82,8 +76,7 @@ public sealed class ComChildObjectReleaseTests
     [Fact]
     public void TheMailerHoldsEveryCollectionItCounts()
     {
-        // The inline chain the same fix took out: folder.Items.Count left the Items collection for
-        // the garbage collector. Collections are held and released one by one there.
+        // A chain such as folder.Items.Count leaves the Items collection to the garbage collector.
         string mailer = File.ReadAllText(Path.GetFullPath(Path.Combine(
             RepoPaths.TestProjectDir(), "..", "OutlookAI.McpServer.Tests", "T2", "LiveOutlookTestMailer.cs")));
         Assert.DoesNotMatch(new Regex(@"\b\w+\.(Items|Folders|Attachments|Recipients|Columns)\.(Count|Add|Item)\b"), mailer);

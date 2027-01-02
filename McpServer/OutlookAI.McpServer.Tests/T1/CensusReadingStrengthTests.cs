@@ -6,34 +6,16 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the census's account of WHY a folder was counted rather than walked, and the verdict it
-/// may honestly reach over a pair of readings of unequal strength.
+/// The count guard says why it only counted a folder, and what its verdict is worth when one of the two readings was the
+/// weaker.
 /// <para>
-/// <b>The defect, found by reading during the 2026-08-24 tripwire investigation.</b> Whether a
-/// folder is compared by identity or by count is decided independently on each pass, and the
-/// post-run decision is timing-dependent - the identity clock, a folder that grew past the repeat
-/// headroom, or one transient COM failure silently switches it from <c>EvaluateByIdentity</c> to
-/// <c>EvaluateByCount</c>. The count rule cannot exonerate a filing and cannot see a departure
-/// masked by an arrival, so the SAME mailbox state yields <c>note: filed (not loss)</c> on one
-/// reading and <c>ITEMS LOST</c> on the next. That is a census reporting differently twice with
-/// nothing having changed, and it is exactly what a re-census 30 s later clears - which is how it
-/// has been hiding behind the retry ladder rather than being fixed.
+/// A folder that was listed before a run can be only counted after it: the time was used up, the folder grew, or its table
+/// did not read twice (<see cref="CensusFolderReadTwiceTests"/>). A count cannot tell a mail that was filed elsewhere from
+/// one that was lost, so the same mailbox gives "filed" on one reading and "items lost" on another.
 /// </para>
 /// <para>
-/// <b>It also lied about itself.</b> <c>EvaluateByCount</c>'s failure text said
-/// <c>(folder above the identity budget)</c> unconditionally. That is one of six possible causes
-/// and the wrong one whenever the cause was the clock, an unusable table, a self-pruning folder, a
-/// count-only plan or a repeat pass with no baseline reading to match. These messages are read
-/// exactly once, in an emergency, by somebody who believes mail has just been deleted; naming the
-/// wrong cause sends them to the wrong remedy.
-/// </para>
-/// <para>
-/// <b>What is done about it.</b> A folder whose list did not read is read once more
-/// (<see cref="CensusFolderReadTwiceTests"/>). What is left - a folder that fails twice, grew too large or met the
-/// clock - carries the reason, and the verdict says which reading was the weak one. The same deltas fail as before.
-/// </para>
-/// <para>
-/// Synthetic store, folder and item names. No COM, no Outlook, no mailbox, no settings file.
+/// Somebody reads that message who thinks that mail was just deleted, so it names the reason that holds and the reading that
+/// was weak.
 /// </para>
 /// </summary>
 public sealed class CensusReadingStrengthTests
@@ -41,7 +23,7 @@ public sealed class CensusReadingStrengthTests
     private const string Hub = "hub@example.test";
     private const string Watched = "watched@example.test";
 
-    // ------------------------------------------------------------------ the reason is carried
+    // ------------------------------------------------------------------ the reason goes along
 
     [Fact]
     public void AWalkedFolderSaysItWasWalked()
@@ -55,8 +37,7 @@ public sealed class CensusReadingStrengthTests
     [Fact]
     public void ACountedFolderCannotClaimItWasWalked()
     {
-        // Left constructible, "reason not recorded" becomes the commonest answer within a month
-        // and the verdict is back to guessing. Refused at the factory instead.
+        // The reason is why a folder was not listed, so "it was listed" cannot be one.
         Assert.Throws<ArgumentOutOfRangeException>(
             () => FolderCensus.CountOnly(9, CensusCountReason.Walked));
     }
@@ -76,8 +57,7 @@ public sealed class CensusReadingStrengthTests
         Assert.False(counted.HasIdentities);
         Assert.Equal(reason, counted.CountReason);
 
-        // Words of its own, not a shared placeholder: a message that described two causes
-        // identically would be the defect this closes, one indirection further along.
+        // Two reasons with the same words would send a reader to the wrong remedy.
         string described = CensusReadingStrength.Describe(reason);
         Assert.False(string.IsNullOrWhiteSpace(described));
         Assert.DoesNotContain("not recorded", described, StringComparison.Ordinal);
@@ -87,7 +67,7 @@ public sealed class CensusReadingStrengthTests
                 .Count(r => string.Equals(CensusReadingStrength.Describe(r), described, StringComparison.Ordinal)));
     }
 
-    // ------------------------------------------------------------------ the plan's own answer
+    // ------------------------------------------------------------------ what the plan answers
 
     [Fact]
     public void ACountOnlyPlanSaysSoRatherThanBlamingTheFolderSize()
@@ -123,10 +103,8 @@ public sealed class CensusReadingStrengthTests
     [Fact]
     public void TheSTOREBudgetRunningOutIsADifferentAnswerFromTheFolderBeingTooBig()
     {
-        // They point at different numbers - DefaultPerStoreItemBudget against
-        // DefaultPerFolderLimit - so reporting one for the other sends a reader to the wrong
-        // constant. Per-folder is asked FIRST, deliberately: a folder too big on its own is too
-        // big whatever the store has left.
+        // The two point at different limits: DefaultPerStoreItemBudget and DefaultPerFolderLimit. The folder's own is asked
+        // first: a folder that is too large is too large whatever the store has left.
         CensusIdentityPlan plan = CensusIdentityPlan.Baseline(perFolderLimit: 500, perStoreItemBudget: 600);
         Assert.True(plan.TryIdentify("Inbox", false, 400, out _));
         plan.Spend(400);
@@ -153,8 +131,8 @@ public sealed class CensusReadingStrengthTests
         Assert.False(plan.TryIdentify("Archive", false, 6200, out CensusCountReason reason));
         Assert.Equal(CensusCountReason.NotIdentifiedAtBaseline, reason);
 
-        // And a folder the baseline DID identify, grown past the repeat headroom, is a size
-        // answer again rather than a baseline one.
+        // A folder that the baseline did list and that grew past four times the limit is too large; the baseline is not the
+        // reason.
         Assert.False(plan.TryIdentify(
             "Inbox", false, (CensusIdentityPlan.DefaultPerFolderLimit * CensusIdentityPlan.RepeatGrowthHeadroom) + 1,
             out CensusCountReason grown));
@@ -164,9 +142,8 @@ public sealed class CensusReadingStrengthTests
     [Fact]
     public void TheCLOCKIsNamedAsTheClockAndCountedSeparately()
     {
-        // The case the old text got wrong most expensively: a folder well inside every size
-        // budget, counted because the census had gone on too long, reported as "above the
-        // identity budget" - which is a sentence about a number nobody needs to change.
+        // A folder well inside every limit on size, counted because the time was used up. Blaming its size would point at a
+        // number that nobody needs to change.
         TimeSpan elapsed = TimeSpan.Zero;
         CensusIdentityPlan plan = CensusIdentityPlan.WithClock(() => elapsed, identityTimeBudgetMs: 1_000);
 
@@ -183,8 +160,7 @@ public sealed class CensusReadingStrengthTests
     [Fact]
     public void ShouldIdentifyStillAnswersExactlyWhatTryIdentifyDoes()
     {
-        // The old entry point is now the new one with the reason dropped, so the two cannot
-        // disagree - which they would within one edit if both held their own copy of the rules.
+        // ShouldIdentify is TryIdentify without the reason.
         foreach ((int limit, int budget, bool isVolatile, int count) in new[]
                  {
                      (500, 3_000, false, 10),
@@ -202,7 +178,7 @@ public sealed class CensusReadingStrengthTests
         }
     }
 
-    // ------------------------------------------------------------------ strength of a PAIR
+    // ------------------------------------------------------------------ two readings together
 
     [Fact]
     public void DegradedIsExactlyIdentifiedThenCounted()
@@ -228,7 +204,7 @@ public sealed class CensusReadingStrengthTests
         Assert.Contains(
             CensusReadingStrength.Describe(CensusCountReason.TableUnusable), explained, StringComparison.Ordinal);
 
-        // The sentence that makes this actionable rather than merely honest.
+        // What the reader can do about it.
         Assert.Contains("re-read this folder", explained, StringComparison.Ordinal);
         Assert.DoesNotContain("BASELINE reading was the weaker", explained, StringComparison.Ordinal);
     }
@@ -236,8 +212,8 @@ public sealed class CensusReadingStrengthTests
     [Fact]
     public void AnUPGRADEDPairSaysTheBaselineWasTheWeakOneAndDoesNotAskForARereRead()
     {
-        // Nothing can be done about a weak baseline now, so the advice would be noise. It is
-        // still SAID, because "both readings were counts" would be a lie about this pair.
+        // Nothing can be done about a weak baseline after the run, so no advice is given. It is said, because "both readings
+        // were counts" would not be true of this pair.
         string explained = CensusReadingStrength.Explain(
             FolderCensus.CountOnly(1, CensusCountReason.StoreItemBudgetSpent),
             FolderCensus.WithItems(new[] { Item("a") }));
@@ -265,12 +241,11 @@ public sealed class CensusReadingStrengthTests
             CensusReadingStrength.Describe(CensusCountReason.IdentityClockExpired), mixed, StringComparison.Ordinal);
     }
 
-    // ------------------------------------------------------------------ what a run actually prints
+    // ------------------------------------------------------------------ what a run prints
 
     [Fact]
     public void TheLostItemsVerdictNoLongerBlamesABudgetItCannotKnowWasTheCause()
     {
-        // End to end through the real Evaluate, which is where the wrong sentence was printed.
         TripwireVerdict verdict = StoreCountTripwire.Evaluate(
             Census((Watched, "Inbox", FolderCensus.WithItems(new[] { Item("a"), Item("b"), Item("c") }))),
             Census((Watched, "Inbox", FolderCensus.CountOnly(1, CensusCountReason.IdentityClockExpired))),
@@ -282,16 +257,15 @@ public sealed class CensusReadingStrengthTests
         Assert.Contains(
             CensusReadingStrength.Describe(CensusCountReason.IdentityClockExpired), failure, StringComparison.Ordinal);
 
-        // The exact sentence that used to be printed for every cause.
+        // That names a cause, and here it is not the one.
         Assert.DoesNotContain("folder above the identity budget", failure, StringComparison.Ordinal);
     }
 
     [Fact]
     public void ADegradedPairWithNOChangeInCountIsNOTED_BecauseTheGuardGotWeakerAndNothingSaidSo()
     {
-        // The quietest way this guard loses its teeth: the baseline could tell a filing from a
-        // deletion in this folder and the post-run pass cannot, so one item removed while another
-        // arrived is now invisible here. Never a failure - nothing was observed to leave.
+        // The baseline could tell a mail that was filed from one that was deleted, and the second reading cannot: a mail that
+        // went while another came is not seen here. It is a note and no failure, because nothing was seen to go.
         TripwireVerdict verdict = StoreCountTripwire.Evaluate(
             Census((Watched, "Inbox", FolderCensus.WithItems(new[] { Item("a"), Item("b") }))),
             Census((Watched, "Inbox", FolderCensus.CountOnly(2, CensusCountReason.TableUnusable))),
@@ -304,8 +278,7 @@ public sealed class CensusReadingStrengthTests
     [Fact]
     public void TheHubIsStillExemptFromAllOfIt()
     {
-        // The hub is where the suite writes; its churn is tagged and the zero-artifact sweep
-        // polices it. A weaker-reading note there would be noise on every single run.
+        // The hub is where the suite writes, and the sweep for tagged items watches it. A note there would come in every run.
         TripwireVerdict verdict = StoreCountTripwire.Evaluate(
             Census((Hub, "Inbox", FolderCensus.WithItems(new[] { Item("a"), Item("b") }))),
             Census((Hub, "Inbox", FolderCensus.CountOnly(2, CensusCountReason.TableUnusable))),
@@ -318,8 +291,8 @@ public sealed class CensusReadingStrengthTests
     [Fact]
     public void AnEqualPairOfCountsStillSaysNothingAtAll()
     {
-        // Regression guard on the note above: the census walks every mail folder of every store,
-        // and most of them do not move. A line per unchanged folder would bury the ones that did.
+        // The census reads every mail folder of every store, and most do not change. A line for each would bury the ones that
+        // did.
         TripwireVerdict verdict = StoreCountTripwire.Evaluate(
             Census((Watched, "Inbox", FolderCensus.CountOnly(2, CensusCountReason.AbovePerFolderLimit))),
             Census((Watched, "Inbox", FolderCensus.CountOnly(2, CensusCountReason.AbovePerFolderLimit))),
@@ -329,13 +302,13 @@ public sealed class CensusReadingStrengthTests
         Assert.Empty(verdict.Notes);
     }
 
-    // ------------------------------------------------------------------ the census call site
+    // ------------------------------------------------------------------ where the census asks
 
     [Fact]
     public void TheLiveCensusStillRecordsTheReasonItWasGiven()
     {
-        // That the COM census still asks. Dropping the reason there would restore the guess while
-        // leaving every assertion above green.
+        // The census itself needs an Outlook, so this reads its source: without the reason there, the message would be a
+        // guess again.
         string source = SourceText.LiveSource("LiveOutlookTestMailer.cs");
 
         Assert.Contains(
@@ -343,8 +316,7 @@ public sealed class CensusReadingStrengthTests
             source, StringComparison.Ordinal);
         Assert.Contains("FolderCensus.CountOnly(count, refused)", source, StringComparison.Ordinal);
 
-        // The walk-failure path is the one the plan cannot know about: the plan SAID walk, and the
-        // table then would not answer. Reporting the plan's reason there would say "walked".
+        // Here the plan said to list the folder, and its table did not read. The plan's reason would be "it was listed".
         Assert.Contains(
             "FolderCensus.CountOnly(count, CensusCountReason.TableUnusable)", source, StringComparison.Ordinal);
         Assert.DoesNotContain("plan.ShouldIdentify(", source, StringComparison.Ordinal);

@@ -14,7 +14,7 @@ public sealed class AttachmentRowsTests
 
     private static readonly DateTime Received = new(2026, 12, 29, 12, 0, 0, DateTimeKind.Utc);
 
-    /// <summary>The numbers are those of the Exchange test machine: another id, and 24 bytes more.</summary>
+    /// <summary>Exchange makes an attachment anew with another id and a few bytes more; 24 were seen.</summary>
     [Fact]
     public void TheRowOfAnAttachmentThatWasMadeAnew_IsNoSecondHit()
     {

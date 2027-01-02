@@ -8,11 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for reading the audit log a page at a time (Q119, 2026-10-03). The position is a byte offset in
-/// the file plus the file's identity and an anchor on the line it points at, so the tests here are the
-/// three ways a timestamp-based position failed or could fail: lines that share a millisecond (the old
-/// after/before "paging" skipped 122 of them over the real log at page size 25), lines appended between
-/// two pages, and a log archived, replaced, truncated or edited under a position.
+/// Reading the audit log a page at a time skips no line and repeats none. A page ends at a position in the file, not at a
+/// time: lines can share a millisecond, lines are added between two pages, and the log can be archived, replaced, cut short
+/// or edited under a position, which is then refused.
 /// </summary>
 public sealed class AuditLogPagingTests : IDisposable
 {
@@ -39,7 +37,7 @@ public sealed class AuditLogPagingTests : IDisposable
     [Fact]
     public void PagesWalkBackThroughLinesThatShareAMillisecond_SkippingNoneAndRepeatingNone()
     {
-        // 130 lines in runs of ten that share one millisecond each.
+        // Ten lines after one another share a millisecond.
         for (int i = 0; i < 130; i++)
         {
             Write(Ts.AddMilliseconds(i / 10), i);
@@ -127,7 +125,7 @@ public sealed class AuditLogPagingTests : IDisposable
         Assert.Equal(AuditLogResumeStatus.FileMissing, missing.Resume);
         Assert.Empty(missing.Entries);
 
-        // A new log under the old name - long enough that the offset falls inside it.
+        // A new log under the old name, long enough for the old offset to lie inside it.
         for (int i = 100; i < 140; i++)
         {
             Write(Ts, i);
@@ -149,7 +147,7 @@ public sealed class AuditLogPagingTests : IDisposable
 
         AuditLogPosition next = AuditLogReader.Read(LogPath, All(), 4).NextPosition!;
 
-        // Same file, same identity - but the bytes moved: one line taken out at the start.
+        // The same file, but its bytes moved: one line was taken out at the start.
         string[] lines = File.ReadAllLines(LogPath);
         using (FileStream stream = new(LogPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
         {
@@ -160,7 +158,7 @@ public sealed class AuditLogPagingTests : IDisposable
 
         Assert.Equal(AuditLogResumeStatus.PositionNotFound, AuditLogReader.Read(LogPath, All(), 4, next).Resume);
 
-        // And truncated below the position altogether.
+        // Cut short, so that the position lies behind its end.
         using (FileStream stream = new(LogPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
         {
             stream.SetLength(10);

@@ -9,10 +9,10 @@ using static OutlookAI.McpServer.Tests.FakeProfile;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// <see cref="AccountCachedMode"/>: the offline period and the "Download shared folders" box of an Exchange account that exists,
-/// read from and written into its section of the Outlook profile - against a fake profile holding the shapes the Exchange VM
-/// measured on 2026-11-17 (Office LTSC 2024): 0x6649 months, 0x665A days and 0x6601 flags as four little-endian bytes, the
-/// account's address as a NUL-terminated UTF-16 value in the same section.
+/// <see cref="AccountCachedMode"/>: the offline period and the "Download shared folders" box of an Exchange account that
+/// exists, read from and written into its section of the Outlook profile. The fake profile has the shapes that Office LTSC
+/// 2024 writes: 0x6649 months, 0x665A days and 0x6601 flags as four little-endian bytes, and the account's address as a
+/// NUL-terminated UTF-16 value in the same section.
 /// </summary>
 public sealed class AccountCachedModeTests
 {
@@ -22,7 +22,9 @@ public sealed class AccountCachedModeTests
     private const string Days = "0003665a";
     private const string Flags = "00036601";
 
-    /// <summary>A profile like the Exchange VM's: the hub's section, another account's, and sections without the period.</summary>
+    /// <summary>
+    /// The account's section, another account's, an empty one, and one with the account's address but no period.
+    /// </summary>
     private static (FakeProfile Profile, string HubSection, string OtherSection) Profile(int months = 12, int days = 0, int flags = 0x984)
     {
         var profile = new FakeProfile();

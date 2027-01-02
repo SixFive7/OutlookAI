@@ -6,9 +6,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for the structured write-op audit log (LIVE and
-/// load-bearing). Format golden-shapes, escaping, validation, and real file appends
-/// against a temp directory - never the shared %LOCALAPPDATA% location.
+/// The audit log of every change OutlookAI makes: the shape of a line, what is escaped and refused, and real appends to a
+/// temporary directory. A draft, move or send whose line cannot be written is reported as failed, so this is part of every
+/// change.
 /// </summary>
 public sealed class AuditLogTests
 {
@@ -103,8 +103,7 @@ public sealed class AuditLogTests
     [Fact]
     public void AppendTo_FailureThrows_InsteadOfSwallowing()
     {
-        // A FILE where the directory should be makes CreateDirectory/open fail - the
-        // load-bearing contract is that the failure SURFACES.
+        // A file where the directory should be. The caller has to hear that the line was not written.
         string parent = Path.Combine(Path.GetTempPath(), "OutlookAI-AuditLogTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(parent);
         string fileAsDir = Path.Combine(parent, "not-a-directory");
@@ -123,13 +122,9 @@ public sealed class AuditLogTests
     [Fact]
     public void ConcurrentWriters_LoseNoLine_AndGarbleNone()
     {
-        // Several server processes - one per agent session - append to the same log. Each append
-        // opens at the end-of-file it sees and writes there, so two that overlap used to land on
-        // the same offset and one line silently overwrote the other: measured 2026-10-03, two
-        // processes appending 3,000 lines each kept 5,883, with no exception anywhere. The writer
-        // lock serializes them. Threads stand in for processes here; the lock is a mutex NAMED in
-        // the session's namespace, so it is the same object either way (checked across two real
-        // processes when it was written: 6,000 of 6,000 lines, against 5,883 without it).
+        // Several servers, one for each chat, append to the same log. Their handles can only append, so no line lands on
+        // another, and the writer lock puts them in order. Threads stand in for processes here; AuditLogStressTests runs real
+        // ones.
         string dir = Path.Combine(Path.GetTempPath(), "OutlookAI-AuditLogTests-" + Guid.NewGuid().ToString("N"));
         const int Writers = 2;
         const int PerWriter = 2000;
@@ -178,7 +173,7 @@ public sealed class AuditLogTests
                     .Select(e => e!)
                     .ToList();
 
-                // Every line of every writer, intact and in that writer's own order.
+                // Every line of every writer, whole and in that writer's own order.
                 Assert.Equal(
                     Enumerable.Range(0, PerWriter).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                     mine.Select(e => e.Fields.Single().Value));
@@ -196,11 +191,8 @@ public sealed class AuditLogTests
     [Fact]
     public void TheWriterLock_IsPinned_ItsHashInUppercase()
     {
-        // Every writer of one log - the add-in's Outlook and an agent's server - has to name the same mutex,
-        // and Windows compares a mutex's name case-sensitively. Pinned to a value computed outside OutlookAI,
-        // not to the product's own code, so that folding its hex writers together (the code-sharing refactor,
-        // Q154) cannot change it unseen: the SHA-256 of the UTF-8 of "C:\OUTLOOKAI-PIN\AUDIT.LOG", in
-        // uppercase hex.
+        // Every server that writes one log has to name the same mutex, and Windows compares its name by case. The hash was
+        // worked out outside OutlookAI: the SHA-256 of the UTF-8 of "C:\OUTLOOKAI-PIN\AUDIT.LOG", in uppercase hex.
         Assert.Equal(
             @"Global\OutlookAI.AuditLog.14A58B512BC7A86ABF48EECC1DC5EE1D9A573B47FFEEA9E382EC9E5031EE92CF",
             AuditLog.WriterMutexName(@"C:\OutlookAI-pin\audit.log"));
@@ -212,20 +204,19 @@ public sealed class AuditLogTests
         string temp = Path.GetTempPath();
         string log = Path.Combine(temp, "OutlookAI-AuditLogTests-lock", AuditLog.LogFileName);
 
-        // Same file, same lock: case, separators and a dot-dot detour do not split it.
+        // Case, separators and a detour over ".." are the same file.
         Assert.Equal(AuditLog.WriterMutexName(log), AuditLog.WriterMutexName(log.ToUpperInvariant()));
         Assert.Equal(
             AuditLog.WriterMutexName(log),
             AuditLog.WriterMutexName(Path.Combine(temp, "OutlookAI-AuditLogTests-lock", "..", "OutlookAI-AuditLogTests-lock", AuditLog.LogFileName)));
 
-        // Another file, another lock - which is what keeps a test run's throwaway log from ever
-        // waiting on the real one.
+        // Another log has another lock, so the throwaway log of a test run never waits for the real one.
         Assert.NotEqual(
             AuditLog.WriterMutexName(log),
             AuditLog.WriterMutexName(Path.Combine(temp, "OutlookAI-AuditLogTests-other", AuditLog.LogFileName)));
 
-        // A GLOBAL name the OS accepts (Q117: writers in different Windows sessions order against
-        // each other): one backslash, after the namespace.
+        // A Global name, so that writers in different Windows sessions order against each other. Windows allows one backslash
+        // in it, after the namespace.
         string name = AuditLog.WriterMutexName(log);
         Assert.StartsWith(@"Global\OutlookAI.AuditLog.", name, StringComparison.Ordinal);
         Assert.Equal(1, name.Count(c => c == '\\'));

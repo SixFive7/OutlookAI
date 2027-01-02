@@ -7,26 +7,15 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the projection the tripwire census reads a mailbox through since 2026-08-20, when
-/// the item-by-item walk was replaced by a bulk table read because it could not finish
-/// inside the STA budget on an Exchange profile.
+/// One row of a folder's table, as the count guard reads a mailbox. Three things decide what the guard can say: whether the
+/// row names a mail, whether that mail can be recognised in another folder afterwards, and whether it is the suite's own. Of
+/// the subject only that last yes or no is kept.
 /// <para>
-/// The projection is the whole of what the guard compares, so these cases are about the
-/// three questions a firing turns on: can this row NAME an item, can it be recognised
-/// somewhere else in the store afterwards, and was it the suite's own. The fourth question
-/// - what the census must NOT keep - is pinned here too: a subject goes in and only a
-/// boolean comes out.
-/// </para>
-/// <para>
-/// <b>A date is read in the zone its column's spelling reports in</b> (QUESTIONS.md Q11,
-/// measured 2026-10-03; the census since 2026-12-21): local wall time under the explicit name
-/// <c>ReceivedTime</c>, UTC under <c>urn:schemas:httpmail:datereceived</c>. These tests name a
-/// zone of their own, <see cref="ComDateValueTests.OddFixedZone"/>, and state the expected
-/// instant as a literal, so they give the same answer on the build VM's UTC as anywhere else.
-/// Those that read a date still carry <c>[Trait("TimeZone", "Machine")]</c>: the walk in
-/// <see cref="MachineZoneReads"/> reaches the machine's zone inside
-/// <c>ComDateValue.FromTableValue</c>, which reads it for a value that arrives marked Local -
-/// COM never hands one over - and counts every caller, on purpose.
+/// A date is read in the zone that the spelling of its column asks for: local time under <c>ReceivedTime</c>, UTC under
+/// <c>urn:schemas:httpmail:datereceived</c>. The tests name a zone of their own,
+/// <see cref="ComDateValueTests.OddFixedZone"/>, and write the expected moment out, so the PC's zone does not matter. Those
+/// that read a date carry <c>[Trait("TimeZone", "Machine")]</c> all the same: <c>ComDateValue.FromTableValue</c> reads the
+/// PC's zone for a value marked Local, which COM never gives, and <see cref="MachineZoneReads"/> counts every caller of it.
 /// </para>
 /// </summary>
 public sealed class CensusTableRowTests
@@ -36,13 +25,13 @@ public sealed class CensusTableRowTests
     private const int ReceivedIndex = 2;
     private const int SizeIndex = 3;
 
-    /// <summary>The census's first received-time spelling, the one the test machines' tables carry.</summary>
+    /// <summary>The spelling of the received time that the census asks for first.</summary>
     private const string ExplicitName = "ReceivedTime";
 
-    /// <summary>The census's second spelling, for a store that refuses the first.</summary>
+    /// <summary>The one it asks for when a store refuses the first.</summary>
     private const string NamespaceName = "urn:schemas:httpmail:datereceived";
 
-    /// <summary>UTC+07:13 all year: no real zone has it, so a reading in the MACHINE's zone cannot match by chance.</summary>
+    /// <summary>UTC+07:13 all year: no real zone has it, so a reading in the PC's own zone cannot match by chance.</summary>
     private static readonly TimeZoneInfo Zone = ComDateValueTests.OddFixedZone;
 
     private static CensusColumnMap Map(string receivedSpelling = ExplicitName)
@@ -74,9 +63,7 @@ public sealed class CensusTableRowTests
     [Trait("TimeZone", "Machine")]
     public void ARowThatNamesNoItem_IsRejectedRatherThanSkipped()
     {
-        // A skipped row would read exactly like an item that had been deleted, which is the
-        // one wrong answer this guard must never give. The caller turns null into a
-        // count-only folder instead.
+        // A row that is skipped looks like a mail that was deleted. For null the caller only counts the folder.
         CensusColumnMap map = Map();
 
         Assert.Null(CensusTableRow.Project(Row(null, "s", DateTime.UtcNow, 1), map, Zone));
@@ -88,8 +75,7 @@ public sealed class CensusTableRowTests
     [Trait("TimeZone", "Machine")]
     public void AnUnusableColumnMap_ProjectsNothing()
     {
-        // A table that cannot say when an item arrived, how big it is or whether it is the
-        // suite's own cannot support the identity reading at all.
+        // Without the arrival, the size and the subject nothing of a mail can be compared.
         object?[] row = Row("ID", "s", DateTime.UtcNow, 1);
 
         Assert.Null(CensusTableRow.Project(row, new CensusColumnMap(-1, 1, 2, 3, 4, ExplicitName), Zone));
@@ -99,8 +85,8 @@ public sealed class CensusTableRowTests
         Assert.False(new CensusColumnMap(0, 1, 2, -1, 4, ExplicitName).IsUsable);
         Assert.True(Map().IsUsable);
 
-        // Nor can one whose received column has no known spelling: its dates could be in either
-        // of two zones, and the same item read in two folders could then carry two fingerprints.
+        // Nor without the spelling of the received column: its dates could be in either of two zones, and the same mail in
+        // two folders would look like two.
         CensusColumnMap unspelt = new(0, 1, 2, 3, 4, null);
         Assert.False(unspelt.IsUsable);
         Assert.Null(CensusTableRow.Project(row, unspelt, Zone));
@@ -117,8 +103,7 @@ public sealed class CensusTableRowTests
     [Trait("TimeZone", "Machine")]
     public void TheSuitesOwnMailIsRecognisedByItsTag_CaseInsensitively()
     {
-        // Attribution turns on this boolean: a tagged item leaving a mailbox the suite may
-        // not write to is the suite and nothing else.
+        // A tagged mail that leaves a mailbox the suite may not write to was moved by the suite.
         Assert.True(Tagged("Re: " + LiveOutlookTestMailer.SubjectTag + " round trip"));
         Assert.True(Tagged(LiveOutlookTestMailer.SubjectTag.ToUpperInvariant()));
         Assert.False(Tagged("An ordinary subject"));
@@ -137,8 +122,7 @@ public sealed class CensusTableRowTests
     [Trait("TimeZone", "Machine")]
     public void ASubjectNeverSurvivesTheProjection()
     {
-        // S3/S4: the census may not carry another mailbox's content anywhere a log or a
-        // failure message could reach. Only the flag leaves this method.
+        // Nothing of another mailbox's content may reach a log or a failure message.
         const string Secret = "Salary review for A. Person";
         CensusItem? item = CensusTableRow.Project(
             Row("ID", Secret, new DateTime(2026, 8, 20, 0, 0, 0, DateTimeKind.Utc), 7), Map(), Zone);
@@ -152,8 +136,8 @@ public sealed class CensusTableRowTests
     [Trait("TimeZone", "Machine")]
     public void AnItemWithNoReceivedTimeOrNoSize_IsStillCensusedButCannotBeTracedAcrossAMove()
     {
-        // Drafts and report items have no received time. They keep their EntryID, so a
-        // removal is still detected; what is lost is the exoneration that proves a FILING.
+        // Drafts and reports have no received time. They keep their EntryID, so a missing one is still seen. What cannot be
+        // shown is that it was filed in another folder.
         CensusItem? draft = CensusTableRow.Project(Row("ID", "Draft", null, 1_024), Map(), Zone);
         Assert.NotNull(draft);
         Assert.Null(draft!.Value.Fingerprint);
@@ -165,10 +149,8 @@ public sealed class CensusTableRowTests
     }
 
     /// <summary>
-    /// The reading itself, by spelling: an unspecified kind - which is all COM hands over - is
-    /// local wall time under the explicit name and UTC under the namespace reference, and a
-    /// value that says it is UTC is believed under either. Until 2026-12-21 the census read
-    /// every value as UTC, which the first assertion fails on.
+    /// COM gives every date without a zone: it is local time under the built-in name and UTC under the namespace name. A
+    /// value that says it is UTC is taken as UTC under both.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -182,16 +164,14 @@ public sealed class CensusTableRowTests
         Assert.Equal("2026-08-20T09:30:00Z/10", CensusTableRow.Fingerprint(utc, 10, ExplicitName, Zone));
         Assert.Equal("2026-08-20T09:30:00Z/10", CensusTableRow.Fingerprint(utc, 10, NamespaceName, Zone));
 
-        // The spelling as the table reports it back, whatever case Outlook gives it.
+        // Outlook may give the spelling back in another case.
         Assert.Equal("2026-08-20T02:17:00Z/10", CensusTableRow.Fingerprint(wall, 10, "receivedtime", Zone));
         Assert.Equal("2026-08-20T09:30:00Z/10", CensusTableRow.Fingerprint(wall, 10, "URN:schemas:httpmail:datereceived", Zone));
     }
 
     /// <summary>
-    /// The row Q11 measured, as a control against the reading it replaced: on the unindexed
-    /// guest at UTC+2 the explicit column held 13:44:18 for an item received 11:44:18Z. Read by
-    /// its spelling the fingerprint carries the item's own instant; the old reading put it two
-    /// hours late.
+    /// The same with the values of one real row: Office LTSC 2024 on a PC at UTC+2 gave 13:44:18 under <c>ReceivedTime</c>
+    /// for a mail that arrived at 11:44:18 UTC.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -209,8 +189,7 @@ public sealed class CensusTableRowTests
     [Trait("TimeZone", "Machine")]
     public void EverySizeShapeATableCanHandBackReadsTheSame()
     {
-        // A variant carrying a MAPI long is not contractually one CLR type, and a
-        // fingerprint that changed shape with it would turn one item into two.
+        // A size can arrive as more than one .NET type, and the same mail must not look like two because of it.
         DateTime moment = new(2026, 8, 20, 9, 30, 0, DateTimeKind.Utc);
         string expected = "2026-08-20T09:30:00Z/4096";
 
@@ -227,10 +206,8 @@ public sealed class CensusTableRowTests
     [Fact]
     public void TheColumnSpellingsCoverBothFormsOutlookAccepts()
     {
-        // One spelling has already cost this repository a shipped defect (Table.Sort). A
-        // column that will not add leaves the folder counted rather than identified, so the
-        // fallback spelling is what keeps the guard's identity half alive on a store that
-        // only exposes the MAPI property.
+        // A column that the table does not take leaves the folder only counted, so each store needs one spelling that it
+        // takes.
         Assert.Contains("ReceivedTime", CensusTableRow.ReceivedColumnNames);
         Assert.Contains("urn:schemas:httpmail:datereceived", CensusTableRow.ReceivedColumnNames);
         Assert.Contains("Size", CensusTableRow.SizeColumnNames);
@@ -242,8 +219,7 @@ public sealed class CensusTableRowTests
     [Fact]
     public void TheBulkReadAsksForAPositiveNumberOfRows()
     {
-        // A non-positive batch would ask the table for nothing on every pass, and every
-        // folder would fall back to a count with no failure anywhere to say so.
+        // With none asked for, every folder would only be counted, and nothing would say so.
         Assert.True(LiveOutlookTestMailer.CensusTableRowBatch > 0);
     }
 
@@ -260,8 +236,7 @@ public sealed class CensusTableRowTests
         Assert.Equal(4, plain.Size);
         Assert.Equal(5, plain.ColumnCount);
 
-        // A store that only accepted the namespace/proptag spellings is still fully usable,
-        // and the map says which spelling its dates came under.
+        // The namespace spellings alone are enough, and the map says which one the dates came under.
         CensusColumnMap viaNamespace = CensusTableRow.MapColumns(
             new[]
             {
@@ -275,21 +250,21 @@ public sealed class CensusTableRowTests
         Assert.Equal("urn:schemas:httpmail:datereceived", viaNamespace.ReceivedSpelling);
         Assert.Equal(3, viaNamespace.Size);
 
-        // A table carrying both is read through the explicit name, the object model's own.
+        // With both, the built-in name is the one that is read.
         Assert.Equal(
             "ReceivedTime",
             CensusTableRow.MapColumns(new[] { "EntryID", "Subject", "urn:schemas:httpmail:datereceived", "ReceivedTime", "Size" })
                 .ReceivedSpelling);
 
-        // A column that never landed leaves the map unusable, which counts the folder.
+        // Without one of its columns the map cannot be used, and the folder is counted.
         CensusColumnMap noReceived = CensusTableRow.MapColumns(new[] { "EntryID", "Subject", "Size" });
         Assert.False(noReceived.IsUsable);
         Assert.Null(noReceived.ReceivedSpelling);
         Assert.False(CensusTableRow.MapColumns(new[] { "EntryID", "Subject", "ReceivedTime" }).IsUsable);
         Assert.False(CensusTableRow.MapColumns(Array.Empty<string>()).IsUsable);
 
-        // Outlook decides how it spells a column name back to us, and the census must not
-        // lose the identity reading over a capital letter. The spelling is kept as reported.
+        // Outlook decides how it spells a name when it gives it back. The case does not matter, and the spelling is kept as
+        // it came.
         CensusColumnMap lower = CensusTableRow.MapColumns(new[] { "entryid", "subject", "receivedtime", "size" });
         Assert.True(lower.IsUsable);
         Assert.Equal("receivedtime", lower.ReceivedSpelling);
@@ -303,15 +278,13 @@ public sealed class CensusTableRowTests
         Assert.True(CensusTableRow.TryReadBlock(block, 2, 4, out Array? rows));
         Assert.NotNull(rows);
 
-        // Its own transpose, a short block, a long block, a one-dimensional array and a
-        // non-array all read as "this is not the answer I asked for".
+        // Rows and columns swapped, too short, too long, one dimension, and no array at all.
         Assert.False(CensusTableRow.TryReadBlock(new object?[4, 2], 2, 4, out _));
         Assert.False(CensusTableRow.TryReadBlock(new object?[1, 4], 2, 4, out _));
         Assert.False(CensusTableRow.TryReadBlock(new object?[3, 4], 2, 4, out _));
         Assert.False(CensusTableRow.TryReadBlock(new object?[2, 3], 2, 4, out _));
         Assert.False(CensusTableRow.TryReadBlock(new object?[2, 5], 2, 4, out _));
-        // Rank 1 with the RIGHT number of entries, so only the rank check can reject it:
-        // a shape test that leans on the row count cannot tell a 1-D array from a 2-D one.
+        // One dimension with the right number of entries: only the check of the dimensions can refuse it.
         Assert.False(CensusTableRow.TryReadBlock(new object?[2], 2, 4, out _));
         Assert.False(CensusTableRow.TryReadBlock(new object?[4], 2, 4, out _));
         Assert.False(CensusTableRow.TryReadBlock(null, 2, 4, out Array? none));
@@ -339,15 +312,14 @@ public sealed class CensusTableRowTests
         Assert.Equal(new[] { "ID-1", "ID-2" }, walked.Select(i => i.Id));
         Assert.True(walked[1].Tagged);
 
-        // The same id twice means the table shifted under the read, so the whole folder is
-        // abandoned rather than deduplicated: a list built from two moments would report
-        // whichever item was not in both as removed.
+        // The same id twice: the table moved while it was read. Such a list holds two moments, and a mail missing from one of
+        // them would look deleted, so the folder is only counted.
         Assert.False(CensusTableRow.ProjectRows(block, Map(), walked, seen, Zone));
 
         object?[,] nameless = new object?[1, 4];
         Assert.False(CensusTableRow.ProjectRows(nameless, Map(), new List<CensusItem>(), new HashSet<string>(), Zone));
 
-        // And a map that cannot read the block abandons it too, rather than throwing out of the walk.
+        // A map that cannot read the block gives up on the folder and throws nothing.
         Assert.False(CensusTableRow.ProjectRows(
             block, new CensusColumnMap(0, 1, 2, 3, 4, null), new List<CensusItem>(), new HashSet<string>(), Zone));
     }
@@ -356,7 +328,7 @@ public sealed class CensusTableRowTests
     [Trait("TimeZone", "Machine")]
     public void ABlockWithANonZeroOrigin_IsReadFromItsOwnBounds()
     {
-        // A SAFEARRAY may declare any origin, and an assumed zero would shift every row.
+        // An array from COM can start at another index than 0.
         Array block = Array.CreateInstance(typeof(object), new[] { 1, 4 }, new[] { 1, 1 });
         block.SetValue("ID-1", 1, 1 + IdIndex);
         block.SetValue("One", 1, 1 + SubjectIndex);
@@ -372,9 +344,7 @@ public sealed class CensusTableRowTests
     [Trait("TimeZone", "Machine")]
     public void AFiledItemProjectedFromTwoTableReadsIsStillRecognisedAsFiled()
     {
-        // End to end over the projection: the exoneration the census exists to be able to
-        // prove has to survive the row format, not just the comparison logic. Outlook
-        // reissues an EntryID on a move, so the arrival is matched by the fingerprint.
+        // Outlook gives a mail a new EntryID when it is moved, so it is recognised by its arrival and size.
         DateTime moment = new(2026, 8, 20, 9, 30, 0, DateTimeKind.Utc);
         CensusItem inbox = CensusTableRow.Project(Row("ID-BEFORE", "Invoice", moment, 8_192), Map(), Zone)!.Value;
         CensusItem filed = CensusTableRow.Project(Row("ID-AFTER", "Invoice", moment, 8_192), Map(), Zone)!.Value;
@@ -388,10 +358,8 @@ public sealed class CensusTableRowTests
     }
 
     /// <summary>
-    /// The same item read in one folder through the explicit name and in another through the
-    /// namespace reference is ONE item to the census: 16:43:00 of wall time at UTC+07:13 and
-    /// 09:30:00 UTC are the same instant. Under the old reading the two fingerprints differed
-    /// by the zone's offset, the filing could not be matched, and the departure failed the run.
+    /// The same mail, read in one folder under <c>ReceivedTime</c> and in the other under the namespace name, is one mail:
+    /// 16:43 at UTC+07:13 is 09:30 UTC. Read in one zone, it would look lost in the first folder.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -418,12 +386,8 @@ public sealed class CensusTableRowTests
     }
 
     /// <summary>
-    /// The overload the live census calls hands the projection THIS MACHINE's zone and nothing
-    /// else, read out of its compiled body. On the build VM's UTC the machine's zone and UTC give
-    /// the same answer, so no behavioural test there could see an overload that passed UTC -
-    /// which would read every explicit-name date one offset off on every guest east or west of
-    /// Greenwich. The same check <c>ComDateValueTests.TheMachineOverload_PassesTheMachinesZone</c>
-    /// makes of the product's own.
+    /// The overload that the live census calls passes the PC's own zone. This reads its compiled code: on a PC at UTC, as the
+    /// build VM is, an overload that passed UTC would give the same answers.
     /// </summary>
     [Fact]
     public void TheOverloadTheLiveCensusCalls_PassesTheMachinesZone()
@@ -447,7 +411,9 @@ public sealed class CensusTableRowTests
             typeof(TimeZoneInfo)));
     }
 
-    /// <summary>A delegate store's Inbox losing <paramref name="inbox"/> and its archive gaining <paramref name="filed"/>.</summary>
+    /// <summary>
+    /// Another store, whose Inbox loses <paramref name="inbox"/> and whose archive gains <paramref name="filed"/>.
+    /// </summary>
     private static (Dictionary<string, IReadOnlyDictionary<string, FolderCensus>> Before,
         Dictionary<string, IReadOnlyDictionary<string, FolderCensus>> After) Filing(CensusItem inbox, CensusItem filed)
     {

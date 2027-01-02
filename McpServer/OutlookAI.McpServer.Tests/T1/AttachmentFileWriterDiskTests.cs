@@ -10,17 +10,13 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// save_attachment's writer against the real disk (Q198 (a)), in a temporary folder of its own that
-/// stands in for the download folder: what only Windows can answer. Junctions made for the test,
-/// leading out and leading in; a directory symbolic link and a file link where Windows lets this
-/// account make them; an 8.3 short name where the volume keeps them; the name claim that never
-/// replaces a file, folder or link; and a write that fails before or part-way. The same checks on
-/// a disk described by hand, for every spelling of a folder, are <see cref="AttachmentFileWriterTests"/>.
+/// What only Windows can answer about save_attachment's writer, on the real disk, in a temporary folder that stands in for
+/// the download folder: junctions, symbolic links and 8.3 short names; the claim of a name, which never replaces a file,
+/// folder or link; and a write that fails before or part-way. Every spelling of a folder is checked on a disk described by
+/// hand, in <see cref="AttachmentFileWriterTests"/>.
 /// <para>
-/// The attachment is <see cref="FakeOutlookAttachment"/>: what the writer asks of Outlook's
-/// <c>Attachment</c> - its <c>FileName</c> and <c>SaveAsFile</c> - and nothing else. Outlook's own
-/// <c>SaveAsFile</c> into the claimed file is proven on the test guests
-/// (<c>T2.LiveSaveAttachmentFolderTests</c>).
+/// The attachment is <see cref="FakeOutlookAttachment"/>. Outlook's own <c>SaveAsFile</c> into the claimed file is checked on
+/// the test guests (<c>T2.LiveSaveAttachmentFolderTests</c>).
 /// </para>
 /// </summary>
 public sealed class AttachmentFileWriterDiskTests : IDisposable
@@ -46,7 +42,7 @@ public sealed class AttachmentFileWriterDiskTests : IDisposable
 
     public void Dispose()
     {
-        // Links first, as links - a file link as a file, a folder link as a folder - before the tree.
+        // The links first, each as what it is, so that deleting the tree cannot follow one.
         foreach (string link in _links)
         {
             ScratchFiles.TryDeleteFile(link);
@@ -71,14 +67,14 @@ public sealed class AttachmentFileWriterDiskTests : IDisposable
         Assert.Equal(attachment.Content, File.ReadAllBytes(path));
         Assert.Equal(attachment.Content.Length, size);
 
-        // The name was claimed - an empty file of its own - before Outlook was asked to write.
+        // An empty file held the name before Outlook was asked to write.
         Assert.Equal(path, attachment.WrittenTo);
         Assert.True(attachment.ClaimWasEmptyFile);
     }
 
     /// <summary>
     /// Outlook marks what it saves as a file from the internet, in a stream beside the content, and Office opens such a file
-    /// protected. That Outlook does so is measured in <c>T2.LiveSaveAttachmentFolderTests</c>.
+    /// protected. <c>T2.LiveSaveAttachmentFolderTests</c> checks that Outlook does so.
     /// </summary>
     [Fact]
     public void Save_KeepsTheMarkOfTheWeb_ThatOutlookGaveTheFile()
@@ -151,8 +147,8 @@ public sealed class AttachmentFileWriterDiskTests : IDisposable
     [Fact]
     public void Save_CountsAFileLinkOfThatName_AsTaken_AndCreatesNothingWhereItPoints()
     {
-        // The classic: a link at the name, pointing where nothing is yet. A create that followed it
-        // would make the file at the far end - in the Startup folder, say.
+        // The link points where nothing is yet. A create that followed it would make the file there, in the Startup folder
+        // for example.
         string planted = Path.Combine(_outside, "planted.cmd");
         string link = Path.Combine(_home, "report.pdf");
         if (!TryMakeFileLink(link, planted))
@@ -216,7 +212,7 @@ public sealed class AttachmentFileWriterDiskTests : IDisposable
     [Fact]
     public void Save_KeepsAPartlyWrittenFile_AndNamesIt_WhenTheWriteFailsPartWay()
     {
-        // A partial file is reported to the caller, who is told where it is - never deleted here.
+        // The caller is told where the partial file is, and decides about it.
         FakeOutlookAttachment attachment = new FakeOutlookAttachment("report.pdf", Bytes("partial"))
         {
             FailAfterWriting = new COMException("Outlook stopped.", unchecked((int)0x800706BE)),
@@ -295,8 +291,8 @@ public sealed class AttachmentFileWriterDiskTests : IDisposable
         }
         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
         {
-            // The junction tests above exercise the same resolution: Windows follows both kinds
-            // when the folder is opened. Said out loud, so a pass here is never read as more.
+            // Windows follows both kinds of link when the folder is opened, so the junction tests cover the same code. The
+            // output says that this one did not run.
             _output.WriteLine("NOT EXERCISED: this account may not create a symbolic link here (" + ex.Message + ").");
             return;
         }
@@ -313,7 +309,7 @@ public sealed class AttachmentFileWriterDiskTests : IDisposable
         string? shortFolder = ShortName(longFolder);
         if (shortFolder == null || string.Equals(shortFolder, longFolder, StringComparison.OrdinalIgnoreCase))
         {
-            // AttachmentFileWriterTests pins the same case on a disk described by hand.
+            // AttachmentFileWriterTests has the same case on a disk described by hand.
             _output.WriteLine("NOT EXERCISED: this volume keeps no 8.3 short name for '" + longFolder + "'.");
             return;
         }
@@ -393,7 +389,7 @@ public sealed class AttachmentFileWriterDiskTests : IDisposable
         }
     }
 
-    /// <summary>A path's long name, from <c>GetLongPathNameW</c> - an answer the code under test does not give.</summary>
+    /// <summary>A path's long name, from <c>GetLongPathNameW</c> and not from the code under test.</summary>
     private static string LongName(string path)
     {
         char[] buffer = new char[1024];
@@ -417,10 +413,9 @@ public sealed class AttachmentFileWriterDiskTests : IDisposable
 }
 
 /// <summary>
-/// What <see cref="AttachmentFileWriter"/> asks of Outlook's <c>Attachment</c>: its <c>FileName</c>
-/// and <c>SaveAsFile</c>, which - like Outlook's - writes over the file at the path it is given.
-/// Public, because the writer calls it the way it calls Outlook, through <c>dynamic</c>, from
-/// another assembly.
+/// What <see cref="AttachmentFileWriter"/> asks of Outlook's <c>Attachment</c>: its <c>FileName</c>, and <c>SaveAsFile</c>,
+/// which writes over the file at the path it is given, as Outlook's does. Public, because the writer calls it through
+/// <c>dynamic</c> from another assembly.
 /// </summary>
 public sealed class FakeOutlookAttachment
 {
@@ -451,7 +446,7 @@ public sealed class FakeOutlookAttachment
     /// <summary>Where <see cref="SaveAsFile"/> was asked to write.</summary>
     public string? WrittenTo { get; private set; }
 
-    /// <summary>Whether that path held an empty file of its own when the write began - the claim.</summary>
+    /// <summary>Whether that path held an empty file, the claim of the name, when the write began.</summary>
     public bool ClaimWasEmptyFile { get; private set; }
 
     public void SaveAsFile(string path)

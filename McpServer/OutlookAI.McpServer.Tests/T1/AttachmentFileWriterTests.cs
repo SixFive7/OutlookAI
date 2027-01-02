@@ -7,16 +7,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// save_attachment writes only into OutlookAI's download folder (Q198 (a)) - every way of naming a
-/// folder pinned against a disk described by hand, so each case answers the same on any machine:
-/// relative segments, junctions and symbolic links, 8.3 short names, network and device paths,
-/// alternate data streams, and the names Windows will not keep. The same checks against the real
-/// disk - links made for the test, the name claim, the write - are
-/// <see cref="AttachmentFileWriterDiskTests"/>.
-/// <para>
-/// The download folder here sits under a placeholder profile (AGENTS.md, Personal data), and nothing
-/// in this file touches the disk: <see cref="FakeDisk"/> answers what the product would ask Windows.
-/// </para>
+/// save_attachment writes only into OutlookAI's download folder, whatever way the folder is named: relative segments,
+/// junctions and symbolic links, 8.3 short names, network and device paths, alternate data streams, and names Windows will
+/// not keep. Each case is asked of <see cref="FakeDisk"/>, a disk described by hand, so it answers the same on every machine.
+/// The real disk is <see cref="AttachmentFileWriterDiskTests"/>'s part.
 /// </summary>
 public sealed class AttachmentFileWriterTests
 {
@@ -158,8 +152,7 @@ public sealed class AttachmentFileWriterTests
 
         AssertRefused(asked, disk);
 
-        // The text alone decides it: \\?\ and \\.\ skip Windows' own path rules, so a check that
-        // asked the disk about such a path would be checking something Windows does not do.
+        // Windows does not apply its own path rules to \\?\ and \\.\, so what the disk says about such a path proves nothing.
         Assert.Equal(0, disk.Questions);
     }
 
@@ -184,8 +177,7 @@ public sealed class AttachmentFileWriterTests
     [Fact]
     public void ACharacterNoFolderCanHave_IsRefused()
     {
-        // In a Fact rather than as theory data: a control character in a test's name is a character
-        // the results file cannot hold.
+        // No theory data: a control character in a test's name is one the results file cannot hold.
         foreach (string asked in new[] { "a*b", "a?b", "a<b", "a>b", "a|b", "a\"b", "a\u0001b", "a\tb", "a\u0000b", "x\\a\u001Fb" })
         {
             FakeDisk disk = Disk();
@@ -212,7 +204,7 @@ public sealed class AttachmentFileWriterTests
     [InlineData(@"a\. \b")]
     public void AFolderNameEndingInADotOrASpace_IsRefused(string asked)
     {
-        // Windows drops those, so "sub." would be made as "sub" - not the folder that was named.
+        // Windows drops those, so "sub." would be made as "sub", which is not the folder that was named.
         AttachmentFolderRefusedException refused = AssertRefused(asked, Disk());
 
         Assert.Contains("ending in a dot or a space", refused.Message, StringComparison.Ordinal);
@@ -305,8 +297,8 @@ public sealed class AttachmentFileWriterTests
     [Fact]
     public void ADownloadFolderAJunctionMoved_IsFollowed()
     {
-        // OutlookAI's whole state folder moved to another drive with a junction, by its user. The
-        // download folder is where it really is, and a folder is inside it however it is named.
+        // The user moved OutlookAI's whole state folder to another drive with a junction. The download folder is where it
+        // really is, and a folder inside it may be named either way.
         FakeDisk disk = new FakeDisk()
             .Folder(@"C:\")
             .Folder(Local + @"\OutlookAI", really: @"E:\OutlookAI")
@@ -396,8 +388,8 @@ public sealed class AttachmentFileWriterTests
         Assert.Contains("'" + Home + "'", refused.Message, StringComparison.Ordinal);
         Assert.Contains("copy it with your own file tools, under their own permission rules", refused.Message, StringComparison.Ordinal);
 
-        // An ArgumentException, as every refused argument is - but its own type, so the tool layer
-        // can say "unchanged" about it, which it cannot about an argument error in general.
+        // An ArgumentException as for every refused argument, but of its own type, so that the tool layer can say
+        // "unchanged".
         Assert.IsAssignableFrom<ArgumentException>(refused);
     }
 
@@ -436,7 +428,7 @@ public sealed class AttachmentFileWriterTests
     [Fact]
     public void AControlCharacterInTheSendersName_BecomesAnUnderscore()
     {
-        // In a Fact: a control character in a test's name is one the results file cannot hold.
+        // No theory data: a control character in a test's name is one the results file cannot hold.
         Assert.Equal("a_b.txt", AttachmentFileWriter.SafeFileName("a\tb.txt"));
         Assert.Equal("a_b.txt", AttachmentFileWriter.SafeFileName("a\u0000b.txt"));
         Assert.Equal("a__b.txt", AttachmentFileWriter.SafeFileName("a\r\nb.txt"));
@@ -578,9 +570,9 @@ public sealed class AttachmentFileWriterTests
 }
 
 /// <summary>
-/// A disk described by hand, answering what <see cref="AttachmentFileWriter"/> asks Windows: which
-/// spelled paths are folders and where each really is, which are files, which Windows will not
-/// describe, and which are links that lead nowhere. A spelled path it was not told about is missing.
+/// A disk described by hand, answering what <see cref="AttachmentFileWriter"/> asks Windows: which paths are folders and
+/// where each really is, which are files, which Windows will not describe, and which are links that lead nowhere. A path it
+/// was not told about is missing.
 /// </summary>
 internal sealed class FakeDisk : IFolderProbe
 {
@@ -592,7 +584,7 @@ internal sealed class FakeDisk : IFolderProbe
     /// <summary>How many questions the disk was asked.</summary>
     internal int Questions { get; private set; }
 
-    /// <summary>A folder at <paramref name="path"/> - or, with <paramref name="really"/>, a link or short name for that folder.</summary>
+    /// <summary>A folder or, with <paramref name="really"/>, a link or short name for that folder.</summary>
     internal FakeDisk Folder(string path, string? really = null)
     {
         _folders[path] = really ?? path;

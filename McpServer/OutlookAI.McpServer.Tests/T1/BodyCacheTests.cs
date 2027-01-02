@@ -6,9 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Soak fix D37 (read body paging): the per-process full-body cache that serves
-/// body_offset continuation windows without re-transferring the body over COM, plus
-/// the pure window math read builds its payload from.
+/// A long mail is read in parts with <c>body_offset</c>. The cache keeps its text, so that Outlook is asked for it once, and
+/// the parts together are exactly the text.
 /// </summary>
 public sealed class BodyCacheTests
 {
@@ -22,7 +21,6 @@ public sealed class BodyCacheTests
         Assert.True(cache.TryGet("AABB01", out string body, out string origin));
         Assert.Equal("hello body", body);
         Assert.Equal("text", origin);
-        // EntryID hex is matched case-insensitively.
         Assert.True(cache.TryGet("aabb01", out _, out _));
     }
 
@@ -76,8 +74,7 @@ public sealed class BodyCacheTests
         cache.Put("SMALL", "x", "text");
         now = now.AddSeconds(1);
 
-        // A single body larger than the whole char bound still gets cached (paging a
-        // giant body is exactly what the cache exists for); the older entry goes.
+        // A text larger than the whole limit is kept all the same: a very long mail is what the cache is for.
         string giant = new('g', BodyCache.MaxTotalChars + 1);
         cache.Put("GIANT", giant, "text");
 

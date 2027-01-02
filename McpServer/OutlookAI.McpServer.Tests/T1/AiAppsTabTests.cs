@@ -5,8 +5,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The AI apps tab of OutlookAI Settings, where a box is stored and applied in every app at the click. The add-in is
-/// built only on the maintainer's workstation, so this reads its source, as <see cref="ClaudeServiceProcessTests"/> does.
+/// The AI apps tab of OutlookAI Settings, where a box is stored and applied in every app at the click. Only Visual Studio can
+/// build the add-in, so this reads its source.
 /// </summary>
 public sealed class AiAppsTabTests
 {
@@ -16,9 +16,8 @@ public sealed class AiAppsTabTests
         SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "SettingsDialog.AiApps.cs"))), declarationStart, "        ", TabPath));
 
     /// <summary>
-    /// Windows gives the focus of a control that is switched off to the next one. After Check again that is the box that
-    /// lets every app run every tool, sending included, so the space bar pressed twice changed it (the release review,
-    /// 2026-12-28).
+    /// Windows gives the focus of a control that is switched off to the next one. After Check again that is the box that lets
+    /// every app run every tool, sending included, so pressing the space bar twice would change it.
     /// </summary>
     [Fact]
     public void CheckAgainIsNeverSwitchedOff_SoTheFocusStaysOnIt()
@@ -62,8 +61,8 @@ public sealed class AiAppsTabTests
     }
 
     /// <summary>
-    /// What stands under a switch reaches a screen reader through the switch, a problem is said in words beside its
-    /// colour, and an &amp; in a path is shown: a label takes it for a shortcut key until it is told not to.
+    /// What stands under a switch reaches a screen reader through the switch, a problem is said in words beside its colour,
+    /// and an &amp; in a path is shown: a label takes it for a shortcut key unless it is told not to.
     /// </summary>
     [Fact]
     public void ALineIsReadWithItsSwitch_SaysThatItIsAProblem_AndShowsEverySign()

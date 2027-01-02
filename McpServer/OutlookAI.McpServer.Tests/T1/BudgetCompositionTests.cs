@@ -16,41 +16,25 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The budgets NEST, and the prose that quotes them tells the truth.
+/// The time limits fit inside each other, and the numbers in the tool descriptions are the numbers the code uses. An inner
+/// limit as long as the outer one never comes into play: the caller gets a timeout and an ended COM host in place of the
+/// partial answer it was promised.
 /// <para>
-/// Every assertion here exists because the relationship it checks was previously carried by
-/// two literals that happened to agree, or by a comment. Both fail silently: a scan's soft budget
-/// was once written as its own <c>120_000</c>, equalled the COM host's hard deadline exactly, and
-/// so could never produce the partial answer it promised - the caller got a timeout and a killed
-/// host instead. Nothing failed. Nothing could have.
-/// </para>
-/// <para>
-/// The tool-description assertions are the other half. Those strings are attribute literals
-/// (a <c>const int</c> cannot be concatenated into a <c>const string</c> in C#, so they
-/// cannot be interpolated from the constants), which means the only way a number in prose
-/// can be kept honest is a test that derives the expected text from the constant. Change a
-/// budget without changing the description and this fails, naming both.
+/// A description is a constant in an attribute, and C# cannot put a <c>const int</c> into one, so each number there is
+/// written by hand. These tests build the expected words from the constant.
 /// </para>
 /// </summary>
 public sealed class BudgetCompositionTests
 {
     /// <summary>
-    /// The subject cap is ONE number, and the tool surface quotes THAT number.
-    /// <para>
-    /// It was three <c>&gt; 255</c> literals in MailService plus the number a fourth time as
-    /// prose in the derived-subject hint, related by nothing - the same shape that produced a
-    /// "these are pinned" comment nothing pinned. A number in an attribute literal cannot be
-    /// interpolated from a <c>const int</c> in C#, so the only way to keep it honest is from
-    /// the outside: the phrase is built here from the constant, so changing
-    /// <see cref="MailService.SubjectCharsCap"/> without changing the hint fails and says so.
-    /// </para>
+    /// The longest subject the service takes is the one the descriptions name. An agent that is told another length writes a
+    /// subject that is refused.
     /// </summary>
     [Fact]
     public void SubjectCap_IsQuotedTruthfullyInTheToolSurface()
     {
         string expected = "Max " + MailService.SubjectCharsCap.ToString(CultureInfo.InvariantCulture) + " characters";
 
-        // Every tool that advertises the cap, so a hint added later cannot quote a stale one.
         foreach (string tool in new[]
                  {
                      nameof(OutlookTools.ReplyDraft),
@@ -68,19 +52,8 @@ public sealed class BudgetCompositionTests
     }
 
     /// <summary>
-    /// The search result cap and its default are ONE pair of numbers, and the argument that
-    /// advertises them quotes THAT pair.
-    /// <para>
-    /// <c>"1-100, default 25"</c> is prose in an attribute literal while the enforcement is
-    /// <see cref="MailService.SearchTopCap"/> and <see cref="MailService.SearchTopDefault"/>
-    /// - the same unguarded shape the subject cap was in when it drifted. A wire pin exists (T3 SearchSchemaCiTests) but it asserts the
-    /// LITERAL "1-100", so raising the cap would leave that test green over a description
-    /// that lies. This one fails the moment the numbers stop agreeing, and names both.
-    /// </para>
-    /// <para>
-    /// The floor is a genuine literal on both sides (<c>Clamp(request.Top, 1, ...)</c>), so
-    /// it is written here as one too.
-    /// </para>
+    /// How many results <c>search</c> gives by default and at most, as its description says it. The 1 is written by hand in
+    /// the code too.
     /// </summary>
     [Fact]
     public void SearchTopRange_IsQuotedTruthfullyInTheToolSurface()
@@ -95,19 +68,13 @@ public sealed class BudgetCompositionTests
             + $"SearchTopDefault ({MailService.SearchTopDefault}) as \"{expected}\", because those are the values "
             + $"the service actually clamps to. The description reads: \"{hint}\"");
 
-        // And the default the SCHEMA advertises is the same number, not a third copy.
+        // The default in the tool's schema is the same number.
         Assert.Equal(MailService.SearchTopDefault, DefaultValue<int>(nameof(OutlookTools.Search), "top"));
     }
 
     /// <summary>
-    /// The attachment set's count and size caps are quoted from the constants that enforce
-    /// them, on every tool that advertises them.
-    /// <para>
-    /// Both numbers are fail-closed refusals (<see cref="DraftAttachments.Validate"/> throws
-    /// and attaches nothing), so a description that quotes a stale limit teaches an agent to
-    /// build a call that cannot succeed - and the megabyte figure is doubly exposed, being a
-    /// unit conversion of a byte constant rather than the constant itself.
-    /// </para>
+    /// How many attachments a draft takes and how large they may be together. Above either limit nothing is attached at all,
+    /// so a wrong number in the description leads an agent to a call that cannot work.
     /// </summary>
     [Fact]
     public void AttachmentCaps_AreQuotedTruthfullyInTheToolSurface()
@@ -135,9 +102,8 @@ public sealed class BudgetCompositionTests
     }
 
     /// <summary>
-    /// The longest attachment path the draft tools take is quoted from the constant that refuses a longer
-    /// one (<see cref="WindowsFileNames.MaxPathChars"/>), on every tool that advertises it - Outlook would
-    /// not attach a 304-character path on the test guest (2026-11-18).
+    /// The longest path of an attachment that the draft tools take. Outlook does not attach a file with a longer one: 304
+    /// characters were refused.
     /// </summary>
     [Fact]
     public void AttachmentPathLimit_IsQuotedTruthfullyInTheToolSurface()
@@ -162,8 +128,7 @@ public sealed class BudgetCompositionTests
     }
 
     /// <summary>
-    /// outlook_health's description quotes its COM probe budget, and that budget is the
-    /// supervisor's own - not a third independent 5 000.
+    /// outlook_health's description names its time limit, and that is the limit the supervisor of the COM host uses.
     /// </summary>
     [Fact]
     public void HealthProbeBudget_IsOneValueAndIsQuotedTruthfully()
@@ -177,21 +142,9 @@ public sealed class BudgetCompositionTests
     }
 
     /// <summary>
-    /// One indexed search is one index statement plus one freshness sweep, and the pair fits
-    /// inside the hang detector standing over the sweep it dispatches. Search's own
-    /// description calls it "sub-second and cheap"; on the index client's 30 s default with
-    /// no tool-level bound above it, the composed worst case bore no relation to that.
-    /// <para>
-    /// THE CLASS THIS IS PINNED AGAINST MOVED ON 2026-08-24, and which class it is remains
-    /// the load-bearing half. It was <see cref="ComOperationBudgets.OperationDeadlineMs"/>,
-    /// which coupled every quick tool's hang detection to how long a sweep of a 50 GB
-    /// profile is allowed to take - raising the sweep to 600 s made the composed shape
-    /// 660 s and the only way to hold it was to give <c>read</c> and <c>move_mail</c> an
-    /// eleven-minute detector too. It is now the freshness class's own deadline. Re-aiming
-    /// it at whichever number happens to be largest, or deleting the bound entirely, is the
-    /// "cheapest and least honest" direction this change deliberately did not take: it
-    /// removes the check that caught the incoherence.
-    /// </para>
+    /// One search is one question to the index and one check for new mail, and the two together fit inside the time after
+    /// which the COM host is taken for stuck. Only the check for new mail has that long a time, because a mailbox of 50 GB
+    /// needs it. With it, a <c>read</c> of an Outlook that is stuck would fail only after ten minutes.
     /// </summary>
     [Fact]
     public void SearchBudget_IsComposedFromItsPartsAndFitsTheFreshnessDeadline()
@@ -202,9 +155,7 @@ public sealed class BudgetCompositionTests
             $"one search ({MailService.SearchBudgetMs} ms of index + sweep) must fit inside the COM host deadline for "
             + $"the class its sweep is dispatched under ({ComOperationBudgets.FreshnessSweepDeadlineMs} ms)");
 
-        // And that class is the one the sweep really goes out on - not merely a number that
-        // happens to be big enough. Without this the pin above could be satisfied by a
-        // deadline nothing dispatches against.
+        // The check really runs under that limit.
         Assert.Equal(
             ComHostOperationClass.FreshnessSweep,
             ComOperationClasses.ClassOf(nameof(IOutlookSession.SweepFoldersNewerThan)));
@@ -217,23 +168,15 @@ public sealed class BudgetCompositionTests
             "the search path must not ask for MORE index time than the client's own default");
     }
 
-    /// <summary>
-    /// A move/archive batch is bounded as a whole. Per-item deadlines bound one round trip;
-    /// 50 ids at 2-3 round trips each had no aggregate bound at all.
-    /// </summary>
+    /// <summary>A move of many mails has one time limit for all of them, beside the one of each call to Outlook.</summary>
     [Fact]
     public void MoveBatchBudget_BoundsTheWholeBatchNotJustOneItem()
     {
         Assert.True(MailService.MoveBatchBudgetMs > 0);
 
-        // STRICTLY below, and this assertion used to be Assert.Equal - i.e. the test
-        // enforced the defect. An aggregate equal to its own unit of work is not an
-        // aggregate: the budget is checked BEFORE each item, so a batch one millisecond
-        // inside it could start one more item carrying a full operation deadline of its own
-        // and run to twice the budget. The items are now dispatched with what is LEFT of
-        // this budget, and this inequality is what keeps "the batch ran long" and "Outlook
-        // stopped answering" two different events. A move that has its turn runs to the whole
-        // operation deadline all the same (ComHostPolicy.DeadlineAfterQueue, 2026-12-28).
+        // Strictly below, so that a batch that took long and an Outlook that stopped answering stay two things. The limit is
+        // looked at before each item. A move that has its turn still gets the whole deadline of its own
+        // (ComHostPolicy.DeadlineAfterQueue).
         Assert.True(
             MailService.MoveBatchBudgetMs < ComOperationBudgets.OperationDeadlineMs,
             $"the move batch budget ({MailService.MoveBatchBudgetMs} ms) must be strictly inside the COM host's hard "
@@ -243,18 +186,16 @@ public sealed class BudgetCompositionTests
             MailService.MoveBatchBudgetMs < (long)MailService.MoveIdsCap * ComOperationBudgets.OperationDeadlineMs,
             "the batch budget must be smaller than the worst case it replaces");
 
-        // And an item is never dispatched on a budget too small to be dispatched at all -
-        // below this the item is reported as not attempted, which is legible, instead of
-        // being refused by the COM host's own dispatch floor as a bare timeout.
+        // With less time left than this an item is not started and is reported so. The COM host would refuse it as a bare
+        // timeout.
         Assert.True(
             MailService.MinimumItemBudgetMs > 0 && MailService.MinimumItemBudgetMs < MailService.MoveBatchBudgetMs,
             "the per-item floor must be positive and inside the batch budget");
     }
 
     /// <summary>
-    /// The handshake follows the operation deadline, is never doubled, and never drops below
-    /// the floor that keeps a shortened test budget from failing on child startup instead of
-    /// on the path under test.
+    /// The time to start the COM host follows the deadline of the call and is never longer than its own limit. It has a
+    /// floor, so that a short deadline in a test does not already fail at the start of the host.
     /// </summary>
     [Theory]
     [InlineData(0L, ComHostPolicy.HandshakeFloorMilliseconds)]
@@ -272,58 +213,43 @@ public sealed class BudgetCompositionTests
     }
 
     /// <summary>
-    /// A budget the CALLER declared outranks the handshake floor, on the same terms as it
-    /// already outranks the cold-start connect floor.
-    /// <para>
-    /// The defect this pins: <c>outlook_health</c>'s description promises "gives up after
-    /// 5 s", it asks the gateway for exactly 5 s - and the handshake, which runs BEFORE the
-    /// deadline clock starts, took 10 s of floor anyway, twice over because health makes two
-    /// gateway calls. The one tool that must always answer had the longest cold-host
-    /// preamble in the product.
-    /// </para>
+    /// A limit that the caller set counts for the start of the COM host as well, also below the floor. <c>outlook_health</c>
+    /// promises to give up after 5 s, and the host's start comes before the clock of the call, so the floor would be added to
+    /// those 5 s.
     /// </summary>
     [Theory]
-    // Health's own budget: honoured, not floored.
+    // outlook_health's own limit.
     [InlineData(ComOperationBudgets.HealthProbeDeadlineMs, ComOperationBudgets.HealthProbeDeadlineMs)]
     [InlineData(1L, 1L)]
     [InlineData(ComHostPolicy.HandshakeFloorMilliseconds, ComHostPolicy.HandshakeFloorMilliseconds)]
-    // Above the floor nothing changes - the floor was never the binding rule there.
+    // Above the floor nothing changes.
     [InlineData(20_000L, 20_000L)]
-    // The ceiling still binds: a caller may not declare its way past one handshake budget.
+    // The longest start counts for every caller.
     [InlineData(ComHostPolicy.HandshakeBudgetMilliseconds + 1, ComHostPolicy.HandshakeBudgetMilliseconds)]
     [InlineData(600_000L, ComHostPolicy.HandshakeBudgetMilliseconds)]
-    // "No budget" must never become "no handshake".
+    // No limit is not "no time to start".
     [InlineData(0L, ComHostPolicy.HandshakeFloorMilliseconds)]
     [InlineData(-1L, ComHostPolicy.HandshakeFloorMilliseconds)]
     public void HandshakeBudget_GivesWayToABudgetTheCallerDeclared(long deadline, long expected)
     {
         Assert.Equal(expected, ComHostPolicy.HandshakeBudgetFor(deadline, callerDeclaredBudget: true));
 
-        // And the floor is untouched for everyone who did NOT declare one - which is the
-        // test suite shortening the deadline to observe the timeout path, not the start path.
+        // Without a limit of the caller the floor stays: that is a test that shortens the deadline to see the timeout.
         Assert.Equal(
             ComHostPolicy.HandshakeFloorMilliseconds,
             ComHostPolicy.HandshakeBudgetFor(ComOperationBudgets.HealthProbeDeadlineMs, callerDeclaredBudget: false));
     }
 
     /// <summary>
-    /// Only a HANG is evidence of a hang. A caller-declared work budget expiring says the
-    /// work was big, and must not count toward the breaker.
-    /// <para>
-    /// The outage this prevents: the freshness sweep runs on an explicit budget on every
-    /// search, so two ordinary slow searches on a large mailbox opened the breaker and every
-    /// COM request then failed fast for the whole cooldown - caused by nothing but the size
-    /// of the mailbox.
-    /// </para>
+    /// Only a call that hangs counts as a hang. A limit that the caller set says how much work there may be, and when it runs
+    /// out that does not count toward the breaker. Otherwise two ordinary slow searches of a large mailbox would open it, and
+    /// every call to Outlook would fail for as long as it stays open.
     /// </summary>
     [Fact]
     public void OnlyAHangDetectorExpiring_CountsTowardTheBreaker()
     {
-        // The sweep and the thread walk: explicit budgets, below the deadline of the class
-        // they are actually dispatched under - which since 2026-08-24 is the freshness
-        // class, not the ordinary one. The class is part of the claim, not decoration: the
-        // same budget judged against the ordinary 300 s deadline is "at or above" it and
-        // WOULD count, which is the assertion two lines down.
+        // The check for new mail and the walk of a thread: their limits lie below the deadline of the class they are sent
+        // under.
         Assert.False(ComHostPolicy.TimeoutIndicatesUnresponsiveness(
             ComHostOperationClass.FreshnessSweep, MailService.SweepBudgetMs));
         Assert.False(ComHostPolicy.TimeoutIndicatesUnresponsiveness(
@@ -331,34 +257,28 @@ public sealed class BudgetCompositionTests
         Assert.False(ComHostPolicy.TimeoutIndicatesUnresponsiveness(
             ComHostOperationClass.Operation, MailService.MoveBatchBudgetMs));
 
-        // What the class buys, stated as the failure it prevents: on the ordinary class the
-        // sweep's own budget reaches the hang detector, so every ordinary slow sweep on a
-        // large mailbox would be read as a wedged Outlook and two of them would open the
-        // breaker. This is the outage, spelled out, and it is why the sweep may not fall
-        // back to ComHostOperationClass.Operation.
+        // Under the class of the ordinary calls the same limit lies above the deadline, and a slow check would be taken for a
+        // stuck Outlook.
         Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(
             ComHostOperationClass.Operation, MailService.SweepBudgetMs));
 
-        // No explicit budget at all: this IS the hang detector.
+        // No limit of the caller: what runs out is the time after which a call counts as stuck.
         Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(ComHostOperationClass.Operation, null));
         Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(ComHostOperationClass.Operation, 0));
         Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(ComHostOperationClass.Connect, null));
 
-        // The health probe is the instrument: it is dispatched precisely to find out, so its
-        // short explicit budget expiring is the answer rather than a work limit.
+        // The health probe is sent to find out whether Outlook answers, so its short limit running out is the answer.
         Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(
             ComHostOperationClass.HealthProbe, ComOperationBudgets.HealthProbeDeadlineMs));
     }
 
-    /// <summary>Both ends of the pipe handshake are ONE number, not two that agree today.</summary>
+    /// <summary>Both ends of the pipe wait for each other equally long.</summary>
     [Fact]
     public void HandshakeBudget_IsSharedByBothEndsOfThePipe()
     {
         Assert.Equal(ComOperationBudgets.HandshakeBudgetMs, (int)ComHostPolicy.HandshakeBudgetMilliseconds);
 
-        // The child declares its own half as a private const; reading it back proves the two
-        // ends still resolve to the same value rather than merely being written next to the
-        // same comment.
+        // The COM host has its own half as a private constant.
         FieldInfo? childField = typeof(ComHostPolicy).Assembly
             .GetType("OutlookAI.ComHost.Program", throwOnError: false)
             ?.GetField("ConnectTimeoutMs", BindingFlags.NonPublic | BindingFlags.Static);
@@ -367,24 +287,23 @@ public sealed class BudgetCompositionTests
     }
 
     /// <summary>
-    /// A contract call is shrunk to what is left of the enclosing operation's aggregate, and
-    /// a spent aggregate refuses to dispatch rather than sending a deadline so short it would
-    /// kill a healthy host.
+    /// A call gets no more than what is left of the time for the whole operation. With almost nothing left it is not sent at
+    /// all: a deadline that short would end a host that is well.
     /// </summary>
     [Theory]
-    // No enclosing aggregate: the call keeps its own deadline.
+    // No time for the whole: the call keeps its own.
     [InlineData(120_000L, null, 120_000L)]
-    // An untouched aggregate must not shave the call, and a millisecond of wall clock must
-    // not turn 4 000 into 3 999 in the message a human reads.
+    // Time for the whole that was hardly used does not shorten the call, and a millisecond that passed does not turn 4,000
+    // into 3,999 in the message that a person reads.
     [InlineData(120_000L, 120_000L, 120_000L)]
     [InlineData(4_000L, 3_999L, 4_000L)]
     [InlineData(120_000L, 119_500L, 120_000L)]
-    // A spent aggregate does shrink the call.
+    // Time for the whole that was used does.
     [InlineData(120_000L, 30_000L, 30_000L)]
     [InlineData(120_000L, 29_001L, 30_000L)]
-    // The call's own budget still wins when it is the tighter of the two.
+    // The call's own time counts when it is the shorter of the two.
     [InlineData(5_000L, 30_000L, 5_000L)]
-    // At and below the dispatch floor: dispatch, then refuse.
+    // At the least time a call is sent with, and below it.
     [InlineData(120_000L, ComHostPolicy.MinimumDispatchDeadlineMilliseconds, ComHostPolicy.MinimumDispatchDeadlineMilliseconds)]
     [InlineData(120_000L, ComHostPolicy.MinimumDispatchDeadlineMilliseconds - 1, 0L)]
     [InlineData(120_000L, 0L, 0L)]
@@ -395,22 +314,19 @@ public sealed class BudgetCompositionTests
     }
 
     /// <summary>
-    /// The raw-EntryID floor is derived from the shortest structurally valid MAPI entry id
-    /// rather than picked. The code said 48 while its own comment said 140, with no constant
-    /// and no test on either.
+    /// The shortest text taken for a raw EntryID is as long as the shortest EntryID a mail can have in MAPI.
     /// </summary>
     [Fact]
     public void RawEntryIdFloor_IsDerivedFromTheMapiEntryIdLength()
     {
         Assert.Equal(EntryIdCodec.MessageEntryIdLength * 2, MailService.MinRawEntryIdHexChars);
 
-        // And it must stay well clear of a hit id, which is what it exists to exclude.
+        // It keeps hit ids out, so it has to stay far longer than one.
         Assert.True(MailService.MinRawEntryIdHexChars > "h999999".Length * 2);
     }
 
     /// <summary>
-    /// The two caches that describe the same profile expire together. The comment used to
-    /// assert this equality; nothing enforced it.
+    /// The two caches that describe one profile run out together, so that one does not contradict the other.
     /// </summary>
     [Fact]
     public void StoreDetailsAndFolderPathCaches_ShareOneTimeToLive()
@@ -428,7 +344,7 @@ public sealed class BudgetCompositionTests
         return (System.TimeSpan)field.GetValue(null)!;
     }
 
-    /// <summary>A tool method's [Description] on <see cref="OutlookTools"/>; shared like <see cref="ParameterDescription"/>.</summary>
+    /// <summary>A tool method's [Description] on <see cref="OutlookTools"/>, for other tests too.</summary>
     internal static string ToolDescription(string methodName)
     {
         MethodInfo method = typeof(OutlookTools).GetMethod(methodName, BindingFlags.Public | BindingFlags.Static)
@@ -446,7 +362,9 @@ public sealed class BudgetCompositionTests
         return (T)parameter.DefaultValue!;
     }
 
-    /// <summary>One argument's [Description] on a tool method of <see cref="OutlookTools"/>; shared with the tests that pin what an argument says.</summary>
+    /// <summary>
+    /// The [Description] of one argument of a tool method on <see cref="OutlookTools"/>, for other tests too.
+    /// </summary>
     internal static string ParameterDescription(string methodName, string parameterName)
     {
         MethodInfo method = typeof(OutlookTools).GetMethod(methodName, BindingFlags.Public | BindingFlags.Static)

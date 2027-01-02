@@ -6,42 +6,16 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the post-run artifact sweep's refusal to point a delete at a store no test may write to.
-///
+/// The sweep after a live run visits every watched store, deletes tagged items only where the write allowlist permits a
+/// delete, and fails on a tagged item in any other store.
 /// <para>
-/// <b>The defect.</b> <c>ArtifactSweep_AllThreeAccounts_ZeroTaggedRemain</c> - one copy in
-/// <c>LiveDraftTests</c>, one in <c>LiveSendTests</c> - walked
-/// <c>expectedStoreDisplayNames</c> and called <c>DeleteTaggedArtifactsUntilStableZero</c> on any
-/// store whose tagged count came back above zero. That list also declares the measurement corpus
-/// and the tripwire's bystander store: it must, or the census never visits them and
-/// <c>list_accounts</c> exactness never counts them. Until the subject tags were split on
-/// 2026-08-25 a corpus item's subject carried the very text the sweep matches, so the walk was one
-/// non-zero count away from deleting twenty thousand real items. The split removed the match; it
-/// did not remove the delete AIMED at those stores, and what stood between the two was a property
-/// of the data.
+/// The watched stores hold real mail and the measurement corpus too. Without this rule a tagged subject there would be enough
+/// to start a delete in a mailbox no test may write to. The count tripwire does not replace it: that one fails when a store
+/// loses items, and a tagged item that turns up is one more.
 /// </para>
-///
 /// <para>
-/// <b>What is pinned here, and why here.</b> The decision - walk everything, delete only where the
-/// allowlist permits it, and FAIL loudly on a count it may not act on - is
-/// <see cref="ArtifactSweepPolicy"/>, which is pure. Its consumers are <c>Category=Live</c>: CI has
-/// no Outlook, no profile and no settings file and can never run them, so a cleverer live test
-/// would be a promise nobody checks. <see cref="NeverPurgesAStoreTheAllowlistRefuses"/> is the one
-/// that matters: it drives the real loop with fakes and asserts the purge delegate was never
-/// handed a store the allowlist refuses.
-/// </para>
-///
-/// <para>
-/// <b>Why the refusal is not left to the count tripwire.</b> That was the obvious alternative and
-/// it does not work: the tripwire fires on a per-store item-count DECREASE, and an artifact
-/// appearing in a bystander is an INCREASE. <see cref="TheRefusalSaysWhyNothingElseWouldCatchIt"/>
-/// keeps that reasoning in the message a person actually reads.
-/// </para>
-///
-/// <para>
-/// Synthetic store names, plus the COMMITTED example settings, which name placeholders only. No
-/// machine-local settings file is read, nothing touches Outlook or a mailbox, and no real store
-/// name is involved (S6).
+/// The rule is pure code, so it is tested here with made-up store names and the committed example settings. The live tests
+/// that use it do not run with this suite.
 /// </para>
 /// </summary>
 public sealed class ArtifactSweepPlanTests
@@ -57,8 +31,7 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void OnTheDocumentedVmLayoutOnlyTheHubIsSweptAndBothBystandersAreCounted()
     {
-        // Read off the committed example rather than retyped: this is the layout the whole file
-        // is about, and a hand-copied one would keep passing after the real one changed.
+        // Read from the committed example, so that this fails when that layout changes.
         LiveTestSettings settings = ExampleLiveSettings.Load();
         ArtifactSweepPlan plan = ArtifactSweepPolicy.Assess(settings);
 
@@ -72,13 +45,11 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void TheCorpusStoreIsNeverHandedToADelete()
     {
-        // The specific item this whole change exists for, stated as its own test so that a
-        // regression names the corpus rather than "a bystander".
         LiveTestSettings settings = ExampleLiveSettings.Load();
         string corpus = settings.Corpus!.StoreDisplayName;
         List<string> purged = new();
 
-        // Every store reports artifacts, which is the worst case and the one that used to delete.
+        // Every store reports tagged items: the worst case.
         Assert.Throws<InvalidOperationException>(
             () => ArtifactSweepPolicy.Run(
                 ArtifactSweepPolicy.Assess(settings), _ => 20_000, purged.Add, _ => { }));
@@ -91,9 +62,7 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void NeverPurgesAStoreTheAllowlistRefuses()
     {
-        // THE test. Everything else here is about what a run SAYS; this is about what it does.
-        // The counts are non-zero everywhere, so the only thing keeping the bystander out of the
-        // purge list is the plan - not the data, which is exactly the swap this change is.
+        // Every count is above zero, so the plan is the only thing that keeps the bystander from being purged.
         List<string> purged = new();
         List<string> counted = new();
         ArtifactSweepPlan plan = ArtifactSweepPolicy.Assess(
@@ -111,11 +80,9 @@ public sealed class ArtifactSweepPlanTests
                 purged.Add,
                 _ => { }));
 
-        // Counted everywhere - the bystander is WALKED, not skipped. Skipping it would give up
-        // the detection, which was the option this decision rejected.
+        // The bystander is counted and not skipped: a skip would hide a tagged item there.
         Assert.Contains(Bystander, counted, StringComparer.OrdinalIgnoreCase);
 
-        // Purged nowhere it was not entitled to.
         Assert.DoesNotContain(Bystander, purged, StringComparer.OrdinalIgnoreCase);
         Assert.Equal(new[] { Hub, Business }, purged.Distinct(StringComparer.OrdinalIgnoreCase));
     }
@@ -123,8 +90,7 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void TheCountedStoresAreExactlyTheOnesTheAllowlistRefusesADelete()
     {
-        // Not a second opinion about which stores are writable - the split IS the allowlist's
-        // answer. Two derivations of "may we delete here" is how the aim survived the tag split.
+        // The split is the allowlist's own answer. A second opinion on where a delete is allowed could differ from it.
         foreach (LiveTestSettings settings in EveryShape())
         {
             StoreWriteAllowlist allowlist = LiveStoreWriteGuard.Build(settings);
@@ -141,13 +107,8 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void TheSweepVisitsEveryStoreTheCountTripwireWatches()
     {
-        // The second half of this decision, closed 2026-09-15. The sweep walked
-        // expectedStoreDisplayNames, and that is NOT the watched set: the tripwire watches it
-        // UNION the delegate/shared mailboxes UNION the declared bystanders. Every delegate store
-        // was therefore censused for LOSS and never counted for ARRIVAL - and the argument is the
-        // one this whole class rests on, unchanged: the tripwire fires on a DECREASE and an
-        // artifact turning up is an INCREASE, so a store covered by only one of the two guards is
-        // a store where one direction goes unreported.
+        // The tripwire sees a store lose items, the sweep sees a tagged item arrive. A store that only one of the two visits
+        // is unguarded in one direction.
         foreach (LiveTestSettings settings in EveryShape())
         {
             Assert.Equal(
@@ -159,11 +120,8 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void ADelegateMailboxIsCountedNeverSwept_AndTheRefusalCallsItOne()
     {
-        // The store class this change actually adds, and the one it is most important to get
-        // right: a delegate/shared mailbox is somebody else's mail. It must be visited (or an
-        // artifact there is invisible), must never be deleted from, and must say WHICH kind of
-        // off-limits it is - "the allowlist grants no delete" would read as a configuration gap
-        // rather than as rule 3.
+        // A delegate or shared mailbox is somebody else's mail: it is visited, never deleted from, and the refusal says what
+        // kind of mailbox it is. "The allowlist grants no delete" would read as a gap in the settings.
         LiveTestSettings settings = Settings(
             LiveMachineProfile.Production, new[] { Hub, Business }, bystander: null, delegates: new[] { Delegate });
         ArtifactSweepPlan plan = ArtifactSweepPolicy.Assess(settings);
@@ -184,7 +142,7 @@ public sealed class ArtifactSweepPlanTests
         Assert.Contains("mailbox-safety rule 3", message, StringComparison.Ordinal);
         Assert.DoesNotContain("declared BYSTANDER", message, StringComparison.Ordinal);
 
-        // And it said so on the per-store line too, not only in the refusal.
+        // The line of the store says it too, not only the refusal.
         Assert.Contains("COUNTED, NOT SWEPT", Assert.Single(
             lines, l => l.StartsWith("sweep[" + Delegate + "]", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
@@ -192,12 +150,8 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void ABystanderDeclaredOnlyAmongTheDelegatesIsStillVisited()
     {
-        // Permitted by BystanderCorpusDeclarationTests, which requires a declared bystander to be
-        // in expectedStoreDisplayNames OR expectedDelegateStoreDisplayNames. Under the old walk
-        // set the second spelling produced a bystander the sweep never looked at - the one store
-        // in the whole configuration that exists to be looked at. Portable, because the hub has to
-        // be sweepable for the split below to say anything; on the read-only machine nothing is
-        // (the next test).
+        // BystanderCorpusDeclarationTests allows a bystander that is declared only among the delegates. The profile is
+        // portable, because on a production one not even the hub is swept (the next test).
         LiveTestSettings settings = Settings(
             LiveMachineProfile.Portable, new[] { Hub }, Delegate, delegates: new[] { Delegate });
         ArtifactSweepPlan plan = ArtifactSweepPolicy.Assess(settings);
@@ -205,18 +159,14 @@ public sealed class ArtifactSweepPlanTests
         Assert.Equal(new[] { Hub, Delegate }, plan.Steps.Select(s => s.Store));
         Assert.Equal(new[] { Delegate }, plan.CountedOnly);
 
-        // The bystander declaration outranks the delegate one: both are refusals, but one is a
-        // decision somebody made about THIS store and the other is a whole tier's default.
+        // Both are refusals; the bystander one is named because somebody decided it about this store.
         Assert.True(plan.Steps.Single(s => s.Store == Delegate).DeclaredBystander);
     }
 
     [Fact]
     public void OnTheReadOnlyMachine_TheSweepCountsEveryStore_AndPurgesNone_TheHubIncluded()
     {
-        // Q74 layer 2 reaches the sweep through the allowlist it already asks: on a Production
-        // profile - the read-only workstation - no store may be deleted from, so every store is
-        // COUNTED and none is handed to a purge. A tagged artifact found there is reported, not
-        // removed: whatever left it, this run may not clean it up.
+        // On a production profile no store may be deleted from, so a tagged item is reported there and not removed.
         LiveTestSettings settings = Settings(
             LiveMachineProfile.Production, new[] { Hub, Business }, bystander: null, delegates: new[] { Delegate });
         ArtifactSweepPlan plan = ArtifactSweepPolicy.Assess(settings);
@@ -233,8 +183,7 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void ABystanderAtZeroPassesAndTheRunStatesThatItWasNotSwept()
     {
-        // A run has to report what it did NOT do. A bare "taggedArtifacts=0" beside every other
-        // store's "taggedArtifacts=0" claims a sweep that never happened.
+        // A line that says only "taggedArtifacts=0" would claim a sweep that did not happen.
         List<string> lines = new();
 
         ArtifactSweepPolicy.Run(Plan(), _ => 0, ShouldNotPurge, lines.Add);
@@ -244,7 +193,6 @@ public sealed class ArtifactSweepPlanTests
         Assert.Contains("COUNTED, NOT SWEPT", bystanderLine, StringComparison.Ordinal);
         Assert.Contains("declared BYSTANDER", bystanderLine, StringComparison.Ordinal);
 
-        // And the swept stores do not claim to have been left alone.
         Assert.DoesNotContain("COUNTED, NOT SWEPT", Assert.Single(
             lines, l => l.StartsWith("sweep[" + Hub + "]", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
@@ -264,8 +212,7 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void ASweptStoreIsPurgedOnceAndThenRecounted()
     {
-        // The existing behaviour, unchanged: one purge pass for the documented sent-copy lag,
-        // then the count is believed. A second purge would mean the loop had become a retry.
+        // One purge, because the copies of sent mail arrive late. After it the count is believed: this is no retry loop.
         Dictionary<string, int> counts = new(StringComparer.OrdinalIgnoreCase)
         {
             [Hub] = 3, [Business] = 0, [Bystander] = 0,
@@ -299,8 +246,6 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void ABystanderHoldingArtifactsFailsTheRunNamingTheStoreAndTheCount()
     {
-        // The decision, in one assertion: counted, not deleted, and LOUD. Passing quietly was
-        // never on the table, and neither was skipping - a skip gives up the detection entirely.
         Dictionary<string, int> counts = new(StringComparer.OrdinalIgnoreCase)
         {
             [Hub] = 0, [Business] = 0, [Bystander] = 7,
@@ -317,9 +262,8 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void TheRefusalSaysWhyNothingElseWouldCatchIt()
     {
-        // The reasoning that made this a failure rather than a note. "The count tripwire would
-        // notice" is the argument a future reader will reach for, and it is wrong: the tripwire
-        // fires on a DECREASE. It is written where that reader will be standing.
+        // Somebody who reads the refusal may think that the count tripwire would have noticed. The message says why it does
+        // not.
         string message = Assert.Throws<InvalidOperationException>(
             () => ArtifactSweepPolicy.Run(Plan(), store => store == Bystander ? 1 : 0, ShouldNotPurge, _ => { }))
             .Message;
@@ -332,8 +276,6 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void ASweptStoreStillDirtyAfterItsPurgeFailsToo()
     {
-        // The old Assert.Equal(0, count), kept. Moving the walk into a helper must not quietly
-        // drop the assertion the helper was extracted from.
         InvalidOperationException refusal = Assert.Throws<InvalidOperationException>(
             () => ArtifactSweepPolicy.Run(Plan(), store => store == Hub ? 2 : 0, _ => { }, _ => { }));
 
@@ -344,9 +286,7 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void EveryStoreIsVisitedEvenAfterOneHasAlreadyFailed()
     {
-        // A live run costs minutes and a mailbox. Finding the second problem only after fixing
-        // the first costs another one, so every reason goes in one message - the same rule
-        // TripwireWatchReport.Refusal follows.
+        // A live run takes minutes and a mailbox, so one run reports every problem.
         List<string> counted = new();
 
         string message = Assert.Throws<InvalidOperationException>(
@@ -371,9 +311,7 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void AStoreTheAllowlistSimplyDoesNotGrantIsCountedToo_AndSaysSoDifferently()
     {
-        // Withholding is not only the bystander declaration. A store the allowlist would refuse
-        // a delete is equally not something to point a delete at, and the two read differently
-        // to whoever hits them: one is a decision somebody made, the other is a gap.
+        // "Somebody declared this store off limits" and "nothing grants a delete here" are different problems for the reader.
         ArtifactSweepPlan plan = ArtifactSweepPolicy.Assess(
             new[] { Hub, Business }, new StoreWriteAllowlist(Hub));
         List<string> lines = new();
@@ -391,8 +329,7 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void ASweepOverNoStoreAtAllIsRefusedRatherThanReportedClean()
     {
-        // The vacuous shape this repository keeps finding: a check that could not have failed,
-        // printing the output of a clean run. Same refusal as the vacuous census.
+        // A sweep of no store finds nothing, and would otherwise look like a clean run.
         ArtifactSweepPlan plan = ArtifactSweepPolicy.Assess(new[] { " ", string.Empty }, new StoreWriteAllowlist(Hub));
 
         Assert.True(plan.ProvesNothing);
@@ -408,8 +345,7 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void ARepeatedStoreIsVisitedOnce()
     {
-        // Counting a store twice would double a purge pass and, on a bystander, report the same
-        // artifact as two findings.
+        // A store that is visited twice gets two purges, or reports one item as two.
         List<string> counted = new();
 
         ArtifactSweepPolicy.Run(
@@ -430,9 +366,8 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void TheHubIsSweptEvenWhenSomebodyDeclaredItABystander()
     {
-        // The allowlist answers for the hub first and cannot be told otherwise - that collision
-        // is refused at the top of the run by TripwireWatchSoundness, which names it. This sweep
-        // must not resolve it a second time and differently.
+        // The allowlist always permits the hub. TripwireWatchSoundness refuses such settings at the start of a run and names
+        // the clash; the sweep does not decide it a second time.
         ArtifactSweepPlan plan = ArtifactSweepPolicy.Assess(
             new[] { Hub }, new StoreWriteAllowlist(Hub, null, null, new[] { Hub }));
 
@@ -445,10 +380,8 @@ public sealed class ArtifactSweepPlanTests
     [Fact]
     public void NeitherSweepStillWalksTheStoreListItself()
     {
-        // The one thing a pure function cannot pin: that the live tests still ASK it. Re-deriving
-        // the walk from ExpectedStoreDisplayNames compiles, and would restore the delete aimed at
-        // a declared bystander exactly. Both sweeps run LiveArtifactSweep's one proof (Q154), so that is what
-        // each must call, and the proof is what must ask the policy.
+        // The live sweeps have to ask the policy. One that walked ExpectedStoreDisplayNames itself would compile, and would
+        // aim a delete at a declared bystander.
         foreach (string file in new[] { "LiveDraftTests.cs", "LiveSendTests.cs" })
         {
             string path = Path.Combine(RepoPaths.TestProjectDir(), "T2", file);
@@ -499,10 +432,8 @@ public sealed class ArtifactSweepPlanTests
     }
 
     /// <summary>
-    /// The configuration shapes every set-level assertion is made against: the committed example,
-    /// a hub-plus-business machine, a machine with a declared bystander, and - the shapes the old
-    /// walk set could not see - one with a delegate/shared mailbox and one whose bystander is
-    /// declared only among the delegates.
+    /// The settings that every rule about the whole set is tested with: the committed example, a hub with a business account,
+    /// a declared bystander, a delegate mailbox beside one, and a bystander declared only among the delegates.
     /// </summary>
     private static IEnumerable<LiveTestSettings> EveryShape()
     {

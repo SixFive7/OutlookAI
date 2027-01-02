@@ -7,10 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The unit halves of the attachment-name proof (the Q99 follow-up, carried over;
-/// <c>T2/LiveAttachmentNameEncodingTests</c>, <c>Docs/live-tier-on-the-vm.md</c> section 8 item 29): the URL
-/// parser never decodes an attachment's file name, which the index writes as it is (measured, D113), and the
-/// live helper that makes the named attachments refuses every request it must not run. Synthetic URLs only.
+/// The file name of an attachment in the address the index gives it: the parser takes it as it is and never decodes it. And
+/// the helper of the live test about these names (<c>T2/LiveAttachmentNameEncodingTests</c>) refuses what it must not run.
 /// </summary>
 public sealed class AttachmentNameEncodingTests
 {
@@ -22,9 +20,9 @@ public sealed class AttachmentNameEncodingTests
     [InlineData("OutlookAI %25 already.txt")]
     public void AnAttachmentsFileName_IsTakenAsTheIndexWritesIt_NeverDecoded(string fileName)
     {
-        // Measured on guest one (2026-10-03): '%' in an attachment's file name stays '%' in the URL, unlike a
-        // folder's or a store's name, whose '%' is '%25'. A decode would turn "%2A look-alike" into "* look-alike".
-        // The folder segments of the same URL ARE decoded: only the /at= file name is left alone.
+        // Windows writes the '%' of an attachment's file name as '%', and that of a folder's or a mailbox's name as '%25'.
+        // Decoding the file name would turn "%2A look-alike" into "* look-alike"; the folders of the same address are
+        // decoded.
         string url = StorePrefix + "/0/Projects/50%25 off/" + EntryIdCodecTests.SyntheticEncodedTail()
             + "/at=" + EntryIdCodec.EncodeBytes(new byte[] { 0x05, 0x14, 0x21, 0x00 }) + ":" + fileName;
 
@@ -42,8 +40,8 @@ public sealed class AttachmentNameEncodingTests
     [InlineData("a/at=b/c.txt")]
     public void AnAttachmentsFileName_MayHoldASlash_AndTheMailItIsOnIsStillFound(string fileName)
     {
-        // A name another program wrote, which Windows itself would not take. Everything after the attachment's own
-        // code is its name, so a '/' in it starts no new part, and the folders and the mail stay what they are.
+        // Another program can give a name that Windows would not take. Everything after the attachment's own code is its
+        // name, so a '/' in it starts no new part, and the folders and the mail stay what they are.
         string mail = StorePrefix + "/0/Projects/50%25 off/" + EntryIdCodecTests.SyntheticEncodedTail();
         string url = mail + "/at=" + EntryIdCodec.EncodeBytes(new byte[] { 0x05, 0x14, 0x21, 0x00 }) + ":" + fileName;
 
@@ -78,7 +76,7 @@ public sealed class AttachmentNameEncodingTests
         Assert.Null(LiveOutlookTestMailer.RefuseNamedAttachmentDraft(tagged, new[] { file, shown }, null));
         Assert.Null(LiveOutlookTestMailer.RefuseNamedAttachmentDraft(tagged, new[] { file, embedded }, Marker));
 
-        // The subject must carry the tag, so the tagged sweep removes the draft.
+        // Without the tag in its subject, the sweep after the run would not remove the draft.
         Assert.NotNull(LiveOutlookTestMailer.RefuseNamedAttachmentDraft("attachment names", new[] { file }, Marker));
 
         // Something to attach, and each attachment one thing: a file or an item, a display name only on a file.
@@ -89,7 +87,7 @@ public sealed class AttachmentNameEncodingTests
         Assert.NotNull(LiveOutlookTestMailer.RefuseNamedAttachmentDraft(
             tagged, new[] { new NamedAttachment(null, "shown.txt", "00000000AB") }, Marker));
 
-        // Embedding needs this run's marker, strong enough for the S3 match that proves the item is this run's.
+        // Embedding an item needs this run's marker, long enough to prove that the item is this run's own.
         Assert.NotNull(LiveOutlookTestMailer.RefuseNamedAttachmentDraft(tagged, new[] { embedded }, null));
         Assert.NotNull(LiveOutlookTestMailer.RefuseNamedAttachmentDraft(tagged, new[] { embedded }, "short"));
     }

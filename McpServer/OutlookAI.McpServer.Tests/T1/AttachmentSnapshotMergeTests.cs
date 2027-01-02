@@ -8,13 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Soak fix 21. The draft tools take TWO attachment snapshots of the same saved draft -
-/// one inside the composing COM call, one as a plain follow-up call - because the first
-/// one lies: an attachment Outlook materialized during the composition (a signature's
-/// inline logo) reports Size = 0 there, and in the HTMLBody-fallback shape does not appear
-/// at all. These rules decide which snapshot is reported, and they are deliberately
-/// MONOTONE: a re-read may only ever improve a result, never replace known bytes with
-/// unknown ones or drop an attachment that was already seen.
+/// The attachments of a draft are read twice: once inside the call that composes it, and once after it. The first list can be
+/// wrong: a file that Outlook added itself, such as the logo of a signature, has no size there, or is missing. The second
+/// list is taken only when it knows more, never when it would lose an attachment or a size.
 /// </summary>
 public class AttachmentSnapshotMergeTests
 {

@@ -10,52 +10,34 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the two readings of an Outlook date, and the fact that they are DIFFERENT on
-/// purpose.
+/// The two readings of a date from Outlook, which differ on purpose: a date on an opened item is local time, and one from a
+/// table follows the spelling of its column. COM gives every date without a zone, so the value cannot tell, and a wrong
+/// choice is off by the PC's distance from UTC, which is easily overlooked.
 /// <para>
-/// A COM-marshalled date always arrives with <see cref="DateTimeKind.Unspecified"/>, so the
-/// value itself says nothing about which zone it is in. Until 2026-08-23 this solution held
-/// both answers at once: the live tripwire census read a table value as already-UTC while
-/// <c>OutlookComSession.ReadRowDate</c> called <c>ToUniversalTime</c> on it. Each side was
-/// internally consistent, so neither could see the other, and the difference was exactly the
-/// machine's UTC offset - the least visible size an error of this kind can have.
-/// </para>
-/// <para>
-/// In the census both ends of every comparison come through one method, so items still match. In
-/// <c>ReadRowDate</c>, which the table probes read through, a wrong zone is the whole error.
-/// </para>
-/// <para>
-/// <b>The item reading is pinned in a zone of the test's own, and on the machine's (Q95,
-/// 2026-10-03).</b> On a machine whose zone is UTC the item conversion is the identity, so a
-/// test that only ever used the machine's zone could not see whether it happened - CI runs in
-/// UTC, and failed on exactly that while the maintainer's UTC+2 machine passed. The tests that
-/// pin WHAT the conversion does name <see cref="OddFixedZone"/> or <see cref="OddDaylightZone"/>
-/// and state the expected instant as a literal; <see cref="TheMachineOverload_GivesTheAnswerTheProductAlwaysGave"/>
-/// holds the overload the product calls to the expression it replaced, on whatever zone the
-/// machine has.
+/// On a PC at UTC the two readings are the same, so a test in the PC's own zone cannot see there whether anything was
+/// converted. The tests of what the conversion does therefore name <see cref="OddFixedZone"/> or
+/// <see cref="OddDaylightZone"/> and write the expected moment out.
+/// <see cref="TheMachineOverload_GivesTheAnswerTheProductAlwaysGave"/> holds the overload that the product calls to .NET's
+/// own conversion, in the PC's zone.
 /// </para>
 /// </summary>
 public sealed class ComDateValueTests
 {
-    /// <summary>A wall-clock instant with no zone attached, which is all COM ever hands over.</summary>
+    /// <summary>A time without a zone, as COM gives every date.</summary>
     private static readonly DateTime Unspecified =
         new DateTime(2026, 6, 22, 14, 4, 23, DateTimeKind.Unspecified);
 
     /// <summary>
-    /// A zone of the tests' own: UTC+07:13, all year. No real zone has that offset - every one is
-    /// a whole quarter hour - so a conversion that quietly used the MACHINE's zone instead (UTC
-    /// on CI, UTC+1 or +2 on the maintainer's machine, whatever it is anywhere else) cannot land
-    /// on the same instant by coincidence. Built in code rather than looked up, so it is the same
-    /// zone on a machine whose time-zone database differs or is missing.
+    /// UTC+07:13 all year. Every real zone is a whole quarter of an hour from UTC, so a conversion that used the PC's own
+    /// zone cannot give the same moment by chance. It is made here and not looked up, so it is the same on every PC.
     /// </summary>
     internal static readonly TimeZoneInfo OddFixedZone = TimeZoneInfo.CreateCustomTimeZone(
         "OutlookAI-Test-UTC+07:13", new TimeSpan(7, 13, 0), "OutlookAI test zone (UTC+07:13)", "OutlookAI test zone");
 
     /// <summary>
-    /// The same base offset with an hour of daylight saving from 1 April 02:00 to 1 October 03:00
-    /// (wall time), every year: UTC+08:13 in summer, UTC+07:13 in winter. It is how a conversion
-    /// that used the zone's BASE offset rather than the offset the zone holds at that instant is
-    /// told apart, which no fixed zone - and no UTC machine - can do.
+    /// The same zone with an hour of summer time from 1 April 02:00 to 1 October 03:00, every year: UTC+08:13 in summer and
+    /// UTC+07:13 in winter. It shows a conversion that uses the zone's ordinary distance from UTC and not the one of that
+    /// day.
     /// </summary>
     internal static readonly TimeZoneInfo OddDaylightZone = TimeZoneInfo.CreateCustomTimeZone(
         "OutlookAI-Test-UTC+07:13-DST",
@@ -74,9 +56,7 @@ public sealed class ComDateValueTests
         });
 
     /// <summary>
-    /// The table reading: an unspecified kind is the instant it says it is. Asserted as
-    /// "the wall clock did not move", not merely as "Kind is Utc" - relabelling and shifting
-    /// are the two things that could happen here and only one of them is right.
+    /// A date without a zone from a column with a namespace name is UTC: the time stays, and only its kind is filled in.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -89,7 +69,7 @@ public sealed class ComDateValueTests
         Assert.Equal(Unspecified.Ticks, read.Value.Ticks);
     }
 
-    /// <summary>A kind that IS stated is believed, in both directions.</summary>
+    /// <summary>A value that says which zone it is in is taken at its word.</summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void ATableValue_ThatStatesItsKind_IsBelieved()
@@ -102,9 +82,8 @@ public sealed class ComDateValueTests
     }
 
     /// <summary>
-    /// A row whose date property was never set, and a column that came back as something
-    /// else entirely, are the same answer: no date. Never a default instant, which would
-    /// enter a scan's cursor as a real bound.
+    /// A row without the date, and a column that gave something else, have no date. A default one would become the limit from
+    /// which a scan goes on.
     /// </summary>
     [Theory]
     [Trait("TimeZone", "Machine")]
@@ -117,13 +96,9 @@ public sealed class ComDateValueTests
     }
 
     /// <summary>
-    /// Q11, settled by measurement 2026-10-03 (first live run on a test guest, Office LTSC 2024,
-    /// UTC+2): the zone a table reports a date in follows the SPELLING its column was added
-    /// under. <c>ReceivedTime</c> read 13:44:18 for an item received 11:44:18Z - the item's own
-    /// local wall time - and <c>urn:schemas:httpmail:datereceived</c> read the same folder in
-    /// UTC. So an explicit name converts as local wall time and a namespace reference does not.
-    /// The zone is held still (<see cref="OddFixedZone"/>) so the answer is the same on a UTC
-    /// runner as anywhere else.
+    /// A table gives a date in the zone that the spelling of its column asks for. On Office LTSC 2024, on a PC at UTC+2, a
+    /// mail that arrived at 11:44:18 UTC read 13:44:18 under <c>ReceivedTime</c> and 11:44:18 under
+    /// <c>urn:schemas:httpmail:datereceived</c>.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -140,16 +115,14 @@ public sealed class ComDateValueTests
             asUtc,
             ComDateValue.FromTableValue(Unspecified, "http://schemas.microsoft.com/mapi/proptag/0x0E060040", OddFixedZone));
 
-        // Exactly the item reading for an explicit name, exactly the old table reading otherwise.
+        // A built-in name reads as an item does, and a namespace name as the reading without a spelling.
         Assert.Equal(ComDateValue.FromItemValue(Unspecified, OddFixedZone), ComDateValue.FromTableValue(Unspecified, "ReceivedTime", OddFixedZone));
         Assert.Equal(ComDateValue.FromTableValue(Unspecified), ComDateValue.FromTableValue(Unspecified, "urn:schemas:httpmail:datereceived", OddFixedZone));
     }
 
     /// <summary>
-    /// The measured row itself, as a control that fails against the code it replaced: the
-    /// duplicate the paged-scan acceptance caught on 2026-10-03 came from reading the explicit
-    /// column's 15:29:46 local as 15:29:46Z, a bound two hours late, which re-admitted an item
-    /// received 13:29:46Z. Read by spelling, the bound is the item's own instant.
+    /// A scan goes on from the date of the last row. Read as UTC, the 15:29:46 that a table at UTC+2 gave for a mail of
+    /// 13:29:46 UTC is a limit two hours late, and that mail comes up a second time.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -160,7 +133,7 @@ public sealed class ComDateValueTests
         DateTime received = new DateTime(2026, 9, 30, 13, 29, 46, DateTimeKind.Utc);
 
         Assert.Equal(received, ComDateValue.FromTableValue(tableValue, "ReceivedTime", utcPlusTwo));
-        Assert.NotEqual(received, ComDateValue.FromTableValue(tableValue)); // the old reading: two hours late
+        Assert.NotEqual(received, ComDateValue.FromTableValue(tableValue)); // read as UTC: two hours late
     }
 
     [Theory]
@@ -175,11 +148,7 @@ public sealed class ComDateValueTests
         Assert.Equal(expected, ComDateValue.IsNamespaceReference(spelling));
     }
 
-    /// <summary>
-    /// The item reading is the OPPOSITE default, because the object model returns local wall
-    /// time. Same input, same absent kind, different answer - which is why these are two
-    /// named methods and not one call that inspects the kind.
-    /// </summary>
+    /// <summary>A date on an opened item is local time: Outlook's object model gives it so.</summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void AnItemValue_WithNoKind_IsTakenAsLocalWallTime()
@@ -191,7 +160,7 @@ public sealed class ComDateValueTests
         Assert.Equal(DateTime.SpecifyKind(Unspecified, DateTimeKind.Local).ToUniversalTime(), read.Value);
     }
 
-    /// <summary>An item value that already knows it is UTC is not shifted a second time.</summary>
+    /// <summary>A date that says it is UTC is not converted.</summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void AnItemValue_AlreadyUtc_IsNotShiftedAgain()
@@ -201,7 +170,7 @@ public sealed class ComDateValueTests
         Assert.Equal(utc, ComDateValue.FromItemValue(utc));
     }
 
-    /// <summary>Null in, null out: an item with no received time is not an item at the epoch.</summary>
+    /// <summary>An item without a received time has no date.</summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void AnItemValue_ThatIsAbsent_StaysAbsent()
@@ -210,11 +179,8 @@ public sealed class ComDateValueTests
     }
 
     /// <summary>
-    /// The invariant that says the two readings are deliberately opposed: for the SAME
-    /// unspecified input they differ by exactly this machine's UTC offset at that instant.
-    /// Written as arithmetic rather than as a fixed number of hours so it holds on a UTC
-    /// machine and across a daylight-saving boundary, where a hard-coded offset would pin
-    /// the developer's own summer instead of the rule.
+    /// The same value read both ways differs by the PC's distance from UTC at that time. That is asked of Windows here and
+    /// not written out, so this holds in every zone and in summer and winter.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -229,10 +195,8 @@ public sealed class ComDateValueTests
     }
 
     /// <summary>
-    /// The consistency claim the table reading rests on, checked rather than asserted in
-    /// prose: the DASL literal that SELECTS a row and the value read back OUT of that row
-    /// describe the same instant. If these two ever disagreed, a scan's resume bound would
-    /// be expressed in one zone and evaluated in another.
+    /// The date in the filter that selects a row and the date read from that row are the same moment. Otherwise the limit
+    /// from which a scan goes on would be written in one zone and compared in another.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -244,12 +208,11 @@ public sealed class ComDateValueTests
         Assert.Equal(literal, read.ToString(DaslDateLiteral.Format, CultureInfo.InvariantCulture));
     }
 
-    // ------------------------------------------- the item reading, in a zone of the test's own (Q95)
+    // ------------------------------------------- the reading of an item, in a zone of the test's own
 
     /// <summary>
-    /// What the item conversion DOES, on every machine: 14:04:23 of wall time at UTC+07:13 is
-    /// 06:51:23 UTC. Stated as a literal rather than recomputed through any conversion, so the
-    /// expected value cannot share a defect with the code under test.
+    /// 14:04:23 at UTC+07:13 is 06:51:23 UTC. The expected moment is written out, so it cannot share a fault with the code
+    /// that is tested.
     /// </summary>
     [Fact]
     public void AnItemValue_IsReadInTheZoneItIsGiven_NotInTheMachines()
@@ -261,10 +224,7 @@ public sealed class ComDateValueTests
         Assert.Equal(new DateTime(2026, 6, 22, 6, 51, 23, DateTimeKind.Utc), read.Value);
     }
 
-    /// <summary>
-    /// The offset is the one the zone holds AT THAT WALL TIME, not its base offset: an hour apart
-    /// across the zone's daylight-saving boundary, and the summer one is an hour earlier in UTC.
-    /// </summary>
+    /// <summary>The distance from UTC is the one of that day: in summer the moment is an hour earlier in UTC.</summary>
     [Fact]
     public void AnItemValue_UsesTheOffsetItsZoneHoldsAtThatInstant()
     {
@@ -276,9 +236,8 @@ public sealed class ComDateValueTests
     }
 
     /// <summary>
-    /// <see cref="TheTwoReadings_DifferByExactlyTheLocalOffset"/> in a zone of the test's own,
-    /// where the difference is never zero: on a UTC machine the machine-zone version is
-    /// <c>table == item</c>, which an item reading that forgot to convert satisfies as well.
+    /// The same as <see cref="TheTwoReadings_DifferByExactlyTheLocalOffset"/> in a zone where the difference is never zero.
+    /// On a PC at UTC, a reading that forgot to convert passes that one.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -290,7 +249,7 @@ public sealed class ComDateValueTests
         Assert.Equal(new TimeSpan(7, 13, 0), table - item);
     }
 
-    /// <summary>An item value that already says it is UTC is not shifted, whatever zone is given.</summary>
+    /// <summary>A date that says it is UTC is not converted, whatever zone is given.</summary>
     [Fact]
     public void AnItemValue_AlreadyUtc_IsNotShiftedByTheZoneEither()
     {
@@ -302,16 +261,12 @@ public sealed class ComDateValueTests
     }
 
     /// <summary>
-    /// The overload the product calls gives exactly what it gave before the zone became a
-    /// parameter - <c>DateTime.SpecifyKind(value, DateTimeKind.Local).ToUniversalTime()</c> - in
-    /// value AND kind, over every quarter hour of two whole years of THIS machine's zone,
-    /// through each of its daylight-saving gaps and overlaps, at both ends of the
-    /// <see cref="DateTime"/> range, and for a value that arrives already marked Local.
+    /// The overload that the product calls gives what .NET's own conversion gives, <c>DateTime.SpecifyKind(value,
+    /// DateTimeKind.Local).ToUniversalTime()</c>, in value and kind: over every quarter of an hour of two years in the PC's
+    /// zone, with the hours that the clocks skip and repeat, at both ends of the range of <see cref="DateTime"/>, and for a
+    /// value that is marked Local.
     /// <para>
-    /// As strong as the machine's zone: on a UTC machine both sides are the identity and this
-    /// proves only that, which is why the conversion itself is pinned above in a zone of the
-    /// test's own. On a machine with daylight saving it is the proof that a gap or an overlap
-    /// is still read the way it always was.
+    /// On a PC at UTC both sides convert nothing, so this proves something only where the clocks change.
     /// </para>
     /// </summary>
     [Fact]
@@ -350,16 +305,13 @@ public sealed class ComDateValueTests
             }
         }
 
-        // Two years of quarter hours, both kinds, plus the two ends - and not a quietly empty loop.
+        // Two years of quarter hours in both kinds, and the two ends.
         Assert.Equal(2 * (((365 + 365) * 24 * 4) + 2), compared);
     }
 
     /// <summary>
-    /// The overload the product calls hands the conversion THIS MACHINE's zone and nothing else,
-    /// read out of its compiled body. The behavioural test above cannot see this on a UTC machine,
-    /// where <see cref="TimeZoneInfo.Local"/> and <see cref="TimeZoneInfo.Utc"/> give the same
-    /// answer - so a zone-less overload that passed UTC would be green on every CI run and wrong
-    /// on every user's machine east or west of Greenwich.
+    /// The overload that the product calls passes the PC's own zone. This reads its compiled code: on a PC at UTC, an
+    /// overload that passed UTC would pass every other test and be wrong for everybody elsewhere.
     /// </summary>
     [Fact]
     public void TheMachineOverload_PassesTheMachinesZone()
@@ -376,9 +328,9 @@ public sealed class ComDateValueTests
     }
 
     /// <summary>
-    /// True when <paramref name="method"/> is <paramref name="name"/> on <paramref name="declaringType"/>
-    /// taking exactly <paramref name="parameters"/> - compared by name and signature rather than by
-    /// <see cref="MethodInfo"/> identity, so it cannot depend on which reflection path produced each.
+    /// True when <paramref name="method"/> is <paramref name="name"/> on <paramref name="declaringType"/> and takes exactly
+    /// <paramref name="parameters"/>. It compares names and types, because the same method found in two ways can be two
+    /// objects.
     /// </summary>
     internal static bool IsMethod(MethodBase method, Type declaringType, string name, params Type[] parameters)
     {

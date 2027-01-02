@@ -8,23 +8,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The Cached Mode settings the add-in keeps applied - Core's <c>AddIn\CachedModeSettings.cs</c>, the
-/// copy the add-in loads - and the guarantee that nothing in the add-in needs an administrator any more.
-///
+/// The Cached Mode settings that the add-in keeps applied. The offline period has exactly the eleven choices that Microsoft
+/// documents, each a pair of months and days. Who sets a value is read in the order in which Outlook does it: Microsoft 365
+/// Cloud Policy, Group Policy, the person's own setting. A policy's value is shown and never changed. A Group Policy value
+/// that an earlier OutlookAI wrote is told from one of an organization by <c>Tuning\Applied</c>.
 /// <para>
-/// WHAT IT PINS. Q143: the offline period offers exactly the eleven windows Microsoft documents, each
-/// as its (months, days) pair, and nothing else. Q145 (a): who sets a value is read from Microsoft 365
-/// Cloud Policy, then Group Policy, then the user's own setting - in that order, because that is the
-/// order Outlook reads them - and a policy value is shown, never changed. Q151 (a): a Group Policy
-/// value an earlier OutlookAI wrote is told from an organization's by Tuning\Applied. And the defects
-/// the Q145 research found in the Q128 code: Cloud Policy ignored; an organization's existing Group
-/// Policy value not recognised as theirs; 36 and 60 months shown as "not a value OutlookAI offers";
-/// an undocumented "days overrides months" label.
-/// </para>
-///
-/// <para>
-/// The packaging half reads the repository's own files, because the add-in is MSBuild-only and
-/// nothing in this suite can build it: no second program ships, none asks for elevation.
+/// Nothing in the add-in needs an administrator: the last tests read the project files and sources for that, because only
+/// Visual Studio's MSBuild can build the add-in.
 /// </para>
 /// </summary>
 public sealed class CachedModeSettingsTests
@@ -33,7 +23,7 @@ public sealed class CachedModeSettingsTests
     private const string GroupPolicyKey = @"Software\Policies\Microsoft\Office\16.0\Outlook\Cached Mode";
     private const string CloudPolicyKey = @"Software\Policies\Microsoft\Cloud\Office\16.0\Outlook\Cached Mode";
 
-    /// <summary>Q143's table, as the maintainer decided it: window, months, days - in the slider's order.</summary>
+    /// <summary>Name, months and days of each choice, in the order of Outlook's slider.</summary>
     private static readonly (string Label, int Months, int Days)[] Eleven =
     {
         ("3 days", 0, 3),
@@ -68,7 +58,7 @@ public sealed class CachedModeSettingsTests
             CachedModeSettings.ValueNames);
     }
 
-    // ===== Q143: exactly eleven offline periods =====
+    // ===== The offline period =====
 
     [Fact]
     public void TheOfflinePeriods_AreExactlyTheElevenMicrosoftDocuments_InTheSlidersOrder()
@@ -174,7 +164,7 @@ public sealed class CachedModeSettingsTests
             CachedModeSettings.AllSettings.Select(s => s.Key));
         Assert.True(CachedModeSettings.AllSettings[0].IsPeriod);
         Assert.Equal(new[] { "SyncWindowSetting", "SyncWindowSettingDays" }, CachedModeSettings.AllSettings[0].ValueNames);
-        // Microsoft documents no such rule; the Q128 dialog's "days overrides months" label is gone.
+        // Microsoft documents no rule that days go before months.
         Assert.All(CachedModeSettings.AllSettings, s =>
         {
             Assert.DoesNotContain("overrid", s.Caption + " " + s.Detail, StringComparison.OrdinalIgnoreCase);
@@ -225,7 +215,7 @@ public sealed class CachedModeSettingsTests
         Assert.True(entries[2].DesiredIsOffered(store));
     }
 
-    // ===== Q145 (a): who sets a value =====
+    // ===== Who sets a value =====
 
     [Theory]
     // cloud, group policy, user, earlier OutlookAI's Applied record -> effective, source
@@ -256,9 +246,7 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void AnOrganizationsGroupPolicy_PresentBeforeOutlookAIRan_IsTheirs()
     {
-        // The Q128 code recognised a Group Policy value as the organization's only after it had
-        // applied the value itself and seen it reverted; one present from the start read as
-        // "Needs administrator" and "Apply as administrator" would have overwritten it.
+        // It was there before OutlookAI applied anything, and OutlookAI has no record of writing it.
         var store = new FakeTuningStore();
         store.Set(GroupPolicyKey, "SyncWindowSetting", 12);
         store.Set(GroupPolicyKey, "SyncWindowSettingDays", 0);
@@ -274,8 +262,7 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void ACloudPolicy_IsTheOrganizations_AndWhatItSaysIsWhatIsInEffect()
     {
-        // The Q128 code read the Group Policy key alone, and called OutlookAI's value in effect
-        // while Outlook used the Cloud Policy's.
+        // Outlook goes by the Cloud Policy, so the value of the Group Policy is not the one in effect.
         var store = new FakeTuningStore();
         store.Set(GroupPolicyKey, "DownloadSharedFolders", 1);
         store.Set(TuningReconciler.AppliedKeyPath, "caching.policy.DownloadSharedFolders", 1);
@@ -333,7 +320,7 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void TheStateColumn_InTheOrderItIsDecided()
     {
-        // Who sets it first: a policy holds whether OutlookAI manages the value or not.
+        // Who sets it comes first: a policy holds whether OutlookAI manages the value or not.
         Assert.Equal("Set by your organization", CachedModeSettings.DescribeState(CachedModeSource.CloudPolicy, false, false, false, true));
         Assert.Equal("Set by your organization", CachedModeSettings.DescribeState(CachedModeSource.GroupPolicy, true, true, true, false));
         Assert.Equal("Set by an earlier OutlookAI", CachedModeSettings.DescribeState(CachedModeSource.EarlierOutlookAI, false, true, false, false));
@@ -364,7 +351,7 @@ public sealed class CachedModeSettingsTests
             Assert.Equal(CachedModeSource.UserSetting, s.Source);
             Assert.True(s.Editable);
         });
-        Assert.Equal("5 years", states[0].InEffect); // the Q128 dialog said "60 (not a value OutlookAI offers)"
+        Assert.Equal("5 years", states[0].InEffect);
         Assert.Equal(9, states[0].DesiredIndex);
         Assert.Equal(CachedModeSettings.ExistingAccountPeriodSteps, CachedModeSettings.ExistingAccountAdvice(states[0].Source, null));
     }
@@ -460,7 +447,7 @@ public sealed class CachedModeSettingsTests
         Assert.Equal((months, sharedFolders), (period?.Months, shared));
     }
 
-    // ===== Q145 (a): nothing needs an administrator =====
+    // ===== Nothing needs an administrator =====
 
     [Fact]
     public void TheElevatedHelperIsGone_FromTheSolutionAndTheTree()
@@ -469,7 +456,7 @@ public sealed class CachedModeSettingsTests
 
         Assert.DoesNotContain(solution.Descendants("Project"),
             p => ((string?)p.Attribute("Path") ?? "").Contains("PolicyWriter", StringComparison.OrdinalIgnoreCase));
-        // The project file, not the folder: a checkout that built the helper before keeps its bin and obj.
+        // The project file and not the folder: a checkout that built the helper once still has its bin and obj.
         Assert.False(File.Exists(Path.Combine(RepoPaths.RepoRoot(), "PolicyWriter", "OutlookAI.PolicyWriter.csproj")), "PolicyWriter/ was the elevated helper");
     }
 
@@ -479,8 +466,7 @@ public sealed class CachedModeSettingsTests
         XDocument addIn = XDocument.Load(Path.Combine(RepoPaths.RepoRoot(), "OutlookAI.csproj"));
         XNamespace ns = addIn.Root!.Name.Namespace;
 
-        // Its one project reference is OutlookAI.Core, a library (AddInCoreReferenceTests, Q167 (a)).
-        // No project it references may build a program.
+        // It references one project, OutlookAI.Core, which is a library (AddInCoreReferenceTests).
         foreach (XElement reference in addIn.Descendants(ns + "ProjectReference"))
         {
             string include = ((string?)reference.Attribute("Include") ?? "").Replace('\\', Path.DirectorySeparatorChar);
@@ -515,8 +501,9 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void NothingWritesUnderThePoliciesHive_OnlyReadsIt()
     {
-        // The policy keys come from OfficeSettingKeys, and the catalog writes only its user key (TuningCatalogTests). The one
-        // delete there is the removal nothing calls (EarlierPolicyRemoval).
+        // The policy keys come from OfficeSettingKeys, and the catalog writes the person's own key alone
+        // (TuningCatalogTests). EarlierPolicyRemoval in Core is the one that takes away a policy value, one of an earlier
+        // OutlookAI.
         string source = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Services", "OutlookTuningService.cs"));
 
         Assert.DoesNotContain("OfficeSettingKeys", source, StringComparison.Ordinal);

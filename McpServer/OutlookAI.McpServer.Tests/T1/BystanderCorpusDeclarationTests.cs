@@ -6,37 +6,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins <c>Testbed/live-test-settings.example.json</c> - the committed shape of the gitignored
-/// live-test settings - through the real loader, and pins the one declaration in it that stands
-/// between the suite and the measurement corpus.
+/// The committed example of the live tests' settings, <c>Testbed/live-test-settings.example.json</c>, loads through the real
+/// loader, and it declares the mailbox of the measurement corpus a bystander: a store that no test may write to.
 /// <para>
-/// <b>Why the corpus store is declared a bystander.</b> No live test writes to a corpus:
-/// <see cref="LiveCorpusFreshness"/> reads the manifest and never the store, and rebuilding a
-/// stale corpus is an operator action from the accountless profile. But a corpus store has to be
-/// listed in <c>expectedStoreDisplayNames</c> to be censused at all, and every non-hub entry of
-/// that list is inside the identity-draft grant. Two consequences followed, both of them writes
-/// INTO the corpus:
-/// <list type="bullet">
-/// <item>the identity tests create one draft per granted store, so they would draft into the
-/// measurement corpus the moment that machine gains the mail account it is already getting;</item>
-/// <item>the post-run artifact sweep counts subjects carrying <c>[OutlookAI-McpTest]</c> and
-/// deletes what it finds - and <c>CorpusPlan.BuildSubject</c> used to put that exact tag at the
-/// front of every corpus subject, so the sweep would have found the whole corpus and tried to
-/// remove it.</item>
-/// </list>
-/// The declaration turns both into a refusal at the write guard.
-/// </para>
-/// <para>
-/// <b>The sweep half is closed at source since 2026-08-25</b> - corpus items carry
-/// <c>CorpusPlan.SubjectTag</c>, which is no longer the artifact tag, and
-/// <c>T1/CorpusTagSeparationTests</c> holds them apart. That makes the declaration a
-/// second line of defence for the sweep rather than the only one; it is still the ONLY thing
-/// standing between the identity tests and the corpus, so it stays mandatory.
-/// </para>
-/// <para>
-/// This file reads a COMMITTED example that names placeholder stores only. No machine-local
-/// settings file is read, nothing touches Outlook or a mailbox, and no real store name is
-/// involved (S6).
+/// The corpus has to be in <c>expectedStoreDisplayNames</c> for the census to count it, and every store there but the hub is
+/// one in which the identity tests make a draft. Only the declaration keeps them out of the corpus. Against the sweep after a
+/// run, which deletes what carries the live tests' tag, it is the second guard: a corpus item carries another tag
+/// (<c>T1/CorpusTagSeparationTests</c>).
 /// </para>
 /// </summary>
 public sealed class BystanderCorpusDeclarationTests
@@ -44,9 +20,7 @@ public sealed class BystanderCorpusDeclarationTests
     [Fact]
     public void TheCommittedExampleStillLoadsThroughTheRealLoader()
     {
-        // The example is what a rebuilder copies. A key it spells differently from the loader,
-        // or a block the validator rejects, is a refusal on a machine nobody is watching - and
-        // nothing but this test reads the file.
+        // Somebody who builds a test machine copies this file, and no other test reads it as the loader does.
         LiveTestSettings settings = ExampleLiveSettings.Load();
 
         Assert.Equal(LiveMachineProfile.Portable, settings.MachineProfile);
@@ -59,8 +33,7 @@ public sealed class BystanderCorpusDeclarationTests
     [Fact]
     public void TheStoreTheCorpusBlockNamesIsDeclaredABystander()
     {
-        // Derived from the corpus block rather than hard-coded, so renaming the corpus store in
-        // the example cannot quietly drop it out of the declaration.
+        // Taken from the corpus block, so that another name for the store there cannot drop it out of the declaration unseen.
         LiveTestSettings settings = ExampleLiveSettings.Load();
         string corpusStore = settings.Corpus!.StoreDisplayName;
 
@@ -89,8 +62,7 @@ public sealed class BystanderCorpusDeclarationTests
     [Fact]
     public void TheIdentityTestsWouldNotDraftIntoTheCorpus()
     {
-        // The defect this declaration closes. LivePhase4Fixture.IdentityAccounts is exactly this
-        // call, and on the documented VM layout the corpus store was the only answer it had.
+        // LivePhase4Fixture.IdentityAccounts asks exactly this.
         LiveTestSettings settings = ExampleLiveSettings.Load();
 
         IReadOnlyList<string> accounts = LiveStoreWriteGuard.Build(settings)
@@ -116,11 +88,8 @@ public sealed class BystanderCorpusDeclarationTests
     [Fact]
     public void EveryDeclaredBystanderIsAStoreTheExampleProfileActuallyMounts()
     {
-        // The trap the second corpus store sets. A declared bystander is unioned into the
-        // watched set, so a name the profile does not mount is censused, not found, and refuses
-        // the tier - which is why Corpus B, in the OTHER Windows account's profile, must be
-        // declared in THAT machine's settings file and not in this one. Nothing in the tier can
-        // tell those two mistakes apart, so the example must not model one.
+        // A declared bystander is watched. One that the profile does not hold is not found, and the live tests refuse to
+        // start. So a store of another Windows account's profile belongs in that machine's settings, and not here.
         LiveTestSettings settings = ExampleLiveSettings.Load();
 
         foreach (string bystander in settings.BystanderStoreDisplayNames)
@@ -135,8 +104,7 @@ public sealed class BystanderCorpusDeclarationTests
     [Fact]
     public void TheExampleIsAConfigurationTheTripwireWouldAccept()
     {
-        // End to end on the committed file: sound, and with stores the census could actually
-        // fail on. If the example ever stops being runnable, this is where it shows.
+        // The example as a whole: the count tripwire takes it, and there are stores in which it can find a loss.
         LiveTestSettings settings = ExampleLiveSettings.Load();
 
         TripwireWatchReport report = TripwireWatchSoundness.Require(

@@ -12,9 +12,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A pane request's pure parts: the arguments Claude Code is started with, what its events mean, when silence is too
-/// long, and the words the person reads. The event lines are the shapes Claude Code 2.1.358 printed on 2026-12-26 against
-/// a stand-in for the API on this PC, cut to what is read.
+/// A request from the add-in's pane, without a process: the arguments Claude Code is started with, what its events mean, when
+/// a silence is too long, and the words the person reads. The events are lines that Claude Code 2.1.358 printed, cut to what
+/// is read.
 /// </summary>
 public sealed class ClaudeRequestTests
 {
@@ -58,7 +58,10 @@ public sealed class ClaudeRequestTests
         Assert.False(ModelCatalog.IsKnownFamily("opsu"));
     }
 
-    /// <summary>The last five were in the list of an earlier build. One that somebody chose there goes on being asked for as it is.</summary>
+    /// <summary>
+    /// The last five are not in the list, and an earlier OutlookAI can have stored them. What somebody chose goes on being
+    /// asked for as it is.
+    /// </summary>
     [Theory]
     [InlineData(null, "Newest Opus")]
     [InlineData("(claude-code)", "Let Claude Code decide")]
@@ -77,9 +80,9 @@ public sealed class ClaudeRequestTests
     }
 
     /// <summary>
-    /// The whole line, spelled out: no tools, no servers, no transcript, no file that the text names, the highest effort twice, and the events. The
-    /// installed Claude Code 2.1.358 takes every option of it (2026-12-28), and <c>ClaudeQuestionTests</c> and the live
-    /// pane tests read it back from the program that was started with it.
+    /// The whole command line: no tools, no servers, no transcript, no file that the text names, the highest effort twice,
+    /// and the events. Claude Code 2.1.358 takes every option of it. <see cref="ClaudeQuestionTests"/> and the live pane
+    /// tests read it back from the program that was started with it.
     /// </summary>
     internal static readonly string[] TheLine =
     {
@@ -114,8 +117,8 @@ public sealed class ClaudeRequestTests
     }
 
     /// <summary>
-    /// What a caller may try after a request without an answer. The documents are what Claude Code 2.1.358 printed for these
-    /// answers of a stand-in for the API (2026-12-28), cut to what is read.
+    /// What can be tried after a request without an answer. The lines are what Claude Code 2.1.358 printed for each of these
+    /// answers of the API, cut to what is read.
     /// </summary>
     [Theory]
     [InlineData(Success, ClaudeTrouble.None)]
@@ -163,7 +166,9 @@ public sealed class ClaudeRequestTests
         Assert.Equal(ClaudeTrouble.Conversation, shortened.Trouble(null));
     }
 
-    /// <summary>The only sign that Claude Code took a file out of a request: a document that looks like the assistant's.</summary>
+    /// <summary>
+    /// The only sign that Claude Code left a file out of a request is an event that looks like one of the assistant's.
+    /// </summary>
     [Fact]
     public void AFileThatAnthropicRefused_IsNoticed_ThoughTheResultIsASuccess()
     {
@@ -212,7 +217,7 @@ public sealed class ClaudeRequestTests
     private const string TextDelta = """{"type":"text_delta","text":"half a mail"}""";
     private const string ThinkingDelta = """{"type":"thinking_delta","thinking":"hm"}""";
 
-    /// <summary>One message of Claude's, as its events come: what it holds, and why the API ended it.</summary>
+    /// <summary>The events of one message from Claude: what it holds, and why the API ended it.</summary>
     private static void ReadMessage(ClaudeStream stream, string delta, string stopReason, string startedBy = "null")
     {
         foreach (string item in new[]
@@ -258,7 +263,7 @@ public sealed class ClaudeRequestTests
         Assert.Contains("boom", new ClaudeStream().Answer("boom", 1).Error, StringComparison.Ordinal);
         Assert.Contains("empty response", new ClaudeStream().Answer("", 0).Error, StringComparison.Ordinal);
 
-        // Claude Code is there, or it could not have said this: what is missing is something else, a hook's program here.
+        // Claude Code did start, or it could not have said this. What is missing is another program, here one of a hook.
         Assert.Equal(
             "Claude Code error: 'mytool' is not recognized as an internal or external command",
             new ClaudeStream().Answer("'mytool' is not recognized as an internal or external command\r\n", 1).Error);
@@ -305,7 +310,7 @@ public sealed class ClaudeRequestTests
         Assert.False(watch.Look(TimeSpan.FromSeconds(8), signOfLife: true));
         Assert.Equal(TimeSpan.Zero, watch.Silent);
 
-        // The lid was closed for an hour.
+        // The laptop slept for an hour.
         Assert.False(watch.Look(TimeSpan.FromSeconds(3608), signOfLife: false));
         Assert.Equal(SilenceWatch.LongestStep, watch.Silent);
         Assert.False(watch.Look(TimeSpan.FromSeconds(3612), signOfLife: false));
@@ -334,7 +339,7 @@ public sealed class ClaudeRequestTests
         Assert.StartsWith("Claude Code gave no sign of life for 90 seconds", ClaudeProgressText.NoSignOfLife(TimeSpan.FromSeconds(90)), StringComparison.Ordinal);
     }
 
-    /// <summary>Windows' own setting for a double-click, as it comes.</summary>
+    /// <summary>The double-click time Windows comes with.</summary>
     private static readonly TimeSpan DoubleClick = TimeSpan.FromMilliseconds(500);
 
     [Fact]
@@ -412,8 +417,8 @@ public sealed class ClaudeRequestTests
 }
 
 /// <summary>
-/// A single question (<see cref="ClaudeConversation.AskOnce"/>) against a stub that plays Claude Code: a small program
-/// named claude.exe, compiled here by the .NET Framework's own compiler, that does what the question's first word says.
+/// A single question (<see cref="ClaudeConversation.AskOnce"/>) to a stub that plays Claude Code: a small program named
+/// claude.exe, compiled here with the compiler of the .NET Framework, that does what the first word of the question says.
 /// </summary>
 public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
 {
@@ -430,8 +435,8 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
     private const string AwkwardPrompt = "Rewrite \"this\" & %PATH% | caf\u00e9 \u20ac \ud83d\ude42\r\nThe second line, with a \\\r\n @C:/file.txt";
 
     /// <summary>
-    /// The end of the road: what the program started for a request was given, read back from that program - every argument,
-    /// the empty one after <c>--tools</c> among them, the folder it runs in, and the words, to the letter, on stdin.
+    /// What the started program was given, as that program wrote it down: every argument, with the empty one after
+    /// <c>--tools</c>, the folder it runs in, and the words on stdin, to the letter.
     /// </summary>
     [Theory]
     [InlineData("opus")]
@@ -446,9 +451,9 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
     }
 
     /// <summary>
-    /// The same from the .NET Framework, which the add-in runs on and which starts and feeds a process in code of its own:
-    /// where the code page is UTF-8, as Windows' "Beta: Use Unicode UTF-8" makes it, it wrote a byte order mark of its own
-    /// in front of our first line. 1252 is the code page of most Western European PCs.
+    /// The same from the .NET Framework, on which the add-in runs and which has its own code to start and feed a process.
+    /// Where the code page is UTF-8, as with Windows' "Beta: Use Unicode UTF-8", it writes a byte order mark before the first
+    /// line unless it is kept from it. 1252 is the code page of most PCs in Western Europe.
     /// </summary>
     [Theory]
     [InlineData(1252)]
@@ -465,8 +470,8 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
     }
 
     /// <summary>
-    /// Outlook ends, crashes or is killed while Claude works: nothing in it runs any more, and Windows ends Claude Code
-    /// with everything it started. The host here is a .NET Framework process that is killed in the middle of a request.
+    /// When Outlook ends, crashes or is killed while Claude works, Windows ends Claude Code and everything it started. The
+    /// host here is a .NET Framework process that is killed in the middle of a request.
     /// </summary>
     [Fact]
     public void WhenTheHostIsKilled_ClaudeCodeAndTheProcessItStartedAreGone()
@@ -493,8 +498,9 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
     }
 
     /// <summary>
-    /// Windows PowerShell, which is the .NET Framework, making one request with the build of OutlookAI.Core the add-in
-    /// carries; it prints the answer. It has the input code page of <paramref name="codePage"/> and, as Outlook, no console.
+    /// Windows PowerShell, which runs on the .NET Framework, makes one request with the build of OutlookAI.Core that the
+    /// add-in carries, and prints the answer. Its input has the code page <paramref name="codePage"/>, and like Outlook it
+    /// has no console.
     /// </summary>
     private Process StartFrameworkHost(string folder, string prompt, int codePage = 1252)
     {
@@ -571,8 +577,8 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
     }
 
     /// <summary>
-    /// A process that Claude Code starts inherits its output, so the end of that output does not come while the process
-    /// runs. The answer does not wait for it, and it is not ended: it is the person's own.
+    /// A process that Claude Code starts inherits its output, so that output does not end while the process runs. The answer
+    /// does not wait for it, and the process is left alone: it is the person's own.
     /// </summary>
     [Fact]
     public void AnAnswerIsGivenAtOnce_ThoughAProcessClaudeCodeStartedHoldsItsOutput()
@@ -620,7 +626,7 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
         Assert.InRange(run.Error.Length, ClaudeRunning.ErrorKept, ClaudeRunning.ErrorKept + 1);
     }
 
-    /// <summary>On the .NET Framework a number too large for a double is an exception, and one that nobody caught ended the host.</summary>
+    /// <summary>On the .NET Framework a number too large for a double throws, and uncaught that would end Outlook.</summary>
     [Fact]
     public void OnTheNetFramework_ALineThatCannotBeRead_DoesNotEndTheHost()
     {
@@ -666,7 +672,7 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
             StringComparison.Ordinal);
     }
 
-    /// <summary>The stub says on stderr which processes it is: itself and the one it started.</summary>
+    /// <summary>The stub names two processes: itself and the one it started.</summary>
     private static void AssertGone(string processes)
     {
         string[] ids = processes.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -689,7 +695,7 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
     }
 }
 
-/// <summary>A program named claude.exe, compiled from its source into a folder of its own, made once for a class of tests.</summary>
+/// <summary>A program named claude.exe, compiled from source in a folder of its own, once for a class of tests.</summary>
 public abstract class StubProgram : IDisposable
 {
     protected StubProgram(string source)
@@ -702,8 +708,9 @@ public abstract class StubProgram : IDisposable
     }
 
     /// <summary>
-    /// For a program that answers one message after another, to stand behind its own source: the lines of its stdin, read on
-    /// a thread of their own, so that it sees an interrupt while it is at something, and what it says. In C# 5.
+    /// Goes behind the source of a stub that answers one message after another: it reads stdin on a thread of its own, so
+    /// that an interrupt is seen while the stub is busy, and it writes the answers. In C# 5, for the compiler of the .NET
+    /// Framework.
     /// </summary>
     internal const string Talk = """
 
@@ -754,7 +761,7 @@ public abstract class StubProgram : IDisposable
 
     public string Executable => Path.Combine(Folder, "claude.exe");
 
-    /// <summary>A folder to run it in.</summary>
+    /// <summary>The folder it runs in.</summary>
     public string EmptyFolder() => Directory.CreateDirectory(Path.Combine(Folder, "work")).FullName;
 
     public void Dispose()
@@ -862,10 +869,12 @@ public sealed class ClaudeStub : StubProgram
 
     private string Processes => Path.Combine(Folder, "ids.txt");
 
-    /// <summary>Before a "silent" request whose processes are asked for.</summary>
+    /// <summary>Called before a question that starts a second process, when the test wants the ids of both.</summary>
     public void ForgetProcesses() => File.Delete(Processes);
 
-    /// <summary>The process ids a "silent" stub and the one it started have, once it runs; null when it does not in time.</summary>
+    /// <summary>
+    /// The ids of the stub and of the process it started, as soon as both run; null when that takes too long.
+    /// </summary>
     public string? WaitForProcesses(TimeSpan time)
     {
         for (Stopwatch clock = Stopwatch.StartNew(); clock.Elapsed < time; Thread.Sleep(100))

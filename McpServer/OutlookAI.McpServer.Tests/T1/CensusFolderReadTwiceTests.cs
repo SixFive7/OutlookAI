@@ -7,8 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The count guard reads a mail folder's list once more when the first read gave none: a folder that was listed before a
-/// run and only counted after it cannot show that one mail went while another came. The real
+/// The count guard reads the list of a mail folder a second time when the first read failed. A folder that was listed before
+/// a run and only counted after it cannot show that one mail went while another came. The real
 /// <see cref="LiveOutlookTestMailer.CaptureFolder"/> runs here on a stand-in for Outlook's folder and its table.
 /// </summary>
 public sealed class CensusFolderReadTwiceTests
@@ -69,7 +69,9 @@ public sealed class CensusFolderReadTwiceTests
         Assert.Equal(1, folder.TablesAsked);
     }
 
-    /// <summary>A mail folder as the count guard asks it: its items' count, and a table of them that fails the first times.</summary>
+    /// <summary>
+    /// A mail folder as the count guard asks it: how many items, and a table of them that fails the first times.
+    /// </summary>
     internal sealed class StandInFolder
     {
         private readonly List<string> _ids;

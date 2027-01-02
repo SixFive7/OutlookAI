@@ -18,51 +18,34 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The per-operation audit of the COM-host boundary: what a deliberate, actionable failure
-/// looks like by the time it reaches the caller, for EVERY method on
-/// <see cref="IOutlookSession"/> rather than for the one method a probe happened to try.
+/// Outlook runs behind another process, the COM host, and a failure there has to arrive in the server as it was: its type,
+/// its message, its HRESULT and its reason. An agent that reads "no such folder, use list_folders" does that; one that reads
+/// "something went wrong" only tries again.
 /// <para>
-/// The defect this exists for was found on 2026-08-18 and had been live since the process
-/// split. Two reflective hops sit in series - the routing proxy's <c>targetMethod.Invoke</c>
-/// and the host server's <c>method.Invoke</c> - so a failure from the session arrived
-/// wrapped twice, the server peeled exactly one layer, and what went on the wire was the
-/// INNER wrapper: type "TargetInvocationException", message "Exception has been thrown by
-/// the target of an invocation.", no HRESULT, no reason. Every deliberate error from all 26
-/// contract methods read the same, and an agent that cannot tell "no such folder" from
-/// "something went wrong" retries blindly instead of calling <c>list_folders</c>.
+/// A failure passes two calls by reflection on its way, and each wraps it in a <see cref="TargetInvocationException"/> with a
+/// message that says nothing. So every method of <see cref="IOutlookSession"/> is asked, and the list comes from the
+/// interface, so that a new one is asked too.
 /// </para>
 /// <para>
-/// It went unnoticed because nothing had looked at the boundary as a whole. That is what
-/// this file is: the enumeration is taken from the interface by reflection, so an operation
-/// added later is audited the day it is added, and the count is asserted so coverage cannot
-/// quietly shrink.
-/// </para>
-/// <para>
-/// The whole child side runs for real - routing proxy, host server, framing, JSON - over an
-/// in-process named pipe, with the parent's own <see cref="ComHostErrorMapper"/> rebuilding
-/// what comes back. Faking any of it would remove the point: every one of those layers is
-/// somewhere an error could be flattened, and the one that did flatten it looked correct in
-/// isolation. No Outlook, no process spawn, no mailbox.
+/// The child's side is the real one: the routing, the server, the frames and the JSON, over a named pipe inside this process,
+/// and the parent's own <see cref="ComHostErrorMapper"/> makes the exception again. There is no Outlook and no second
+/// process.
 /// </para>
 /// </summary>
 public sealed class ComHostErrorFidelityTests
 {
-    /// <summary>
-    /// The contract size at the time of the audit. Asserted as a floor, not an equality:
-    /// growing the contract is fine, auditing fewer operations than were audited here is
-    /// not.
-    /// </summary>
+    /// <summary>The fewest operations this must have asked. The contract may grow.</summary>
     private const int AuditedOperationCount = 26;
 
-    /// <summary>Bounds every wait, so a boundary bug fails this suite instead of wedging CI.</summary>
+    /// <summary>
+    /// The longest wait for an answer, so that a fault at the boundary fails the test and does not hang it.
+    /// </summary>
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
     [Fact]
     public async Task EveryOperationOnTheContract_DeliversItsOwnFailureIntact()
     {
-        // The audit. One specific, actionable message per operation - modelled on the real
-        // one that went missing - each naming its own operation, so a boundary that mixed
-        // two up, or answered with a constant, fails here rather than reading plausibly.
+        // Each message names its own operation, so a boundary that mixes two up or always gives the same answer fails.
         MethodInfo[] contract = typeof(IOutlookSession).GetMethods();
         await using Boundary boundary = await Boundary.StartAsync(
             ScriptedSession.Create(operation => new InvalidOperationException(FolderMessageFor(operation))));
@@ -86,12 +69,9 @@ public sealed class ComHostErrorFidelityTests
     [Fact]
     public async Task EveryOperationThatReportsFailureByToken_DeliversTheTokenItself()
     {
-        // The OTHER channel, and the one the cross-store retries live on. Most of this
-        // contract reports failure through `out string? error` and returns null rather than
-        // throwing, so the exception path above says nothing about it: the token travels as
-        // a by-ref output inside a SUCCESSFUL frame. It is what decides whether a bare
-        // EntryID is looked for in the other stores, so losing it is a behaviour change with
-        // no error anywhere to notice.
+        // Most of the contract does not throw. It gives null and a word in `out string? error`, inside an answer that
+        // succeeded. The word decides, among other things, whether an EntryID is looked for in the other stores, and nothing
+        // else would show its loss.
         MethodInfo[] byToken = typeof(IOutlookSession)
             .GetMethods()
             .Where(m => m.GetParameters().Any(IsErrorOutput))
@@ -118,14 +98,11 @@ public sealed class ComHostErrorFidelityTests
     [MemberData(nameof(ModelledFailures))]
     public async Task AModelledFailure_ArrivesAsItself(string label)
     {
-        // Type identity is not cosmetic here. OutlookTools.GuardAsync branches on the
-        // exception TYPE to choose the payload an agent sees, and ComGateway keys its
-        // disconnect rebuild on COMException HRESULTs - both of which were unreachable for
-        // as long as everything arrived as a reflection wrapper.
+        // The type matters. OutlookTools.GuardAsync chooses by it what the agent reads, and the COM gateway sees from a
+        // COMException's HRESULT that Outlook went away.
         //
-        // The label rather than the exception itself is the theory datum: xunit cannot
-        // serialize an Exception, and passing one collapses fourteen named cases into a
-        // single opaque test that names nothing when it fails.
+        // The case is a word and not the exception: xunit cannot serialize an exception, and would show all cases as one test
+        // without a name.
         Exception raised = Raise(label);
         await using Boundary boundary = await Boundary.StartAsync(ScriptedSession.Create(_ => raised));
 
@@ -138,10 +115,7 @@ public sealed class ComHostErrorFidelityTests
     [Fact]
     public async Task AComFailure_KeepsItsHResult()
     {
-        // The HRESULT is the only thing that distinguishes "Outlook disconnected, rebuild
-        // and re-run the read" from "Outlook refused this". It is written on the wire only
-        // when the error IS a COMException by then, which - before the unwrap fix - it never
-        // was.
+        // The HRESULT alone tells "Outlook went away, connect again and repeat the read" from "Outlook refused this".
         COMException raised = new COMException("Outlook let go of the session.", unchecked((int)0x80010108));
         await using Boundary boundary = await Boundary.StartAsync(ScriptedSession.Create(_ => raised));
 
@@ -155,10 +129,8 @@ public sealed class ComHostErrorFidelityTests
     [Fact]
     public async Task ARefusal_KeepsItsMachineReadableReason()
     {
-        // A refusal's Reason is what the tool layer publishes as `error.reason`, and it is
-        // the field an agent is told to branch on. It is read off the exception reflectively
-        // on the child side, so a wrapper in the way loses it silently - it is simply absent
-        // from the frame, and an absent reason looks exactly like an operation that has none.
+        // The reason goes to the agent as `error.reason`, the field it is told to go by. When it is lost it is only missing,
+        // which looks like a failure that has none.
         DraftRefusedException raised = new DraftRefusedException(
             "not_created_by_this_server", "This draft was not created by this server, so it will not be discarded.");
         await using Boundary boundary = await Boundary.StartAsync(ScriptedSession.Create(_ => raised));
@@ -173,12 +145,9 @@ public sealed class ComHostErrorFidelityTests
     [Fact]
     public async Task AFailureTheParentDoesNotModel_StillArrivesUnderItsOwnName()
     {
-        // The default branch of the mapper. The type cannot be rebuilt, so the caller gets a
-        // ComHostRemoteException - but it carries the CHILD's type name, and the tool layer
-        // reports that rather than the transport's. The message is the child's own either
-        // way; what would otherwise be lost is the word saying what kind of failure it was.
-        // Invariant 10 in check-pinned-constants.ps1 stops the COM layer adding deliberate
-        // failures that land here.
+        // The parent cannot make this type again, so the caller gets a ComHostRemoteException. It carries the type's name
+        // from the child, and that is what the tool reports. Check 10 of check-pinned-constants.ps1 keeps the COM layer from
+        // raising such a type on purpose.
         await using Boundary boundary = await Boundary.StartAsync(
             ScriptedSession.Create(_ => new FileNotFoundException("The signature file has gone.")));
 
@@ -192,10 +161,8 @@ public sealed class ComHostErrorFidelityTests
     [Fact]
     public void AFailureWithNoTypeAtAll_StillNamesSomething()
     {
-        // ComHostError.Type defaults to empty, and the supervisor synthesises an error of
-        // its own when a frame arrives carrying none. The tool layer now reports RemoteType
-        // verbatim as the error type, so a blank one would publish `"type": ""` - a worse
-        // answer than naming the transport the failure crossed.
+        // The type can be empty, for one when a frame said that it failed and gave no error. The tool reports the name as it
+        // is, so an empty one would give the agent `"type": ""`.
         ComHostRemoteException rebuilt = Assert.IsType<ComHostRemoteException>(
             ComHostErrorMapper.ToException(new ComHostError { Type = string.Empty, Message = "no detail" }));
 
@@ -206,8 +173,6 @@ public sealed class ComHostErrorFidelityTests
     [Fact]
     public async Task NoFailureArrivesAsAReflectionWrapper()
     {
-        // The regression test proper, stated as the negative it is: whatever else changes
-        // about the boundary, the sentence below must never be what a caller reads.
         await using Boundary boundary = await Boundary.StartAsync(
             ScriptedSession.Create(operation => new InvalidOperationException(FolderMessageFor(operation))));
 
@@ -226,18 +191,10 @@ public sealed class ComHostErrorFidelityTests
     [Fact]
     public async Task AnAnswerTooLargeToFrame_IsRefusedAsAnError_AndTheHostKeepsServing()
     {
-        // The other half of the same defect, found by the same audit: a good, specific
-        // message that did not survive the process boundary. EncodeFrame refuses an
-        // oversized payload by name and number, but the refusal was thrown from a write the
-        // serve loop guarded with `catch (IOException)` only - so it left the loop, Main
-        // printed it to stderr, and the child exited. The caller was told the COM host had
-        // gone away: the one fact that says nothing about what to do next, and which invites
-        // a retry of the exact request that cannot succeed.
+        // The answer is refused and the host goes on. If the refusal ended the host, the caller would read that the COM host
+        // had gone, which invites it to send the same request again, and that cannot succeed.
         //
-        // The ceiling is injected rather than met. A real 64 MB answer would cost the T1
-        // tier an allocation and a serialize larger than everything else it does put
-        // together; the branch, the serve loop and the frame the caller receives are
-        // identical either way.
+        // The limit is made small here. The code is the same, and an answer of 64 MB would only make the test slow.
         const int Ceiling = 4096;
         string oversized = new string('x', 64 * 1024);
 
@@ -249,14 +206,11 @@ public sealed class ComHostErrorFidelityTests
 
         Exception surfaced = await boundary.FailureOfAsync(nameof(IOutlookSession.GetProfileName));
 
-        // Typed, so OutlookTools.GuardAsync can pick advice for it the way it does for every
-        // other modelled failure. Arriving as ComHostRemoteException would already be an
-        // improvement on a dead process, but the advice - ask for LESS, do not retry this -
-        // is the actionable part and it is chosen by type.
+        // A type of its own, because OutlookTools.GuardAsync chooses its advice by it: ask for less, and do not repeat this.
         ComHostResponseTooLargeException typed = Assert.IsType<ComHostResponseTooLargeException>(surfaced);
 
-        // Named: which request, how big it was, and what it had to fit under. Asserted on
-        // the numbers rather than the sentence so rewording the message cannot break this.
+        // It names the request, the size and the limit. The numbers are compared and not the sentence, so that its words can
+        // change.
         Assert.Contains(nameof(IOutlookSession.GetProfileName), typed.Message, StringComparison.Ordinal);
         long[] numbers = Regex.Matches(typed.Message, "[0-9]+")
             .Select(m => long.Parse(m.Value, CultureInfo.InvariantCulture))
@@ -264,9 +218,7 @@ public sealed class ComHostErrorFidelityTests
         Assert.Contains(Ceiling, numbers);
         Assert.Contains(numbers, n => n > oversized.Length);
 
-        // And the host is still there. This is the part that made the defect expensive:
-        // every LATER request died with the child too, including the ones that would have
-        // fitted, so one oversized answer took out the session rather than one call.
+        // The host still answers the next request.
         ComHostResponse next = await boundary.CallAsync(nameof(IOutlookSession.GetAccounts));
         Assert.True(next.Ok, "the serve loop must survive a refusal; it answered " + next.Error?.Message);
     }
@@ -274,15 +226,10 @@ public sealed class ComHostErrorFidelityTests
     [Fact]
     public async Task AnAnswerTooLargeToFrame_OverAMUTATION_SaysTheWorkStandsRatherThanThatNothingChanged()
     {
-        // The 2026-08-19 atomicity audit's row 3, and the only claim in the product that
-        // asserted a mutation both happened and did not. ServeAsync runs Invoke to COMPLETION
-        // and only then tries to write the answer, so a framing refusal is reported over work
-        // that already took effect - and the sentence said "The work itself succeeded and
-        // nothing was changed", unconditionally, under the name of whichever operation ran.
+        // The operation runs to its end before its answer is written. When the answer is too large, a change has been made
+        // all the same, and the message may not say that nothing was changed.
         //
-        // TrySaveAttachment is the operation used here because it is classified MUTATING and
-        // returns a string, so an oversized answer is one line of setup rather than a
-        // fabricated 64 MB draft result.
+        // TrySaveAttachment changes something and returns a string, so a too large answer is easily made here.
         const int Ceiling = 4096;
         string oversized = new string('x', 64 * 1024);
 
@@ -298,16 +245,14 @@ public sealed class ComHostErrorFidelityTests
         Assert.DoesNotContain("nothing was changed", typed.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("SUCCEEDED", typed.Message, StringComparison.Ordinal);
 
-        // And the operation reaches the parent, which is what lets the tool layer choose
-        // between "ask for less" and "do not do that again".
+        // The operation goes along, so that the tool can choose between "ask for less" and "do not do that again".
         Assert.Equal(nameof(IOutlookSession.TrySaveAttachment), typed.Operation);
     }
 
     [Fact]
     public async Task AnAnswerTooLargeToFrame_OverAREAD_KeepsTheSentenceThatIsTrueOfIt()
     {
-        // The other half. Removing the claim everywhere would be a different bug: over a
-        // search the work really did change nothing, and "ask for less" really is the remedy.
+        // A read did change nothing, and asking for less is the remedy.
         const int Ceiling = 4096;
 
         await using Boundary boundary = await Boundary.StartAsync(
@@ -326,10 +271,8 @@ public sealed class ComHostErrorFidelityTests
     [Fact]
     public async Task ARefusedAnswer_IsCounted_SoHealthCanSayItHappened()
     {
-        // outlook_health reports the count, and a refusal that leaves no trace is a caller
-        // told "too large" with nothing on the server side saying so afterwards. Asserted as
-        // a rise rather than an absolute: the meter is process-wide by design (it outlives
-        // every child) and the whole tier shares this process.
+        // outlook_health reports the number. It is compared with the one before, because the meter counts for the whole
+        // process and the other tests share it.
         int before = ComHostFrameMeter.Shared.FramesRefusedTooLarge;
 
         await using Boundary boundary = await Boundary.StartAsync(
@@ -344,9 +287,8 @@ public sealed class ComHostErrorFidelityTests
     }
 
     /// <summary>
-    /// Every exception type <see cref="ComHostErrorMapper"/> models. Each is raised on the
-    /// child side and expected back unchanged; a type that stops being modelled falls to the
-    /// mapper's default branch and fails its case here.
+    /// Every exception type that <see cref="ComHostErrorMapper"/> can make again. One that it cannot arrives as its general
+    /// type and fails here.
     /// </summary>
     public static TheoryData<string> ModelledFailures()
     {
@@ -406,7 +348,7 @@ public sealed class ComHostErrorFidelityTests
         }
     }
 
-    /// <summary>The shape of message that actually went missing: specific, and carrying the next action.</summary>
+    /// <summary>A message that names what was wrong and what to do next.</summary>
     private static string FolderMessageFor(string operation)
     {
         return "Folder 'Nope/Missing' was not found in store 'Work' (no child folder named 'Nope') while running '"
@@ -421,9 +363,8 @@ public sealed class ComHostErrorFidelityTests
     }
 
     /// <summary>
-    /// The real child side of the pipe, in this process: <see cref="GatewayRoutingProxy"/>
-    /// over a stand-in session, served by the real <see cref="ComHostServer"/>, with the
-    /// parent end speaking the real framing.
+    /// The child's real side of the pipe, in this process: <see cref="GatewayRoutingProxy"/> over a stand-in session, served
+    /// by the real <see cref="ComHostServer"/>. The parent's end uses the real frames.
     /// </summary>
     private sealed class Boundary : IAsyncDisposable
     {
@@ -441,12 +382,8 @@ public sealed class ComHostErrorFidelityTests
             _shutdown = shutdown;
         }
 
-        /// <param name="session">The stand-in the host dispatches to.</param>
-        /// <param name="maxFrameBytes">
-        /// The host's single-frame ceiling. Lowered by the refusal test so the too-large
-        /// branch runs on a 64 KB answer instead of a 64 MB one - same branch, same serve
-        /// loop, in milliseconds.
-        /// </param>
+        /// <param name="session">The stand-in that the host calls.</param>
+        /// <param name="maxFrameBytes">The largest answer the host sends. The tests of a refusal make it small.</param>
         internal static async Task<Boundary> StartAsync(
             IOutlookSession session,
             int maxFrameBytes = ComHostProtocol.MaxFrameBytes)
@@ -468,8 +405,8 @@ public sealed class ComHostErrorFidelityTests
             Task serving = server.ServeAsync(shutdown.Token);
             Boundary boundary = new Boundary(childEnd, parentEnd, serving, shutdown);
 
-            // The host announces itself before it serves anything; consuming that frame here
-            // keeps the framing in step for every later call.
+            // The host says that it is ready before it serves anything. That frame is read here, so that every later one
+            // belongs to a call.
             ComHostResponse ready = await boundary.ReadAsync().ConfigureAwait(false);
             Assert.Equal(ComHostEvents.Ready, ready.Event);
 
@@ -489,7 +426,7 @@ public sealed class ComHostErrorFidelityTests
             return response;
         }
 
-        /// <summary>Calls one operation and rebuilds the failure exactly as the parent does.</summary>
+        /// <summary>Calls one operation and makes its failure again as the parent does.</summary>
         internal async Task<Exception> FailureOfAsync(string operation)
         {
             ComHostResponse response = await CallAsync(operation).ConfigureAwait(false);
@@ -497,10 +434,8 @@ public sealed class ComHostErrorFidelityTests
             Assert.False(response.Ok, operation + " answered successfully; it was asked to fail.");
             Assert.NotNull(response.Error);
 
-            // The operation is passed because the supervisor passes it: the wire error carries
-            // no operation name, and one failure needs it - an answer too large to frame is
-            // reported over an operation that RAN, so whether the caller may repeat it depends
-            // entirely on whether that operation changes mail.
+            // The error itself does not name the operation. One failure needs it: an answer that was too large came from an
+            // operation that ran, so whether it may be repeated depends on whether it changes mail.
             return ComHostErrorMapper.ToException(response.Error!, operation);
         }
 
@@ -515,7 +450,7 @@ public sealed class ComHostErrorFidelityTests
             }
             catch (Exception ex) when (ex is OperationCanceledException || ex is IOException || ex is ObjectDisposedException)
             {
-                // Tearing the pipe down is how this host is meant to stop.
+                // Closing the pipe is how this host is stopped.
             }
 
             _childEnd.Dispose();
@@ -535,23 +470,13 @@ public sealed class ComHostErrorFidelityTests
     }
 
     /// <summary>
-    /// A stand-in Outlook session that answers however the test asks, per operation.
-    /// <para>
-    /// A <see cref="DispatchProxy"/> - the shared <see cref="ForwardingSession"/> - for the reason
-    /// the production fault session is one: it is a REAL object reached through
-    /// <c>targetMethod.Invoke</c>, so whatever it raises travels the exact reflective hop a real
-    /// session's failure travels - which is where the message used to be lost. Twenty-six
-    /// hand-written stubs would not.
-    /// </para>
+    /// A stand-in for the Outlook session that answers each operation as the test asks. It is called by reflection, as a real
+    /// session behind the proxy is, so what it throws is wrapped in the same way.
     /// </summary>
     internal static class ScriptedSession
     {
-        /// <param name="script">What each operation should throw, or null to succeed.</param>
-        /// <param name="answers">
-        /// What a succeeding operation should RETURN, or null for the contract's usual
-        /// "null plus a not-found token". Only the refusal test needs this: every other
-        /// test here is about a failure, and a failure never reaches the return value.
-        /// </param>
+        /// <param name="script">What each operation throws, or null to succeed.</param> <param name="answers">What an
+        /// operation that succeeds returns, or null for null and the word for "not found".</param>
         internal static IOutlookSession Create(Func<string, Exception?> script, Func<string, object?>? answers = null) =>
             ForwardingSession.Create(
                 (member, args) =>
@@ -562,12 +487,9 @@ public sealed class ComHostErrorFidelityTests
                         throw failure;
                     }
 
-                    // Nothing scripted: report failure the way most of this contract does - null,
-                    // with the not-found token in the by-ref error parameter. Every other out
-                    // parameter gets its default from ForwardingSession: an out slot left as the
-                    // proxy handed it over is unboxed on the way back and takes the call down with
-                    // a failure that has nothing to do with the boundary (`out long sizeBytes` on
-                    // save_attachment found this).
+                    // Without a script it reports as most of the contract does: null, and the word for "not found" in the
+                    // error. ForwardingSession gives every other out parameter its default, without which the call itself
+                    // would fail.
                     ParameterInfo[] parameters = member.GetParameters();
                     for (int i = 0; args != null && i < parameters.Length && i < args.Length; i++)
                     {

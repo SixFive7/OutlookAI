@@ -9,14 +9,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// 224 (a), decided 2026-11-30: the add-in starts a Claude Code process for a request, and for nothing else. Until
-/// then every request started one more, ahead of the next, and a change of model in the settings did too (Q182 (a)
-/// had already taken the one at Outlook's start). Given no prompt, Claude Code sent the bare "-" to the model a few
-/// seconds later and exited - a model request for nothing, after 221 of the add-in's 227 actions measured on
-/// 2026-12-15. Since 2026-12-28 the one of a draft stays for the next request about that draft, and asks the model
-/// nothing meanwhile. The add-in is built only on the maintainer's workstation, so this reads its source, as
-/// <see cref="TaskPaneSignatureChoiceTests"/> does; T2 <c>LivePaneTests</c> drives the pane, and counts the Claude
-/// Code processes.
+/// The add-in starts a Claude Code process for a request and for nothing else: not as Outlook starts, not ahead of the next
+/// request, and not when the settings change. The process of a draft stays for the next request about that draft, and asks
+/// the model nothing until then. Only Visual Studio can build the add-in, so these tests read its source; T2
+/// <c>LivePaneTests</c> drives the pane in Outlook and counts the processes.
 /// </summary>
 public sealed class ClaudeServiceProcessTests
 {
@@ -31,8 +27,8 @@ public sealed class ClaudeServiceProcessTests
         string[] lines = ServiceLines();
         string code = SourceText.CodeOnly(string.Join("\n", lines));
 
-        // Two ways: a request about a draft, in the draft's own conversation, and the choice of a signature, by itself.
-        // Core's ClaudeRunning is the only class the build lets start it, and it does so at the first request.
+        // Two ways: a request about a draft, in the draft's own conversation, and the choice of a signature, a question by
+        // itself. The build lets only ClaudeRunning in Core start the program, and that happens at the first request.
         Assert.DoesNotContain("Process.Start(", code, StringComparison.Ordinal);
         Assert.Equal(1, Occurrences(code, "ClaudeConversation.AskOnce("));
         Assert.Equal(1, Occurrences(code, "session.Ask("));
@@ -43,9 +39,8 @@ public sealed class ClaudeServiceProcessTests
     }
 
     /// <summary>
-    /// "Draft new email" gives Claude no picture and no attachment, and so does every request while the person has the
-    /// switch off. The same is asked for every round of a request, and once: a switch that is turned meanwhile changes
-    /// nothing about it.
+    /// "Draft new email" gives Claude no picture and no attachment, and neither does a request while the person has the
+    /// switch off. The switch is read once for a request, so turning it meanwhile changes nothing for the later rounds.
     /// </summary>
     [Fact]
     public void ANewEmailAndASwitchThatIsOff_ReadNoFilesOfTheDraft()
@@ -59,16 +54,16 @@ public sealed class ClaudeServiceProcessTests
         Assert.Contains("filesFor == null ? null : WithTheMail(item => filesFor.ReadFiles(doc, item))", pane, StringComparison.Ordinal);
         Assert.Equal(1, Occurrences(pane, ".ReadFiles("));
 
-        // And what is read ahead of a request is asked for by one with files alone.
+        // Files are read ahead only for a request that gets files.
         Assert.Equal(1, Occurrences(pane, ".ReadFilesAhead("));
         Assert.True(pane.IndexOf("if (first == null)", StringComparison.Ordinal) < pane.IndexOf(".ReadFilesAhead(", StringComparison.Ordinal));
     }
 
     /// <summary>
-    /// "Draft new email" starts over: the maintainer's words of 2026-12-26 are that what is in the draft "would poison
-    /// the context". So neither the draft nor the earlier turns go into its request, and a draft that holds something is
-    /// asked about before anything is cleared. What of the draft a request is given is <see cref="DraftRoundTests"/>' to
-    /// hold; this holds that the pane takes it from there and from nowhere else.
+    /// "Draft new email" starts over, because what stands in the draft would steer the new one. Neither the draft nor the
+    /// earlier turns go into its request, and when the draft holds something, the person is asked before anything is cleared.
+    /// What a request gets of the draft is in <see cref="DraftRoundTests"/>; this holds that the pane takes it from there
+    /// alone.
     /// </summary>
     [Fact]
     public void ANewDraftSendsNeitherTheDraftNorTheEarlierTurns_AndAsksBeforeItClearsThem()
@@ -90,8 +85,8 @@ public sealed class ClaudeServiceProcessTests
     }
 
     /// <summary>
-    /// Question 264: every call of an edit goes through <c>DraftRound.RunAsync</c>, which puts an answer in only when the
-    /// draft is still the one it was made for, and every later call is told what changed since the one before.
+    /// Every call of an edit goes through <c>DraftRound.RunAsync</c>. That puts an answer in only when the draft is still the
+    /// one it was made for, and tells a later call what changed since the one before.
     /// </summary>
     [Fact]
     public void AnEditsAnswerGoesInOnlyThroughTheRounds_AndALaterCallIsToldWhatChanged()
@@ -105,16 +100,17 @@ public sealed class ClaudeServiceProcessTests
         Assert.Matches(@"read = \(\) =>\s*\{\s*selection\?\.ReadAgain\(doc\);\s*return ReadDraftVersion\(doc, selection, withFiles \? session : null\);\s*\};", pane);
         Assert.Equal(1, Occurrences(pane, "read: read,"));
 
-        // Whether an answer can go in at all is asked before the AI is, and a new draft is written as one.
+        // Whether an answer can go in is asked before Claude is, and a new draft is written as one.
         Assert.True(pane.IndexOf("ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver: freshDraft)", StringComparison.Ordinal)
             < pane.IndexOf("DraftRound.RunAsync(", StringComparison.Ordinal));
         Assert.Matches(@"round\.StartsOver\s*\? DraftAnswer\.ReadNew\(answer, sent: round\.Draft\.Text, request\)", pane);
     }
 
     /// <summary>
-    /// A request belongs to the draft it was asked for, and so does the conversation with Claude. Its window closing
-    /// disposes the pane, a reply in the reading pane that closes only hides it, and the next such reply gets the same pane
-    /// again: each ends both. The live pane test closes a window; the two in the reading pane are held here alone.
+    /// A request belongs to the draft it was asked for, and so does the conversation with Claude. Both end in all three ways
+    /// a draft can go: its window closes, which disposes the pane; a reply in the reading pane closes, which only hides the
+    /// pane; and the next reply there gets the same pane again. The live pane test closes a window; the other two are held
+    /// here alone.
     /// </summary>
     [Fact]
     public void ARequestEndsWithItsDraft_HoweverTheDraftGoes()
@@ -141,8 +137,8 @@ public sealed class ClaudeServiceProcessTests
     }
 
     /// <summary>
-    /// And the person is told, once, where the reply is: in the window it was popped out into, whichever of the two Outlook
-    /// reports first, else in the reading pane when a reply is there again. The order Outlook really keeps was not seen.
+    /// The person is told once, where the reply is: in the window it was opened in, whichever of the two Outlook reports
+    /// first, or in the reading pane when a reply is there again. Which one Outlook reports first was not seen.
     /// </summary>
     [Fact]
     public void ARequestThatEndedWithItsReply_IsToldOnce_InThePaneTheReplyIsIn()
@@ -173,8 +169,8 @@ public sealed class ClaudeServiceProcessTests
     }
 
     /// <summary>
-    /// What goes on after a wait goes on on Outlook's thread, where a mail may be read and written: every handler of the
-    /// add-in that waits says so in its first line. Further down it does not hold for the handler (<c>UiThread</c>).
+    /// After a wait, the add-in's code has to be back on Outlook's thread, where a mail may be read and written. Every
+    /// handler that waits says so in its first line; further down it does not hold for the handler (<c>UiThread</c>).
     /// </summary>
     [Fact]
     public void EveryHandlerThatWaits_ComesBackToOutlooksThread_FromItsFirstLine()
@@ -196,9 +192,9 @@ public sealed class ClaudeServiceProcessTests
     }
 
     /// <summary>
-    /// Two main windows can each have a reply open, and the active one is not always the one the pane stands in: a pane
-    /// reads and writes the mail of its own window, and a reply's events reach the pane of the window they came from.
-    /// Until 2026-12-28 both asked for the active window. Not driven in Outlook: no live test opens a second main window.
+    /// Two main windows can each have a reply open, and the active one is not always the one the pane stands in. So a pane
+    /// reads and writes the mail of its own window, and a reply's events reach the pane of the window they came from. No live
+    /// test opens a second main window, so this is held here alone.
     /// </summary>
     [Fact]
     public void APaneIsForTheReplyOfItsOwnWindow_NeverOfTheActiveOne()
@@ -215,9 +211,9 @@ public sealed class ClaudeServiceProcessTests
     }
 
     /// <summary>
-    /// A window that was open before the add-in started - setup was at work, or a person switched the add-in on later - is
-    /// listened to as one opened after. Until 2026-12-29 only the main window in front was: the pane of a mail window
-    /// opened before stayed behind when that window closed, and a reply in a second main window got none.
+    /// A window that was open before the add-in started, because setup was at work or a person switched the add-in on later,
+    /// is listened to like one that opens after. Otherwise its pane would stay behind when it closes, and a reply in it would
+    /// get none.
     /// </summary>
     [Fact]
     public void AWindowThatIsOpenWhenTheAddInStarts_IsListenedToAsOneThatOpensLater()
@@ -228,7 +224,7 @@ public sealed class ClaudeServiceProcessTests
         Assert.Matches(@"_inspectors\.NewInspector \+= Inspectors_NewInspector;[^}]*for \(int i = 1; i <= _inspectors\.Count; i\+\+\)\s*Inspectors_NewInspector\(_inspectors\[i\]\);", start);
         Assert.Matches(@"_explorers\.NewExplorer \+= Explorers_NewExplorer;\s*for \(int i = 1; i <= _explorers\.Count; i\+\+\)\s*Explorers_NewExplorer\(_explorers\[i\]\);", start);
 
-        // Listening to a window is what takes its pane away when it closes, and one window is never listened to twice.
+        // Listening to a window is what takes its pane away when it closes. No window is listened to twice.
         string mail = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private void Inspectors_NewInspector(", "        ", "ThisAddIn.cs"));
         Assert.Contains("RemovePaneForWindow(inspector)", mail, StringComparison.Ordinal);
         string main = SourceText.CodeOnly(SourceText.MemberBody(addIn, "private bool HookExplorer(", "        ", "ThisAddIn.cs"));
