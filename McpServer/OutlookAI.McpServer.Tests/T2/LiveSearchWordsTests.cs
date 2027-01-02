@@ -11,15 +11,13 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2: the words of a search on a real mail (question 260). One mail, sent to the hub itself, holds what the maintainer
-/// missed in OutlookAI's searches and found in Outlook's own box - a file name, an e-mail address, the beginning of a word - beside
-/// marks, accents and numbers. Every query of the table is asked twice: of the mail as the freshness sweep reads it
-/// through Outlook, seconds after it arrived, and of the Windows index once that holds it. Both have to answer what the
-/// box answered for the same shape of query (<c>Docs/research/q260-search-truth/</c>), so no mail comes and goes with
-/// the index.
+/// The words of a search on a real mail. One mail, sent to the hub itself, holds a file name, an e-mail address, and the
+/// beginning of a word beside marks, accents and numbers. Every query of the table is asked twice: of the mail as the product
+/// reads it from Outlook seconds after it arrived, and of the Windows index once that holds it. Both must answer as Outlook's own
+/// search box does for such a query, so that no mail comes and goes with the index.
 /// <para>
-/// Writes: one self-mail on the hub, and two mails handed to the guest's own sink for it, each with the run's tag and marker and
-/// taken back by the tested helpers. Logging is this test's own words and counts only (S4).
+/// The tests write one mail of the hub to itself and two mails handed to the guest's own sink for it, each with the tag and the
+/// run's marker, and remove them through the tested helpers. Only this test's own words and counts are printed.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
@@ -34,7 +32,7 @@ public sealed class LiveSearchWordsTests
         + "factuur-2026, version v1.2.3, 1.234,56 on 28-12-2026 at 12:30 from 10.20.30.40. "
         + "\u26A0\uFE0F Gannet down in the Seestra\u00DFe, as annually reported, for 7.25 a piece. One invoice, or een factuur.";
 
-    // What the test gives the mail after it arrived; a self-mail has none of it.
+    // What the test gives the mail after it arrived. A mail sent to oneself has none of it.
     private const string Category = "heliotrope", ToDoTitle = "snowgoose errand", FromName = "Marigold Office";
 
     private static readonly (string Query, bool Found)[] Table =
@@ -43,7 +41,7 @@ public sealed class LiveSearchWordsTests
         ("robinwood", true), ("robinw", true), ("ROBINWOOD", true), ("obinwood", false), ("robinwoodland", false),
         ("caf\u00E9taria", true), ("cafetaria", true), ("caf\u00E9t", true),
 
-        // The file name, whole and in part; what is inside the file only the index knows, and is asked below.
+        // The file name, whole and in part. Only the index knows what is inside the file, and that is asked below.
         ("quarterplan.txt", true), ("quarterplan.tx", true), ("quarterplan", true), ("quarterp", true),
         ("\"quarterplan.txt\"", true), ("quarterplan.pdf", false),
 
@@ -79,12 +77,15 @@ public sealed class LiveSearchWordsTests
         (Category, true), ("heliotr", true), ("snowgoose", true), ("\"snowgoose errand\"", true),
     };
 
-    /// <summary>Those of the table the index alone can answer: what they find goes by the mail's language, which Outlook does not tell.</summary>
+    /// <summary>
+    /// Those of the table that only the index can answer: what they find depends on the mail's language, which Outlook does not
+    /// tell.
+    /// </summary>
     private static readonly string[] OnlyTheIndexCanSay = { "OBrien", "Brien", "\"O Brien\"", "Hara" };
 
     /// <summary>
-    /// What is asked of a French mail with <c>l'école</c> and an English one with <c>O'Brien</c>, each naming its language, and which
-    /// of the two the index finds by it (question 260, QA).
+    /// What is asked of a French mail with <c>l'école</c> and an English one with <c>O'Brien</c>, each naming its language, and
+    /// which of the two the index finds by it.
     /// </summary>
     private static readonly (string Query, string Found)[] BehindAnApostrophe =
     {
@@ -126,7 +127,7 @@ public sealed class LiveSearchWordsTests
             bool hasAnotherFrom = LiveOutlookTestMailer.LabelTaggedMail(Hub, entryId, Marker, Category, ToDoTitle, FromName);
             _output.WriteLine($"a From other than its Sender: {(hasAnotherFrom ? "taken" : "Outlook does not let it be written")}");
 
-            // As the sweep reads it, through the product: what arrived is found by its file name at once.
+            // As the product reads new mail: what arrived is found by its file name at once.
             SearchOutcome atOnce = Service.SearchWhenReady(Request("quarterplan.txt", indexOnly: false));
             Assert.Contains(atOnce.Hits, hit => hit.Subject == subject);
             _output.WriteLine($"found by its file name on arrival, source {atOnce.Hits.First(hit => hit.Subject == subject).Source}");
@@ -155,7 +156,7 @@ public sealed class LiveSearchWordsTests
             _output.WriteLine($"a word inside the attachment: {byContent} mail(s) + {contentRows} attachment(s)");
             Assert.True(contentRows > 0, "the index did not find the attachment by a word inside it");
 
-            // Outlook's body: looks there too, and so does a search of the text alone.
+            // Outlook's body: looks inside attachments too, and so does a search of the text alone.
             (int inBody, int inBodyRows) = InTheIndex("kingfisher", subject, SearchIn.BodyOnly);
             _output.WriteLine($"the same with search_in=body: {inBody} mail(s) + {inBodyRows} attachment(s)");
             Assert.True(inBodyRows > 0, "a search of the text alone did not look inside the attachment");
@@ -192,8 +193,9 @@ public sealed class LiveSearchWordsTests
     }
 
     /// <summary>
-    /// Whether a word begins behind an apostrophe goes by the language of the mail. A search asked the moment the mails come in answers
-    /// what the index says once it holds them, and not what the check of new mail would guess: it waits for that where it cannot say.
+    /// Whether a word begins behind an apostrophe depends on the language of the mail. A search asked the moment the mails come
+    /// in must answer what the index says once it holds them, and not what the look at new mail would guess: it waits for the
+    /// index where it cannot say.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -240,7 +242,7 @@ public sealed class LiveSearchWordsTests
             AskBoth("in the index", indexOnly: true);
             AskBoth("later", indexOnly: false);
 
-            // Not measured before: whether a French mail is found by the word written without its apostrophe.
+            // What the index says of the word written without its apostrophe is written down and not asserted.
             _output.WriteLine($"lecole in the index: [{Find("lecole", indexOnly: true)}]");
         }
         finally
@@ -278,12 +280,11 @@ public sealed class LiveSearchWordsTests
         }
     }
 
-    /// <summary>What the check of new mail says of a mail, for the output.</summary>
     private static string Said(bool? matches) => matches?.ToString() ?? "only the index can say";
 
     /// <summary>
-    /// What the check of new mail reads beside the subject and the text. Until it was asserted here nothing had shown that
-    /// Outlook answers the call at all: an answer it refuses left every field empty, and the mail was then no match.
+    /// What the look at new mail reads beside the subject and the text. A field Outlook refuses to give stays empty and the mail
+    /// is then no match, without a word of it, so each field is asserted.
     /// </summary>
     private void AssertItsFieldsWereRead(ComMailBrief item, bool hasAnotherFrom)
     {
@@ -302,7 +303,7 @@ public sealed class LiveSearchWordsTests
         Assert.Contains(ToDoTitle, read.Others);
         Assert.Equal((true, true, true), (read.RecipientsComplete, read.AttachmentsComplete, read.OthersComplete));
 
-        // Without these two the mail holds up every search with from, to or words that does not find it.
+        // While one of these two is unknown, the mail holds up every search with from, to or words that does not find it.
         Assert.Equal((true, true), (read.SenderAddressesKnown, read.RecipientAddressesKnown));
         if (hasAnotherFrom)
         {
@@ -324,7 +325,8 @@ public sealed class LiveSearchWordsTests
         {
             string words = string.Join(" ", Enumerable.Range(0, count).Select(i => "w" + i.ToString(CultureInfo.InvariantCulture)));
 
-            // Words of letters, which are asked in one language, and the widest there is: two filters whose every word has a mark.
+            // Words of letters, which are asked in one language, and the widest query there is: two filters in which every word
+            // has a mark.
             string letters = string.Join(" ", Enumerable.Range(0, count).Select(i => "word" + (char)('a' + (i % 26)) + (char)('a' + (i / 26))));
             string marked = string.Join(" ", Enumerable.Range(0, count).Select(i => "w" + i.ToString(CultureInfo.InvariantCulture) + ".example"));
             foreach ((string label, IndexQuery query) in new[]
@@ -368,8 +370,8 @@ public sealed class LiveSearchWordsTests
     [Trait("Requires", "GeneratedPopulation")]
     public void ReadingWhatASearchLooksIn_CostsLittlePerNewMail()
     {
-        // The new-mail check runs with every search and reads names, addresses and attachment names of each mail
-        // beside its body. Timed over far more mail than a search meets: everything the hub's four folders hold.
+        // Every search looks at the new mail, and reads names, addresses and attachment names of each beside its text. Timed over
+        // far more mail than a search meets: all that the hub's four folders hold.
         (int Items, int NotWhole, long Ms) Sweep(bool everything)
         {
             Stopwatch clock = Stopwatch.StartNew();
@@ -418,8 +420,8 @@ public sealed class LiveSearchWordsTests
     }
 
     /// <summary>
-    /// Every query carries the run's marker, which stands in the subject and in the attachment, so only this mail can answer, and
-    /// no other mail's text is logged.
+    /// Every query carries the run's marker, which stands in the subject and in the attachment, so that only this mail can answer
+    /// and no other mail's text is printed.
     /// </summary>
     private SearchRequest Request(string query, bool indexOnly) => new()
     {
@@ -430,7 +432,6 @@ public sealed class LiveSearchWordsTests
         SnippetChars = 0,
     };
 
-    /// <summary>Until the index holds the mail and what is inside its attachment.</summary>
     private void WaitForTheIndex(string subject)
     {
         Stopwatch waited = Stopwatch.StartNew();

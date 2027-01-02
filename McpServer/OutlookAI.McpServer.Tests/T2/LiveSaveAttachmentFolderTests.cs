@@ -13,18 +13,15 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// save_attachment on a real Outlook writes only into OutlookAI's download folder (Q198 (a)): what
-/// T1 cannot show, because it needs Outlook's own <c>Attachment.SaveAsFile</c> writing into the
-/// file the writer claimed, Outlook's own <c>Attachment.FileName</c> for names a sender can give an
-/// attachment and no file on disk can have, and the COM host's own check of a folder a junction
-/// leads out of. The disk cases themselves are pinned in T1 (<c>AttachmentFileWriterTests</c>,
-/// <c>AttachmentFileWriterDiskTests</c>).
+/// save_attachment writes only into OutlookAI's download folder, on a real Outlook: what T1 cannot show, because it
+/// needs Outlook's own <c>Attachment.SaveAsFile</c> writing into the file the writer made, Outlook's own
+/// <c>Attachment.FileName</c> for a sender's names, and the COM host's own check of a folder from which a junction
+/// leads out. The cases on disk are T1's (<c>AttachmentFileWriterTests</c>, <c>AttachmentFileWriterDiskTests</c>).
 /// <para>
-/// SAFETY: the one item each test makes is a draft in the hub carrying the tag and this run's
-/// marker (S2, S3), made and removed through <see cref="LiveOutlookTestMailer"/>; nothing is sent.
-/// Every file and folder a test makes carries the marker, is made in the download folder or the
-/// temporary folder, and is removed by its own path - the junction as a link. The Startup folder
-/// is only read.
+/// The one item each test makes is a draft in the hub with the tag and this run's marker, made and removed through
+/// <see cref="LiveOutlookTestMailer"/>; nothing is sent. Every file and folder a test makes carries the marker, stands
+/// in the download folder or the temporary folder, and is removed by its own path, the junction as a link. The Startup
+/// folder is only read.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase4)]
@@ -72,7 +69,7 @@ public sealed class LiveSaveAttachmentFolderTests
                 Hub, _fixture.TaggedSubject("q198 save folder"), "save_attachment folder probe " + Marker, new[] { source });
             string downloads = AttachmentFileWriter.CheckFolder(null);
 
-            // No target_dir: the download folder itself, Outlook writing into the file the writer claimed.
+            // No target_dir: the download folder itself, with Outlook writing into the file the writer made.
             SaveAttachmentOutcome first = Service.SaveAttachment(entryId, 1);
             saved.Add(first.SavedPath);
             Assert.Equal(downloads, Path.GetDirectoryName(first.SavedPath), ignoreCase: true);
@@ -91,7 +88,7 @@ public sealed class LiveSaveAttachmentFolderTests
             Assert.Equal(payload, File.ReadAllText(first.SavedPath));
             Assert.Equal(payload, File.ReadAllText(second.SavedPath));
 
-            // A folder inside, by a relative path and by its full path - made when missing.
+            // A folder inside, by a relative path and by its full path, made when it is missing.
             SaveAttachmentOutcome nested = Service.SaveAttachment(entryId, 1, Tag + "/nested");
             saved.Add(nested.SavedPath);
             Assert.Equal(Path.Combine(downloads, Tag, "nested"), Path.GetDirectoryName(nested.SavedPath), ignoreCase: true);
@@ -120,8 +117,8 @@ public sealed class LiveSaveAttachmentFolderTests
                 Directory.Exists(Path.Combine(downloads, "..", "..", "..", Tag + "-escape")),
                 "a folder of this run was made outside the download folder");
 
-            // A junction inside the download folder that leads out: refused by the server, and by the
-            // COM session on its own, before it opens the item.
+            // A junction in the download folder that leads out: refused by the server, and by the COM session on its
+            // own before it opens the item.
             TestJunction.Make(junction, outside);
             AttachmentFolderRefusedException throughJunction = Assert.Throws<AttachmentFolderRefusedException>(
                 () => Service.SaveAttachment(entryId, 1, Tag + "-junction"));
@@ -160,18 +157,15 @@ public sealed class LiveSaveAttachmentFolderTests
     [Trait("Requires", "MailAccount")]
     public void SaveAttachment_GivesTheSendersFileNamesASafeName_InsideTheFolder()
     {
-        // A name reaches an attachment through the file it is added from: Outlook will not rename an
-        // attachment through PropertyAccessor - PR_ATTACH_LONG_FILENAME "does not support this
-        // operation", measured on the unindexed guest 2026-11-18. So the names here are names any
-        // program can give a file: a direction control, a leading space, and a name too long for the
-        // folder. A device's name and trailing dots and spaces only a \\?\ path can give a file, and
-        // asking Outlook to attach any file from a \\?\ path crashes OUTLOOK.EXE (four of four, the same
-        // day, runbook section 4.11) - so those, path separators and ':' are T1's alone
-        // (AttachmentFileWriterDiskTests), with every other name.
+        // An attachment gets its name from the file it is made of: Outlook cannot rename one (PR_ATTACH_LONG_FILENAME
+        // "does not support this operation"). So these are names any program can give a file: a direction control, a
+        // leading space, and a name too long for the folder. A device's name and trailing dots and spaces need a \\?\
+        // path, and attaching a file from such a path crashes OUTLOOK.EXE, so those are T1's
+        // (AttachmentFileWriterDiskTests), as are path separators and ':'.
         string sources = Path.Combine(Path.GetTempPath(), Tag + "-names");
 
-        // As long as Outlook can still read the file it is added from - its path under 250
-        // characters - and longer than the download folder leaves room for, so the save shortens it.
+        // As long as Outlook can still read, which is a path under 250 characters, and longer than the download folder
+        // leaves room for, so that the save shortens it.
         string longPrefix = "q198-" + Marker + "-3-";
         int filler = Math.Max(1, 250 - (sources.Length + 1) - longPrefix.Length - ".txt".Length);
         string[] plainNames =
@@ -216,10 +210,6 @@ public sealed class LiveSaveAttachmentFolderTests
         LiveDraftCleanup.AssertNoTaggedArtifactsRemain(Hub, Marker, _output);
     }
 
-    /// <summary>
-    /// Writes one source file per name, each with content of its own, and returns the contents; the
-    /// paths come back in <paramref name="paths"/>.
-    /// </summary>
     private IReadOnlyList<string> WriteSources(string folder, IReadOnlyList<string> names, out IReadOnlyList<string> paths)
     {
         List<string> contents = new();
@@ -238,9 +228,9 @@ public sealed class LiveSaveAttachmentFolderTests
     }
 
     /// <summary>
-    /// Saves every attachment of <paramref name="entryId"/> into the test's folder and checks each one:
-    /// in the folder asked for, under the name Outlook reports made safe - shortened when the path
-    /// needs it, its extension kept - and holding what the file held.
+    /// Saves every attachment of <paramref name="entryId"/> into the test's folder and checks each: in the folder asked
+    /// for, under the name Outlook reports made safe (shortened when the path needs it, its extension kept), and with
+    /// the content of the file.
     /// </summary>
     private void SaveEachAndCheck(
         string entryId, IReadOnlyList<string> fileNames, IReadOnlyList<string> contents, string folder, List<string> saved)
@@ -267,15 +257,13 @@ public sealed class LiveSaveAttachmentFolderTests
         }
     }
 
-    // ------------------------------------------------------------------ support
-
     private static string FirstSentence(string message)
     {
         int end = message.IndexOf(". ", StringComparison.Ordinal);
         return end < 0 ? message : message.Substring(0, end + 1);
     }
 
-    /// <summary>A name with every control and direction character written as its code, so the log shows what is there.</summary>
+    /// <summary>A name with every control and direction character written as its code, so that the log shows it.</summary>
     private static string Visible(string text)
     {
         StringBuilder shown = new StringBuilder(text.Length);

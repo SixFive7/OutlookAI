@@ -11,13 +11,14 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// A reply or forward to a plain-text mail, and to a rich-text one, keeps the quoted mail, and so does every update of it
-/// (question 223, 2026-12-28). Outlook marks neither a signature nor a quoted mail in plain text, so such a draft looked
-/// like one long text of the agent's own, and the text written into it took the place of everything: the quoted mail was
-/// gone, and on an update the signature with it. OutlookAI now finds both by what they say (<see cref="UnmarkedSignature"/>,
-/// <c>UnmarkedQuote</c>; T1 pins how). In rich text Outlook keeps its marks, and there nothing may be lost either.
+/// A reply or forward to a plain-text mail, and to a rich-text one, keeps the quoted mail, and so does every update of
+/// it. Outlook marks neither a signature nor a quoted mail in plain text, so OutlookAI finds both by what they say
+/// (<see cref="UnmarkedSignature"/>, <c>UnmarkedQuote</c>; T1 holds how). Without that, the draft looks like one long
+/// text of the agent's own, and a new text takes the place of everything: the quoted mail is lost, and on an update the
+/// signature too. In rich text Outlook keeps its marks, and nothing may be lost there either.
 /// <para>
-/// Read through the product's own read tool between its calls, and in Outlook only after the last (stream K2, question 8 (b)).
+/// Between the product's calls the draft is read through the product's own read tool, and in Outlook only after the
+/// last, so that no test window stands beside the product's.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase4)]
@@ -57,8 +58,8 @@ public sealed class LivePlainTextDraftTests
     [Trait("Requires", "LocalSignatures")]
     public void ADerivedDraft_KeepsTheQuotedMail_WhateverIsWrittenInIt(int format, string folder)
     {
-        // One with a picture, as a person's often is, and one without: plain text keeps nothing of the picture, and rich text
-        // may have words of Outlook's in its place.
+        // One signature with a picture, as a person's often is, and one without: plain text keeps nothing of the
+        // picture, and rich text may have words of Outlook's in its place.
         using TestSignature signature = TestSignature.Create(Marker);
         using TestSignature other = TestSignature.Create(Marker, "B", withPicture: false);
         string subject = _fixture.TaggedSubject("format" + format.ToString(CultureInfo.InvariantCulture));

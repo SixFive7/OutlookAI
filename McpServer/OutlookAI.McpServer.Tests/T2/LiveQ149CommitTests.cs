@@ -10,21 +10,21 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Q149 (d) stage 2 - can an edit on a RE-OPENED draft be committed without <c>Inspector.Activate()</c>?
-/// Since 2026-10-04 every compose works on the draft re-opened by its EntryID, and on such a draft an edit made
-/// through a never-activated inspector did not commit (D46: 3 of 3; runbook 4.6 variant m30c: 400 of 400 on
-/// Office LTSC 2024), which is why every compose now activates a hidden window even in a windowed Outlook.
+/// Measures whether an edit on a draft that was opened again by its EntryID can be saved without
+/// <c>Inspector.Activate()</c>. Every compose works on such a draft. An edit made through an inspector that was never
+/// activated is not saved there (400 of 400 times on Office LTSC 2024), which is why the product activates a hidden
+/// window, even in an Outlook that has windows.
 /// <list type="bullet">
-/// <item>B0: the product's update_draft (with its Activate) - the control.</item>
-/// <item>B1: the editor read without Activate, the edit, <c>Inspector.CurrentItem.Save()</c>, <c>Close(olDiscard)</c> (D46).</item>
-/// <item>B2: the same edit, <c>Close(olSave)</c> (m30c).</item>
-/// <item>B3: <c>ModifiedFormPages.Add("Message")</c> before the edit, <c>Close(olSave)</c>; then the message
-/// class and the form-definition properties checked (it can turn an item into a one-off form).</item>
-/// <item>B4: Word's <c>Document.Save()</c>, then <c>Close(olDiscard)</c>.</item>
+/// <item>B0: the product's update_draft, which activates. The control.</item>
+/// <item>B1: the editor read without Activate, the edit, <c>Inspector.CurrentItem.Save()</c>,
+/// <c>Close(olDiscard)</c>.</item>
+/// <item>B2: the same edit, <c>Close(olSave)</c>.</item>
+/// <item>B3: <c>ModifiedFormPages.Add("Message")</c> before the edit, then <c>Close(olSave)</c>. The message class and
+/// the form-definition properties are checked, because it can turn a mail into a one-off form.</item>
 /// </list>
-/// In a windowed Outlook - started the way a user starts it - with 20 drafts per variant, each verified by a
-/// separate client's re-read: the new text present and the old text gone. The same question in a window-less
-/// Outlook after one promotion is W6's (<see cref="LiveQ149WindowlessComposeTests"/>).
+/// In an Outlook with a window, started the way a person starts it, with 20 drafts for each. Another COM client reads
+/// each draft back: the new text is there and the old text is gone. The same question in an Outlook without a window is
+/// cell W6 of <see cref="LiveQ149WindowlessComposeTests"/>.
 /// </summary>
 [Collection(LiveCollections.ComposeSurface)]
 [Trait("Category", "Live")]
@@ -81,11 +81,8 @@ public sealed class LiveQ149CommitTests
         tallies.Add(Variant(Q149Cells.B0, drafts, windows, ProductUpdate));
         using (Q149OutlookClient client = Q149OutlookClient.Connect(clock, allowStart: false))
         {
-            // B4 (Word's Document.Save) is not repeated: measured once on 2026-11-17 (OutlookAI-Indexed, run
-            // 20261117-181203-indexed-ee5fc276b528), it put one window on screen, did not return within the step's
-            // three-minute budget, and committed nothing. Word documents Save() on a document never saved as a file as
-            // prompting with its Save As dialog, a modal wait for a person; a second observation would only hold every
-            // cell after it.
+            // Word's Document.Save() (B4) is not among them. On a document that was never saved as a file Word shows
+            // its Save As dialog and waits for a person, which would hold every cell after it.
             foreach (string variant in new[] { Q149Cells.B1, Q149Cells.B2, Q149Cells.B3 })
             {
                 tallies.Add(Variant(variant, drafts, windows, (entryId, storeId, token, attempt) => EditWithoutActivate(client, variant, entryId, storeId, token, attempt)));
@@ -158,7 +155,7 @@ public sealed class LiveQ149CommitTests
         return (cell, committed, n, sideEffects);
     }
 
-    /// <summary>B0: the product's update_draft - its activation, its commit.</summary>
+    /// <summary>B0: the product's update_draft, with its own activation and its own saving.</summary>
     private void ProductUpdate(string entryId, string storeId, string token, Q149Attempt attempt)
     {
         LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "q149 B0 update_draft");
@@ -170,7 +167,7 @@ public sealed class LiveQ149CommitTests
         }
     }
 
-    /// <summary>B1-B4: an inspector never activated, its editor read directly, the edit, and the variant's commit.</summary>
+    /// <summary>An inspector that is never activated, its editor read directly, the edit, and the variant's way of saving.</summary>
     private void EditWithoutActivate(Q149OutlookClient client, string variant, string entryId, string storeId, string token, Q149Attempt attempt)
     {
         client.Run<object?>((app, ns) =>

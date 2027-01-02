@@ -10,9 +10,9 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// By what a search hit is known again in Outlook (<see cref="SameMail"/>): of real mails the index and the list of their folder say the same
-/// second, size and sender, so that a hit whose id Outlook does not take, as on Exchange, still finds its own mail and no other. Nothing is written, and only
-/// numbers are printed.
+/// How a search hit is found again in Outlook (<see cref="SameMail"/>). On Exchange Outlook does not take the id the index gives, and the hit's mail
+/// is then looked up in its folder by time, size and sender. So for real mails the index and the folder's list must say the same second, size and
+/// sender. Nothing is written, and only numbers are printed.
 /// </summary>
 [Collection(LiveCollections.Phase1)]
 [Trait("Category", "Live")]
@@ -37,10 +37,10 @@ public sealed class LiveSameMailTests
         foreach (string store in _fixture.Settings.RequireIndexedStores())
         {
             string storeId = _fixture.GetComStoreId(store);
-            // And of items that never came in, such as the holidays of a calendar, which the index files under the time they were made.
+            // Also items that never came in, such as the holidays of a calendar, which the index files under the time they were made.
             foreach (IndexHit hit in Rows(store, KindFilter.MailKindOnly, 40).Concat(Rows(store, KindFilter.MessagesOnly, 200).Where(h => !h.Kinds.Contains("email")).Take(40)))
             {
-                // A data file takes the hit's own id: the mail it opens is the one the folder has to give.
+                // A data file takes the hit's own id, and the mail that opens by it is the one the folder has to give.
                 ComOpenResult? itself = _fixture.Session.TryOpenItem(hit.EntryIdHex!, storeId, out string? refusedId);
                 var watch = Stopwatch.StartNew();
                 IReadOnlyList<ComMailCandidate> there = Mails(hit, storeId, 0, out string? error);
@@ -58,7 +58,7 @@ public sealed class LiveSameMailTests
                 _output.WriteLine(says);
                 compared++;
 
-                // Of two made in one second, with one title and one size, none is taken.
+                // Of two mails made in one second, with one title and one size, none is taken.
                 bool right = found == null ? there.Count > 1 : itself == null || string.Equals(itself.EntryId, found.EntryId, StringComparison.OrdinalIgnoreCase);
                 if (beside || !right)
                 {
@@ -75,7 +75,7 @@ public sealed class LiveSameMailTests
             }
         }
 
-        // On Exchange the index can be a change behind, and a mail of that moment is refused then: one in ten at the most, as elsewhere here.
+        // On Exchange the index can be a change behind, and a mail of that moment is not found: one in ten at the most.
         Assert.True(compared > 0, "the index gave no mail to compare");
         Assert.True(wrong.Count <= compared / 10, wrong.Count + " of " + compared + " mails were not found again, or another was: " + string.Join(Environment.NewLine, wrong));
     }
@@ -106,7 +106,6 @@ public sealed class LiveSameMailTests
         _output.WriteLine($"{took.Count} looked up, {took.Average():F0} ms on average, {took.Max()} ms at most");
     }
 
-    /// <summary>How long after the index's time of a mail Outlook's own is.</summary>
     private static double? SecondsApart(DateTime? indexUtc, DateTime? outlookUtc) => (outlookUtc - indexUtc)?.TotalSeconds;
 
     private IReadOnlyList<IndexHit> Rows(string store, KindFilter kinds, int top, Func<IndexHit, bool>? admits = null) =>

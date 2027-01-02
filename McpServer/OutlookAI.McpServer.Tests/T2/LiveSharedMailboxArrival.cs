@@ -10,9 +10,9 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Whether Outlook has the mails and folders of a mailbox that is not one of the user's own accounts, by that mailbox's server. A folder
-/// inside another can be on the server alone, not in Outlook's own tree either, for as long as Outlook runs (measured 2026-12-29). A
-/// search says that, and that is what a test holds it to then. It names no folder but the tests' own.
+/// Whether Outlook has the mails and folders of a mailbox that is not one of the user's own accounts, by what that mailbox's
+/// server says. A folder inside another can be on the server alone, and not in Outlook's own tree either, for as long as Outlook
+/// runs. A search says so then, and a test holds it to that. No folder is named but the tests' own.
 /// </summary>
 internal static class LiveSharedMailboxArrival
 {
@@ -22,8 +22,8 @@ internal static class LiveSharedMailboxArrival
     private static readonly Dictionary<string, bool> Looked = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Whether all its mail is here. The first test of a run that asks waits for it; what came of that holds for the rest of the run, so
-    /// that a mailbox that does not come costs the wait once.
+    /// Whether all its mail is here. The first test of a run that asks waits for it, and what came of that holds for the rest of
+    /// the run, so that a mailbox that does not come costs the wait once.
     /// </summary>
     internal static bool IsHere(ITestOutputHelper output, string store)
     {
@@ -65,8 +65,9 @@ internal static class LiveSharedMailboxArrival
     }
 
     /// <summary>
-    /// What a search of the mailbox answers. While its server holds mail that is not here the call is held back once with the number of
-    /// those mails, and the same call again answers and says so too; else it answers at once and says nothing of the kind.
+    /// What a search of the mailbox answers. While its server holds mail that is not here, the call is held back once with the
+    /// number of those mails, and the same call again answers and says so too. Otherwise it answers at once and says nothing of
+    /// the kind.
     /// </summary>
     internal static SearchOutcome Search(ITestOutputHelper output, MailService service, string store, SearchRequest request)
     {
@@ -112,10 +113,8 @@ internal sealed record SharedMailboxLook(IReadOnlyList<ComServerFolder> Server, 
 {
     private IEnumerable<ComServerFolder> ForMail => Server.Where(f => f.IsMailFolder && !f.IsHidden);
 
-    /// <summary>The folders for mail that are not in Outlook's tree.</summary>
     internal IReadOnlyList<ComServerFolder> FoldersAway => ForMail.Where(f => !Tree.ContainsKey("/" + f.Path)).ToList();
 
-    /// <summary>How many mails the server has more than Outlook.</summary>
     internal long MailsAway => ForMail.Sum(f => Math.Max(0, (f.Items ?? 0) - Tree.GetValueOrDefault("/" + f.Path)));
 
     internal string Describe()

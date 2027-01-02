@@ -9,22 +9,18 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Q175 (b) and Q118 (a), decided 2026-11-18: <b>a connect makes no lifetime pin, and every session joins the
-/// per-user session registry while it is attached.</b>
+/// Connecting to Outlook makes no hidden window that keeps Outlook running, and every session stands in the per-user
+/// session registry while it is attached.
 /// <para>
-/// Until then every session that found no Explorer pinned Outlook at connect, and the Q118 measurement
-/// (<c>OAI-UNINDEXED</c>, Office LTSC 2024 16.0.17932.20996, 2026-10-03, <c>Testbed/guest/Measure-PinWindows.ps1</c>)
-/// found such pins left behind - by a session that attached during a cold start and did not start Outlook, and by a
-/// starter whose COM host was killed - each keeping a window-less OUTLOOK.EXE running past Application.Quit() and past
-/// the user's close of the window they had opened over it. Now the pin is made only when a draft needs one, is shared
-/// through the registry, and is closed by the last session out (the Q149 measurement's P cells exercise that; this
-/// collection never drafts).
+/// Such a window (a lifetime pin) is made only when a draft needs one; the sessions share it through the registry, and
+/// the last session out closes it. A pin made at connect can be left behind: by a session that attached while Outlook
+/// was starting, or by one whose COM host was killed. It then keeps an OUTLOOK.EXE without a window running after
+/// Application.Quit() and after the person closed Outlook's window (seen with Office LTSC 2024, 16.0.17932.20996).
 /// </para>
 /// <para>
-/// This pins the connect half, across two sessions in one process - the fixture's, which brings Outlook up, and a
-/// second one - in whatever state Outlook is: the second session makes no pin, the Explorers are the same before,
-/// during and after it, and it is in the registry while it is connected and out of it once it is gone. It reads, and
-/// creates nothing.
+/// Two sessions in one process show it, in whatever state Outlook is: the fixture's, which brings Outlook up, and a
+/// second one. The second makes no pin, the Explorers are the same before, during and after it, and it is in the
+/// registry while it is connected and not after. The test only reads.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Lifecycle)]
@@ -44,8 +40,7 @@ public sealed class LivePinWindowTests
     [Trait("Requires", "OutlookInstance")]
     public void AConnect_MakesNoPin_JoinsTheRegistry_AndLeavesTheExplorersAsTheyWere()
     {
-        // Outlook up the way every lifecycle test gets it: through the fixture's own session (D17 autostart when none
-        // runs). Since Q175 (b) that session made no pin either.
+        // The fixture's own session brings Outlook up when none runs, as for every test of this collection. It makes no pin.
         Assert.True(_fixture.Service.ListAccounts().Accounts.Count > 0, "the fixture's session reached no account");
 
         ExplorerWindowReading? before = LiveOutlookTestMailer.ReadExplorerWindows();
@@ -96,8 +91,8 @@ public sealed class LivePinWindowTests
 }
 
 /// <summary>
-/// One reading of the running Outlook's Explorers by <see cref="LiveOutlookTestMailer.ReadExplorerWindows"/>:
-/// how many, how many with a visible / hidden / unreadable window, and what <c>ActiveExplorer()</c> returned.
+/// One reading of Outlook's Explorers by <see cref="LiveOutlookTestMailer.ReadExplorerWindows"/>: how many there are,
+/// how many with a visible, a hidden and an unreadable window, and what <c>ActiveExplorer()</c> returned.
 /// </summary>
 public sealed record ExplorerWindowReading(int Explorers, int Visible, int Hidden, int Unknown, bool ActiveIsNull, bool? ActiveVisible)
 {

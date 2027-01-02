@@ -11,25 +11,24 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Q149 (d) stage 3 - the HTML-only draft (c) against today's Word-composed draft (b). (c) replaces Word only
-/// if its drafts are indistinguishable from today's, opened in Outlook and as received, so every pair here
-/// is the SAME body and the SAME signature (the test signature, with its picture) composed both ways, and
-/// compared on:
+/// Measures whether a draft made from HTML alone could take the place of the product's draft, which Word composes. It
+/// could only when nobody can tell the two apart, opened in Outlook and as received. So every pair here is the same
+/// body and the same signature (the test signature, with its picture) made both ways, and compared on:
 /// <list type="bullet">
-/// <item><b>the stylesheet</b> - the HTML-only draft borrows today's whole <c>&lt;head&gt;</c>, its best
-/// case; what an item made with no inspector holds of its own is recorded beside it (C1);</item>
-/// <item><b>the signature with its pictures</b> - the <c>_MailAutoSig</c> marker below the body, the picture
-/// as a hidden <c>cid:</c> attachment with real bytes, no <c>file:///</c> link;</item>
-/// <item><b>the quoted original</b> - what <c>Reply()</c> and <c>Forward()</c> hand over with no inspector
-/// (C4), and the body placed above it;</item>
-/// <item><b>update_draft</b> - Word's update against the HTML-only one, on both kinds of draft (C3);</item>
-/// <item><b>how it looks opened in Outlook</b> - Word's layout of each, paragraph by paragraph: text, style,
-/// font, size, spacing, alignment, pictures;</item>
-/// <item><b>how it looks as received</b> - both sent through the guest's loopback mail sink with the product's
-/// own two-step send, and the received copies compared the same two ways (C5).</item>
+/// <item><b>the stylesheet</b>: the HTML-only draft borrows the whole <c>&lt;head&gt;</c> of the product's draft, which
+/// is its best case; what an item made without an inspector holds of its own is recorded beside it;</item>
+/// <item><b>the signature with its pictures</b>: the <c>_MailAutoSig</c> marker below the body, the picture as a hidden
+/// <c>cid:</c> attachment with real bytes, no <c>file:///</c> link;</item>
+/// <item><b>the quoted original</b>: what <c>Reply()</c> and <c>Forward()</c> hand over without an inspector, and the
+/// body placed above it;</item>
+/// <item><b>update_draft</b>: Word's update and the HTML-only one, on both kinds of draft;</item>
+/// <item><b>how it looks opened in Outlook</b>: Word's layout of each, paragraph by paragraph: text, style, font, size,
+/// spacing, alignment, pictures;</item>
+/// <item><b>how it looks as received</b>: both sent through the guest's loopback mail sink with the product's own
+/// two-step send, and the received copies compared in the same two ways.</item>
 /// </list>
-/// Everything runs in a windowed Outlook - the HTML-only draft needs no window, and the comparison should not
-/// depend on one. Nothing is sent to anyone but the hub itself (Q110).
+/// Everything runs in an Outlook with a window: an HTML-only draft needs none, and the comparison must not depend on
+/// one. Nothing is sent to anyone but the hub itself.
 /// </summary>
 [Collection(LiveCollections.ComposeSurface)]
 [Trait("Category", "Live")]
@@ -40,7 +39,7 @@ public sealed class LiveQ149HtmlOnlyParityTests
     private const int UpdateSets = 2;
     private const int ReceivedPairs = 2;
 
-    /// <summary>A space-free word that occurs only in the test signature (Word hard-wraps its HTML).</summary>
+    /// <summary>One word, without spaces, that occurs only in the test signature. Word wraps its HTML at spaces.</summary>
     private const string SignatureWord = "testhandtekening";
 
     private readonly LiveQ149Fixture _fixture;
@@ -95,14 +94,13 @@ public sealed class LiveQ149HtmlOnlyParityTests
         using Q149OutlookClient client = Q149OutlookClient.Connect(new Stopwatch(), allowStart: false);
         string storeId = Q149Drafts.HubStoreId(Run, client);
 
-        // C2: a new mail, both ways.
         List<(string Product, string Message, string AsImported, string Token)> newMail = new();
         for (int i = 1; i <= newPairs; i++)
         {
             newMail.Add(NewMailPair(client, storeId, signature, i, html: i % 2 == 1));
         }
 
-        // C4: a reply and a forward, both ways, of a mail this run sent itself.
+        // The mail that is replied to and forwarded is one this run sent itself.
         string sourceEntryId = Q149Drafts.SeedSelfSentSource(Run, "c4-source", out string quoteToken);
         for (int i = 1; i <= derivedPairs; i++)
         {
@@ -110,13 +108,11 @@ public sealed class LiveQ149HtmlOnlyParityTests
             DerivedPair(client, storeId, signature, sourceEntryId, quoteToken, forward: true, i);
         }
 
-        // C3: update_draft across the two kinds of draft.
         for (int i = 1; i <= updateSets; i++)
         {
             UpdateSet(client, storeId, signature, i);
         }
 
-        // C5: as received through the loopback sink.
         for (int i = 1; i <= Math.Min(receivedPairs, newMail.Count); i++)
         {
             ReceivedPair(client, storeId, newMail[i - 1], i);
@@ -135,9 +131,12 @@ public sealed class LiveQ149HtmlOnlyParityTests
         Assert.NotEmpty(_aspects);
     }
 
-    // ------------------------------------------------------------------ C2: a new mail
+    // ------------------------------------------------------------------ a new mail
 
-    /// <summary>The two ways (c) may style what it places, each compared with today's draft on its own line.</summary>
+    /// <summary>
+    /// The two ways the HTML-only draft may style what it places, each compared with the product's draft on its own
+    /// line.
+    /// </summary>
     private static readonly HtmlOnlyStyle[] Styles = { HtmlOnlyStyle.Message, HtmlOnlyStyle.AsImported };
 
     private (string Product, string Message, string AsImported, string Token) NewMailPair(Q149OutlookClient client, string storeId, TestSignature signature, int i, bool html)
@@ -167,7 +166,7 @@ public sealed class LiveQ149HtmlOnlyParityTests
                 Run, client, "c2-htmlonly-" + style.ToString() + "-" + i.ToString(CultureInfo.InvariantCulture), Pictures(signature, cid),
                 _ => HtmlOnlyDraftComposer.ComposeNew(frame!.Value, paragraphs, signatureBlock));
 
-            // C1: what a new item holds with no inspector ever - the stylesheet (c) would have to bring itself.
+            // What a new item holds when it never had an inspector: the stylesheet an HTML-only draft would have to bring itself.
             attempt.Set("noInspectorTemplate", stub.ToFields());
             if (style == HtmlOnlyStyle.Message)
             {
@@ -183,8 +182,8 @@ public sealed class LiveQ149HtmlOnlyParityTests
     }
 
     /// <summary>
-    /// Today's draft, asked of the product. A draft it composed by the HTML fallback is no "today's draft" to
-    /// compare with, so that is recorded - Outlook's own error code with it - and the draft asked for once more.
+    /// Asks the product for its draft. One it made with its HTML fallback has nothing of Word's to compare with, so
+    /// that is recorded, with Outlook's own error code, and the draft is asked for once more.
     /// </summary>
     private DraftOutcome ProductDraftWithRetry(Q149Attempt attempt, Func<string, DraftOutcome> compose, string label)
     {
@@ -204,7 +203,7 @@ public sealed class LiveQ149HtmlOnlyParityTests
         return draft;
     }
 
-    // ------------------------------------------------------------------ C4: reply and forward
+    // ------------------------------------------------------------------ reply and forward
 
     private void DerivedPair(Q149OutlookClient client, string storeId, TestSignature signature, string sourceEntryId, string quoteToken, bool forward, int i)
     {
@@ -230,7 +229,7 @@ public sealed class LiveQ149HtmlOnlyParityTests
             attempt.Set("kind", kind).Set("variant", style.ToString())
                 .Set("productPlacement", product.BodyPlacement).Set("productComposeError", product.ComposeSurfaceError);
 
-            // What the object model hands over with no inspector at all - the C4 question itself.
+            // What the object model hands over without any inspector.
             (string derived, string derivedHtml) = Q149Drafts.CreateDerivedWithoutInspector(
                 Run, client, sourceEntryId, storeId, forward, "c4-" + kind + "-" + style.ToString() + "-" + i.ToString(CultureInfo.InvariantCulture));
             Q149HtmlFacts bare = Q149Html.Analyze(derivedHtml, quote);
@@ -255,7 +254,7 @@ public sealed class LiveQ149HtmlOnlyParityTests
         }
     }
 
-    // ------------------------------------------------------------------ C3: update_draft
+    // ------------------------------------------------------------------ update_draft
 
     private void UpdateSet(Q149OutlookClient client, string storeId, TestSignature signature, int i)
     {
@@ -268,18 +267,18 @@ public sealed class LiveQ149HtmlOnlyParityTests
         string wordDraft = ProductDraft(signature, text!, "c3-word-" + i.ToString(CultureInfo.InvariantCulture));
         string wordTwin = ProductDraft(signature, text!, "c3-wordtwin-" + i.ToString(CultureInfo.InvariantCulture));
 
-        // The stylesheet is taken from the twin, made the same way, which the product touches no more: the draft the
-        // product updates below is not opened by the test before that update (stream K2, question 8 (b) - a second open
-        // of a signed draft between OutlookAI's calls set off the Outlook crash in OutlookAI's own update_draft).
+        // The stylesheet is taken from the twin, made the same way, which the product does not touch again. The test
+        // does not open the draft the product updates below before that update: opening a signed draft a second time
+        // between two calls of OutlookAI can crash Outlook in OutlookAI's own update_draft.
         string htmlOnly = HtmlOnlyTwin(client, storeId, signature, wordTwin, text!, "c3-htmlonly-" + i.ToString(CultureInfo.InvariantCulture), "a" + i.ToString(CultureInfo.InvariantCulture));
         string htmlOnlyTwin = HtmlOnlyTwin(client, storeId, signature, wordTwin, text!, "c3-htmlonlytwin-" + i.ToString(CultureInfo.InvariantCulture), "b" + i.ToString(CultureInfo.InvariantCulture));
 
-        // Word's update (today) on a Word draft: the reference.
+        // Word's update of a Word draft: the reference.
         LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "q149 C3 update_draft");
         UpdateDraftOutcome viaWord = Service.UpdateDraft(wordDraft, body: revisedText, display: false);
         Run.Allow(viaWord.EntryId);
 
-        // (c)'s update on a Word draft, on an HTML-only draft; and today's update on an HTML-only draft.
+        // The HTML-only update of a Word draft and of an HTML-only draft, and Word's update of an HTML-only draft.
         Q149HtmlFacts htmlOnWord = Q149Drafts.RewriteHtml(Run, client, wordTwin, storeId, h => HtmlOnlyDraftComposer.ReplaceDraftRegion(h, HtmlOnlyDraftComposer.ParagraphsFromText(revisedText)));
         Q149HtmlFacts htmlOnHtml = Q149Drafts.RewriteHtml(Run, client, htmlOnly, storeId, h => HtmlOnlyDraftComposer.ReplaceDraftRegion(h, HtmlOnlyDraftComposer.ParagraphsFromText(revisedText)));
         UpdateDraftOutcome wordOnHtml = Service.UpdateDraft(htmlOnlyTwin, body: revisedText, display: false);
@@ -313,7 +312,7 @@ public sealed class LiveQ149HtmlOnlyParityTests
         Run.Write(attempt);
     }
 
-    // ------------------------------------------------------------------ C5: as received
+    // ------------------------------------------------------------------ as received
 
     private void ReceivedPair(Q149OutlookClient client, string storeId, (string Product, string Message, string AsImported, string Token) pair, int i)
     {
@@ -377,8 +376,8 @@ public sealed class LiveQ149HtmlOnlyParityTests
             .Set("productAttachments", new[] { p.Attachments, (int)Math.Min(int.MaxValue, p.AttachmentBytes), p.HiddenAttachments })
             .Set("htmlOnlyAttachments", new[] { h.Attachments, (int)Math.Min(int.MaxValue, h.AttachmentBytes), h.HiddenAttachments });
 
-        // Each aspect counts as the same only when today's draft has it AND the HTML-only one does: two drafts
-        // that both lack a signature are not evidence that (c) places one as Word does.
+        // An aspect counts as the same only when both drafts have it: two drafts that both lack a signature do not show
+        // that the HTML-only one places it as Word does.
         bool productSignature = SignatureWhole(pf, p.HiddenAttachments, p.AttachmentBytes);
         bool htmlOnlySignature = SignatureWhole(hf, h.HiddenAttachments, h.AttachmentBytes);
         attempt.Set("productBodyInsideWordSection1", Inside(pf)).Set("htmlOnlyBodyInsideWordSection1", Inside(hf))

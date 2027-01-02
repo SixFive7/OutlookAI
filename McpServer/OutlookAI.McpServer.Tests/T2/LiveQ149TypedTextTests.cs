@@ -10,26 +10,21 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Q211 (b), decided 2026-11-18: <b>what Outlook's own compose window makes of typed text</b> - the paragraph style
-/// and spacing - in a new mail, a reply and a forward, beside the product's drafts of the same text. Q149 found
-/// (2026-11-17) that the product's body paragraphs are Word's "Normal (Web)" style with 5 pt before and after, where
-/// a paragraph of the message's own <c>MsoNormal</c> class is "Normal" with none; what a person typing in Outlook gets
-/// was not measured. This measures it, and reports; the maintainer decides what to change after.
+/// Measures what Outlook's own compose window makes of typed text, its paragraph style and spacing, in a new mail, a
+/// reply and a forward, beside the product's drafts of the same text. It reports; it sets no limit.
 /// <para>
-/// <b>How "typed" is had.</b> A draft is saved in the hub with no inspector (Items.Add, or Reply() and Forward() of a
-/// mail this run sent itself), re-opened by its EntryID and DISPLAYED - the compose window a person types into - and
-/// the text goes in at the insertion point Outlook gave the window, through Word's own typing
-/// (<c>Selection.TypeText</c>, <c>TypeParagraph</c>): the formatting a keystroke there would get, with no input
-/// synthesized (the suite's user-idle checks rely on there being none). Word's layout is read paragraph by paragraph
-/// and the window closed DISCARDING, so the typed text is never saved; the draft is then deleted by EntryID. The
-/// product's drafts of the same text - with no signature, and with the test signature - are read the same way.
+/// <b>How the text is typed.</b> A draft is saved in the hub without an inspector (Items.Add, or Reply() and Forward()
+/// of a mail this run sent itself), opened again by its EntryID and displayed, which is the compose window a person
+/// types into. The text goes in at the insertion point Outlook gave the window, through Word's own typing
+/// (<c>Selection.TypeText</c>, <c>TypeParagraph</c>): the formatting a key would get there, without sending any key,
+/// because the checks for a person at the keyboard must see none. Word's layout is read paragraph by paragraph and the
+/// window closed without saving, so the typed text is never stored. The draft is then deleted by EntryID. The product's
+/// drafts of the same text, one without a signature and one with the test signature, are read the same way.
 /// </para>
 /// <para>
-/// <b>Q180 (b).</b> When no Outlook with a window runs, this class starts one, and that cold start is logged: the time
-/// until Outlook answered, its liveness verdicts and any hang (<see cref="Q180ColdStartWatch"/>). One that runs is used
-/// as it is. The first version stopped it and started another, and both runs of it were held to their time limit with
-/// nothing to say where; so every step of a trial is bounded now (<see cref="Step{T}"/>), and a blocked one names
-/// the windows Outlook showed.
+/// When no Outlook with a window runs, this class starts one and logs that start: the time until Outlook answered, its
+/// liveness verdicts and any hang (<see cref="Q180ColdStartWatch"/>). One that runs is used as it is. Every step of a
+/// trial is bounded (<see cref="Step{T}"/>), and a blocked one names the windows Outlook showed.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.ComposeSurface)]
@@ -91,8 +86,9 @@ public sealed class LiveQ149TypedTextTests
 
     private void TypedText(int rounds)
     {
-        // Q180 (b): a windowed start this class makes is a cold start too, and is logged; an Outlook with a window that
-        // runs already - the runner's - is used as it is.
+
+        // An Outlook with a window that this class starts is logged as a cold start. One that runs already, as the
+        // guest runner leaves it, is used as it is.
         _fixture.ReleaseService();
         _blocked = false;
         Q149Attempt setup = new(Q149Cells.Q211 + "-process", 1);
@@ -133,7 +129,7 @@ public sealed class LiveQ149TypedTextTests
         }
         finally
         {
-            // A client whose thread is still blocked in Outlook is left as it is: its release would wait on it too.
+            // A client whose thread is still blocked in Outlook is left as it is: letting go of it would wait on Outlook too.
             if (!_blocked)
             {
                 client?.Dispose();
@@ -151,10 +147,11 @@ public sealed class LiveQ149TypedTextTests
     }
 
     /// <summary>
-    /// Runs one step of a trial, bounded. Past <see cref="StepLimit"/> - or <paramref name="limit"/> - Outlook is taken for
-    /// blocked by a window that waits for a person: every window it shows goes on <paramref name="attempt"/> and the
-    /// log, each dialog among them is asked to close (WM_CLOSE: its Cancel, never its OK), and the step gets as long
-    /// again. One that still has not returned ends the class's trials, and nothing more is asked of Outlook.
+    /// Runs one step of a trial, bounded. Past <see cref="StepLimit"/>, or <paramref name="limit"/>, Outlook is taken
+    /// for blocked by a window that waits for a person: every window it shows goes on <paramref name="attempt"/> and in
+    /// the log, each dialog among them is asked to close (WM_CLOSE, which is its Cancel and never its OK), and the step
+    /// gets as long again. One that still has not returned ends the trials of this class, and nothing more is asked of
+    /// Outlook.
     /// </summary>
     private T Step<T>(string name, Q149Attempt attempt, Func<T> work, TimeSpan? limit = null)
     {
@@ -335,8 +332,8 @@ public sealed class LiveQ149TypedTextTests
     }
 
     /// <summary>
-    /// Records the layout on <paramref name="attempt"/> - every paragraph down to the quoted header block, the paragraph
-    /// holding <paramref name="token"/> on its own - and returns the row the summary line carries.
+    /// Records the layout on <paramref name="attempt"/>: every paragraph down to the header block of the quoted mail,
+    /// and on its own the paragraph that holds <paramref name="token"/>. Returns the row the summary line carries.
     /// </summary>
     private static string Record(Q149Attempt attempt, List<WordParagraphLook>? look, string token, string what)
     {

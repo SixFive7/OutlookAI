@@ -3,65 +3,47 @@
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// One live test's answer to "was there anything on this machine to prove anything with?".
+/// One live test's answer to the question whether there was anything on this machine to check.
 /// <para>
-/// <b>The shape this exists to stop.</b> A live test whose body is a <c>foreach</c> over a
-/// machine-dependent list, or an <c>Assert.All</c> over one, asserts NOTHING when that list is
-/// empty and reports GREEN - indistinguishable, in every report it appears in, from a run that
-/// exercised the path. xunit 2.9.3 has no assertion-counting hook, so the empty case really is a
-/// pass and not a skip; that was confirmed rather than assumed when the same defect was found in
-/// the identity-draft pair (<see cref="IdentityDraftCoverage"/>) on 2026-08-25, and reading every
-/// <c>foreach</c> in the live tier the same day found three more.
+/// A live test whose body is a <c>foreach</c> or an <c>Assert.All</c> over a list that differs per machine asserts
+/// nothing when that list is empty, and passes. xunit 2.9.3 does not count assertions, so nothing in a report tells it
+/// apart from a test that did its work.
 /// </para>
 /// <para>
-/// <b>The idiom, which is this repository's own and not a new one:</b>
-/// <see cref="LiveTestSettings.RequireProductionPopulation"/> plus a <c>PROVED NOTHING:</c> line.
-/// On a Production profile an empty population means the machine or the settings have drifted from
-/// what the tests were written for, and the run refuses. On a Portable one it is simply true of the
-/// machine - the test names what it needs under <c>Requires</c> and should not have been selected -
-/// so the run says so in a line no reader can mistake for a pass. Making it a hard failure
-/// everywhere was considered and rejected when the identity pair was fixed: it fails machines these
-/// tests were never meant to run on, for a property of the machine.
+/// So such a test gets its list from <see cref="Require{T}"/>. An empty list gives a <c>PROVED NOTHING:</c> line, which
+/// nobody can take for a pass and which the live runner counts apart. On a Production profile it is refused
+/// (<see cref="LiveTestSettings.RequireProductionPopulation"/>). It does not fail on a test machine, because what the
+/// machine lacks is a fact about the machine; the test names what it needs under <c>Requires</c>, so that the filter
+/// leaves it out there.
 /// </para>
 /// <para>
-/// <b>Why it is generic and <see cref="IdentityDraftCoverage"/> is not.</b> That one has a real
-/// decision inside it - which stores the write allowlist grants a draft in, and why each other one
-/// was withheld - and the answer has to come from the allowlist itself rather than from a second
-/// opinion about it. This one has no such decision: the population is handed in, already computed
-/// by whoever owns it, and all that is decided here is what the run SAYS about its being empty.
-/// One place to decide that is the point; a second copy of "if the list is empty, print something"
-/// is how the first three copies came to disagree.
+/// <see cref="IdentityDraftCoverage"/> does the same for the accounts an identity test may draft in, where the write
+/// guard has to say which ones they are and why the others are not. Here the list is handed in, and only what the run
+/// says about it is decided.
 /// </para>
 /// <para>
-/// Pure: strings and a count in, strings out, no COM, no settings file, no mailbox. That is
-/// deliberate - the callers are <c>Category=Live</c> and CI can never run them, so the decision
-/// lives here where every branch of it is reachable from a runner with no Outlook, and the live
-/// side is one call.
+/// Text and a count in, text out, without COM, a settings file or a mailbox, so that T1 can hold every branch.
 /// </para>
 /// <para>
-/// <b>And the inverse, <see cref="StandAsideForAUser"/> (Q101, 2026-10-03)</b>, for a test that
-/// stops to protect a person rather than for want of a population: it skips with a line where a
-/// person may be at the keyboard and fails where nobody should be. Both decisions read the
-/// profile only through <see cref="LiveTestSettings"/>, so what Production and Portable MEAN is
-/// decided there and nowhere else.
+/// <see cref="StandAsideForAUser"/> is for a test that stops to protect a person: it skips with a line where a person
+/// may be at the keyboard, and fails where nobody should be. What each profile means is decided in
+/// <see cref="LiveTestSettings"/> alone.
 /// </para>
 /// </summary>
 public static class LivePopulationCoverage
 {
     /// <summary>
-    /// Classifies a population without reporting anything or refusing anything - the pure half,
-    /// for callers that want the lines and will decide for themselves what to do with them.
+    /// What can be said about a list, without reporting or refusing anything.
     /// </summary>
     /// <param name="population">
-    /// What was looked for, named as a reader would name it and as a NOUN PHRASE: the Production
-    /// refusal wraps it ("...where &lt;this&gt; is expected to exist").
+    /// What was looked for, as a noun phrase: the Production refusal puts it in "...where &lt;this&gt; is expected to
+    /// exist".
     /// </param>
     /// <param name="whatWouldNotRun">What the caller was about to do with it.</param>
     /// <param name="found">How many there were. Never negative.</param>
     /// <param name="remedy">
-    /// One sentence telling whoever reads the log how to give this machine the population. Required
-    /// rather than optional: a PROVED NOTHING line that does not say what to do about it is a line
-    /// people learn to skip.
+    /// One sentence that says how to give this machine what was missing. Required, because people learn to skip a line
+    /// that does not say what to do about it.
     /// </param>
     public static LivePopulationReport Assess(
         string population, string whatWouldNotRun, int found, string remedy)
@@ -70,18 +52,10 @@ public static class LivePopulationCoverage
     }
 
     /// <summary>
-    /// The coverage line, the refusal and the announcement, in the one order they may happen -
-    /// and the population back, so this is the whole of what a caller has to write.
+    /// Reports how much there is, refuses or announces an empty list, and gives the list back.
     /// </summary>
-    /// <param name="settings">The machine's live-test settings; only its profile is read.</param>
-    /// <param name="population">The list the caller was about to iterate. Null counts as empty.</param>
-    /// <param name="populationName">What that list is, as <see cref="Assess"/> documents it.</param>
-    /// <param name="whatWouldNotRun">What the caller was about to do.</param>
-    /// <param name="remedy">How to give this machine the population.</param>
-    /// <param name="report">Where the lines go - normally <c>ITestOutputHelper.WriteLine</c>.</param>
     /// <returns>
-    /// The population, unchanged and never null. Empty only after the run has been told so in
-    /// writing, and on a Production profile never at all.
+    /// The list, unchanged and never null. Empty only after the log says so, and never on a Production profile.
     /// </returns>
     public static IReadOnlyList<T> Require<T>(
         LiveTestSettings settings,
@@ -97,51 +71,34 @@ public static class LivePopulationCoverage
         IReadOnlyList<T> found = population ?? Array.Empty<T>();
         LivePopulationReport coverage = Assess(populationName, whatWouldNotRun, found.Count, remedy);
 
-        // Printed on EVERY run and not only the empty ones: a reader should be able to tell from
-        // the log how much a passing test actually visited, rather than inferring it from the
-        // test's name. That inference is exactly what was wrong before.
+        // In every run, so that the log says how much a passing test visited.
         report(coverage.Describe());
         if (!coverage.ProvesNothing)
         {
             return found;
         }
 
-        // Throws on Production - an empty population there means drift, and a green test hides it.
-        // No-ops on Portable, where the line below is the whole point. The order matters: nothing
-        // on a Production machine may read as an acceptable emptiness, so the refusal happens
-        // BEFORE anything is announced.
+        // Throws on Production, before the line below can make the empty list look acceptable. Returns on every other profile.
         settings.RequireProductionPopulation(populationName);
         report(coverage.ProvedNothing());
         return found;
     }
 
     /// <summary>
-    /// A USER-PROTECTION stop, decided in one place - the inverse of <see cref="Require{T}"/>
-    /// (Q101, 2026-10-03).
+    /// Some live tests stop when going on could disturb a person: somebody was active a moment ago, a compose window is
+    /// open, a window appears halfway through, an installer runs. This decides what such a stop means.
     /// <para>
-    /// Some live tests stop on purpose when continuing could disturb a person: a user active a
-    /// moment ago, an open compose window, a window appearing mid-scenario, an installer running.
-    /// Where a person may be at the keyboard - <see cref="LiveTestSettings.AUserMayBeAtTheKeyboard"/>,
-    /// the maintainer's workstation - standing aside is right, and the run gets one
-    /// <c>SKIP (user protection):</c> line saying what was seen and what did not run. Everywhere else
-    /// it FAILS: nobody is at a test guest's keyboard during a run, so the same observation there is
-    /// residue or interference - a window or compose an earlier step left open, an install started
-    /// mid-run, a console someone was using - and a green result would hide it for good.
-    /// </para>
-    /// <para>
-    /// The refusal comes BEFORE any line, the order <see cref="Require{T}"/> keeps: nothing on a
-    /// machine nobody uses may read as an acceptable skip. On return the caller stops what it
-    /// skipped - a <c>return</c>, or carrying on past the one step it could not take.
+    /// Where a person may be at the keyboard (<see cref="LiveTestSettings.AUserMayBeAtTheKeyboard"/>) the test stands
+    /// aside, and the run gets one <c>SKIP (user protection):</c> line with what was seen and what did not run; the
+    /// caller then stops what it skipped. Everywhere else it fails: nobody is at a test machine's keyboard during a
+    /// run, so the same sight there is something a step left behind, or something that interferes, and a green result
+    /// would hide it.
     /// </para>
     /// </summary>
-    /// <param name="settings">The machine's live-test settings; only its profile is read.</param>
     /// <param name="observed">What made the test stop, as a clause: "the user was active 12 s ago".</param>
-    /// <param name="whatDidNotRun">What the stop leaves unexercised.</param>
     /// <param name="onAnUnattendedMachine">
-    /// What the same observation means on a machine nobody uses, and what to do about it - the text
-    /// of the failure there. Required for the reason a remedy is required in <see cref="Assess"/>.
+    /// What the same sight means on a machine nobody uses, and what to do about it: the text of the failure there.
     /// </param>
-    /// <param name="report">Where the line goes - normally <c>ITestOutputHelper.WriteLine</c>.</param>
     public static void StandAsideForAUser(
         LiveTestSettings settings,
         string observed,
@@ -171,16 +128,13 @@ public static class LivePopulationCoverage
 }
 
 /// <summary>
-/// One machine's answer to "how much of this test could possibly have run" - see
-/// <see cref="LivePopulationCoverage"/> for why it is asked at all.
+/// How much of one test this machine could run: see <see cref="LivePopulationCoverage"/>.
 /// </summary>
 public sealed class LivePopulationReport
 {
     internal LivePopulationReport(string population, string whatWouldNotRun, int found, string remedy)
     {
-        // Named, not defaulted. A guard that reads as coverage in every report it appears in must
-        // say WHICH population and WHICH test, or the line it prints is worth less than nothing;
-        // and an unnamed population would reach RequireProductionPopulation's message as a blank.
+        // Required by name: a line that does not say what was missing and which test did not run is worth nothing.
         Require(population, nameof(population));
         Require(whatWouldNotRun, nameof(whatWouldNotRun));
         Require(remedy, nameof(remedy));
@@ -196,24 +150,17 @@ public sealed class LivePopulationReport
         Remedy = remedy;
     }
 
-    /// <summary>What was looked for.</summary>
     public string Population { get; }
 
-    /// <summary>What the caller was about to do with it.</summary>
     public string WhatWouldNotRun { get; }
 
-    /// <summary>How many there were.</summary>
     public int Found { get; }
 
-    /// <summary>How to give this machine the population.</summary>
     public string Remedy { get; }
 
-    /// <summary>
-    /// True when the caller would iterate nothing - the state that used to report green.
-    /// </summary>
     public bool ProvesNothing => Found == 0;
 
-    /// <summary>The coverage line, printed on every run.</summary>
+    /// <summary>The coverage line, printed in every run.</summary>
     public string Describe()
     {
         return "coverage: " + Found + " " + Population + " on this machine - that is what "
@@ -221,9 +168,8 @@ public sealed class LivePopulationReport
     }
 
     /// <summary>
-    /// The line a run prints instead of quietly passing. Written for whoever reads the log
-    /// afterwards: what did not run, why there was nothing to run it against, what a green result
-    /// here does and does not mean, and what would change it.
+    /// The line a run prints when there was nothing: what did not run, why not, what a green result then means, and
+    /// what would change it.
     /// </summary>
     public string ProvedNothing()
     {

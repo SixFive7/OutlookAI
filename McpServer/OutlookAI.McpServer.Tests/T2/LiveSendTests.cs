@@ -9,39 +9,34 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Phase-5 T2 live tests of send (Q257, decided by the maintainer 2026-12-21): the two ways
-/// through, and what keeps a draft from going out twice.
+/// The two ways in which send sends, and what keeps a draft from going out twice.
 /// <list type="bullet">
-/// <item>A call with neither a confirm code nor the user's words sends nothing and shows the mail - its
-/// recipients, subject and text - with a code; the code fits only its own draft, as it is, and a changed
-/// draft refuses it.</item>
-/// <item>The code still sends after more than two minutes - the token it replaced expired at 120 s - and
-/// a call repeated after the send sends nothing.</item>
-/// <item>One call with the user's words sends; the same call repeated sends nothing, and one copy
-/// arrives.</item>
-/// <item>A draft open on screen keeps its code past Outlook's own autosave, three minutes by default, and
-/// no compose window stays open after the send.</item>
-/// <item>What stands unsaved in a draft's open window is saved first, shown in the preview, which says so, and is what goes
-/// out; what changed after the preview needs another one.</item>
-/// <item>A draft discard_draft put in Deleted Items is shown as thrown away, a call with the user's words is
-/// held back once, and the same call sends it (277, decided by the maintainer 2026-12-28).</item>
+/// <item>A call with neither a confirm code nor the user's words sends nothing and shows the mail, with its recipients,
+/// subject and text, and a code. The code fits only its own draft as it is: a changed draft refuses it.</item>
+/// <item>The code has no time limit, and a call repeated after the send sends nothing.</item>
+/// <item>One call with the user's words sends. The same call repeated sends nothing, and one copy arrives.</item>
+/// <item>A draft open on screen keeps its code when Outlook saves it by itself, and no compose window stays open after
+/// the send.</item>
+/// <item>What stands unsaved in a draft's open window is saved first, is shown in the preview, which says so, and is
+/// what goes out. What changed after the preview needs another one.</item>
+/// <item>A draft that discard_draft put in Deleted Items is shown as thrown away. A call with the user's words is held
+/// back once, and the same call again sends it.</item>
 /// </list>
-/// Every mail goes from the test hub to the test hub, through the guest's loopback mail sink (S2/D20), and
-/// every artifact is tagged, marker'd and deleted after the asserts (S3).
+/// Every mail goes from the test hub to the test hub, through the guest's loopback mail sink. Everything a test makes
+/// carries the tag and the run's marker and is deleted after the asserts.
 /// </summary>
 [Collection(LiveCollections.Phase5)]
 [Trait("Category", "Live")]
 public sealed class LiveSendTests
 {
-    /// <summary>The user's words the one-call tests pass, as a user would write them.</summary>
     private const string UserWords = "Send it yourself when it is done, don't ask me.";
 
-    /// <summary>Longer than the 120 s the confirm token used to live, with room for a slow guest.</summary>
+    /// <summary>How long the user takes before they say yes in the test of the code's life: over two minutes.</summary>
     private static readonly TimeSpan PastTheOldTokenLife = TimeSpan.FromSeconds(130);
 
     /// <summary>
-    /// Longer than Outlook's AutoSave interval for an open compose window, three minutes by default
-    /// (File, Options, Mail, "Automatically save items that have not been sent after this many minutes").
+    /// Longer than Outlook waits before it saves an open compose window by itself: three minutes by default (File,
+    /// Options, Mail, "Automatically save items that have not been sent after this many minutes").
     /// </summary>
     private static readonly TimeSpan PastOutlooksAutosave = TimeSpan.FromSeconds(200);
 
@@ -94,7 +89,7 @@ public sealed class LiveSendTests
             Assert.Null(previewA.BodyTruncated);
             _output.WriteLine($"preview: code {previewA.ConfirmToken}, {previewA.BodyTotalChars} chars of text shown, account={previewA.Account}");
 
-            // The code is the draft's own: asked again, the same code - nothing was used up.
+            // The code is the draft's own: asked again, it is the same.
             Assert.Equal(previewA.ConfirmToken, Service.Send(draftA.EntryId).ConfirmToken);
 
             // --- A's code on draft B, and a code nobody gave: neither is B's.
@@ -150,7 +145,6 @@ public sealed class LiveSendTests
             SendOutcome preview = Service.Send(draft.EntryId);
             Assert.Equal("confirmation_required", preview.Status);
 
-            // The user takes their time.
             Thread.Sleep(PastTheOldTokenLife);
 
             AssertSendIsToTheHubOnly("send with a code after two minutes");
@@ -203,7 +197,7 @@ public sealed class LiveSendTests
             Assert.Equal(UserWords, sent.UserDirection);
             Assert.Null(sent.ConfirmToken);
 
-            // The app never got that answer and asks again, at once: nothing more goes out.
+            // The app never got that answer and asks again at once: nothing more goes out.
             SendOutcome repeat = Service.Send(draft.EntryId, userDirection: UserWords);
             Assert.Equal("already_sent", repeat.Status);
             Assert.True(repeat.Sent);
@@ -237,8 +231,7 @@ public sealed class LiveSendTests
     {
         string subject = _fixture.TaggedSubject("code-shown");
 
-        // An Outlook whose last window closes ends itself (D43), and the send closes this one: a hub-scoped
-        // Explorer first, as LiveDraftTests' display case does, so the compose window is never the last.
+        // An Outlook whose last window closes ends itself, and the send closes this one. So a window on the hub comes first.
         Service.GotoFolder(storeId: LiveIds.StoreId(Service, Hub));
         string? shownEntryId = null;
         try
@@ -248,7 +241,6 @@ public sealed class LiveSendTests
             Assert.NotNull(LiveDraftChecks.PollForInspector(_fixture.VerifySession, draft.EntryId, present: true, TimeSpan.FromSeconds(30)));
             SendOutcome preview = Service.Send(draft.EntryId);
 
-            // Long enough for Outlook to save the open compose window by itself at least once.
             Thread.Sleep(PastOutlooksAutosave);
 
             SendOutcome? sent = null;
@@ -264,8 +256,7 @@ public sealed class LiveSendTests
                 refused = ex;
             }
 
-            // Measured, then asserted: an autosave that rewrote the draft would turn the user's yes into a
-            // refusal, which is exactly the mechanical stop Q257 rules out.
+            // Written down first, then asserted: if Outlook's own save changed the draft, the user's yes would turn into a refusal.
             _output.WriteLine($"open on screen, code used {PastOutlooksAutosave.TotalSeconds:F0} s after the preview: "
                 + (sent != null ? sent.Status : "refused " + refused!.Reason));
             Assert.Null(refused);
@@ -290,8 +281,8 @@ public sealed class LiveSendTests
     }
 
     /// <summary>
-    /// The change is made in the window's text and not in its mail, as another program makes one: Outlook counts that as no
-    /// change (<see cref="DraftEdit"/>), and the stored draft holds nothing of it.
+    /// The change is made in the window's text and not in its mail, as another program makes one: Outlook counts that
+    /// as no change (<see cref="DraftEdit"/>), and the stored draft holds nothing of it.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -415,8 +406,7 @@ public sealed class LiveSendTests
         string entryId = draft.EntryId;
         CleanupDraft(entryId);
 
-        // The EntryID no longer resolves anywhere, and nothing ever sent it: the send flow must fail closed,
-        // with the user's words as without them.
+        // The EntryID opens nothing any more, and nothing ever sent it: send must refuse, with the user's words as without them.
         Assert.ThrowsAny<InvalidOperationException>(() => Service.Send(entryId));
         Assert.ThrowsAny<InvalidOperationException>(() => Service.Send(entryId, userDirection: UserWords));
 
@@ -432,20 +422,18 @@ public sealed class LiveSendTests
     [Trait("Requires", "MultipleStores")]
     public void ArtifactSweep_AllThreeAccounts_ZeroTaggedRemain()
     {
-        // S3 post-suite proof, shared with LiveDraftTests: LiveArtifactSweep says what it covers and why.
+        // What this covers and why stands in LiveArtifactSweep.
         LiveArtifactSweep.ProveNoTaggedArtifactRemains(_fixture.Settings, _output.WriteLine);
     }
 
-    // ------------------------------------------------------------------ helpers
-
-    /// <summary>A tagged draft from the hub to the hub - the only mail these tests make.</summary>
+    /// <summary>A tagged draft from the hub to the hub, the only mail these tests make.</summary>
     private DraftOutcome NewDraft(string subject, string body, bool display)
     {
         return Service.NewDraft(
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, subject, body, display: display);
     }
 
-    /// <summary>The two guards every send of these tests passes first: the hub may send, and only to itself.</summary>
+    /// <summary>The two guards every send here passes first: the hub may send, and only to itself.</summary>
     private void AssertSendIsToTheHubOnly(string operation)
     {
         LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Send, operation);
@@ -453,8 +441,8 @@ public sealed class LiveSendTests
     }
 
     /// <summary>
-    /// Logs what the draft's EntryID resolves to right after its send - the answer that decides which path a
-    /// repeated call takes on this store: gone, or found reading as sent or submitted.
+    /// Prints what the draft's EntryID opens right after its send. That decides which way a repeated call goes on this
+    /// store: the draft is gone, or it is found and reads as sent or submitted.
     /// </summary>
     private void DescribeTheDraftAfterItsSend(string entryId)
     {
@@ -465,8 +453,8 @@ public sealed class LiveSendTests
     }
 
     /// <summary>
-    /// Waits for the mail to come back through the sink, then keeps looking for a second copy for
-    /// <see cref="SecondCopyWait"/>: one copy in the hub's Inbox, and no more.
+    /// Waits for the mail to come back through the sink, then looks for a second copy for <see cref="SecondCopyWait"/>:
+    /// one copy in the hub's Inbox, and no more.
     /// </summary>
     private void AssertExactlyOneCopyArrives(string subject, DateTime sentUtc)
     {
@@ -496,7 +484,7 @@ public sealed class LiveSendTests
         return sweep.Items.Count(i => i.FolderKind == "inbox" && string.Equals(i.Subject, subject, StringComparison.Ordinal));
     }
 
-    /// <summary>Deletes the run's sent, received and draft copies, waiting out the ones that arrive late (D20).</summary>
+    /// <summary>Deletes the run's sent, received and draft copies, and waits for the ones that arrive late.</summary>
     private void CleanUpSelfSend()
     {
         int deleted = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
@@ -506,8 +494,8 @@ public sealed class LiveSendTests
 
     private void CleanupDraft(string entryId) => LiveDraftCleanup.DeleteDraft(Hub, Marker, entryId);
 
-    // The log THIS process appends to. The service runs in-process here, so since Q86 its lines
-    // go to the test run's throwaway directory (AuditIsolation), never the machine's real log.
+    // The log this process writes. The service runs in it here, so its lines go to the test run's own folder
+    // (AuditIsolation), never to the machine's real log.
     private static int CountAuditLines() => AuditLines.Count(AuditLog.EffectiveLogPath);
 
     private static IReadOnlyList<string> ReadAuditLinesAfter(int skipCount) => AuditLines.After(AuditLog.EffectiveLogPath, skipCount);

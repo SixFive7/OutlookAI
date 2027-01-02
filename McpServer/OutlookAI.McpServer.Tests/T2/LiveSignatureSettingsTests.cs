@@ -10,23 +10,19 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The measurements G1-G3 of the signature research (2026-10-11, section 7) on a PST guest, run as
-/// live tests so they go through the live tier and its guards (Q147): which profile's defaults a
-/// draft gets when Outlook runs on a profile that is not the recorded default (G1); a deployed
-/// default in <c>Common\MailSettings</c> against an account's own (G2, written while Outlook runs);
-/// and a relocated signature folder (G3). Each states what OutlookAI does as a CONTRACT and what
-/// Outlook's own signature engine reports as a MEASUREMENT (a "MEASURED" line - recorded, never
-/// asserted, because it is what is being found out).
+/// Which signature a draft gets under the settings that decide it: the defaults of the profile Outlook runs on when
+/// another profile is recorded as the default, a default deployed in <c>Common\MailSettings</c> beside the account's
+/// own, a signature folder in another place, and an administrator's policy. Each test asserts what OutlookAI does, and
+/// writes what Outlook's own signature engine reports on a "MEASURED" line.
 /// <para>
-/// And the settings Outlook reads only when it starts - an administrator's policy, a deployed default
-/// and the accounts' own defaults - set BEFORE it starts by the live runner's <c>-SignatureSettings</c>
-/// step (Q200 (a), Q201): what Outlook ITSELF inserts in a new mail, a reply and a forward, measured,
-/// and OutlookAI held to doing the same.
+/// Outlook reads an administrator's policy, a deployed default and the accounts' own defaults when it starts. The live
+/// runner's <c>-SignatureSettings</c> step makes those before that, and the tests that begin with
+/// SetBeforeOutlookStarted need it. They read what Outlook itself does and hold OutlookAI to the same.
 /// </para>
 /// <para>
-/// Every setting a test changes is user-writable, read first, and put back exactly in finally; the
-/// Phase-4 fixture's registry snapshot fails the run if anything is not. Signatures carry the test
-/// prefix; drafts carry the tag and the run marker and are deleted (S3).
+/// Every setting a test changes is one a user may write, is read first, and is put back exactly in finally; the
+/// fixture's record of the registry fails the run when one is not. Signatures carry the test prefix; drafts carry the
+/// tag and the run's marker and are deleted.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase4)]
@@ -168,18 +164,19 @@ public sealed class LiveSignatureSettingsTests
                 .Single(a => ProfileAccountEntries.AddressEquals(a.Account, hubRow.Account));
             Assert.Equal(own.Name, row.NewMessage);
 
-            // Q201, measured 2026-11-18 with the setting made before Outlook started (runbook 4.14): the account's own
-            // default ranks above a deployed one, so it is the effective default. But Outlook's own Signatures dialog shuts
-            // the default choice under a deployed setting as under a policy (Q156 (d)), so OutlookAI refuses to change it.
+            // The account's own default ranks above a deployed one, in Outlook too, so it is the one that counts. But
+            // Outlook's own Signatures dialog shuts the choice of a default under a deployed setting as under a policy,
+            // so OutlookAI refuses to change it.
             Assert.Equal(own.Name, row.EffectiveNewMessage);
             Assert.Equal("account", row.DefaultsFrom);
             Assert.False(row.DefaultsEditable);
             SignatureRefusedException locked = Assert.Throws<SignatureRefusedException>(() => _fixture.SetDefaultSignature(own.Name, running, hubRow.Account, "new"));
             Assert.Equal("default_set_by_policy", locked.Reason);
 
-            // Q228 (b): nor is anything else written while it names one - no signature created, changed or deleted, the
-            // setting's or another, and no default for the scope it leaves alone. Each refusal comes before anything is
-            // written; a create that went through all the same would go with `deployed`, whose name it starts with.
+            // Nor is anything else written while the setting names one: no signature is created, changed or deleted,
+            // whether the setting names it or not, and no default is set for the other kind of mail. Each refusal comes
+            // before anything is written. A create that went through all the same would be removed with `deployed`,
+            // whose name it starts with.
             string notCreated = deployed.Name + "-New";
             foreach (ManageSignatureRequest refused in new[]
             {
@@ -211,7 +208,7 @@ public sealed class LiveSignatureSettingsTests
             Assert.Equal("accountDefault", byDefault.SignatureSource);
             Assert.Contains(own.BodyMarker, Service.Read(byDefault.EntryId).Body, StringComparison.Ordinal);
 
-            // Another choice stays allowed - the deployed one included - and the account's own default is suggested.
+            // Another choice stays allowed, the deployed one too, and the account's own default is suggested.
             DraftOutcome chosen = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null,
                 _fixture.TaggedSubject("g2-chosen"), "G2 chosen " + Marker, display: false, signature: deployed.Name);
@@ -244,22 +241,20 @@ public sealed class LiveSignatureSettingsTests
     }
 
     /// <summary>
-    /// Q200 (a) and Q201, decided by the maintainer 2026-11-18. With a signature setting an administrator made BEFORE
-    /// Outlook started - <see cref="LiveSignatureSettingsStep"/> - what Outlook ITSELF inserts in a new mail, a reply
-    /// and a forward of the hub, whether its compose window leaves one message's signature to the user (its Signature
-    /// button), and that OutlookAI inserts the same and allows the same.
-    /// <list type="bullet">
-    /// <item><b>GroupPolicy</b> (Q200): Group Policy names a default for new mail and one for replies and forwards.</item>
-    /// <item><b>Preference</b> (Q201): Outlook's general mail settings name the same two, not as a policy.</item>
-    /// <item><b>PreferenceNoOwnNew</b> (Q201): the same deployed setting, the hub's own default for replies instead.</item>
-    /// </list>
-    /// The hub account has one default of its own - for new mail under Preference, for replies under the policy and
-    /// under PreferenceNoOwnNew (<see cref="LiveSignatureSettingsStep.HubOwnDefaults"/>) - so each run ranks
-    /// the setting against the account's own for one scope and shows for the other what the setting does for an account
-    /// that has none.
-    /// Outlook's side is read from compose windows opened on the objects Outlook's own commands make - the kind that
-    /// crashed Outlook on 2026-10-04 (runbook 4.6), which is why the runner arms full crash dumps. MEASURED lines first,
-    /// then the contract. A run without the step proves nothing.
+    /// With a signature setting an administrator made before Outlook started (<see cref="LiveSignatureSettingsStep"/>,
+    /// which says what each of them sets): what Outlook itself puts in a new mail, a reply and a forward of the hub,
+    /// whether its compose window leaves the signature of one message to the user (its Signature button), and that
+    /// OutlookAI puts in the same and allows the same.
+    /// <para>
+    /// The hub account has an own default for one kind of mail only
+    /// (<see cref="LiveSignatureSettingsStep.HubOwnDefaults"/>), so each run ranks the setting against the account's
+    /// own default for that kind, and shows for the other what the setting does for an account without one.
+    /// </para>
+    /// <para>
+    /// Outlook's side is read from compose windows opened on the objects Outlook's own commands make. Such a window can
+    /// crash Outlook, and the runner keeps a full dump when one does. Everything measured is written down before the
+    /// asserts. A run without the step proves nothing.
+    /// </para>
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -284,7 +279,7 @@ public sealed class LiveSignatureSettingsTests
                 + "step set its own defaults.");
 
         // What the step promised, or there is nothing to read: both defaults of the setting from its own source, and
-        // nothing but test signatures named.
+        // only test signatures named.
         SignaturePolicySource source = scenario == LiveSignatureSettingsStep.GroupPolicy
             ? SignaturePolicySource.GroupPolicy
             : SignaturePolicySource.Preference;
@@ -330,14 +325,12 @@ public sealed class LiveSignatureSettingsTests
 
         string Role(string inserted) => roles.TryGetValue(inserted, out string? role) ? "'" + inserted + "' (" + role + ")" : inserted;
 
-        // How the step wrote the two values - Outlook treats an expandable string and a plain one differently (one of
-        // the things this measures).
+        // How the step wrote the two values: Outlook treats an expandable string and a plain one differently.
         string settingKey = SignaturePolicy.KeyPath(source);
         string valueKinds = RegistryValueKinds(settingKey, SignaturePolicy.NewSignatureValueName, SignaturePolicy.ReplySignatureValueName);
         _output.WriteLine($"MEASURED {scenario}: HKCU\\{settingKey} holds {valueKinds}; the hub's own defaults are new '{ownNew ?? "-"}', "
             + $"reply '{ownReply ?? "-"}'");
 
-        // A mail of this run, for the reply and the forward.
         string seedSubject = _fixture.TaggedSubject("signature-step-seed");
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, "Seed for the signature setting measurement " + Marker, attachmentPath: null);
         ComMailBrief seed = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, seedSubject, sentUtc);
@@ -345,7 +338,7 @@ public sealed class LiveSignatureSettingsTests
         List<string> drafts = new();
         try
         {
-            // OUTLOOK'S SIDE: what it inserts itself, and whether its compose window leaves the choice to the user.
+            // Outlook's side: what it puts in itself, and whether its compose window leaves the choice to the user.
             Dictionary<OutlookComposeKind, string> outlookInserted = new();
             Dictionary<OutlookComposeKind, bool?> signatureMenu = new();
             List<string> unread = new();
@@ -372,7 +365,7 @@ public sealed class LiveSignatureSettingsTests
                 }
             }
 
-            // OUTLOOKAI'S SIDE: the default a draft gets, and whether one message may have another signature or none.
+            // OutlookAI's side: the default a draft gets, and whether one message may have another signature or none.
             Dictionary<OutlookComposeKind, string> outlookAiInserted = new();
             DraftOutcome newDraft = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null,
@@ -386,7 +379,7 @@ public sealed class LiveSignatureSettingsTests
             drafts.Add(forwardDraft.EntryId);
             outlookAiInserted[OutlookComposeKind.Forward] = InsertedByOutlookAI(forwardDraft, candidates);
 
-            // Another signature than the one the new mail got, by Outlook's reckoning and by OutlookAI's.
+            // Another signature than the one the new mail got, in Outlook as in OutlookAI.
             string anotherNew = candidates.First(c => !string.Equals(c, outlookInserted[OutlookComposeKind.New], StringComparison.Ordinal)
                 && !string.Equals(c, outlookAiInserted[OutlookComposeKind.New], StringComparison.Ordinal));
             (bool namedAllowed, string namedWhy) = TryDraft(drafts, () => Service.NewDraft(
@@ -403,7 +396,7 @@ public sealed class LiveSignatureSettingsTests
             _output.WriteLine($"MEASURED {scenario}: OutlookAI {(namedAllowed ? "allows" : "refuses")} '{anotherNew}' in one new mail ({namedWhy}) "
                 + $"and {(noneAllowed ? "allows" : "refuses")} none ({noneWhy})");
 
-            // THE CONTRACT: OutlookAI does what Outlook does (Q156, Q201).
+            // OutlookAI must do what Outlook does.
             Assert.True(unread.Count == 0, "Outlook's side could not be read: " + string.Join("; ", unread));
             foreach (OutlookComposeKind kind in outlookInserted.Keys)
             {
@@ -435,16 +428,17 @@ public sealed class LiveSignatureSettingsTests
     }
 
     /// <summary>
-    /// Q156, decided by the maintainer 2026-11-18 ((d) of the measurement's decisions): with the same signature setting
-    /// made before Outlook started, what Outlook's OWN Signatures dialog lets a user do - read by the runner before the
-    /// suite (<c>Testbed/guest/Measure-SignatureDialog.ps1</c>, closed as Cancel does), handed over in
-    /// <see cref="LiveSignatureSettingsStep.DialogVariableName"/> - and that OutlookAI allows the same (Q228 (b)): while the
-    /// dialog's New messages and Replies/forwards boxes, its signature list and its New button are shut, manage_signature
-    /// refuses every write - a default changed, a signature created, edited, renamed or deleted - and while they are
-    /// open it refuses none for the setting (<see cref="SignaturePolicy.LocksSignatures"/>, the rule the refusal itself
-    /// asks, which T1 <c>SignatureManagerTests</c> holds to every action). Read-only: OutlookAI's side is the decision it
-    /// takes, asked of the policy it reads. MEASURED lines first, then the contract. A run without the step proves
-    /// nothing.
+    /// With the same signature setting made before Outlook started: what Outlook's own Signatures dialog lets a user
+    /// do, and that OutlookAI allows the same. The runner read the dialog before the tests
+    /// (<c>Testbed/guest/Measure-SignatureDialog.ps1</c>, which closes it as Cancel does) and hands over the file in
+    /// <see cref="LiveSignatureSettingsStep.DialogVariableName"/>.
+    /// <para>
+    /// While the dialog's New messages and Replies/forwards boxes, its signature list and its New button are shut,
+    /// manage_signature must refuse every write. While they are open it may refuse none for the setting. OutlookAI's
+    /// side is asked of the rule that the refusal itself asks, <see cref="SignaturePolicy.LocksSignatures"/>, which T1
+    /// <c>SignatureManagerTests</c> holds to every action, so nothing is written here. Everything measured is written
+    /// down before the asserts. A run without the step proves nothing.
+    /// </para>
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -495,7 +489,6 @@ public sealed class LiveSignatureSettingsTests
             ? "not found"
             : $"'{control.Value ?? "-"}' ({control.Type}, enabled={Show(control.Enabled)})";
 
-        // MEASURED: the dialog as Outlook showed it under the setting.
         _output.WriteLine($"MEASURED {scenario} Signatures dialog: found={dialog.DialogFound} class={dialog.DialogClass ?? "-"} "
             + $"settled after {(dialog.SettledAfterSeconds == null ? "- (read as it was)" : dialog.SettledAfterSeconds + " s")}; closed={dialog.Closed}; "
             + $"signature folder unchanged={Show(dialog.FolderUnchanged)}"
@@ -524,9 +517,8 @@ public sealed class LiveSignatureSettingsTests
                 ? "refuses every manage_signature write - " + policy.DescribeNamedDefaults()
                 : "refuses no manage_signature write for a setting - none names a default"));
 
-        // The reading is whole, and the probe pressed nothing: the folder is as it was, and without a setting - the
-        // control - so is every signature default. Under a setting the dialog rewrites the defaults as it opens,
-        // which is Outlook's doing and a measurement (above), not the probe's.
+        // The reading is whole, and the probe pressed nothing: the signature folder is as it was, and without a setting
+        // so is every signature default. Under a setting the dialog itself rewrites the defaults as it opens.
         Assert.True(dialog.Refused == null, "the dialog probe refused: " + dialog.Refused);
         Assert.True(dialog.Errors.Count == 0, "the dialog probe failed: " + string.Join("; ", dialog.Errors));
         Assert.True(dialog.DialogFound && dialog.Closed, "the Signatures dialog was not both found and closed");
@@ -541,9 +533,9 @@ public sealed class LiveSignatureSettingsTests
             && dialog.NewButton?.Enabled != null,
             "the dialog's default boxes, its signature list or its New button could not be read");
 
-        // THE CONTRACT (Q228 (b)): OutlookAI refuses what Outlook's own dialog will not let a user do, and allows what it
-        // does - a change of each scope's default in its two boxes, a new signature with its New button, and editing,
-        // renaming or deleting one, which a user can do only after picking it from its signature list.
+        // OutlookAI must refuse what the dialog will not let a user do, and allow what it does: change each default in
+        // its two boxes, make a signature with the New button, and edit, rename or delete one, which a user can do only
+        // after picking it from the list.
         string verdict = policy.LocksSignatures ? "refuses every write" : "refuses no write for a setting";
         foreach ((string what, SignatureDialogControl control) in new[]
         {
@@ -618,9 +610,7 @@ public sealed class LiveSignatureSettingsTests
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
     }
 
-    // ------------------------------------------------------------------ helpers
-
-    /// <summary>A name the step set, which must be a test signature's - the only kind a test may name (rule 6).</summary>
+    /// <summary>A name the step set, which must be that of a test signature, the only kind a test may name.</summary>
     private static string RequireTestSignature(string? name, string what)
     {
         Assert.True(name != null, what + " is not set - the step sets it");
@@ -629,13 +619,11 @@ public sealed class LiveSignatureSettingsTests
         return name;
     }
 
-    /// <summary>Which candidate a draft of OutlookAI's carries, read back from the saved draft.</summary>
     private string InsertedByOutlookAI(DraftOutcome draft, IReadOnlyList<string> candidates)
     {
         return LiveSignatureSettingsStep.Classify(null, Service.Read(draft.EntryId).Body, candidates);
     }
 
-    /// <summary>Makes a draft; true when OutlookAI made it, false with the reason when it refused the signature.</summary>
     private static (bool Allowed, string Why) TryDraft(List<string> drafts, Func<DraftOutcome> make)
     {
         try
@@ -652,7 +640,7 @@ public sealed class LiveSignatureSettingsTests
 
     private static string Show(bool? value) => value == null ? "(unread)" : value.Value ? "true" : "false";
 
-    /// <summary>"NewSignature REG_EXPAND_SZ, ReplySignature REG_EXPAND_SZ" - each value's kind as it stands, or absent.</summary>
+    /// <summary>Each value's kind as it stands, or absent: "NewSignature REG_EXPAND_SZ, ReplySignature REG_EXPAND_SZ".</summary>
     private static string RegistryValueKinds(string keyPath, params string[] valueNames)
     {
         using RegistryKey? key = Registry.CurrentUser.OpenSubKey(keyPath, writable: false);
@@ -673,7 +661,7 @@ public sealed class LiveSignatureSettingsTests
         }));
     }
 
-    /// <summary>A signature name as a log may show it: a test signature's whole, any other as what it is.</summary>
+    /// <summary>A signature name as a log may show it: a test signature's whole, of any other only that it is another.</summary>
     private static string ShowName(string? name)
     {
         if (string.IsNullOrEmpty(name))

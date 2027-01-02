@@ -7,12 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Shared state for the Phase-5 T2/T3 live tier (the send tool): the MailService
-/// under test, an INDEPENDENT verify session (arrival sweeps, folder identities,
-/// modification of this run's own drafts), and one unique run marker for the S3
-/// double-match rule. ALL send-flow tests target the test hub only (S2/D20:
-/// hub-to-hub; business accounts get NO send-flow artifacts at all).
-/// Fixture disposal runs a final tag+marker cleanup on the hub.
+/// Shared state of the live tests of the send tool: the MailService under test, a COM session of the tests' own (it
+/// looks for what arrived and changes this run's drafts), and the run's marker. Every send goes from the hub to the hub
+/// and to nobody else. At the end the run's tagged items in the hub are deleted once more.
 /// </summary>
 public sealed class LivePhase5Fixture : IDisposable
 {
@@ -22,8 +19,7 @@ public sealed class LivePhase5Fixture : IDisposable
     {
         Settings = LiveTestSettings.Load();
 
-        // Fail-closed per-store count tripwire: no census, no live tier. Cheap after
-        // the first fixture (one process-wide baseline).
+        // No live test runs without the count tripwire's baseline. It is taken once per process.
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
         RunMarker = LiveRunMarker.ForFixture("p5");
@@ -34,19 +30,20 @@ public sealed class LivePhase5Fixture : IDisposable
 
     public MailService Service { get; }
 
-    /// <summary>Per-run unique marker; every artifact subject carries tag + marker (S3).</summary>
+    /// <summary>
+    /// This run's own marker. The subject of every item a test makes carries the tag and this; both are needed to
+    /// delete one.
+    /// </summary>
     public string RunMarker { get; }
 
-    /// <summary>Independent COM session for verification and test-side modifications; connected anew once Outlook went away.</summary>
+    /// <summary>The tests' own COM session; connected anew once Outlook went away.</summary>
     public OutlookComSession VerifySession => _outlook.GetOrConnect();
 
-    /// <summary>Builds a tagged subject: [OutlookAI-McpTest] + run marker + label.</summary>
     public string TaggedSubject(string label)
     {
         return LiveOutlookTestMailer.TaggedSubject(RunMarker, label);
     }
 
-    /// <summary>StoreID of a store by display name (via the verify session).</summary>
     public string GetStoreId(string storeDisplayName) => LiveIds.StoreIdOf(VerifySession, storeDisplayName);
 
     public void Dispose()
@@ -57,28 +54,25 @@ public sealed class LivePhase5Fixture : IDisposable
         }
         finally
         {
-            // Outside the teardown on purpose, exactly like LiveLifecycleFixture's copy: a
-            // tripwire that can be swallowed is not one. Whether this is where the run gets
-            // verified depends on the FILTER, which LiveTierRunPlan knows and this fixture
-            // does not.
+            // Outside the teardown, so that a failing teardown cannot skip the tripwire. Whether the run is verified
+            // here depends on the filter, which LiveTierRunPlan knows.
             LiveStoreCountTripwire.CollectionFinished(LiveCollections.Phase5);
         }
     }
 
-    /// <summary>This fixture's own teardown, separated so the tripwire signal cannot be skipped.</summary>
     private void DisposeCore()
     {
         try
         {
-            // Final belt: purge anything of THIS run still tagged in the hub store.
+            // What a test of this run may have left in the hub: by tag and marker, both.
             LiveOutlookTestMailer.DeleteTaggedArtifacts(Settings.TestHubStoreDisplayName, RunMarker);
         }
         catch (Exception)
         {
-            // Best-effort - each test already cleaned up and asserted in finally.
+            // Each test deletes and checks its own; the end of the run sweeps again and fails on what is left.
         }
 
-        // Releases COM references only - Outlook keeps running (S7: never kill/close).
+        // Lets go of the COM references only: Outlook keeps running.
         _outlook.Dispose();
 
         Service.Dispose();

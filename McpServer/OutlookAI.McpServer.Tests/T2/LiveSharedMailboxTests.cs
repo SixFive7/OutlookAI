@@ -10,29 +10,29 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2, cached Exchange, ONLY WHEN NAMED: what Outlook does in a mailbox that is not one of the user's own accounts (Q109,
-/// Q160, Q203 (d)), measured on the Exchange VM without a shared mailbox of its own. The real mailbox there has Full Access
-/// to the test account's, so in a second Outlook profile that holds only the real mailbox's account the test account's
-/// mailbox opens as somebody else's - and that is the mailbox these tests answer mail from.
+/// What Outlook does in a mailbox that is not one of the user's own accounts. These tests run only when they are named,
+/// on the Exchange VM. The real mailbox there has full access to the test account's, so in a second Outlook profile
+/// that holds only the real mailbox's account the test account's mailbox opens as somebody else's, and that is the
+/// mailbox these tests answer mail from.
 /// <para>
-/// Two runs, because no test writes in a mailbox that is somebody else's. The FIRST, in the profile that holds the test
-/// account, puts tagged mails in it and leaves them (<see cref="LiveKeptItems"/>). The SECOND, in the other profile, where
-/// every write is refused (<see cref="LiveMachineProfile.ExchangeGuest"/>), opens a new mail, replies and forwards from
-/// them, reads what Outlook put in, and closes each unsaved. The next run in the first profile sweeps the mails.
-/// <c>Docs/live-tier-on-the-vm.md</c>, section 4.21, has the steps.
+/// There are two runs, because no test writes in a mailbox that is somebody else's. The first, in the profile that
+/// holds the test account, puts tagged mails in it and leaves them (<see cref="LiveKeptItems"/>). The second, in the
+/// other profile, where every write is refused (<see cref="LiveMachineProfile.ExchangeGuest"/>), opens a new mail,
+/// replies and forwards from them, reads what Outlook put in, and closes each unsaved. The next run in the first
+/// profile removes the mails. <c>Docs/live-tier-on-the-vm.md</c>, section 4.21, has the steps.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase2)]
 [Trait("Category", "Live")]
 public sealed class LiveSharedMailboxTests
 {
-    /// <summary>The folder in the test account the mails for the index tests stand in, inside <see cref="ParentFolder"/>.</summary>
+    /// <summary>The folder in the test account, inside <see cref="ParentFolder"/>, for the mails of the index tests.</summary>
     internal const string NestedFolder = LiveOutlookTestMailer.TestFolderNamePrefix + "-SharedNested";
 
-    /// <summary>The folder that holds it: the index of somebody else's mailbox drops this name (Q74 B1).</summary>
+    /// <summary>The folder that holds it. The index of somebody else's mailbox leaves this name out of a mail's address.</summary>
     internal const string ParentFolder = LiveOutlookTestMailer.TestFolderNamePrefix + "-Shared";
 
-    /// <summary>How many mails stand in the nested folder: one more than the least the delegate folder tests look for.</summary>
+    /// <summary>How many mails stand in the nested folder: one more than the tests of such folders need at the least.</summary>
     internal const int NestedMails = 6;
 
     /// <summary>How many stand in the Inbox: one to answer as HTML, one as plain text.</summary>
@@ -61,8 +61,8 @@ public sealed class LiveSharedMailboxTests
     [Trait("Requires", "Transport")]
     public void TaggedMails_ArePutInTheTestAccount_ForTheNextRunToRead()
     {
-        // Before anything is sent: without this entry - the test account's mailbox through the other account's access - the
-        // next run has no mailbox to open. Its name goes on that run's command line; the console stays on the host.
+        // Before anything is sent: without this entry, the test account's mailbox through the other account's access,
+        // the next run has no mailbox to open. Its name goes on that run's command line. The output stays on the host.
         StoreView elsewhere = Assert.Single(
             Service.ListAccounts().Stores, s => string.Equals(s.SecondViewOf, Hub, StringComparison.OrdinalIgnoreCase));
         _output.WriteLine("THE NEXT RUN: -SharedMailboxName '" + elsewhere.DisplayName + "'");
@@ -97,11 +97,12 @@ public sealed class LiveSharedMailboxTests
     }
 
     /// <summary>
-    /// What Outlook puts in a new mail, a reply and a forward of somebody else's mailbox: which signature, from which account
-    /// and for whom, and whether the Signature button is open; and for each reply and forward that OutlookAI decides on the
-    /// same signature. A new mail of the user's own account is the control: it must carry that account's own default, or the defaults were not in force and
-    /// the rest says nothing. Every window is closed unsaved, seconds after it opened - long before Outlook saves an open one
-    /// by itself - and the Drafts of both mailboxes and the tagged items are counted before and after.
+    /// What Outlook puts in a new mail, a reply and a forward of somebody else's mailbox: which signature, from which
+    /// account and for whom, and whether the Signature button is open; and that OutlookAI decides on the same signature
+    /// for each reply and forward. A new mail of the user's own account is the control: it must carry that account's
+    /// own default, or the defaults were not in force and the rest says nothing. Every window is closed unsaved within
+    /// seconds, long before Outlook saves an open one by itself, and the Drafts of both mailboxes and the tagged items
+    /// are counted before and after.
     /// </summary>
     [Fact]
     [Trait("Requires", "CachedExchange")]
@@ -142,7 +143,7 @@ public sealed class LiveSharedMailboxTests
             }
             else if (kind != OutlookComposeKind.New)
             {
-                // What reply_draft and forward_draft decide for the same mail: nothing may be saved here to see it done.
+                // What reply_draft and forward_draft would decide for the same mail. Nothing may be saved here to see them do it.
                 SignatureDecision ours = SignatureSelector.Decide(
                     SignatureEnvironment.ReadCurrent(), SignatureRequest.AccountDefault,
                     reading.SendingAccount == null ? null : new SignatureSendingAccount(reading.SendingAccount, null), replyOrForward: true, running);

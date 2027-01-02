@@ -11,34 +11,31 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Q149 (d) stage 1 - an Outlook with no window, on Office LTSC 2024. Every trial ends Outlook the S7 way and
-/// cold-starts it over COM (OUTLOOK.EXE -Embedding, no Explorer, no Inspector, nothing on screen), so each
-/// trial sees exactly the state an agent session meets when it is the one that starts Outlook.
+/// Measures what an Outlook without a window does with a compose window, on Office LTSC 2024. Every trial quits Outlook
+/// properly and starts it again over COM (OUTLOOK.EXE -Embedding, nothing on screen), as an agent's session does when
+/// it is the one that starts Outlook.
 /// <list type="bullet">
-/// <item><b>L1 (decisive)</b>: the shipped compose - <c>ReviseHeldDocument</c>, reached through
-/// <c>TryUpdateDraft</c> - in a session with NO lifetime pin. Does closing the never-shown compose window end
-/// the window-less Outlook? 20 trials; L1c is the same with the product's pin, as the control.</item>
-/// <item><b>L2, W2, W3</b>: an inspector fetched on a re-opened draft and never activated: the editor read
-/// once, re-read every 250 ms for 30 s, and re-read from 180 s after the start - then closed, and Outlook's
-/// lifetime watched.</item>
-/// <item><b>W4, W5</b>: a Windows-level show without Outlook's Activate - of the inspector's own window, and of
-/// the pin Explorer's - then the editor read.</item>
-/// <item><b>W6</b>: the product's promotion once in a process, then later drafts read and committed with no
-/// Activate; then a displayed Explorer opened and closed, and read again.</item>
-/// <item><b>W7</b>: W6 with B3's commit on every later draft - <c>ModifiedFormPages.Add("Message")</c> before
-/// the read, <c>Close(olSave)</c> after the edit - the one promotion per process tried end to end.</item>
-/// <item><b>P1-P3</b> (added 2026-11-18, after Q208 B was decided on the cells above): the PRODUCT as it drafts
-/// since - P1 one promotion per Outlook start and every later draft direct, the last session out closing the pin;
-/// P2 two sessions sharing one pin, the last out closing the one the other made; P3 a COM-started Outlook with a
-/// displayed Explorer, where no draft may activate anything. Every cold start of these cells is also logged for
-/// Q180 (b) (<see cref="Q180ColdStartWatch"/>).</item>
+/// <item><b>L1</b>: the product's compose in a session without the pin that keeps Outlook running. Does closing the
+/// compose window, which was never shown, end Outlook? L1c is the same with the pin, as the control.</item>
+/// <item><b>L2, W2, W3</b>: an inspector that is never activated. Its editor is read once, every 250 ms for 30 s, and
+/// from 180 s after the start; then it is closed and Outlook's exit watched.</item>
+/// <item><b>W4, W5</b>: the inspector's or the pin's window shown by Windows, without Outlook's Activate, before the
+/// read.</item>
+/// <item><b>W6</b>: the product's promotion once in a process, then later drafts read and saved without an Activate;
+/// then a displayed Explorer opened and closed, and the editor read again. <b>W7</b> is W6 with another way to save:
+/// <c>ModifiedFormPages.Add("Message")</c> before the read, <c>Close(olSave)</c> after the edit.</item>
+/// <item><b>P1 to P3</b>: the product as it drafts. P1: one promotion for each start of Outlook, every later draft read
+/// directly, and the last session to leave closes the pin. P2: two sessions on one pin. P3: a displayed Explorer, where
+/// no draft may activate anything. <b>P4 and P5</b> are P1 and P3 while a person types in another program.</item>
+/// <item><b>P6 to P9</b>: whether a draft takes the foreground from that program once Windows' foreground lock has run
+/// out, with their controls.</item>
 /// </list>
-/// Why L1 goes through update_draft and not new_draft: new_draft sets the subject only after the compose, so
-/// an Outlook that ends at the compose's close would leave an UNTAGGED draft behind (rule 2). The inspector
-/// work is the same method either way; update_draft's draft is tagged before it starts.
+/// L1 uses update_draft, whose draft has its tag before the compose starts. new_draft sets the subject only after the
+/// compose, so an Outlook that ends when the compose window closes would leave a draft without a tag, which no clean-up
+/// may delete.
 /// <para>
-/// Every attempt is one <see cref="Q149Cells.LinePrefix"/> JSON line. The measurement asserts only what makes
-/// it a measurement - a cold start really was one, the trials ran - and records everything else as data.
+/// Every attempt is one <see cref="Q149Cells.LinePrefix"/> JSON line. The tests assert only what makes this a
+/// measurement (a cold start really was one, the trials ran) and record everything else.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.ComposeSurface)]
@@ -65,18 +62,18 @@ public sealed class LiveQ149WindowlessComposeTests
     private const int AttemptsP8 = 3;
 
     /// <summary>
-    /// A quiet spell: no input and no change of the foreground for this long before a P9 step - so a 200 s lock has run out
-    /// whether its clock runs from the last input or from the last foreground change.
+    /// A quiet spell: no input and no change of the foreground for this long before a step of P9. A lock of 200 s has
+    /// then run out, whether its clock runs from the last input or from the last change of the foreground.
     /// </summary>
     private const double QuietSeconds = 215;
 
-    /// <summary>Windows' default foreground lock time-out (200 s), which the test machines never have in effect (Q223 (b)).</summary>
+    /// <summary>Windows' default foreground lock time-out, 200 s. The test machines have another one in effect.</summary>
     private const uint WindowsDefaultForegroundLockMs = 200_000;
 
-    /// <summary>How long without input before a draft counts as after that lock ran out: its 200 s and a margin.</summary>
+    /// <summary>How long without input before a draft counts as one after that lock ran out: its 200 s and a margin.</summary>
     private const double IdleBeyondTheLockSeconds = 215;
 
-    /// <summary>A key every 40 ms: a fast typist's pace, twice over.</summary>
+    /// <summary>A key every 40 ms: twice as fast as a fast typist.</summary>
     private const int TypingIntervalMs = 40;
 
     /// <summary>The typing starts this long before each draft, so the foreground lock is engaged when the draft begins.</summary>
@@ -85,15 +82,18 @@ public sealed class LiveQ149WindowlessComposeTests
     private readonly LiveQ149Fixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    /// <summary>The P cells' stand-in for the program a person types in (<see cref="Q149ForegroundHolder"/>); null outside them.</summary>
+    /// <summary>
+    /// The window that stands in for the program a person types in (<see cref="Q149ForegroundHolder"/>). Only the P
+    /// cells have one.
+    /// </summary>
     private Q149ForegroundHolder? _holder;
 
-    /// <summary>Whether the P cell running types into <see cref="_holder"/> during each draft (P4, P5).</summary>
+    /// <summary>Whether the running P cell types into <see cref="_holder"/> during each draft.</summary>
     private bool _typing;
 
     /// <summary>
-    /// Whether <see cref="ProductDraft"/> brings the holder to the foreground first - every cell but P9, which hands the
-    /// foreground over itself and must change nothing in the quiet spell before a draft.
+    /// Whether <see cref="ProductDraft"/> brings the holder to the foreground first. Every cell does but P9, which
+    /// hands the foreground over itself and may change nothing in the quiet spell before a draft.
     /// </summary>
     private bool _takeForegroundBeforeDrafts = true;
 
@@ -105,8 +105,8 @@ public sealed class LiveQ149WindowlessComposeTests
 
     private Q149Run Run => _fixture.Run;
 
-    // One test per cell, so a run can select any group of cells by name and stay short: a run on a frozen
-    // guest has to finish its suite well inside the time its checkpoint allows.
+    // One test for each cell, so that a run can select cells by name and stay short: a run on a guest with a frozen
+    // clock has to end within the time its checkpoint allows.
 
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -441,7 +441,7 @@ public sealed class LiveQ149WindowlessComposeTests
         // P6 to P9f are left out: each waits until the desktop has had no input for 215 s, and they run alone.
     }
 
-    // ------------------------------------------------------------------ L1: the shipped compose
+    // ------------------------------------------------------------------ L1: the product's compose
 
     private void ShippedCompose(string cell, int trials, bool pin)
     {
@@ -472,7 +472,7 @@ public sealed class LiveQ149WindowlessComposeTests
                     .Set("pinError", session.ComposeSurfacePinError);
                 watch = RequireColdStart(attempt, clock);
 
-                // The draft, tagged before anything else touches it, through a second client that lets go again.
+                // The draft is made, with its tag, through a second client that then lets go.
                 string entryId;
                 string storeId;
                 using (Q149OutlookClient seeder = Q149OutlookClient.Connect(clock, allowStart: false))
@@ -716,13 +716,12 @@ public sealed class LiveQ149WindowlessComposeTests
         Assert.Equal(trials, observed);
     }
 
-    // ------------------------------------------------------------------ W6, W7: one promotion per process
+    // ------------------------------------------------------------------ W6, W7: one promotion for each process
 
     /// <summary>
-    /// The product's promotion on a process's first draft, then the editor read directly on every later one.
-    /// W6 commits those as B1 does (<c>CurrentItem.Save</c>, <c>Close(olDiscard)</c>); W7
-    /// (<paramref name="formPageCommit"/>) as B3 does (<c>ModifiedFormPages.Add("Message")</c> before the
-    /// read, <c>Close(olSave)</c> after the edit).
+    /// The product's promotion on the first draft of a process, then the editor read directly on every later one. W6
+    /// saves those with <c>CurrentItem.Save</c> and <c>Close(olDiscard)</c>; W7 (<paramref name="formPageCommit"/>)
+    /// with <c>ModifiedFormPages.Add("Message")</c> before the read and <c>Close(olSave)</c> after the edit.
     /// </summary>
     private void PromoteOnce(string cell, int processes, int draftsPerProcess, bool formPageCommit)
     {
@@ -753,7 +752,7 @@ public sealed class LiveQ149WindowlessComposeTests
                     bool afterExplorer = d == draftsPerProcess + 1;
                     if (afterExplorer)
                     {
-                        // A6b: a displayed Explorer opened and closed while the pin stays - does the editor survive it?
+                        // Can the editor still be read after a displayed Explorer was opened and closed?
                         OpenAndCloseADisplayedExplorer(client, process);
                     }
 
@@ -778,8 +777,7 @@ public sealed class LiveQ149WindowlessComposeTests
                             inspector = item.GetInspector;
                             if (d == 1)
                             {
-                                // PROMOTED ON PURPOSE: W6 and W7 measure the promotion itself, the product's one per process
-                                // in an Outlook with no window (Q208 B).
+                                // PROMOTED ON PURPOSE: W6 and W7 measure the promotion itself.
                                 document = ComposeSurface.PromoteForWordEditor((object)inspector, out string? error, out bool windowless);
                                 attempt.Set("promotionError", error).Set("windowlessAtPromotion", windowless);
                             }
@@ -899,16 +897,15 @@ public sealed class LiveQ149WindowlessComposeTests
             changedForm));
     }
 
-    // ------------------------------------------------------------------ P1, P2, P3: the product as it drafts since Q208 B
+    // ------------------------------------------------------------------ the P cells: the product as it drafts
 
     /// <summary>
-    /// P1: per cold start, one product session - the default registry, the product's own pin rules - drafts
-    /// <paramref name="draftsPerProcess"/> drafts through update_draft. Each draft's route, the windows it put on screen and
-    /// any change of foreground are recorded; then the session ends - the last session out - and Outlook's exit is
-    /// watched. The commits are re-read through a separate client at the end. With <paramref name="typing"/> (P4) a
-    /// person types throughout each draft, and where every key went is recorded. With <paramref name="foregroundLockMs"/>
-    /// (P6) that foreground lock time-out is in effect for the cell, and - unless a person types - the drafts wait until
-    /// the desktop has had no input for longer, so the lock has run out (Q223 (b)).
+    /// P1. For each cold start, one session of the product makes <paramref name="draftsPerProcess"/> drafts through
+    /// update_draft; each draft's route, the windows it showed and any change of the foreground are recorded. Then the
+    /// session ends, as the last one, and Outlook's exit is watched. At the end the saved drafts are read again through
+    /// a separate client. With <paramref name="typing"/> (P4) a person types throughout each draft, and where every key
+    /// went is recorded. With <paramref name="foregroundLockMs"/> (P6) that foreground lock time-out is in effect and,
+    /// unless a person types, the drafts wait until it has run out.
     /// </summary>
     private void ProductOncePerStart(string cell, int processes, int draftsPerProcess, bool typing = false, uint? foregroundLockMs = null)
     {
@@ -1022,9 +1019,9 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// P2: two product sessions in one window-less Outlook. The first drafts (the promotion, then direct) and so makes
-    /// the pin; the second drafts on it; the first leaves - Outlook must stay up - the second drafts once more and
-    /// leaves last, closing by its window a pin it did not make.
+    /// P2: two sessions of the product in one Outlook without a window. The first drafts and so makes the pin; the
+    /// second drafts on it. The first leaves, and Outlook must stay up. The second drafts once more and leaves last,
+    /// closing by its window a pin it did not make.
     /// </summary>
     private void SharedPin(string cell)
     {
@@ -1118,9 +1115,9 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// P3: a COM-started Outlook in which an Explorer is then displayed (parked off-screen) - the state an agent's
-    /// cold start is in once the user opens Outlook. Every product draft must read its editor directly, with no window
-    /// activated and no pin made; closing the Explorer, its only window, then ends it.
+    /// P3: an Outlook started over COM in which an Explorer is then displayed, parked off-screen, as after an agent's
+    /// cold start once the person opens Outlook. Every draft must read its editor directly, with no window activated
+    /// and no pin made; closing the Explorer, Outlook's only window, then ends it.
     /// </summary>
     private void ComStartWithAWindow(string cell, int drafts, bool typing = false, uint? foregroundLockMs = null)
     {
@@ -1169,8 +1166,8 @@ public sealed class LiveQ149WindowlessComposeTests
 
             if (foregroundLock != null && explorer != null)
             {
-                // The positive control (Q223 (b)): Outlook's own request for its Explorer to come forward, under the lock
-                // run out - where it should take the foreground - and under the test machine's own lock, where it should not.
+                // The control: Outlook's own request for its Explorer to come forward. Once the lock has run out it
+                // should take the foreground; under the test machine's own lock it should not.
                 Q149Attempt control = new(cell + "-control", 1);
                 ActivateTheExplorer(client, explorer, control, "lockRunOut");
                 foregroundLock.Restore();
@@ -1178,7 +1175,7 @@ public sealed class LiveQ149WindowlessComposeTests
                 Run.Write(control);
             }
 
-            // The user's close of their window: with no pin, the window-less Outlook ends.
+            // The person closes their window: without a pin, the Outlook left without a window ends.
             if (explorer != null)
             {
                 object closing = explorer;
@@ -1225,10 +1222,10 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// Q223 (b): puts <paramref name="milliseconds"/> in effect as the foreground lock time-out for the cell - none when
-    /// null - and, when <paramref name="waitUntilItRunsOut"/>, waits sending nothing until the desktop has had no input
-    /// for <see cref="IdleBeyondTheLockSeconds"/>, so the lock has run out before the cell's first step. Its facts go on
-    /// the cell's lock line (<c>-lock</c>), written when the lock is put back.
+    /// Puts <paramref name="milliseconds"/> in effect as the foreground lock time-out for the cell, or none when null.
+    /// With <paramref name="waitUntilItRunsOut"/> it waits, sending nothing, until the desktop has had no input for
+    /// <see cref="IdleBeyondTheLockSeconds"/>. What it found goes on the cell's lock line (<c>-lock</c>), written when
+    /// the lock is put back.
     /// </summary>
     private Q149ForegroundLock? SetForegroundLock(Q149ForegroundHolder holder, string cell, uint? milliseconds, bool waitUntilItRunsOut)
     {
@@ -1256,9 +1253,9 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// Waits, sending nothing, until the desktop has had no input for <see cref="IdleBeyondTheLockSeconds"/> - a 200 s lock
-    /// has then run out - and records how long that took on <paramref name="record"/>. Throws after ten minutes: a desktop
-    /// that keeps receiving input cannot be measured so.
+    /// Waits, sending nothing, until the desktop has had no input for <see cref="IdleBeyondTheLockSeconds"/>, and
+    /// records on <paramref name="record"/> how long that took. Throws after ten minutes: a desktop that keeps getting
+    /// input cannot be measured this way.
     /// </summary>
     private void WaitUntilIdle(string cell, Q149Attempt record)
     {
@@ -1283,13 +1280,13 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// P8, the controls of P6 and P7 (Q223 (b)). First the instruments: a second window of the test's own takes the
-    /// foreground for 300 ms - the 10 ms poll must show it and the holder count its deactivation, or a "no loss" says
-    /// nothing. Then a program of its own (<see cref="Q149ForegroundRequester"/>, started before the holder) asks Windows for
-    /// the foreground, <paramref name="attempts"/> times in each of three arms: the machine's own lock after more than
-    /// 215 s without input (Windows should refuse), Windows' default 200 s lock after the same (it has run out: Windows
-    /// should let it), and that lock with a person typing (Windows should refuse). Only if all three come out so does the
-    /// 200 s lock running out mean, on these machines, what Windows documents.
+    /// P8, the controls of P6 and P7. First the instruments: a second window of the test's own takes the foreground for
+    /// 300 ms, which the 10 ms poll and the holder must both notice, or a "no loss" says nothing. Then another program
+    /// (<see cref="Q149ForegroundRequester"/>, started before the holder) asks Windows for the foreground,
+    /// <paramref name="attempts"/> times each: under the machine's own lock after 215 s without input (Windows should
+    /// refuse), under Windows' default lock of 200 s after the same time (it has run out, so Windows should allow it),
+    /// and under that lock while a person types (Windows should refuse). Only when all three come out so does a lock
+    /// that ran out mean on these machines what Windows documents.
     /// </summary>
     private void Controls(string cell, int attempts)
     {
@@ -1344,17 +1341,14 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// P9, Q223 (b) with its condition made explicit. The person's window - the holder, or with
-    /// <paramref name="personInAnotherProcess"/> the requester's, a process of its own that the test host hands the
-    /// foreground to - takes the foreground once; then nothing is typed and nothing changes the foreground for
-    /// <see cref="QuietSeconds"/> before each measured step, with <paramref name="lockMs"/> in effect (the machine's own
-    /// when null). Per start: the promotion (after a quiet spell unless <paramref name="quietBeforeThePromotion"/> is
-    /// false), then with <paramref name="directDraft"/> one direct draft after a quiet spell; after the starts, with
-    /// <paramref name="display"/>, an Explorer displayed after a quiet spell - as the user opens Outlook. Every line carries
-    /// the seconds since the person's window last took the foreground and since the last input; after a loss the cell waits
-    /// 5 s, records where the foreground rests, and gives it back - which starts the next quiet spell. With
-    /// <paramref name="personTypesFirst"/> the person types into their window for a second before each quiet spell, so
-    /// their program has received the last input when the spell ends.
+    /// P9. The person's window takes the foreground once: the holder, or with <paramref name="personInAnotherProcess"/>
+    /// the window of the requester, another process. Then nothing is typed and nothing changes the foreground for
+    /// <see cref="QuietSeconds"/> before each measured step, with <paramref name="lockMs"/> in effect (the machine's
+    /// own when null). For each start: the promotion (after a quiet spell unless
+    /// <paramref name="quietBeforeThePromotion"/> is false), and with <paramref name="directDraft"/> one direct draft
+    /// after a quiet spell. After the starts, with <paramref name="display"/>, an Explorer is displayed after a quiet
+    /// spell, as when the person opens Outlook. With <paramref name="personTypesFirst"/> the person types into their
+    /// window for a second before each quiet spell, so that their program has received the last input when it ends.
     /// </summary>
     private void AfterAQuietSpell(string cell, int starts, uint? lockMs, bool personInAnotherProcess, bool quietBeforeThePromotion, bool directDraft, bool display, bool personTypesFirst)
     {
@@ -1501,9 +1495,9 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// The person types into their window for a second (P9e, P9f): it is given the foreground first if it lost it, and
-    /// the keys that went out and those held back - another window had the foreground - go on <paramref name="attempt"/>.
-    /// Their program has then received the last input; the quiet spell that follows starts from it.
+    /// The person types into their window for a second (P9e, P9f), after it got the foreground back if it lost it.
+    /// <paramref name="attempt"/> records the keys that went out and those held back because another window had the
+    /// foreground. The quiet spell that follows starts from this.
     /// </summary>
     private static void ThePersonTypes(Q149ForegroundHolder holder, Q149ForegroundRequester? requester, Stopwatch quiet, Q149Attempt attempt, ref int asks)
     {
@@ -1521,15 +1515,16 @@ public sealed class LiveQ149WindowlessComposeTests
             .Set("personTypedKeysHeldBackFor", typed?.Keys.SkippedTo);
     }
 
-    /// <summary>The window the person types in: the requester's in a program of its own, or the holder's.</summary>
+    /// <summary>The window the person types in: the requester's, in a program of its own, or the holder's.</summary>
     private static IntPtr PersonsWindow(Q149ForegroundHolder holder, Q149ForegroundRequester? requester)
     {
         return requester?.Window ?? holder.Window;
     }
 
     /// <summary>
-    /// Gives the person's window the foreground and starts <paramref name="quiet"/> when it changed. The holder takes it;
-    /// a requester is handed it by the test host, which must hold it to grant it (<c>AllowSetForegroundWindow</c>).
+    /// Gives the person's window the foreground, and starts <paramref name="quiet"/> when that changed it. The holder
+    /// takes it; a requester is handed it by the test host, which must have the foreground to hand it on
+    /// (<c>AllowSetForegroundWindow</c>).
     /// </summary>
     private static void GiveThePersonTheForeground(Q149ForegroundHolder holder, Q149ForegroundRequester? requester, Stopwatch quiet, ref int asks)
     {
@@ -1558,7 +1553,7 @@ public sealed class LiveQ149WindowlessComposeTests
 
     /// <summary>
     /// Waits, sending nothing and changing nothing, until the person's window has held the foreground for
-    /// <see cref="QuietSeconds"/> since it last took it, and the desktop has had no input for as long; the seconds go on
+    /// <see cref="QuietSeconds"/> and the desktop has had no input for as long. The seconds go on
     /// <paramref name="attempt"/>. Throws after twelve minutes.
     /// </summary>
     private void WaitUntilQuiet(string cell, Stopwatch quiet, Q149Attempt attempt)
@@ -1586,11 +1581,11 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// One step of a quiet spell (<paramref name="step"/>), watched: the lock and the seconds go on <paramref name="attempt"/>,
-    /// then how long the 10 ms poll found another window than the person's in the foreground, the person's window's own
-    /// deactivations, and where the foreground is after it. After a loss the cell waits 5 s, records where the foreground
-    /// rests, and gives it back to the person's window, which starts the next quiet spell. A measured step under 200 s of
-    /// quiet fails: it would not be a step after the lock ran out.
+    /// One step after a quiet spell (<paramref name="step"/>), watched: how long the 10 ms poll found another window
+    /// than the person's in the foreground, how often the person's window lost it, and where the foreground is
+    /// afterwards go on <paramref name="attempt"/>, with the lock and the seconds. After a loss the cell waits 5 s,
+    /// records where the foreground rests, and gives it back, which starts the next quiet spell. A measured step after
+    /// less than 200 s of quiet fails: it would not be a step after the lock ran out.
     /// </summary>
     private (bool Lost, long AwayMs) AQuietStep(Q149ForegroundHolder holder, Q149ForegroundRequester? requester, Stopwatch quiet, Q149Attempt attempt, bool measured, ref int asks, Action step)
     {
@@ -1635,8 +1630,9 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// One arm of <see cref="Controls"/>: with the holder in the foreground - and typing in it, while <see cref="_typing"/> -
-    /// the requester asks for the foreground; its answer and the holder's view of the next half second go on one line each.
+    /// One arm of <see cref="Controls"/>: with the holder in the foreground, and typing in it while
+    /// <see cref="_typing"/>, the requester asks for the foreground. Its answer and what the holder saw in the next
+    /// half second go on one line each.
     /// </summary>
     private void Ask(Q149ForegroundRequester requester, Q149ForegroundHolder holder, string cell, string arm, int attempts, ref int iteration, Dictionary<string, (int Taken, int Asked)> arms)
     {
@@ -1674,7 +1670,10 @@ public sealed class LiveQ149WindowlessComposeTests
         arms[arm] = (taken, attempts);
     }
 
-    /// <summary>Where the holder's view of the foreground stands now: its timelines' mark and its deactivation counts.</summary>
+    /// <summary>
+    /// Where the holder's view of the foreground stands now: the marks in its timelines and how often it lost the
+    /// foreground.
+    /// </summary>
     private static (long Mark, (int, int, int) Losses) WatchTheForeground(Q149ForegroundHolder holder)
     {
         _ = holder.TakeForeground();
@@ -1682,9 +1681,9 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// What happened to the foreground since <paramref name="since"/>, on <paramref name="attempt"/> under names ending in
-    /// <paramref name="suffix"/>: how long GetForegroundWindow named another window, what it named, what Windows
-    /// announced, and the holder's own deactivations - so a loss is put on the step it happened in.
+    /// What happened to the foreground since <paramref name="since"/>, on <paramref name="attempt"/> under names ending
+    /// in <paramref name="suffix"/>, so that a loss is put on the step it happened in: how long GetForegroundWindow
+    /// named another window, which one, what Windows announced, and how often the holder itself lost the foreground.
     /// </summary>
     private static void RecordTheForeground(Q149ForegroundHolder holder, (long Mark, (int, int, int) Losses) since, Q149Attempt attempt, string suffix)
     {
@@ -1703,10 +1702,10 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// P7's positive control: with the holder in the foreground, the displayed Explorer is asked to come forward
-    /// (<c>Explorer.Activate()</c>) - Outlook's own request, as the promotion's is - and what happened to the foreground in
-    /// the next second goes on <paramref name="control"/> under names starting with <paramref name="label"/>, with the
-    /// lock in effect and the idle time. The holder takes the foreground back afterwards.
+    /// The control of P7: with the holder in the foreground, the displayed Explorer is asked to come forward
+    /// (<c>Explorer.Activate()</c>), which is Outlook's own request as the promotion's is. What happened to the
+    /// foreground in the next second goes on <paramref name="control"/> under names starting with
+    /// <paramref name="label"/>. The holder takes the foreground back afterwards.
     /// </summary>
     private void ActivateTheExplorer(Q149OutlookClient client, object explorer, Q149Attempt control, string label)
     {
@@ -1734,9 +1733,9 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// The product's own cold start: <c>OutlookComSession.Connect</c> as a COM host makes it, then the first store read -
-    /// the moment Outlook counts as ready for Q180 (b). A step that does not return within its budget is logged as a hang
-    /// and fails the cell; nothing is killed.
+    /// The product's own cold start: <c>OutlookComSession.Connect</c> as a COM host makes it, then the first store
+    /// read, when Outlook counts as ready. A step that does not return within its budget is logged as a hang and fails
+    /// the cell. Nothing is killed.
     /// </summary>
     private static OutlookComSession ProductColdStart(Q180ColdStartWatch start)
     {
@@ -1768,9 +1767,9 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// One product draft: a tagged draft seeded through a second client that lets go again, then the product's compose
-    /// through <paramref name="session"/>'s update_draft. Records the route, the time, the windows shown and any change of
-    /// foreground on <paramref name="attempt"/>.
+    /// One draft of the product: a tagged draft made through a second client that then lets go, and the product's
+    /// compose through update_draft of <paramref name="session"/>. Records the route, the time, the windows shown and
+    /// any change of the foreground on <paramref name="attempt"/>.
     /// </summary>
     private (string EntryId, string StoreId, string Token, bool Composed) ProductDraft(
         OutlookComSession session, Q149WindowWatch windows, Q149Attempt attempt, string cell, int iteration, Stopwatch clock)
@@ -1784,9 +1783,9 @@ public sealed class LiveQ149WindowlessComposeTests
 
         string token = Token(cell.Substring(3, 2), iteration, pin: true);
 
-        // The program a person types in, standing in: brought to the foreground before the draft, checked after it. In P4
-        // and P5 the person types in it from just before the draft until the draft returns. P9 hands the foreground over
-        // itself, so the quiet spell before the draft holds no change of it.
+        // The window that stands in for the person's program is brought to the foreground before the draft and checked
+        // after it. In P4 and P5 the person types in it until the draft returns. P9 hands the foreground over itself,
+        // so that the quiet spell before the draft holds no change of it.
         bool holderHadForeground = _holder != null && (_takeForegroundBeforeDrafts ? _holder.TakeForeground() : _holder.HasForeground);
         double idleSecondsBefore = WindowProbe.UserIdleSeconds();
         if (_typing && _holder != null)
@@ -1869,8 +1868,8 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// Ends <paramref name="session"/> - the last OutlookAI session out - and watches what follows: what its leave
-    /// decided, whether Outlook ended within 30 s and how, and whether a pin was left in the registry.
+    /// Ends <paramref name="session"/>, the last OutlookAI session to leave, and watches what follows: what it decided
+    /// on leaving, whether Outlook ended within 30 s and how, and whether a pin was left in the registry.
     /// </summary>
     private static (bool Exited, bool PinLeft) LastOut(OutlookComSession session, Q149ProcessWatch watch, Q149Attempt process, Stopwatch clock)
     {
@@ -1895,7 +1894,10 @@ public sealed class LiveQ149WindowlessComposeTests
         return outlook == null ? 0 : OutlookSessionRegistry.Default.TryRead()?.Find(outlook.Value)?.PinWindow ?? 0;
     }
 
-    /// <summary>An Explorer on the hub's Drafts - never the Inbox, where an Add can hand back a pin - displayed and parked off-screen.</summary>
+    /// <summary>
+    /// An Explorer on the hub's Drafts, displayed and parked off-screen. Never on the Inbox, where an Add can hand back
+    /// a pin.
+    /// </summary>
     private object? DisplayAParkedExplorer(Q149OutlookClient client, Q149Attempt process)
     {
         return client.Run<object?>((app, ns) =>
@@ -1967,7 +1969,6 @@ public sealed class LiveQ149WindowlessComposeTests
 
     // ------------------------------------------------------------------ shared steps
 
-    /// <summary>Asserts the trial really cold-started a window-less Outlook, and returns the watch on it.</summary>
     private Q149ProcessWatch RequireColdStart(Q149Attempt attempt, Stopwatch clock)
     {
         Q149ProcessWatch? watch = Q149ProcessWatch.AttachToTheOnlyOutlook(clock);
@@ -1994,8 +1995,8 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// Watches OUTLOOK.EXE from the end of the treatment for up to <paramref name="watchMs"/>, records the
-    /// presence samples, the exit time and code, the windows shown and the classification, and returns it.
+    /// Watches OUTLOOK.EXE from the end of the treatment for up to <paramref name="watchMs"/>, records when it was
+    /// there, the time and code of its exit, the windows shown and the classification, and returns that classification.
     /// </summary>
     private static Q149Lifetime WatchLifetime(
         Q149Attempt attempt,
@@ -2026,7 +2027,10 @@ public sealed class LiveQ149WindowlessComposeTests
         return lifetime;
     }
 
-    /// <summary>The product's pin: a never-displayed Explorer on the default Inbox, made the way TryPinProcess makes it.</summary>
+    /// <summary>
+    /// The product's pin: an Explorer on the default Inbox that is never displayed, made the way TryPinProcess makes
+    /// it.
+    /// </summary>
     private static object AddPin(dynamic app, dynamic ns, Q149Attempt attempt)
     {
         dynamic folder = ns.GetDefaultFolder(LiveComposeProbe.Inbox);
@@ -2079,8 +2083,8 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// W4/W5's treatment: every invisible Outlook window parked off-screen first (the product's own order until
-    /// 2026-12-21), then the one window shown by Windows WITHOUT activation, a pumped 60 ms, and hidden again.
+    /// The treatment of W4 and W5: every invisible Outlook window is parked off-screen first, so that nothing shows on
+    /// the screen. Then the one window is shown by Windows without activating it, for 60 ms, and hidden again.
     /// </summary>
     private static void ShowWithoutActivate(IntPtr hwnd, Q149Attempt attempt, string whose)
     {
@@ -2105,7 +2109,10 @@ public sealed class LiveQ149WindowlessComposeTests
         attempt.Set("foregroundChangedByShow", TestWin32.GetForegroundWindow() != foreground);
     }
 
-    /// <summary>A6b: an Explorer on the hub's Drafts - never the pin's folder, which would hand back the pin - displayed, parked, closed.</summary>
+    /// <summary>
+    /// An Explorer on the hub's Drafts, displayed, parked and closed. Never on the pin's folder, where an Add would
+    /// hand back the pin.
+    /// </summary>
     private void OpenAndCloseADisplayedExplorer(Q149OutlookClient client, Q149Attempt process)
     {
         client.Run<object?>((app, ns) =>
@@ -2149,10 +2156,10 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// Re-reads every written draft through a separate client: the new text in, the old out, what B3's commit could
-    /// leave behind - the message class and the form-definition properties - and any key a P4 or P5 typist sent that
-    /// ended up in it; then deletes every draft by EntryID, tag and marker. Returns how many carried the edit, how many
-    /// came back changed, and how many typed keys the drafts held in all.
+    /// Reads every saved draft again through a separate client: the new text in, the old out, what W7's way of saving
+    /// could leave behind (the message class and the form properties), and any key of a typist that ended up in it.
+    /// Then deletes every draft by EntryID, tag and marker. Returns how many carried the edit, how many came back
+    /// changed, and how many typed keys the drafts held in all.
     /// </summary>
     private (int Committed, int ChangedForm, int TypedKeys) VerifyCommits(string cell, IReadOnlyList<(string EntryId, string StoreId, string Token, int Iteration)> written)
     {
@@ -2201,7 +2208,7 @@ public sealed class LiveQ149WindowlessComposeTests
     }
 
     /// <summary>
-    /// How many of the typist's keys <paramref name="html"/> holds: the character itself, or written as Word's HTML may
+    /// How many of the typist's keys <paramref name="html"/> holds: the character itself, or the way Word's HTML may
     /// write it (<c>&amp;curren;</c>, <c>&amp;#164;</c>, <c>&amp;#xA4;</c>).
     /// </summary>
     private static int TypedKeysIn(string html)
@@ -2218,7 +2225,10 @@ public sealed class LiveQ149WindowlessComposeTests
         return count;
     }
 
-    /// <summary>Adds one draft's keys to a cell's totals: sent, gone elsewhere than the person's program, and drafts that lost any.</summary>
+    /// <summary>
+    /// Adds one draft's keys to the totals of a cell: sent, gone elsewhere than the person's program, and drafts that
+    /// lost any.
+    /// </summary>
     private static (int Sent, int Elsewhere, int Drafts) CountKeys(Q149Attempt attempt, (int Sent, int Elsewhere, int Drafts) keys)
     {
         int sent = attempt.Get("keysSent") is int s ? s : 0;

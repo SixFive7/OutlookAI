@@ -11,169 +11,134 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// What KIND of machine the live tier is running on. Declared by the settings file rather
-/// than sniffed, because every way of guessing it is a way of guessing it wrong: a profile
-/// that happens to have no delegate store today is not thereby a test machine.
+/// What kind of machine the live tests run on. The settings file says it; it is never guessed, because a profile
+/// without a shared mailbox is not a test machine for that reason.
 /// </summary>
 public enum LiveMachineProfile
 {
     /// <summary>
-    /// A real working profile - mail accounts, delegate/shared mailboxes, a populated
-    /// Windows Search index. The default, so a settings file written before this field
-    /// existed keeps the strict validation it was written under.
+    /// The maintainer's workstation: real mail accounts, shared mailboxes, a filled Windows Search index. No live test
+    /// runs there: <see cref="LiveTestSettings.Load"/> refuses it
+    /// (<see cref="LiveTestSettings.RefuseTheWorkstation"/>).
     /// <para>
-    /// <b>And READ-ONLY for live tests (Q72, enforced since Q74 - 2026-10-03).</b> The only
-    /// Production machine is the maintainer's workstation, and nothing may be written there: no
-    /// store, the designated test mailbox included, through any path - see
-    /// <see cref="LiveWriteAccess"/>, the one place that decides it. Being the default is what
-    /// makes that fail safe: a settings file that declares no profile is read-only too.
-    /// </para>
-    /// <para>
-    /// <b>And since Q116 (a), 2026-10-03, it runs no live test at all:</b>
-    /// <see cref="LiveTestSettings.Load"/> refuses a Production profile outright
-    /// (<see cref="LiveTestSettings.RefuseTheWorkstation"/>). Its Exchange-only tests moved to the
-    /// Exchange test VM (<see cref="ExchangeGuest"/>). The read-only rules above stay as the floor
-    /// beneath that refusal.
+    /// A settings file that names no profile reads as this one, so a file that forgot to say what the machine is runs
+    /// nothing. Beneath that refusal <see cref="LiveWriteAccess"/> refuses every write on it too, the designated test
+    /// mailbox included.
     /// </para>
     /// </summary>
     Production = 0,
 
     /// <summary>
-    /// A dedicated test machine: PST stores only, no mail accounts, no delegate mailboxes,
-    /// nothing in the local search index. Tests that need any of those name it under
-    /// <c>Requires</c> and must be filtered out on that; this value does not make them pass,
-    /// it makes the settings file honest about what the machine can offer.
+    /// An offline test guest whose mailboxes are made-up data files. It has no shared mailbox; whether it has a search
+    /// index or a way to send mail differs per guest. A test that needs one of those names it under <c>Requires</c> and
+    /// is left out of the run by the filter; this value does not make it pass.
     /// <para>
-    /// The ONLY profile that may write - its hub, under <see cref="StoreWriteAllowlist"/>'s tiers.
-    /// <c>Testbed/host/New-LiveTestSettings.ps1</c> renders every guest's settings with it and
-    /// refuses to render without it.
+    /// Tests may write in its hub, and a little in its other stores: see <see cref="StoreWriteAllowlist"/>.
+    /// <c>Testbed/host/New-LiveTestSettings.ps1</c> writes this value into the settings of every offline guest and
+    /// refuses any other.
     /// </para>
     /// </summary>
     Portable = 1,
 
     /// <summary>
-    /// The dedicated Exchange test VM, <c>OutlookAI-Exchange</c> (decided by the maintainer 2026-10-03,
-    /// Q108 to Q111): ONE cached Exchange mailbox - real, production mail of lower value, which is also
-    /// the hub - a populated search index, no PST, no mail sink, and internet. Nobody is at its keyboard
-    /// during a run, but the mailbox has an owner, a server, server-side rules and mail arriving, so
-    /// it gets the re-censuses a real mailbox needs (<see cref="TripwireRetryPolicy.For(LiveMachineProfile)"/>).
+    /// An Outlook profile of the Exchange test VM, <c>OutlookAI-Exchange</c>, in which a live test may write nothing:
+    /// the one that holds the real mailbox's account and opens the test account's mailbox as somebody else's, and the
+    /// one that holds the test account alone (<c>Testbed/host/New-LiveTestSettings.ps1</c>, <c>-SharedMailboxName</c>
+    /// and <c>-TestAccountAlone</c>).
     /// <para>
-    /// <b>READ-ONLY, and nothing had to be written to make it so.</b> <see cref="LiveWriteAccess"/> lets
-    /// only <see cref="Portable"/> write, so this profile refuses every in-process write and every
-    /// write-capable MCP tool exactly as the workstation's profile did. Writes here wait for the
-    /// maintainer's approval of the Phase 2 write-safety design (Testbed/README.md, the Exchange VM's
-    /// section); until then, and on a read-only machine generally, the count tripwire censuses the hub
-    /// like any other store (<see cref="LiveStoreCountTripwire.ExemptHub"/>), so that a hub that is the
-    /// machine's only mailbox is still a store the census can fail on.
+    /// <see cref="LiveWriteAccess"/> refuses every write here, in the test process and through the MCP server. Because
+    /// nothing may be written, the count tripwire watches the hub like any other store
+    /// (<see cref="LiveStoreCountTripwire.ExemptHub"/>), so that the profile's only mailbox is still one it can fail
+    /// on.
     /// </para>
     /// <para>
-    /// Rendered by <c>Testbed/host/New-LiveTestSettings.ps1</c> for the VM <c>Testbed/testbed.json</c>'s
-    /// <c>exchangeVm</c> block names, and for no other.
-    /// </para>
-    /// <para>
-    /// Since 2026-10-08 the Exchange VM's settings declare <see cref="ExchangeTestAccount"/> instead; this
-    /// value stays the read-only answer for a settings file written before then, so that no file of that
-    /// shape - whose hub is the real mailbox - can ever gain a write.
+    /// Nobody is at its keyboard during a run, but a mailbox on a server has an owner, rules and arriving mail, so the
+    /// tripwire counts again before it reports a loss (<see cref="TripwireRetryPolicy.For(LiveMachineProfile)"/>).
     /// </para>
     /// </summary>
     ExchangeGuest = 2,
 
     /// <summary>
-    /// The Exchange test VM with a DEDICATED TEST ACCOUNT as its hub (2026-10-08): the maintainer's test
-    /// account, "the account you can use extensively for tests", added to the VM's one Outlook profile
-    /// beside the real mailbox. Neither address is in the repository: the settings file the testbed renders
-    /// names both at run time (Q189), and <see cref="LiveMailboxIdentity"/> checks them against the guest's
-    /// Outlook before every baseline. The Phase 2
-    /// write-safety design (<c>Docs/live-tier-on-the-vm.md</c> section 4.4) built for that account:
+    /// The Exchange test VM with a dedicated test account as its hub, in one Outlook profile with a real mailbox.
+    /// Neither address is in the repository: the settings file that the testbed writes names both, and
+    /// <see cref="LiveMailboxIdentity"/> checks them against the guest's Outlook before every baseline. What protects
+    /// the real mailbox:
     /// <list type="bullet">
-    /// <item><b>The hub may be written, and nothing else</b>: every other store the settings name is a
-    /// declared bystander (<see cref="LiveTestSettings.Validate"/> refuses a file where one is not), so
+    /// <item><b>The hub may be written, and nothing else</b>: every other store the settings name is a declared
+    /// bystander (<see cref="LiveTestSettings.Validate"/> refuses a file where one is not), so
     /// <see cref="StoreWriteAllowlist"/> grants the hub alone - no identity draft anywhere.</item>
-    /// <item><b>Mail goes only to the hub itself</b>: the recipient allowlist is armed
-    /// (<see cref="LiveWriteAccess.ArmsRecipientAllowlist"/>) in the test helpers, in the in-process
-    /// service (<see cref="LiveMailServices"/>) and in the test-side MCP client
-    /// (<see cref="StdioWritePosture.WritableHubOnly"/>). The VM has internet.</item>
+    /// <item><b>Mail goes only to the hub itself</b>: the VM has internet, so the recipient allowlist is on
+    /// (<see cref="LiveWriteAccess.ArmsRecipientAllowlist"/>) in the test helpers, in the in-process service
+    /// (<see cref="LiveMailServices"/>) and in the test-side MCP client
+    /// (<see cref="StdioWritePosture.WritableHubOnly"/>).</item>
     /// <item><b>Every item a run makes carries the tag and the run's marker</b>, which the host recorded
-    /// (<see cref="LiveRunMarker"/>); the sweep deletes by both, and the next run sweeps an aborted
-    /// run's leftovers by the markers the host recorded - never by a subject pattern.</item>
-    /// <item>The real mailbox stays watched by the count tripwire, item by item, like any bystander:
-    /// a departure fails the run, an arrival is noted.</item>
+    /// (<see cref="LiveRunMarker"/>). The sweep deletes by both, and the next run sweeps what an aborted run left by
+    /// the recorded markers - never by a subject pattern.</item>
+    /// <item>The count tripwire watches the real mailbox item by item, like any bystander: a mail that left fails the
+    /// run, one that arrived is noted.</item>
     /// </list>
-    /// Re-censuses as <see cref="ExchangeGuest"/> gets them, and never a re-run. Rendered by
-    /// <c>Testbed/host/New-LiveTestSettings.ps1</c> for the Exchange VM only, with the hub its record marks
-    /// as the test account.
+    /// Counted again before a loss is reported, as <see cref="ExchangeGuest"/> is; the tests are never run again for
+    /// it. <c>Testbed/host/New-LiveTestSettings.ps1</c> writes this profile for the Exchange VM only, with the hub that
+    /// its record marks as the test account.
     /// </summary>
     ExchangeTestAccount = 3,
 }
 
 /// <summary>
-/// Machine-local settings for the T2 live tier, loaded from the gitignored
-/// live-fixtures/ folder: account/store identifiers must never be committed to this
-/// PUBLIC repo. The file is created once per machine - see
-/// <c>Docs/live-tier-on-the-vm.md</c> for the two shapes it can take.
+/// This machine's settings for the live tests, read from the gitignored live-fixtures/ folder: names of accounts and
+/// stores never go into this public repository. <c>Testbed/host/New-LiveTestSettings.ps1</c> writes the file for each
+/// test machine.
 /// </summary>
 public sealed class LiveTestSettings
 {
     /// <summary>
-    /// What this machine is. Drives which of the blocks below are mandatory: a test machine
-    /// with no accounts cannot supply a real index probe term or a subject-only population,
-    /// and demanding them would only get them invented.
+    /// What this machine is. It decides which of the blocks below are mandatory: a test machine without real mail
+    /// cannot supply a probe term or a subject-only population, and demanding them would only get them invented.
     /// </summary>
     public LiveMachineProfile MachineProfile { get; set; } = LiveMachineProfile.Production;
 
     /// <summary>
-    /// True when this machine may write nothing at all, the hub included - asked of
-    /// <see cref="LiveWriteAccess.RefusesEveryWrite"/>, never decided here.
+    /// True when nothing may be written on this machine, the hub included:
+    /// <see cref="LiveWriteAccess.RefusesEveryWrite"/> decides it.
     /// </summary>
     [JsonIgnore]
     public bool RefusesEveryWrite => LiveWriteAccess.RefusesEveryWrite(MachineProfile);
 
-    /// <summary>Display name of the designated test-hub store.</summary>
     public string TestHubStoreDisplayName { get; set; } = string.Empty;
 
     /// <summary>
-    /// THE WATCHED LIST: display names of the primary stores this profile has - the stores the
-    /// count tripwire censuses (with the delegate and bystander lists unioned in), the identity-draft
-    /// grant is drawn from, <c>list_accounts</c> exactness counts and <c>outlook_health</c> must reach.
+    /// The watched list: display names of the primary stores this profile has. The count tripwire counts them (with the
+    /// delegate and bystander lists added), the identity drafts are granted from them, <c>list_accounts</c> is held to
+    /// exactly these, and <c>outlook_health</c> must reach each one.
     /// <para>
-    /// <b>It no longer also means "indexed" (split 2026-09-24).</b> Until then every index-tier test
-    /// iterated this list and demanded each entry be discoverable in the search index with mail in
-    /// it - which a store can legitimately fail to be while still being watched: the identity
-    /// account's store, or every store on a guest whose index is switched off. Those tests now read
-    /// <see cref="IndexedStores"/>, and this list keeps only the meanings it always had.
+    /// It says nothing about the search index. A store can be watched and not indexed: every store on a guest whose
+    /// index is switched off. The tests of the index read <see cref="IndexedStores"/>.
     /// </para>
     /// </summary>
     public List<string> ExpectedStoreDisplayNames { get; set; } = new();
 
     /// <summary>
-    /// THE INDEXED LIST: the stores the index tier measures - each one must be discoverable in the
-    /// Windows Search index and hold indexed mail, and the index-tier tests iterate exactly these, in
-    /// this order (several read the FIRST entry).
+    /// The indexed list: each of these stores must be found in the Windows Search index and hold indexed mail. The
+    /// index tests go through exactly these, in this order; several read the first entry.
     /// <para>
-    /// <b>Absent means the same as <see cref="ExpectedStoreDisplayNames"/></b>, which is exactly what
-    /// every index-tier test read before the split - so a settings file written before this field
-    /// existed keeps the behaviour it was written under, on a Production profile especially, where
-    /// every primary is indexed. Present, it must name only stores the census watches, never a
-    /// delegate mailbox (a delegate is indexed under its owner's subtree and has no scope of its own),
-    /// and include the hub whenever it names anything; empty is allowed on a Portable machine with no
-    /// index and refused on a Production one. See <see cref="Validate"/>.
+    /// Absent means the same as <see cref="ExpectedStoreDisplayNames"/>. Present, it must name only watched stores,
+    /// never a delegate mailbox (a delegate is indexed under its owner's subtree and has no scope of its own), and
+    /// include the hub whenever it names anything. Empty is allowed on a test machine without an index. See
+    /// <see cref="Validate"/>.
     /// </para>
     /// </summary>
     public List<string>? IndexedStoreDisplayNames { get; set; }
 
     /// <summary>
-    /// The indexed list as the tests read it: <see cref="IndexedStoreDisplayNames"/>, or the watched
-    /// list when that is absent. May be EMPTY on a Portable machine with no index - a test that
-    /// iterates it must go through <see cref="RequireIndexedStores"/>, which refuses rather than
-    /// iterate nothing and pass.
+    /// The indexed list as the tests read it: <see cref="IndexedStoreDisplayNames"/>, or the watched list when that is
+    /// absent. It can be empty, so a test that goes through it takes it from <see cref="RequireIndexedStores"/>.
     /// </summary>
     [JsonIgnore]
     public IReadOnlyList<string> IndexedStores => IndexedStoreDisplayNames ?? ExpectedStoreDisplayNames;
 
     /// <summary>
-    /// The indexed list, or a refusal. The ONLY way an index-tier test obtains the stores it
-    /// measures: an empty list would let a <c>foreach</c> assert nothing and report green, which is
-    /// the vacuous pass every guard in this tier exists to prevent.
+    /// The indexed list, or a refusal. Every index test gets its stores here: over an empty list a <c>foreach</c>
+    /// asserts nothing and the test passes.
     /// </summary>
     public IReadOnlyList<string> RequireIndexedStores()
     {
@@ -190,82 +155,68 @@ public sealed class LiveTestSettings
             + "'Requires!=SearchIndex'. It is never a reason to pass.");
     }
 
-    /// <summary>Display names of the delegate/shared-mailbox cache stores (Phase-2 list_accounts exactness).</summary>
+    /// <summary>Read-only for every test.</summary>
     public List<string> ExpectedDelegateStoreDisplayNames { get; set; } = new();
 
     /// <summary>
-    /// Display names of the BYSTANDER stores: watched by the count tripwire and written to by
-    /// nothing, ever.
+    /// The bystander stores: the count tripwire watches them, and nothing ever writes to them.
     /// <para>
-    /// The tripwire's whole value rests on there being at least one store whose every change is
-    /// evidence of a fault rather than of ordinary test activity, and until this list existed
-    /// that property was an accident of which OTHER list a store did not appear in - which the
-    /// runbook's own three-store layout then broke, because a bystander has to be listed in
-    /// <see cref="ExpectedStoreDisplayNames"/> to be censused at all and everything in that list
-    /// was granted draft+delete. Naming a store here denies it every kind of write
-    /// (<see cref="StoreWriteAllowlist"/>), keeps it in the watched set
-    /// (<see cref="LiveStoreCountTripwire.WatchedStores"/>) and takes it out of the identity
-    /// tests' account list; the tripwire refuses to run if any of the three has stopped
-    /// agreeing.
+    /// The tripwire is worth something only when there is a store in which every change is evidence of a fault, and not
+    /// of a test at work. Naming a store here makes it one: it refuses every kind of write to it
+    /// (<see cref="StoreWriteAllowlist"/>), keeps it among the watched stores
+    /// (<see cref="LiveStoreCountTripwire.WatchedStores"/>) and takes it out of the identity tests' accounts, although
+    /// it also stands in <see cref="ExpectedStoreDisplayNames"/>. The tripwire refuses to run when the three do not
+    /// agree.
     /// </para>
     /// <para>
-    /// Optional: a Production profile's delegate/shared mailboxes are already denied and already
-    /// watched, so they are bystanders in fact without being declared. It is the PST machines,
-    /// where every store is a primary, that need to say so.
+    /// Optional: delegate and shared mailboxes are already refused and already watched. A machine on which every store
+    /// is a primary one has to say which of them are bystanders.
     /// </para>
     /// </summary>
     public List<string> BystanderStoreDisplayNames { get; set; } = new();
 
-    /// <summary>The probe term (generic word; proven to hit on this machine).</summary>
+    /// <summary>A common word that is known to have hits in this machine's index.</summary>
     public string ProbeTerm { get; set; } = string.Empty;
 
-    /// <summary>The SF-6 / D40 recall-regression population (see <see cref="SubjectOnlyProbeSettings"/>).</summary>
+    /// <summary>
+    /// Mail that holds a word in its subject and sender but not in its body (see
+    /// <see cref="SubjectOnlyProbeSettings"/>).
+    /// </summary>
     public SubjectOnlyProbeSettings? SubjectOnlyProbe { get; set; }
 
     /// <summary>
-    /// OPTIONAL coordinates of a delegate folder that is NESTED in Outlook but FLAT in the
-    /// index (see <see cref="DelegateNestedFolderProbeSettings"/>). Absent = the locator
-    /// test proves only the no-false-positive half.
+    /// Optional: a delegate folder that stands inside another folder in Outlook but at the top in the index (see
+    /// <see cref="DelegateNestedFolderProbeSettings"/>). Without it the locator test proves only that it finds nothing
+    /// that is not there.
     /// </summary>
     public DelegateNestedFolderProbeSettings? DelegateNestedFolderProbe { get; set; }
 
     /// <summary>
-    /// OPTIONAL coordinates of the synthetic measurement corpus, when this machine has one.
-    /// Present means the live tier proves the corpus can still answer the questions it exists
-    /// for BEFORE it runs anything against it - see <see cref="LiveCorpusFreshness"/>.
+    /// Optional: the made-up measurement corpus, when this machine has one. The live tests then first prove that the
+    /// corpus can still answer what it is for: see <see cref="LiveCorpusFreshness"/>.
     /// </summary>
     public CorpusSettings? Corpus { get; set; }
 
     /// <summary>
-    /// OPTIONAL coordinates of the local mail sink, when this machine has no real transport.
-    /// Absent means the profile really can send and receive - see <see cref="LiveMailSink"/>.
+    /// Optional: the local mail sink of a machine that has no real way to send. Absent means that the profile really
+    /// sends and receives: see <see cref="LiveMailSink"/>.
     /// </summary>
     public MailSinkSettings? MailSink { get; set; }
 
     /// <summary>
-    /// OPTIONAL path of the manifest of the hub's generated POPULATION, on a test guest whose hub
-    /// holds one (<c>corpus-build --population hub</c>). Its header records the anchor the hub was
-    /// last rebuilt against, and <c>LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier</c>
-    /// reads it: that test can catch a local-time misreading of the index frontier only while the
-    /// hub's newest item is younger than the machine's UTC offset, so a guest that declares a hub
-    /// population and runs the tier on a stale one FAILS that test with the remedy, instead of
-    /// passing it having proved nothing. The per-run rebuild that keeps it fresh is
-    /// <c>Testbed/guest/Reset-HubPopulation.ps1</c> (decided 2026-09-24). Absent - the maintainer's
-    /// own machine, whose hub is real mail - leaves the test as it was.
+    /// Optional: path of the manifest of the hub's generated mail, on a test guest whose hub holds some
+    /// (<c>corpus-build --population hub</c>). Its header records the date the mail was built against, and
+    /// <c>LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier</c> reads it: that test notices a time of the
+    /// index read as local time only while the hub's newest item is younger than the machine's UTC offset, so with
+    /// older mail it fails and says what to do, where it would otherwise pass without having proved anything.
+    /// <c>Testbed/guest/Reset-HubPopulation.ps1</c> builds the mail anew.
     /// </summary>
     public string? HubPopulationManifestPath { get; set; }
 
     /// <summary>
-    /// How the settings file is read.
-    /// <para>
-    /// <b><see cref="JsonStringEnumConverter"/> is load-bearing, not tidiness.</b> Without it
-    /// System.Text.Json accepts <c>machineProfile</c> only as a NUMBER, and the documented
-    /// example - and every settings file a person would write - spells it
-    /// <c>"Portable"</c>. That threw inside <see cref="Load"/>, before any test ran, so a
-    /// correctly written settings file made the entire live tier refuse to start with an
-    /// error about JSON rather than about the machine. Both spellings are accepted now, and
-    /// the numeric one still works, so no existing file breaks.
-    /// </para>
+    /// How the settings file is read. Without the <see cref="JsonStringEnumConverter"/> System.Text.Json takes
+    /// <c>machineProfile</c> only as a number, and the word every settings file holds - <c>"Portable"</c> - makes
+    /// <see cref="Load"/> throw an error about JSON.
     /// </summary>
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -274,10 +225,9 @@ public sealed class LiveTestSettings
     };
 
     /// <summary>
-    /// Loads the settings file or throws with setup instructions - and FIRST refuses unless this
-    /// run opted in (<see cref="LiveRunOptIn"/>). Every live collection fixture starts here, so
-    /// this line is the one door every Category=Live test passes through; T1/LiveRunOptInTests
-    /// proves both halves from the compiled code.
+    /// Loads the settings file, or throws and says how to make one. It first refuses a run that did not opt in
+    /// (<see cref="LiveRunOptIn"/>). Every live fixture starts here, so this is the one door every Category=Live test
+    /// passes through; T1/LiveRunOptInTests holds that on the compiled code.
     /// </summary>
     public static LiveTestSettings Load()
     {
@@ -302,13 +252,9 @@ public sealed class LiveTestSettings
     }
 
     /// <summary>
-    /// The maintainer's workstation runs NO live test - decided by the maintainer 2026-10-03 (Q116 (a)),
-    /// once the Exchange test VM had run the Exchange tests green. Its settings declare no
-    /// <c>machineProfile</c>, which reads as <see cref="LiveMachineProfile.Production"/>, and a Production
-    /// machine is refused here, in <see cref="Load"/>, before any live fixture builds a census, attaches to
-    /// Outlook or starts an MCP server - so the refusal is in code, by the profile, and needs no edit to the
-    /// workstation's settings file. Until then it ran the Exchange-only tests read-only (Q72, Q74); those
-    /// run on the Exchange VM now (<see cref="LiveRunFilters.ExchangeGuest"/>).
+    /// Refuses the maintainer's workstation: no live test runs there. Its settings name no <c>machineProfile</c>, which
+    /// reads as <see cref="LiveMachineProfile.Production"/>, so the refusal needs no edit to that file. It comes in
+    /// <see cref="Load"/>, before any live fixture counts a mailbox, attaches to Outlook or starts an MCP server.
     /// </summary>
     internal static void RefuseTheWorkstation(LiveTestSettings settings)
     {
@@ -321,7 +267,6 @@ public sealed class LiveTestSettings
         throw new InvalidOperationException(WorkstationRefusal);
     }
 
-    /// <summary>What <see cref="RefuseTheWorkstation"/> says. One spelling, here; T1 pins it.</summary>
     internal const string WorkstationRefusal =
         "LIVE TEST REFUSED: these live-test settings declare machineProfile 'Production' - or none, which reads as "
         + "Production - and Production is the maintainer's workstation, where NO live test runs, read-only or not "
@@ -330,10 +275,8 @@ public sealed class LiveTestSettings
         + "Testbed/host/New-LiveTestSettings.ps1. Never re-declare this machine's profile to get past this.";
 
     /// <summary>
-    /// Reads and validates settings from JSON text. Split out from <see cref="Load"/> so the
-    /// deserialization itself is pinned: every existing test builds the object in code, so
-    /// nothing exercised the JSON path, and that is how a converter the documented example
-    /// depends on went missing without a single test noticing.
+    /// Reads and checks settings from JSON text. Apart from <see cref="Load"/> so that T1 can hold the reading of the
+    /// JSON itself without a settings file.
     /// </summary>
     internal static LiveTestSettings Parse(string json)
     {
@@ -345,16 +288,13 @@ public sealed class LiveTestSettings
     }
 
     /// <summary>
-    /// The completeness rules, split by machine profile and separated from the file read so
-    /// CI pins them without a settings file existing at all.
+    /// What a settings file must hold, per machine profile. Apart from the reading of the file so that T1 can hold it
+    /// without one.
     /// <para>
-    /// Two things are required everywhere, because without them nothing can run and nothing
-    /// can be protected: the hub store to write in, and the list of stores the count tripwire
-    /// watches. The index probe term and the subject-only population are required on a
-    /// PRODUCTION profile only. They name real mail that a test machine does not have, and a
-    /// blanket requirement does not conjure it - it just gets a plausible-looking value typed
-    /// into the file, which is worse than an absent one because the tests that read it then
-    /// fail somewhere far away from the mistake.
+    /// Everywhere: the hub to write in, and the list of stores the count tripwire watches. Without them nothing can run
+    /// and nothing can be protected. The probe term and the subject-only population are required on a
+    /// <see cref="LiveMachineProfile.Production"/> profile alone: they name real mail that a test machine does not
+    /// have, and a value made up to satisfy a rule makes the tests that read it fail far away from the mistake.
     /// </para>
     /// </summary>
     internal static void Validate(LiveTestSettings settings)
@@ -369,8 +309,7 @@ public sealed class LiveTestSettings
                 + "write; expectedStoreDisplayNames is what the count tripwire watches).");
         }
 
-        // A partial block is a mistake on any machine: it reads as configured and behaves as
-        // absent. Absent is allowed on a Portable machine; half-written never is.
+        // A block that is half filled in is a mistake on any machine: it looks configured and acts as if it were absent.
         if (settings.SubjectOnlyProbe != null && !settings.SubjectOnlyProbe.IsComplete)
         {
             throw new InvalidOperationException(
@@ -398,9 +337,7 @@ public sealed class LiveTestSettings
 
         ValidateIndexedStores(settings);
 
-        // Present-but-blank is the one shape refused here: it reads as a declared hub population and
-        // would make the frontier test look for a manifest nobody named. Whether the file is THERE is
-        // the frontier test's question - it reads it, and fails with the remedy if it cannot.
+        // A blank path looks like a declared hub population. Whether the file is there is for the test that reads it to say.
         if (settings.HubPopulationManifestPath != null && string.IsNullOrWhiteSpace(settings.HubPopulationManifestPath))
         {
             throw new InvalidOperationException(
@@ -438,16 +375,15 @@ public sealed class LiveTestSettings
     }
 
     /// <summary>
-    /// What a settings file declaring <see cref="LiveMachineProfile.ExchangeTestAccount"/> must also say,
-    /// so that "one Exchange mailbox writable, the other read-only" holds by the file's own shape:
+    /// What a settings file with <see cref="LiveMachineProfile.ExchangeTestAccount"/> must also say, so that one
+    /// mailbox is writable and the real one is not by the shape of the file itself:
     /// <list type="bullet">
-    /// <item>the hub is named by an ADDRESS - an Exchange account's store carries its SMTP address as its
-    /// name, and the recipient allowlist addresses mail to it and to nothing else;</item>
-    /// <item>the hub is not a bystander, and EVERY other store the file names is one - a store left out of
-    /// <c>bystanderStoreDisplayNames</c> would fall into the identity grant's tier, and the real mailbox
-    /// would be one omission away from a draft;</item>
-    /// <item>no corpus and no mail sink: a corpus is never built in a real mailbox, and mail here goes out
-    /// through Exchange, to the hub.</item>
+    /// <item>the hub is named by an address: the store of an Exchange account has its SMTP address as its name, and the
+    /// recipient allowlist lets mail go to that address alone;</item>
+    /// <item>the hub is not a bystander, and every other store the file names is one. Without this, one forgotten line
+    /// would leave the real mailbox undeclared;</item>
+    /// <item>no corpus and no mail sink: a corpus is never built in a real mailbox, and mail goes through Exchange, to
+    /// the hub.</item>
     /// </list>
     /// </summary>
     private static void ValidateExchangeTestAccount(LiveTestSettings settings)
@@ -494,16 +430,14 @@ public sealed class LiveTestSettings
     }
 
     /// <summary>
-    /// The rules for the indexed list, when a file names one. Each closes a way the split could
-    /// quietly weaken a guard or a test:
+    /// The rules for the indexed list, when a file names one:
     /// <list type="bullet">
-    /// <item>every indexed store is WATCHED - a store the tests read but the census never visits
-    /// could lose mail with nothing to say so;</item>
-    /// <item>no delegate mailbox - a delegate is indexed under its owner's subtree, has no scope of
-    /// its own, and the store-by-store tests would fail on it far from the mistake;</item>
-    /// <item>the hub is in it whenever it names anything - every hub test reads the hub through the
-    /// scope discovered for the stores in this list;</item>
-    /// <item>on a Production profile it is not empty - that profile declares a populated index;</item>
+    /// <item>every indexed store is watched, because a store the tests read and the tripwire never counts could lose
+    /// mail unseen;</item>
+    /// <item>no delegate mailbox, because it is indexed under its owner's subtree and has no scope of its own;</item>
+    /// <item>the hub is in it whenever it names anything, because every test of the hub reads it through the scopes
+    /// found for this list;</item>
+    /// <item>on a Production profile it is not empty, because that profile declares a filled index;</item>
     /// <item>no blank entry and no store twice.</item>
     /// </list>
     /// </summary>
@@ -574,17 +508,11 @@ public sealed class LiveTestSettings
     }
 
     /// <summary>
-    /// Refuses, on a Production profile, to let a test report success having proven nothing.
-    /// <para>
-    /// Several live tests discover their own population and return early when it is absent -
-    /// a delegate folder that is nested in Outlook and flat in the index, a hub account row
-    /// in the signature registry. On the machine those tests were written for, absent means
-    /// something is wrong with the machine, and returning green hides it. On a Portable
-    /// machine absent is simply the truth, and the test should not have been selected: it names
-    /// what it needs under <c>Requires</c>. So this throws on the first and no-ops on the second.
-    /// </para>
+    /// Refuses, on a <see cref="LiveMachineProfile.Production"/> profile, to let a test pass that found nothing to
+    /// check; on any other profile it returns, and the test says that it proved nothing. <see cref="Load"/> refuses a
+    /// Production profile, so in a live run this always returns.
     /// </summary>
-    /// <param name="what">The population that was not found, named as a reader would name it.</param>
+    /// <param name="what">What was not found, named as a reader would name it.</param>
     public void RequireProductionPopulation(string what)
     {
         if (MachineProfile != LiveMachineProfile.Production)
@@ -602,27 +530,18 @@ public sealed class LiveTestSettings
     }
 
     /// <summary>
-    /// True where a PERSON may be using this machine while the live tier runs - the one profile
-    /// question a user-protection stop asks (Q101, 2026-10-03), answered here beside
-    /// <see cref="RequireProductionPopulation"/> so that what each profile means lives in one place.
-    /// <para>
-    /// Only a declared <see cref="LiveMachineProfile.Production"/> profile says yes: the
-    /// maintainer's own workstation, where a real user may be at the keyboard. A
-    /// <see cref="LiveMachineProfile.Portable"/> one is a test guest nobody uses during a run, and an
-    /// unclassified value says no as well - the answer decides whether a stop FAILS or merely
-    /// skips, and a machine nobody has classified gets the louder of the two, the rule
-    /// <c>TripwireRetryPolicy.For</c> keeps for the same reason.
-    /// </para>
+    /// True where a person may be using this machine while the live tests run: on a
+    /// <see cref="LiveMachineProfile.Production"/> profile alone. Nobody uses a test machine during a run, and a value
+    /// nobody has classified says no too, because a test that stops where this is false fails instead of standing
+    /// aside.
     /// </summary>
     [JsonIgnore]
     public bool AUserMayBeAtTheKeyboard => MachineProfile == LiveMachineProfile.Production;
 
     /// <summary>
-    /// The inverse of <see cref="RequireProductionPopulation"/>, for a test that has stopped to
-    /// protect a person (Q101): returns where <see cref="AUserMayBeAtTheKeyboard"/>, so the caller
-    /// can stand aside and say so, and throws everywhere else. Nobody is at a test guest's keyboard
-    /// during a run, so whatever made the test stop there is something else holding Outlook - and a
-    /// green result would hide it.
+    /// For a test that stopped to protect a person: returns where <see cref="AUserMayBeAtTheKeyboard"/>, so that the
+    /// caller can stand aside and say so, and throws everywhere else. Nobody is at a test machine's keyboard during a
+    /// run, so something else is holding Outlook there, and a green result would hide it.
     /// </summary>
     /// <param name="what">What the test saw that made it stop, and what that means on such a machine.</param>
     public void RequireAUserMayBePresent(string what)
@@ -639,7 +558,6 @@ public sealed class LiveTestSettings
             + "FAILS instead of skipping (Q101).");
     }
 
-    /// <summary>One line naming what this machine claims to be, printed at the start of a live run.</summary>
     public string Describe()
     {
         return "machineProfile=" + MachineProfile
@@ -664,19 +582,15 @@ public sealed class LiveTestSettings
 }
 
 /// <summary>
-/// Coordinates of the SF-6 discovery-case population: a real, stable mail population in
-/// a business store whose probe term appears in the SUBJECT (and sender address) but NOT
-/// in the body stream - exactly the shape the pre-D40 unqualified
-/// <c>CONTAINS('term')</c> predicate could never match. Kept in the gitignored settings
-/// file because the store/folder/term triple identifies real mailbox content (S6/D13);
-/// the tests only ever print counts and timings (S4).
+/// Where to find real mail, in a store that does not change much, that has the probe term in its subject (and sender
+/// address) but not in its body: what an unqualified <c>CONTAINS('term')</c> on the index never matches. It stands in
+/// the gitignored settings file because store, folder and term together identify real mail; the tests print only counts
+/// and times.
 /// </summary>
 public sealed class SubjectOnlyProbeSettings
 {
-    /// <summary>Store display name holding the population.</summary>
     public string StoreDisplayName { get; set; } = string.Empty;
 
-    /// <summary>Store-relative folder path holding the population.</summary>
     public string FolderPath { get; set; } = string.Empty;
 
     /// <summary>A term present in every member's subject and in no member's body.</summary>
@@ -694,14 +608,12 @@ public sealed class SubjectOnlyProbeSettings
 }
 
 /// <summary>
-/// Coordinates of a delegate folder the index publishes FLAT while Outlook nests it - the
-/// shape that made every delegate hit in a subfolder unopenable until soak fix 16.
-/// Gitignored like every other machine coordinate (S6); the tests print counts, paths of
-/// their own making and booleans only (S4) and write nothing.
+/// Where to find a delegate folder that the index shows at the top while Outlook has it inside another folder. Without
+/// the handling of that shape no hit in such a subfolder can be opened. It stands in the gitignored settings file; the
+/// tests write nothing, and print only counts, yes or no, and paths of their own making.
 /// </summary>
 public sealed class DelegateNestedFolderProbeSettings
 {
-    /// <summary>Delegate store display name.</summary>
     public string StoreDisplayName { get; set; } = string.Empty;
 
     /// <summary>The flat leaf name the index serves (and the COM folder's own name).</summary>
@@ -712,10 +624,9 @@ public sealed class DelegateNestedFolderProbeSettings
 }
 
 /// <summary>
-/// Shared state for the T2 live tier: one index service (provider auto-selected), one
-/// store-scope discovery, one lazy Outlook COM session (may START Outlook per S7/D17 -
-/// never stops it), one lazy full walk of the tiny test-hub store, and the store-UID to
-/// StoreID mapping learned from successful verify-on-open calls.
+/// Shared state of the tests that read the index and Outlook directly: one index service, the index scopes of the
+/// stores, one Outlook session (it may start Outlook and never stops it), one walk of the whole hub, and the StoreIDs
+/// learned from hits that were opened and checked.
 /// </summary>
 public sealed class LivePhase1Fixture : IDisposable
 {
@@ -727,22 +638,16 @@ public sealed class LivePhase1Fixture : IDisposable
     {
         Settings = LiveTestSettings.Load();
 
-        // Fail-closed per-store count tripwire: no census, no live tier. Cheap after
-        // the first fixture (one process-wide baseline). It is also the funnel that arms the
-        // corpus freshness check, the mail-sink probe and the Outbox-drained check (2026-10-03):
-        // they were armed HERE until the first guest live run showed that a run selecting no
-        // Phase-1 test never armed them at all - see LiveStoreCountTripwire.EnsureBaseline.
+        // No live test runs without the count tripwire's baseline. It is taken once per process, and EnsureBaseline
+        // also checks the corpus, the mail sink and the Outbox; a fixture that checked those itself would leave them
+        // unchecked in every run that does not use it.
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = IndexSearchService.CreateDefault(out string providerReport);
         ProviderReport = providerReport;
 
-        // Store discovery: broad sample first, then targeted per-address discovery for
-        // stores the sample misses (Phase-1 finding: an unordered 30k sample never
-        // surfaced the tiny idle store, and SCOPE needs the exact ($hash) segment), then the
-        // index's own store-root listing for a store no address names (LiveIndexScopes - the
-        // 160,000-item Corpus A, 2026-10-03). Over the INDEXED list - the stores the index tier
-        // measures - not the watched one: a watched store the settings do not claim is indexed
-        // has nothing here to be discovered.
+        // An unordered sample of the index can hold no row at all of a small store, or of a large one. LiveIndexScopes
+        // then looks by address and in the index's own list of stores. Only for the indexed stores: a watched store
+        // that the settings do not call indexed has nothing here to be found.
         List<StoreScopeInfo> scopes = Service.DiscoverStoreScopes(LiveIndexScopes.SampleSize).ToList();
         IReadOnlyList<StoreScopeInfo> sample = scopes.ToList();
         foreach (string expected in Settings.IndexedStores)
@@ -761,10 +666,6 @@ public sealed class LivePhase1Fixture : IDisposable
 
         StoreScopes = scopes;
 
-        // The Outbox-drained check that used to run when this session first connected now runs
-        // in LiveStoreCountTripwire.EnsureBaseline, at the first COM moment of the RUN rather
-        // than of this collection - which, alphabetically after LiveMoveArchive, came after mail
-        // had already been sent.
         _outlook = new ComGateway();
         _comStores = new Lazy<IReadOnlyList<ComStoreInfo>>(
             () => Session.GetStores(),
@@ -775,9 +676,9 @@ public sealed class LivePhase1Fixture : IDisposable
     }
 
     /// <summary>
-    /// The index scope of the indexed store every LATENCY bound in the index tier is timed on - the
-    /// largest (<see cref="LiveLatencyTarget"/>). Decided 2026-09-24: timed on the first indexed store,
-    /// which on a guest is the few-dozen-item hub, a two-second bound is met by construction.
+    /// The index scope on which every time limit of the index tests is measured: that of the largest indexed store
+    /// (<see cref="LiveLatencyTarget"/>). On the hub, which holds a few dozen items on a guest, no query could fail a
+    /// limit of two seconds.
     /// </summary>
     public StoreScopeInfo LargestIndexedScope => GetScope(LiveLatencyTarget.Measure(Settings).Largest);
 
@@ -789,15 +690,15 @@ public sealed class LivePhase1Fixture : IDisposable
 
     public IReadOnlyList<StoreScopeInfo> StoreScopes { get; }
 
-    /// <summary>Store-UID hex -> StoreID learned from successful decode-verifies.</summary>
+    /// <summary>Store UID in hex to StoreID, learned from hits that were opened and checked.</summary>
     public ConcurrentDictionary<string, string> UidToStoreId { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Independent COM session, connected anew once Outlook went away.</summary>
+    /// <summary>A COM session of the tests' own; connected anew once Outlook went away.</summary>
     public OutlookComSession Session => _outlook.GetOrConnect();
 
     public IReadOnlyList<ComStoreInfo> ComStores => _comStores.Value;
 
-    /// <summary>Full COM walk of the test-hub store (ground truth for the oracle).</summary>
+    /// <summary>Every item of the hub, walked over COM: what the index's answers are checked against.</summary>
     public IReadOnlyList<ComWalkedItem> TestHubWalk => _testHubWalk.Value;
 
     public StoreScopeInfo GetScope(string storeDisplayName)
@@ -826,18 +727,15 @@ public sealed class LivePhase1Fixture : IDisposable
         }
         finally
         {
-            // Outside the teardown on purpose, exactly like LiveLifecycleFixture's copy: a
-            // tripwire that can be swallowed is not one. Whether this is where the run gets
-            // verified depends on the FILTER, which LiveTierRunPlan knows and this fixture
-            // does not.
+            // Outside the teardown, so that a failing teardown cannot skip the tripwire. Whether the run is verified
+            // here depends on the filter, which LiveTierRunPlan knows.
             LiveStoreCountTripwire.CollectionFinished(LiveCollections.Phase1);
         }
     }
 
-    /// <summary>This fixture's own teardown, separated so the tripwire signal cannot be skipped.</summary>
     private void DisposeCore()
     {
-        // Releases COM references only - Outlook keeps running (S7: never kill/close).
+        // Lets go of the COM references only: Outlook keeps running.
         _outlook.Dispose();
     }
 }

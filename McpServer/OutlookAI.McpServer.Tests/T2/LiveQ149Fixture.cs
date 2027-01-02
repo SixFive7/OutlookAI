@@ -9,16 +9,16 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Shared state for the Q149 (d) measurement (<see cref="LiveCollections.ComposeSurface"/>): the settings, the
-/// count tripwire's baseline (every guarded collection passes the funnel), the run marker every subject
-/// carries, the EntryID allowlist, the Signatures-directory snapshot and its registry half (the measurement
-/// makes test signatures: D38, Q147), the product's MailService for the cells that compare against it, and
-/// the gate that keeps the whole measurement out of any run that did not select it alone.
+/// What the measurements of the compose window share (<see cref="LiveCollections.ComposeSurface"/>): the settings, the
+/// count tripwire's first snapshot, the marker every subject carries, the EntryIDs this run made, the person's
+/// signature files and signature settings as they were (the measurements make test signatures), the product's
+/// MailService for the cells that compare against it, and the gate that keeps all of it out of a run that did not
+/// select it alone.
 /// <para>
-/// Its teardown deletes what the run created by EntryID, checks the user's signatures are bit-identical and
-/// every signature setting as it was, says so in one line, and hands the collection to the count tripwire,
-/// whose end of the collection sweeps every watched store and every item the run recorded by its EntryID - so
-/// a narrowed run still PROVES zero tagged artifacts, and the runner reads its lines.
+/// At its end it deletes what the run made by EntryID, checks that the person's signatures are the same byte for byte
+/// and every signature setting is as it was, says so in one line, and leaves the rest to the count tripwire, which
+/// looks through every watched store and for every item the run recorded. So a run of a few cells proves too that no
+/// tagged item is left; the guest runner reads those lines.
 /// </para>
 /// </summary>
 public sealed class LiveQ149Fixture : IDisposable
@@ -36,7 +36,7 @@ public sealed class LiveQ149Fixture : IDisposable
         SignatureSnapshot = SignatureDirectorySnapshot.Capture();
         SignatureRegistry = SignatureRegistrySnapshot.Capture();
 
-        // Q180 (b): every start of Outlook while the measurement runs is logged, whoever causes it.
+        // Every start of Outlook while the measurements run is logged, whoever causes it.
         _starts = ShouldRun ? new Q180StartObserver() : null;
     }
 
@@ -44,20 +44,20 @@ public sealed class LiveQ149Fixture : IDisposable
 
     public Q149Run Run { get; }
 
-    /// <summary>Whether this run selected the measurement alone (<see cref="Q149RunGate"/>).</summary>
     public bool ShouldRun { get; }
 
     public SignatureDirectorySnapshot SignatureSnapshot { get; }
 
-    /// <summary>Pre-collection snapshot of every signature setting in the registry (Q147: put back, or the run fails).</summary>
+    /// <summary>Every signature setting in the registry as it was before the tests. One that is not put back fails the run.</summary>
     public SignatureRegistrySnapshot SignatureRegistry { get; }
 
-    /// <summary>The product's own service - created on first use, against whatever Outlook runs then.</summary>
+    /// <summary>The product's own service, made at its first use, against whatever Outlook runs then.</summary>
     public MailService Service => _service ??= MailService.CreateDefault();
 
     /// <summary>
-    /// Binds this test's output and says whether to run. A test the gate holds back writes one NOT RUN line
-    /// and returns: a whole-tier run must not pay an hour of Outlook restarts for a measurement nobody asked for.
+    /// Binds this test's output and says whether to run. A test the gate holds back writes one NOT RUN line and
+    /// returns: these measurements restart Outlook dozens of times and take an hour, which a run of the whole tier does
+    /// not wait for.
     /// </summary>
     public bool Begin(ITestOutputHelper output)
     {
@@ -72,7 +72,9 @@ public sealed class LiveQ149Fixture : IDisposable
         return true;
     }
 
-    /// <summary>Lets go of the product's session, so a window-less stage starts with no product client attached.</summary>
+    /// <summary>
+    /// Lets go of the product's session, so that a cell without a window starts with no client of the product attached.
+    /// </summary>
     public void ReleaseService()
     {
         _service?.Dispose();
@@ -99,8 +101,8 @@ public sealed class LiveQ149Fixture : IDisposable
             ReleaseService();
             try
             {
-                // D38 and Q147: the files outside the test prefix bit-identical, and every signature setting as it
-                // was - the registry checked even when the files are not. The line says both held.
+                // The person's signature files the same byte for byte, and every signature setting as it was. The
+                // registry is checked even when the files are not. The line says both held.
                 try
                 {
                     SignatureSnapshot.VerifyRealSignaturesUntouched();
@@ -124,14 +126,12 @@ public sealed class LiveQ149Fixture : IDisposable
     {
         _output = null;
 
-        // Outlook in whatever state the last cell left it - the helpers below attach to it, or start it.
+        // Outlook is in whatever state the last cell left it. The helpers below attach to it, or start it.
         int startsBefore = _starts?.Starts ?? 0;
 
-        // After a crash, where each item this run recorded is before its delete and after it
-        // (stream K2, point 6): four crashes on one guest deleted the run's source by its EntryID and
-        // the census right after found it in no folder's table, though on 2026-12-16 the source opened by its EntryID in
-        // Deleted Items. The census comes first, to say whether the tables listed the source before its delete.
-        // Read-only, by EntryID; no subject and no EntryID is written.
+        // After a crash: where each item this run recorded is, before its delete and after it. After a crash an item
+        // can open by its EntryID while no folder's table shows it, so the census comes first and says whether the
+        // tables listed it. This only reads, by EntryID, and writes no subject and no EntryID.
         if (startsBefore > 0)
         {
             Census("before the delete by EntryID");
@@ -146,25 +146,26 @@ public sealed class LiveQ149Fixture : IDisposable
             Whereabouts("after the delete by EntryID");
         }
 
-        // The census before the sweep (stream K2; the coordinator's design of 2026-12-16): what the hub's sweep folders
-        // hold, tagged by an ordinal look at every subject and by the sweep's own restriction, and when the newest was
-        // made - counts and times only. After a crash it says whether the folders list every tagged item the store holds.
-        // It reads, never deletes.
+        // What the folders the clean-up looks through in the hub hold, tagged, before it: by reading every subject and
+        // by the clean-up's own restriction, and when the newest was made. Only counts and times are written. After a
+        // crash it says whether the folders list every tagged item the store holds. It reads and never deletes.
         Census("before the sweep");
         if (startsBefore > 0)
         {
             WholeStore("before the sweep");
         }
 
-        // The sweep itself is the count tripwire's, at the end of the collection (stream K2, question 9 (a)): the tested
-        // folders' sweep over every watched store, then every item this run recorded looked up by its EntryID and removed,
-        // and, when an OUTLOOK.EXE ended
-        // unexpectedly, Outlook restarted and both swept again (LiveArtifactSweep.AtCollectionEnd).
-        // Its lines are what the guest runner reads to call zero artifacts PROVEN for this narrowed run. It runs once this
+        // The clean-up itself is the count tripwire's, at the end of the collection
+        // (LiveArtifactSweep.AtCollectionEnd): the folders of every watched store, then every item this run recorded,
+        // looked up by its EntryID and removed, and both again after a restart of Outlook when an OUTLOOK.EXE ended
+        // unexpectedly. The guest runner reads its lines to call it proven that nothing is left. It runs once this
         // fixture has let go of the product's session.
     }
 
-    /// <summary>One census of the hub's sweep folders, written a line a folder; says how many tagged items it found in all.</summary>
+    /// <summary>
+    /// One census of the folders the clean-up looks through in the hub, a line a folder. Says how many tagged items it
+    /// found in all.
+    /// </summary>
     private int Census(string label)
     {
         try
@@ -209,9 +210,9 @@ public sealed class LiveQ149Fixture : IDisposable
     }
 
     /// <summary>
-    /// The census of the hub's whole store (<see cref="LiveOutlookTestMailer.CensusTaggedArtifactsInWholeStore"/>), a line a
-    /// folder that holds a tagged item and one for the store; says how many tagged items lie outside the sweep's folders,
-    /// where no sweep looks. It reads, never deletes.
+    /// The census of the hub's whole store (<see cref="LiveOutlookTestMailer.CensusTaggedArtifactsInWholeStore"/>), a
+    /// line for each folder that holds a tagged item and one for the store. Says how many tagged items lie in folders
+    /// the clean-up does not look in. It reads and never deletes.
     /// </summary>
     private int WholeStore(string label)
     {

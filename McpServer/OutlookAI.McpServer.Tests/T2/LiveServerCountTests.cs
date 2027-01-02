@@ -12,9 +12,9 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The server's own number of items per folder (question 260), asked as the server asks it: in the helper, by a session of its own,
-/// while Outlook works with its copy. Read-only. On the Exchange machine one of the mailboxes is real, so the output calls them by
-/// number and names no folder of theirs.
+/// The mail server's own number of items in each folder, asked as OutlookAI asks it: in the helper, by a session of its own,
+/// while Outlook works with its copy. Read-only. One of the mailboxes on the Exchange machine is real, so the output calls them
+/// by number and names no folder of it.
 /// </summary>
 [Collection(LiveCollections.Phase2)]
 [Trait("Category", "Live")]
@@ -30,8 +30,8 @@ public sealed class LiveServerCountTests
     }
 
     /// <summary>
-    /// Every folder Outlook has of the test account is found on the server by its key, with a number. Its Outbox and "Sync Issues",
-    /// which are looked up without asking Outlook to open them, are found in it.
+    /// Every folder Outlook has of the test account, but "Sync Issues" and those below it, is found on the server by its key, and
+    /// the server gives a number for each of its own. The Outbox of every mailbox is known without asking Outlook to open it.
     /// </summary>
     [Fact]
     [Trait("Requires", "CachedExchange")]
@@ -66,7 +66,7 @@ public sealed class LiveServerCountTests
         }
     });
 
-    /// <summary>A data file has no server: the answer says so in words, and Outlook works on in the same process.</summary>
+    /// <summary>A data file has no server. The answer says so in words, and Outlook works on in the same process.</summary>
     [Fact]
     [Trait("Requires", "PstStore")]
     [Trait("Writes", "Nothing")]

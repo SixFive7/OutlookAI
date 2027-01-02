@@ -6,38 +6,34 @@ using System.Text.RegularExpressions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The RUN MARKER: one string every item a live run creates carries in its subject beside the tag, so that
-/// the run's items can be told from every other run's - and from anything else - by an ordinal match on
-/// two strings, never by a pattern (the Phase 2 write-safety design, <c>Docs/live-tier-on-the-vm.md</c>
-/// section 4.4; built 2026-10-08 for the Exchange VM's test account).
+/// The run marker: one string that every item a live run creates carries in its subject beside the tag, so that the
+/// run's items are told from every other item by an ordinal match on two strings, never by a pattern.
 /// <para>
-/// <b>Where it comes from.</b> The host's runner (<c>Testbed/host/Invoke-LiveTierOnGuest.ps1</c>) makes it
-/// before the run starts, RECORDS it in its run ledger on the host, and hands it to the run in
-/// <see cref="EnvironmentVariable"/> - with the markers of every earlier run in
-/// <see cref="PriorEnvironmentVariable"/>. A checkpoint restore wipes the guest's disk but not the Exchange
-/// server, so the record that survives an aborted run has to live on the host. Without the variable - a
-/// PST guest, a run by hand - the process makes its own, which nothing records; the Exchange VM's test
-/// account refuses such a run (<see cref="RequireRecordedOnExchange"/>).
+/// The host's runner (<c>Testbed/host/Invoke-LiveTierOnGuest.ps1</c>) makes it before the run, records it on the host,
+/// and hands it to the run in <see cref="EnvironmentVariable"/>, with the markers of every earlier run in
+/// <see cref="PriorEnvironmentVariable"/>. Restoring a checkpoint wipes the guest's disk but not the Exchange server,
+/// so the record that an aborted run can be cleaned up by has to be on the host. Without the variable the process makes
+/// a marker that nothing records, and the Exchange VM's test account refuses such a run
+/// (<see cref="RequireRecordedOnExchange"/>).
 /// </para>
 /// <para>
-/// <b>Where it goes.</b> Every fixture's own marker starts with a short prefix and ends with this one
-/// (<see cref="ForFixture"/>), so a test's per-test cleanup - tag AND its fixture's marker - still selects
-/// only its own items, and the run's final sweep - tag AND this marker - selects every item of the run and
-/// nothing older.
+/// Every fixture's own marker is a short prefix and then this one (<see cref="ForFixture"/>). So a test's own clean-up,
+/// by the tag and its fixture's marker, selects only its own items, and the clean-up at the end of the run, by the tag
+/// and this marker, selects every item of the run and nothing older.
 /// </para>
 /// </summary>
 public static class LiveRunMarker
 {
-    /// <summary>The variable the runner sets, inside the guest task's script, for one run.</summary>
+    /// <summary>The variable the runner sets for one run, in the script of the guest's task.</summary>
     public const string EnvironmentVariable = "OUTLOOKAI_LIVE_RUN_MARKER";
 
-    /// <summary>The variable carrying earlier runs' recorded markers, comma-separated.</summary>
+    /// <summary>The variable with the recorded markers of earlier runs, separated by commas.</summary>
     public const string PriorEnvironmentVariable = "OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS";
 
     /// <summary>
-    /// What a marker looks like: lower-case letters and digits, 12 to 40 of them. Long enough that the
-    /// mailer's delete filter accepts it on its own (it refuses anything under 12), plain enough to sit in
-    /// a DASL LIKE literal, and nothing a person types into a subject by accident.
+    /// What a marker looks like: 12 to 40 lower-case letters and digits. The mailer's delete filter refuses anything
+    /// under 12, the characters are safe in a DASL LIKE text, and nobody types such a string into a subject by
+    /// accident.
     /// </summary>
     private static readonly Regex WellFormed = new("^[a-z0-9]{12,40}$", RegexOptions.CultureInvariant);
 
@@ -49,31 +45,28 @@ public static class LiveRunMarker
         () => ParsePrior(Environment.GetEnvironmentVariable(PriorEnvironmentVariable), Current),
         LazyThreadSafetyMode.ExecutionAndPublication);
 
-    /// <summary>This run's marker.</summary>
     public static string Current => CurrentValue.Value.Marker;
 
     /// <summary>True when the marker came from the runner, which recorded it on the host.</summary>
     public static bool Recorded => CurrentValue.Value.Recorded;
 
-    /// <summary>Earlier runs' recorded markers, well-formed and distinct, this run's excluded.</summary>
+    /// <summary>The recorded markers of earlier runs, well-formed and each once, without this run's.</summary>
     public static IReadOnlyList<string> Prior => PriorValue.Value;
 
-    /// <summary>A fixture's own marker: its prefix, then this run's marker.</summary>
     public static string ForFixture(string prefix)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
         return prefix + Current;
     }
 
-    /// <summary>True when <paramref name="marker"/> has a marker's shape.</summary>
     public static bool IsWellFormed(string? marker)
     {
         return marker != null && WellFormed.IsMatch(marker);
     }
 
     /// <summary>
-    /// The marker for this process: the runner's, when it set a well-formed one; otherwise one made here -
-    /// <c>oaix</c>, the UTC time to the second and eight hex digits - which nothing recorded. Pure.
+    /// The marker for this process: the runner's when it set a well-formed one; otherwise one made here, which nothing
+    /// recorded: <c>oaix</c>, the UTC time to the second and eight hex digits.
     /// </summary>
     internal static (string Marker, bool Recorded) Decide(string? fromRunner, DateTime utcNow, Guid random)
     {
@@ -89,8 +82,8 @@ public static class LiveRunMarker
     }
 
     /// <summary>
-    /// The prior markers in <paramref name="value"/>: separated by ',' or ';', trimmed, kept only when
-    /// well-formed, without repeats and without <paramref name="current"/>. Pure.
+    /// The earlier markers in <paramref name="value"/>, separated by ',' or ';': only well-formed ones, each once,
+    /// without <paramref name="current"/>.
     /// </summary>
     internal static IReadOnlyList<string> ParsePrior(string? value, string current)
     {
@@ -113,8 +106,8 @@ public static class LiveRunMarker
     }
 
     /// <summary>
-    /// Refuses a live run on the Exchange VM's test account whose marker nobody recorded: its items would
-    /// carry a marker no later run could sweep by, if it were aborted. Every other machine returns.
+    /// Refuses a live run on the Exchange VM's test account whose marker nobody recorded: if it were aborted, no later
+    /// run could find its items to remove them. On every other machine it does nothing.
     /// </summary>
     public static void RequireRecordedOnExchange(LiveTestSettings settings)
     {
@@ -126,7 +119,6 @@ public static class LiveRunMarker
         }
     }
 
-    /// <summary>The refusal <see cref="RequireRecordedOnExchange"/> throws, or null. Pure.</summary>
     internal static string? RefusalFor(LiveMachineProfile profile, bool recorded)
     {
         if (profile != LiveMachineProfile.ExchangeTestAccount || recorded)

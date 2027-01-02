@@ -11,24 +11,17 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 live regression for the SF-6 recall bug and its D40 fix (user order 2026-07-26: a word in the
-/// subject is found by default, and a search can be narrowed to the subject or the body). Since question
-/// 260 the default looks in every field Outlook's own search box looks in (<see cref="SearchIn.Everywhere"/>).
+/// Where a search looks: a word in the subject is found by default (<see cref="SearchIn.Everywhere"/>), and a search
+/// can be kept to the subject or to the body.
 /// <para>
-/// The headline test is built from the discovery case itself: a real, stable population
-/// whose term sits in the SUBJECT only (coordinates in the gitignored live settings,
-/// S6/D13). Before the fix, <c>query=</c> could not match a single one of them because
-/// the unqualified <c>CONTAINS('term')</c> predicate searches
-/// <c>System.Search.Contents</c> alone; the expected count is derived LIVE in the test
-/// from a <c>from:</c>-scoped query over the same folder, so a changed corpus moves the
-/// expectation instead of breaking the test.
+/// The first tests use mails whose word stands in the subject alone; the live-test settings say which. Windows Search
+/// keeps the subject out of <c>System.Search.Contents</c>, so a question that names no column finds none of them. How
+/// many must be found comes from a search of the same folder by sender, so that the tests go on working when the folder
+/// changes.
 /// </para>
 /// <para>
-/// The scope semantics (subject-only / body-only) are then pinned across both
-/// tiers - index and freshness sweep - on the tiny hub store (S2),
-/// using terms derived live from its COM ground truth. Everything here is READ-ONLY: no
-/// mailbox writes, no test artifacts, nothing to clean up. Logging is counts and
-/// timings only (S4).
+/// The others take their words from the hub as Outlook gives it, and hold the index and the whole search to the same
+/// answer. Nothing is written, and only counts and times are printed.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase3)]
@@ -52,7 +45,7 @@ public sealed class LiveSearchInTests
 
     private string Hub => _fixture.Settings.TestHubStoreDisplayName;
 
-    // ------------------------------------------------ the SF-6 discovery case (index tier)
+    // ------------------------------------------------ a word in the subject alone, in the index
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -63,8 +56,7 @@ public sealed class LiveSearchInTests
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         string scope = ResolveProbeFolderScope(index);
 
-        // Independent expectation: the same population selected by sender address only -
-        // a per-column CONTAINS that was never affected by the SF-6 bug (Phase-1 fact 4).
+        // What to expect, without the word: the same mails by their sender, which is a column of its own.
         int expected = CountRows(index, scope, words: null, SearchInValues.Default, Probe.SenderFragment);
         Assert.True(expected > 0, "the from:-derived expectation population is empty - the corpus moved");
 
@@ -74,12 +66,11 @@ public sealed class LiveSearchInTests
 
         _output.WriteLine($"expected(from:)={expected} default={byDefaultScope} subject={bySubjectScope} body={byBodyScope}");
 
-        // THE regression: before D40 this was 0 while the mail sat right there.
         Assert.True(byDefaultScope > 0, "default search_in scope found none of the subject-only population (SF-6 regression)");
         Assert.Equal(expected, byDefaultScope);
         Assert.Equal(byDefaultScope, bySubjectScope);
 
-        // ... and the reason it used to fail: the body stream carries no subject text.
+        // The index keeps no subject with the body.
         Assert.Equal(0, byBodyScope);
     }
 
@@ -104,7 +95,7 @@ public sealed class LiveSearchInTests
         Assert.Equal(prefixed, prefixedSubject);
     }
 
-    // ------------------------------------------------ the SF-6 discovery case (tool tier)
+    // ------------------------------------------------ a word in the subject alone, through the search
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -125,7 +116,7 @@ public sealed class LiveSearchInTests
         Assert.Empty(byBody.Hits);
     }
 
-    // ------------------------------------------------ latency of the 17 properties (measured)
+    // ------------------------------------------------ the time a look at all 17 properties takes
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -136,16 +127,14 @@ public sealed class LiveSearchInTests
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         string probeScope = ResolveProbeFolderScope(index);
 
-        // The STORE-scoped shape is timed on the LARGEST indexed store (decided 2026-09-24;
-        // T1/LatencyTargetTests holds it there). It used to be the probe's own store - on a guest the
-        // few-dozen-item hub, where a two-second bound is met by construction. The FOLDER-scoped shape
-        // stays on the probe folder: it is the one folder whose subject-only population it measures.
+        // The search of one store is timed on the largest one the index holds (T1/LatencyTargetTests holds it there):
+        // on a small one two seconds are met whatever the query does. The search of one folder is timed on the folder
+        // of the mails above.
         (IReadOnlyList<LiveStoreSize> sizes, string largest) = LiveLatencyTarget.Measure(_fixture.Settings);
         _output.WriteLine(LiveLatencyTarget.Describe(sizes, largest));
         StoreScopeInfo timedStore = LiveIndexScopes.Require(index, largest);
 
-        // Agent-sized shape: what MailService actually emits for a default search
-        // (top 25 over-fetched by one, ORDER BY DateReceived DESC).
+        // The query MailService sends for an ordinary search: one more than the 25 asked for, newest first.
         (long subjectMs, long bodyMs, long everywhereMs) folder = MeasureShapes(index, probeScope, Probe.SubjectTerm);
         (long subjectMs, long bodyMs, long everywhereMs) store = MeasureShapes(index, timedStore.StorePrefix, _fixture.Settings.ProbeTerm);
         (long subjectMs, long bodyMs, long everywhereMs) allStores = MeasureShapes(index, null, _fixture.Settings.ProbeTerm);
@@ -158,8 +147,8 @@ public sealed class LiveSearchInTests
         {
             Assert.InRange(measured.everywhereMs, 0, MaxQueryMs);
 
-            // Everywhere asks 17 columns as one group; it must stay in the same league as a
-            // CONTAINS over one column, not degrade into a property scan.
+            // Everywhere asks 17 columns as one group. That may cost little more than one column, and never what a scan
+            // of the properties costs.
             long singleColumnBudget = Math.Max(measured.subjectMs, measured.bodyMs);
             Assert.True(
                 measured.everywhereMs <= (singleColumnBudget * 3) + 250,
@@ -167,7 +156,7 @@ public sealed class LiveSearchInTests
         }
     }
 
-    // ------------------------------------------------ scope semantics across both tiers
+    // ------------------------------------------------ subject and body kept apart
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -181,12 +170,9 @@ public sealed class LiveSearchInTests
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         StoreScopeInfo hub = LiveIndexScopes.Require(index, Hub);
 
-        // Candidates come from the COM ground truth (a word in one field, absent as a
-        // substring from the other across the whole store). The index then confirms the
-        // separation before a term is used: the catalog outlives deleted items
-        // (IncludeDeletedItems=1, Phase-2 fact 9), so a word the live walk sees in no
-        // subject can still sit in a subject row of a long-gone item. Confirming here
-        // keeps the cross-tier assertions below honest instead of flaky.
+        // The words come from Outlook's own mails: in one field, and in no mail's other field, not even inside a word.
+        // The index then has to keep each word apart too before it is used, because it holds deleted items for a while,
+        // so a word Outlook has in no subject can still stand in the subject of a mail that is gone.
         string subjectOnlyTerm = SelectIndexConfirmedTerm(index, hub, corpus, subjectSide: true);
         string bodyOnlyTerm = SelectIndexConfirmedTerm(index, hub, corpus, subjectSide: false);
 
@@ -196,7 +182,7 @@ public sealed class LiveSearchInTests
         Assert.True(CountRows(index, hub.StorePrefix, subjectOnlyTerm, SearchIn.Everywhere, null, KindFilter.MailKindOnly) > 0);
         Assert.True(CountRows(index, hub.StorePrefix, bodyOnlyTerm, SearchIn.Everywhere, null, KindFilter.MailKindOnly) > 0);
 
-        // --- tool tier (index + freshness sweep merged, D34)
+        // The index and the new mails together.
         AssertToolTierSeparation(subjectOnlyTerm, expectedInSubjectScope: true);
         AssertToolTierSeparation(bodyOnlyTerm, expectedInSubjectScope: false);
     }
@@ -222,8 +208,6 @@ public sealed class LiveSearchInTests
         }
     }
 
-    // ------------------------------------------------------------------ helpers
-
     private SearchRequest NewProbeRequest(SearchIn searchIn) => new()
     {
         Query = Probe.SubjectTerm,
@@ -245,7 +229,7 @@ public sealed class LiveSearchInTests
 
     private string ResolveProbeFolderScope(IndexSearchService index)
     {
-        // Same shape MailService.ResolveScope builds for store + folder.
+        // The scope MailService.ResolveScope makes of a store and a folder.
         return LiveIndexScopes.Require(index, Probe.StoreDisplayName).StorePrefix + "/0/" + Probe.FolderPath.Trim('/');
     }
 
@@ -273,8 +257,7 @@ public sealed class LiveSearchInTests
     {
         long Measure(SearchIn searchIn)
         {
-            // Warm the shape once, then take the best of three (the index caches nothing
-            // between shapes, so a single cold sample would measure the OS, not the SQL).
+            // Once to warm up, then the best of three: one cold run would time Windows and not the query.
             long best = long.MaxValue;
             for (int i = 0; i < 4; i++)
             {
@@ -300,9 +283,7 @@ public sealed class LiveSearchInTests
     }
 
     /// <summary>
-    /// Picks the first ground-truth candidate the index also separates cleanly, and
-    /// asserts along the way that the index DOES separate the two columns (the whole
-    /// point of D40 - before the fix the body column was all the term predicate saw).
+    /// The first word from Outlook that the index keeps apart too. Fails when there is none.
     /// </summary>
     private string SelectIndexConfirmedTerm(
         IndexSearchService index, StoreScopeInfo hub, IReadOnlyList<ComWalkedItem> corpus, bool subjectSide)
@@ -314,13 +295,9 @@ public sealed class LiveSearchInTests
         SearchIn ownScope = subjectSide ? SearchIn.SubjectOnly : SearchIn.BodyOnly;
         SearchIn otherScope = subjectSide ? SearchIn.BodyOnly : SearchIn.SubjectOnly;
 
-        // Confirmed over EVERY message row, not mail only - because that is what the tool tier the
-        // term is then asserted on returns (gap B3 admits every item class). The hub holds undated
-        // appointments, contacts and tasks since 2026-09-24, and what the index files under
-        // System.Search.Contents for those is not something this test gets to assume: a corpus tag
-        // word confirmed "subject-only" over mail alone could sit in a contact's contents and make
-        // the tool tier's body scope find it. Confirmation over a superset can only pick a term the
-        // tool tier also separates.
+        // Confirmed over every kind of item and not over mail alone, because that is what the search it is then used in
+        // returns. The hub also holds appointments, contacts and tasks, and a word of their subjects can stand in what
+        // the index keeps as their contents.
         foreach (string candidate in candidates)
         {
             int inOwnField = CountRows(index, hub.StorePrefix, candidate, ownScope, null, KindFilter.MessagesOnly);
@@ -339,12 +316,9 @@ public sealed class LiveSearchInTests
     }
 
     /// <summary>
-    /// Terms that occur as a clean word in at least one subject (or body) of the hub
-    /// corpus and NOWHERE AT ALL - not even as a substring - in the other field, ranked
-    /// by occurrence count. That is the ground-truth definition the index/sweep/scan
-    /// predicates must agree with; substring exclusion is deliberately stricter than the
-    /// word breaker so the negative assertions cannot be undone by tokenization
-    /// differences.
+    /// Words that stand as a whole word in at least one subject (or body) of the hub and nowhere in the other field,
+    /// not even inside another word, by how often they occur. That is stricter than the index, which goes by whole
+    /// words, so that another way to cut words cannot undo the tests that look for no hit.
     /// </summary>
     private static IReadOnlyList<string> RankFieldExclusiveTerms(
         IReadOnlyList<ComWalkedItem> corpus, bool subjectSide)
@@ -371,7 +345,7 @@ public sealed class LiveSearchInTests
 
                 if (otherField.Any(o => o.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0))
                 {
-                    continue; // present in the other field - cannot separate the scopes
+                    continue;
                 }
 
                 Regex word = HubCorpus.WordRegex(token);

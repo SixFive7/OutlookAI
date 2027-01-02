@@ -7,10 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Shared state for the Phase-2 T2 live tier: ONE MailService (one ComGateway, one
-/// pumped STA, one held-open Outlook session - may START Outlook per S7/D17, never
-/// stops it) reused across all Phase-2 live tests so hit ids stay valid between
-/// search and read within the collection.
+/// Shared state of the live tests that search and read: one MailService for the whole collection, so that an id a
+/// search gave out is still good for the read after it. It may start Outlook and never stops it.
 /// </summary>
 public sealed class LivePhase2Fixture : IDisposable
 {
@@ -18,8 +16,7 @@ public sealed class LivePhase2Fixture : IDisposable
     {
         Settings = LiveTestSettings.Load();
 
-        // Fail-closed per-store count tripwire: no census, no live tier. Cheap after
-        // the first fixture (one process-wide baseline).
+        // No live test runs without the count tripwire's baseline. It is taken once per process.
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
     }
@@ -36,18 +33,15 @@ public sealed class LivePhase2Fixture : IDisposable
         }
         finally
         {
-            // Outside the teardown on purpose, exactly like LiveLifecycleFixture's copy: a
-            // tripwire that can be swallowed is not one. Whether this is where the run gets
-            // verified depends on the FILTER, which LiveTierRunPlan knows and this fixture
-            // does not.
+            // Outside the teardown, so that a failing teardown cannot skip the tripwire. Whether the run is verified
+            // here depends on the filter, which LiveTierRunPlan knows.
             LiveStoreCountTripwire.CollectionFinished(LiveCollections.Phase2);
         }
     }
 
-    /// <summary>This fixture's own teardown, separated so the tripwire signal cannot be skipped.</summary>
     private void DisposeCore()
     {
-        // Releases COM references only - Outlook keeps running (S7: never kill/close).
+        // Lets go of the COM references only: Outlook keeps running.
         Service.Dispose();
     }
 }

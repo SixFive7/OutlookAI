@@ -11,12 +11,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Shared state for the Phase-4 T2 live tier (drafts + signatures): the MailService
-/// under test, an INDEPENDENT verify session (persisted-state re-opens, inspector
-/// checks, window cleanup), one unique run marker for the S3 double-match delete rule,
-/// and the resolved store ids / Drafts-folder identities of all three accounts.
-/// Fixture disposal runs a final tag+marker cleanup on the test hub (belt - every test
-/// also cleans up in finally).
+/// Shared state of the live tests of drafts and signatures: the MailService under test, a COM session of the tests' own
+/// (it opens saved drafts again and closes the tests' windows), and the run's marker. At the end the run's tagged items
+/// in the hub are deleted once more.
 /// </summary>
 public sealed class LivePhase4Fixture : IDisposable
 {
@@ -26,79 +23,67 @@ public sealed class LivePhase4Fixture : IDisposable
     {
         Settings = LiveTestSettings.Load();
 
-        // Fail-closed per-store count tripwire: no census, no live tier. Cheap after
-        // the first fixture (one process-wide baseline).
+        // No live test runs without the count tripwire's baseline. It is taken once per process.
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
         RunMarker = LiveRunMarker.ForFixture("p4");
         _outlook = new ComGateway();
 
-        // D38 guard: this collection contains signature-touching tests
-        // (LiveSignatureTests, LiveSignatureSettingsTests), so the real signatures get the same
-        // snapshot protection as the manage_signature suite - no snapshot, no suite. The registry
-        // half (Q147) covers the defaults, the folder value, the policy keys and DefaultProfile.
+        // Tests here make signatures and change defaults, so the person's own signature files, and every signature
+        // setting in the registry (defaults, folder, policies, default profile), are recorded first. Without that
+        // record no test here runs.
         SignatureSnapshot = SignatureDirectorySnapshot.Capture();
         SignatureRegistry = SignatureRegistrySnapshot.Capture();
     }
 
-    /// <summary>Pre-suite Signatures-directory snapshot (D38: real signatures must stay bit-identical).</summary>
+    /// <summary>The signature folder before the tests: real signatures must stay the same, byte for byte.</summary>
     public SignatureDirectorySnapshot SignatureSnapshot { get; }
 
-    /// <summary>Pre-suite snapshot of every signature setting in the registry (Q147: put back, or the run fails).</summary>
+    /// <summary>Every signature setting in the registry before the tests: put back, or the run fails.</summary>
     public SignatureRegistrySnapshot SignatureRegistry { get; }
 
     public LiveTestSettings Settings { get; }
 
     public MailService Service { get; }
 
-    /// <summary>Per-run unique marker; every artifact subject carries tag + marker (S3).</summary>
+    /// <summary>
+    /// This run's own marker. The subject of every item a test makes carries the tag and this; both are needed to
+    /// delete one.
+    /// </summary>
     public string RunMarker { get; }
 
-    /// <summary>Independent COM session for persisted-state verification and window cleanup; connected anew once Outlook went away.</summary>
+    /// <summary>
+    /// The tests' own COM session: it checks what was saved and closes windows; connected anew once Outlook went away.
+    /// </summary>
     public OutlookComSession VerifySession => _outlook.GetOrConnect();
 
     /// <summary>
-    /// The business accounts for the identity-only checks (Q-it2-3a): the configured primaries
-    /// the WRITE ALLOWLIST grants a draft in, minus the hub - announced on the way out, and
-    /// refused when there are none.
+    /// The accounts besides the hub's in which an identity test may make a draft, announced on the way out, and refused
+    /// when there are none.
     /// <para>
-    /// Asked of the guard rather than filtered out of the settings, so the stores these tests
-    /// write to and the stores they are permitted to write to are one answer. Derived
-    /// separately - which is how it used to be - a store denied by the allowlist still ends up
-    /// in this list, and the test throws at the guard halfway through instead of skipping a
-    /// mailbox it was never entitled to touch. That is now the case for every declared
-    /// BYSTANDER, which is exactly a configured primary that nothing may write to.
+    /// They come from the write guard itself. Worked out from the settings in a second place, the list would hold a
+    /// store the guard refuses - every declared bystander is such a configured account - and the test would throw
+    /// halfway through.
     /// </para>
     /// <para>
-    /// <b>Why this takes arguments, and used to be a property.</b> The bystander declaration that
-    /// keeps the suite out of the measurement corpus also empties this list on the documented
-    /// three-store VM layout - hub plus two declared bystanders - and the two callers are
-    /// <c>foreach</c> loops whose whole body is the test. An empty list therefore iterated
-    /// nothing, asserted nothing and reported green, which is the failure this project keeps
-    /// finding: a check that cannot fail reads as coverage in every report it appears in. The
-    /// list is now unobtainable without a sink to say so through and a name for what will not
-    /// run, so the announcement is not something a third caller can forget to make - see
-    /// <see cref="IdentityDraftCoverage"/> for the decision itself, which is pure and pinned in
-    /// CI because the tier that consumes it cannot be run there.
+    /// The callers are <c>foreach</c> loops whose whole body is the test, so an empty list asserts nothing and passes.
+    /// That is why the list cannot be had without a place to report to and a name for what will not run: see
+    /// <see cref="IdentityDraftCoverage"/>.
     /// </para>
     /// </summary>
-    /// <param name="report">Where the coverage line goes - normally <c>ITestOutputHelper.WriteLine</c>.</param>
-    /// <param name="whatWouldNotRun">What the caller was about to do, named as its reader would name it.</param>
     public IReadOnlyList<string> IdentityAccounts(Action<string> report, string whatWouldNotRun)
     {
         return IdentityDraftCoverage.AccountsToDraftIn(Settings, report, whatWouldNotRun);
     }
 
-    /// <summary>Builds a tagged subject: [OutlookAI-McpTest] + run marker + label.</summary>
     public string TaggedSubject(string label)
     {
         return LiveOutlookTestMailer.TaggedSubject(RunMarker, label);
     }
 
-    /// <summary>StoreID of a store by display name (via the verify session).</summary>
     public string GetStoreId(string storeDisplayName) => LiveIds.StoreIdOf(VerifySession, storeDisplayName);
 
-    // ------------------------------------------------------------------ the hub account's default signatures (Q154: one copy)
+    // ------------------------------------------------------------------ the hub account's default signatures
 
     /// <summary>The hub account's entry in <paramref name="profile"/>'s signature registry, or null when that profile's account list has no hub.</summary>
     public SignatureDefaultsRow? HubSignatureRow(string profile) => SignatureRowOf(profile, Settings.TestHubStoreDisplayName);
@@ -110,7 +95,7 @@ public sealed class LivePhase4Fixture : IDisposable
             ProfileAccountEntries.ProfileEquals(r.Profile, profile) && ProfileAccountEntries.AddressEquals(r.Account, account));
     }
 
-    /// <summary>Sets one of an account's defaults - <paramref name="scope"/> new, reply or both - through the shipped manage_signature.</summary>
+    /// <summary>Sets one of an account's defaults (<paramref name="scope"/>: new, reply or both) through manage_signature.</summary>
     public void SetDefaultSignature(string name, string profile, string account, string scope)
     {
         Service.ManageSignature(new ManageSignatureRequest
@@ -123,13 +108,13 @@ public sealed class LivePhase4Fixture : IDisposable
         });
     }
 
-    /// <summary>The hub entry's two default values exactly as they stand - kind and data, or absent - for a test to put back.</summary>
+    /// <summary>The entry's two default values exactly as they stand (kind and data, or absent), for a test to put back.</summary>
     internal static RawRegistryValues CaptureDefaults(SignatureDefaultsRow row)
     {
         return RawRegistryValues.Capture(row.AccountKey, SignatureManager.NewSignatureValueName, SignatureManager.ReplyForwardSignatureValueName);
     }
 
-    /// <summary>After the restore, the product reads the entry's defaults as it did before the test.</summary>
+    /// <summary>Fails unless the product reads the entry's defaults as it did before the test.</summary>
     public static void AssertDefaultsAre(SignatureDefaultsRow before)
     {
         SignatureDefaultsRow? now = new ProfileSignatureDefaultsStore().ReadAccounts()
@@ -138,7 +123,7 @@ public sealed class LivePhase4Fixture : IDisposable
         Assert.Equal(before.ReplyForward, now?.ReplyForward);
     }
 
-    /// <summary>Gitignored screenshots directory: McpServer/**/screenshots/.</summary>
+    /// <summary>Folder for screenshots; gitignored.</summary>
     public string ScreenshotsDirectory
     {
         get
@@ -157,36 +142,32 @@ public sealed class LivePhase4Fixture : IDisposable
         }
         finally
         {
-            // Outside the teardown on purpose, exactly like LiveLifecycleFixture's copy: a
-            // tripwire that can be swallowed is not one. Whether this is where the run gets
-            // verified depends on the FILTER, which LiveTierRunPlan knows and this fixture
-            // does not.
+            // Outside the teardown, so that a failing teardown cannot skip the tripwire. Whether the run is verified
+            // here depends on the filter, which LiveTierRunPlan knows.
             LiveStoreCountTripwire.CollectionFinished(LiveCollections.Phase4);
         }
     }
 
-    /// <summary>This fixture's own teardown, separated so the tripwire signal cannot be skipped.</summary>
     private void DisposeCore()
     {
         try
         {
-            // Final belt: purge anything of THIS run still tagged in the hub store.
+            // What a test of this run may have left in the hub: by tag and marker, both.
             LiveOutlookTestMailer.DeleteTaggedArtifacts(Settings.TestHubStoreDisplayName, RunMarker);
         }
         catch (Exception)
         {
-            // Best-effort - each test already cleaned up and asserted in finally.
+            // Each test deletes and checks its own; the end of the run sweeps again and fails on what is left.
         }
 
-        // Releases COM references only - Outlook keeps running (S7: never kill/close).
+        // Lets go of the COM references only: Outlook keeps running.
         _outlook.Dispose();
 
         Service.Dispose();
 
-        // D38 guard: after everything (including the belt cleanup) the user's real
-        // signatures must be bit-identical - only OutlookAI-McpTest-* entries may
-        // have come and gone - and every signature setting as it was. Throws (failing
-        // the run) otherwise; the registry is checked even when the files are not.
+        // After everything else the person's own signatures must be the same byte for byte - only the
+        // OutlookAI-McpTest-* ones may have come and gone - and every signature setting as it was. Either throws and
+        // fails the run; the registry is checked even when the files are not.
         try
         {
             SignatureSnapshot.VerifyRealSignaturesUntouched();
@@ -204,57 +185,38 @@ public sealed class LivePhase4Collection : ICollectionFixture<LivePhase4Fixture>
 }
 
 /// <summary>
-/// What the identity-only checks (Q-it2-3a) have to check on THIS machine: which configured
-/// primaries the write allowlist would actually let a draft into, which it withholds, and
-/// whether that leaves anything at all.
+/// How many accounts the identity tests can check on this machine: which configured primary stores the write guard lets
+/// a draft into, which it does not, and whether any is left.
 /// <para>
-/// <b>The defect this closes.</b> Two live tests are a single <c>foreach</c> over that list -
-/// <c>LiveDraftTests.IdentityDrafts_BusinessAccounts_RightStore_NeverDisplayed_DeletedImmediately</c>
-/// and <c>LiveDraftOptionsTests.NewDraft_BusinessAccounts_BodyAboveTheirOwnIntactHtmlSignature</c>.
-/// Declaring the measurement corpus and the tripwire's bystander store as BYSTANDERS - which is
-/// what stops the suite drafting into a corpus and stops the artifact sweep deleting one - empties
-/// the list on the documented three-store VM layout. Both tests then iterated nothing, asserted
-/// nothing, and reported green: indistinguishable, in every report they appear in, from a run that
-/// exercised the identity path.
+/// Two live tests are one <c>foreach</c> over that list:
+/// <c>LiveDraftTests.IdentityDrafts_BusinessAccounts_RightStore_NeverDisplayed_DeletedImmediately</c> and
+/// <c>LiveDraftOptionsTests.NewDraft_BusinessAccounts_BodyAboveTheirOwnIntactHtmlSignature</c>. A machine whose other
+/// stores are all declared bystanders - which is what keeps tests out of the measurement corpus - has an empty list,
+/// and both tests would pass without having checked anything.
 /// </para>
 /// <para>
-/// <b>The answer is the idiom this repository already had</b>, not a new one:
-/// <see cref="LiveTestSettings.RequireProductionPopulation"/> plus a <c>PROVED NOTHING:</c> line,
-/// as used by <c>LiveManageSignatureTests</c> and <c>LiveStaleIndexRowTests</c>. On a Production
-/// profile an empty identity set means the settings have drifted and the run refuses; on a
-/// Portable one it is simply true of the machine, and the run says so in a line no reader can
-/// mistake for a pass. Making it a hard failure everywhere was considered and rejected: it fails
-/// machines these tests were never meant to run on, for a property of the machine.
+/// So an empty list gets a <c>PROVED NOTHING:</c> line, which nobody can take for a pass, and a refusal on a Production
+/// profile (<see cref="LiveTestSettings.RequireProductionPopulation"/>). It does not fail on a test machine: that the
+/// machine has no second account is a fact about the machine. When only some of the accounts may be drafted in, the
+/// tests did check something, and the coverage line says PARTIAL.
 /// </para>
 /// <para>
-/// <b>Partial coverage is announced, never refused.</b> A machine that grants one of three is
-/// exercising the identity path, so calling that "proved nothing" would be false - and on a
-/// Production profile it would refuse a run over a deliberate declaration. It gets a PARTIAL note
-/// on the coverage line instead, so the number of accounts a run actually visited is in the log
-/// rather than inferred from the test name.
-/// </para>
-/// <para>
-/// Pure: names in, strings out, no COM and no settings file. That is deliberate - the live tier
-/// cannot run in CI, so the decision lives here where CI can pin every branch of it, and the live
-/// side is a one-line call.
+/// Names in, text out, without COM and without a settings file, so that T1 can hold every branch.
 /// </para>
 /// </summary>
 public static class IdentityDraftCoverage
 {
     /// <summary>
-    /// What a Production profile is told it is missing. One phrase, because the refusal text
-    /// wraps it ("...where &lt;this&gt; is expected to exist") and the T1 pin greps for it.
+    /// What a Production profile is told it is missing. The refusal puts it in "...where &lt;this&gt; is expected to
+    /// exist", and T1 looks for it.
     /// </summary>
     public const string Population = "a business account the identity tests may create a draft in";
 
     /// <summary>
-    /// The identity accounts, with the coverage line reported first and an empty set refused
-    /// (Production) or declared (Portable). The ONLY way to obtain the list.
+    /// The identity accounts, with the coverage line reported first, and an empty list refused (Production) or declared
+    /// (every other profile).
     /// </summary>
-    /// <param name="settings">The machine's live-test settings.</param>
-    /// <param name="report">Where the coverage line goes - normally <c>ITestOutputHelper.WriteLine</c>.</param>
-    /// <param name="whatWouldNotRun">What the caller was about to do, named as its reader would name it.</param>
-    /// <returns>The stores to draft in; empty only after the run has been told so in writing.</returns>
+    /// <returns>The stores to draft in; empty only after the log says so.</returns>
     public static IReadOnlyList<string> AccountsToDraftIn(
         LiveTestSettings settings, Action<string> report, string whatWouldNotRun)
     {
@@ -265,9 +227,6 @@ public static class IdentityDraftCoverage
         report(coverage.Describe());
         if (coverage.ProvesNothing)
         {
-            // Throws on Production - an empty set there means the settings have drifted, and a
-            // green test would hide it. No-ops on Portable, where it is the truth about the
-            // machine and the line below is the whole point.
             settings.RequireProductionPopulation(Population);
             report(coverage.ProvedNothing(whatWouldNotRun));
         }
@@ -275,7 +234,6 @@ public static class IdentityDraftCoverage
         return coverage.Accounts;
     }
 
-    /// <summary>Assesses the identity coverage of <paramref name="settings"/> as they stand.</summary>
     public static IdentityDraftCoverageReport Assess(LiveTestSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -283,10 +241,9 @@ public static class IdentityDraftCoverage
     }
 
     /// <summary>
-    /// Assesses the identity coverage of <paramref name="candidateStores"/> under
-    /// <paramref name="allowlist"/>. The granted half is <see cref="StoreWriteAllowlist.IdentityAccountsAmong"/>
-    /// itself rather than a second opinion about it: two derivations of "which stores may we draft
-    /// in" is exactly how a test came to write somewhere it was not entitled to.
+    /// Assesses the identity coverage of <paramref name="candidateStores"/> under <paramref name="allowlist"/>. What is
+    /// granted is <see cref="StoreWriteAllowlist.IdentityAccountsAmong"/> itself: a second way to work out where a test
+    /// may draft could send one into a store it may not write to.
     /// </summary>
     public static IdentityDraftCoverageReport Assess(
         IEnumerable<string>? candidateStores, StoreWriteAllowlist allowlist)
@@ -313,8 +270,7 @@ public static class IdentityDraftCoverage
 }
 
 /// <summary>
-/// One machine's answer to "how much of the identity path can this run possibly exercise" -
-/// see <see cref="IdentityDraftCoverage"/> for why it is asked at all.
+/// How much of the identity tests this machine can run: see <see cref="IdentityDraftCoverage"/>.
 /// </summary>
 public sealed class IdentityDraftCoverageReport
 {
@@ -328,31 +284,23 @@ public sealed class IdentityDraftCoverageReport
         Withheld = withheld;
     }
 
-    /// <summary>The stores the identity tests may draft in, in the order the settings name them.</summary>
     public IReadOnlyList<string> Accounts { get; }
 
     /// <summary>
-    /// The configured non-hub primaries the allowlist withholds - declared bystanders, and
-    /// anything else it does not grant a draft. Reported rather than silently dropped: the
-    /// difference between "this machine has one business account" and "this machine has three and
-    /// two are off limits" is invisible in a count of drafts created.
+    /// The configured primary stores besides the hub that the allowlist refuses a draft: declared bystanders and the
+    /// like. Reported, because "one account" and "three accounts, two of them off limits" look the same in a count of
+    /// drafts.
     /// </summary>
     public IReadOnlyList<string> Withheld { get; }
 
-    /// <summary>Every configured primary but the hub, granted or not.</summary>
     public int NonHubStoreCount => Accounts.Count + Withheld.Count;
 
-    /// <summary>
-    /// True when the identity tests would iterate nothing - the state that used to report green.
-    /// </summary>
     public bool ProvesNothing => Accounts.Count == 0;
 
-    /// <summary>True when some, but not all, of the configured primaries are exercised.</summary>
     public bool Partial => Accounts.Count > 0 && Withheld.Count > 0;
 
     /// <summary>
-    /// The coverage line, printed on EVERY run and not only the empty ones: a reader should be
-    /// able to tell from the log how many accounts a passing identity test actually visited.
+    /// The coverage line, printed in every run, so that the log says how many accounts a passing identity test visited.
     /// </summary>
     public string Describe()
     {
@@ -368,11 +316,8 @@ public sealed class IdentityDraftCoverageReport
     }
 
     /// <summary>
-    /// The line a run prints instead of quietly passing. Written for whoever reads the log
-    /// afterwards: what did not run, why there was nothing to run it against, and what a green
-    /// result here does and does not mean.
+    /// The line a run prints when there was no account: what did not run, why not, and what a green result then means.
     /// </summary>
-    /// <param name="whatWouldNotRun">What the caller was about to do.</param>
     public string ProvedNothing(string whatWouldNotRun)
     {
         return "PROVED NOTHING: " + whatWouldNotRun + " iterated nothing - the write allowlist "
@@ -386,7 +331,7 @@ public sealed class IdentityDraftCoverageReport
             + "this machine a second mail account and leave it out of 'bystanderStoreDisplayNames'.";
     }
 
-    /// <summary>Each withheld store with the reason the allowlist withheld it.</summary>
+    /// <summary>Each store that was refused, with the reason.</summary>
     private string ExplainWithheld()
     {
         return string.Join(
@@ -397,15 +342,12 @@ public sealed class IdentityDraftCoverageReport
 }
 
 /// <summary>
-/// Read-only probe of the machine's Outlook signature CONFIGURATION for log lines (names only - no
-/// signature content, S4), read the way the product reads it: list_signatures' own answer - the
-/// folder Outlook uses, and the defaults of the profile Outlook is RUNNING (else the default one),
-/// by the mail-account rule. It used to read a literal profile named "Outlook" and match accounts
-/// by a substring of their Account Name (research 2026-10-11, section 8 item 6).
+/// What the machine's signature settings are, for log lines: names only, no content. Read through list_signatures, so
+/// as the product reads them: the folder Outlook uses, and the defaults of the profile Outlook is running, else of the
+/// default profile.
 /// </summary>
 internal static class SignatureConfigProbe
 {
-    /// <summary>The signatures in the folder Outlook uses.</summary>
     public static IReadOnlyList<string> SignatureFileBaseNames(SignaturesOutcome listing)
     {
         return listing.Signatures.Select(s => s.Name).ToList();

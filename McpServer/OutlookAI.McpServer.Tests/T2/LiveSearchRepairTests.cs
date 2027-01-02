@@ -20,14 +20,13 @@ using Xunit.Sdk;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The repairs of a refused search (question 260), each from the search that works to the search that works again, on the indexed
-/// test guest: Windows Search is broken on purpose by the guest's own service (<see cref="SearchGuest"/>), and every step after
-/// that is the product's. A guest that did not get into the state fails the test with that, never as a repair that did not work.
+/// The repairs of a refused search, each from a search that works to one that works again, on the indexed test guest. Windows Search is broken on purpose
+/// by the guest's own service (<see cref="SearchGuest"/>), and every step after that is the product's. A guest that did not get into the state fails the
+/// test with those words, never as a repair that did not work.
 /// <para>
-/// What these do not show: a yes to the prompt of Windows for administrator rights, which nobody at a guest could give, so Windows is
-/// set to give the rights without it (<c>Testbed/guest/Set-SearchRepairTestState.ps1</c>), but in the one test where the prompt is
-/// left unanswered; and that eight minutes is the right
-/// time after which an index is called stuck, which was measured (<c>Docs/research/q260-search-truth</c>, section 3).
+/// What these do not show: a yes to Windows' prompt for administrator rights, because nobody is at a guest to give it. Windows is set to give the rights
+/// without a prompt (<c>Testbed/guest/Set-SearchRepairTestState.ps1</c>), but for the one test that leaves the prompt unanswered. Nor do they show that
+/// eight minutes is the right time after which to call an index stuck.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.SearchRepairs)]
@@ -76,7 +75,7 @@ public sealed class LiveSearchRepairTests
         Assert.Null(refused.Refused.Refusal.LeaveOut);
         SearchFixRequest repair = RequestOf(refused.Refused.Refusal.Repair, SearchFixNames.RestartWindowsSearch);
 
-        // Held back it only looks, and neither the refused search nor that look started the service.
+        // Held back it only looks. Neither the refused search nor that look started the service.
         HeldBack(service, repair);
         Assert.Empty(windows.Did);
         Assert.Equal("stopped", CatalogAsks.Read(askCatalog: false).Service);
@@ -87,7 +86,7 @@ public sealed class LiveSearchRepairTests
         Assert.Equal(new[] { nameof(IWindowsSearchService.StartByAsking) }, windows.Did);
         Assert.Equal("running", OnceStarted());
 
-        // As an agent asks: the search waits for what comes by itself, and is asked again only where it says "Search again later.".
+        // As an agent asks: the search waits for what comes by itself, and is asked again only when it says "Search again later.".
         SearchOutcome after = service.SearchWhenReady(question);
         Say("answered again, " + after.Hits.Count + " mail(s)");
         Assert.Equal(before.Hits.Count, after.Hits.Count);
@@ -115,7 +114,6 @@ public sealed class LiveSearchRepairTests
         Say("search: " + refused.GetProperty("error").GetProperty("message").GetString());
         Assert.Equal("windowsSearchDoesNotRun", refused.GetProperty("refused").GetProperty("reason").GetString());
 
-        // What the refusal hands over is passed on as it stands.
         JsonElement repair = refused.GetProperty("refused").GetProperty("repair");
         Assert.True(repair.GetProperty("needsUsersYes").GetBoolean());
         string tool = repair.GetProperty("tool").GetString()!;
@@ -153,7 +151,7 @@ public sealed class LiveSearchRepairTests
             AtRest();
             _ = Healthy(service, ofTheRun);
 
-            // New mail is read from Outlook itself and never counts as unreadable, so three of these were sent and came in hours ago, the first one longest.
+            // New mail is read from Outlook itself and never counts as unreadable, so three of these came in hours ago, the first one longest.
             DateTime?[] hoursAgo = { DateTime.UtcNow.AddHours(-9), DateTime.UtcNow.AddHours(-8), DateTime.UtcNow.AddHours(-7) };
             Submit("aside", 4, sentUtc: i => i < hoursAgo.Length ? hoursAgo[i] : null);
             string folderId = LiveIds.EnsureTestFolder(service, Hub, LiveOutlookTestMailer.TestFolderNamePrefix + "Aside");
@@ -174,8 +172,8 @@ public sealed class LiveSearchRepairTests
             AskedSearch whole = Ask(service, ofTheRun);
             Assert.True(whole.Reason == "unreadableMails", whole.Describe());
 
-            // The call is sent again only once every mail it covers is shown to be this run's own, and never with words: those
-            // would cover a mail that went missing a moment later, where the same call is then held back anew.
+            // The call is sent again only once every mail it covers is known to be this run's own, and never with the user's words: those would cover a
+            // mail that went missing a moment later, where the same call is held back anew.
             IReadOnlyList<MissingMailView> mails = new MoveUnreadableMail(service).Plan(repair).Mails!;
             RequireOwn(mails, refused.Refusal.MailsInAll);
             string would = HeldBack(service, repair, mails);
@@ -190,7 +188,7 @@ public sealed class LiveSearchRepairTests
             string aside = Assert.IsType<string>(LiveNotSearchableFolder.Find(Hub));
             Assert.All(done.Moved, m => Assert.Equal(aside, ParentOf(m.Id!), ignoreCase: true));
 
-            // Searches answer for the rest at once. A mail that was moved has a new address, and Windows Search can read it there.
+            // Searches answer for the rest at once. A moved mail has a new address, and Windows Search can read it there.
             SearchOutcome answered = Healthy(service, ofTheRun);
             Assert.Contains(answered.Hits, h => done.Moved.All(m => m.Subject != h.Subject));
             RequireFoundOrNamed(answered, done.Moved);
@@ -208,7 +206,7 @@ public sealed class LiveSearchRepairTests
             AskedSearch next = AskUntil(service, ofTheRun, a => a.Answer != null || a.Reason == "unreadableMails", CatchesUpWithin);
             if (next.Answer == null)
             {
-                // Windows Search may go on failing on the mail, and that is no fault of the repair's.
+                // Windows Search may go on failing on the mail, which is no fault of the repair.
                 Assert.True(next.Reason == "unreadableMails", next.Describe());
                 RequireOwn(next.Refused!.Refusal.Mails, next.Refused.Refusal.MailsInAll);
                 Say("NOT SHOWN: a search that finds the mail again. Windows Search still lacks it where it was put back.");
@@ -234,9 +232,9 @@ public sealed class LiveSearchRepairTests
     }
 
     /// <summary>
-    /// New mail is read from Outlook, so searches answer while the index lacks it. What the index alone has is the text of its attachments: the answer
-    /// says that this was not searched, and the search has the mail read again. Here the program that fetches mails is ended while it is at them, as
-    /// when it crashes. A mail Windows Search was told to forget is another matter: reading its address again did not bring one back (<c>R3</c>).
+    /// New mail is read from Outlook, so searches answer while the index lacks it. Only the index has the text of its attachments: the answer says that
+    /// this was not searched, and the search has the mail read again. Here the program that fetches mails is ended while it is at them, as when it
+    /// crashes. A mail that Windows Search was told is gone is another matter: reading its address again does not bring it back (<c>R3</c>).
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -296,8 +294,8 @@ public sealed class LiveSearchRepairTests
         .Distinct());
 
     /// <summary>
-    /// Has Windows Search pass over new mails: the program that fetches them is ended again and again while they come in, which left out five or six of
-    /// twelve in each of three rounds (measured, <c>Docs/research/q260-search-truth</c>, section 3). How many mails of the run there are then.
+    /// Has Windows Search pass over new mails: the program that fetches them is ended again and again while they come in, which leaves out about half of
+    /// twelve. Returns how many mails of the run there are then.
     /// </summary>
     private int PassOver(string scope)
     {
@@ -377,7 +375,7 @@ public sealed class LiveSearchRepairTests
             Assert.Contains("these are not seen to run again: " + DependentTestServices.Refuses + ".", done.Message, StringComparison.Ordinal);
             Assert.DoesNotContain(DependentTestServices.Follows, done.Message, StringComparison.Ordinal);
 
-            // A mail whose reader hung can stay out for good (measured): the search then names it, and the restart has done its work.
+            // A mail whose reader hung can stay out for good. The search then names it, and the restart has done its work.
             AskedSearch after = AskUntil(service, question, a => a.Answer != null || a.Reason == "unreadableMails", CatchesUpWithin);
             if (after.Answer == null)
             {
@@ -400,8 +398,8 @@ public sealed class LiveSearchRepairTests
     }
 
     /// <summary>
-    /// Windows asks for the rights, and nobody is there. Its prompt is on a screen of its own, which no program of the user can read or answer, so what is
-    /// watched is the program that shows it, and that it goes by itself.
+    /// Windows asks for the rights, and nobody is there. Its prompt is on a screen of its own, which no program of the user can read or answer, so the
+    /// test watches the program that shows it, and that it goes away by itself.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -502,7 +500,8 @@ public sealed class LiveSearchRepairTests
             refused = Ask(service, everywhere);
             Assert.True(refused.Reason == "leftOutOfWindowsSearch", refused.Describe());
 
-            // Taken in again its mail stays out: nothing is wrong with a mail then, and what is said to help is a restart of Outlook, or else a rebuild.
+            // Once Windows Search takes the mailbox in again its mail stays out: no single mail is at fault then, and what helps is a restart of Outlook,
+            // or else a rebuild.
             LiveWaitBudget leaving = LiveWaitBudget.Of(TimeSpan.FromMinutes(3));
             while (IndexAsks.CountedByTheIndex(scope).Values.Sum() > 0)
             {
@@ -538,15 +537,15 @@ public sealed class LiveSearchRepairTests
         }
     }
 
-    /// <summary>Where the index holds the most mail beside the hub's.</summary>
     private string Largest() => Whole().Where(m => !string.Equals(m.Key, Hub, StringComparison.OrdinalIgnoreCase)).MaxBy(m => m.Value.Mails).Value.Place;
 
     /// <summary>
     /// Does what <see cref="SearchRefusalTexts.RebuildSteps"/> tells the user to do, a rebuild of the index and a restart of Outlook, and waits until the
-    /// index holds as many mails of each mailbox as before and <paramref name="question"/> is answered, but for the mailbox at <paramref name="exceptAt"/>.
-    /// An answer has all its <paramref name="hits"/>, or it came too early. That took 35 s, and without the restart two mailboxes had nothing after 35
-    /// minutes (measured 2026-12-29). The first search is asked once the index says that it lacks mail of every mailbox. What was refused goes into
-    /// <paramref name="refusals"/>; that can be nothing, because a search waits inside its call: 36 s that day, and then the index held them all again.
+    /// index holds as many mails of each mailbox as before and <paramref name="question"/> is answered, but for the mailbox at
+    /// <paramref name="exceptAt"/>. That takes about 35 s; without the restart two mailboxes still have nothing after 35 minutes. An answer must have all
+    /// its <paramref name="hits"/>, or it came too early. The first search is asked once the index says that it lacks mail of every mailbox. What was
+    /// refused goes into <paramref name="refusals"/>. That can be nothing, because a search waits inside its call, and that wait can be as long as the
+    /// rebuild.
     /// </summary>
     private void BuildAgain(MailService service, SearchRequest question, int hits, string exceptAt, List<SearchRefusal>? refusals = null)
     {
@@ -620,8 +619,8 @@ public sealed class LiveSearchRepairTests
     }
 
     /// <summary>
-    /// Built again, as a refusal tells the user to have it where nothing else brings a mailbox back, without the largest mailbox. Until the index holds the
-    /// hub a search gives no hits, and offers no repair that takes its mails for unreadable; then it gives every hit of before.
+    /// Built again as a refusal tells the user to when nothing else brings a mailbox back, without the largest mailbox. Until the index holds the hub a
+    /// search gives no hits, and offers no repair that takes its mails for unreadable. Then it gives every hit it gave before.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -652,7 +651,6 @@ public sealed class LiveSearchRepairTests
         }
     }
 
-    /// <summary>The mailbox as an answer names it, and no hit of it.</summary>
     private void RequireNamedAsNotSearched(SearchOutcome answer, string storeId)
     {
         NotSearchedMailbox named = Assert.Single(answer.NotSearched!);
@@ -661,9 +659,9 @@ public sealed class LiveSearchRepairTests
     }
 
     /// <summary>
-    /// Has a search refuse because the index is stuck. The first fetcher of mails that comes stands still, which halts all of them
-    /// for up to three minutes (measured), and the product's clock is moved on eight minutes between two looks in which nothing
-    /// moved. So the eight minutes are the one thing here that is not real.
+    /// Has a search refuse because the index is stuck. The first fetcher of mails that comes stands still, which halts all of them for up to three
+    /// minutes, and the product's clock is moved on by more than eight minutes between two looks in which nothing moved. Those minutes are the one thing
+    /// here that is not real.
     /// </summary>
     private AskedSearch CalledStuck(MailService service, SearchRequest question, Action moveTheClockOn)
     {
@@ -706,10 +704,10 @@ public sealed class LiveSearchRepairTests
     }
 
     /// <summary>
-    /// Has the index lack a mail of this run while Windows Search says it is done, by the first way that lasts. Windows Search takes
-    /// from any program the word that a mail was deleted, and a rule that leaves one address out; a frozen fetcher left one mail out in
-    /// some rounds (measured). A search has such a mail read again, which does not bring back one that Windows Search was told is gone. The
-    /// question whose refusal names the mail, and that refusal.
+    /// Has the index lack a mail of this run while Windows Search says it is done, by the first way that lasts: the word that the mail was deleted, which
+    /// Windows Search takes from any program; a rule that leaves one address out; a frozen fetcher, which leaves a mail out in some rounds. A search has
+    /// such a mail read again, which does not bring back one that Windows Search was told is gone. Returns the question whose refusal names the mail, and
+    /// that refusal.
     /// </summary>
     private (SearchRequest Question, SearchRefusedException Refused) LeaveOneOut(MailService service, string scope, SearchRequest inTheFolder, List<string> rules)
     {
@@ -756,7 +754,7 @@ public sealed class LiveSearchRepairTests
         throw new XunitException("no way that was tried left a mail out of the index" + NothingShown);
     }
 
-    /// <summary>Has the index lose one mail that is there: Windows Search takes from any program the word that it was deleted. Whether it did, within half a minute.</summary>
+    /// <summary>Has the index lose a mail that is there, by the word that it was deleted. Returns whether it did, within half a minute.</summary>
     private bool Lose(string scope, string url, string label)
     {
         Say("Windows Search told that a mail was deleted which is there: " + CatalogAsks.Notify(1, url));
@@ -772,8 +770,8 @@ public sealed class LiveSearchRepairTests
     }
 
     /// <summary>
-    /// The refusal that names an unreadable mail, or null when searches go on answering for longer than a new mail is given. It takes the 40 seconds of
-    /// a change, the 130 of a mail that is read again, and a look before and after each.
+    /// The refusal that names an unreadable mail, or null when searches go on answering for longer than a new mail is given. Six minutes in all: 40
+    /// seconds for a change, 130 for a mail that is read again, and a look before and after each.
     /// </summary>
     private SearchRefusedException? Unreadable(MailService service, SearchRequest question)
     {
@@ -805,7 +803,7 @@ public sealed class LiveSearchRepairTests
 
     private static LiveWaitBudget AnswersLongEnough() => LiveWaitBudget.Of(DifferenceWatch.AnnouncementTime + TimeSpan.FromSeconds(20));
 
-    /// <summary>Stops here unless every mail a repair or a refusal is about is one of this run's: no other mail is ever moved, or named in the output.</summary>
+    /// <summary>Stops here unless every mail a repair or a refusal is about is this run's: no other mail is ever moved, or named in the output.</summary>
     private void RequireOwn(IReadOnlyList<MissingMailView>? mails, int? inAll)
     {
         Assert.NotNull(mails);
@@ -835,7 +833,6 @@ public sealed class LiveSearchRepairTests
     /// <summary>The hits that are mails: the text of an attachment is a hit of its own.</summary>
     private static List<HitSummary> MailsIn(SearchOutcome answer) => answer.Hits.Where(h => h.AttachmentFileName == null).ToList();
 
-    /// <summary>Whether a hit stands in the folder the repair moves mails to.</summary>
     private static bool StandsApart(HitSummary hit) => string.Equals(hit.Folder, NotSearchableFolder.Name, StringComparison.OrdinalIgnoreCase);
 
     private SearchOutcome Healthy(MailService service, SearchRequest question)
@@ -862,8 +859,8 @@ public sealed class LiveSearchRepairTests
     }
 
     /// <summary>
-    /// Waits until Windows Search is done. After a start of its service it goes through everything for minutes (160 seconds were measured) and is asked
-    /// for no mail meanwhile, and the test before this one started it. With <paramref name="forAWhile"/> it has to say so for that long.
+    /// Waits until Windows Search is done. After a start of its service, which the test before this one can have caused, it goes through everything for
+    /// minutes and is asked for no mail meanwhile. With <paramref name="forAWhile"/> it has to say so for that long.
     /// </summary>
     private void AtRest(TimeSpan forAWhile = default)
     {
@@ -906,7 +903,6 @@ public sealed class LiveSearchRepairTests
         return would;
     }
 
-    /// <summary>What a refusal offers, as the tool takes it.</summary>
     private static SearchFixRequest RequestOf(SearchFixOffer? offer, string fix)
     {
         Assert.NotNull(offer);
@@ -934,7 +930,9 @@ public sealed class LiveSearchRepairTests
         Assert.True(now == "stopped", "Windows Search was stopped and is " + now + " again" + NothingShown);
     }
 
-    /// <summary>What the service manager says once the service is past "starting", or after half a minute. Its program runs from the first moment of a start.</summary>
+    /// <summary>
+    /// What the service manager says once the service is past "starting", or after half a minute. Its program runs from the first moment of a start.
+    /// </summary>
     private static string OnceStarted()
     {
         LiveWaitBudget budget = LiveWaitBudget.OfSeconds(30);
@@ -950,7 +948,7 @@ public sealed class LiveSearchRepairTests
     private SearchRequest InTheHub(MailService service, string words) => new() { Query = words, StoreId = LiveIds.StoreId(service, Hub), Top = 50 };
 
     /// <summary>
-    /// Hands mails to the guest's own sink, from where Outlook fetches them. The last word of each subject is its label. By its place among them a mail
+    /// Hands mails to the guest's own sink, from which Outlook fetches them. The last word of each subject is its label. By its place among them a mail
     /// can have been sent earlier, and have an attachment of so many times forty thousand letters.
     /// </summary>
     private void Submit(string label, int count, Func<int, DateTime?>? sentUtc = null, Func<int, int>? words = null)
@@ -1011,8 +1009,8 @@ public sealed class LiveSearchRepairTests
     }
 
     /// <summary>
-    /// The addresses the index holds a mail of the run under, or every mail whose label begins like <paramref name="label"/> where that ends in a star.
-    /// While Windows Search reads mails again it can break a question off after its whole minute (seen once), so it is asked up to three times.
+    /// The addresses the index holds a mail of the run under, or every mail whose label begins like <paramref name="label"/> when that ends in a star.
+    /// While Windows Search reads mails again it can break a question off after a whole minute, so it is asked up to three times.
     /// </summary>
     private IReadOnlyList<string> EntriesOf(string scope, string label)
     {
@@ -1043,7 +1041,6 @@ public sealed class LiveSearchRepairTests
         return moved.Items.Select(i => i.NewEntryId!).ToList();
     }
 
-    /// <summary>The folder a mail stands in, as Outlook says it.</summary>
     private string? ParentOf(string entryId)
     {
         (bool opens, string? parent, string? error) = LiveOutlookTestMailer.ReadItemParent(Hub, entryId);

@@ -5,46 +5,34 @@ using System.Security;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The explicit, per-run opt-in every <c>Category=Live</c> test passes before it can touch
-/// anything. Checked by <see cref="Require"/>, which is the first statement of
-/// <see cref="LiveTestSettings.Load"/> - and that is the first statement of every live
-/// collection fixture, which xunit constructs before any test in the collection runs.
-/// <c>T1/LiveRunOptInTests</c> proves both halves from the compiled code, for every live class.
+/// The opt-in that every <c>Category=Live</c> run gives before it can touch anything. <see cref="Require"/> checks it:
+/// the first statement of <see cref="LiveTestSettings.Load"/>, which is the first statement of every live collection
+/// fixture, which xunit constructs before any test of the collection runs. <c>T1/LiveRunOptInTests</c> proves both from
+/// the compiled code, for every live class.
 /// <para>
-/// <b>THE ACCIDENT IT CLOSES (2026-09-24).</b> A targeted <c>dotnet test</c> used a name filter
-/// (<c>~MoveArchive</c>) without <c>Category!=Live</c>, and selected three live tests. They failed
-/// only because that worktree had no settings file. The same command in the main checkout -
-/// which holds the maintainer's real <c>live-test-settings.json</c> - would have run them,
-/// writes included, against his real mailbox. A settings file is permanent, so it cannot be what
-/// says "this run is meant to reach a mailbox": that has to be said per run, by the person or
-/// agent starting it.
+/// A test filter by name without <c>Category!=Live</c> can select live tests by accident, and a settings file is
+/// permanent, so it cannot say that this run was meant to reach a mailbox. Whoever starts the run says so, for that
+/// run.
 /// </para>
 /// <para>
-/// <b>WHY AN ENVIRONMENT VARIABLE WHOSE VALUE IS THE COMPUTER NAME.</b> An environment variable is
-/// the one channel <c>dotnet test</c> carries into the test host, and the tripwire's bounded
-/// re-run child, unchanged, and it belongs to the shell session that sets it - it ends with that
-/// session. Its VALUE is the computer name, not "1" or "true", so that the opt-in names the one
-/// machine it was given for: a value carried to another machine - a copied script, a roaming
-/// profile, a CI configuration - opens nothing there. And it is refused when it is SAVED in the
-/// user or machine environment (<c>setx</c>, System Properties), even on its own machine, because
-/// a saved opt-in would open every later run there, the accidental ones included - which is the
-/// exact thing it exists to stop. A PowerShell profile that sets it at every start defeats the
-/// same property invisibly, and nothing here can see that; the documentation says not to.
+/// It is an environment variable because <c>dotnet test</c> hands that on to the test host, and the tripwire to its
+/// second run, and because it ends with the shell session that set it. Its value is the computer name, so that a value
+/// carried to another machine, in a copied script for example, opens nothing there. It is refused when it is saved in
+/// the environment of the user or the machine (<c>setx</c>, System Properties), because a saved one would open every
+/// later run, the accidental ones too. A PowerShell profile that sets it at every start does the same, and nothing here
+/// can see that: never do it.
 /// </para>
 /// <para>
-/// <b>WHAT IT IS NOT.</b> It says only that a live run was meant. It does not make any test
-/// read-only, and it does not decide which machine may run which test. The maintainer's
-/// workstation is read-only for live tests, always (AGENTS.md, Mailbox Safety), and since Q74
-/// (2026-10-03) that is enforced in code by the machine's declared profile, not by this variable:
-/// see <see cref="LiveWriteAccess"/>.
+/// It says only that a live run was meant. It makes no test read-only and does not decide which machine may run which
+/// test; the profile the machine declares does (<see cref="LiveWriteAccess"/>). No live test runs on the maintainer's
+/// workstation: <see cref="LiveTestSettings.Load"/> refuses it, opt-in or not.
 /// </para>
 /// </summary>
 public static class LiveRunOptIn
 {
-    /// <summary>The variable a deliberate live run sets, for that run only, to its machine's computer name.</summary>
+    /// <summary>The variable an intended live run sets, for that run only, to the computer name of its machine.</summary>
     public const string Variable = "OUTLOOKAI_LIVE_OPT_IN";
 
-    /// <summary>What <see cref="Evaluate"/> decided.</summary>
     public enum Verdict
     {
         /// <summary>This run opted in, for this machine.</summary>
@@ -61,8 +49,8 @@ public static class LiveRunOptIn
     }
 
     /// <summary>
-    /// The whole decision, pure so every case is pinned in T1. A saved value refuses first,
-    /// whatever it says: it would open every later run on this machine, not only this one.
+    /// Decides from the values alone. A saved value refuses first, whatever it says: it would open every later run on
+    /// this machine, not only this one.
     /// </summary>
     /// <param name="processValue">The variable as this process sees it.</param>
     /// <param name="persistedUserValue">The variable as saved in the user environment, if at all.</param>
@@ -90,10 +78,9 @@ public static class LiveRunOptIn
     }
 
     /// <summary>
-    /// What <see cref="Evaluate"/> decides for THIS process, without throwing. For a caller that has
-    /// to know whether a live run is happening at all before it decides anything else - the
-    /// test-side MCP client's write posture (<see cref="LiveWriteAccess.StdioPostureFor"/>) - and
-    /// must not read a settings file when it is not.
+    /// What <see cref="Evaluate"/> decides for this process, without throwing. For a caller that must know whether a
+    /// live run is happening before it reads a settings file: the write posture of the tests' MCP client
+    /// (<see cref="LiveWriteAccess.StdioPostureFor"/>).
     /// </summary>
     public static Verdict CurrentVerdict()
     {
@@ -105,9 +92,8 @@ public static class LiveRunOptIn
     }
 
     /// <summary>
-    /// The gate. Returns only when this run opted in for this machine; otherwise throws, and a
-    /// collection fixture that throws in its constructor stops every test in its collection
-    /// before a test class is built or a test method runs.
+    /// Returns only when this run opted in for this machine, and throws otherwise. A collection fixture that throws in
+    /// its constructor stops every test of its collection before a test class is built.
     /// </summary>
     public static void Require()
     {
@@ -125,9 +111,8 @@ public static class LiveRunOptIn
     }
 
     /// <summary>
-    /// What a refused run is told: what the opt-in is for, how to give it for a deliberate run on
-    /// a test guest, and that the maintainer's workstation runs no live test (Q116 (a)). Pure, and
-    /// public for T1.
+    /// What a refused run is told: what the opt-in is for, how to give it for an intended run on a test guest, and that
+    /// the maintainer's workstation runs no live test.
     /// </summary>
     public static string DescribeRefusal(Verdict verdict, string machineName, string? processValue)
     {
@@ -170,8 +155,8 @@ public static class LiveRunOptIn
     }
 
     /// <summary>
-    /// The variable as saved at <paramref name="target"/>. An environment that cannot be read
-    /// answers a non-empty placeholder: "could not prove it is not saved" must refuse, not open.
+    /// The variable as saved at <paramref name="target"/>. An environment that cannot be read answers a placeholder
+    /// that is not empty, because what may be saved must refuse, not open.
     /// </summary>
     private static string? ReadSaved(EnvironmentVariableTarget target)
     {

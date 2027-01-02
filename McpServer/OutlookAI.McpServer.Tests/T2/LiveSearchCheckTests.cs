@@ -9,9 +9,8 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The search check (question 260) against a guest's real Outlook and real index: on a machine whose index is done,
-/// every folder holds as many mails in the index as in Outlook. Read-only. On the Exchange machine one of the mailboxes
-/// is real, so the output names no mailbox, and a folder only of the test hub.
+/// The search check on a real Outlook and a real index: once the index is done, every folder holds as many mails in the index as in Outlook.
+/// Read-only. One of the mailboxes on the Exchange machine is real, so the output names no mailbox, and a folder only of the test hub.
 /// </summary>
 [Collection(LiveCollections.Phase2)]
 [Trait("Category", "Live")]
@@ -49,8 +48,8 @@ public sealed class LiveSearchCheckTests
     }
 
     /// <summary>
-    /// Runs on every guest, the one without an index included: there it says of every mailbox that holds mail why it
-    /// cannot be judged, and never that its searches are complete.
+    /// Runs on every guest, also on the one without an index. There it says of every mailbox with mail why it cannot be judged, and never that its
+    /// searches are complete.
     /// </summary>
     [Fact]
     [Trait("Requires", "PstStore")]
@@ -82,9 +81,9 @@ public sealed class LiveSearchCheckTests
     }
 
     /// <summary>
-    /// The same on Exchange, where a mailbox also has folders nobody made and nothing else tests how the index counts
-    /// them. The numbers are compared whatever the verdict is: a mailbox of which Outlook keeps one year here cannot be
-    /// judged, and still holds in the index what it holds in Outlook.
+    /// The same on Exchange, where a mailbox also has folders nobody made; no other test shows how the index counts them. The numbers are compared
+    /// whatever the verdict is: a mailbox of which Outlook keeps one year here cannot be judged, and still holds in the index what it holds in
+    /// Outlook.
     /// </summary>
     [Fact]
     [Trait("Requires", "CachedExchange")]
@@ -151,8 +150,9 @@ public sealed class LiveSearchCheckTests
     public void MailTheIndexDoesNotShow_IsMissing_InACachedExchangeMailboxToo() => LookFor(new[] { _fixture.Settings.TestHubStoreDisplayName }, 3);
 
     /// <summary>
-    /// Looks at the folder with the most mails while <paramref name="hidden"/> of its entries are kept from the product: those are what is missing. The
-    /// index is asked a second time, about their times alone, and gives every one of them again, so none that was taken in meanwhile would be passed over.
+    /// Looks at the folder with the most mails while <paramref name="hidden"/> of its entries are kept from the product: those are what is missing.
+    /// The index is asked a second time, about their times alone, and gives every one of them again, so none that was taken in meanwhile would be
+    /// passed over.
     /// </summary>
     private void LookFor(IReadOnlyCollection<string> stores, int hidden)
     {
@@ -177,7 +177,7 @@ public sealed class LiveSearchCheckTests
         Assert.Empty(index.Hidden.Select(HidingIndexClient.UrlOf).Except(index.Lists[1].Rows.Select(HidingIndexClient.UrlOf)));
     }
 
-    /// <summary>The product's own client, that gives the entries of a folder without some of them, always the same ones.</summary>
+    /// <summary>The product's own client, which gives the entries of a folder without some of them, always the same ones.</summary>
     private sealed class HidingIndexClient(int hidden) : IIndexClient
     {
         private readonly WorkingIndexClient _inner = new();
@@ -214,8 +214,8 @@ public sealed class LiveSearchCheckTests
     }
 
     /// <summary>
-    /// Every search counts the folders first, and one count that fails refuses the search. This service asks the index
-    /// through a client of the test's own, as <see cref="LiveLifecycleFixture"/>'s does, where every count failed.
+    /// Every search counts the folders first, and one count that fails refuses the search. This service asks the index through a client of the test's
+    /// own, as <see cref="LiveLifecycleFixture"/>'s does.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -249,7 +249,8 @@ public sealed class LiveSearchCheckTests
     }
 
     /// <summary>The check once Windows Search has caught up with what earlier tests of the run did, or the last look at it.</summary>
-    /// <param name="alsoWindowsSearch">Whether it has to say itself that it is done: after a start of the machine it goes over everything once more.</param>
+    /// <param name="alsoWindowsSearch">Whether Windows Search must also say itself that it is done: after a start of the machine it goes over
+    /// everything again.</param>
     private SearchCheckView Settled(bool alsoWindowsSearch = false)
     {
         SearchCheckView check;

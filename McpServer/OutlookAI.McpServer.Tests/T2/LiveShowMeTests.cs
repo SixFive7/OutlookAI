@@ -8,25 +8,20 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Phase-3 T2 live acceptance for the show-me layer:
-/// goto_folder must land ActiveExplorer().CurrentFolder.FolderPath on the target,
-/// open_in_outlook must yield an Inspector for the requested EntryID (closed again by
-/// the test - closing a window the test itself opened is allowed and is not an Outlook
-/// restart, S7), and show_search_results must drive the real search UI without error,
-/// with the olSearchScope enum values feature-tested, and ONE S5
-/// screenshot of a test-hub-scoped result list as visual evidence (navigation pane and
-/// to-do bar hidden during capture so no other store's folder names are in frame; the
-/// capture is window-rect only). All UI work targets the test-hub store (S2/S5);
-/// logging stays content-free for business stores (S4).
+/// The tools that show something in Outlook: goto_folder must bring Outlook's window to the folder asked for,
+/// open_in_outlook must open a window for the mail with the EntryID asked for, and show_search_results must drive
+/// Outlook's own search.
+/// <para>
+/// Everything is shown in the test hub. A picture of the screen may show only test data, so the navigation pane and the
+/// to-do bar are hidden while one is taken, and it covers Outlook's window alone. The tests close only the windows they
+/// opened.
+/// </para>
 /// </summary>
 [Collection(LiveCollections.Phase3)]
 [Trait("Category", "Live")]
 public sealed class LiveShowMeTests
 {
-    /// <summary>
-    /// How long a second COM client may take to see the explorer the first one just moved.
-    /// Short because this is UI settling, not a mail round trip.
-    /// </summary>
+    /// <summary>How long a second COM client may take to see the window the first one just moved.</summary>
     private const int ExplorerSettleSeconds = 10;
 
     private const int OlNavigationPane = 4;
@@ -49,8 +44,7 @@ public sealed class LiveShowMeTests
     [Trait("Requires", "InteractiveDesktop")]
     public void GotoFolder_HubFolder_ActiveExplorerCurrentFolderMatches()
     {
-        // Locale-proof target: a real TOP-LEVEL folder path reported by list_folders
-        // (the listing now always returns the full tree - filter to depth 1).
+        // A folder at the top of the hub, as list_folders names it, so that the test works in every language of Outlook.
         FoldersOutcome folders = Service.ListFolders(LiveIds.StoreId(Service, Hub));
         StoreFoldersView store = Assert.Single(folders.Stores);
         FolderView target = store.Folders.FirstOrDefault(f => !f.Path.Contains('/') && (f.Items ?? 0) > 0)
@@ -63,9 +57,8 @@ public sealed class LiveShowMeTests
         Assert.Equal(target.Path, outcome.Folder);
         Assert.Equal(expectedPath, outcome.ExplorerFolderPath, ignoreCase: true);
 
-        // Independent verification through a second COM client: the ACCEPTANCE assert.
-        // Polled: right after a headless cold start creates the first window, a second
-        // client can momentarily see no active explorer yet.
+        // Checked through a second COM client, which for a moment can see no active window right after the first one of
+        // an Outlook without windows opened.
         ComExplorerState? state = null;
         string? error = null;
         LiveWaitBudget wait = LiveWaitBudget.OfSeconds(ExplorerSettleSeconds);
@@ -85,7 +78,7 @@ public sealed class LiveShowMeTests
         Assert.Equal(expectedPath, state!.CurrentFolderPath, ignoreCase: true);
         _output.WriteLine($"goto_folder ok: folderPathMatches=true windowState={state.WindowState}");
 
-        // Default navigation (no folder): lands on the hub's Inbox (or root) without error.
+        // Without a folder it goes to the hub's Inbox, or its root.
         GotoFolderOutcome defaultOutcome = Service.GotoFolder(storeId: LiveIds.StoreId(Service, Hub));
         Assert.True(defaultOutcome.Displayed);
         Assert.False(string.IsNullOrEmpty(defaultOutcome.ExplorerFolderPath));
@@ -99,8 +92,7 @@ public sealed class LiveShowMeTests
     [Trait("Requires", "GeneratedPopulation")]
     public void OpenInOutlook_HubMail_InspectorForRightEntryIdThenClosedByTest()
     {
-        // A hub mail to display - prefer an already-read one (Display can mark unread
-        // mail read; the hub grant S2 covers it, but why touch state needlessly).
+        // A mail that was read already where there is one, because showing an unread mail can mark it as read.
         List<HitSummary> hits = Service.SearchWhenReady(new SearchRequest
         {
             IndexOnly = true,
@@ -122,7 +114,6 @@ public sealed class LiveShowMeTests
 
         try
         {
-            // ACCEPTANCE: an Inspector whose EntryID matches the requested item exists.
             ComInspectorInfo? inspector = PollForInspector(outcome.EntryId, present: true, TimeSpan.FromSeconds(15));
             Assert.True(inspector != null, "no Inspector appeared for the displayed EntryID within 15 s");
             Assert.False(baseline.Contains(outcome.EntryId), "test item was already open before the test");
@@ -130,7 +121,7 @@ public sealed class LiveShowMeTests
         }
         finally
         {
-            // The test closes the window it opened (olDiscard - nothing saved/prompted).
+            // The test closes the window it opened, without saving (olDiscard).
             bool closed = _fixture.VerifySession.TryCloseInspectorByEntryId(outcome.EntryId, out string? closeError);
             _output.WriteLine($"inspector close requested: ok={closed} err={closeError ?? "-"}");
         }
@@ -145,12 +136,10 @@ public sealed class LiveShowMeTests
     [Trait("Requires", "GeneratedPopulation")]
     public void ShowSearchResults_ScopeFeatureTest_AndHubScopedScreenshot()
     {
-        // Park the window on the hub store first: current_folder/subfolders scopes then
-        // apply to hub content only, and the later screenshot is S5-clean.
+        // The window goes to the hub first: the narrower scopes then search the hub alone, and the picture shows nothing else.
         Service.GotoFolder(storeId: LiveIds.StoreId(Service, Hub));
 
-        // --- Feature test all four olSearchScope values with a
-        // query that matches nothing, so no business-store content is put on screen.
+        // All four scopes, with a word that no mail holds, so that nothing of another mailbox comes on the screen.
         const string nonsense = "OutlookAiMcpNoSuchTerm7391";
         var findings = new List<string>();
         bool currentFolderWorks = false;
@@ -175,9 +164,8 @@ public sealed class LiveShowMeTests
         _output.WriteLine("olSearchScope feature test: " + string.Join(" ", findings));
         Assert.True(currentFolderWorks, "olSearchScopeCurrentFolder must work: " + string.Join(" ", findings));
 
-        // --- S5 screenshot case: a REAL hub-corpus term so the visible result list is
-        // non-empty hub content. Hide the navigation pane + to-do bar first so
-        // nothing outside the hub store is in frame; restore afterwards.
+        // For the picture a word of the hub's own mails, so that the list is not empty. The navigation pane and the
+        // to-do bar are hidden first, so that nothing outside the hub is in it, and shown again afterwards.
         IReadOnlyList<string> ranked = HubCorpus.RankedCleanTerms(_fixture.TestHubCorpus);
         Assert.True(ranked.Count > 0, "no corpus term derivable from the hub store");
         string term = ranked[0];
@@ -202,14 +190,12 @@ public sealed class LiveShowMeTests
             Assert.Equal("current_folder", shown.Scope);
             _output.WriteLine($"show_search_results ok: captionPresent={shown.ExplorerCaption != null} folderPresent={shown.ExplorerFolderPath != null}");
 
-            // The UI search populates asynchronously - give it a moment, then record
-            // what COM can see of the search state.
+            // Outlook fills the list a while after the call returned. Then what COM can see of the search is written down.
             Thread.Sleep(4000);
             ComExplorerState? searchState = _fixture.VerifySession.TryGetActiveExplorerState(out _);
             _output.WriteLine($"post-search explorer: folderName='{searchState?.CurrentFolderName}' (search-results view swap observable={searchState?.CurrentFolderName != null})");
 
-            // S5 evidence is best-effort (soak fix 19): the helper refuses to write a
-            // capture it cannot prove is Outlook's own window.
+            // The test does not need the picture: none is written when it cannot be proven to be of Outlook's own window.
             try
             {
                 string path = ScreenCapture.CaptureOutlookWindow(

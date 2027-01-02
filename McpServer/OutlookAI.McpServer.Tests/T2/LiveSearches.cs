@@ -10,22 +10,26 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// How a live test asks search and thread (question 260). Windows Search takes a mail into the index some time after
-/// Outlook filed, moved or deleted it, and a search that could miss it waits for that by itself. A live run changes mail
-/// all the time, so it can be refused all the same, with "Search again later.": then a test asks again, a few times, and
-/// fails with the words of the last refusal. A search that was held back once says that the same call goes through, so a
-/// test sends it again at once: a server that was started for the test counts the mail that it finds on the mail server and
-/// not on this PC, and a mail that was deleted here a moment ago is one of those. Any other refusal is final.
+/// How a live test asks search and thread. Windows Search takes a mail into the index some time after Outlook filed, moved
+/// or deleted it, and a search that could miss it waits for that by itself. A live run changes mail all the time, so a
+/// search can be refused all the same, with "Search again later.". Then a test asks again, a few times, and fails with the
+/// words of the last refusal. A search that was held back once says that the same call goes through, and is sent again at
+/// once: a server started for the test counts mail that is on the mail server and not on this PC, and a mail deleted here a
+/// moment ago is one of those. Any other refusal is final.
 /// </summary>
 internal static class LiveSearches
 {
     /// <summary>How often one question is asked. Each time the search itself waits for what has just changed, 40 seconds as a rule.</summary>
     internal const int MostAsks = 4;
 
-    /// <summary>Between two asks, for what a search does not wait for: a longer piece of work of Windows Search.</summary>
+    /// <summary>
+    /// The wait between two asks, for what a search itself does not wait for: a longer piece of work of Windows Search.
+    /// </summary>
     internal const int SecondsBetween = 20;
 
-    /// <summary>What a refusal calls it: Windows Search says that Outlook is outside what it indexes, or only that it holds nothing of the mailbox.</summary>
+    /// <summary>
+    /// The reasons of a refusal without an index: Windows Search leaves Outlook out, or it holds nothing of the mailbox.
+    /// </summary>
     private static readonly string[] ReasonsWithoutAnIndex = { "notInTheIndex", "leftOutOfWindowsSearch" };
 
     /// <summary><see cref="MailService.Search"/>, asked again while time is what helps.</summary>
@@ -51,7 +55,7 @@ internal static class LiveSearches
         }
     }
 
-    /// <summary>The same for a tool of the real server. Any answer but a refusal of this kind comes back as it is, an error too.</summary>
+    /// <summary>The same for a tool of the real server. Any answer but such a refusal comes back as it is, an error too.</summary>
     internal static async Task<JsonElement> CallWhenReadyAsync(this McpStdioClient client, string tool, object arguments)
     {
         using Question question = new(write: null);
@@ -72,9 +76,9 @@ internal static class LiveSearches
     }
 
     /// <summary>
-    /// The id by which the server's tools take <paramref name="arrived"/>, a mail of this run that has come into the hub's
-    /// Inbox: the hit a search over stdio gives, at once and without polling, because a search that could miss it is refused.
-    /// On the guest without an index the search is refused, which is asserted, and the id is the one Outlook gives.
+    /// The id by which the server's tools take <paramref name="arrived"/>, a mail of this run in the hub's Inbox: that of
+    /// the hit a search over stdio gives, at once, because a search that could miss it is refused. On the guest without an
+    /// index the search must be refused, and the id is the one Outlook gives.
     /// </summary>
     internal static async Task<string> IdOfArrivedMailAsync(this McpStdioClient client, LiveTestSettings settings, string marker, ComMailBrief arrived)
     {
@@ -95,7 +99,7 @@ internal static class LiveSearches
     }
 
     /// <summary>
-    /// Whether a hit is the copy that arrived. A mail one sends oneself is a draft first, then in the Outbox, then in Sent
+    /// Whether a hit is the copy that arrived. A mail sent to oneself is a draft first, then in the Outbox, then in Sent
     /// Items, and the index can hold any of those; only the one in the Inbox stays where it is.
     /// </summary>
     private static bool IsInTheInbox(JsonElement hit)
@@ -109,15 +113,14 @@ internal static class LiveSearches
         return string.Equals(leaf, "Inbox", StringComparison.OrdinalIgnoreCase) || string.Equals(leaf, "Postvak IN", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Whether this machine's index holds the test hub, by the live-test settings.</summary>
     internal static bool IndexHoldsTheHub(LiveTestSettings settings)
     {
         return settings.IndexedStores.Contains(settings.TestHubStoreDisplayName, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>
-    /// That <paramref name="ask"/> is refused because the index holds nothing of <paramref name="store"/>: what every search
-    /// over a mailbox with mail gives on the guest without an index.
+    /// That <paramref name="ask"/> is refused because the index holds nothing of <paramref name="store"/>, as every search
+    /// over a mailbox with mail is on the guest without an index.
     /// </summary>
     internal static SearchRefusal AssertRefusedWithoutAnIndex(Func<object> ask, string store)
     {
@@ -129,9 +132,9 @@ internal static class LiveSearches
     }
 
     /// <summary>
-    /// One question and the refusals it met. They go into the output of the run when it is over, answered or not: a run in
-    /// which every search was refused at first would look like a clean one. Reasons and numbers only, for the words of a
-    /// refusal can name a mail.
+    /// One question and the refusals it met. They go into the output when it is over, answered or not, because a run in
+    /// which every search was refused at first would look like a clean one. Only reasons and numbers: the words of a refusal
+    /// can name a mail.
     /// </summary>
     private sealed class Question : IDisposable
     {

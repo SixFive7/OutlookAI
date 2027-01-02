@@ -5,60 +5,57 @@ using System.Text.Json;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The live runner's <c>-SignatureSettings</c> step (Q200 (a), Q201, decided by the maintainer 2026-11-18), as the live
-/// tier sees it: which signature setting an administrator made on this test guest BEFORE Outlook started -
-/// <c>Testbed/guest/Set-SignatureSettings.ps1</c>, run elevated by <c>Testbed/host/Invoke-LiveTierOnGuest.ps1</c> - and
-/// how what a compose window shows is told apart against the signatures that setting and the hub account's own
-/// defaults name.
+/// The live runner's <c>-SignatureSettings</c> step as the live tests see it: which signature setting of an
+/// administrator was made on this test guest before Outlook started (<c>Testbed/guest/Set-SignatureSettings.ps1</c>,
+/// run elevated by <c>Testbed/host/Invoke-LiveTierOnGuest.ps1</c>), and how the signature a compose window shows is
+/// told from the others that the setting and the hub account's own defaults name.
 /// <para>
-/// <b>Why a runner step and not the test.</b> Outlook reads an administrator's policy and its accounts' signature
-/// settings when it starts; a value written while it runs was not seen (G1 and G2, 2026-11-17). And the live tier
-/// runs NOT elevated, where <c>HKCU\Software\Policies</c> is read-only. So the runner writes them, elevated, before
-/// it starts Outlook, and the guest's checkpoint restore at the end of the run undoes every one of them.
+/// The runner does this and not a test, because Outlook reads an administrator's policy and its accounts' signature
+/// settings when it starts and does not see a value written while it runs, and because the live tests do not run
+/// elevated, where <c>HKCU\Software\Policies</c> is read-only. Restoring the guest's checkpoint at the end of the run
+/// undoes every setting.
 /// </para>
 /// <para>
-/// The runner names the step it took in <see cref="VariableName"/>, inside the guest task's script, for that run
-/// only - as it names the Exchange VM's run marker. No variable: this run had no such step. Pure but for
-/// <see cref="Current"/>.
+/// The runner names the step in <see cref="VariableName"/>, in the script of the guest's task, for that run only.
+/// Without the variable the run had no such step.
 /// </para>
 /// </summary>
 public static class LiveSignatureSettingsStep
 {
-    /// <summary>The variable the live runner sets inside the guest task for a run with the step.</summary>
     public const string VariableName = "OUTLOOKAI_LIVE_SIGNATURE_SETTINGS";
 
-    /// <summary>Q200: Group Policy names the default for new mail and for replies and forwards.</summary>
+    /// <summary>Group Policy names the default for new mail and the one for replies and forwards.</summary>
     public const string GroupPolicy = "GroupPolicy";
 
-    /// <summary>Q201: a default deployed in Outlook's general mail settings, <c>Common\MailSettings</c>.</summary>
+    /// <summary>The same two named in Outlook's general mail settings, <c>Common\MailSettings</c>, and not as a policy.</summary>
     public const string Preference = "Preference";
 
     /// <summary>
-    /// Q201 again, with the hub account's own default for replies instead of new mail (decided 2026-11-18): a deployed
-    /// new-mail value for an account with no new-mail default of its own, the case the first two leave open.
+    /// As <see cref="Preference"/>, with the hub account's own default for replies and not for new mail: a deployed
+    /// default for new mail where the account has none of its own, which the first two leave open.
     /// </summary>
     public const string PreferenceNoOwnNew = "PreferenceNoOwnNew";
 
     /// <summary>
-    /// The control (Q156 (d), 2026-11-18): the hub account's own defaults for new mail and for replies, their test
-    /// signatures, and no setting at all - what Outlook's Signatures dialog and compose windows do without one.
+    /// The control: the hub account's own defaults for new mail and for replies, and no setting at all. It shows what
+    /// Outlook's Signatures dialog and compose windows do without one.
     /// </summary>
     public const string NoSetting = "NoSetting";
 
-    /// <summary>Every scenario the guest script sets, as the runner's parameter spells it.</summary>
+    /// <summary>Every setting the guest's script can make, as the runner's parameter spells it.</summary>
     public static IReadOnlyList<string> Scenarios { get; } = new[] { GroupPolicy, Preference, PreferenceNoOwnNew, NoSetting };
 
     /// <summary>
-    /// The variable the live runner sets inside the guest task of a run with the step: where
-    /// <c>Testbed/guest/Measure-SignatureDialog.ps1</c> wrote its reading of Outlook's own Signatures dialog, taken
-    /// before the suite started.
+    /// The variable the live runner sets in the guest's task of a run with the step: the file with what
+    /// <c>Testbed/guest/Measure-SignatureDialog.ps1</c> read from Outlook's own Signatures dialog before the tests
+    /// started.
     /// </summary>
     public const string DialogVariableName = "OUTLOOKAI_LIVE_SIGNATURE_DIALOG";
 
     /// <summary>
-    /// The own defaults the step gives the hub account: for replies and forwards only under <see cref="GroupPolicy"/>
-    /// and <see cref="PreferenceNoOwnNew"/>, for new mail only under <see cref="Preference"/> - the scope left without
-    /// one shows what the setting does for an account with none - and both under the control, <see cref="NoSetting"/>.
+    /// The own defaults the step gives the hub account: only for replies and forwards under <see cref="GroupPolicy"/>
+    /// and <see cref="PreferenceNoOwnNew"/>, only for new mail under <see cref="Preference"/>, and both under
+    /// <see cref="NoSetting"/>. Where the account has none, the run shows what the setting does for such an account.
     /// </summary>
     public static (bool NewMail, bool Replies) HubOwnDefaults(string scenario) => scenario switch
     {
@@ -69,14 +66,13 @@ public static class LiveSignatureSettingsStep
         _ => throw new ArgumentException("'" + scenario + "' is no signature setting the live runner makes.", nameof(scenario)),
     };
 
-    /// <summary>Whether the scenario makes a setting: every one but the control.</summary>
     public static bool WritesSetting(string scenario)
     {
         _ = HubOwnDefaults(scenario);
         return scenario != NoSetting;
     }
 
-    /// <summary>Where this run's reading of the Signatures dialog is, or null when the runner read none.</summary>
+    /// <summary>The file with this run's reading of the Signatures dialog, or null when the runner read none.</summary>
     public static string? DialogReadingPath
     {
         get
@@ -87,8 +83,8 @@ public static class LiveSignatureSettingsStep
     }
 
     /// <summary>
-    /// A reading of Outlook's Signatures dialog as <c>Measure-SignatureDialog.ps1</c> writes it. Windows PowerShell 5.1's
-    /// <c>ConvertTo-Json</c> writes a list of one as that one item, so a list is read from either.
+    /// A reading of Outlook's Signatures dialog as <c>Measure-SignatureDialog.ps1</c> writes it. <c>ConvertTo-Json</c>
+    /// of Windows PowerShell 5.1 writes a list of one as that one item, so a list is read from either.
     /// </summary>
     public static SignatureDialogReading ParseDialogReading(string json)
     {
@@ -149,24 +145,24 @@ public static class LiveSignatureSettingsStep
     private static SignatureDialogControl ControlOf(JsonElement value) =>
         new(Text(value, "type"), Text(value, "name"), Flag(value, "enabled"), Text(value, "value"));
 
-    /// <summary>What a reading shows when no signature went in.</summary>
+    /// <summary>The answer when no signature went in.</summary>
     public const string NoSignature = "(none)";
 
-    /// <summary>What a reading shows when a signature went in that is none of the candidates.</summary>
+    /// <summary>The answer when a signature went in that is none of the candidates.</summary>
     public const string AnotherSignature = "(another signature)";
 
-    /// <summary>What a reading shows when more than one candidate went in.</summary>
+    /// <summary>The answer when more than one candidate went in.</summary>
     public const string SeveralSignatures = "(several signatures)";
 
-    /// <summary>What a reading shows when nothing could be read.</summary>
+    /// <summary>The answer when nothing could be read.</summary>
     public const string NotRead = "(not read)";
 
-    /// <summary>The scenario this run's step set, or null when it had none.</summary>
+    /// <summary>The setting this run's step made, or null when it had none.</summary>
     public static string? Current => Parse(Environment.GetEnvironmentVariable(VariableName));
 
     /// <summary>
-    /// The scenario a value of <see cref="VariableName"/> names: null for none, a scenario as spelled, or a refusal
-    /// for anything else - a run whose step this suite cannot read must not pass as one without a step.
+    /// The setting a value of <see cref="VariableName"/> names, or null for no value. Any other value throws: a run
+    /// whose step cannot be read must not pass as one without a step.
     /// </summary>
     public static string? Parse(string? value)
     {
@@ -183,12 +179,10 @@ public static class LiveSignatureSettingsStep
     }
 
     /// <summary>
-    /// Which of <paramref name="candidates"/> - signature names - a compose window shows. Outlook writes a signature it
-    /// inserts into the <c>_MailAutoSig</c> region, and the test signatures carry their own name as text, so the region
-    /// is searched first; the whole document only when the region is empty or absent, which finds a signature put
-    /// anywhere else. <see cref="NoSignature"/> when neither holds one, <see cref="AnotherSignature"/> when the region
-    /// holds something that is none of them, <see cref="SeveralSignatures"/> when it holds more than one, and
-    /// <see cref="NotRead"/> when there was nothing to read. Ordinal: the names are written as the step wrote them.
+    /// Which of the signatures named in <paramref name="candidates"/> a compose window shows. Outlook puts a signature
+    /// in the <c>_MailAutoSig</c> region, and a test signature carries its own name as text, so that region is searched
+    /// first, and the whole document only when the region is empty or absent. Without a candidate the answer is
+    /// <see cref="AnotherSignature"/> when the region holds something and <see cref="NoSignature"/> when it does not.
     /// </summary>
     public static string Classify(string? regionText, string? documentText, IReadOnlyList<string> candidates)
     {
@@ -204,7 +198,7 @@ public static class LiveSignatureSettingsStep
             .Where(c => !string.IsNullOrEmpty(c) && where.Contains(c, StringComparison.Ordinal))
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        // A name that is part of another found name is that other one's text, not a signature of its own.
+        // A name that is part of another found name is that other one's text, and no signature of its own.
         found = found.Where(f => !found.Any(o => o.Length > f.Length && o.Contains(f, StringComparison.Ordinal))).ToList();
         if (found.Count == 1)
         {
@@ -220,13 +214,11 @@ public static class LiveSignatureSettingsStep
     }
 }
 
-/// <summary>One control of Outlook's Signatures dialog: its UI Automation type, name, whether it is enabled, its value.</summary>
 public sealed record SignatureDialogControl(string? Type, string? Name, bool? Enabled, string? Value);
 
-/// <summary>One test signature selected in the dialog's list, and whether its Delete button was enabled then.</summary>
+/// <summary>One test signature, selected in the dialog's list, and whether the Delete button was enabled then.</summary>
 public sealed record SignatureDialogEntry(string Name, bool Selected, bool? DeleteEnabled, string? Error);
 
-/// <summary>What <c>Measure-SignatureDialog.ps1</c> read off Outlook's Signatures dialog (Q156, 2026-11-18).</summary>
 public sealed record SignatureDialogReading(
     string? Refused,
     bool DialogFound,

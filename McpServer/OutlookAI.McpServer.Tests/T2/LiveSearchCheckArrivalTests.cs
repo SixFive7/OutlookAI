@@ -11,9 +11,9 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The search check (question 260) while the numbers are made unequal on purpose: mails arrive in the hub's Inbox and
-/// are deleted again. Until Windows Search has heard of them the index holds fewer, or more, than Outlook; what a
-/// search's new-mail check read makes up for the fewer; and once Windows Search is done the two are equal again.
+/// The search check while the index and Outlook do not hold the same: mails arrive in the hub's Inbox and are deleted
+/// again. Until Windows Search has heard of them the index holds fewer, or more, than Outlook. The mails a search reads
+/// from Outlook itself make up for the fewer, and once Windows Search is done the two are equal again.
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
 [Trait("Category", "Live")]
@@ -119,13 +119,12 @@ public sealed class LiveSearchCheckArrivalTests
     private static HashSet<string> InboxIds(ComSweepResult sweep)
         => sweep.Items.Where(m => m.FolderKind == "inbox").Select(m => m.EntryId).ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>One look at the Inbox: Outlook's number and the index's.</summary>
     private sealed record FolderLook(long InOutlook, long InIndex);
 
     /// <summary>
     /// Looks at the folder until <paramref name="settled"/> agrees and the two numbers are equal, and prints every
-    /// change with its time and what Windows Search said of itself. A difference must never be called final here: it is
-    /// Windows Search being behind, whatever it says of itself.
+    /// change with its time and what Windows Search said of itself. A difference must never be called final here:
+    /// Windows Search is behind, whatever it says of itself.
     /// </summary>
     private FolderLook WatchUntilEqual(SearchCheckScope scope, string stage, Func<FolderLook, bool> settled)
     {

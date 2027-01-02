@@ -9,12 +9,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Shared state for the Phase-3 T2 live tier: the MailService under test (one
-/// ComGateway / pumped STA / held-open Outlook session - may START Outlook per S7/D17,
-/// never stops it) plus an INDEPENDENT OutlookComSession used only to verify Outlook's
-/// UI state from outside the service (ActiveExplorer/Inspectors are process-global in
-/// Outlook, so the second COM client observes exactly what the service changed) and to
-/// close windows the tests themselves opened.
+/// Shared state of the live tests that show something in Outlook: the MailService under test, and an Outlook session of
+/// the tests' own. Outlook has one set of windows for every client, so the second session sees what the service
+/// changed, and it closes the windows the tests opened. Both may start Outlook and never stop it.
 /// </summary>
 public sealed class LivePhase3Fixture : IDisposable
 {
@@ -25,8 +22,7 @@ public sealed class LivePhase3Fixture : IDisposable
     {
         Settings = LiveTestSettings.Load();
 
-        // Fail-closed per-store count tripwire: no census, no live tier. Cheap after
-        // the first fixture (one process-wide baseline).
+        // No live test runs without the count tripwire's baseline. It is taken once per process.
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
         _outlook = new ComGateway();
@@ -41,16 +37,19 @@ public sealed class LivePhase3Fixture : IDisposable
 
     public MailService Service { get; }
 
-    /// <summary>Independent COM session for UI-state verification and test-owned window cleanup; connected anew once Outlook went away.</summary>
+    /// <summary>
+    /// The tests' own COM session: it looks at Outlook's windows and closes those of the tests; connected anew once
+    /// Outlook went away.
+    /// </summary>
     public OutlookComSession VerifySession => _outlook.GetOrConnect();
 
     /// <summary>
-    /// Ground-truth corpus of the tiny test-hub store (S2: only that store is ever
-    /// walked): mail items with ReceivedTime, test artifacts excluded.
+    /// The hub's mails that have a received time, without the tests' own: what an answer is checked against. Only the
+    /// hub is ever walked.
     /// </summary>
     public IReadOnlyList<ComWalkedItem> TestHubCorpus => _hubCorpus.Value;
 
-    /// <summary>Gitignored screenshots directory: McpServer/**/screenshots/.</summary>
+    /// <summary>Folder for screenshots; gitignored.</summary>
     public string ScreenshotsDirectory
     {
         get
@@ -69,18 +68,15 @@ public sealed class LivePhase3Fixture : IDisposable
         }
         finally
         {
-            // Outside the teardown on purpose, exactly like LiveLifecycleFixture's copy: a
-            // tripwire that can be swallowed is not one. Whether this is where the run gets
-            // verified depends on the FILTER, which LiveTierRunPlan knows and this fixture
-            // does not.
+            // Outside the teardown, so that a failing teardown cannot skip the tripwire. Whether the run is verified
+            // here depends on the filter, which LiveTierRunPlan knows.
             LiveStoreCountTripwire.CollectionFinished(LiveCollections.Phase3);
         }
     }
 
-    /// <summary>This fixture's own teardown, separated so the tripwire signal cannot be skipped.</summary>
     private void DisposeCore()
     {
-        // Releases COM references only - Outlook keeps running (S7: never kill/close).
+        // Lets go of the COM references only: Outlook keeps running.
         _outlook.Dispose();
 
         Service.Dispose();
@@ -93,10 +89,9 @@ public sealed class LivePhase3Collection : ICollectionFixture<LivePhase3Fixture>
 }
 
 /// <summary>
-/// Corpus text helpers shared by the Phase-3 live tests, mirroring the Phase-1
-/// completeness oracle's parity rules: probe terms whose every corpus occurrence is a
-/// clean word occurrence (so regex ground truth, the index word breaker and DASL
-/// ci_phrasematch all agree), and the S3 test-artifact subject tag filter.
+/// The text of the hub's mails, for the tests that pick a word to search for. They pick one that stands only as a whole
+/// word, because a regular expression, the index's word breaker and DASL's ci_phrasematch agree on such a word alone.
+/// Mail that carries the tests' own tag is left out.
 /// </summary>
 internal static class HubCorpus
 {
@@ -115,9 +110,8 @@ internal static class HubCorpus
     }
 
     /// <summary>
-    /// ASCII probe terms derived from the corpus, ordered by match count (descending,
-    /// then alphabetically). A term qualifies when every occurrence is a clean word
-    /// occurrence (no letter/digit neighbors).
+    /// Words of four letters or more that stand only as whole words in the corpus, those in the most mails first, then
+    /// by alphabet.
     /// </summary>
     public static IReadOnlyList<string> RankedCleanTerms(IReadOnlyList<ComWalkedItem> corpus)
     {

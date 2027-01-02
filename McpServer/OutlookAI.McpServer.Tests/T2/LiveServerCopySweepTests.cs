@@ -6,12 +6,13 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2: the sweep that deletes through MAPI (<see cref="MapiMailbox"/>), on items of this test in the hub. On the Exchange VM it
-/// works in the mailbox as the server holds it, which is what it is for; on a test guest in the hub's mail file, so that its
-/// deletes are proven on every run and not first on a real mailbox.
+/// The clean-up that deletes through MAPI (<see cref="MapiMailbox"/>), on items of this test in the hub. On the
+/// Exchange VM it works in the mailbox as the server holds it, which is what it is for; on a test guest in the hub's
+/// mail file, so that its deletes are proven on every run and not first on a real mailbox.
 /// <para>
-/// Two markers of this test stand for a recorded run and for one nobody recorded. The sweep is given the first: its items go,
-/// also out of a test folder inside a test folder, and both folders with them; the item of the second stays.
+/// One marker of this test stands for a recorded run, another for a run nobody recorded. The clean-up is given the
+/// first: its items go, also out of a test folder inside a test folder, and both folders with them. The item of the
+/// second stays.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase2)]
@@ -52,10 +53,10 @@ public sealed class LiveServerCopySweepTests
                 return (Of(recorded), Of(unrecorded), folders.Count(f => f.Name.StartsWith(folder, StringComparison.Ordinal)));
             }
 
-            // What Outlook made a moment ago takes its time to reach the server.
+            // What Outlook made a moment ago takes a while to reach the server.
             Assert.Equal((2, 1, 2), Until(There, there => there == (2, 1, 2)));
 
-            // Not in the shape of a run's last sweep, which the runner counts: here one mail stays on purpose.
+            // Its output may not look like that of a run's last clean-up, which the runner counts: here one mail is meant to stay.
             string? refusal = LiveArtifactSweep.SweepThroughMapi(
                 hub, onServer, recorded, Array.Empty<string>(), TimeSpan.Zero, line => _output.WriteLine("this test's own sweep: " + line));
 
@@ -70,7 +71,7 @@ public sealed class LiveServerCopySweepTests
             LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(hub, unrecorded);
         }
 
-        // Reads until the reading is the one waited for, two minutes at most; the last reading is the answer.
+        // Reads until the reading is the one waited for, for two minutes at the most, and returns the last reading.
         static T Until<T>(Func<T> read, Func<T, bool> arrived)
         {
             LiveWaitBudget wait = LiveWaitBudget.Of(TimeSpan.FromMinutes(2));
