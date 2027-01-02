@@ -34,7 +34,8 @@ public sealed class LiveSharedMailboxSessionTests
         string[] sweep = SourceText.Lines(SourceText.LiveSource("LiveArtifactSweep"));
         string end = SourceText.CodeOnly(SourceText.MemberBody(sweep, "public static void AtCollectionEnd(", "    ", "LiveArtifactSweep"));
         int kept = end.IndexOf("if (ends.Count == 0 && LiveKeptItems.Why is string why)", StringComparison.Ordinal);
-        Assert.True(kept > end.IndexOf("TakeUnexpectedEnds()", StringComparison.Ordinal), "the end of a run keeps its items without asking how Outlook ended");
+        int asked = end.IndexOf("TakeUnexpectedEnds()", StringComparison.Ordinal);
+        Assert.True(asked >= 0 && kept > asked, "the end of a run keeps its items without asking how Outlook ended");
         Assert.Equal(1, end.Split("LiveKeptItems.Why").Length - 1);
         Assert.True(kept < end.IndexOf("ProveNoTaggedArtifactRemains(", StringComparison.Ordinal));
     }
@@ -46,6 +47,15 @@ public sealed class LiveSharedMailboxSessionTests
             .Where(f => File.ReadAllText(f).Contains("LiveKeptItems.KeepForTheNextRun(", StringComparison.Ordinal))
             .Select(SourceText.TypeIn).Distinct().ToArray();
         Assert.Equal(new[] { "LiveSharedMailboxTests" }, callers);
+
+        // A run that keeps its items before the last one is in place leaves the next run half of what it reads.
+        string seeding = string.Join("\n", SourceText.Lines(SourceText.LiveSource("LiveSharedMailboxTests")));
+        int keeps = seeding.IndexOf("LiveKeptItems.KeepForTheNextRun(", StringComparison.Ordinal);
+        foreach (string step in new[] { "LiveInboxArrival.WaitFor(", ".MoveMail(" })
+        {
+            int last = seeding.LastIndexOf(step, StringComparison.Ordinal);
+            Assert.True(last >= 0 && last < keeps, "the items are kept before the last " + step);
+        }
     }
 
     [Fact]

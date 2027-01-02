@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 
@@ -31,7 +31,7 @@ public sealed class LiveTierClockDriftTests
 
         foreach (string relative in ScannedDirectories)
         {
-            string directory = Path.Combine(TestsProjectDirectory(), relative);
+            string directory = Path.Combine(RepoPaths.TestProjectDir(), relative);
             Assert.True(
                 Directory.Exists(directory),
                 $"The clock-drift guard cannot find '{relative}'. If the live tier moved, point this test at it - "
@@ -69,11 +69,15 @@ public sealed class LiveTierClockDriftTests
         Assert.True(MeasuresElapsedOnTheWallClock("        DateTime deadline = DateTime.UtcNow.AddSeconds(180);"));
         Assert.True(MeasuresElapsedOnTheWallClock("        while (DateTime.UtcNow < deadline)"));
         Assert.True(MeasuresElapsedOnTheWallClock("            while (hitId == null && DateTime.UtcNow < deadline)"));
+        Assert.True(MeasuresElapsedOnTheWallClock("        while (DateTime.UtcNow < giveUpAt)"));
+        Assert.True(MeasuresElapsedOnTheWallClock("            if (DateTime.UtcNow - started > limit)"));
+        Assert.True(MeasuresElapsedOnTheWallClock("        SpinWait.SpinUntil(() => found || DateTime.UtcNow > giveUpAt);"));
 
         // It leaves single moments alone.
         Assert.False(MeasuresElapsedOnTheWallClock("        DateTime sentUtc = DateTime.UtcNow;"));
         Assert.False(MeasuresElapsedOnTheWallClock("            $\"phase3-search-{DateTime.Now:yyyyMMdd-HHmmss}.png\");"));
         Assert.False(MeasuresElapsedOnTheWallClock("            ReceivedOnOrAfterUtc = DateTime.UtcNow.AddDays(-30),"));
+        Assert.False(MeasuresElapsedOnTheWallClock("        _output.WriteLine(\"age: \" + (DateTime.UtcNow - received));"));
     }
 
     [Fact]
@@ -92,6 +96,9 @@ public sealed class LiveTierClockDriftTests
         Assert.True(first >= TimeSpan.Zero, "elapsed time must never be negative");
     }
 
+    /// <summary>A condition that compares "now", or the time since a moment, with something.</summary>
+    private static readonly Regex DecidesByNow = new(@"\b(?:while|if|until|SpinUntil)\b.*\bDateTime\.(?:Utc)?Now\s*[-<>]", RegexOptions.IgnoreCase);
+
     /// <summary>
     /// True for a wall-clock read that measures how long something takes: a deadline made from "now", or a loop that
     /// reads "now" to decide whether to stop. A send time, a file name or the start of a window is a moment, and the
@@ -105,9 +112,7 @@ public sealed class LiveTierClockDriftTests
             return false;
         }
 
-        return line.Contains("deadline", StringComparison.OrdinalIgnoreCase)
-            || line.Contains("while (DateTime.", StringComparison.Ordinal)
-            || line.Contains("&& DateTime.", StringComparison.Ordinal);
+        return line.Contains("deadline", StringComparison.OrdinalIgnoreCase) || DecidesByNow.IsMatch(line);
     }
 
     private static bool IsComment(string line)
@@ -115,14 +120,5 @@ public sealed class LiveTierClockDriftTests
         string trimmed = line.TrimStart();
         return trimmed.StartsWith("//", StringComparison.Ordinal)
             || trimmed.StartsWith("*", StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// The test project's folder, from this file's path at compile time. The tests run on the machine that built them,
-    /// so that path is a real one.
-    /// </summary>
-    private static string TestsProjectDirectory([CallerFilePath] string thisFile = "")
-    {
-        return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, ".."));
     }
 }

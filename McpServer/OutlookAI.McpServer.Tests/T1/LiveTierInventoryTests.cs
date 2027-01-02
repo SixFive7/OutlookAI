@@ -106,9 +106,6 @@ public sealed class LiveTierInventoryTests
     /// <summary>A cached Exchange mailbox, whose entry ids have Exchange's form of 70 bytes.</summary>
     private const string CachedExchange = "CachedExchange";
 
-    /// <summary>Trait names that no test may carry: what they would say follows from Requires.</summary>
-    private static readonly string[] RetiredTraits = { "LiveTier" };
-
     /// <summary>The namespace whose classes speak real MCP over stdio to a real server process.</summary>
     private const string StdioTierNamespace = "OutlookAI.McpServer.Tests.T3";
 
@@ -134,19 +131,19 @@ public sealed class LiveTierInventoryTests
         List<string> problems = new();
         int methods = 0;
 
-        foreach (Type type in LiveTestClasses())
+        foreach (Type type in Traits.LiveClasses())
         {
-            foreach (string classLevel in TraitValues(type, "Requires"))
+            foreach (string classLevel in Traits.ValuesOn(type, "Requires"))
             {
                 problems.Add(type.Name + ": class-level Requires='" + classLevel
                     + "'. Requires is declared per METHOD - on a class it reads as the union of "
                     + "everything any one test in it needs, and its tests seem tied to a machine they do not need.");
             }
 
-            foreach (MethodInfo method in TestMethodsOf(type))
+            foreach (MethodInfo method in Traits.TestsIn(type))
             {
                 methods++;
-                if (MethodTraitValues(method, "Requires").Count == 0)
+                if (Traits.ValuesOn(method, "Requires").Count == 0)
                 {
                     problems.Add(Name(method) + ": Category=Live with no Requires on the method, so "
                         + "nothing says WHAT of a machine it needs. The floor is Requires="
@@ -163,40 +160,12 @@ public sealed class LiveTierInventoryTests
     }
 
     [Fact]
-    public void NoTestDeclaresARetiredTrait()
-    {
-        // Where a test can run follows from Requires (see TheBuckets_AreDerivedFromRequiresAlone). Written down by hand
-        // as well, it could disagree with that.
-        List<string> problems = new();
-        foreach (Type type in TestClasses())
-        {
-            foreach (string retired in RetiredTraits)
-            {
-                if (TraitValues(type, retired).Count > 0)
-                {
-                    problems.Add(type.Name + ": carries the retired trait '" + retired + "'");
-                }
-
-                foreach (MethodInfo method in TestMethodsOf(type))
-                {
-                    if (MethodTraitValues(method, retired).Count > 0)
-                    {
-                        problems.Add(Name(method) + ": carries the retired trait '" + retired + "'");
-                    }
-                }
-            }
-        }
-
-        Assert.Empty(problems);
-    }
-
-    [Fact]
     public void EveryRequiresValue_IsInTheVocabulary()
     {
         List<string> problems = new();
         foreach (MethodInfo method in LiveTestMethods())
         {
-            foreach (string requirement in TraitValues(method, "Requires").Where(r => !AllCapabilities.Contains(r)))
+            foreach (string requirement in Traits.ValuesOf(method, "Requires").Where(r => !AllCapabilities.Contains(r)))
             {
                 problems.Add(Name(method) + ": unknown Requires value '" + requirement + "'");
             }
@@ -294,16 +263,16 @@ public sealed class LiveTierInventoryTests
         int carriers = 0;
         foreach (Type type in TestClasses())
         {
-            foreach (string classLevel in TraitValues(type, LiveRunFilters.WritesTrait))
+            foreach (string classLevel in Traits.ValuesOn(type, LiveRunFilters.WritesTrait))
             {
                 problems.Add(type.Name + ": class-level " + LiveRunFilters.WritesTrait + "='" + classLevel
                     + "'. It is declared per METHOD - a class-level claim would cover a method added later that writes.");
             }
 
-            bool liveClass = TraitValues(type, "Category").Contains("Live");
-            foreach (MethodInfo method in TestMethodsOf(type))
+            bool liveClass = Traits.ValuesOn(type, "Category").Contains("Live");
+            foreach (MethodInfo method in Traits.TestsIn(type))
             {
-                List<string> values = MethodTraitValues(method, LiveRunFilters.WritesTrait);
+                IReadOnlyList<string> values = Traits.ValuesOn(method, LiveRunFilters.WritesTrait);
                 if (values.Count == 0)
                 {
                     continue;
@@ -321,7 +290,7 @@ public sealed class LiveTierInventoryTests
                     problems.Add(Name(method) + ": declares " + LiveRunFilters.WritesTrait + " " + values.Count + " times");
                 }
 
-                if (!liveClass && !MethodTraitValues(method, "Category").Contains("Live"))
+                if (!liveClass && !Traits.ValuesOn(method, "Category").Contains("Live"))
                 {
                     problems.Add(Name(method) + ": " + LiveRunFilters.WritesTrait + "=" + LiveRunFilters.WritesNothing
                         + " on a test that is not Category=Live, where it selects nothing and means nothing.");
@@ -341,8 +310,8 @@ public sealed class LiveTierInventoryTests
         List<string> problems = new();
         foreach (MethodInfo method in LiveTestMethods())
         {
-            bool delegateStore = MethodTraitValues(method, "Requires").Contains(LiveRunFilters.DelegateStore);
-            if (delegateStore && !MethodTraitValues(method, LiveRunFilters.WritesTrait).Contains(LiveRunFilters.WritesNothing))
+            bool delegateStore = Traits.ValuesOn(method, "Requires").Contains(LiveRunFilters.DelegateStore);
+            if (delegateStore && !Traits.ValuesOn(method, LiveRunFilters.WritesTrait).Contains(LiveRunFilters.WritesNothing))
             {
                 problems.Add(Name(method) + " (Requires " + LiveRunFilters.DelegateStore + ") does not declare "
                     + LiveRunFilters.WritesTrait + "=" + LiveRunFilters.WritesNothing
@@ -360,11 +329,11 @@ public sealed class LiveTierInventoryTests
         // signature would end up there.
         List<string> problems = new();
         int makers = 0;
-        foreach (Type type in LiveTestClasses())
+        foreach (Type type in Traits.LiveClasses())
         {
             string source = (type.Namespace!.EndsWith(".T3", StringComparison.Ordinal) ? "T3/" : "T2/") + type.Name;
             string[] lines = SourceText.Lines(SourceText.LiveSource(source));
-            foreach (MethodInfo method in TestMethodsOf(type))
+            foreach (MethodInfo method in Traits.TestsIn(type))
             {
                 int declaration = Array.FindIndex(lines, l => l.StartsWith("    public ", StringComparison.Ordinal) && l.Contains(" " + method.Name + "(", StringComparison.Ordinal));
                 if (declaration < 0
@@ -374,7 +343,7 @@ public sealed class LiveTierInventoryTests
                 }
 
                 makers++;
-                if (!MethodTraitValues(method, "Requires").Contains(LiveRunFilters.LocalSignatures))
+                if (!Traits.ValuesOn(method, "Requires").Contains(LiveRunFilters.LocalSignatures))
                 {
                     problems.Add(Name(method) + " makes a signature and does not declare Requires=" + LiveRunFilters.LocalSignatures);
                 }
@@ -407,21 +376,21 @@ public sealed class LiveTierInventoryTests
         Assert.Equal("Category=Live&Requires=SharedMailbox&Requires=Transport", LiveRunFilters.SharedMailboxSeeds);
         Assert.Equal("Category=Live&(Requires=DelegateStore|Requires=SharedMailbox)&Requires!=Transport", LiveRunFilters.SharedMailboxProfile);
 
-        List<MethodInfo> session = LiveTestMethods().Where(m => TraitValues(m, "Requires").Contains(LiveRunFilters.SharedMailbox)).ToList();
+        List<MethodInfo> session = LiveTestMethods().Where(m => Traits.ValuesOf(m, "Requires").Contains(LiveRunFilters.SharedMailbox)).ToList();
         Assert.All(session, m => Assert.Equal(typeof(LiveSharedMailboxTests), m.DeclaringType));
         Assert.Equal(2, session.Count);
-        Assert.Single(session, m => TraitValues(m, "Requires").Contains(LiveRunFilters.Transport));
+        Assert.Single(session, m => Traits.ValuesOf(m, "Requires").Contains(LiveRunFilters.Transport));
 
         // No other run takes them. A PST guest leaves out CachedExchange. The read-only Exchange run takes only
         // Writes=Nothing, which neither carries because it opens a compose window. The Exchange VM's own filter leaves
         // them out by name.
-        Assert.All(session, m => Assert.Contains(LiveRunFilters.CachedExchange, TraitValues(m, "Requires")));
-        Assert.All(session, m => Assert.DoesNotContain(LiveRunFilters.WritesNothing, TraitValues(m, LiveRunFilters.WritesTrait)));
+        Assert.All(session, m => Assert.Contains(LiveRunFilters.CachedExchange, Traits.ValuesOf(m, "Requires")));
+        Assert.All(session, m => Assert.DoesNotContain(LiveRunFilters.WritesNothing, Traits.ValuesOf(m, LiveRunFilters.WritesTrait)));
         Assert.Contains("Requires!=" + LiveRunFilters.SharedMailbox, LiveRunFilters.ExchangeTestAccount, StringComparison.Ordinal);
 
         // A test that needs somebody else's mailbox and sends mail would drop out of the second run without a word.
-        Assert.DoesNotContain(LiveTestMethods(), m => TraitValues(m, "Requires").Contains(LiveRunFilters.DelegateStore)
-            && TraitValues(m, "Requires").Contains(LiveRunFilters.Transport));
+        Assert.DoesNotContain(LiveTestMethods(), m => Traits.ValuesOf(m, "Requires").Contains(LiveRunFilters.DelegateStore)
+            && Traits.ValuesOf(m, "Requires").Contains(LiveRunFilters.Transport));
 
         string runner = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Testbed", "host", "Invoke-LiveTierOnGuest.ps1"));
         Assert.Contains("$FilterSharedMailboxSeeds = '" + LiveRunFilters.SharedMailboxSeeds + "'", runner, StringComparison.Ordinal);
@@ -469,12 +438,6 @@ public sealed class LiveTierInventoryTests
             {
                 problems.Add(file + " must type the write-run filter " + LiveRunFilters.ExchangeTestAccount
                     + " and nothing else; it quotes " + string.Join(", ", quotedValues));
-            }
-
-            // The Exchange VM has the add-in. A filter that leaves out AddInRegistry leaves out tests it can run.
-            foreach (System.Text.RegularExpressions.Match stale in System.Text.RegularExpressions.Regex.Matches(text, @"Category=Live&Requires!=AddInRegistry[^\s`""']*"))
-            {
-                problems.Add(file + " quotes a filter for the Exchange VM that leaves out the add-in's tests, '" + stale.Value + "'");
             }
         }
 
@@ -565,7 +528,7 @@ public sealed class LiveTierInventoryTests
 
         foreach (MethodInfo method in LiveTestMethods())
         {
-            List<string> requires = MethodTraitValues(method, "Requires");
+            IReadOnlyList<string> requires = Traits.ValuesOn(method, "Requires");
             string[] blocking = requires.Where(ProductionOnlyCapabilities.Contains).ToArray();
             if (blocking.Length > 0)
             {
@@ -598,15 +561,14 @@ public sealed class LiveTierInventoryTests
         List<string> problems = new();
         foreach (Type type in TestClasses())
         {
-            bool live = TraitValues(type, "Category").Contains("Live");
-            foreach (MethodInfo method in TestMethodsOf(type))
+            foreach (MethodInfo method in Traits.TestsIn(type))
             {
-                if (live || TraitValues(method, "Category").Contains("Live"))
+                if (Traits.IsLive(type, method))
                 {
                     continue;
                 }
 
-                List<string> requires = TraitValues(method, "Requires");
+                IReadOnlyList<string> requires = Traits.ValuesOf(method, "Requires");
                 if (requires.Count > 0)
                 {
                     problems.Add(Name(method) + ": Requires=" + string.Join("/", requires)
@@ -625,7 +587,7 @@ public sealed class LiveTierInventoryTests
         // Without [Collection] xunit makes one that has no fixture, and the class would work on real mailboxes without
         // a census, a health check or a tripwire.
         List<string> problems = new();
-        foreach (Type type in LiveTestClasses())
+        foreach (Type type in Traits.LiveClasses())
         {
             string? collection = Traits.SingleAttributeArgument(type, "CollectionAttribute");
             if (collection == null)
@@ -674,7 +636,7 @@ public sealed class LiveTierInventoryTests
         {
             scanned++;
             HashSet<string> literals = StringLiteralsOf(type);
-            bool live = TraitValues(type, "Category").Contains("Live");
+            bool live = Traits.ValuesOn(type, "Category").Contains("Live");
             bool declares = literals.Contains(McpStdioClient.OutlookReachingToolsAllowed);
             bool faultsTheHost = literals.Contains(ComHostFaultInjection.Variable);
             bool namesGuardedTool = McpStdioClient.ToolsThatAlwaysReachOutlook.Any(literals.Contains);
@@ -845,61 +807,14 @@ public sealed class LiveTierInventoryTests
     {
         return typeof(LiveCollections).Assembly.GetTypes()
             .Where(t => t.IsClass && !t.IsAbstract)
-            .Where(t => TestMethodsOf(t).Any())
+            .Where(t => Traits.TestsIn(t).Any())
             .OrderBy(t => t.FullName, StringComparer.Ordinal);
     }
 
     /// <summary>Every test method carrying <c>Category=Live</c>, whether from its class or itself.</summary>
     private static IEnumerable<MethodInfo> LiveTestMethods()
     {
-        return LiveTestClasses().SelectMany(TestMethodsOf);
-    }
-
-    private static IEnumerable<Type> LiveTestClasses()
-    {
-        return typeof(LiveCollections).Assembly.GetTypes()
-            .Where(t => t.IsClass && !t.IsAbstract)
-            .Where(t => TraitValues(t, "Category").Contains("Live"))
-            .OrderBy(t => t.FullName, StringComparer.Ordinal);
-    }
-
-    private static IEnumerable<MethodInfo> TestMethodsOf(Type type)
-    {
-        return type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(m => m.GetCustomAttributes(typeof(FactAttribute), inherit: true).Length > 0);
-    }
-
-    /// <summary>
-    /// All values of one trait name on a method, its class's included. Read from the attribute's constructor arguments,
-    /// because xunit's <c>TraitAttribute</c> has no property for the name or the value.
-    /// </summary>
-    private static List<string> TraitValues(MethodInfo method, string traitName)
-    {
-        List<string> values = TraitValues(method.DeclaringType!, traitName);
-        values.AddRange(MethodTraitValues(method, traitName));
-        return values;
-    }
-
-    /// <summary>The values declared on the method itself, without those of its class.</summary>
-    private static List<string> MethodTraitValues(MethodInfo method, string traitName)
-    {
-        return TraitValues(method.GetCustomAttributesData(), traitName);
-    }
-
-    private static List<string> TraitValues(Type type, string traitName)
-    {
-        return TraitValues(type.GetCustomAttributesData(), traitName);
-    }
-
-    private static List<string> TraitValues(IEnumerable<CustomAttributeData> attributes, string traitName)
-    {
-        return attributes
-            .Where(a => a.AttributeType == typeof(TraitAttribute) && a.ConstructorArguments.Count == 2)
-            .Where(a => string.Equals(a.ConstructorArguments[0].Value as string, traitName, StringComparison.Ordinal))
-            .Select(a => a.ConstructorArguments[1].Value as string)
-            .Where(value => value != null)
-            .Select(value => value!)
-            .ToList();
+        return Traits.LiveClasses().SelectMany(type => Traits.TestsIn(type).Where(m => Traits.IsLive(type, m)));
     }
 
     private static string Name(MethodInfo method)

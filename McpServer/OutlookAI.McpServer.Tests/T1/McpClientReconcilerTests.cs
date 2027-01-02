@@ -51,7 +51,7 @@ public sealed class McpClientReconcilerTests
     {
         public Install()
         {
-            Dir = Path.Combine(Path.GetTempPath(), "q246b-" + Guid.NewGuid().ToString("N"));
+            Dir = Path.Combine(Path.GetTempPath(), "outlookai-reconciler-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path.Combine(Dir, "McpServer"));
             File.WriteAllText(Server, "stand-in");
         }

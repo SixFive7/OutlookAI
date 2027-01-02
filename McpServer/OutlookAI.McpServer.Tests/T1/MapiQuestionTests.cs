@@ -30,25 +30,27 @@ public sealed class MapiQuestionTests
     }
 
     [Fact]
-    public async Task TwoAtOnce_AreBothAnswered()
+    public void AQuestionAskedWhileAnotherIsAnswered_IsAnsweredAfterIt()
     {
         WaitingLine line = new("test");
         using ManualResetEventSlim begun = new();
         using ManualResetEventSlim goOn = new();
-        Task<string?> first = Task.Run(() => line.Ask(Patiently, _ =>
+        bool firstIsDone = false;
+        Func<string?> first = line.Begin(Patiently, _ =>
         {
             begun.Set();
             goOn.Wait();
-        }));
+            firstIsDone = true;
+        });
         begun.Wait();
-        bool answered = false;
-        Task<string?> second = Task.Run(() => line.Ask(Patiently, _ => answered = true));
+        bool answeredAfterIt = false;
+        Func<string?> second = line.Begin(Patiently, _ => answeredAfterIt = firstIsDone);
 
         goOn.Set();
 
-        Assert.Null(await first);
-        Assert.Null(await second);
-        Assert.True(answered);
+        Assert.Null(first());
+        Assert.Null(second());
+        Assert.True(answeredAfterIt);
     }
 
     [Fact]

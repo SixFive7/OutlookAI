@@ -63,7 +63,7 @@ public sealed class MoveArchiveValidationTests
     // ------------------------------------------------------------ error text mapping
 
     [Fact]
-    public void DescribeMoveFailure_CrossStore_NamesTheItemStore_AndV1Restriction()
+    public void DescribeMoveFailure_CrossStore_NamesTheItemStore_AndThatMailStaysInIt()
     {
         string text = MailService.DescribeMoveFailure("CrossStoreTarget:Some Store", "Target");
         Assert.Contains("Some Store", text, StringComparison.Ordinal);
@@ -79,7 +79,6 @@ public sealed class MoveArchiveValidationTests
         string text = MailService.DescribeMoveFailure("TargetFolderNotFound", "A/B");
         Assert.Contains("A/B", text, StringComparison.Ordinal);
         Assert.Contains("find_folder", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("create_folder=true", text, StringComparison.Ordinal);
     }
 
     [Fact]

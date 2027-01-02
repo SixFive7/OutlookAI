@@ -80,7 +80,7 @@ internal static class MachineZoneReads
         public string Name => TestClass.FullName + "." + Test.Name;
 
         /// <summary>Whether it carries <c>[Trait("TimeZone", "Machine")]</c>, on itself or its class.</summary>
-        public bool IsMarked => TraitValues(TestClass, Test, TraitName).Contains(TraitValue);
+        public bool IsMarked => Traits.ValuesOf(TestClass, Test, TraitName).Contains(TraitValue);
     }
 
     /// <summary>What one survey found, and how much of the solution it read to find it.</summary>
@@ -182,33 +182,6 @@ internal static class MachineZoneReads
                 .Select(m => (t, m)))
             .OrderBy(x => x.t.FullName, StringComparer.Ordinal)
             .ThenBy(x => x.m.Name, StringComparer.Ordinal);
-    }
-
-    /// <summary>
-    /// Every value of the trait <paramref name="name"/> on a test, from every place where xunit reads it: the assembly,
-    /// the method and the one it overrides, the class and its bases.
-    /// </summary>
-    internal static IReadOnlyList<string> TraitValues(Type testClass, MethodInfo test, string name)
-    {
-        IEnumerable<CustomAttributeData> attributes = Tests.GetCustomAttributesData().Concat(test.GetCustomAttributesData());
-        MethodInfo overridden = test.GetBaseDefinition();
-        if (overridden != test)
-        {
-            attributes = attributes.Concat(overridden.GetCustomAttributesData());
-        }
-
-        for (Type? type = testClass; type != null; type = type.BaseType)
-        {
-            attributes = attributes.Concat(type.GetCustomAttributesData());
-        }
-
-        return attributes
-            .Where(a => a.AttributeType == typeof(TraitAttribute) && a.ConstructorArguments.Count == 2)
-            .Where(a => string.Equals(a.ConstructorArguments[0].Value as string, name, StringComparison.Ordinal))
-            .Select(a => a.ConstructorArguments[1].Value as string)
-            .Where(v => v != null)
-            .Select(v => v!)
-            .ToList();
     }
 
     /// <summary>
@@ -378,7 +351,7 @@ internal static class MachineZoneReads
     private static ZoneSurvey SurveyAll()
     {
         List<(Type TestClass, MethodInfo Test, List<(MethodBase Root, string Label)> Roots)> tests = AllTests()
-            .Where(t => !TraitValues(t.TestClass, t.Test, "Category").Contains("Live"))
+            .Where(t => !Traits.IsLive(t.TestClass, t.Test))
             .Select(t => (t.TestClass, t.Test, RootsOf(t.TestClass, t.Test)))
             .ToList();
 

@@ -13,8 +13,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// Holds what every life span measured with <see cref="MonotonicClock"/> rests on: a reading never goes back, whatever
 /// the system's clock does (a time correction, a change by the user, a VM that resumes from a snapshot).
 /// <para>
-/// A test may not move the machine's clock to show that. So it holds what makes a jump impossible: the system's clock
-/// is read once, into a field that never changes, and every reading is that plus a stopwatch.
+/// A test may not move the machine's clock to show that. So it holds what makes a jump impossible: a reading is made from
+/// a stopwatch and from fields that never change, and does not ask the system's clock.
 /// </para>
 /// <para>
 /// A reading is also a real UTC time, and not the time the process has run, so it fits wherever a
@@ -101,36 +101,15 @@ public sealed class MonotonicClockTests
     }
 
     [Fact]
-    public void TheWallClockIsReadOnce_AndEveryReadingAfterThatIsAnchorPlusStopwatch()
+    public void AReading_IsMadeFromTheStopwatch_AndNeverReadsTheSystemsClock()
     {
-        // The fields are read by reflection: the other way to prove it is to move the machine's clock, which a test may
-        // not do.
-        FieldInfo anchor = FieldOrFail("AnchorUtc");
-        FieldInfo since = FieldOrFail("SinceAnchor");
+        // Read from the compiled code: the other way to prove it is to move the machine's clock, which a test may not do.
+        // A reading of the system's clock would pass every other test here.
+        MethodInfo reading = typeof(MonotonicClock).GetProperty(nameof(MonotonicClock.UtcNow))!.GetMethod!;
 
-        Assert.Equal(typeof(DateTime), anchor.FieldType);
-        Assert.Equal(typeof(Stopwatch), since.FieldType);
-        Assert.True(anchor.IsInitOnly, "the wall-clock anchor must be readonly - a second reading is the defect");
-        Assert.True(since.IsInitOnly, "the stopwatch must be readonly - restarting it would rewind every TTL");
-
-        DateTime anchorBefore = (DateTime)anchor.GetValue(null)!;
-        Stopwatch stopwatch = (Stopwatch)since.GetValue(null)!;
-        Assert.Equal(DateTimeKind.Utc, anchorBefore.Kind);
-        Assert.True(stopwatch.IsRunning, "the stopwatch must still be running, or readings would freeze");
-
-        DateTime reading = MonotonicClock.UtcNow;
-        TimeSpan elapsedJustAfter = stopwatch.Elapsed;
-
-        // A reading put together from the two fields a moment later can only be ahead, and by no more than the time
-        // between the two lines. A reading of the system's clock would agree here too.
-        TimeSpan overshoot = (anchorBefore + elapsedJustAfter) - reading;
-        Assert.InRange(overshoot, TimeSpan.Zero, TimeSpan.FromSeconds(1));
-
-        Thread.Sleep(25);
-
-        DateTime anchorAfter = (DateTime)anchor.GetValue(null)!;
-        Assert.Equal(anchorBefore, anchorAfter);
-        Assert.True(MonotonicClock.UtcNow > reading, "the reading must move even though the anchor does not");
+        Assert.True(IlReader.Calls(reading, typeof(Stopwatch), "get_Elapsed"));
+        Assert.False(IlReader.Calls(reading, typeof(DateTime), "get_UtcNow"));
+        Assert.DoesNotContain(typeof(MonotonicClock).GetFields(BindingFlags.NonPublic | BindingFlags.Static), f => !f.IsInitOnly);
     }
 
     [Fact]
@@ -150,17 +129,5 @@ public sealed class MonotonicClockTests
             (measured - independent.Elapsed).Duration(),
             TimeSpan.Zero,
             TimeSpan.FromMilliseconds(50));
-    }
-
-    private static FieldInfo FieldOrFail(string name)
-    {
-        FieldInfo? field = typeof(MonotonicClock).GetField(
-            name, BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.True(
-            field != null,
-            $"MonotonicClock has no static '{name}' field. If it has another name now, give it here; if a "
-            + "reading is made in another way, rewrite this test: it holds that the system's clock is read once, "
-            + "because a clock that jumps would end or stretch every life span.");
-        return field!;
     }
 }

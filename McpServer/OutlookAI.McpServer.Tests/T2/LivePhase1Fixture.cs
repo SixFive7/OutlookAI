@@ -270,7 +270,7 @@ public sealed class LiveTestSettings
     internal const string WorkstationRefusal =
         "LIVE TEST REFUSED: these live-test settings declare machineProfile 'Production' - or none, which reads as "
         + "Production - and Production is the maintainer's workstation, where NO live test runs, read-only or not "
-        + "(Q116 (a); AGENTS.md, Mailbox Safety). Live tests run on the test guests "
+        + "(AGENTS.md, Mailbox Safety). Live tests run on the test guests "
         + "(Testbed/README.md section 4c) and on the Exchange test VM (section 4e), whose settings are rendered by "
         + "Testbed/host/New-LiveTestSettings.ps1. Never re-declare this machine's profile to get past this.";
 

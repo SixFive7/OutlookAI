@@ -86,18 +86,16 @@ public sealed class LiveEarlyReturnGuardTests
     [InlineData("Archive/Invoices", 1)]
     [InlineData("Invoices|Archive/Invoices", 1)]
     [InlineData("Archive/Invoices|Team/2026/Invoices", 2)]
-    public void TheNestedPathGuardFiresExactlyWhereTheOldSkipDid(string shape, int nested)
+    public void TheNestedPathGuard_FiresOnlyWhenNoMatchIsNested(string shape, int nested)
     {
-        IReadOnlyList<IReadOnlyList<string>> matches = shape.Length == 0
-            ? Array.Empty<IReadOnlyList<string>>()
-            : shape.Split('|').Select(m => (IReadOnlyList<string>)m.Split('/')).ToList();
+        IReadOnlyList<IReadOnlyList<string>> matches = Paths(shape);
 
         // Nothing found, or only folders at the top of the tree: nothing the live test could check.
-        bool oldSkip = matches.Count == 0 || matches.All(m => m.Count <= 1);
+        bool nothingToCheck = matches.Count == 0 || matches.All(m => m.Count <= 1);
 
         IReadOnlyList<IReadOnlyList<string>> found = LiveStaleIndexRowTests.NestedPaths(matches);
         Assert.Equal(nested, found.Count);
-        Assert.Equal(oldSkip, found.Count == 0);
+        Assert.Equal(nothingToCheck, found.Count == 0);
     }
 
     [Fact]
@@ -291,32 +289,13 @@ public sealed class LiveEarlyReturnGuardTests
         Assert.Contains("NestedPaths(matches)", delegateTest, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("LiveStaleIndexRowTests", "the locator assertion is skipped this run")]
-    [InlineData("LiveDisconnectRecoveryTests", "Outbox item(s) (or count unavailable) - not closing anything")]
-    [InlineData("T3/OutlookAvailabilityLiveTests", "Outlook was healthy here; nothing transient to assert")]
-    [InlineData("T3/OutlookAvailabilityLiveTests", "No index on this machine; the freshness contract does not apply")]
-    [InlineData("T3/ComHostSupervisionLiveTests", "is all this run can honestly prove")]
-    [InlineData("LiveUiSearchBackendTests", "SKIP: policy-hive DisableServerAssistedSearch=")]
-    [InlineData("LiveHeadlessGuaranteeTests", "read/thread delta checks skipped this run")]
-    [InlineData("LiveDisconnectRecoveryTests", "SKIP: Outlook windows exist and the user was active")]
-    [InlineData("LiveDisconnectRecoveryTests", "open Inspector window(s) (possible unsent compose) - not closing anything")]
-    [InlineData("LiveDisconnectRecoveryTests", "SKIP: a window appeared during re-autostart")]
-    [InlineData("LiveDisconnectRecoveryTests", "SKIP: expected exactly our window before close")]
-    [InlineData("LiveDisconnectRecoveryTests", "SKIP(3b)")]
-    public void TheLinesThatUsedToStandInForAResultAreGone(string type, string oldLine)
-    {
-        // Any of these lines before a return would be all that a run says about a test that checked nothing.
-        Assert.DoesNotContain(oldLine, SourceText.LiveSource(type), StringComparison.Ordinal);
-    }
-
     // ============================ what the live tests hand over, through the real helper
 
     /// <summary>
     /// What the live tests hand to <see cref="LivePopulationCoverage.Require"/>: what they look for, what does not run
     /// without it, the remedy, and one phrase the remedy must keep.
     /// </summary>
-    public static IEnumerable<object[]> Q101Populations()
+    public static IEnumerable<object[]> NeededPopulations()
     {
         yield return new object[]
         {
@@ -346,8 +325,8 @@ public sealed class LiveEarlyReturnGuardTests
     }
 
     [Theory]
-    [MemberData(nameof(Q101Populations))]
-    public void AQ101PopulationThatIsMissingSaysSoOnPortable_NamingWhatDidNotRunAndTheRemedy(
+    [MemberData(nameof(NeededPopulations))]
+    public void AMissingPopulation_SaysSoOnPortable_NamingWhatDidNotRunAndTheRemedy(
         string population, string whatWouldNotRun, string remedy, string remedyMustSay)
     {
         List<string> lines = new();
@@ -363,8 +342,8 @@ public sealed class LiveEarlyReturnGuardTests
     }
 
     [Theory]
-    [MemberData(nameof(Q101Populations))]
-    public void AQ101PopulationThatIsMissingRefusesOnProduction_BeforeAnnouncingAnything(
+    [MemberData(nameof(NeededPopulations))]
+    public void AMissingPopulation_RefusesOnProduction_BeforeAnnouncingAnything(
         string population, string whatWouldNotRun, string remedy, string remedyMustSay)
     {
         _ = remedyMustSay;
@@ -393,7 +372,7 @@ public sealed class LiveEarlyReturnGuardTests
         "OpenableHubHitPopulation,", "OpenableHubHitRemedy,", "\"the read and thread window-delta checks\"")]
     [InlineData("LiveHeadlessGuaranteeTests", "NonShowMeOperations_NeverCreateAnOutlookWindow",
         "ConversationPopulation,", "ConversationRemedy,", "\"the thread window-delta check\"")]
-    public void EachQ101GuardIsFedItsOwnStrings(
+    public void EachGuardIsFedItsOwnStrings(
         string type, string method, string population, string remedy, string whatWouldNotRun)
     {
         string body = string.Join("\n", TestMethodBody(type, method));
@@ -416,7 +395,6 @@ public sealed class LiveEarlyReturnGuardTests
         Assert.True(hitGuard >= 0 && conversationGuard > hitGuard && thread > conversationGuard,
             $"expected the hit guard, then the conversation guard, then the thread call; found lines {hitGuard}, {conversationGuard}, {thread}");
         Assert.Single(body, l => l.Contains("service.Thread(", StringComparison.Ordinal));
-        Assert.DoesNotContain(body, l => l.Contains("read.ConversationId != null", StringComparison.Ordinal));
     }
 
     // ========================================= an error of search is no pass

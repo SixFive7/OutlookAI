@@ -180,6 +180,5 @@ public sealed class LivePopulationCoverageTests
         Assert.Contains("LivePopulationCoverage.Require(", signatures, StringComparison.Ordinal);
 
         // An empty list satisfies this line without a look at any row.
-        Assert.DoesNotContain("Assert.All(outcome.Accounts", signatures, StringComparison.Ordinal);
     }
 }

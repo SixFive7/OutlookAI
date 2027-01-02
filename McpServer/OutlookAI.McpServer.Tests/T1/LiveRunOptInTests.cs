@@ -180,7 +180,6 @@ public sealed class LiveRunOptInTests
         InvalidOperationException refused = Assert.Throws<InvalidOperationException>(
             () => LiveTestSettings.RefuseTheWorkstation(new LiveTestSettings()));
         Assert.StartsWith("LIVE TEST REFUSED", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("Q116 (a)", refused.Message, StringComparison.Ordinal);
         Assert.Contains("Testbed/README.md section 4c", refused.Message, StringComparison.Ordinal);
         Assert.Contains("section 4e", refused.Message, StringComparison.Ordinal);
 
@@ -211,7 +210,7 @@ public sealed class LiveRunOptInTests
     [Fact]
     public void EveryLiveTestClass_StartsBehindTheGate()
     {
-        List<Type> liveClasses = LiveTestClasses().ToList();
+        IReadOnlyList<Type> liveClasses = Traits.LiveClasses();
         List<string> problems = liveClasses.SelectMany(FunnelProblems).ToList();
         HashSet<Type> fixtures = new(liveClasses.SelectMany(FixturesBehind));
 
@@ -431,18 +430,6 @@ public sealed class LiveRunOptInTests
     }
 
     // ------------------------------------------------------------------ reflection and IL
-
-    /// <summary>Every class with a Category=Live test, whether the trait is on the class or on a method.</summary>
-    private static IEnumerable<Type> LiveTestClasses()
-    {
-        return typeof(LiveCollections).Assembly.GetTypes()
-            .Where(t => t.IsClass && !t.IsAbstract)
-            .Where(t => Traits.IsLive(t.GetCustomAttributesData())
-                || t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
-                    .Where(m => m.GetCustomAttributes(typeof(FactAttribute), inherit: true).Length > 0)
-                    .Any(m => Traits.IsLive(m.GetCustomAttributesData())))
-            .OrderBy(t => t.FullName, StringComparer.Ordinal);
-    }
 
     private static IEnumerable<Type> FixturesBehind(Type liveClass)
     {

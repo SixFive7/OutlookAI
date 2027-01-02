@@ -214,12 +214,11 @@ public sealed class McpToolWriteClassificationTests
         MethodInfo start = typeof(McpStdioClient).GetMethod(nameof(McpStdioClient.StartAndInitializeAsync))!;
         Assert.DoesNotContain(start.GetParameters(), p => p.ParameterType == typeof(StdioWritePosture));
 
-        bool readsThePosture = IlReader.WithNestedTypes(typeof(McpStdioClient))
-            .SelectMany(IlReader.BodiesOf)
+        bool readsThePosture = IlReader.BodiesOf(start)
             .SelectMany(IlReader.Read)
             .Any(i => i.Method?.DeclaringType == typeof(LiveWriteAccess)
                 && i.Method.Name == "get_" + nameof(LiveWriteAccess.CurrentStdioPosture));
-        Assert.True(readsThePosture, "McpStdioClient does not read LiveWriteAccess.CurrentStdioPosture");
+        Assert.True(readsThePosture, "StartAndInitializeAsync does not read LiveWriteAccess.CurrentStdioPosture");
     }
 
     [Fact]

@@ -58,8 +58,8 @@ public sealed class ReadOnlyLiveTestTests
             + "read: list it in ReadOnlyProductApi with its reason, and the in-product walk will check the claim.\n"
             + string.Join("\n", problems));
 
-        // A scan that finds only a few tests, or walks hardly any code, looks in the wrong place.
-        Assert.True(carriers.Count >= 8, "only " + carriers.Count + " Writes=Nothing tests found");
+        // A scan that misses part of the tests, or walks hardly any code, looks in the wrong place. About 70 carry it.
+        Assert.True(carriers.Count >= 60, "only " + carriers.Count + " Writes=Nothing tests found");
         Assert.True(walked > carriers.Count * 50, "the walk read only " + walked + " method bodies - it has stopped following calls");
     }
 
@@ -274,7 +274,7 @@ public sealed class ReadOnlyLiveTestTests
             .Where(t => t.IsClass && !t.IsAbstract)
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             .Where(m => m.GetCustomAttributes(typeof(FactAttribute), inherit: true).Length > 0)
-            .Where(m => Traits.Has(m.GetCustomAttributesData(), LiveRunFilters.WritesTrait, LiveRunFilters.WritesNothing))
+            .Where(m => Traits.ValuesOn(m, LiveRunFilters.WritesTrait).Contains(LiveRunFilters.WritesNothing))
             .OrderBy(m => m.DeclaringType!.FullName + "." + m.Name, StringComparer.Ordinal);
     }
 
