@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using Xunit;
 
@@ -22,6 +23,38 @@ public sealed class HealthReportingTests
     public void DescribeServiceStartMode_MapsRegistryValues(int? start, string expected)
     {
         Assert.Equal(expected, HealthReporting.DescribeServiceStartMode(start));
+    }
+
+    /// <summary>A problem makes the status "degraded", and these stay until the server ends.</summary>
+    [Theory]
+    [InlineData("ready", false, false)]
+    [InlineData("none", false, false)]
+    [InlineData("faulted", false, true)]
+    [InlineData("ready", true, true)]
+    public void WhatHappenedToTheHelper_IsAProblemOnlyWhileItHasFailedOrDoesNotAnswer(string state, bool unresponsive, bool isProblem)
+    {
+        List<string> problems = new();
+        List<string> advice = new();
+        MailService.DescribeHelper(
+            new ComHostDiagnostics(
+                "child-process", state, restartCount: 1, lastFailure: "'GetAccounts' had no answer", unresponsive: unresponsive,
+                frameLimitBytes: 64 * 1024 * 1024, framesRefusedTooLarge: 2),
+            problems, advice);
+
+        Assert.Empty(isProblem ? advice : problems);
+        Assert.Collection(
+            isProblem ? problems : advice,
+            line => Assert.Contains("restarted 1 time(s)", line, StringComparison.Ordinal),
+            line => Assert.EndsWith("last failed on: 'GetAccounts' had no answer", line, StringComparison.Ordinal),
+            line => Assert.Contains("too large to pass on, 2 time(s) this session (limit 64 MB)", line, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void OfAHelperThatNothingHappenedTo_NothingIsSaid()
+    {
+        List<string> told = new();
+        MailService.DescribeHelper(new ComHostDiagnostics("child-process", "ready"), told, told);
+        Assert.Empty(told);
     }
 
     [Fact]

@@ -124,28 +124,6 @@ namespace OutlookAI.Core.Services
             // After the question to Outlook above, which may have started a new helper process. Read before it, this
             // would call the helper faulted beside the mailboxes the new one just gave.
             ComHostDiagnostics comHost = _gateway.GetDiagnostics();
-            if (comHost.RestartCount > 0)
-            {
-                problems.Add("The helper process that drives Outlook was restarted "
-                    + comHost.RestartCount.ToString(CultureInfo.InvariantCulture)
-                    + " time(s) this session.");
-            }
-
-            if (!string.IsNullOrEmpty(comHost.LastFailure))
-            {
-                problems.Add("What the helper process that drives Outlook last failed on: " + comHost.LastFailure);
-            }
-
-            if (comHost.FramesRefusedTooLarge > 0)
-            {
-                // A problem although nothing is broken: the call got no answer and gets none when it is repeated.
-                problems.Add("An answer from Outlook was too large to pass on, "
-                    + comHost.FramesRefusedTooLarge.Value.ToString(CultureInfo.InvariantCulture)
-                    + " time(s) this session (limit "
-                    + (comHost.FrameLimitBytes / (1024 * 1024))?.ToString(CultureInfo.InvariantCulture)
-                    + " MB). The same call is refused again: ask for less in it - fewer ids, fewer folders or a shorter time.");
-            }
-
             if (!string.IsNullOrEmpty(comHost.InjectedFault))
             {
                 problems.Add("A TEST FAULT is injected into the COM host (" + comHost.InjectedFault
@@ -273,6 +251,9 @@ namespace OutlookAI.Core.Services
                     + " min ago).");
             }
 
+            // After the sentence above, which is there only when there is no other advice on the index.
+            DescribeHelper(comHost, problems, advice);
+
             int? wsearchStart = HealthReporting.TryReadWSearchStartValue();
             bool? indexerRunning = HealthReporting.TryIsProcessRunning(LiveWindowsSearch.IndexerProcessName);
             if (wsearchStart == 4)
@@ -370,6 +351,35 @@ namespace OutlookAI.Core.Services
                 Tuning = HealthReporting.ReadTuningStateFromRegistry(),
                 Registration = registration,
             };
+        }
+
+        /// <summary>
+        /// What happened to the helper process since this server started. Once it works again that is no problem, because
+        /// "degraded" would be passed on to the user for as long as the app is open.
+        /// </summary>
+        internal static void DescribeHelper(ComHostDiagnostics comHost, List<string> problems, List<string> advice)
+        {
+            List<string> told = comHost.State == "faulted" || comHost.Unresponsive ? problems : advice;
+            if (comHost.RestartCount > 0)
+            {
+                told.Add("The helper process that drives Outlook was restarted "
+                    + comHost.RestartCount.ToString(CultureInfo.InvariantCulture)
+                    + " time(s) this session.");
+            }
+
+            if (!string.IsNullOrEmpty(comHost.LastFailure))
+            {
+                told.Add("What the helper process that drives Outlook last failed on: " + comHost.LastFailure);
+            }
+
+            if (comHost.FramesRefusedTooLarge > 0)
+            {
+                told.Add("An answer from Outlook was too large to pass on, "
+                    + comHost.FramesRefusedTooLarge.Value.ToString(CultureInfo.InvariantCulture)
+                    + " time(s) this session (limit "
+                    + (comHost.FrameLimitBytes / (1024 * 1024))?.ToString(CultureInfo.InvariantCulture)
+                    + " MB). The same call is refused again: ask for less in it - fewer ids, fewer folders or a shorter time.");
+            }
         }
 
         /// <summary>
