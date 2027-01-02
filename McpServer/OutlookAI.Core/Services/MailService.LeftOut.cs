@@ -10,8 +10,8 @@ using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
 {
-    // The mailboxes left out of searches (question 270) where no search runs: what list_accounts and outlook_health say of
-    // them, and what the repair that leaves one out asks Outlook. What a search does with them is in MailService.SearchFrame.cs.
+    // The mailboxes left out of searches, where no search runs: what list_accounts and outlook_health say of them, and
+    // what the repair that leaves one out asks Outlook. What a search does with them is in MailService.SearchFrame.cs.
     public sealed partial class MailService
     {
         /// <summary>

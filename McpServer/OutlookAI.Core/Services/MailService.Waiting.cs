@@ -9,8 +9,9 @@ using OutlookAI.Core.Services.SearchFixes;
 
 namespace OutlookAI.Core.Services
 {
-    // What comes by itself a search waits for inside the call: no answer says "not ready yet, ask again" of it (the maintainer, 2026-12-28). It holds
-    // nothing meanwhile, neither Outlook nor a look beside the searches, and still_running answers for it once the caller has waited long enough.
+    // A search waits inside the call for what comes by itself, so no answer says "not ready yet, ask again". Meanwhile
+    // it holds neither Outlook nor a look beside the searches, and still_running answers for it once the caller has
+    // waited long enough.
     public sealed partial class MailService
     {
         /// <summary>The cancellation of the request that is being answered, which ends its waiting. The server sets it.</summary>

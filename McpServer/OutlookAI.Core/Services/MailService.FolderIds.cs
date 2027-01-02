@@ -15,17 +15,13 @@ using OutlookAI.Core.SearchCheck;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// Folders and stores addressed by ID (Q131-Q136, decided by the maintainer 2026-10-11): every
-    /// tool that takes a folder takes its folder ID, every tool that takes a store its store ID, and
-    /// names are for display only (<see cref="OutlookIds"/>). This half of the service resolves those
-    /// IDs - against Outlook, or against the search index when Outlook is not running (Q132) - and
-    /// holds the tools that exist only because of them: find_folder (Q136 (ii)) and create_folder
-    /// (Q134 (i)), and move_mail, goto_folder and show_search_results, which now take IDs.
+    /// Folders and stores addressed by ID: every tool that takes a folder takes its folder ID, every tool that takes a
+    /// store its store ID, and names are only shown (<see cref="OutlookIds"/>). This half of the service resolves those
+    /// IDs, against Outlook or against the search index, and holds the tools that work by them: find_folder,
+    /// create_folder, move_mail, goto_folder, show_search_results and list_folders.
     /// <para>
-    /// No learned maps, ever (Q132 (i)): nothing here remembers which folder an ID was at. An ID is
-    /// opened with <c>GetFolderFromID</c>, or looked up in the index by the node id it carries, every
-    /// time. The one list kept is the one there always was - Outlook's list of its stores, cached
-    /// for <see cref="StoreDetailsCacheTtl"/> - which says what the stores ARE, not where a folder is.
+    /// Where the folder of an ID was is never remembered: it is looked up each time, so one that was moved or renamed
+    /// is still found. The only list kept is Outlook's list of its stores, for <see cref="StoreDetailsCacheTtl"/>.
     /// </para>
     /// </summary>
     public sealed partial class MailService
@@ -33,22 +29,25 @@ namespace OutlookAI.Core.Services
         /// <summary>Most candidates one find_folder call returns; the total says how many matched.</summary>
         public const int FindFolderCandidatesCap = 50;
 
-        /// <summary>Longest folder name create_folder accepts (Outlook's own limit is near it).</summary>
+        /// <summary>The longest folder name create_folder takes, near Outlook's own limit.</summary>
         public const int FolderNameCharsCap = 255;
 
-        /// <summary>How a search found its folder in the index (<see cref="SearchScopeInfo.FolderFoundVia"/>).</summary>
+        /// <summary>
+        /// The folder was found by its own row in the index (<see cref="SearchScopeInfo.FolderFoundVia"/>).
+        /// </summary>
         internal const string FolderFoundViaIndex = "index";
 
-        /// <summary>See <see cref="FolderFoundViaIndex"/>.</summary>
+        /// <summary>The folder was opened in Outlook (<see cref="SearchScopeInfo.FolderFoundVia"/>).</summary>
         internal const string FolderFoundViaOutlook = "outlook";
 
         // ------------------------------------------------------------------ store IDs
 
         /// <summary>
-        /// A store's ID as every tool shows it: <c>S</c> and the provider UID its root folder's id carries,
-        /// or - for a store whose root folder would not read - <c>T</c> and its own entry id
-        /// (<see cref="OutlookIds.StoreIdOf"/>). Null when neither reads. Two entries of one mailbox share it
-        /// (<see cref="StoreTwins"/>), and it resolves to the kept one (<see cref="PickStore"/>).
+        /// A store's ID as every tool shows it: <c>S</c> and the provider UID that its root folder's id carries, or
+        /// <c>T</c> and the store's own entry id when its root folder does not read
+        /// (<see cref="OutlookIds.StoreIdOf"/>). What stands for a mailbox that does not open has its own
+        /// (<see cref="UnopenedMailbox"/>). Null when nothing reads. Two entries of one mailbox share an ID
+        /// (<see cref="StoreTwins"/>), and it names the kept one (<see cref="PickStore"/>).
         /// </summary>
         public static string? StoreIdOf(ComStoreDetail detail)
         {
@@ -61,8 +60,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether a store answers to a decoded store ID: an <c>S</c> ID by the provider UID of the store's
-        /// root folder, a <c>T</c> ID by the store's own entry id, byte for byte. Pure.
+        /// Whether a store answers to this store ID: an <c>S</c> ID by the provider UID of the store's root folder, a
+        /// <c>T</c> ID by the store's own entry id.
         /// </summary>
         public static bool StoreMatchesId(ComStoreDetail detail, StoreIdParts parts)
         {
@@ -89,10 +88,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The store a store ID names, among <paramref name="stores"/> - the kept entry when the stores that
-        /// answer to it are entries of ONE mailbox (<see cref="StoreTwins"/>, decided 2026-11-18) - or the
-        /// refusal that says why none can be picked: no store answers to it, or stores of different
-        /// mailboxes do. Pure.
+        /// The store that a store ID names among <paramref name="stores"/>: the kept entry when those that answer to it
+        /// are entries of one mailbox (<see cref="StoreTwins"/>). Throws, with the reason in words, when no store
+        /// answers to it or stores of different mailboxes do.
         /// </summary>
         public static ComStoreDetail PickStore(IReadOnlyList<ComStoreDetail> stores, StoreIdParts parts, string parameterName)
         {
@@ -107,9 +105,8 @@ namespace OutlookAI.Core.Services
                 return matches[0];
             }
 
-            // One mailbox in two store entries - its own cached store and the online entry Exchange automapped
-            // beside it - answers to one ID, and is resolved through its kept entry, never refused and never
-            // guessed (StoreTwins, decided 2026-11-18): an ID never resolves to two stores.
+            // A mailbox can stand in the profile twice: its own cached store, and the online entry Exchange adds beside
+            // it.
             ComStoreDetail? kept = KeptEntryAmong(stores, matches);
             if (kept != null)
             {
@@ -135,8 +132,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The kept entry of the one mailbox <paramref name="matches"/> are entries of (<see cref="StoreTwins"/>),
-        /// or null when they are not all entries of one mailbox - two mailboxes are never picked between. Pure.
+        /// The kept entry of the one mailbox that <paramref name="matches"/> are entries of (<see cref="StoreTwins"/>);
+        /// null when they are not all of one mailbox.
         /// </summary>
         internal static ComStoreDetail? KeptEntryAmong(IReadOnlyList<ComStoreDetail> stores, IReadOnlyList<ComStoreDetail> matches)
         {
@@ -160,9 +157,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The store of the profile with this own entry id (<c>Store.StoreID</c>) - the kept entry when two entries of
-        /// one mailbox share it (<see cref="StoreTwins"/>), so every lookup by StoreID lands where an ID resolves. Null
-        /// when none has it. Pure.
+        /// The store of the profile with this own entry id (<c>Store.StoreID</c>), or null. Two entries of one mailbox
+        /// can share it: then the kept one (<see cref="StoreTwins"/>), as a store ID resolves.
         /// </summary>
         internal static ComStoreDetail? StoreWithEntryId(IReadOnlyList<ComStoreDetail>? stores, string? storeEntryId)
         {
@@ -197,8 +193,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// For a refusal of an ID no store has: the stores that would not open (question 243), whose ID cannot be read, so
-        /// the ID may be one of theirs. Empty when every store opened. Pure.
+        /// For a refusal of an ID that no store has: the stores that would not open, whose ID cannot be read, so the ID
+        /// may be one of theirs. Empty when every store opened.
         /// </summary>
         internal static string DescribeUnopenedForId(IReadOnlyList<ComStoreDetail> stores)
         {
@@ -213,8 +209,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// For a "not found" while a store of the profile would not open at the last listing (question 243): the
-        /// <paramref name="what"/> may be in that store, which no lookup can see into. Empty when every store opened. Pure.
+        /// For a "not found" while a store of the profile would not open at the last listing: the
+        /// <paramref name="what"/> may be in that store. Empty when every store opened.
         /// </summary>
         internal static string DescribeUnopenedForNotFound(IReadOnlyList<ComStoreDetail>? listing, string what)
         {
@@ -229,8 +225,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Health's sentence for each store of <paramref name="listing"/> that would not open - "Store 3 (of 5) of the
-        /// profile would not open: ..." - without the accounts, which a refusal does not stop to ask for. Pure.
+        /// The sentence of outlook_health for each store of <paramref name="listing"/> that would not open ("Store 3
+        /// (of 5) of the profile would not open: ..."), without the accounts, which a refusal does not stop to ask for.
         /// </summary>
         private static string UnopenedStoresSentence(IReadOnlyList<ComStoreDetail>? listing)
         {
@@ -253,20 +249,14 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The profile's stores - fresh (from the <see cref="StoreDetailsCacheTtl"/> cache) when Outlook
-        /// answers, else the list it gave last - or null when it has not answered since this server
-        /// started. A store's ID does not change while it stays attached, so the last list is a sound
-        /// answer about which store an ID names; it is never used for where a FOLDER is. Every store is in it,
-        /// a store that would not open included under its label (question 243): it matches no ID, and a refusal
-        /// can say it may be the store an ID names.
+        /// The profile's stores as Outlook gives them (kept for <see cref="StoreDetailsCacheTtl"/>), else as it gave
+        /// them last; null when it has given none since this server started. A store keeps its ID for as long as it is
+        /// in the profile, so the last list still says which store an ID names. A store that would not open is in it
+        /// under its label: it matches no ID, and a refusal can say that it may be the store an ID names.
         /// </summary>
         private IReadOnlyList<ComStoreDetail>? TryGetStoreDetailsForIds() => TryGetStoreDetailsForIds(out _);
 
-        /// <summary>
-        /// <see cref="TryGetStoreDetailsForIds()"/>, with what went wrong when there is no list: what Outlook answered,
-        /// in words, for the refusal to say (question 243 (d)) - it used to say "Outlook is not answering" whatever the
-        /// cause.
-        /// </summary>
+        /// <summary><see cref="TryGetStoreDetailsForIds()"/>, with the reason in words when there is no list.</summary>
         private IReadOnlyList<ComStoreDetail>? TryGetStoreDetailsForIds(out string? whyNone)
         {
             whyNone = null;
@@ -301,9 +291,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Sorts <paramref name="ex"/>, from a read of Outlook's store list, and gives its <paramref name="cause"/> in
-        /// words (question 243 (d)): for <see cref="StoreListFailure.NoAnswer"/> the wait's exception type or that Outlook is busy, the reason
-        /// the attach gave for <see cref="StoreListFailure.NotAttached"/>, and for <see cref="StoreListFailure.Failed"/> a
-        /// COM failure decoded or anything else by its type and message. Pure.
+        /// words: for <see cref="StoreListFailure.NoAnswer"/> that Outlook is busy or which wait ran out, for
+        /// <see cref="StoreListFailure.NotAttached"/> the reason the attach gave, and for
+        /// <see cref="StoreListFailure.Failed"/> a COM failure decoded, or the type and message of anything else.
         /// </summary>
         internal static StoreListFailure SortStoreListFailure(Exception ex, out string cause)
         {
@@ -332,8 +322,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Why Outlook's store list could not be read, for a store_id refusal, in words, sorted as
-        /// <see cref="SortStoreListFailure"/> sorts it. Pure and public so T1 pins the wording.
+        /// Why Outlook's store list could not be read, in words for a store_id refusal
+        /// (<see cref="SortStoreListFailure"/>).
         /// </summary>
         public static string DescribeStoreListUnavailable(Exception ex)
         {
@@ -349,15 +339,14 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What has to change before an ID can be looked up that only Outlook knows. The call has started Outlook, or waited
-        /// for it, before it says this, so "retry in a few seconds" was no help.
+        /// What has to change before an ID can be looked up that only Outlook knows. The call has started Outlook or
+        /// waited for it before it says this, so to try again at once is no help.
         /// </summary>
         private const string OutlookHasToAnswer = "Outlook has to answer first; outlook_health says what keeps it from that.";
 
         /// <summary>
-        /// The store a <c>store_id</c> argument names - refused, with words an agent can act on, when the
-        /// value is not a store ID, names no store of the profile, names several, or cannot be looked up
-        /// because Outlook has never answered.
+        /// The store a <c>store_id</c> argument names. Refused, with what to do, when the value is no store ID, when it
+        /// names no store of the profile or several, and when Outlook has never given its list of stores.
         /// </summary>
         internal ComStoreDetail ResolveStoreId(string storeId, string parameterName)
         {
@@ -379,9 +368,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The ID to show for a store known by its own entry id and/or any entry id inside it: the
-        /// profile's list decides when it has the store (so every tool shows one store one way), else the
-        /// provider UID the entry id carries.
+        /// The ID to show for a store known by its own entry id or by any entry id in it: from the profile's list when
+        /// that has the store, so that every tool shows one store in one way, else the provider UID that the entry id
+        /// carries.
         /// </summary>
         private string? StoreIdForEntries(string? storeEntryId, string? anyEntryIdInStore)
         {
@@ -403,8 +392,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// An account's delivery store's ID: the store whose own entry id the account reports, else the one
-        /// store of that display name - never a guess between two. Pure.
+        /// The ID of an account's delivery store: the store whose own entry id the account reports, else the only store
+        /// of that display name. Null when there is no such store, or more than one.
         /// </summary>
         internal static string? DeliveryStoreIdOf(ComAccountInfo account, IReadOnlyList<ComStoreDetail> stores)
         {
@@ -425,7 +414,9 @@ namespace OutlookAI.Core.Services
 
         // ------------------------------------------------------------------ folder IDs
 
-        /// <summary>A folder ID argument as the folder's entry id (hex) - or the refusal with the pointer to find_folder (Q135 (i)).</summary>
+        /// <summary>
+        /// A folder ID argument as the folder's entry id (hex), or the refusal that points to find_folder.
+        /// </summary>
         internal static string DecodeFolderIdOrThrow(string? folderId, string parameterName)
         {
             if (!OutlookIds.TryDecodeFolderId(folderId, parameterName, out string entryIdHex, out string? problem))
@@ -437,8 +428,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The folder a folder ID names, opened in Outlook (read-only) - refused when no store of the
-        /// profile has it any more.
+        /// The folder a folder ID names, opened in Outlook to read; refused when no store of the profile has it any
+        /// more.
         /// </summary>
         private ComFolderDetail DescribeFolderOrThrow(string folderId, string entryIdHex, string parameterName, int? budgetMs = null)
         {
@@ -459,8 +450,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Why a folder ID did not open, as a refusal - saying, when a store of <paramref name="listing"/> would not open, that
-        /// the folder may be in it (question 243). Pure.
+        /// Why a folder ID did not open, as a refusal. When a store of <paramref name="listing"/> would not open, it
+        /// says that the folder may be in that one.
         /// </summary>
         public static string DescribeFolderNotOpened(
             string parameterName, string folderId, string? comError, IReadOnlyList<ComStoreDetail>? listing = null)
@@ -480,12 +471,11 @@ namespace OutlookAI.Core.Services
         // ------------------------------------------------------------------ search: the scope from IDs
 
         /// <summary>
-        /// Turns a search's <see cref="SearchRequest.StoreId"/> and <see cref="SearchRequest.FolderId"/>
-        /// into the scope every tier uses, and records what the rest of the search reads
-        /// (<see cref="SearchRequest.ScopeStoreName"/>, <see cref="SearchRequest.ScopeFolderPath"/>,
-        /// <see cref="SearchRequest.ScopeFolderEntryId"/>). Null when the search names neither.
-        /// <paramref name="stores"/> is the profile's list as Outlook gave it for this search, which is refused when it does not come.
-        /// <paramref name="folderFoundVia"/> says how a folder was found in the index.
+        /// Turns a search's <see cref="SearchRequest.StoreId"/> and <see cref="SearchRequest.FolderId"/> into the scope
+        /// it looks in, and sets what the rest of the search reads (<see cref="SearchRequest.ScopeStoreName"/>,
+        /// <see cref="SearchRequest.ScopeFolderPath"/>, <see cref="SearchRequest.ScopeFolderEntryId"/>). Null when the
+        /// search names neither. <paramref name="stores"/> is the profile's list as Outlook gave it for this search,
+        /// and <paramref name="folderFoundVia"/> says how a folder was found.
         /// </summary>
         private FolderScopeResolution? ResolveSearchScope(SearchRequest request, IReadOnlyList<ComStoreDetail> stores, out string? folderFoundVia)
         {
@@ -512,14 +502,15 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// A search's folder by its ID. A local mail file's folder (a PST-format ID) is found by its own
-        /// index row first - the store's root by the provider UID its items carry, the folder's row by
-        /// the node id the ID carries (Q132 (i)), with no Outlook call - so it is searched where the index
-        /// files its mail now, a rename or move the index has not re-filed yet included. Any other
-        /// folder, and a local one the index has no row for, is opened in Outlook, and its names make the
-        /// scope. Only Outlook can say where an Exchange folder is: measured on the
-        /// Exchange guest, its index row's <c>System.ProviderItemID</c> is the .ost's own node id, which the
-        /// folder's 46-byte id does not carry and which changes when the .ost is rebuilt.
+        /// A search's folder by its ID. A folder of a local data file (a PST-format ID) is first looked up by its own
+        /// row in the index, so it is searched where the index files its mail now, also when a rename or move has not
+        /// reached the index yet. Any other folder, and a local one without a row, is opened in Outlook, and its names
+        /// make the scope.
+        /// <para>
+        /// Only Outlook can say where an Exchange folder is: the <c>System.ProviderItemID</c> of its row in the index
+        /// is the .ost file's own node id, which the folder's 46-byte id does not carry and which changes when the .ost
+        /// is built again.
+        /// </para>
         /// </summary>
         private FolderScopeResolution ResolveSearchFolder(SearchRequest request, IReadOnlyList<ComStoreDetail> stores, out string? folderFoundVia)
         {
@@ -554,10 +545,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Refuses a <c>store_id</c> that names another store than the <c>folder_id</c> beside it - a
-        /// folder ID names its own store, so the two can only agree or contradict. Compared by provider
-        /// UID when the store ID carries one; a store ID built from a store's own entry id is checked
-        /// against the profile's list.
+        /// Refuses a <c>store_id</c> that names another store than the <c>folder_id</c> beside it, which names its own.
+        /// A store ID that carries no provider UID is looked up in the profile's list.
         /// </summary>
         private void CheckFolderInRequestedStore(string? storeId, string? folderUid, string folderId)
         {
@@ -589,9 +578,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Q132 (i): a PST-format folder ID's scope from the index alone. Null when the index does not answer, when no single index
-        /// store carries the ID's store UID, or when no single row under it carries its node id (a folder that has never held indexed
-        /// mail, a store the index does not cover): Outlook is asked then. Never a guess: two roots or two rows are a miss, not a pick.
+        /// The scope of a PST-format folder ID from the index alone. Null when the index does not answer, and when it
+        /// has not exactly one store with the ID's store UID and one row in it with its node id, as for a folder that
+        /// never held indexed mail. Outlook is asked then.
         /// </summary>
         private FolderScopeResolution? TryResolveFolderByIndexRow(
             SearchRequest request, IReadOnlyList<ComStoreDetail> stores, byte[] entryId, string folderUid)
@@ -631,9 +620,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether another folder has this folder's path, asked of Outlook only when this server already holds a
-        /// session with it - the index route needs no Outlook, and must not start one to ask (the index keeps one
-        /// row for a shared path, so it cannot tell). False when Outlook is not at hand or does not answer.
+        /// Whether another folder has this folder's path, which the index cannot tell because it keeps one row for
+        /// both. Outlook is asked only when this server is connected to it: a search by the index must not start it.
+        /// False when it is not at hand or does not answer.
         /// </summary>
         private bool PathSharedIfOutlookIsAt(string folderEntryId)
         {
@@ -662,20 +651,12 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Where in the index a search of one mailbox, or of a folder given as its NAMES, looks: at the place the mailbox is tied
-        /// to (<see cref="StoreIndexMatcher"/>), or for a shared mailbox below the one account of this profile that holds it. In
-        /// any other case there is nothing to query (<see cref="FolderScopeResolver.ForUnindexedStore"/>): the index has no place
-        /// for it, or does not say which of several is its own. That is never widened to the other mailboxes, and never the
-        /// place of another store of its name; the comparison with Outlook then says what is wrong with the mailbox.
-        /// <para>
-        /// THE DELEGATE FIX (soak fix 15). A delegate folder used to be scoped by a NESTED delegate URL
-        /// (<c>&lt;host&gt;/1/&lt;delegate&gt;/&lt;path&gt;</c>). The delegate index namespace is FLAT -
-        /// intermediate folders are dropped from both the mapi URL and System.ItemFolderPathDisplay - so
-        /// that URL addressed a folder that does not exist and every delegate SUBFOLDER search returned 0
-        /// rows, silently (measured: 8/8 probed subfolders, ~3,900 items across 15 subfolders unreachable
-        /// on this profile). Delegate scopes go through <see cref="FolderScopeResolver.ForDelegateStoreSegments"/>:
-        /// delegate STORE ROOT scope + folder-NAME equality, verified exact against COM ground truth.
-        /// </para>
+        /// Where in the index a search of one mailbox, or of a folder given by its names, looks: at the place the
+        /// mailbox is tied to (<see cref="StoreIndexMatcher"/>), or for a shared mailbox below the one account of this
+        /// profile that holds it. In any other case there is nothing to query
+        /// (<see cref="FolderScopeResolver.ForUnindexedStore"/>): the index has no place for it, or does not say which
+        /// of several is its own. That is never widened to the other mailboxes or to another store of its name; the
+        /// comparison with Outlook then says what is wrong with the mailbox.
         /// </summary>
         private FolderScopeResolution ResolveFolderScope(
             ComStoreDetail? store, IReadOnlyList<string>? folderSegments, bool includeSubfolders, IReadOnlyList<ComStoreDetail> open)
@@ -702,12 +683,10 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                // The COM tree is needed only for a delegate FOLDER scope: to map the
-                // requested subtree onto the flat leaf names it contains, and to spot
-                // leaf names the flat namespace merges. The folder and the tree as NAMES: a
-                // delegate folder whose name holds '/', or begins or ends with a space, is filed
-                // flat under that whole name, which a joined path split again cannot say. A tree
-                // from a producer that gave only joined paths is read the old way.
+                // The index files the folders of a shared mailbox flat, each under its own name. Outlook's tree says
+                // which names stand below the folder asked for and which are there twice. It is taken as names, because
+                // a folder's own name can hold a "/" or begin or end with a space, which a joined path split again does
+                // not give back.
                 ComFolderPathList? tree = folder == null ? null : TryGetFolderPaths(sharedName, match.Store.StoreEntryId);
                 IReadOnlyList<IReadOnlyList<string>>? treeNames = tree == null
                     ? null
@@ -718,13 +697,12 @@ namespace OutlookAI.Core.Services
             return FolderScopeResolver.ForUnindexedStore(folder);
         }
 
-        // ------------------------------------------------------------------ find_folder (Q136 (ii))
+        // ------------------------------------------------------------------ find_folder
 
         /// <summary>
-        /// find_folder: the folders whose NAME matches <paramref name="name"/> - every store, or the one
-        /// <paramref name="storeId"/> names - as candidates with their ID, store and display path. It never
-        /// acts: picking one, and acting on it by its ID, is the caller's (Q136 (ii)). Read-only; needs
-        /// Outlook, like list_folders, which it walks the same way.
+        /// find_folder: the folders whose name matches <paramref name="name"/>, in every store or in the one
+        /// <paramref name="storeId"/> names, with their ID, store and path. Which one is meant is the caller's to say.
+        /// Read-only; needs Outlook, and walks the folders as list_folders does.
         /// </summary>
         public FindFolderOutcome FindFolder(string? name, string? storeId = null)
         {
@@ -740,15 +718,12 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The find_folder answer for a walked tree. Pure, so T1 pins the rules: a folder matches by its
-        /// own name EXACTLY (case-insensitive), by its display PATH ending with the text (so
-        /// <c>Projects/2026</c> finds the folder 2026 inside Projects - a name may hold <c>/</c>, and both
-        /// readings are offered), or PARTIALLY (its name contains the text); exact first, then path, then
-        /// partial, each in walk order; capped at <paramref name="cap"/> with the total kept.
+        /// The find_folder answer for a walked tree. A folder matches by its own name, by the end of its path (so
+        /// <c>Projects/2026</c> finds the folder 2026 in Projects as well as a folder of that name), or by a part of
+        /// its name; in that order, then in the order of the walk, and without regard to case. At most
+        /// <paramref name="cap"/> are given, with the number of all that match.
         /// <para>
-        /// The name is matched AS GIVEN, spaces at its ends included: Outlook keeps a folder name that
-        /// begins or ends with a space (measured, <c>Docs/live-tier-on-the-vm.md</c> section 8 item 30), and
-        /// a trimmed name made such a folder a partial match of its own name, never an exact one.
+        /// The name is matched with the spaces at its ends, because Outlook keeps those in a folder's name.
         /// </para>
         /// </summary>
         public static FindFolderOutcome MatchFolders(
@@ -802,8 +777,8 @@ namespace OutlookAI.Core.Services
             List<string> advice = new List<string>();
             if (matched.Count == 0)
             {
-                // The way to make it only when every folder was read: one that was not can be the folder asked for. So can one of a shared mailbox
-                // that its server alone has (measured 2026-12-29).
+                // create_folder is named only when every folder was read: one that was not can be the folder asked for.
+                // So can one of a shared mailbox that its server alone has.
                 bool shared = tree.Stores.Any(root => StoreWithEntryId(stores, root.StoreEntryId)?.ExchangeStoreType == StoreTypes.DelegateMailbox);
                 bool allRead = !shared && !tree.WalkCapReached && tree.NotRead.Count == 0 && tree.StoresUnopened.Count == 0;
                 advice.Add("No folder's name matches '" + wanted + "'. Names are matched case-insensitively, as a whole name, "
@@ -839,7 +814,7 @@ namespace OutlookAI.Core.Services
                 advice.Add("Outlook did not open every folder, so a matching folder can be missing here. foldersNotRead says where and why.");
             }
 
-            // Question 243: a store that would not open was not walked, so a folder in it is neither found nor ruled out.
+            // A store that would not open was not walked.
             IReadOnlyList<string>? unopened = UnopenedStoreLines(tree.StoresUnopened);
             if (unopened != null)
             {
@@ -897,9 +872,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The store ID of a folder from a walk: the profile's list decides when it has the store the folder
-        /// belongs to (matched by the provider UID the folder's id carries, or by the walked store's own
-        /// entry id), so list_folders, find_folder and list_accounts show one store one way. Pure.
+        /// The store ID of a folder from a walk: from the profile's list when that has its store, so that list_folders,
+        /// find_folder and list_accounts show one store in one way.
         /// </summary>
         internal static string? StoreIdForWalkedFolder(ComFolderInfo folder, ComFolderTree tree, IReadOnlyList<ComStoreDetail>? stores)
         {
@@ -910,7 +884,10 @@ namespace OutlookAI.Core.Services
             return StoreIdForRoot(root, stores) ?? OutlookIds.StoreIdOfEntryId(folder.EntryId);
         }
 
-        /// <summary>The ID of the root folder of the store a walked folder belongs to - parent_id for a top-level create_folder. Pure.</summary>
+        /// <summary>
+        /// The ID of the root folder of the store a walked folder belongs to: the parent_id for a folder at the top of
+        /// that store.
+        /// </summary>
         internal static string? RootFolderIdForWalkedStore(ComFolderInfo folder, ComFolderTree tree)
         {
             string? uid = OutlookIds.ProviderUidHexOf(folder.EntryId);
@@ -920,7 +897,9 @@ namespace OutlookAI.Core.Services
             return OutlookIds.FolderIdFromEntryId(root?.RootFolderEntryId);
         }
 
-        /// <summary>The ID of a walked store: the profile's list decides when it has it, else its own ids. Pure.</summary>
+        /// <summary>
+        /// The ID of a walked store: from the profile's list when that has it, else from its own ids.
+        /// </summary>
         internal static string? StoreIdForRoot(ComStoreRoot? root, IReadOnlyList<ComStoreDetail>? stores)
         {
             if (root == null)
@@ -932,13 +911,13 @@ namespace OutlookAI.Core.Services
             return detail != null ? StoreIdOf(detail) : OutlookIds.StoreIdOf(root.RootFolderEntryId, root.StoreEntryId);
         }
 
-        // ------------------------------------------------------------------ create_folder (Q134 (i))
+        // ------------------------------------------------------------------ create_folder
 
         /// <summary>
-        /// create_folder: one mail folder named <paramref name="name"/> - verbatim; a <c>/</c> is part of the
-        /// name, never a separator - directly under the folder <paramref name="parentId"/>. Refused, with
-        /// nothing created, under Deleted Items, the Outbox or a folder that is not a mail folder, and when
-        /// the parent already has a folder of that name - whose folderId the refusal gives. Audited.
+        /// create_folder: one folder named <paramref name="name"/>, in which a <c>/</c> is a part of the name, directly
+        /// under the folder <paramref name="parentId"/>. Refused, with nothing made, under Deleted Items, the Outbox or
+        /// a folder that is for neither mail nor contacts, and when the parent already has a folder of that name, whose
+        /// folderId the refusal gives.
         /// </summary>
         public CreateFolderOutcome CreateFolder(string? parentId, string? name)
         {
@@ -960,8 +939,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The failure of a create_folder. A folder that was made all the same and did not read back gets its audit line first, with
-        /// its id and the name that was asked for in the place of its path.
+        /// The failure of a create_folder. A folder that was made but did not read back gets its audit line first, with
+        /// its id and, in the place of its path, the name that was asked for.
         /// </summary>
         private OperationOutcomeException CreateFolderFailure(string? error, string parentId, string name)
         {
@@ -1032,7 +1011,7 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        /// <summary>The name rules create_folder holds a name to before anything is asked of Outlook. Pure.</summary>
+        /// <summary>The rules for a folder's name, before anything is asked of Outlook.</summary>
         public static void ValidateFolderName(string? name)
         {
             if (string.IsNullOrWhiteSpace(name))
@@ -1059,7 +1038,10 @@ namespace OutlookAI.Core.Services
         /// <summary>What Outlook's side answers when the parent has a folder of that name already, before that folder's entry id.</summary>
         private const string FolderExists = "FolderExists:";
 
-        /// <summary>The ID of the folder that was there already, by that answer; null for any other answer, or an id that does not read. Pure.</summary>
+        /// <summary>
+        /// The ID of the folder that was there already, by that answer; null for any other answer, or an id that does
+        /// not read.
+        /// </summary>
         private static string? ExistingFolderIdOf(string? error)
         {
             return error != null && error.StartsWith(FolderExists, StringComparison.Ordinal)
@@ -1070,13 +1052,17 @@ namespace OutlookAI.Core.Services
         /// <summary>What Outlook's side answers when the folder was made and did not read back, before that folder's entry id.</summary>
         private const string CreatedUnreadable = "CreatedUnreadable:";
 
-        /// <summary>The entry id of a folder that was made and did not read back, by that answer; null for any other answer. Pure.</summary>
+        /// <summary>
+        /// The entry id of a folder that was made and did not read back, by that answer; null for any other answer.
+        /// </summary>
         private static string? MadeButUnreadEntryIdOf(string? error)
         {
             return error != null && error.StartsWith(CreatedUnreadable, StringComparison.Ordinal) ? error.Substring(CreatedUnreadable.Length) : null;
         }
 
-        /// <summary>What a refused or failed create_folder tells the caller - the outcome decided by where it stopped. Pure.</summary>
+        /// <summary>
+        /// What a refused or failed create_folder tells the caller; where it stopped decides the outcome.
+        /// </summary>
         public static OperationOutcomeException DescribeCreateFolderFailure(string? error, string parentId, string name)
         {
             const string nothing = " Nothing was created.";
@@ -1173,8 +1159,8 @@ namespace OutlookAI.Core.Services
                         + "folder above it - and folders are not made in the bin." + nothing
                         + " Retry when Outlook is responsive (see outlook_health).");
                 default:
-                    // Every case above is decided before Folders.Add runs, or checked after it; this one is the
-                    // catch-all around the whole sequence.
+                    // Everything above is decided before Folders.Add runs or checked after it. This is any other
+                    // failure, also of that call.
                     return new OperationOutcomeException(
                         Com.MutationOutcome.Unknown,
                         "Creating the folder failed (" + (error ?? "unknown") + "). WHETHER IT WAS CREATED IS UNKNOWN - look "
@@ -1185,11 +1171,10 @@ namespace OutlookAI.Core.Services
         // ------------------------------------------------------------------ move_mail
 
         /// <summary>
-        /// Moves 1-50 items (hit ids or EntryIDs) into the folder <paramref name="folderId"/>, each within its
-        /// own store (D39 v1: same-store only; an item in another store than the folder is refused per item).
-        /// The folder is checked ONCE, before any item: one that will not open, the top of a store, Deleted
-        /// Items or anything under it, the Outbox or a folder that is not a mail folder refuses the whole call
-        /// with nothing moved. Nothing is ever created: since Q134 (i) a folder is made only by create_folder.
+        /// Moves 1 to 50 items (hit ids or EntryIDs) into the folder <paramref name="folderId"/>, within one store: an
+        /// item of another store than the folder's is refused by itself. The folder is checked once, before any item:
+        /// one that does not open, the top of a store, Deleted Items or anything under it, the Outbox or a folder that
+        /// is not for mail refuses the whole call with nothing moved. It makes no folder.
         /// </summary>
         public MoveMailOutcome MoveMail(IReadOnlyList<string>? ids, string? folderId)
         {
@@ -1197,9 +1182,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// <see cref="MoveMail"/>, and with <paramref name="anyClass"/> also for items that are no mail: a bounce, a receipt or a
-        /// meeting request is counted by the search check like any mail, so the repair that moves what Windows Search cannot read
-        /// has to move those too.
+        /// <see cref="MoveMail"/>, and with <paramref name="anyClass"/> also for items that are no mail: the search
+        /// check counts a bounce, a receipt or a meeting request like any mail, so the repair that moves what Windows
+        /// Search cannot read has to move those too.
         /// </summary>
         internal MoveMailOutcome MoveItems(IReadOnlyList<string>? ids, string? folderId, bool anyClass)
         {
@@ -1294,7 +1279,7 @@ namespace OutlookAI.Core.Services
             }
             catch (OutlookNotReadyException ex)
             {
-                // Never sent, as for archive_mail.
+                // Raised before the move was sent.
                 return FailedItem(id, ex.Message);
             }
             catch (TimeoutException ex)
@@ -1303,7 +1288,7 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException)
             {
-                // This mail's failure, whatever it was, as for archive_mail.
+                // One item that fails does not end the others.
                 return FailedItem(id, ex.Message, OutcomeOf(ex));
             }
         }
@@ -1406,9 +1391,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The folder or store a show-me tool was given, checked BEFORE the window moves: a folder ID is
-        /// opened read-only first, so a stale one is refused with nothing changed on screen. Null when
-        /// neither is given and none is <paramref name="required"/>.
+        /// The folder or store a show-me tool was given. A folder is opened to read first, so that one that is gone is
+        /// refused before the window moves. Null when neither is given and none is <paramref name="required"/>.
         /// </summary>
         private NavigationTarget? ResolveNavigationTarget(string? folderId, string? storeId, bool required)
         {
@@ -1478,9 +1462,9 @@ namespace OutlookAI.Core.Services
         // ------------------------------------------------------------------ list_folders
 
         /// <summary>
-        /// list_folders: the folder tree of every store, or of the store <paramref name="storeId"/> names,
-        /// paged in a stable order; every folder carries its folderId and every store its storeId and the
-        /// ID of its root folder (the parent for a top-level create_folder).
+        /// list_folders: the folders of every store, or of the store <paramref name="storeId"/> names, in pages of a
+        /// stable order. Each folder carries its folderId, and each store its storeId and the ID of its root folder,
+        /// which is the parent_id for a folder at its top.
         /// </summary>
         public FoldersOutcome ListFolders(string? storeId = null, int offset = 0)
         {

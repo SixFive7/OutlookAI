@@ -11,8 +11,9 @@ using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
 {
-    // Whether all mail of an Exchange mailbox that Outlook keeps on this PC is here yet, by the server's own numbers (question 260). What
-    // the numbers mean is in OutlookAI.Core.SearchCheck.ServerCounts; which mailboxes are asked about, and what follows, is here.
+    // Whether all mail of an Exchange mailbox that Outlook keeps on this PC is here yet, by the server's own numbers.
+    // What the numbers mean is in OutlookAI.Core.SearchCheck.ServerCounts; which mailboxes are asked about, and what
+    // follows, is here.
     public sealed partial class MailService
     {
         private readonly ServerCounts _serverCounts = new ServerCounts();

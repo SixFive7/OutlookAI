@@ -16,9 +16,9 @@ using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
 {
-    // The search check (question 260): whether a search can find every mail, by comparing how many mails Outlook and
-    // the Windows index hold per folder. A search answers or refuses by it (MailService.SearchFrame.cs) and outlook_health
-    // reports it. What it decides is in OutlookAI.Core.SearchCheck, which asks nothing; what it asks is here.
+    // The search check: whether a search can find every mail, by comparing how many mails Outlook and the Windows index
+    // hold per folder. A search answers or refuses by it (MailService.SearchFrame.cs) and outlook_health reports it.
+    // What it decides is in OutlookAI.Core.SearchCheck, which asks nothing; what it asks is here.
     public sealed partial class MailService
     {
         private readonly WindowsSearchWatch _searchWatch = new WindowsSearchWatch();
@@ -34,7 +34,7 @@ namespace OutlookAI.Core.Services
         /// <summary>Windows Search, which a test replaces.</summary>
         internal IWindowsSearch WindowsSearch { get; set; } = new LiveWindowsSearch();
 
-        /// <summary>The clock the check measures standstills on - one that never goes back - which a test replaces.</summary>
+        /// <summary>The clock the check measures standstills by, which never goes back; a test replaces it.</summary>
         internal Func<DateTime> SearchCheckClock { get; set; } = () => MonotonicClock.UtcNow;
 
         /// <summary>The offline periods of the accounts in the profile with this name, which a test replaces.</summary>
@@ -63,15 +63,15 @@ namespace OutlookAI.Core.Services
             return check;
         }
 
-        /// <summary>What a search's new-mail check read, for <see cref="SearchCheckScope.NewMail"/>: a sweep of this class's own shape.</summary>
+        /// <summary>What a search's new-mail check read, for <see cref="SearchCheckScope.NewMail"/>.</summary>
         internal static NewMailRead NewMailOf(ComSweepResult sweep, Func<string?, DateTime> sinceUtc)
         {
             return NewMailRead.Of(sweep, sinceUtc);
         }
 
         /// <summary>
-        /// Compares the folders one search covers with the index, together with what its new-mail check read: counted in
-        /// Outlook are those folders and no others, because listing every folder of a large profile took 17 to 37 s.
+        /// Compares the folders one search covers with the index, together with what its new-mail check read. Only
+        /// those folders are counted in Outlook, because listing every folder of a large profile takes 17 to 37 s.
         /// </summary>
         public SearchCheckView CheckSearch(SearchCheckScope scope)
         {
@@ -299,9 +299,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Outlook's mailboxes as they are now. The list every reader shares is up to five minutes old, and a data file
-        /// opened since is on neither side of the comparison: so Outlook is asked how many there are, one short question, and
-        /// another number than the list's makes both the list and the map to the index be read again. One closed and another
-        /// opened within those minutes is not seen.
+        /// opened since is on neither side of the comparison. So Outlook is asked how many there are, which is quick,
+        /// and when that is another number than the list's, both the list and the map to the index are read again. One
+        /// closed and another opened within those minutes is not seen.
         /// </summary>
         private IReadOnlyList<ComStoreDetail> GetStoreListingNow(IOutlookSession session)
         {
@@ -315,10 +315,10 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Every mailbox tied to its place in the index; null when the index holds no mailbox of this user. No map does
-        /// not say which of two it is, that or a list that did not come, so the index is then asked once more: a list
-        /// that does not come throws its own reason, and one that comes now makes the map after all. What else it takes that
-        /// Outlook does not give is thrown as well.
+        /// Every mailbox tied to its place in the index; null when the index holds no mailbox of this user. No map can
+        /// also mean that a list did not come, so the index is then asked once more: a list that still does not come
+        /// throws its own reason, and one that comes now makes the map after all. Anything else Outlook does not give
+        /// throws as well.
         /// </summary>
         private StoreIndexMap? ReadStoreIndexMap(int indexSeconds, int? outlookMs)
         {
@@ -337,7 +337,10 @@ namespace OutlookAI.Core.Services
             return limitMs.HasValue ? _gateway.Run(ask, limitMs.Value) : _gateway.Run(ask);
         }
 
-        /// <summary>The mailboxes to compare: the one asked for, or each once - a second view of a mailbox is judged through its own entry (decision 207 (b)).</summary>
+        /// <summary>
+        /// The mailboxes to compare: the one asked for, or each once. A second view of a mailbox is judged through its
+        /// own entry.
+        /// </summary>
         private static IReadOnlyList<ComStoreDetail> ChooseStores(IReadOnlyList<ComStoreDetail> listing, string? storeEntryId)
         {
             int[] keptEntryOf = StoreTwins.KeptEntryOf(listing);
@@ -406,9 +409,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Names the mails of one folder that the index does not hold. It reads the folder's whole list from the index and then the
-        /// folder's whole table from Outlook, and asks the index again about what is open then: a search does that only where its numbers
-        /// leave open whether a mail is missing, and remembers what it found.
+        /// Names the mails of one folder that the index does not hold. It reads the folder's whole list from the index,
+        /// then its whole table from Outlook, and then asks the index again about what is still open. A search does
+        /// that only where its numbers leave open whether a mail is missing, and remembers what it found.
         /// </summary>
         public MissingMailsView FindMissingMails(string folderId)
         {
@@ -499,8 +502,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// How long the index has to give the whole list of a folder: as long as any statement of a search, and beside that ten times what its
-        /// entries take, 0.65 ms each (57 seconds for 88,037, measured 2026-12-28 after a start; 24 the second time).
+        /// How long the index has to give the whole list of a folder: as long as any statement of a search, and on top
+        /// of that ten times what its entries take, which is up to 0.65 ms each (57 seconds for 88,037).
         /// </summary>
         internal static int SecondsToReadAFolder(long held) => SearchIndexTimeoutSeconds + (int)Math.Min(int.MaxValue / 2, held / EntriesASecondAtLeast);
 
@@ -591,10 +594,10 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Ties a mailbox to its place in the index. A mailbox the profile lists twice, as an account of its own and as a
-        /// shared mailbox of another account, can be in the index twice as well (measured 2026-12-28): it goes by its own
-        /// place, and by the shared one only when the index holds no other. It has none when the index holds none of either, or
-        /// does not say whose it is, as when more than one account holds it (<see cref="MailboxToJudge.NotToldApart"/>).
+        /// Ties a mailbox to its place in the index. A mailbox the profile lists twice, as an account of its own and as
+        /// a shared mailbox of another account, can be in the index twice as well: it goes by its own place, and by the
+        /// shared one only when the index holds no other. It has none when the index holds none of either, or does not
+        /// say whose it is, as when more than one account holds it (<see cref="MailboxToJudge.NotToldApart"/>).
         /// </summary>
         private void FindInIndex(
             MailboxToJudge mailbox, ComStoreDetail store, IReadOnlyList<ComStoreDetail> open, StoreIndexMap? map, IndexFolderCounts counts, int? timeLeftMs)
@@ -880,7 +883,7 @@ namespace OutlookAI.Core.Services
             facts.IndexedAtAnotherPlace = !facts.IsShared && !facts.InTheIndex && match != null
                 && map!.Unclaimed.Any(root => StoreIndexMatcher.NamesAgree(match.Store, root));
 
-            // Outlook says "not cached" of a shared mailbox that is cached and indexed (measured, as list_accounts knows).
+            // Outlook says "not cached" also of a shared mailbox that is cached and indexed.
             facts.IsCached = facts.IsShared && (facts.InTheIndex || facts.SharesItsIndexStore) ? true : store.IsCachedExchange;
             if (facts.IsExchange != false && facts.IsCached != true)
             {
@@ -1111,9 +1114,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether Windows Search is told to take a mailbox in, asked about its place in the index. Told to leave it out, it drops what it
-        /// had of it within seconds (measured 2026-12-29), so of a mailbox the index holds nothing of all the places it can have are asked
-        /// about, after all of this user's mail.
+        /// Whether Windows Search is told to take a mailbox in, asked about its place in the index. Told to leave it
+        /// out, it drops what it had of it within seconds. So of a mailbox the index holds nothing of, every place it
+        /// can have is asked about, after all of this user's mail.
         /// </summary>
         private static bool? TakenIn(MailboxToJudge mailbox, StoreIndexMatch? match, WindowsSearchCalls windowsSearch)
         {

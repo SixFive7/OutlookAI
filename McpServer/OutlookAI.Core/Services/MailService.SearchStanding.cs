@@ -12,21 +12,25 @@ using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
 {
-    // Whether each mailbox can answer a search now, and what helps where it cannot: what a search refuses by, and what a
-    // repair looks at for itself before it does anything (question 260).
+    // Whether each mailbox can answer a search now, and what helps where it cannot. A search refuses by it, and a
+    // repair looks at it for itself before it does anything.
     public sealed partial class MailService
     {
         private readonly FolderLooks _looks = new FolderLooks();
         private readonly FolderLooker _looker = new FolderLooker();
         private readonly MailsReadAgain _readAgain = new MailsReadAgain();
 
-        /// <summary>The folders, by Outlook's id, of which a search refused for new mail that the index lacks (<see cref="RefuseWhatIsInDoubt"/>), and since when.</summary>
+        /// <summary>
+        /// The folders, by Outlook's id, of which a search was refused for new mail that the index lacks
+        /// (<see cref="RefuseWhatIsInDoubt"/>), and since when.
+        /// </summary>
         private readonly ConcurrentDictionary<string, DateTime> _lackedNewMail = new ConcurrentDictionary<string, DateTime>(OutlookIds.OneFolder);
 
         /// <summary>
-        /// The most mails one search looks at one by one while somebody waits for it: some 1 to 4 seconds (0.1 to 0.4 ms a mail, measured
-        /// 2026-12-31). A folder over it is looked at beside the search, which waits for that.
+        /// The most mails one search looks at one by one while somebody waits for it: some 1 to 4 seconds, at 0.1 to
+        /// 0.4 ms a mail.
         /// </summary>
+        /// <param name="folder">over it is looked at beside the search, which waits for that.</param>
         internal long MostMailsLookedAt { get; set; } = 10_000;
 
         /// <summary>The looks beside the searches, which a test does itself.</summary>
@@ -117,8 +121,9 @@ namespace OutlookAI.Core.Services
             if (verdict == SearchVerdict.UnreadableMails
                 && (compared.Mailbox.HeldInAll == 0 || (missing > SearchRefusalTexts.MailsNamed && missing > compared.Mailbox.HeldInAll)))
             {
-                // The index lost the mailbox, as after it was left out of Windows Search and taken in again, or was built again and has not got it back
-                // (measured 2026-12-29). Nothing is wrong with its mails, and moving most of a mailbox aside is no repair.
+                // The index lost the mailbox: it was left out of Windows Search and taken in again, or the index was
+                // built again, and its mail is not back yet. Nothing is wrong with its mails, and moving most of a
+                // mailbox aside is no repair.
                 return new MailboxStanding(
                     compared, SearchVerdict.CannotJudge, null, null,
                     SearchRemedies.For(SearchVerdict.CannotJudge, MailboxObstacle.NotInTheIndex, windows))
@@ -143,9 +148,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether these mails stand in the Outbox or in Drafts, as far as Outlook tells: no repair moves one of those, and none
-        /// is offered. Of the folders the index files as one only theirs are asked about: in somebody else's mailbox that takes
-        /// Outlook 0.8 to 2.6 s each (measured 2026-12-31).
+        /// Whether these mails stand in the Outbox or in Drafts, as far as Outlook tells: no repair moves one of those,
+        /// and none is offered. Of the folders the index files as one only theirs are asked about, because in somebody
+        /// else's mailbox that takes Outlook 0.8 to 2.6 s each.
         /// </summary>
         private bool MayHoldMailToSend(FolderVerdict folder, IReadOnlyList<MissingMailView> mails)
         {
@@ -157,16 +162,21 @@ namespace OutlookAI.Core.Services
         private static string FolderIdOf(string entryId) => OutlookIds.FolderIdFromEntryId(OutlookIds.LastingFolderId(entryId)) ?? entryId;
 
         /// <summary>
-        /// One folder. The entries of mail that is gone, once found, are subtracted from the index's number from then on. The
-        /// folder is read mail by mail only where that does not explain the numbers: where the index still holds more, and before
-        /// anything there is called unreadable. Equal numbers are taken at their word, although a mail missing beside an entry of
-        /// one that is gone leaves them equal. What an earlier look found missing can be back or gone, with the numbers the same, so
-        /// nobody is refused by that alone: a small folder is looked at anew first, and a large one beside the refusal. A mail is called
-        /// unreadable by how long that very mail has been missing, and not by how long the numbers have been what they are, and only
-        /// after Windows Search was asked to read it again and had the time for it (<see cref="MailsReadAgain"/>). While Windows Search has other work,
-        /// a few mails that do not come in the time an announced one takes are looked up and asked for as well, and have more time.
-        /// Not while Windows Search stands still or does not say what it does: no numbers prove anything then, and no list of
-        /// mails either.
+        /// Settles one folder. What the index holds of mail that is gone is subtracted from its number, once it was
+        /// found. The folder is read mail by mail only where that does not explain the numbers: where the index still
+        /// holds more than Outlook, and before anything there is called unreadable. Equal numbers are taken as they
+        /// are, although a mail that is missing beside an entry of one that is gone leaves them equal.
+        /// <para>
+        /// What an earlier look found missing can be back or gone with the numbers the same. So nobody is refused by
+        /// that alone: a small folder is looked at anew first, and a large one beside the refusal.
+        /// </para>
+        /// <para>
+        /// A mail is called unreadable by how long that very mail has been missing, which is not how long the numbers
+        /// have stood, and only after Windows Search was asked to read it again and had the time for it
+        /// (<see cref="MailsReadAgain"/>). While Windows Search has other work, a few mails that do not come in the
+        /// time an announced one takes are looked up and asked for as well, and have more time. While it stands still
+        /// or does not say what it does, neither numbers nor a list of mails prove anything.
+        /// </para>
         /// </summary>
         private SettledFolder SettleFolder(MailboxToJudge mailbox, FolderVerdict folder, SearchJudgement judged, SearchCheckScope scope)
         {
@@ -179,9 +189,9 @@ namespace OutlookAI.Core.Services
             DateTime now = SearchCheckClock();
             if (folder.ReadWhole)
             {
-                // Both numbers are Outlook's own, and another one means that a mail came or went between the two. One that stays is no
-                // such mail: Outlook then counts otherwise than its list, which was read to its end. Equal ones say nothing about what
-                // the index holds of it.
+                // Both numbers are Outlook's own, so when they differ a mail came or went between the two. When the
+                // difference stays, Outlook counts otherwise than its list, which was read to its end. Equal ones say
+                // nothing of what the index holds.
                 TimeSpan sinceThen = _differences.StoodFor(
                     "read whole\0" + string.Join("\0", folder.FolderEntryIds), folder.InOutlook.Value, folder.InIndex, windowsIdle: true, now);
                 bool between = folder.InOutlook.Value != folder.InIndex && sinceThen < DifferenceWatch.AnnouncementTime;
@@ -238,8 +248,8 @@ namespace OutlookAI.Core.Services
                 ? look.IsOf(folder.InOutlook.Value, folder.Held)
                 : folder.InOutlook.Value - found == NotRead(look).Count());
 
-            // The two numbers as they were counted can be equal while a mail is missing beside an entry of one that is gone, and
-            // their clock does not run then: so the numbers without those entries have one of their own.
+            // The numbers as they were counted can be equal while a mail is missing beside an entry of one that is
+            // gone, and their clock does not run then. So the numbers without those entries have a clock of their own.
             TimeSpan numbers = look == null || look.Leftovers.Count == 0
                 ? folder.Stood
                 : StoodApart("settled\0" + key, folder.InOutlook.Value, folder.Held - look.Leftovers.Count, judged.Reading, windows, now);
