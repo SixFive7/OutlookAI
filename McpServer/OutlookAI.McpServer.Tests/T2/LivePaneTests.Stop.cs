@@ -32,23 +32,20 @@ public sealed partial class LivePaneTests
             "The agent's text " + Marker, display: true, signature: "none");
         try
         {
-            IntPtr window = WaitFor(
-                "the draft's compose window", () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker), r => r.Window != IntPtr.Zero).Window;
-            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Edit current draft"));
-            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(window, "WindowsForms10.EDIT", null));
+            IntPtr window = OpenedDraft(draft).Window;
+            IntPtr edit = PaneButton(window, "Edit current draft");
             IntPtr text = WaitForWindow("the mail's text", () => PaneControls.Find(window, "_WwG", null));
-            PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
+            AskInThePane(window, "Rewrite this mail. " + Marker);
             standIn.Behave(StandInBehaviour.Silent);
             _ = WaitForAWorkingRequest(standIn, window, edit, PaneControls.ClickWithTheMouse);
 
-            PaneControls.ClickWithTheMouse(WaitForWindow("the pane's Stop button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Stop")));
+            PaneControls.ClickWithTheMouse(PaneButton(window, "Stop"));
             PaneControls.ClickWithTheMouse(text);
             WaitForTheKeyboardOn(text);
             Type(whileItEnds);
             Assert.False(HasStopped(window), "the request had ended before anybody typed, so nothing here says where the keyboard goes then");
 
-            _ = WaitFor<string>("the pane's word that it stopped", () => PaneControls.ReadStatus(window),
-                st => st.Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal));
+            _ = WaitForThePaneToSay(window, ClaudeProgressText.Stopped);
             _ = WaitFor<bool?>("the pane to be on again", () => PaneControls.IsEnabled(edit) ? true : null, on => on == true);
             Thread.Sleep(1000);
             _output.WriteLine("once the request had ended the keyboard was on " + PaneControls.Describe(Q149ForegroundHolder.KeyboardIsAt()));

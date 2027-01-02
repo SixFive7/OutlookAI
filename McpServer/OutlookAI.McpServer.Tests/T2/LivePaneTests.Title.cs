@@ -60,7 +60,7 @@ public sealed partial class LivePaneTests
             string first = WaitForCall(standIn, 1);
             AssertHolds(first, "as it was when the user opened it:", opening, "Keep it exactly as it is");
             standIn.Release("[[title: " + claudes + "]]\nAnswer one");
-            WaitForThePanesWord(window, standIn, "Claude changed the title; it was \"" + opening + "\".");
+            _ = WaitForThePaneToSay(window, "Claude changed the title; it was \"" + opening + "\".", standIn);
             Assert.Equal(claudes, TitleOf(draft));
             string text = AssertDraft(draft, holds: new[] { "Answer one" }, not: new[] { "title" });
 
@@ -85,7 +85,7 @@ public sealed partial class LivePaneTests
             string anew = WaitForCall(standIn, 4);
             AssertHolds(anew, "The title it has now, which the user typed:", claudes + typed, "The user chose it");
             standIn.Release("[[title: " + next + "]]\nA new text");
-            WaitForThePanesWord(window, standIn, "Claude changed the title; it was \"" + claudes + typed + "\".");
+            _ = WaitForThePaneToSay(window, "Claude changed the title; it was \"" + claudes + typed + "\".", standIn);
             Assert.Equal(next, TitleOf(draft));
 
             // 4. The next one hears nothing of Claude's title. Without a title in its answer the mail gets its first
@@ -96,7 +96,7 @@ public sealed partial class LivePaneTests
             Assert.DoesNotContain(next, again, StringComparison.Ordinal);
             Assert.DoesNotContain(claudes, again, StringComparison.Ordinal);
             standIn.Release("A newer text");
-            WaitForThePanesWord(window, standIn, "The title is the one the mail opened with again; it was \"" + next + "\".");
+            _ = WaitForThePaneToSay(window, "The title is the one the mail opened with again; it was \"" + next + "\".", standIn);
             Assert.Equal(opening, TitleOf(draft));
             Assert.Equal(5, BodyPrompts(standIn).Count);
         }
@@ -129,7 +129,7 @@ public sealed partial class LivePaneTests
 
             ClickOnceEnabled(edit);
             AssertHolds(WaitForCall(standIn, 1), title, "Keep it exactly as it is, the mark of a reply or a forward included");
-            WaitForThePanesWord(window, standIn, "Claude chose the signature \"" + signature.Name + "\".");
+            _ = WaitForThePaneToSay(window, "Claude chose the signature \"" + signature.Name + "\".", standIn);
             Assert.Equal(title, TitleOf(draft));
             Assert.DoesNotContain("title", PaneControls.ReadStatus(window), StringComparison.Ordinal);
 
@@ -137,7 +137,7 @@ public sealed partial class LivePaneTests
             ClickOnceEnabled(edit);
             _ = WaitForCall(standIn, 2);
             standIn.Release("[[title: " + other + "]]\nAgreed, and thank you.");
-            WaitForThePanesWord(window, standIn, "Claude changed the title; it was \"" + title + "\".");
+            _ = WaitForThePaneToSay(window, "Claude changed the title; it was \"" + title + "\".", standIn);
             Assert.True(LiveOutlookTestMailer.SaveOpenDraft(Hub, draft.EntryId, Marker), "the draft's window must be open to be saved");
             Assert.Equal(other, TitleOf(draft));
             Assert.Equal((topic, index), ThreadOf(draft));

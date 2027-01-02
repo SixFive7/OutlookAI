@@ -63,9 +63,9 @@ public sealed partial class LivePaneTests
 
             AskInThePane(opened.Window, "Rewrite this mail. " + Marker);
             ClickOnceEnabled(edit);
-            WaitForThePanesWord(opened.Window, standIn, UnmarkedDraft.NoNewText);
+            _ = WaitForThePaneToSay(opened.Window, UnmarkedDraft.NoNewText, standIn);
             ClickOnceEnabled(sign);
-            WaitForThePanesWord(opened.Window, standIn, UnmarkedDraft.NoSignature);
+            _ = WaitForThePaneToSay(opened.Window, UnmarkedDraft.NoSignature, standIn);
             Assert.Empty(standIn.Prompts());
             Assert.Equal(before, Whole(id));
 

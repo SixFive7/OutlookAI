@@ -170,7 +170,7 @@ public sealed partial class LivePaneTests
         string body = "Stand-in draft, first line " + Marker + "\nStand-in draft, second line.\n\nStand-in draft, a paragraph of its own.";
         using ClaudeCliStandIn standIn = ClaudeCliStandIn.Install(signatureAnswer: aisChoice.Name, bodyAnswer: body);
 
-        // The AI chooses the account's default for new mail, and the agent named another signature. The pane must not
+        // Claude chooses the account's default for new mail, and the agent named another signature. The pane must not
         // take the agent's for that default and leave it in.
         using HubNewMailDefault? hubDefault = HubNewMailDefault.Set(_fixture, aisChoice.Name, _output);
 
@@ -225,7 +225,7 @@ public sealed partial class LivePaneTests
             Assert.DoesNotContain("\v", after.DraftText, StringComparison.Ordinal);
             Assert.True(after.DraftParagraphs >= 4, $"one paragraph a line: 4 lines, {after.DraftParagraphs} paragraph(s)");
 
-            // The AI chose once the text was written, and the account's default replaced the signature that the agent
+            // Claude chose once the text was written, and the account's default replaced the signature that the agent
             // put in.
             Assert.DoesNotContain(agentsChoice.BodyMarker, after.SignatureText, StringComparison.Ordinal);
             Assert.Contains(prompts, p => p.Contains("Rewrite this mail. " + Marker, StringComparison.Ordinal));
@@ -304,7 +304,7 @@ public sealed partial class LivePaneTests
             AskInThePane(opened.Window, "Say how many. " + Marker);
             PaneControls.ClickWithTheMouse(selection);
             PaneControls.ParkPointer();
-            WaitForThePanesWord(opened.Window, standIn, "Done!");
+            _ = WaitForThePaneToSay(opened.Window, "Done!", standIn);
             Assert.True(PaneControls.IsOnTop(PaneControls.Find(opened.Window, "WindowsForms10.STATIC", "Done!")), "what the pane says must be in view");
             string after = string.Empty;
             InTheDraft(draft, document => after = OpenDraftDocument.Whole(document));
@@ -324,7 +324,7 @@ public sealed partial class LivePaneTests
 
             standIn.AnswerBodiesWith("All of it\n[[remove table:1]]");
             PaneControls.Click(edit);
-            WaitForThePanesWord(opened.Window, standIn, "Done. Claude took 1 table out of your draft; Ctrl+Z brings it back.");
+            _ = WaitForThePaneToSay(opened.Window, "Done. Claude took 1 table out of your draft; Ctrl+Z brings it back.", standIn);
             InTheDraft(draft, document => after = OpenDraftDocument.Whole(document));
             _output.WriteLine("table out: " + after);
             Assert.Contains("tables 0 ", after, StringComparison.Ordinal);
@@ -347,13 +347,17 @@ public sealed partial class LivePaneTests
     /// ends.</summary>
     private static string TextIn(string whole) => whole[whole.IndexOf(" signature ", StringComparison.Ordinal)..];
 
-    /// <summary>Waits until every request is answered and the pane says <paramref name="word"/>.</summary>
-    private void WaitForThePanesWord(IntPtr window, ClaudeCliStandIn standIn, string word)
+    /// <summary>
+    /// Waits until the pane says <paramref name="word"/>, and with <paramref name="standIn"/> also until every request
+    /// is answered. Returns all that the pane says then.
+    /// </summary>
+    private string WaitForThePaneToSay(IntPtr window, string word, ClaudeCliStandIn? standIn = null)
     {
         string status = WaitFor<string>(
             "the pane's word \"" + word + "\"", () => PaneControls.ReadStatus(window),
-            s => s.Contains(word, StringComparison.Ordinal) && standIn.RunningCount() <= 1);
-        _output.WriteLine("pane status: \"" + status + "\"");
+            s => s.Contains(word, StringComparison.Ordinal) && (standIn == null || standIn.RunningCount() <= 1));
+        _output.WriteLine("pane status: \"" + Escaped(status) + "\"");
+        return status;
     }
 
     /// <summary>
@@ -535,8 +539,7 @@ public sealed partial class LivePaneTests
                 _output.WriteLine("a person's own in the signature: \"" + Escaped(before.SignatureText) + "\", pictures " + before.SignaturePictures);
                 int prompts = standIn.Prompts().Count;
                 ClickOnceEnabled(select);
-                _ = WaitFor<string>("the pane's word that the signature holds something else", () => PaneControls.ReadStatus(opened.Window),
-                    st => st.Contains(DraftReplacement.SignatureQuestion, StringComparison.Ordinal));
+                _ = WaitForThePaneToSay(opened.Window, DraftReplacement.SignatureQuestion);
                 Thread.Sleep(1000); // no double click any more, as in PressDraftNewEmailTwice
                 OpenDraftReading kept = ReadOpenDraftWhileThePaneWrites(draft.EntryId)!;
                 Assert.Equal(before.SignatureText, kept.SignatureText);
@@ -595,8 +598,7 @@ public sealed partial class LivePaneTests
             Assert.False(PaneControls.IsEnabled(edit), "no second request may be started over a running one");
             System.Diagnostics.Stopwatch ending = System.Diagnostics.Stopwatch.StartNew();
             PaneControls.Click(stop);
-            _ = WaitFor<string>("the pane's word that it stopped", () => PaneControls.ReadStatus(opened.Window),
-                st => st.Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal));
+            _ = WaitForThePaneToSay(opened.Window, ClaudeProgressText.Stopped);
             AssertNothingRuns(standIn, "Stop", ending);
             Assert.False(PaneControls.IsVisible(stop), "Stop must go once nothing runs");
             Assert.True(PaneControls.IsEnabled(edit), "the pane must take the next request");
@@ -617,9 +619,7 @@ public sealed partial class LivePaneTests
             // 2. A request that fails says why, and the draft stays.
             standIn.Behave(StandInBehaviour.Failing);
             ClickOnceEnabled(edit);
-            string failed = WaitFor<string>("the pane's word that the request failed, and why", () => PaneControls.ReadStatus(opened.Window),
-                st => st.Contains(ClaudeCliStandIn.FailureText, StringComparison.Ordinal));
-            _output.WriteLine("a request that fails: pane status \"" + failed + "\"");
+            _ = WaitForThePaneToSay(opened.Window, ClaudeCliStandIn.FailureText);
             AssertNothingRuns(standIn, "the failure", System.Diagnostics.Stopwatch.StartNew());
             Assert.Equal(opened.DraftText, ReadOpenDraftWhileThePaneWrites(draft.EntryId)?.DraftText);
 
@@ -827,8 +827,7 @@ public sealed partial class LivePaneTests
             standIn.Release(answers[0]);
 
             string second = WaitForCall(standIn, 2);
-            string said = WaitFor<string>("the pane's word that it takes the changes in", () => PaneControls.ReadStatus(opened.Window),
-                st => st.Contains(incorporating, StringComparison.Ordinal));
+            string said = WaitForThePaneToSay(opened.Window, incorporating);
             // The conversation has its last answer, and is told that it was not used.
             AssertHolds(second, "your last answer was not used", typed[0], agentsText);
             Assert.DoesNotContain(answers[0], second, StringComparison.Ordinal);
@@ -858,12 +857,10 @@ public sealed partial class LivePaneTests
             TypeAtTheStart(draft, typed[2]);
             standIn.Release(answers[3]);
             _ = WaitForCall(standIn, 5);
-            _ = WaitFor<string>("the pane's word that it takes the changes in", () => PaneControls.ReadStatus(opened.Window),
-                st => st.Contains(incorporating, StringComparison.Ordinal));
+            _ = WaitForThePaneToSay(opened.Window, incorporating);
             System.Diagnostics.Stopwatch ending = System.Diagnostics.Stopwatch.StartNew();
             PaneControls.Click(PaneButton(opened.Window, "Stop"));
-            _ = WaitFor<string>("the pane's word that it stopped", () => PaneControls.ReadStatus(opened.Window),
-                st => st.Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal));
+            _ = WaitForThePaneToSay(opened.Window, ClaudeProgressText.Stopped);
             _output.WriteLine($"stopped {ending.Elapsed.TotalSeconds:F1} s after Stop");
             AssertOnlyTheDraftsOwnRuns(standIn);
             _ = Assert.Single(BodyProcesses(standIn));
@@ -932,7 +929,7 @@ public sealed partial class LivePaneTests
             // 1. Nothing but the new text is left, in the mail's own font, and one undo brings all of the old back.
             AskInThePane(opened.Window, "Write it again. " + Marker);
             PressDraftNewEmailTwice(standIn, opened.Window, fresh);
-            WaitForThePanesWord(opened.Window, standIn, gone);
+            _ = WaitForThePaneToSay(opened.Window, gone, standIn);
             string after = string.Empty;
             InTheDraft(draft, document =>
             {
@@ -976,7 +973,7 @@ public sealed partial class LivePaneTests
             }
 
             standIn.Release("New opening\n[[picture:1]]Look at this");
-            WaitForThePanesWord(opened.Window, standIn, gone);
+            _ = WaitForThePaneToSay(opened.Window, gone, standIn);
             InTheDraft(draft, document => after = OpenDraftDocument.Whole(document));
             _output.WriteLine("kept:      " + after);
             Assert.Equal(ShapesIn(old) - 1, ShapesIn(after));
@@ -1047,7 +1044,7 @@ public sealed partial class LivePaneTests
             Assert.DoesNotContain("an answer to the old words", again, StringComparison.Ordinal);
             Assert.Contains("Line two or three of it", AssertDraft(draft, holds: new[] { "Line one" }, not: new[] { "an answer" }), StringComparison.Ordinal);
             standIn.Release("four of");
-            WaitForThePanesWord(opened.Window, standIn, "Done!");
+            _ = WaitForThePaneToSay(opened.Window, "Done!", standIn);
             Assert.Contains("Line four of it", AssertDraft(draft, holds: new[] { "Line one" }, not: new[] { "three" }), StringComparison.Ordinal);
             InTheDraft(draft, document => Assert.True((bool)((dynamic)document).Undo(1)));
             string typedIn = AssertDraft(draft, holds: new[] { "Line one", "Line two or three of it" }, not: Array.Empty<string>());
@@ -1066,7 +1063,7 @@ public sealed partial class LivePaneTests
             });
             string left = AssertDraft(draft, holds: new[] { "Line one", "Line two or" }, not: new[] { "three" });
             standIn.Release("nowhere to go");
-            WaitForThePanesWord(opened.Window, standIn, "The text you selected is no longer in the draft. Claude's answer was not put in, and the draft is as you have it.");
+            _ = WaitForThePaneToSay(opened.Window, "The text you selected is no longer in the draft. Claude's answer was not put in, and the draft is as you have it.", standIn);
             Assert.Equal(left, AssertDraft(draft, holds: Array.Empty<string>(), not: new[] { "nowhere to go" }));
             Assert.Equal(3, standIn.Prompts().Count);
         }

@@ -456,21 +456,14 @@ public sealed partial class LivePaneTests
         return file.ToArray();
     }
 
-    private string WaitForThePaneToSay(IntPtr window, string word)
-    {
-        string status = WaitFor<string>("the pane's word \"" + word + "\"", () => PaneControls.ReadStatus(window), s => s.Contains(word, StringComparison.Ordinal));
-        _output.WriteLine("pane status: \"" + Escaped(status) + "\"");
-        return status;
-    }
-
-    private static void StopTheRequest(IntPtr window)
+    private void StopTheRequest(IntPtr window)
     {
         // Until a second has passed, the pane takes a press on Stop for the second click of a double click on the
         // button. When the draft's files were sent before, the request is with Claude Code sooner than that (0.5 s
         // measured).
         Thread.Sleep(1000);
         PaneControls.Click(PaneButton(window, "Stop"));
-        _ = WaitFor<string>("the pane's word that it stopped", () => PaneControls.ReadStatus(window), st => st.Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal));
+        _ = WaitForThePaneToSay(window, ClaudeProgressText.Stopped);
     }
 
     /// <summary>
