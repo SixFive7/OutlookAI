@@ -36,13 +36,12 @@
 .PARAMETER Configuration
     Release by default. Measure nothing with a Debug payload.
 
-
 .PARAMETER SkipBuild
     Zip what an earlier run staged, without publishing again.
 
 .EXAMPLE
     pwsh -File Testbed/host/Publish-GuestPayload.ps1
-    pwsh -File Testbed/host/Copy-ToGuest.ps1 -VMName OutlookAI-Indexed -Path .work/testbed-payload/McpServer.zip -Destination C:\OutlookAI-Q5\McpServer.zip
+    pwsh -File Testbed/host/Copy-ToGuest.ps1 -VMName OutlookAI-Indexed -Path .work\testbed-payload\McpServer.zip,.work\testbed-payload\Tools.zip -Destination C:\OutlookAI-Q5
 #>
 [CmdletBinding()]
 param(
@@ -112,6 +111,8 @@ foreach ($p in $payloads) {
 
 Write-Host ''
 Write-Host "Payloads in $OutDir"
+Write-Host 'Copy in - one machine at a time, and say which (Testbed/README.md section 4a):'
+Write-Host "  pwsh -File Testbed/host/Copy-ToGuest.ps1 -VMName <guest> -Path $(Join-Path $OutDir 'McpServer.zip'),$(Join-Path $OutDir 'Tools.zip') -Destination C:\OutlookAI-Q5"
 Write-Host 'On the guest, in an ELEVATED shell (PowerShell Direct is fine - no COM here):'
 Write-Host '  Expand-Archive C:\OutlookAI-Q5\McpServer.zip -DestinationPath C:\OutlookAI-Q5\server -Force'
 Write-Host '  Expand-Archive C:\OutlookAI-Q5\Tools.zip     -DestinationPath C:\OutlookAI-Q5\tools  -Force'

@@ -44,10 +44,10 @@ profile**, `OutlookAI-Tier`, which has two. A change of profile is a restart of 
 
 | Store | Name | In the census | Indexed list, on `OutlookAI-Indexed` | What is in it |
 | --- | --- | --- | --- | --- |
-| Hub | its account's address, `tier@vm.invalid` | yes | first | the hub population (68 items on the indexed guest, 56 on the other; section 3b) and whatever a run is writing. The one store the tests write in |
+| Hub | its account's address, `tier@vm.invalid` | yes | first | the hub population (68 items on the indexed guest, 56 on the other; section 3b) and whatever a run is writing. The store the tests write in |
 | Bystander | an address, `bystander@vm.invalid` | yes, and a declared bystander | second | the bystander population (342 or 300 items). No test writes to it. It has no Inbox and no Sent Items, on purpose |
 | Corpus A | a plain name | yes, and a declared bystander | last | 160,000 items, on the indexed guest alone (section 2.9) |
-| Identity | its account's address, `identity@vm.invalid` | yes, and NOT a declared bystander | no | 8 items, and the identity tests' drafts while they run (section 2.8b) |
+| Identity | its account's address, `identity@vm.invalid` | yes, and NOT a declared bystander | no | 8 items, and while they run the identity tests' drafts and the contact tests' contacts and folders (section 2.8b) |
 
 The unindexed guest's corpus is in the corpus profile's own store, `Outlook Data File`, which the tier profile does not
 mount. It is in no settings file: a declared bystander that the running profile does not mount is looked for, not found, and
@@ -70,14 +70,13 @@ has attachments, unread mail and senders. The exclude-subfolders measurement tak
 needs a folder with populated subfolders, which only the bystander has. `Testbed/host/New-LiveTestSettings.ps1` refuses
 another order.
 
-**Every indexed store but the corpus is named as an `.invalid` address.** Where the product has no list of the index's
-stores, it finds a small store only through mail addressed to it, and only for a name shaped like an address
-(`MailService.EnsureCatalogCoverageFromCom`, `TryDiscoverStoreScopeByAddress`). A plainly named store of 300 items beside
-one of 160,000 is missed by the sample of 2,000 rows, and health then reports it missing from the index. Every population
-item is addressed to or sent from its store's owner for the same reason. `.invalid` can never resolve (RFC 2606), so a wrong
-setting leaks no mail.
+**Every indexed store but the corpus is named as an `.invalid` address.** The server lists the index's stores. The live tests
+and the corpus tool first look for a store in a sample of 2,000 rows, which misses one of 300 items beside one of 160,000,
+and then for mail addressed to it, which works only for a name shaped like an address (`T2/LiveIndexScopes.cs`,
+`CorpusCommands.MeasureIndexCoverage`). Every population item is addressed to or sent from its store's owner for the same
+reason. `.invalid` can never resolve (RFC 2606), so a wrong setting leaks no mail.
 
-**The bystander is what the count tripwire can decide on.** The tripwire leaves the hub out, because the suite writes there.
+**The bystander is what the count tripwire can decide on.** In a run that may write, the tripwire leaves the hub out.
 Where the hub is the only store it would count, find nothing and could find nothing, so the tier refuses to start (`NO STORE
 THIS CENSUS WATCHES CAN PRODUCE A FAILURE`). The bystander has to be a store no test touches, and it holds a few hundred
 items because the census then reads them one by one: up to 5,000 in a folder and 25,000 in a store. Each of the four folders
@@ -95,8 +94,9 @@ on the indexed guest `-9`, `-10` and `-13` for appointments, contacts and tasks.
 
 * **`bystanderStoreDisplayNames` declares a bystander.** It denies the store every kind of write and keeps it in the census,
   also when the watched list does not name it (`T1/TripwireBystanderStoreTests`). The hub is never in it.
-* **A watched store that is not declared is inside the identity-draft grant.** That is the identity store's shape. Left
-  undeclared, a corpus would get the identity tests' drafts, so every corpus a profile mounts is declared.
+* **A watched store that is not declared is one that tests write in beside the hub.** That is the identity store's shape: the
+  identity tests make and delete drafts there, and the contact tests contacts and a folder of their own. Left undeclared, a
+  corpus would get them, so every corpus a profile mounts is declared.
 * **The tier refuses in one case only**: when no watched store is left that is not the hub and is denied every write,
   because the census could then fail on nothing (`TripwireWatchSoundness`).
 * **On a guest, name every mounted store in the watched list as well**, declared bystanders included: `outlook_health` and
@@ -143,8 +143,8 @@ the build VM, 1d for the Exchange VM. This section says what each part is, why i
 **The first checkpoint is taken by `Testbed/host/New-TestbedVm.ps1 -CompleteInstall`, never by hand.** The answer disc holds
 the guest password in clear text. A checkpoint taken with the disc in the drive refers to its file, and then the file cannot
 be deleted without breaking a restore of that checkpoint. So the script ejects both discs, takes `CP-01-WIN-CLEAN`, makes
-sure that it holds no disc, and only then deletes the answer disc. `Testbed/README.md` section 1b names the guests whose
-first checkpoint still refers to one.
+sure that it holds no disc, and only then deletes the answer disc. While a machine or a checkpoint still refers to that file
+it deletes nothing, and names which.
 
 ### 2.2 Office
 
@@ -161,8 +161,9 @@ first checkpoint still refers to one.
 
 ### 2.3 Toolchain, suite and add-in
 
-**What a guest gets is made from one named commit**, on the host: the server and the tools
-(`Testbed/host/Publish-GuestPayload.ps1`), the suite's source and every NuGet package it needs
+**What a guest gets is made from one commit**, on the host: the server and the tools
+(`Testbed/host/Publish-GuestPayload.ps1`, which builds the files of the checkout as they are, so start from a clean one), the
+suite's source and every NuGet package it needs
 (`Testbed/host/Publish-LiveTierPayload.ps1`, which restores the suite against those packages alone first, so a missing one
 shows on the host), and the add-in (`Testbed/host/Publish-AddInPayload.ps1`). The source is a `git archive`, so no build
 folder with the host's paths travels along. The add-in comes from the commit as well, and not from a released installer,
@@ -238,12 +239,13 @@ What was measured, and the steps rest on:
 * **Delegate mailboxes have a policy of their own**, `PreventIndexingUncachedExchangeFolders`, with the opposite meaning of
   0 and 1.
 
-**The Windows Search service is never stopped or disabled on a guest.** "The index holds nothing of this store" and "the
-index cannot be reached" are different paths in the product, and the tests measure the first. Section 8, item 21, keeps them
-apart.
+**The Windows Search service is never stopped or disabled to make the unindexed guest.** "The index holds nothing of this
+store" and "the index cannot be reached" are different paths in the product, and the tests there measure the first. Section 8,
+item 21, keeps them apart. Only the tests of a broken search stop the service, for as long as they run
+(`Testbed/README.md` section 4c, `-SearchServiceRequests`).
 
-**The script refuses while Outlook runs.** Microsoft's warning: when the index state changes while a data file is open,
-Outlook may start an installer to repair itself.
+**The script changes nothing while Outlook runs**; `-Verify` may run beside it. Microsoft's warning: when the index state
+changes while a data file is open, Outlook may start an installer to repair itself.
 
 **Proof is the index's own answer, never the registry.** `-Verify` asks the product's own provider twice, `-SettleMinutes`
 apart, for one row of anything, for rows of this account's Outlook, and for mail of any kind. Its verdicts:
@@ -574,8 +576,10 @@ what it selected at the anchor, and fails when a window under test has emptied.
 dotnet run --project McpServer/OutlookAI.RemediationTools/OutlookAI.RemediationTools.csproj -- corpus-verify --corpus-id vm-indexed --seed 7777 --anchor 2026-10-03 --count 160000 --manifest <where Copy-FromGuest.ps1 put it>\corpus-vm-indexed.jsonl --window 30 --window 60
 ```
 
-The live tier makes the same check before its first test, from the settings' `corpus` block, and refuses to run when it
-fails.
+It goes by the host's clock, so what it says of a frozen guest's corpus is how old that is today.
+
+The live tier makes the same check before its first test, by the guest's own clock, from the settings' `corpus` block, and
+refuses to run when it fails.
 
 **On the two Outlook guests a corpus does not age**, because their clocks stand still just after it was built (section 4.5).
 On a guest that keeps real time, and before a new frozen checkpoint with a later date, it is built again with a newer
@@ -623,10 +627,10 @@ subfolders), `-5` (56 sent), and with `--all-kinds` `-9` (appointments), `-10` (
 name.
 
 **The ids and seeds are assigned** in `Testbed/testbed.json` under `corpusIdConvention.populations`: `hub-indexed` 8181,
-`bystander-indexed` 8282, `identity-indexed` 8383, and the same seeds for `-unindexed`. The anchor of a population is not
-recorded there; the manifest's first line has it. `corpus-plan --population hub --store tier@vm.invalid ...` shows one on
-the host; `--store` is required, because its name is the owner every mail is addressed to, and a `--count` other than the
-population's own is refused.
+`bystander-indexed` 8282, `identity-indexed` 8383, and the same seeds for `-unindexed`. The anchor of a population is on the
+first line of its manifest, and that of the two frozen hubs in `frozenClocks` as well. `corpus-plan --population hub --store
+tier@vm.invalid ...` shows one on the host; `--store` is required, because its name is the owner every mail is addressed to,
+and a `--count` other than the population's own is refused.
 
 ### Building them the first time
 
@@ -712,9 +716,10 @@ then still run, go through an empty list and print `PROVED NOTHING:` with the re
 identity drafts are not tested on that machine; without the two tests the run reports a clean pass. Section 2.8b has the way
 to make the account.
 
-**One class or one test**: give the runner `-FilterSuffix '&FullyQualifiedName~LiveDraftTests'`. Such a run is guarded as
-fully as a whole one: the count of every store before and after, the health check, the corpus's freshness, the mail server's
-reachability and the sweep.
+**One class or one test**: give the runner `-FilterSuffix '&FullyQualifiedName~LiveDraftTests'`. The guards of those tests
+work as in a whole run: the count of every store before and after, the health check, the corpus's freshness, the mail
+server's reachability and the sweep. But not every test has all of them, so a narrow run may pass without the lines of the
+count, the sweep or the ledger: look which of them `summary.txt` has.
 
 **What a filter selects, without running anything**: `dotnet test <csproj> --list-tests --filter "..."` discovers and does
 not execute, so it is safe on any machine.
@@ -724,10 +729,9 @@ runs on a build VM (section 4.3).
 
 ### 4.1 What a good run looks like, and what the Outlook guests do that surprises
 
-**A whole run on the unindexed guest says `PROVED NOTHING:` twice, and that is right**:
-`OutlookAvailabilityLiveTests.ATransientOutlookState_AnswersFastAndCarriesRetryGuidance`, because an idle guest has no
-passing Outlook state to report on, and step 3b of `LiveDisconnectRecoveryTests`, because there is no index. The indexed
-guest says it once, for the first of the two. Any other such line is a test that lost what it reads.
+**Read the reason behind every `PROVED NOTHING:`.** Section 6 names the ones that are no fault. In a run without `-WithAddIn`
+the tests that drive the add-in's pane say it too (`Testbed/README.md` section 4c). Any other is a test that lost what it
+reads.
 
 **What the census shows there**: on the unindexed guest 3 stores, about 30 mail folders and some 310 items read one by one.
 On the indexed guest the corpus is counted in half a second to a little over a second, and never read item by item. The note
@@ -750,9 +754,9 @@ On the indexed guest the corpus is counted in half a second to a little over a s
 
 **The guard prompt.** "A program is trying to access email address information stored in Outlook" comes when Windows
 Security Center calls the antivirus out of date, and also without that in the first minutes after a boot. The call that
-raised it hangs until somebody answers. The Outlook guests have the policy that answers it
-(`Testbed/guest/Set-OutlookProgrammaticAccess.ps1`); on the Exchange VM section 4.4 has the way. A script never answers one;
-a person does, on the guest's screen.
+raised it hangs until somebody answers. The Outlook guests have the policy that keeps it away
+(`Testbed/guest/Set-OutlookProgrammaticAccess.ps1`, whose `-Verify` presses Deny on one that comes all the same, and fails);
+on the Exchange VM section 4.4 has the way. One that stands in a run is for a person to answer, on the guest's screen.
 
 **The index check on the large corpus takes its time.** `Set-OutlookIndexingDisabled.ps1 -Verify` counts every Outlook row
 in the index, about 70 seconds for 180,000 rows, and gives the count 900 seconds. A query with ADO's own limit of 30 seconds
@@ -787,8 +791,8 @@ failed, and never for a pass. "Not tested", exit 3, is left for a run from which
 
 * A checkpoint applied to a RUNNING VM resumes it at once. So at its end the runner restores the base and then saves the VM;
   restoring alone would leave it running and holding its memory.
-* A `VirtualMachine` object keeps the state it was read with, so every wait reads the VM again by its name. `Get-VMSnapshot`
-  right after `Checkpoint-VM` may not list the new one yet.
+* A `VirtualMachine` object keeps the state it was read with, so every wait asks for the state again, by the VM's id.
+  `Get-VMSnapshot` right after `Checkpoint-VM` may not list the new one yet.
 * A new VM gets dynamic memory; `New-TestbedVm.ps1 -StaticMemory` fixes it. A new Windows runs no script at all, so every
   session sets the execution policy for its process first.
 
@@ -812,7 +816,7 @@ section 1d builds it, and section 4e runs it. It is the one test VM with interne
 
 | Role | What it is | What may happen in it |
 | --- | --- | --- |
-| The hub: the test account, `hub@exchange-vm.invalid` in this repository | A Microsoft 365 account of its own, for tests | Everything a test does. Nothing is kept there between runs |
+| The hub: the test account, `hub@exchange-vm.invalid` in this repository | A Microsoft 365 account of its own, for tests | Everything a test does. Nothing is kept there between runs, except the eight mails between the first two runs of section 4.21 |
 | The bystander: `bystander@exchange-vm.invalid` | **A real mailbox with real mail** | **It is only read.** The count tripwire reads it item by item before and after every run |
 
 **No address stands in this repository.** `Testbed/testbed.json` names each account by a placeholder, its role and its
@@ -860,11 +864,15 @@ Outlook hashes the profile's `PR_MAPPING_SIGNATURE` for it. `outlook_health` the
 **Both accounts are disconnected and nothing asks for a sign-in: look at the network first.** After a restart of the host,
 Hyper-V's Default Switch has another range of addresses, and the VM wakes with its old one. Outlook then reads
 `ExchangeConnectionMode` 400, where 700 is connected. `ipconfig /renew` gets no answer. `Restart-NetAdapter -Name Ethernet`
-on the guest, over PowerShell Direct, gives a new address in seconds. `Invoke-ExchangeSignIn.ps1` does this itself in every
-mode, and ends with `NO NETWORK` when it does not help.
+on the guest, over PowerShell Direct, gives a new address in seconds, and cuts nothing off: PowerShell Direct does not use
+that network. `Invoke-ExchangeSignIn.ps1` does this itself in every mode, and ends with `NO NETWORK` when it does not help.
+
+**A sign-in has lapsed**: a token inside an older checkpoint may have. `-Mode Preflight` says `NOT-SIGNED-IN`, and
+`-Mode Reauth` answers the sign-in page that Outlook then raises.
 
 **A mailbox stays disconnected after a restore: its `.ost` is older than the server's mailbox.** `-Mode Preflight` says
-`OLD-OST`. The runner's `-Checkpoint` sets both `.ost` files aside; by hand it is
+`OLD-OST`, and Outlook raises no sign-in page for it, so `-Mode Reauth` has nothing to answer. The runner's `-Checkpoint`
+sets both `.ost` files aside; by hand it is
 `Testbed/guest/Reset-OutlookOfflineStore.ps1 -Execute -ResetSearchIndex` with Outlook closed. The index has to be made anew
 with them: otherwise Windows Search keeps the old files' roots beside the new ones, two for each mailbox, and the index
 tests find no store they can name.
@@ -874,8 +882,9 @@ the account's display name, because the real mailbox has Full Access to it.
 
 * Both entries are one mailbox: the same `PR_STORE_RECORD_KEY` and the same mailbox in the StoreID. The product lists and
   searches them once, and this is the one place where that is seen on a real mailbox.
-* Nothing is written through the online entry, and the settings do not name it. `T2/LiveMailboxIdentity.cs` refuses a tier
-  in which it is watched or a bystander, or in which two watched stores are one mailbox.
+* Nothing is written through the online entry, and the settings do not name it: a count of it would take the hub's own
+  changes for a loss. `T2/LiveMailboxIdentity.cs` refuses a tier in which it is watched or a bystander, or in which two
+  watched stores are one mailbox.
 * **On a new machine the online entry comes first, and Outlook then takes it for the account's own mailbox**:
   `Account.DeliveryStore` gives type 1, not cached, and the sign-in check says `NOT-SIGNED-IN`. A restart does not change
   it. `Testbed/guest/Set-OutlookStoreOrder.ps1 -Execute`, with Outlook closed, puts it last: the order is the value
@@ -903,7 +912,8 @@ What this Office reports is what counts.
 
 **A re-arm**, one to four days before the days end, because what is left of them is lost:
 
-1. Take the lease. Start from the newest checkpoint, and update Windows first in the same visit (section 4.23).
+1. Update Windows first, with the run of section 4.23. It takes the lease itself and ends with a new checkpoint. Then take the
+   lease and start from that checkpoint.
 2. Read the licence over PowerShell Direct with the query of `Testbed/MEDIA.md`: `LicenseStatus` 2, reason `0x4004F00C`, the
    minutes left, and the re-arms left of each of the two counts.
 3. Run `OSPPREARM.EXE`, without an argument, elevated. It ends with 0 and "Microsoft Office rearm successful."
@@ -1009,13 +1019,15 @@ installer that Windows itself checks, signed with a certificate that begins afte
 3. Build the hub anew when the work took more than a minute or two on the indexed guest: it has 1.8 minutes to spare.
    `Reset-HubPopulation.ps1 -Execute`, section 3b.
 4. Close Outlook with `Restart-Guest.ps1 -Refreeze`, run `Set-GuestClockHold.ps1 -Execute` again, and take an ordinary
-   checkpoint of the running VM. With the check off in the checkpoint itself, the runner's own call finds it done.
+   checkpoint of the running VM. With the check off in the checkpoint itself, the runner's own call finds it done. Copy the
+   manifests off the guest now, when one is new (`Testbed/host/Copy-FromGuest.ps1`): the next step leaves it saved.
 5. `Testbed/host/Set-GuestClockFrozen.ps1 -VMName <guest> -FromCheckpoint <that one> -NewCheckpoint <name> -Execute`. It
-   restores the ordinary one, holds the clock against the host's for 20 seconds, takes the new checkpoint, restores it once
-   more as the proof, and prints the values for the record.
+   wants the lease of step 1, restores the ordinary one, holds the clock against the host's for 20 seconds, takes the new
+   checkpoint, restores it once more as the proof, and prints the values for the record. Then give the lease back.
 6. Record it in `frozenClocks`, with the hub's anchor, shape key and manifest hash when the hub is new.
-   `T1/FrozenGuestClockTests` then proves the instant. Name it in `Invoke-LiveTierOnGuest.ps1`, and make the clones again
-   from it (`New-TestbedClone.ps1`), because a clone cannot make its own.
+   `T1/FrozenGuestClockTests` then proves the instant. With a new hub on the unindexed guest, take the entry of
+   `otherCheckpoints` out until section 4.7a has made that state again. Name the checkpoint in `Invoke-LiveTierOnGuest.ps1`,
+   and make the clones again from it (`New-TestbedClone.ps1`), because a clone cannot make its own.
 7. Remove the old one when no branch in use names it (section 2.11).
 
 **The next one also takes the data file `throwaway@vm.invalid` out of the tier profile** (section 4.5b).
@@ -1047,9 +1059,9 @@ never has it.
 
 **With time synchronisation off and no time service running, Windows still compares its clock with the hardware clock about
 once an hour, from an hour after the boot, and corrects any gap of more than a minute.** A VM's hardware clock follows the
-host's time, and a restore does not take it back. Every frozen checkpoint was taken less than an hour after its guest's
-boot, so without a remedy every restore meets that check, 38 to 54 minutes later, and the guest jumps to the real date. The
-System log calls it "System time synchronized with the hardware clock", from process 4.
+host's time, and a restore does not take it back. So without a remedy every restore meets that check within the hour, and the
+guest jumps to the real date: 38 to 54 minutes after it with the checkpoints in use, and with another as its guest had run
+for longer or shorter. The System log calls it "System time synchronized with the hardware clock", from process 4.
 
 **The remedy is one call**: `SetSystemTimeAdjustment(increment, FALSE)`, periodic adjustment at the normal rate. In that
 mode Windows leaves the clock alone. It lives in kernel memory, so a restore undoes it.
@@ -1061,11 +1073,13 @@ The guest scripts wait on a stopwatch and not on the clock, so a jump does not e
 
 ### 4.6 Crash dumps, and why no draft is composed on the object that made it
 
-**The Outlook guests and the Exchange VM keep a full dump of every crash** of `OUTLOOK.EXE` and `WINWORD.EXE`, in
-`C:\OutlookAI-Q5\crash-dumps`. `Testbed/guest/Set-OutlookCrashDumps.ps1` sets Windows Error Reporting's `LocalDumps` for
+**The Outlook guests and the Exchange VM ask Windows for a full dump of every crash** of `OUTLOOK.EXE` and `WINWORD.EXE`, in
+`C:\OutlookAI-Q5\crash-dumps`. Some crashes leave none (section 4.15), so the run also fetches the crash events and the files
+of Windows' own reports. `Testbed/guest/Set-OutlookCrashDumps.ps1` sets Windows Error Reporting's `LocalDumps` for
 that, with no program added, and lets every signed-in user write there, because Outlook runs NOT elevated. The runner sets
-it after every restore, fetches each dump into the run's `dumps\<guest>\`, counts a dump as a crash even when its event was
-missed, keeps the first dump of each crash and the reading of every one, and puts the reading in `summary.txt`.
+it after every restore, fetches each dump into the run's `dumps\<guest>\`, counts a dump of Outlook as a crash even when its
+event was missed (one of Word is kept and not counted), keeps the first dump of each crash and the reading of every one, and
+puts the reading in `summary.txt`.
 `-ProveCrashDumps` proves on the guest that a dump is written. A dump of Outlook is about 1 GB.
 
 **Reading one: `Testbed/host/Read-CrashDump.ps1`.** It reads the minidump itself and unwinds the thread that failed with
@@ -1108,10 +1122,9 @@ source at the checkpoint the runner restores, under the same checkpoint name.
 * **Disk**: a build clone takes about 27 GB at rest, the indexed one 40 and the unindexed one 27, and the export as much
   again until it is deleted. Memory: none while it is saved.
 * **`OutlookAI-Exchange` is never cloned**: it holds a real sign-in. The script refuses it by name.
-* **Prove a new clone** with a run that names it (`-VMName`) before it joins its pool.
-
-With every machine busy the host's processors are at 82 to 100 percent and each run takes about twice as long, and three at
-once are still done sooner than one after another. What keeps the host usable is section 4.13.
+* **Prove a new clone** with a run that names it (`-VMName`). `New-TestbedClone.ps1` and the runner take only a name that is
+  in its pool, in `Testbed/host/TestbedPool.ps1` and in `vmPools` of `testbed.json`, behind the source. So put it there first,
+  and give that change to others when the clone is proven.
 
 ### 4.7a The Office LTSC 2021 state, `CP-18B-OFFICE2021` on `OutlookAI-Unindexed3`
 
@@ -1151,9 +1164,11 @@ if ((Get-VM $vm).State -eq 'Running') { Save-VM $vm }
 pwsh -File Testbed/host/Set-TestbedLease.ps1 -VMName $vm -Release -Reason 'the Office LTSC 2021 state'
 ```
 
-**Its record** is the entry in `otherCheckpoints` of `OutlookAI-Unindexed` in `frozenClocks`: the machine, the parent, and
-the instant read right before the checkpoint. It stands 8 minutes later than the usual one, beside the same hub, so its date
-checks are proven for 85 minutes and not for 90. `T1/FrozenGuestClockTests` proves it with the others, and
+**Its record** is the entry in `otherCheckpoints` of `OutlookAI-Unindexed` in `frozenClocks`: the machine, the checkpoint, its
+parent, and the instant read right before it, as `frozenUnix` and as `frozenUtc`. On a guest built anew it goes back in with
+these new values. It stands some minutes later than the usual one, beside the same hub, so its date checks hold for less time:
+`checksHoldForMinutes` plus the hub's age at its instant has to stay under 115. In the state in use it stands 8 minutes later,
+and its checks are proven for 85 minutes and not for 90. `T1/FrozenGuestClockTests` proves it with the others, and
 `Set-GuestClockFrozen.ps1 -Verify -Checkpoint CP-18B-OFFICE2021` holds a run to it.
 
 **A run on it** names the machine and the checkpoint, and leaves the clone on its usual one:
@@ -1240,9 +1255,8 @@ seconds where PowerShell Direct takes three minutes. Hyper-V takes some seconds 
 reads empty before the checkpoint.
 
 **The frozen guests**: by section 4.5, "Making a new frozen checkpoint". Every second before the ordinary checkpoint moves
-the frozen instant, and the indexed hub has 1.8 minutes to spare, so either build the hub anew in the same go, or be fast:
-the disc image, `Install-DotnetSdk.ps1 -Execute -SkipVerify`, the checkpoint, and `-Verify` on the guest after it. The
-installer alone takes three and a half minutes.
+the frozen instant, and the installer alone takes three and a half minutes, so build the hub anew in the same go: the indexed
+one has 1.8 minutes to spare.
 
 **The Exchange VM**: a run that starts from a checkpoint installs the SDK itself when it is missing. Take a new checkpoint
 after it (`-GreenCheckpoint`).
@@ -1394,9 +1408,10 @@ checkpoint takes it away again.
 ### 4.16 Where the test machines' files are on the host
 
 Each VM has a folder of its own, `<the testbed's project folder>\<VM>\`, with `Virtual Machines`, `Snapshots` and `Virtual
-Hard Disks` in it and its `<VM>.spec.json` beside them. `Testbed/host/New-TestbedVm.ps1` and `New-TestbedClone.ps1` take the
-project folder from the machines that exist and never ask the host for its default folders; a PC with no test machine yet
-gives it with `-ProjectPath`.
+Hard Disks` in it. A VM that `New-TestbedVm.ps1` made has its `<VM>.spec.json` beside them, by which that script and
+`Set-GuestClockFrozen.ps1` know it again; a clone has none, and stands in `vmPools` of `testbed.json`.
+`Testbed/host/New-TestbedVm.ps1` and `New-TestbedClone.ps1` take the project folder from the machines that exist and never
+ask the host for its default folders; a PC with no test machine yet gives it with `-ProjectPath`.
 
 `Move-VMStorage` moves a machine, with administrator rights and under its lease. It sets the creation time of every
 checkpoint to the moment of the move. Nothing rests on that: the frozen instants are in `Testbed/testbed.json`.
@@ -1532,9 +1547,10 @@ server comes only with an installed Codex.
 * The profile holds POP accounts with data files, no Exchange.
 * The guest's screen offers 100, 125 and 150 %; the run asks for 200 % as well and says that it is not to be had. It uses
   1920x1080, because on 1024x768 Outlook puts the OutlookAI group behind the "..." of its one-line ribbon.
-* The pane's Claude Code is the live pane tests' stand-in. Claude Code and Codex are there for their settings alone
-  (`-AiApps`, by default `.work\media\ai-apps` with a copy of `claude.exe` and `codex.exe`); without that folder the run
-  goes without them and says so. No login goes into a guest.
+* The pane's Claude Code is the live pane tests' stand-in, but in `QuickPane` and `Scaled`, which ask the real one. The real
+  Claude Code and Codex come from `-AiApps`, by default `.work\media\ai-apps` with a copy of `claude.exe` and `codex.exe`. In
+  the case `Update` they are there for their settings and for those two phases; in `OpenChat` and `NextUpdate` chats run in
+  them. Without that folder the run goes without them, and says so and what it left out. No login goes into a guest.
 * `-ClaudeCodeOff` is the other half of the users: those who told the released version not to register in Claude Code.
 
 **What setup, the updater and the uninstaller rest on:**
@@ -1713,7 +1729,7 @@ during a run and restarts as soon as its active hours end, whoever is signed in.
 do not stop Windows 11 ([restarts](https://learn.microsoft.com/en-us/windows/deployment/update/waas-restart)), and active
 hours cover 18 of 24 hours at most.
 
-**So every run on this VM pauses the updates first**, as its first work on the machine, for 35 days, the longest Windows
+**So every run on this VM pauses the updates first**, right after the commit is copied in, for 35 days, the longest Windows
 allows. `Testbed/guest/Set-WindowsUpdates.ps1 -Pause` writes the values Settings writes and waits until Windows itself says
 that it is paused
 ([pause](https://support.microsoft.com/en-us/windows/deployment/updates-lifecycle/pause-updates-in-windows),
@@ -1748,10 +1764,10 @@ run rested on, saved and with Outlook closed.
 **When it is time**: the summary's `updates` line says DUE, 35 days after the last update. Do it also before every new
 checkpoint of this VM, so with every re-arm of Office (section 4.4a).
 
-**Windows is held at 25H2**, because everything here was measured on it and Windows offers 26H2 as an automatic update.
-`-Install` sets the policy for it
+**Windows is held at the version it was installed with**, 25H2 on the machine in use, because everything here was measured on
+it and Windows offers 26H2 as an automatic update. `-Install` sets the policy for it
 ([TargetReleaseVersion](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update#targetreleaseversion)):
-`TargetReleaseVersion` 1, `ProductVersion` "Windows 11" and `TargetReleaseVersionInfo` "25H2" under
+`TargetReleaseVersion` 1, `ProductVersion` "Windows 11" and `TargetReleaseVersionInfo` with that version, "25H2", under
 `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate`. Security updates of 25H2 keep coming until Microsoft ends its
 support. To let go of it, remove those three values and take the three lines that set them out of the script.
 
@@ -1879,8 +1895,8 @@ every quoted filter to the derived one, and `Tools/Checks/check-pinned-constants
 * **`Requires`**: what of a machine the test needs. It can have more than one.
 * **`Writes=Nothing`**: the test changes nothing on the machine: no item, folder, signature or registry value, nothing on
   the user's screen. Without it a test counts as one that may write. `T1/ReadOnlyLiveTestTests` proves it from the compiled
-  code of every test that carries it. A delegate or shared mailbox is read-only on every machine, so every test that needs
-  one carries it.
+  code of every test that carries it. A delegate or shared mailbox is read-only on every machine. A test of one that opens a
+  window does not carry it all the same, so a run with `&Writes=Nothing` leaves the tests of section 4.21 out.
 
 To the test runner a test without a trait has the value `None` for it, so no filter and no trait uses that word.
 
@@ -1933,9 +1949,9 @@ McpServer/OutlookAI.McpServer.Tests/OutlookAI.McpServer.Tests.csproj --list-test
 | Guard | What it does |
 | --- | --- |
 | The opt-in (`LiveRunOptIn`) | no live test starts without `OUTLOOKAI_LIVE_OPT_IN` naming the computer, for that one run |
-| The machine profile (`LiveWriteAccess`) | `Production`, and a settings file without the field, runs no live test. `Portable` writes in the hub, `ExchangeTestAccount` in the test account alone, `ExchangeGuest` nowhere |
+| The machine profile (`LiveWriteAccess`) | `Production`, and a settings file without the field, runs no live test. `Portable` writes in the hub, and drafts, contacts and a contacts folder in the identity store. `ExchangeTestAccount` writes in the test account alone, `ExchangeGuest` nowhere |
 | Outlook's health (`LiveOutlookPreflight`) | asks Windows whether Outlook's window thread answers before any COM call, and refuses the tier within milliseconds. A hung Outlook otherwise holds a run for hours, and an aborted run skips its clean-up |
-| The write allowlist (`StoreWriteAllowlist`), and on the Exchange VM the recipients (`RecipientAllowlist`) | a write outside the test mailbox, or a mail to anybody but the test account, throws and does not run |
+| The write allowlist (`StoreWriteAllowlist`), and on the Exchange VM the recipients (`RecipientAllowlist`) | a write outside the mailboxes the profile allows, or a mail to anybody but the test account, throws and does not run |
 | The count tripwire (`LiveStoreCountTripwire`) | counts every watched store before the first live collection and after the last. No count, no tier (section 7) |
 | The corpus's age (`LiveCorpusFreshness`), the hub's (`LiveHubPopulationFreshness`) | refuse when a window of dates the corpus has to fill is empty, or the hub's newest mail is too old (section 3b). They read the manifest and no mailbox |
 | The mail server (`LiveMailSink`) | asks both ports before anything is sent, and refuses while the Outbox holds anything: after the run that mail could not be told from the run's own |
@@ -1980,19 +1996,23 @@ Neither changes the verdict.
 
 **Afterwards, every time**: no tagged item in Drafts, Inbox, Sent Items, the Outbox, Deleted Items, Junk Email, the Sync
 Issues folders, Contacts and Calendar; no failure in the post-run census; the signatures the same; the Outbox empty. The
-runner reads all of it and says PROVEN or NOT PROVEN.
+runner's PROVEN or NOT PROVEN is about the first of these, the tagged items. The census has a line of its own in
+`summary.txt`. Changed signatures fail the run from inside the suite, and an Outbox that still holds mail refuses the next
+one. The one exception are the eight mails that the first run of section 4.21 leaves for its second.
 
 ---
 
 ## 7. The count tripwire: what to expect
 
-**Everything it can decide happens outside the hub**, because the suite writes in the hub. So a profile whose one store is
-the hub is refused, and the bystander is there (section 1.3). Its folders are small enough to be read item by item, and the
+**In a run that may write, everything it can decide happens outside the hub**, because the suite writes in the hub. So there a
+profile whose one store is the hub is refused, and the bystander is there (section 1.3). Where the machine profile refuses
+every write, the hub is counted as well. Its folders are small enough to be read item by item, and the
 whole census of a guest takes well under a second.
 
 **On a guest the first reading is the verdict**: nobody else uses the mailbox, so a loss is the suite's, and the message
 says `NO RE-CENSUS IS CONFIGURED`. On the Exchange VM, whose mailboxes sync and have an owner, a suspected loss is counted
-twice more, 30 seconds apart, and fails when it stays.
+again after 30 seconds, and after 30 more. One that is still there at the first of the two fails the run, also when it is
+gone at the second.
 
 **What looks like a loss and is not, and what it cannot tell:**
 

@@ -93,7 +93,7 @@ Both come through Microsoft's **Office Deployment Tool**, `officedeploymenttool_
 `https://download.microsoft.com/download/2/7/A/27AF1BE6-DD20-4CB4-B154-EBAB8A7D4A7E/officedeploymenttool_17830-20162.exe`.
 `Get-TestbedMedia.ps1` takes `setup.exe` out of it, has that download the version the configuration names, checks every
 file, and makes one disc image of the files, `setup.exe` and the configurations. Fetched from Microsoft a second time, every
-file was the same.
+file was the same. An image that is there is used as it is: after a change to a configuration, delete the image first.
 
 **No configuration holds a product key, and none is needed.** At the first start of one of its programs, volume Office puts
 in Microsoft's public KMS client key by itself, which activates nothing without a KMS server; "The licence clocks" below says
@@ -182,7 +182,7 @@ from Microsoft's .NET 10 download page, installed first (`Install-DotnetSdk.ps1 
 | From | `https://github.com/inbucket/inbucket/releases/download/v3.1.1/inbucket_3.1.1_windows_amd64.zip` |
 | Installed by | `Testbed/guest/Install-MailSink.ps1 -ExpectedSha256 <the hash above> -Execute`, on the two Outlook guests |
 
-Thirteen live tests send mail and need it to come back (runbook section 1.4), and the guests have no network, so a server on
+Many live tests send mail and need it to come back (runbook section 1.4), and the guests have no network, so a server on
 `127.0.0.1` takes what Outlook sends and hands it back over POP3. It is the one third-party program on the guests, an
 exception the maintainer made for this job alone (`AGENTS.md`, "Dependencies"): MIT licence, no key, no account, no
 telemetry found in its source, one program without a runtime.
@@ -191,7 +191,8 @@ telemetry found in its source, one program without a runtime.
 any password and also none, where an Outlook that asks for one hangs a guest; and it files mail by recipient, where the other
 two show every message to every account.
 
-A newer release: put it in `media.json` and the table above, and run the install and its `-Verify` again.
+A newer release: put it in `media.json`, the table above, step 5b of `Testbed/README.md` section 1, and as `-PackagePath` in
+`Testbed/guest/Install-MailSink.ps1`, whose default has the version in its name. Then run the install and its `-Verify` again.
 
 ## The add-in and a release
 
@@ -287,8 +288,9 @@ at the profile before the licence.
 
 ## The Office version gap between host and guest
 
-The guests run Office LTSC 2024, the maintainer's PC runs LTSC 2021 (16.0.14334), activated for good: the one place where the
-guests do not follow the PC. When Outlook behaves otherwise on a guest than on a PC with the older version, suspect the
+The guests and the Exchange VM run Office LTSC 2024, the maintainer's PC runs LTSC 2021 (16.0.14334), activated for good: the
+one place where the guests do not follow the PC. One checkpoint of the unindexed clone has LTSC 2021 too (runbook section
+4.7a). When Outlook behaves otherwise on a guest than on a PC with the older version, suspect the
 version first. Perpetual versions only, never a subscription, and no later Office is expected (`AGENTS.md`). Runbook section
 9 has the limit, and the image of LTSC 2021 above is there to measure it.
 

@@ -27,16 +27,19 @@ It works by three rules:
    pwsh -File Tools/Checks/measurement-gate.ps1 -Template > .work/live-run.json
    ```
 
+   What it has under `conditions` is an example: write there what the machine was. Take out the line of every number you did
+   not measure, because a 0 that stays counts as measured.
+
 3. Run the gate:
 
    ```powershell
    pwsh -File Tools/Checks/measurement-gate.ps1 `
        -Run .work/live-run.json `
        -Collect -TestLog .work/build-vm-runs/<run>/vm/test.out.txt `
-       -ProfileKind production -Indexed indexed `
-       -StoreSet "5 stores / 160 folders / 2000 items" `
        -Require All -Label "before the release"
    ```
+
+   `-ProfileKind`, `-Indexed`, `-StoreSet` and the like would replace what the file says of the machine.
 
 `-Collect` needs no Outlook, no mailbox and no network. It reads the constants out of the sources, runs
 `check-pinned-constants.ps1` for its counts, and takes the numbers of the suite from `-TestLog`. Name
@@ -44,16 +47,17 @@ It works by three rules:
 the gate adds the counts of `test-t3.out.txt`, which lies beside it, and takes the longer of the two
 times. Of `2 m 10 s` it reads the two minutes alone.
 
-`-Require All` demands every number of the tables below. Without it the gate compares what it gets.
+`-Require All` demands every number of the tables below. Without it the gate compares what it gets, and a number that an
+earlier run on that machine had still has to be there.
 
 ### Where the numbers of a live run come from
 
 | Number | Where it stands |
 |---|---|
-| `sweep.*` | the `sweep` part of an answer of `search`: `elapsedMs`, `itemsSeen`, `foldersSwept`, `sortRefusedFolders`, `itemsBodyCapped`, and how many folders `itemCappedFolders` names. The two for one store need a search of each store by itself |
-| `census.*` | the line of a live run that starts with `[tripwire] post-run census in` |
+| `sweep.*` | the `sweep` part of an answer of `search`: `elapsedMs`, `itemsSeen`, `foldersSwept`, `sortRefusedFolders`, `itemsBodyCapped`, and how many folders `itemCappedFolders` names. The last three are left out of the answer when there are none, and then count as 0. The two for one store need a search of each store by itself |
+| `census.*` | the line of a live run that starts with `[tripwire] baseline:`, with the time at its end; folders that `fell back to counting` are 0 when it names none. The slowest store is in the lines of the single stores, which stand before it |
 | `index.*` | `newestIndexedUtc` of each store in `outlook_health` (`perStore`, in its `index` part), asked many times |
-| `comHost.largestFrameBytes` | `comHost.largestFrameBytes` in `outlook_health` |
+| `comHost.largestFrameBytes` | `comHost.largestFrameBytes` in `outlook_health`, in its `outlook` part |
 | `connect.*`, `search.indexQueryMs.median`, `storeIndexProbe.*`, `move.*`, `transport.*` | timed by hand around the call |
 
 Three things give a wrong number that looks right:
@@ -171,7 +175,7 @@ here. `-ListMetrics` prints the gate's own list.
 
 | Number | Unit | Class | What it is |
 |---|---|---|---|
-| `sweep.wholeStore7Day.elapsedMs` | ms | both | a sweep of seven days over all stores, with a COM host that was running |
+| `sweep.wholeStore7Day.elapsedMs` | ms | both | a sweep over all stores, with a COM host that was running. It reaches back to ten minutes before the newest mail in the index, and seven days where the index has none: `gapStartUtc` in the answer says from when. Compare runs that reached back about as far |
 | `sweep.wholeStore7Day.itemsSeen` | items | both | the mails it saw. When this falls and the time does not, each mail got slower |
 | `sweep.perStore.elapsedMs.max` | ms | both | the slowest store: whether one store can use up the whole budget |
 | `sweep.perStore.elapsedMs.total` | ms | both | all stores together. What the first number has above this is not work on a store |
